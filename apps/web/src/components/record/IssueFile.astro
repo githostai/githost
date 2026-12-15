@@ -232,12 +232,12 @@ const historyHref = commitsPath(name, { ref: branch, path });
             {baseOf(path) !== undefined && <input type="hidden" name="base" value={baseOf(path)} />}
             <Reach repo={name} here={{ kind: "file", repo: name, path }} />
             <div class="btn-row">
-              {viewer.write && (subject.state === "closed"
+              {viewer.triage && (subject.state === "closed"
                 ? <Button type="submit" name="action" value="reopen">Reopen with comment</Button>
                 : <Button type="submit" name="action" value="close">Close with comment</Button>)}
               <Button type="submit" variant="primary" data-reach-button="">Comment</Button>
             </div>
-            <p class="small muted">Saved as a commit by you, beside the issue.</p>
+            <p class="small muted">Saved as a file beside the issue. Deleting it later leaves it in the history.</p>
           </form>
         )}
       </div>

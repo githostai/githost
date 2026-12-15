@@ -5,7 +5,8 @@
 // reads those routes, so none needs a second way to ask.
 //
 // What differs is the file's nature. Reading one is reading the repository (contents:read), and
-// writing is a commit by the caller (contents:write, record-writes.ts). A file has no lock,
+// writing is a commit by the caller (contents:write, record-writes.ts), or by githost for a caller
+// with a role here who can't push (writerOf). A file has no lock,
 // reactions, milestone or edit history of ours, and its title and text change by a commit: those
 // are refused (422) and say where the file is.
 //
@@ -13,10 +14,12 @@
 // list its filters' logins (1). A write is one record write (record-routes.ts), read back.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Issues from "../issues/issues.ts";
+import { rank } from "../repo/actions.ts";
 import { allows, can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RecordFeed from "./record-feed.ts";
@@ -312,6 +315,82 @@ const writer = (access: Repo.ContextAccess): Promise<CanAnswer> =>
     ref: "refs/heads/" + access.context.entity.defaultBranch,
   });
 
+/** Paths githost may write for someone who can't push: Markdown inside an issue folder, nothing else. */
+const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
+  limited: false,
+  hooksGranted: false,
+  scopes: [],
+  needed: () => false,
+  check: (_ref, changed) =>
+    changed.every(
+      (p) => p.endsWith(".md") && ("/" + p).includes("/" + folder + "/"),
+    )
+      ? { ok: true }
+      : {
+          ok: false,
+          status: 403,
+          reason: "only issue files are written this way",
+          path: null,
+          source: "githost",
+        },
+});
+
+type Asks = "speak" | "state" | "triage" | "own";
+
+/**
+ * Who a write to the issue file at `path` is for. One who may push it commits it themselves. Anyone
+ * else with a role somebody gave them here, and issues: write on what they came with, has githost
+ * commit it, protected branch or not: keeping issues as files is the owner's consent to that folder
+ * changing so. They may do what they could on a numbered issue: `speak`; close or reopen (`state`) their own, or any
+ * with triage; label and assign with `triage`. A comment they change is their `own`, always. Someone who only reads a public repository is refused. ≤ 2 subrequests.
+ */
+async function writerOf(
+  access: Repo.ContextAccess,
+  path: string,
+  asks: Asks,
+): Promise<RecordWrites.Writer> {
+  const { context } = access;
+  const direct = await ifAllowed(writer(access));
+  if (
+    direct?.paths.check(
+      "refs/heads/" + context.entity.defaultBranch,
+      [path],
+      true,
+    ).ok === true
+  )
+    return direct;
+  const answer = await can(
+    access,
+    asks === "triage" ? "issues:triage" : "issues:write",
+  );
+  const folder = RecordOps.issuesFolderOf(context.sql);
+  if (!answer.inside || folder === null || answer.subject.accountId === null)
+    return forbidden(
+      "this issue is a file, and changing it takes a role in the repository",
+    );
+  const theirs = (): boolean => isTheirs(context.sql, path, answer);
+  if (asks === "own" && !theirs())
+    return forbidden("only its author, or someone who can write here");
+  if (asks === "state" && rank(answer.role) < rank("triage") && !theirs())
+    return forbidden("only its author, or someone with triage access");
+  return { ...answer, paths: issueFilesOnly(folder), behalf: true };
+}
+
+/** Whether the caller is who githost saw add the file at `path`; a commit's author line isn't asked. */
+function isTheirs(sql: SqlStorage, path: string, answer: CanAnswer): boolean {
+  const sha = RecordSql.selectFileRow(sql, "record_files", path)?.added_sha;
+  if (sha === undefined || sha === null) return false;
+  const by = ProvenanceSql.selectCommitPushes(sql, [sha]).get(sha)?.agentId;
+  return by !== undefined && by !== null && by === answer.subject.accountId;
+}
+
+/** A file beside issue `path`, where its comments go: what path grants are asked about. */
+const besideOf = (path: string): string => path.replace(/\.md$/, "/x.md");
+
+function forbidden(message: string): never {
+  throw new HttpError({ status: 403, type: "forbidden", message });
+}
+
 /** What can() answers, or null when it refuses; anything else it throws is a failure. */
 async function ifAllowed<T>(asked: Promise<T>): Promise<T | null> {
   try {
@@ -322,28 +401,73 @@ async function ifAllowed<T>(asked: Promise<T>): Promise<T | null> {
   }
 }
 
-/** What the caller may do on a file's page: writing the repository is all of it. ≤ 1 subrequest. */
+/**
+ * Who an edit of a file's front matter or text is for (PATCH /record/file). An issue's own text, and
+ * how its board orders it, stay a push's to change.
+ */
+function editorOf(
+  access: Repo.ContextAccess,
+  edit: Record_.IssueEdit,
+): Promise<RecordWrites.Writer> {
+  const row = RecordSql.selectFileRow(
+    access.context.sql,
+    "record_files",
+    edit.path,
+  );
+  if (row?.kind === "comment") return writerOf(access, edit.path, "own");
+  if (row?.kind !== "issue" || edit.body !== undefined) return writer(access);
+  return writerOf(
+    access,
+    edit.path,
+    edit.labels === undefined && edit.assignees === undefined
+      ? "state"
+      : "triage",
+  );
+}
+
+/** What the caller may do on the page of the file at `path`, as its writes judge. ≤ 3 subrequests. */
 async function viewerOf(
   access: Repo.ContextAccess,
   reader: CanAnswer,
+  path: string,
 ): Promise<Issues.Viewer> {
   const { accountId } = reader.subject;
-  const write =
+  // Asked once, as the least: what a role adds is read from the answer, as writerOf reads it.
+  const may =
+    accountId === null
+      ? null
+      : await ifAllowed(writerOf(access, besideOf(path), "speak"));
+  const no = (reason: string, hint: string): Issues.Allowance =>
     accountId === null
       ? refused("You're not signed in.", "Sign in to take part.")
-      : (await ifAllowed(writer(access))) === null
-        ? refused(
-            "This issue is a file: changing it takes write access to the repository.",
-            "Ask a maintainer for write access.",
-          )
-        : ALLOWED;
+      : refused(reason, hint);
+  const triage =
+    may !== null && rank(may.role) >= rank("triage")
+      ? ALLOWED
+      : no(
+          "This needs triage access to the repository.",
+          "Ask a maintainer for triage access.",
+        );
   return {
     account: accountId,
     role: reader.role,
     can: {
-      comment: write,
-      close: write,
-      triage: write,
+      comment:
+        may === null
+          ? no(
+              "This issue is a file: commenting takes a role in the repository.",
+              "Ask a maintainer for access.",
+            )
+          : ALLOWED,
+      close:
+        triage.allowed ||
+        (may !== null && isTheirs(access.context.sql, path, may))
+          ? ALLOWED
+          : no(
+              "Only the author or someone with triage access can do this.",
+              "Ask a maintainer for triage access.",
+            ),
+      triage,
       edit: refused("This issue is a file: edit it in the repository."),
       lock: refused("This issue is a file, which can't be locked."),
       react: refused("This issue is a file, which takes no reactions."),
@@ -356,9 +480,9 @@ async function viewerOf(
 
 /**
  * `POST /issues` in a repository that keeps its issues as files: a file, whichever way it's opened,
- * so whoever works here next finds it, and what's said on it, where they look. Undefined where the
- * repository keeps none, or the caller can't commit to the default branch (their role, their path
- * grants or the branch's protection): the issue is then a numbered one, as it always was.
+ * so whoever works here next finds it, and what's said on it, where they look. One who can't commit
+ * to the default branch has githost commit it (writerOf). Undefined where the repository keeps none,
+ * or the caller has no role here: a stranger's issue is a numbered one, as it always was.
  */
 async function open(
   access: Repo.ContextAccess,
@@ -368,7 +492,15 @@ async function open(
   const { context } = access;
   if (!RecordOps.keepsIssueFiles(context.sql)) return undefined;
   const { title, body } = IssuesOps.checkOpen(context, create);
-  const answer = await ifAllowed(writer(access));
+  const project = create.project ?? "";
+  const folder = RecordOps.issuesFolderOf(context.sql) ?? "";
+  const answer = await ifAllowed(
+    writerOf(
+      access,
+      (project === "" ? "" : project + "/") + folder + "/x.md",
+      "speak",
+    ),
+  );
   if (answer === null) return undefined;
   if (create.milestone !== undefined && create.milestone !== null)
     throw new HttpError({
@@ -377,34 +509,29 @@ async function open(
       message:
         "this repository keeps its issues as files, which have no milestone",
     });
-  const ids = create.assignees ?? [];
+  // Dropped for one below triage, as on a numbered issue: in a file they're only lines of it.
+  const triages = rank(answer.role) >= rank("triage");
+  const ids = triages ? (create.assignees ?? []) : [];
   const logins =
     ids.length === 0
       ? new Map<number, string>()
       : await context.ports.directory.logins(ids);
-  try {
-    const { path } = await RecordWrites.openIssue(
-      access,
-      answer,
-      {
-        project: create.project ?? "",
-        // One line: it's the file's heading.
-        title: title.replace(/\s+/g, " ").trim(),
-        body,
-        state: null,
-        parent: null,
-        assignees: ids.flatMap((id) => logins.get(id) ?? []),
-        labels: [...new Set(create.labels ?? [])],
-      },
-      now,
-    );
-    return await issueAt(context, path);
-  } catch (error) {
-    // Their path grants leave the folder out, which the commit alone knows.
-    if (error instanceof HttpError && error.type === "forbidden")
-      return undefined;
-    throw error;
-  }
+  const { path } = await RecordWrites.openIssue(
+    access,
+    answer,
+    {
+      project,
+      // One line: it's the file's heading.
+      title: title.replace(/\s+/g, " ").trim(),
+      body,
+      state: null,
+      parent: null,
+      assignees: ids.flatMap((id) => logins.get(id) ?? []),
+      labels: triages ? [...new Set(create.labels ?? [])] : [],
+    },
+    now,
+  );
+  return issueAt(context, path);
 }
 
 async function read(
@@ -423,7 +550,7 @@ async function page(
 ): Promise<Issues.PageRead> {
   const reader = await can(access, "contents:read");
   const { context } = access;
-  const viewer = await viewerOf(access, reader);
+  const viewer = await viewerOf(access, reader, f.path);
   const issue = await issueAt(context, f.path);
   return {
     issue,
@@ -478,7 +605,7 @@ async function comment(
   },
   now: number,
 ): Promise<Issues.CommentVal> {
-  const answer = await writer(access);
+  const answer = await writerOf(access, besideOf(f.path), "speak");
   const { path } = await RecordWrites.comment(
     access,
     answer,
@@ -521,7 +648,11 @@ async function change(
   c: Change,
   now: number,
 ): Promise<Issues.Val> {
-  const answer = await writer(access);
+  const answer = await writerOf(
+    access,
+    f.path,
+    c.labels === undefined && c.assignees === undefined ? "state" : "triage",
+  );
   const { context } = access;
   const { sql, ports } = context;
   const row = rowAt(sql, f.path);
@@ -692,8 +823,8 @@ async function editComment(
   body: string,
   now: number,
 ): Promise<Issues.CommentVal> {
-  const answer = await writer(access);
   const { path, oid } = commentRow(access.context.sql, id);
+  const answer = await writerOf(access, path, "own");
   if (oid === null) return gone("comment");
   await RecordWrites.editIssue(access, answer, { path, base: oid, body }, now);
   return commentAt(access.context, path);
@@ -704,8 +835,8 @@ async function deleteComment(
   id: number,
   now: number,
 ): Promise<void> {
-  const answer = await writer(access);
   const { path, oid } = commentRow(access.context.sql, id);
+  const answer = await writerOf(access, path, "own");
   if (oid === null) return gone("comment");
   await RecordWrites.deleteComment(access, answer, path, oid, now);
 }
@@ -804,6 +935,9 @@ async function list(
 }
 
 export {
+  writerOf,
+  editorOf,
+  besideOf,
   open,
   fileAt,
   notOfAFile,

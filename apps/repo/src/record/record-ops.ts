@@ -48,7 +48,7 @@ import * as RecordList from "./record-list.ts";
 import * as RecordPeople from "./record-people.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as RecordSchema from "./record-schema.ts";
-import type { Role } from "../repo/actions.ts";
+import { rank, type Role } from "../repo/actions.ts";
 import * as RecordSql from "./record-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Record_ from "./record.ts";
@@ -2005,6 +2005,8 @@ function conversation(
   access: Repo.ContextAccess,
   path: string,
   role: Role,
+  /** They hold a role here somebody gave them, rather than reading what's public. */
+  inside = false,
 ): Record_.Conversation {
   const { sql } = access.context;
   armOwed(sql);
@@ -2034,14 +2036,22 @@ function conversation(
     ...(r.kind === "issue"
       ? familyOf(sql, r)
       : { parent: null, children: null, schema: null }),
-    viewer: viewerOf(role),
+    viewer: viewerOf(role, inside && r.kind === "issue"),
   };
 }
 
-/** Every record write is a commit on the default branch: contents:write, whichever it is. */
-function viewerOf(role: Role): Record_.ConversationViewer {
-  const write = role === "write" || role === "maintain" || role === "admin";
-  return { admin: role === "admin", write, comment: write, triage: write };
+/**
+ * Every record write is a commit on the default branch: contents:write. On an issue, githost also
+ * commits for someone with a role here who can't (RecordNumbers.writerOf).
+ */
+function viewerOf(role: Role, has: boolean): Record_.ConversationViewer {
+  const write = rank(role) >= rank("write");
+  return {
+    admin: role === "admin",
+    write,
+    comment: write || has,
+    triage: write || (has && rank(role) >= rank("triage")),
+  };
 }
 
 /** The keys `project`'s effective schema reads its issues by; the defaults without a pass. */

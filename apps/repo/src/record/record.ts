@@ -383,8 +383,8 @@ interface Children {
 
 /**
  * What the reader may do with the file, by role: every record write is a commit on the default
- * branch, so each is contents:write there: commenting, and closing or reopening (triage), as much
- * as editing. Hints for the page's controls, never grants: the write itself checks again, and the
+ * branch, so each is contents:write there, save that on an issue githost commits a comment, or a
+ * close or reopen (triage), for someone with a role here who can't (RecordNumbers.writerOf). Hints for the page's controls, never grants: the write itself checks again, and the
  * branch's protection or an agent's path and ref grants can still refuse it.
  */
 interface ConversationViewer {

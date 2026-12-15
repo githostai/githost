@@ -126,9 +126,13 @@ const valueOf = (v: string | string[]): string =>
 
 const ensureNewline = (s: string) => (s.endsWith("\n") ? s : `${s}\n`);
 
-/** A comment file: the Markdown as written, no front matter (who and when are the commit's). */
+/**
+ * A comment file: the Markdown as written, no front matter (who and when are the commit's). Text that
+ * opens as front matter would (`---`) opens with Markdown's other rule (`***`), so a comment can't
+ * carry lines that read as the file's own, such as someone else's name as its author.
+ */
 const commentText = (markdown: string): string =>
-  ensureNewline(markdown.trim());
+  ensureNewline(markdown.trim().replace(/^---(?=[ \t]*(?:\r?\n|$))/, "***"));
 
 /** A new issue file: front matter for the keys given (none when all are empty), the title, the body. */
 function issueText(

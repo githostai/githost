@@ -39,10 +39,17 @@ function fail(status: number, type: string, message: string): never {
   throw new HttpError({ status, type, message });
 }
 
+/**
+ * Who a write is for: one who may push it, or (`behalf`) one with a role here who can't, for whom
+ * githost commits. What they may write is judged as on a numbered issue (record-numbers.ts); the
+ * commit is an issue event and not a push, and its row keeps their role.
+ */
+type Writer = CanAnswer & { readonly behalf?: true };
+
 /** The caller as a commit names them, and how the index records them. */
 async function callerOf(
   context: Repo.Context,
-  answer: CanAnswer,
+  answer: Writer,
 ): Promise<{ readonly id: Repo.AccountId; readonly login: string }> {
   const id = answer.subject.accountId;
   if (id === null)
@@ -168,7 +175,7 @@ function note(
 
 async function commit(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   message: string,
   edits: readonly Commits.Edit[],
   /** The tip the write was planned at: a branch moved since is a 409. */
@@ -183,13 +190,16 @@ async function commit(
     edits,
     ...(expect === undefined ? {} : { expect }),
     ...(hook === undefined ? {} : { hook }),
+    ...(answer.behalf === true
+      ? { as: "issue" as const, role: answer.role }
+      : {}),
   });
 }
 
 /** POST /record/issues: an issue file in `project`'s issue folder, named for its title. */
 async function openIssue(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   input: Record_.NewIssue,
   now: number,
 ): Promise<Record_.Written> {
@@ -215,7 +225,7 @@ async function openIssue(
  */
 async function openIssues(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   inputs: readonly Record_.NewIssue[],
   now: number,
 ): Promise<Record_.IssuesWritten> {
@@ -329,7 +339,7 @@ function planIssue(
  */
 async function comment(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   input: Record_.NewComment,
   now: number,
 ): Promise<Record_.Written> {
@@ -347,8 +357,12 @@ async function comment(
     RecordText.commentPath(input.issue, caller.login, at, n),
   );
   const text = RecordText.commentText(input.body);
-  // The caller can write here (the commit needs it), so a `now` stands (issues-reach.ts).
-  const reach = IssuesReach.judgeReach(input.mentions, input.reach, true);
+  // A `now` stands from one who can write here (issues-reach.ts), and not from one githost commits for.
+  const reach = IssuesReach.judgeReach(
+    input.mentions,
+    input.reach,
+    answer.behalf !== true,
+  );
   const message =
     `Comment on ${issue.title}` + (await trailers(context, reach));
   const committed = await commit(
@@ -402,7 +416,7 @@ async function trailers(
  */
 async function readFiles(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   paths: readonly string[],
 ): Promise<
   {
@@ -430,7 +444,7 @@ async function readFiles(
 /** The file's text and blob at the branch's tip: one engine read. 404 without one. */
 async function readText(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   path: string,
 ): Promise<{ readonly text: string; readonly oid: string }> {
   const [f] = await readFiles(access, answer, [path]);
@@ -452,7 +466,7 @@ async function readText(
  */
 async function editIssue(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   input: Record_.IssueEdit,
   now: number,
 ): Promise<Record_.Written> {
@@ -545,7 +559,7 @@ async function editIssue(
  */
 async function promote(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   input: Record_.Promotion,
   now: number,
 ): Promise<Record_.Written> {
@@ -626,7 +640,7 @@ async function promote(
  */
 async function changeColumns(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   project: string,
   change: Record_.ColumnChange,
   now: number,
@@ -677,7 +691,12 @@ async function changeColumns(
   // The issue files in column `value` that this schema governs, on any branch: a project below with
   // a schema file of its own keeps its own columns.
   const inColumn = (value: string) => {
-    const found = RecordBoard.columnIssues(sql, project, schema.state.key, value);
+    const found = RecordBoard.columnIssues(
+      sql,
+      project,
+      schema.state.key,
+      value,
+    );
     const governs = new Map<string, boolean>();
     return {
       truncated: found.truncated,
@@ -832,8 +851,7 @@ async function changeColumns(
           "validation",
           `${f.path} is too large to rewrite here: rename the column with git`,
         );
-      if (RecordText.frontFirst(was, schema.state.key) !== renamed.from)
-        return;
+      if (RecordText.frontFirst(was, schema.state.key) !== renamed.from) return;
       const after = RecordText.withFront(was, {
         [schema.state.key]: renamed.to,
       });
@@ -866,7 +884,8 @@ function columnsMessage(
   renamed: { readonly from: string; readonly to: string } | undefined,
   where: string,
 ): string {
-  if ("add" in change) return `Add the ${change.add} column to ${where}'s board`;
+  if ("add" in change)
+    return `Add the ${change.add} column to ${where}'s board`;
   if ("remove" in change)
     return `Delete the ${change.remove} column from ${where}'s board`;
   if (renamed !== undefined)
@@ -882,7 +901,7 @@ function columnsMessage(
 /** DELETE /record/file: a comment file removed, as the caller. `base`: the blob they read. */
 async function deleteComment(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   path: string,
   base: string,
   now: number,
@@ -916,7 +935,7 @@ async function deleteComment(
  */
 async function closeFiles(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   job: Record_.CloseFiles,
   now: number,
 ): Promise<number> {
@@ -998,6 +1017,7 @@ async function closeFiles(
   }
 }
 
+export type { Writer };
 export {
   note,
   branchOf,

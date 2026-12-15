@@ -10,6 +10,7 @@ import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Record_ from "./record.ts";
 import * as RecordCounts from "./record-counts.ts";
+import * as RecordNumbers from "./record-numbers.ts";
 import * as RecordOps from "./record-ops.ts";
 import * as RecordViews from "./record-views.ts";
 import * as ViewsFile from "./record-views-file.ts";
@@ -441,7 +442,9 @@ async function routeRecord(
           type: "validation",
           message: "path: the file's path",
         });
-      return json(RecordOps.conversation(access, path, reader.role));
+      return json(
+        RecordOps.conversation(access, path, reader.role, reader.inside),
+      );
     }
   }
   throw new HttpError({
@@ -458,6 +461,58 @@ async function routeWrite(
   key: string,
 ): Promise<Response> {
   const { request, url } = routing;
+  // An issue's comments and state: by one who may push, or by githost for someone with a role here.
+  switch (key) {
+    case "POST /record/comments": {
+      const b = Parse.record(await readBody(request));
+      const issue = Parse.str(b["issue"], "issue");
+      return json(
+        await RecordWrites.comment(
+          access,
+          await RecordNumbers.writerOf(
+            access,
+            RecordNumbers.besideOf(issue),
+            "speak",
+          ),
+          {
+            issue,
+            body: Parse.within(
+              Parse.str(b["body"], "body"),
+              "body",
+              Parse.MAX_TEXT,
+            ),
+            mentions: Parse.mentionIds(b["mentions"], "mentions") ?? [],
+            reach: IssuesReach.parseReach(b["reach"]),
+          },
+          Date.now(),
+        ),
+        201,
+      );
+    }
+    case "PATCH /record/file": {
+      const edit = parseIssueEdit(await readBody(request));
+      return json(
+        await RecordWrites.editIssue(
+          access,
+          await RecordNumbers.editorOf(access, edit),
+          edit,
+          Date.now(),
+        ),
+      );
+    }
+    case "DELETE /record/file": {
+      const path = url.searchParams.get("path") ?? "";
+      return json(
+        await RecordWrites.deleteComment(
+          access,
+          await RecordNumbers.writerOf(access, path, "own"),
+          path,
+          oid(url.searchParams.get("base"), "base"),
+          Date.now(),
+        ),
+      );
+    }
+  }
   const answer = await can(access, "contents:write", {
     ref: "refs/heads/" + access.context.entity.defaultBranch,
   });
@@ -495,27 +550,6 @@ async function routeWrite(
       }
       return json(
         await RecordWrites.openIssue(access, answer, newIssue(project, b), now),
-        201,
-      );
-    }
-    case "POST /record/comments": {
-      const b = Parse.record(await readBody(request));
-      return json(
-        await RecordWrites.comment(
-          access,
-          answer,
-          {
-            issue: Parse.str(b["issue"], "issue"),
-            body: Parse.within(
-              Parse.str(b["body"], "body"),
-              "body",
-              Parse.MAX_TEXT,
-            ),
-            mentions: Parse.mentionIds(b["mentions"], "mentions") ?? [],
-            reach: IssuesReach.parseReach(b["reach"]),
-          },
-          now,
-        ),
         201,
       );
     }
@@ -611,25 +645,6 @@ async function routeWrite(
         201,
       );
     }
-    case "PATCH /record/file":
-      return json(
-        await RecordWrites.editIssue(
-          access,
-          answer,
-          parseIssueEdit(await readBody(request)),
-          now,
-        ),
-      );
-    case "DELETE /record/file":
-      return json(
-        await RecordWrites.deleteComment(
-          access,
-          answer,
-          url.searchParams.get("path") ?? "",
-          oid(url.searchParams.get("base"), "base"),
-          now,
-        ),
-      );
   }
   throw new HttpError({
     status: 404,

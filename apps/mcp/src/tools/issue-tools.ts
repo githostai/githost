@@ -487,7 +487,7 @@ const comment: Tool = {
   name: "comment",
   title: "Comment on an issue",
   description:
-    "Adds a comment as you to an issue or a pull request's conversation. @mentions notify who they name.",
+    "Adds a comment as you to an issue or a pull request's conversation. @mentions notify who they name. Where the issue is a file, so is your comment, and deleting it later leaves it in the repository's history and every clone: never put a secret in one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -577,7 +577,8 @@ const editComment: Tool = {
 const deleteComment: Tool = {
   name: "delete_comment",
   title: "Delete a comment",
-  description: "Deletes a comment as you.",
+  description:
+    "Deletes a comment as you. A comment in a file leaves the page, not the repository's history.",
   inputSchema: object({ repo: S.repo, comment: S.comment }, [
     "repo",
     "comment",

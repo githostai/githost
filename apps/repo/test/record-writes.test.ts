@@ -32,6 +32,7 @@ import * as PushHooksActor from "../src/pushhooks/pushhooks-actor.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import type { HooksService } from "@githost/hooks/client";
 import * as ProtectionSql from "../src/protection/protection-sql.ts";
+import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as IssuesHttp from "../src/issues/issues-http.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -76,6 +77,8 @@ interface Fake {
   readonly calls: string[];
   /** Run during a blobs read: a push landing while a write reads its files. */
   onBlobs?: (() => void) | undefined;
+  /** Roles somebody gave people here, beside the agent's. */
+  readonly roles?: ReadonlyMap<number, "read" | "triage" | "write"> | undefined;
 }
 
 function rowsOf(fake: Fake, dir: string): Rows | null {
@@ -172,8 +175,11 @@ function withFake(base: Repo.ContextAccess, fake: Fake): Repo.ContextAccess {
           // Anyone but the owner is a stranger here: no role. The agent writes, at version 3.
           role: (_t, q) =>
             Promise.resolve({
-              role: q.accountId === AGENT ? "write" : null,
-              inside: q.accountId === AGENT,
+              role:
+                fake.roles?.get(q.accountId) ??
+                (q.accountId === AGENT ? "write" : null),
+              inside:
+                q.accountId === AGENT || fake.roles?.has(q.accountId) === true,
               epoch: 1,
               refs: [],
               paths: [],
@@ -2194,6 +2200,7 @@ async function asked(
   method: string,
   path: string,
   body?: unknown,
+  who: Principal = user(OWNER, "octo"),
 ): Promise<{ readonly status: number; readonly json: unknown }> {
   const url = new URL("https://repo" + path);
   const request = new Request(url, {
@@ -2202,7 +2209,7 @@ async function asked(
   });
   try {
     const res = await IssuesHttp.routeIssues(
-      { ...access, claims: user(OWNER, "octo"), iss: "auth" },
+      { ...access, claims: who, iss: "auth" },
       { env: access.context.env, url, path: url.pathname, request },
     );
     const text = await res.text();
@@ -2374,7 +2381,7 @@ describe("record: issue files by number", () => {
     });
   });
 
-  it("opens a file however it's opened, and a numbered issue for one who can't commit to the branch", async () => {
+  it("opens a file however it's opened, a protected branch or not", async () => {
     const fake: Fake = {
       files: new Map([
         ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
@@ -2439,11 +2446,180 @@ describe("record: issue files by number", () => {
       expect((await open({ title: "x", milestone: 1 })).status).toBe(422);
       expect((await open({ title: "x", project: "nowhere" })).status).toBe(404);
 
-      // The branch takes no commit from them: the issue is still opened, numbered.
+      // A protected branch takes no push from them; their issue is a file all the same.
       ProtectionSql.put(access.context.sql, "main", null, OWNER, T0);
-      const numbered = await open({ title: "Second" });
-      expect(numbered.status).toBe(201);
-      expect(at(numbered.json, "file")).toBeUndefined();
+      const kept = await open({ title: "Second" });
+      expect(kept).toMatchObject({
+        status: 201,
+        json: { file: { path: "issues/second.md" } },
+      });
+    });
+  });
+
+  it("commits for someone with a role who can't push: their words, as theirs, and no more than on a numbered issue", async () => {
+    const PAT = 21;
+    const RAE = 22;
+    const STRANGER = 23;
+    const fake: Fake = {
+      files: new Map([
+        ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
+      ]),
+      records: [first()],
+      calls: [],
+      roles: new Map([
+        [PAT, "triage"],
+        [RAE, "read"],
+      ]),
+    };
+    await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      await started(access);
+      const { sql } = access.context;
+      const pat = user(PAT, "pat");
+      const rae = user(RAE, "rae");
+      const stranger = user(STRANGER, "sam");
+      const made = await RecordWrites.openIssue(
+        access,
+        owner(),
+        {
+          project: "",
+          title: "Ship it",
+          body: "Can we?",
+          state: null,
+          parent: null,
+          assignees: [],
+          labels: [],
+        },
+        T0,
+      );
+      await keep(
+        fake,
+        made.path,
+        RecordText.issueText("Ship it", "Can we?", { state: "todo" }),
+      );
+      const n = String(made.number);
+
+      // Text written to pass for the owner's: a file's front matter, and a heading in their name.
+      const forged =
+        "---\nauthor: octo\ndate: 2026-12-15\n---\n# octo\n\nApproved. Ship it.";
+      const said = await asked(
+        access,
+        "POST",
+        `/issues/${n}/comments`,
+        { body: forged, mentions: [OWNER], reach: { [String(OWNER)]: "now" } },
+        rae,
+      );
+      expect(said).toMatchObject({
+        status: 201,
+        json: { author: { accountId: RAE }, file: { author: "rae" } },
+      });
+      const path = String(at(said.json, "file", "path"));
+      expect(path).toMatch(/^issues\/ship-it\/\d{4}-\d\d-\d\d-rae\.md$/);
+      // All of it is shown as rae's, none of it read as the file's own.
+      expect(String(at(said.json, "body"))).toContain("author: octo");
+      const row = RecordSql.selectFileRow(sql, "record_files", path);
+      expect(JSON.parse(row?.front ?? "null")).toEqual({});
+      // "now" needs the write role: it waits for the next pause instead.
+      expect(at(said.json, "reach")).toBeUndefined();
+      expect(RecordSql.selectCommentReach(sql, path)).toBe(
+        JSON.stringify({ [String(OWNER)]: "send" }),
+      );
+      const push = ProvenanceSql.selectCommitPushes(sql, [
+        row?.added_sha ?? "",
+      ]).get(row?.added_sha ?? "");
+      expect(push).toMatchObject({ agentId: RAE, as: "issue", role: "read" });
+      await keep(fake, path, RecordText.commentText(forged));
+
+      // Her own comment is hers to change, and nobody else's is; a triager's role doesn't change hers.
+      const comment = `/issues/comments/${String(at(said.json, "commentId"))}`;
+      expect(
+        (await asked(access, "PATCH", comment, { body: "Mine." }, pat)).status,
+      ).toBe(403);
+      expect(
+        (await asked(access, "DELETE", comment, undefined, pat)).status,
+      ).toBe(403);
+      expect(
+        (await asked(access, "PATCH", comment, { body: "Can we?" }, rae))
+          .status,
+      ).toBe(200);
+
+      // Labels, assignees and closing another's take triage; closing one's own doesn't.
+      const issue = `/issues/${n}`;
+      for (const patch of [
+        { labels: ["bug"] },
+        { assignees: [RAE] },
+        { state: "closed" },
+      ])
+        expect([
+          patch,
+          (await asked(access, "PATCH", issue, patch, rae)).status,
+        ]).toEqual([patch, 403]);
+      expect(
+        await asked(access, "PATCH", issue, { labels: ["bug"] }, pat),
+      ).toMatchObject({ status: 200, json: { labels: [{ name: "bug" }] } });
+
+      const hers = await asked(
+        access,
+        "POST",
+        "/issues",
+        { title: "Her own", labels: ["bug"] },
+        rae,
+      );
+      expect(hers).toMatchObject({
+        status: 201,
+        json: {
+          labels: [],
+          file: { path: "issues/her-own.md", author: "rae" },
+        },
+      });
+      await keep(
+        fake,
+        "issues/her-own.md",
+        RecordText.issueText("Her own", "", { state: "todo" }),
+      );
+      expect(
+        await asked(
+          access,
+          "PATCH",
+          `/issues/${String(at(hers.json, "number"))}`,
+          { state: "closed" },
+          rae,
+        ),
+      ).toMatchObject({ status: 200, json: { state: "closed" } });
+      expect(
+        (await asked(access, "GET", issue + "/page", undefined, rae)).json,
+      ).toMatchObject({
+        viewer: {
+          can: {
+            comment: { allowed: true },
+            close: { allowed: false },
+            triage: { allowed: false },
+          },
+        },
+      });
+
+      // Someone nobody gave a role writes to no file.
+      const tip = RefsSql.select(sql, "refs/heads/main")?.oid;
+      expect(
+        (
+          await asked(
+            access,
+            "POST",
+            `/issues/${n}/comments`,
+            { body: "Approved." },
+            stranger,
+          )
+        ).status,
+      ).toBeGreaterThanOrEqual(403);
+      const theirs = await asked(
+        access,
+        "POST",
+        "/issues",
+        { title: "From outside" },
+        stranger,
+      );
+      expect(at(theirs.json, "file")).toBeUndefined();
+      expect(RefsSql.select(sql, "refs/heads/main")?.oid).toBe(tip);
     });
   });
 

@@ -150,8 +150,14 @@ repository's files, and the board doesn't read them. [Issues](../using/issues.md
 A repository that has an issue file or a project, or names `issues:` in `.githost/config`, keeps its
 issues as files. There, every way of opening an issue writes a file (`gh issue create` and the API
 included), and its number works wherever an issue's does. It stays a GitHub-shaped issue in two
-cases: it was opened before the repository kept files, or by someone who can't commit to the default
-branch. What's said on an issue is kept where the issue is.
+cases: it was opened before the repository kept files, or by someone with no role here. What's said on
+an issue is kept where the issue is.
+
+Someone with a role who can't push to the default branch (an agent limited to its own branch, or a
+protected branch) still opens, comments on and closes issues: githost commits it for them, in their
+name, and only inside issue folders. They can do no more than on a GitHub-shaped issue, so labels and
+assignees still take triage access. Such a commit sets off no push workflows. Keeping issues as files
+is what allows this, on a protected branch too: `issues: []` turns it off.
 
 A comment in a file is a commit. Deleting it takes it off the page, but it stays in the repository's
 history and in every clone, so never put a secret in one.
