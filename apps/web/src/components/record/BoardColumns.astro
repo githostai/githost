@@ -185,6 +185,7 @@ const newIssue = (state: string | null) => `${repoPath(repo)}/issues/new?${new U
                       focus: steer.focus === card.path,
                       first: steer.focus === card.path ? steer.first : undefined,
                     } : undefined}
+                    held={steer !== undefined ? card.held : null}
                   />
                 ))}
               </ol>

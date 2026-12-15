@@ -35,6 +35,7 @@ import { MIGRATED } from "../src/protection/protection.ts";
 import * as ProtectionSql from "../src/protection/protection-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
+import * as RecordHttp from "../src/record/record-http.ts";
 import * as IssuesHttp from "../src/issues/issues-http.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
@@ -916,11 +917,28 @@ describe("record: writes", () => {
           "comment",
           "allowed",
         );
+      // Why the board won't move its card, for one who can write here: nothing, then each thing that
+      // can happen to its branch.
+      const held: unknown[] = [];
+      const board = async () => {
+        const { json } = await asked(
+          access,
+          "GET",
+          "/record/board?project=api",
+        );
+        const card = (json as Record_.Board).columns
+          .flatMap((c) => c.cards)
+          .find((c) => c.path === path);
+        held.push([card?.movable, card?.held]);
+      };
+      await board();
       const before = tipOf("project/api");
       lock("project/api", true);
+      await board();
       const behalf: unknown[] = [(await says()).status, await offered()];
       const unmoved = tipOf("project/api") === before;
       lock("project/api", false);
+      await board();
       lock("main", true);
       const theirs = await says();
       behalf.push(theirs.status, await offered());
@@ -951,12 +969,14 @@ describe("record: writes", () => {
           true,
         ),
       );
+      await board();
       const afterGone = [
         await refused(RecordWrites.comment(access, owner(), said, T0 + 2_600)),
         (await says()).status,
       ];
       return {
         behalf,
+        held,
         unmoved,
         moved,
         theirBranch,
@@ -974,6 +994,15 @@ describe("record: writes", () => {
     });
     expect(out.refusedThere).toEqual([403, 403, 403]);
     expect(out.behalf).toEqual([403, false, 201, true]);
+    expect(out.held).toEqual([
+      [true, null],
+      [false, "project/api is locked, so nothing on it changes."],
+      [
+        false,
+        "It's on project/api, and you can't commit to project/api directly.",
+      ],
+      [false, "Its branch, project/api, is gone."],
+    ]);
     expect([out.unmoved, out.moved, out.theirBranch]).toEqual([
       true,
       true,
@@ -2497,7 +2526,10 @@ async function asked(
     body: body === undefined ? null : JSON.stringify(body),
   });
   try {
-    const res = await IssuesHttp.routeIssues(
+    const route = path.startsWith("/record")
+      ? RecordHttp.routeRecord
+      : IssuesHttp.routeIssues;
+    const res = await route(
       { ...access, claims: who, iss: "auth" },
       { env: access.context.env, url, path: url.pathname, request },
     );

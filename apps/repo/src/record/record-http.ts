@@ -9,6 +9,7 @@ import { can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Record_ from "./record.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import type * as RecordBoard from "./record-board.ts";
 import * as RecordCounts from "./record-counts.ts";
 import * as RecordNumbers from "./record-numbers.ts";
@@ -453,28 +454,40 @@ async function routeRecord(
 }
 
 /**
- * Whether a caller can() let write may commit to a path on a branch (null: the default one), as a
- * page of cards asks of each: every branch judged once, by what can() already read.
+ * Why a caller can() let write can't commit to a path on a branch (null: the default one), as a page
+ * of cards asks of each: every branch judged once, by what can() already read.
  */
 function writesOf(
   access: Repo.ContextAccess,
   answer: CanAnswer,
 ): RecordBoard.Writes {
-  const judged = new Map<string, boolean>();
-  return (path, branch) => {
-    const ref = "refs/heads/" + (branch ?? access.context.entity.defaultBranch);
-    let open = judged.get(ref);
-    if (open === undefined) {
-      try {
-        answer.on(ref);
-        open = true;
-      } catch (error) {
-        if (!(error instanceof HttpError)) throw error;
-        open = false;
-      }
-      judged.set(ref, open);
+  const { context } = access;
+  const judged = new Map<string, string | null>();
+  const judge = (branch: string, ref: string): string | null => {
+    if (RefsSql.select(context.sql, ref) === undefined)
+      return `Its branch, ${branch}, is gone.`;
+    if (RecordWrites.isLocked(context, branch))
+      return `${branch} is locked, so nothing on it changes.`;
+    try {
+      answer.on(ref);
+      return null;
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return `It's on ${branch}, and you can't commit to ${branch} directly.`;
     }
-    return open && answer.paths.check(ref, [path], true).ok;
+  };
+  return (path, on) => {
+    const branch = on ?? context.entity.defaultBranch;
+    const ref = "refs/heads/" + branch;
+    let held = judged.get(ref);
+    if (held === undefined) {
+      held = judge(branch, ref);
+      judged.set(ref, held);
+    }
+    if (held !== null) return held;
+    return answer.paths.check(ref, [path], true).ok
+      ? null
+      : "Your access here doesn't reach this file.";
   };
 }
 

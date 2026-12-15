@@ -184,8 +184,17 @@ type CardRow = {
   readonly total: number;
 };
 
-/** Whether the viewer may write a path on a branch (null: the default one). */
-type Writes = (path: string, branch: string | null) => boolean;
+/** Why the viewer can't write a path on a branch (null: the default one), as a sentence; null when they may. */
+type Writes = (path: string, branch: string | null) => string | null;
+
+/** Whether the page offers to move a card, and why not where the viewer writes here but not to it. */
+function moves(
+  writes: Writes | null,
+  card: { readonly path: string; readonly branch: string | null },
+): { readonly movable: boolean; readonly held: string | null } {
+  const held = writes === null ? null : writes(card.path, card.branch);
+  return { movable: writes !== null && held === null, held };
+}
 
 /**
  * A project's board: three bounded queries (the unlisted states, the cards a column shows, and the
@@ -367,7 +376,7 @@ function readBoard(
         }),
       ),
       ...family(r.path, r.project),
-      movable: writes !== null && writes(r.path, r.branch),
+      ...moves(writes, r),
     });
   }
   const columns: Record_.Column[] = [];
@@ -421,7 +430,8 @@ function readBoard(
     description: descriptionOf(sql, project),
     columnsEditable:
       writes !== null &&
-      writes(RecordSchema.columnsFile(project, issuesFolder, schema), null),
+      writes(RecordSchema.columnsFile(project, issuesFolder, schema), null) ===
+        null,
   };
 }
 
@@ -1055,6 +1065,7 @@ function columnTops(
 
 export type { ItemKeys, NamedParent, Writes };
 export {
+  moves,
   columnTops,
   DATE,
   PATH_END,

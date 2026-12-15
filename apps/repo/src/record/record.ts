@@ -495,6 +495,8 @@ interface Card {
    * their path grants reach the file there. A hint, as ListCard's is.
    */
   readonly movable: boolean;
+  /** Why not, as a sentence to show, where the viewer writes here but not to this file: its branch is locked, protected or gone, or their access doesn't reach it. */
+  readonly held: string | null;
   /**
    * Its own project's schema, when a project below the page has one that isn't the page's: the
    * keys a move writes. Null when the page's schema applies.
@@ -735,6 +737,8 @@ interface ListCard {
    * still catching up can still refuse the write itself, which says why.
    */
   readonly movable: boolean;
+  /** Why not, as a sentence to show, where the viewer writes here but not to this file: its branch is locked, protected or gone, or their access doesn't reach it. */
+  readonly held: string | null;
 }
 
 /** GET /record/board?layout=list: dated cards by start, then due, then path; then, with include=undated, open undated cards by path. */

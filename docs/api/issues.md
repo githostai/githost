@@ -175,6 +175,7 @@ type Card = { path: string; project: string; title: string;
               due: string | null;          // the date it's needed by (Due dates); null without one
               past_due: boolean;           // open, and its date has passed
               schema: { project: string; column: string; order: string; due: string; states: string[] } | null;   // its own project's schema, when a project below the page has one: what it's placed and moved by. Null: the page's
+              held: string | null;         // why not, as a sentence, where the viewer writes here but not to this file: its branch is locked, protected or gone, or their access doesn't reach it
               movable: boolean };          // may the viewer write its file on the branch it's on (protection, and path grants: auth.md)? The board page's Move menu shows only where it is
 type Description = { path: string; markdown: string; truncated: boolean; branch: string | null };
 type Board = {

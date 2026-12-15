@@ -2539,6 +2539,7 @@ export class RepoDomain {
         parent: null,
         children: null,
         movable: writes,
+        held: null,
         schema: null,
         ...extra,
       });

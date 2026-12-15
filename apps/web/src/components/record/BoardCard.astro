@@ -10,7 +10,8 @@
  *
  * Steering: the Move menu (⋯) for someone who may reorder, the way every move can be made with one
  * press, a keyboard or a screen reader, and without JavaScript. With JavaScript the card also drags
- * (BoardDrag): `data-path` and `data-title` say what it is, and Space on its link picks it up.
+ * (BoardDrag): `data-path` and `data-title` say what it is, and Space on its link picks it up. A card
+ * they can't move, among others they can, has a lock there instead, which says why (`held`).
  *
  * @example <BoardCard repo="acme/plans" card={card} base="main" page="" me="ada" />
  */
@@ -60,8 +61,10 @@ interface Props {
     /** In an assignee's lane: whose lane it's in (null: nobody's) and whom it can go to instead. */
     lane?: { from: string | null; to: string[] } | undefined;
   } | undefined;
+  /** Why this card can't be moved, for someone who moves others here: said where its Move menu would be. */
+  held?: string | null;
 }
-const { repo, card, base, page, me, next = false, nextWord = "Next", stateWord, landed = false, steer, hide = new Set<CardField>() } = Astro.props;
+const { repo, card, base, page, me, next = false, nextWord = "Next", stateWord, landed = false, steer, held = null, hide = new Set<CardField>() } = Astro.props;
 const shows = (f: CardField) => !hide.has(f);
 const parent = shows("parent") ? card.parent : null;
 const progress = shows("progress") && card.children !== null && card.children.total > 0 ? card.children : null;
@@ -74,7 +77,7 @@ const from = shows("project") && card.project !== page ? (page !== "" && card.pr
 const people = shows("assignees") ? card.assignees.map((a) => a.replace(/^@/, "")) : [];
 const facts = due !== null || progress !== null || labels.length > 0 || people.length > 0 || stateWord !== undefined;
 ---
-<li class:list={["board-card", { steer: steer !== undefined, next, landed }]} data-path={card.path} data-title={card.title} data-rank={rankNumber(card.rank)} data-movable={steer !== undefined ? "" : undefined}>
+<li class:list={["board-card", { steer: steer !== undefined || held !== null, next, landed }]} data-path={card.path} data-title={card.title} data-rank={rankNumber(card.rank)} data-movable={steer !== undefined ? "" : undefined}>
   {(next || parent !== null) && (
     <p class="board-card-top small">
       {next && <span class="board-next-t">{nextWord}</span>}
@@ -142,6 +145,11 @@ const facts = due !== null || progress !== null || labels.length > 0 || people.l
       </form>
     </Menu>
   )}
+  {steer === undefined && held !== null && (
+    <Menu label={`Why “${card.title}” can't be moved`} icon="lock" align="end" summaryClass="btn btn-sm btn-invisible board-move-b" class="board-move">
+      <p class="board-held small">Can't be moved. {held}</p>
+    </Menu>
+  )}
 </li>
 <style>
   .board-card { position: relative; display: grid; gap: var(--space-2); padding: var(--space-3) var(--sheet-inset); background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-card); box-shadow: 0 1px 0 color-mix(in srgb, var(--fg-default) 4%, transparent); }
@@ -180,6 +188,7 @@ const facts = due !== null || progress !== null || labels.length > 0 || people.l
   .board-move-menu button:disabled { color: var(--fg-subtle); cursor: default; background: none; }
   .board-move-h { margin: var(--space-1) var(--space-3) 0; padding-top: var(--space-2); border-top: 1px solid var(--border-muted); }
   .board-move-h.first { margin-top: 0; padding-top: var(--space-1); border-top: 0; }
+  .board-held { margin: 0; padding: var(--space-2) var(--space-3); max-width: 16rem; }
   .board-move-note { margin: var(--space-1) var(--space-3) var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--border-muted); max-width: 13rem; }
   /* A goal's children, done of all, with a thin bar: an outline track (readable at 0) and a solid fill. */
   .board-progress { display: inline-flex; align-items: center; gap: var(--space-1); }

@@ -1844,7 +1844,7 @@ describe("record: the board, similar issues, and decision files", () => {
         me: undefined,
         undated: false,
         after: null,
-        writes: () => true,
+        writes: () => null,
       };
       const first = RecordOps.list(access, "", now, ask);
       return {
@@ -3793,23 +3793,13 @@ describe("record: what web's board reads of a card's family and the page (web-co
       await RecordOps.compute(access, T0);
       const now = Date.UTC(2026, 11, 15);
       return {
-        writer: RecordOps.board(
-          access,
-          "",
-          null,
-          now,
-          null,
-          (p, branch) => p !== "issues/b.md" && branch === null,
+        writer: RecordOps.board(access, "", null, now, null, (p, branch) =>
+          p !== "issues/b.md" && branch === null ? null : "Held: " + p,
         ),
-        onBranches: RecordOps.board(access, "", null, now, null, () => true),
+        onBranches: RecordOps.board(access, "", null, now, null, () => null),
         reader: RecordOps.board(access, "", null, now),
-        app: RecordOps.board(
-          access,
-          "app",
-          null,
-          now,
-          null,
-          (p) => !p.startsWith("app/"),
+        app: RecordOps.board(access, "app", null, now, null, (p) =>
+          p.startsWith("app/") ? "Out of reach." : null,
         ),
       };
     });
@@ -3822,6 +3812,7 @@ describe("record: what web's board reads of a card's family and the page (web-co
               parent: x.parent,
               children: x.children,
               movable: x.movable,
+              held: x.held,
               schema: x.schema,
             },
           ]),
@@ -3832,24 +3823,28 @@ describe("record: what web's board reads of a card's family and the page (web-co
         parent: null,
         children: { total: 3, closed: 2, late: 1 },
         movable: true,
+        held: null,
         schema: null,
       },
       "issues/a.md": {
         parent: { path: "issues/epic.md", title: "Epic" },
         children: null,
         movable: true,
+        held: null,
         schema: null,
       },
       "issues/b.md": {
         parent: { path: "issues/epic.md", title: "Epic" },
         children: null,
         movable: false,
+        held: "Held: issues/b.md",
         schema: null,
       },
       "app/issues/c.md": {
         parent: { path: "issues/epic.md", title: "Epic" },
         children: null,
         movable: true,
+        held: null,
         schema: {
           project: "app",
           column: "stage",
@@ -3862,6 +3857,7 @@ describe("record: what web's board reads of a card's family and the page (web-co
         parent: { path: "gone.md", title: null },
         children: null,
         movable: true,
+        held: null,
         schema: null,
       },
       // On a branch this viewer can't write.
@@ -3869,6 +3865,7 @@ describe("record: what web's board reads of a card's family and the page (web-co
         parent: null,
         children: null,
         movable: false,
+        held: "Held: issues/e.md",
         schema: null,
       },
     });
