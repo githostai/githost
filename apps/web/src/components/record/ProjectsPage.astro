@@ -62,7 +62,7 @@ const projectLabel = (x: string) => (project !== "" && x.startsWith(`${project}/
 const mine = f.mine || (p.me !== undefined && f.assignee !== null && f.assignee.replace(/^@/, "").toLowerCase() === p.me.toLowerCase());
 // Filters set by the shortcuts (assignee, label, project; Mine is an assignee): the phone's Filter says how many.
 const setCount = [f.assignee, f.label, f.project].filter((v) => v !== null).length;
-const steer = p.canSteer ? { action: p.action, focus: p.error === undefined ? p.moved?.path : undefined } : undefined;
+const steer = p.canSteer ? { action: p.action, focus: p.error === undefined ? p.moved?.path : undefined, first: p.error === undefined ? p.moved?.first : undefined } : undefined;
 const startId = p.canStart ? "start-project" : undefined;
 const folders = p.projects.map((x) => x.path).filter((x) => x !== "");
 const LANES: [Lanes, string][] = [["none", "None"], ["assignee", "Assignee"], ["project", "Project"], ["parent", "Goal"]];
