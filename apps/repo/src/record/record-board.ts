@@ -184,6 +184,9 @@ type CardRow = {
   readonly total: number;
 };
 
+/** Whether the viewer may write a path on a branch (null: the default one). */
+type Writes = (path: string, branch: string | null) => boolean;
+
 /**
  * A project's board: three bounded queries (the unlisted states, the cards a column shows, and the
  * columns' sums when the schema has number fields) and one for the shown cards' comment counts. `project` must be a project ("" the root); `due`, YYYY-MM-DD.
@@ -196,8 +199,8 @@ function readBoard(
   now: number,
   /** A view's written query (view-query), and whom `@me` is: the viewer's login. */
   view: { readonly q: string; readonly me: string | undefined } | null = null,
-  /** Whether the viewer may write a path on the default branch; null when they can't write at all. */
-  writes: ((path: string) => boolean) | null = null,
+  /** Null when the viewer can't write at all. */
+  writes: Writes | null = null,
 ): Record_.Board {
   const pending = RecordSql.metaGet(sql, "issues_cursor") !== undefined;
   const builtFrom = RecordSql.metaGet(sql, "issues_from") ?? null;
@@ -364,7 +367,7 @@ function readBoard(
         }),
       ),
       ...family(r.path, r.project),
-      movable: writes !== null && r.branch === null && writes(r.path),
+      movable: writes !== null && writes(r.path, r.branch),
     });
   }
   const columns: Record_.Column[] = [];
@@ -418,7 +421,7 @@ function readBoard(
     description: descriptionOf(sql, project),
     columnsEditable:
       writes !== null &&
-      writes(RecordSchema.columnsFile(project, issuesFolder, schema)),
+      writes(RecordSchema.columnsFile(project, issuesFolder, schema), null),
   };
 }
 
@@ -1050,7 +1053,7 @@ function columnTops(
   return out;
 }
 
-export type { ItemKeys, NamedParent };
+export type { ItemKeys, NamedParent, Writes };
 export {
   columnTops,
   DATE,

@@ -1808,7 +1808,7 @@ describe("record: the board, similar issues, and decision files", () => {
         me: undefined,
         undated: false,
         after: null,
-        canWrite: true,
+        writes: () => true,
       };
       const first = RecordOps.list(access, "", now, ask);
       return {
@@ -1830,7 +1830,7 @@ describe("record: the board, similar issues, and decision files", () => {
         reader: RecordOps.list(access, "", now, {
           ...ask,
           q: "label:none",
-          canWrite: false,
+          writes: null,
         }),
       };
     });
@@ -3763,8 +3763,9 @@ describe("record: what web's board reads of a card's family and the page (web-co
           null,
           now,
           null,
-          (p) => p !== "issues/b.md",
+          (p, branch) => p !== "issues/b.md" && branch === null,
         ),
+        onBranches: RecordOps.board(access, "", null, now, null, () => true),
         reader: RecordOps.board(access, "", null, now),
         app: RecordOps.board(
           access,
@@ -3827,7 +3828,7 @@ describe("record: what web's board reads of a card's family and the page (web-co
         movable: true,
         schema: null,
       },
-      // On a branch: the board can't move it on the default one.
+      // On a branch this viewer can't write.
       "issues/e.md": {
         parent: null,
         children: null,
@@ -3841,6 +3842,8 @@ describe("record: what web's board reads of a card's family and the page (web-co
       truncated: false,
       branch: null,
     });
+    // A card on a branch the viewer can write moves there.
+    expect(cards(out.onBranches)["issues/e.md"]?.movable).toBe(true);
     expect(out.writer.columnsEditable).toBe(true);
     expect(
       out.reader.columns.flatMap((c) => c.cards.map((x) => x.movable)),

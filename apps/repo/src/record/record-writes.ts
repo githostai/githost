@@ -54,8 +54,51 @@ async function callerOf(
   return { id, login };
 }
 
-function branchOf(context: Repo.Context): string {
-  return context.entity.defaultBranch;
+/**
+ * Who a record write is by, and the branch it goes to, judged together (writerOf): the write reads,
+ * commits and notes there, so what was judged is what's written.
+ */
+interface Writer extends CanAnswer {
+  readonly branch: string;
+}
+
+/**
+ * What a write is to: a file the index holds, a new issue in a project, or the record's own (a
+ * board's columns, its views, closing issues), which the default branch holds.
+ */
+type Target =
+  | { readonly path: string }
+  | { readonly project: string }
+  | "record";
+
+/**
+ * The branch a write to `to` goes to (docs/api/issues.md, "Where a project's issues are read"): the
+ * one its file was read from, or a new issue's project's own. The default branch otherwise, and
+ * where the index names a branch that's gone since.
+ */
+function branchOf(context: Repo.Context, to: Target): string {
+  const { sql, entity } = context;
+  const own =
+    to === "record"
+      ? null
+      : "path" in to
+        ? RecordSql.selectFileRow(sql, "record_files", to.path)?.branch
+        : RecordSql.selectProject(sql, to.project)?.project.branch?.name;
+  return own !== undefined &&
+    own !== null &&
+    RefsSql.select(sql, "refs/heads/" + own) !== undefined
+    ? own
+    : entity.defaultBranch;
+}
+
+/** The caller as a writer of `to`, or can()'s refusal of its branch. */
+function writerOf(
+  context: Repo.Context,
+  answer: CanAnswer,
+  to: Target,
+): Writer {
+  const branch = branchOf(context, to);
+  return { ...answer, bypass: answer.on("refs/heads/" + branch), branch };
 }
 
 function issuesFolder(context: Repo.Context): string {
@@ -102,6 +145,7 @@ interface Noted {
 /** The commit's files into the index at once (noted), as the record pass would read them. */
 function note(
   context: Repo.Context,
+  branch: string,
   caller: { readonly id: Repo.AccountId; readonly login: string },
   committed: Commits.Committed,
   message: string,
@@ -141,11 +185,16 @@ function note(
       }
       const { front, body } = RecordText.frontMatter(f.text);
       const cut = RecordText.bodyOf(body);
+      // A write settles nothing between the branches: a merge does.
+      const diverged =
+        RecordSql.selectFileRow(sql, "record_files", f.path)?.diverged === 1;
       const file: CodeRecordFile = {
         path: f.path,
         project: f.project,
         kind: f.kind,
         oid,
+        ...(branch === context.entity.defaultBranch ? {} : { branch }),
+        ...(diverged ? { diverged } : {}),
         ...(f.issue === undefined ? {} : { issue: f.issue }),
         title: RecordText.titleOf(front, body, f.path),
         front: Object.fromEntries(
@@ -168,7 +217,7 @@ function note(
 
 async function commit(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   message: string,
   edits: readonly Commits.Edit[],
   /** The tip the write was planned at: a branch moved since is a 409. */
@@ -176,9 +225,8 @@ async function commit(
   /** A `pushed` hook's own write, by its name (Commits.Request.hook). */
   hook?: string,
 ): Promise<Commits.Committed> {
-  const branch = branchOf(access.context);
   return CommitsOps.commitFiles(access, answer, {
-    branch,
+    branch: answer.branch,
     message,
     edits,
     ...(expect === undefined ? {} : { expect }),
@@ -189,18 +237,19 @@ async function commit(
 /** POST /record/issues: an issue file in `project`'s issue folder, named for its title. */
 async function openIssue(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   input: Record_.NewIssue,
   now: number,
 ): Promise<Record_.Written> {
   const { context } = access;
+  const answer = writerOf(context, asked, { project: input.project });
   const caller = await callerOf(context, answer);
   const planned = planIssue(context, input, new Set());
   const message = `Open ${input.title.trim()}`;
   const committed = await commit(access, answer, message, [
     { path: planned.path, content: encoder.encode(planned.text), base: null },
   ]);
-  note(context, caller, committed, message, [planned], now);
+  note(context, answer.branch, caller, committed, message, [planned], now);
   return {
     path: planned.path,
     commit: committed.commit,
@@ -215,11 +264,14 @@ async function openIssue(
  */
 async function openIssues(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   inputs: readonly Record_.NewIssue[],
   now: number,
 ): Promise<Record_.IssuesWritten> {
   const { context } = access;
+  const answer = writerOf(context, asked, {
+    project: inputs[0]?.project ?? "",
+  });
   if (inputs.length === 0 || inputs.length > Record_.ISSUES_BATCH)
     fail(
       422,
@@ -248,7 +300,7 @@ async function openIssues(
       base: null,
     })),
   );
-  note(context, caller, committed, message, planned, now);
+  note(context, answer.branch, caller, committed, message, planned, now);
   return {
     commit: committed.commit,
     issues: planned.map((p) => ({
@@ -329,11 +381,12 @@ function planIssue(
  */
 async function comment(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   input: Record_.NewComment,
   now: number,
 ): Promise<Record_.Written> {
   const { context } = access;
+  const answer = writerOf(context, asked, { path: input.issue });
   const issue = RecordSql.selectFileRow(
     context.sql,
     "record_files",
@@ -359,6 +412,7 @@ async function comment(
   );
   note(
     context,
+    answer.branch,
     caller,
     committed,
     message,
@@ -402,7 +456,7 @@ async function trailers(
  */
 async function readFiles(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Pick<Writer, "subject" | "branch">,
   paths: readonly string[],
 ): Promise<
   {
@@ -413,8 +467,8 @@ async function readFiles(
 > {
   const { context } = access;
   const tip =
-    RefsSql.select(context.sql, "refs/heads/" + branchOf(context))?.oid ??
-    fail(404, "not-found", "the default branch has no commits");
+    RefsSql.select(context.sql, "refs/heads/" + answer.branch)?.oid ??
+    fail(404, "not-found", `${answer.branch} has no commits`);
   const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
     await codeGrant(context, answer.subject.accountId),
     "blobs",
@@ -430,7 +484,7 @@ async function readFiles(
 /** The file's text and blob at the branch's tip: one engine read. 404 without one. */
 async function readText(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  answer: Writer,
   path: string,
 ): Promise<{ readonly text: string; readonly oid: string }> {
   const [f] = await readFiles(access, answer, [path]);
@@ -452,11 +506,12 @@ async function readText(
  */
 async function editIssue(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   input: Record_.IssueEdit,
   now: number,
 ): Promise<Record_.Written> {
   const { context } = access;
+  const answer = writerOf(context, asked, { path: input.path });
   const row = RecordSql.selectFileRow(context.sql, "record_files", input.path);
   if (row === undefined || (row.kind !== "issue" && row.kind !== "comment"))
     fail(404, "not-found", `no issue or comment file at ${input.path}`);
@@ -515,6 +570,7 @@ async function editIssue(
   ]);
   note(
     context,
+    answer.branch,
     caller,
     committed,
     message,
@@ -545,11 +601,12 @@ async function editIssue(
  */
 async function promote(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   input: Record_.Promotion,
   now: number,
 ): Promise<Record_.Written> {
   const { context } = access;
+  const answer = writerOf(context, asked, { path: input.path });
   const row = RecordSql.selectFileRow(context.sql, "record_files", input.path);
   if (row === undefined || row.kind !== "issue")
     fail(404, "not-found", `no issue file at ${input.path}`);
@@ -592,6 +649,7 @@ async function promote(
   ]);
   note(
     context,
+    answer.branch,
     caller,
     committed,
     message,
@@ -626,19 +684,20 @@ async function promote(
  */
 async function changeColumns(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   project: string,
   change: Record_.ColumnChange,
   now: number,
 ): Promise<Record_.ColumnsWritten> {
   const { context } = access;
+  const answer = writerOf(context, asked, "record");
   const { sql } = context;
   if (project !== "" && RecordSql.selectProject(sql, project) === undefined)
     fail(404, "not-found", `no project at ${project}`);
   const folder = issuesFolder(context);
   // The issues a rename moves come from the index: only an index at the branch's tip, not being
   // rebuilt, has them all. The commit expects that tip, so a push meanwhile is a 409 too.
-  const tip = RefsSql.select(sql, "refs/heads/" + branchOf(context))?.oid;
+  const tip = RefsSql.select(sql, "refs/heads/" + answer.branch)?.oid;
   if (
     tip === undefined ||
     RecordSql.metaGet(sql, "issues_from") !== tip ||
@@ -649,7 +708,7 @@ async function changeColumns(
       409,
       "conflict",
       "the record hasn't caught up with " +
-        branchOf(context) +
+        answer.branch +
         " yet: try again in a moment",
     );
   const schema = RecordSchema.effectiveSchema(sql, project, folder);
@@ -677,7 +736,12 @@ async function changeColumns(
   // The issue files in column `value` that this schema governs, on any branch: a project below with
   // a schema file of its own keeps its own columns.
   const inColumn = (value: string) => {
-    const found = RecordBoard.columnIssues(sql, project, schema.state.key, value);
+    const found = RecordBoard.columnIssues(
+      sql,
+      project,
+      schema.state.key,
+      value,
+    );
     const governs = new Map<string, boolean>();
     return {
       truncated: found.truncated,
@@ -832,8 +896,7 @@ async function changeColumns(
           "validation",
           `${f.path} is too large to rewrite here: rename the column with git`,
         );
-      if (RecordText.frontFirst(was, schema.state.key) !== renamed.from)
-        return;
+      if (RecordText.frontFirst(was, schema.state.key) !== renamed.from) return;
       const after = RecordText.withFront(was, {
         [schema.state.key]: renamed.to,
       });
@@ -850,7 +913,7 @@ async function changeColumns(
   const message = columnsMessage(change, renamed, where);
   const committed = await commit(access, answer, message, edits, tip);
   // The schema file is the record pass's to index; the moved issues are noted at once.
-  note(context, caller, committed, message, noted, now);
+  note(context, answer.branch, caller, committed, message, noted, now);
   return {
     project,
     schema: path,
@@ -866,7 +929,8 @@ function columnsMessage(
   renamed: { readonly from: string; readonly to: string } | undefined,
   where: string,
 ): string {
-  if ("add" in change) return `Add the ${change.add} column to ${where}'s board`;
+  if ("add" in change)
+    return `Add the ${change.add} column to ${where}'s board`;
   if ("remove" in change)
     return `Delete the ${change.remove} column from ${where}'s board`;
   if (renamed !== undefined)
@@ -882,12 +946,13 @@ function columnsMessage(
 /** DELETE /record/file: a comment file removed, as the caller. `base`: the blob they read. */
 async function deleteComment(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   path: string,
   base: string,
   now: number,
 ): Promise<Record_.Written> {
   const { context } = access;
+  const answer = writerOf(context, asked, { path });
   const row = RecordSql.selectFileRow(context.sql, "record_files", path);
   if (row === undefined || row.kind !== "comment")
     fail(404, "not-found", `no comment file at ${path}`);
@@ -898,6 +963,7 @@ async function deleteComment(
   ]);
   note(
     context,
+    answer.branch,
     caller,
     committed,
     message,
@@ -916,11 +982,12 @@ async function deleteComment(
  */
 async function closeFiles(
   access: Repo.ContextAccess,
-  answer: CanAnswer,
+  asked: CanAnswer,
   job: Record_.CloseFiles,
   now: number,
 ): Promise<number> {
   const { context } = access;
+  const answer = writerOf(context, asked, "record");
   const { sql } = context;
   const folder = RecordOps.issuesFolderOf(sql);
   if (folder === null) return 0;
@@ -977,6 +1044,7 @@ async function closeFiles(
       );
       note(
         context,
+        answer.branch,
         caller,
         committed,
         head,
@@ -998,9 +1066,10 @@ async function closeFiles(
   }
 }
 
+export type { Target, Writer };
 export {
   note,
-  branchOf,
+  writerOf,
   callerOf,
   commit,
   fail,

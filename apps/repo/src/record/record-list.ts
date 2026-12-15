@@ -20,8 +20,8 @@ interface ListAsk {
   readonly undated: boolean;
   /** The cursor a page gave as `next`; null for the first page. */
   readonly after: string | null;
-  /** The viewer may write the default branch. */
-  readonly canWrite: boolean;
+  /** Whether the viewer may write a path on a branch; null when they can't write. */
+  readonly writes: RecordBoard.Writes | null;
 }
 
 /** Where a card sits: dated (0) or undated (1), then where it begins (its start, else its due), due and path. */
@@ -221,7 +221,7 @@ function readList(
     children: children.get(r.path) ?? { total: 0, closed: 0, late: 0 },
     assignees: item.assignees,
     labels: item.labels,
-    movable: ask.canWrite && r.branch === null,
+    movable: ask.writes !== null && ask.writes(r.path, r.branch),
   }));
   const last = page.at(-1);
   const query = dated.query;

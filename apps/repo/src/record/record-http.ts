@@ -5,10 +5,11 @@ import type { Env } from "../cloudflare.ts";
 import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as Parse from "../issues/issues-parse.ts";
-import { can } from "../repo/can.ts";
+import { can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Record_ from "./record.ts";
+import type * as RecordBoard from "./record-board.ts";
 import * as RecordCounts from "./record-counts.ts";
 import * as RecordOps from "./record-ops.ts";
 import * as RecordViews from "./record-views.ts";
@@ -375,23 +376,22 @@ async function routeRecord(
           ? (await access.context.ports.directory.logins([id])).get(id)
           : undefined);
       // Whether the viewer can move cards and change columns: a refusal here only means it can't.
-      const ref = "refs/heads/" + access.context.entity.defaultBranch;
-      const answer = await can(access, "contents:write", { ref }).then(
+      const answer = await can(access, "contents:write").then(
         (a) => a,
         (e: unknown) => {
           if (e instanceof HttpError) return null;
           throw e;
         },
       );
+      const writes = answer === null ? null : writesOf(access, answer);
       if (url.searchParams.get("layout") === "list") {
-        const canWrite = answer !== null;
         return json(
           RecordOps.list(access, projectParam(url), Date.now(), {
             q,
             me: me ?? undefined,
             undated: url.searchParams.get("include") === "undated",
             after: url.searchParams.get("after"),
-            canWrite,
+            writes,
           }),
         );
       }
@@ -402,9 +402,7 @@ async function routeRecord(
           due === null || due === "" ? null : due,
           Date.now(),
           q.trim() === "" ? null : { q, me: me ?? undefined },
-          answer === null
-            ? null
-            : (path) => answer.paths.check(ref, [path], true).ok,
+          writes,
         ),
       );
     }
@@ -451,16 +449,40 @@ async function routeRecord(
   });
 }
 
-/** The writes: can()'s contents:write on the default branch, then one commit (record-writes.ts). */
+/**
+ * Whether a caller can() let write may commit to a path on a branch (null: the default one), as a
+ * page of cards asks of each: every branch judged once, by what can() already read.
+ */
+function writesOf(
+  access: Repo.ContextAccess,
+  answer: CanAnswer,
+): RecordBoard.Writes {
+  const judged = new Map<string, boolean>();
+  return (path, branch) => {
+    const ref = "refs/heads/" + (branch ?? access.context.entity.defaultBranch);
+    let open = judged.get(ref);
+    if (open === undefined) {
+      try {
+        answer.on(ref);
+        open = true;
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+        open = false;
+      }
+      judged.set(ref, open);
+    }
+    return open && answer.paths.check(ref, [path], true).ok;
+  };
+}
+
+/** The writes: can()'s contents:write, then one commit on the branch it's to, judged there (record-writes.ts). */
 async function routeWrite(
   access: Repo.ContextAccess,
   routing: Routing<Env>,
   key: string,
 ): Promise<Response> {
   const { request, url } = routing;
-  const answer = await can(access, "contents:write", {
-    ref: "refs/heads/" + access.context.entity.defaultBranch,
-  });
+  const answer = await can(access, "contents:write");
   const now = Date.now();
   switch (key) {
     case "POST /record/issues": {

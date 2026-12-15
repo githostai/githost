@@ -305,11 +305,9 @@ function windowOf(
 
 // ---- who may ----
 
-/** can() for a write to the default branch, where the record's writes commit. */
+/** can() for a write; the branch it's to is judged as it's made (RecordWrites.writerOf). */
 const writer = (access: Repo.ContextAccess): Promise<CanAnswer> =>
-  can(access, "contents:write", {
-    ref: "refs/heads/" + access.context.entity.defaultBranch,
-  });
+  can(access, "contents:write");
 
 /** What can() answers, or null when it refuses; anything else it throws is a failure. */
 async function ifAllowed<T>(asked: Promise<T>): Promise<T | null> {
@@ -325,12 +323,17 @@ async function ifAllowed<T>(asked: Promise<T>): Promise<T | null> {
 async function viewerOf(
   access: Repo.ContextAccess,
   reader: CanAnswer,
+  path: string,
 ): Promise<Issues.Viewer> {
   const { accountId } = reader.subject;
   const write =
     accountId === null
       ? refused("You're not signed in.", "Sign in to take part.")
-      : (await ifAllowed(writer(access))) === null
+      : (await ifAllowed(
+            writer(access).then((a) =>
+              RecordWrites.writerOf(access.context, a, { path }),
+            ),
+          )) === null
         ? refused(
             "This issue is a file: changing it takes write access to the repository.",
             "Ask a maintainer for write access.",
@@ -369,7 +372,7 @@ async function page(
 ): Promise<Issues.PageRead> {
   const reader = await can(access, "contents:read");
   const { context } = access;
-  const viewer = await viewerOf(access, reader);
+  const viewer = await viewerOf(access, reader, f.path);
   const issue = await issueAt(context, f.path);
   return {
     issue,

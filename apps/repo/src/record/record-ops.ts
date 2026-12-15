@@ -2025,7 +2025,7 @@ function conversation(
   };
 }
 
-/** Every record write is a commit on the default branch: contents:write, whichever it is. */
+/** Every record write is a commit: contents:write, whichever it is. */
 function viewerOf(role: Role): Record_.ConversationViewer {
   const write = role === "write" || role === "maintain" || role === "admin";
   return { admin: role === "admin", write, comment: write, triage: write };
@@ -2196,8 +2196,8 @@ function board(
   now: number,
   /** A view's query, and the viewer's login for `@me`. */
   view: { readonly q: string; readonly me: string | undefined } | null = null,
-  /** Whether the viewer may write a path on the default branch; null when they can't write. */
-  writes: ((path: string) => boolean) | null = null,
+  /** Whether the viewer may write a path on a branch; null when they can't write. */
+  writes: RecordBoard.Writes | null = null,
 ): Record_.Board {
   const { sql } = access.context;
   if (project !== "" && RecordSql.selectProject(sql, project) === undefined)
