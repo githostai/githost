@@ -333,7 +333,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/git.ts:724",
     check:
       'Ref name validity per ref (crates/wire); a bad one is refused alone as "funny refname".',
-    system: "apps/repo/src/refs/refs.ts:228",
+    system: "apps/repo/src/refs/refs.ts:236",
     anchor: "utf8.encode(name).length >= MAX_REF_BYTES",
     status: "same",
     how: '[G-git-27] Same since refname-bytes-1: repo\'s isRefName refuses a name of 1024 UTF-8 bytes or more, as crates/wire did, and a bad ref is refused alone as "funny refname" (git-receive.ts), the rest of the push applying.',
@@ -583,7 +583,7 @@ const GIT: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/repo.ts:5247",
     check: 'Compare-and-swap on each ref\'s old value: "stale info".',
-    system: "apps/repo/src/refs/refs-sql.ts:207",
+    system: "apps/repo/src/refs/refs-sql.ts:214",
     anchor: "write: Refs.Write,",
     status: "same",
     how: "[G-git-49] ",
@@ -1249,7 +1249,7 @@ const FORKS: readonly Row[] = [
     main: "apps/gateway/src/forks/routes.ts:115",
     check:
       "You can fork into your own account or an org you own; a site admin can fork anywhere.",
-    system: "apps/repo/src/tenant/tenant-domain.ts:1339",
+    system: "apps/repo/src/tenant/tenant-domain.ts:1399",
     anchor: 'case "GET /feed/agents":',
     status: "different",
     how: "[G-fork-5] Stricter: the Tenant's mayCreate has no site-administrator path, so a site admin can't fork into someone else's namespace (403) where main allowed it. No one gains access.",
@@ -2011,7 +2011,7 @@ const RELEASES: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/releases/routes.ts:121",
     check: "JSON body must be an object, else 400.",
-    system: "apps/api/src/rest/rest-ops.ts:305",
+    system: "apps/api/src/rest/rest-ops.ts:310",
     anchor: "return pageResponse(deps.origin, call.url, page);",
     status: "same",
     how: "[G-release-29] ",
@@ -2166,7 +2166,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/ci/api.ts:201",
     check: "CI REST body capped at 1 MiB.",
-    system: "apps/api/src/rest/rest-ops.ts:430",
+    system: "apps/api/src/rest/rest-ops.ts:435",
     anchor: "if (text === undefined) throw bodyTooLarge(max);",
     status: "same",
     how: "",
@@ -2475,7 +2475,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/ci/trigger.ts:111",
     check: "Runs from a job's GITHUB_TOKEN start no workflows.",
-    system: "apps/repo/src/ci/ci-dispatch-ops.ts:187",
+    system: "apps/repo/src/ci/ci-dispatch-ops.ts:191",
     anchor: "if (event.actor === null) return;",
     status: "same",
     how: "[G-ci-38] Holds because job writes carry no actor.",
@@ -3932,7 +3932,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/index.ts:615",
     check:
       "Request body over 100 MB (Content-Length) -> 413 before routing, in every mode.",
-    system: "apps/api/src/rest/rest-ops.ts:430",
+    system: "apps/api/src/rest/rest-ops.ts:435",
     anchor: "if (text === undefined) throw bodyTooLarge(max);",
     status: "different",
     how: "[G-rest-50] Stricter: every REST JSON body api reads (bodyOf) is read as it streams and refused 413 past 1 MiB (rest-http.ts MAX_BODY_BYTES), a declared Content-Length unread; main's general cap was 100 MB. Asset uploads and job logs stream apart under their own bounds, and the edge's zone Maximum Upload Size still caps everything in production.",
@@ -3944,7 +3944,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/v3.ts:172",
     check:
       "JSON body must be an object, else 400; on /api/v3 an empty body means {}.",
-    system: "apps/api/src/rest/rest-ops.ts:432",
+    system: "apps/api/src/rest/rest-ops.ts:437",
     anchor: 'if (text.trim() === "") return {};',
     status: "same",
     how: '[G-rest-51] bodyOf reads no body (or only whitespace) as {}, as main /api/v3 did and gh\'s POST forks needs; anything else must parse as a JSON object, else 400 "Problems parsing JSON".',
@@ -3979,7 +3979,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/platform.ts:99",
     check:
       "GET /repos/:o/:r: metadata:read via router authorize()+can(), 404 for a repository the caller can't read, role asked fresh (`fresh: true`)",
-    system: "apps/repo/src/repo/repo-ops.ts:121",
+    system: "apps/repo/src/repo/repo-ops.ts:125",
     anchor:
       "* header's plan warnings. The rest are this object's own rows, each bounded.",
     status: "same",
@@ -4435,7 +4435,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/repo/access.ts:500",
     check:
       "Invitations: at most 50 new invitations per repository per 24h, and an invitee (and an agent's owner) holds at most 100 pending.",
-    system: "apps/repo/src/tenant/views/views-sql.ts:259",
+    system: "apps/repo/src/tenant/views/views-sql.ts:263",
     anchor: "if (held >= MAX_HELD_INVITATIONS) return;",
     status: "different",
     how: "[G-rest-93] As strong for the invitee: a repository (or the org) makes at most 50 invitations a day (reach-ops.ts INVITATIONS_PER_DAY, 422 invitation-limit), and the invitee's home keeps at most 100 waiting for one account (views-sql.ts MAX_HELD_INVITATIONS), so no number of inviters piles more onto one person's list. Different: the 100 is held where the invitee's list lives, so an inviter past it gets 201 and the invitation simply isn't listed until some are answered or lapse, where main refused the inviter 422; asking the invitee's home at each invitation would cost a call per invitation for an answer only an abuser sees.",
@@ -5702,7 +5702,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pulls/protection.ts:928",
     check:
       "Branch/pattern path parameter: `*rest` captures slashes, so `branches/release/*/protection` names pattern release/*.",
-    system: "apps/api/src/service.ts:981",
+    system: "apps/api/src/service.ts:993",
     anchor: 'if (tail.length === 1 && tail[0] === "collaborators")',
     status: "different",
     how: "[G-rest-201] Stricter: the branch is one path segment, so PUT /branches/release/v1/protection gets 404 unless the client encodes `/`; a slash pattern can't be protected, read or unprotected by a client that doesn't. Fails closed.",

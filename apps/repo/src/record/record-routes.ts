@@ -123,6 +123,15 @@ const RECORD_ROUTES: readonly Route[] = [
   {
     aspect: "record",
     method: "POST",
+    path: "/record/decisions",
+    accepts: write,
+    subrequests: WRITE_SUBREQUESTS,
+    summary:
+      "Ask for a decision, {path, title, question, options (2 to 20), recommend?, for?, means?, message?}: one commit adding the decision file, written whole by githost (record-ask.ts). By one who may push it, or for anyone with a role here and issues: write, in a repository with a .githost/ directory, at a project's decisions folder. 201 with Record.Asked; 409 where a file is there already; 422 what isn't a question.",
+  },
+  {
+    aspect: "record",
+    method: "POST",
     path: "/record/comments",
     accepts: write,
     subrequests: WRITE_SUBREQUESTS,

@@ -674,6 +674,28 @@ type ColumnChange =
     }
   | { readonly remove: string };
 
+/** A question to file as a decision (POST /record/decisions, record-ask.ts). */
+interface Question {
+  readonly path: string;
+  readonly title: string;
+  /** Markdown. */
+  readonly question: string;
+  readonly options: readonly string[];
+  readonly recommend: string | null;
+  /** Whom it asks, by login; none: the repository's administrators. */
+  readonly for: readonly string[];
+  /** What choosing an option means, in Markdown. */
+  readonly means: ReadonlyMap<string, string>;
+  /** The commit's message, used only where the asker could push it themselves. */
+  readonly message: string | null;
+}
+
+/** A question filed: its file, and the commit that added it. */
+interface Asked {
+  readonly path: string;
+  readonly commit: string;
+}
+
 /** A columns change's answer: the schema file written, the columns now, and the issues moved. */
 interface ColumnsWritten {
   readonly project: string;
@@ -899,6 +921,8 @@ const COUNTS_VALUES = 50;
 const COUNTS_VALUE_CHARS = 100;
 
 export type {
+  Asked,
+  Question,
   ValueType,
   KeyCounts,
   ValueCounts,
