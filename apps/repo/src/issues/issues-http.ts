@@ -443,7 +443,7 @@ async function routeIssues(
             access,
             Path.domainPath,
             e.number,
-            { state: patch.state, baseChanged: false },
+            { state: patch.state },
             base,
             now,
           );

@@ -164,6 +164,7 @@ function closeOne(
             by.accountId === access.context.entity.ownerId
               ? "owner"
               : "collaborator",
+          refs: null,
         });
   IssuesOps.setState(
     access,
