@@ -644,6 +644,119 @@ async function editIssue(
 }
 
 /**
+ * PATCH /record/cards: where cards stand on a board (column, order, dates, whom they're for), each in
+ * its own front matter in place, and nothing else of the file. Every card is on the branch `answer`
+ * writes; a file changed since it's read here is a 409.
+ */
+async function moveCards(
+  access: Repo.ContextAccess,
+  answer: Writer,
+  input: Record_.CardMoves,
+  now: number,
+): Promise<Record_.Written> {
+  const { context } = access;
+  const folder = issuesFolder(context);
+  const schemas = new Map<string, RecordSchema.IssueSchema>();
+  const cards = input.cards.map((card) => {
+    const row = RecordSql.selectFileRow(context.sql, "record_files", card.path);
+    if (row?.kind !== "issue")
+      return fail(404, "not-found", `no issue file at ${card.path}`);
+    if (branchOf(context, { path: card.path }) !== answer.branch)
+      return fail(
+        422,
+        "validation",
+        `${card.path} is on another branch: one move is one commit`,
+      );
+    const schema =
+      schemas.get(row.project) ??
+      RecordSchema.effectiveSchema(context.sql, row.project, folder);
+    schemas.set(row.project, schema);
+    if (
+      typeof card.column === "string" &&
+      schema.state.values.length > 0 &&
+      !schema.state.values.includes(card.column)
+    )
+      return fail(
+        422,
+        "validation",
+        `${card.path} has no column ${card.column}: its own are ${schema.state.values.join(", ")}`,
+      );
+    const set: Record<string, string | string[] | undefined> = {};
+    const put = (
+      key: string,
+      v: string | readonly string[] | null | undefined,
+    ) => {
+      if (v !== undefined)
+        set[key] = v === null ? undefined : typeof v === "string" ? v : [...v];
+    };
+    put(schema.state.key, card.column);
+    put(schema.rank, card.rank);
+    put(schema.start, card.start);
+    put(schema.due, card.due);
+    put("assignees", card.assignees);
+    return { row, set };
+  });
+  const [first] = cards;
+  if (first === undefined) return fail(422, "validation", "no card to move");
+  const caller = await callerOf(context, answer);
+  const read = await readFiles(
+    access,
+    answer,
+    cards.map((c) => c.row.path),
+  );
+  const files = cards.map(({ row, set }, i) => {
+    const f = read[i];
+    if (f === undefined || f.oid === null)
+      return fail(
+        409,
+        "conflict",
+        `${row.path} isn't on ${answer.branch} any more`,
+      );
+    if (f.text === null)
+      return fail(
+        422,
+        "validation",
+        `${row.path} is too large to edit here: push the change with git`,
+      );
+    const text = RecordText.withFront(f.text, set);
+    if (text.length > TEXT_MAX && text.length > f.text.length)
+      return fail(422, "validation", "the file would be over 64 KiB");
+    return { row, oid: f.oid, text };
+  });
+  const message = `${input.said}: ${first.row.title}`;
+  const committed = await commit(
+    access,
+    { ...answer, login: caller.login },
+    message,
+    files.map((f) => ({
+      path: f.row.path,
+      content: encoder.encode(f.text),
+      base: f.oid,
+    })),
+  );
+  note(
+    context,
+    answer.branch,
+    caller,
+    committed,
+    message,
+    files.map((f) => ({
+      path: f.row.path,
+      project: f.row.project,
+      kind: "issue" as const,
+      text: f.text,
+      added: false,
+    })),
+    now,
+  );
+  return {
+    path: first.row.path,
+    commit: committed.commit,
+    number: IssuesSql.selectFileNumber(context.sql, first.row.path) ?? null,
+  };
+}
+
+/**
  * POST /record/promote: an unticked checklist item of an issue file made a child issue, in one
  * commit as the caller: a new issue file beside it whose parent key names it, and the item made a
  * plain link to the child (`- [item](child.md)`), which carries its own state. `base` isn't asked
@@ -1145,6 +1258,7 @@ export {
   openIssues,
   comment,
   editIssue,
+  moveCards,
   promote,
   changeColumns,
   closeFiles,

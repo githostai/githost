@@ -997,10 +997,8 @@ describe("record: writes", () => {
     expect(out.held).toEqual([
       [true, null],
       [false, "project/api is locked, so nothing on it changes."],
-      [
-        false,
-        "It's on project/api, and you can't commit to project/api directly.",
-      ],
+      // Protected, not locked: githost commits the move.
+      [true, null],
       [false, "Its branch, project/api, is gone."],
     ]);
     expect([out.unmoved, out.moved, out.theirBranch]).toEqual([
@@ -2896,6 +2894,60 @@ describe("record: issue files by number", () => {
           .status,
       ).toBe(200);
 
+      // Where a card stands is triage's to say, on this protected branch too, and only that changes.
+      const move = (cards: unknown, who?: Principal) =>
+        asked(
+          access,
+          "PATCH",
+          "/record/cards",
+          { said: "Moved\nto top", cards },
+          who,
+        );
+      const ship = { path: made.path, rank: "0.5", column: "doing" };
+      expect((await move([ship], rae)).status).toBe(403);
+      const offers = async (who: Principal) => {
+        const { json } = await asked(
+          access,
+          "GET",
+          "/record/board",
+          undefined,
+          who,
+        );
+        const b = json as Record_.Board;
+        return [
+          b.columns.flatMap((c) => c.cards).map((c) => c.movable),
+          b.columnsEditable,
+        ];
+      };
+      expect(await offers(rae)).toEqual([[false], false]);
+      expect(await offers(pat)).toEqual([[true], false]);
+      for (const bad of [
+        { path: made.path, column: "nowhere" },
+        { path: made.path, rank: "1\nlabels: x" },
+        { path: made.path, due: "soon" },
+        { path },
+      ])
+        expect((await move([bad], pat)).status).toBeGreaterThanOrEqual(404);
+      const wasAt = RefsSql.select(sql, "refs/heads/main")?.oid;
+      const moved = await move([{ ...ship, title: "Mine" }], pat);
+      expect(moved.status).toBe(200);
+      expect(RefsSql.select(sql, "refs/heads/main")?.oid).not.toBe(wasAt);
+      const shipped = RecordText.issueText("Ship it", "Can we?", {
+        state: "doing",
+        rank: "0.5",
+      });
+      const now = RecordSql.selectFileRow(sql, "record_files", made.path);
+      expect(now).toMatchObject({
+        oid: await blobOid(shipped),
+        title: "Ship it",
+      });
+      expect(
+        ProvenanceSql.selectCommitPushes(sql, [now?.changed_sha ?? ""]).get(
+          now?.changed_sha ?? "",
+        ),
+      ).toMatchObject({ agentId: PAT, as: "issue", role: "triage" });
+      await keep(fake, made.path, shipped);
+
       // Labels, assignees and closing another's take triage; closing one's own doesn't.
       const issue = `/issues/${n}`;
       for (const patch of [
@@ -2960,6 +3012,7 @@ describe("record: issue files by number", () => {
         OWNER,
         T0,
       );
+      expect((await move([ship], pat)).status).toBe(403);
       for (const who of [undefined, rae, pat]) {
         expect(
           (

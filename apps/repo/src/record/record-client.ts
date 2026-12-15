@@ -376,6 +376,17 @@ async function editIssueFile(
   ).json<Record_.Written>();
 }
 
+/** `PATCH /record/cards`: a card moved on its board, in one commit. */
+async function moveCards(
+  access: CollabAccess,
+  repoId: number,
+  input: Record_.CardMoves,
+): Promise<Record_.Written> {
+  return (
+    await callRepo(access, repoId, "PATCH", "/record/cards", input)
+  ).json<Record_.Written>();
+}
+
 /** `DELETE /record/file`: a comment file, `base` the blob read. */
 async function deleteCommentFile(
   access: CollabAccess,
@@ -405,6 +416,7 @@ export {
   openIssueFiles,
   commentOnFile,
   editIssueFile,
+  moveCards,
   promoteItem,
   readViews,
   changeViews,

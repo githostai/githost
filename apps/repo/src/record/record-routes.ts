@@ -194,6 +194,15 @@ const RECORD_ROUTES: readonly Route[] = [
   },
   {
     aspect: "record",
+    method: "PATCH",
+    path: "/record/cards",
+    accepts: write,
+    subrequests: WRITE_SUBREQUESTS,
+    summary:
+      "Move a card on its board, in one commit on the branch its file is on: {said, cards: [{path, column?, rank?, start?, due?, assignees?}]}, the card first and then any renumbered to make room (1 to 50, all on one branch); each value set under its issue's schema's key, null removing it, and nothing else of the file. By one who may push there, or by githost for someone with triage here, a protected branch or not; 403 on a locked one, 409 when a file changed meanwhile. Record.Written.",
+  },
+  {
+    aspect: "record",
     method: "DELETE",
     path: "/record/file",
     accepts: write,

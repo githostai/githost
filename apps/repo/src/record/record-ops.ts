@@ -2233,8 +2233,10 @@ function board(
   now: number,
   /** A view's query, and the viewer's login for `@me`. */
   view: { readonly q: string; readonly me: string | undefined } | null = null,
-  /** Whether the viewer may write a path on a branch; null when they can't write. */
+  /** Why the viewer can't move a card; null when they move none. */
   writes: RecordBoard.Writes | null = null,
+  /** Whether they may push a path on the default branch. */
+  pushes: ((path: string) => boolean) | null = null,
 ): Record_.Board {
   const { sql } = access.context;
   if (project !== "" && RecordSql.selectProject(sql, project) === undefined)
@@ -2251,6 +2253,7 @@ function board(
     now,
     view,
     writes,
+    pushes,
   );
   // Pending while the index is behind the default branch's tip too, not only while it rebuilds: a
   // page drawn straight after a commit (a card moved) shows what that commit wrote until the index

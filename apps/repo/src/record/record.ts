@@ -644,6 +644,23 @@ interface IssueEdit {
   readonly body?: string | undefined;
 }
 
+/** Where a card goes on a board: each field given is set under its issue's own schema's key, null removing it. */
+interface CardMove {
+  readonly path: string;
+  readonly column?: string | null | undefined;
+  readonly rank?: string | null | undefined;
+  readonly start?: string | null | undefined;
+  readonly due?: string | null | undefined;
+  readonly assignees?: readonly string[] | null | undefined;
+}
+/** PATCH /record/cards: a move, with the cards it renumbers, all on one branch, in one commit. */
+interface CardMoves {
+  /** What was done, for the commit's message: `<said>: <the first card's title>`. */
+  readonly said: string;
+  /** The card moved first, then any renumbered to make room. 1 to CARD_MOVES. */
+  readonly cards: readonly CardMove[];
+}
+
 /** POST /record/promote: issue file `path`'s unticked checklist item `item` made a child issue. */
 interface Promotion {
   readonly path: string;
@@ -687,6 +704,8 @@ interface ColumnsWritten {
 
 /** Issues one column rename moves, at most: one commit, one engine read with the schema file. */
 const COLUMN_MOVES = 50;
+/** The most cards one move writes. */
+const CARD_MOVES = 50;
 
 /** Issue files one "Closes #n" job closes, at most (the gateway's CLOSE_BATCH): one read, one commit. */
 const CLOSE_BATCH = 20;
@@ -903,6 +922,8 @@ const COUNTS_VALUES = 50;
 const COUNTS_VALUE_CHARS = 100;
 
 export type {
+  CardMove,
+  CardMoves,
   ValueType,
   KeyCounts,
   ValueCounts,
@@ -978,6 +999,7 @@ export {
   MOVES,
   STALE_PATHS,
   COLUMN_MOVES,
+  CARD_MOVES,
   PAGE_CARDS,
   OUTSIDE_COLUMNS,
   SIMILAR_SCAN,

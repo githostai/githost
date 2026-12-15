@@ -184,7 +184,7 @@ type CardRow = {
   readonly total: number;
 };
 
-/** Why the viewer can't write a path on a branch (null: the default one), as a sentence; null when they may. */
+/** Why the viewer can't move the card at a path on a branch (null: the default one), as a sentence; null when they may. */
 type Writes = (path: string, branch: string | null) => string | null;
 
 /** Whether the page offers to move a card, and why not where the viewer writes here but not to it. */
@@ -208,8 +208,10 @@ function readBoard(
   now: number,
   /** A view's written query (view-query), and whom `@me` is: the viewer's login. */
   view: { readonly q: string; readonly me: string | undefined } | null = null,
-  /** Null when the viewer can't write at all. */
+  /** Null when the viewer moves no card here. */
   writes: Writes | null = null,
+  /** Whether the viewer may push a path on the default branch, where a board's columns are written. */
+  pushes: ((path: string) => boolean) | null = null,
 ): Record_.Board {
   const pending = RecordSql.metaGet(sql, "issues_cursor") !== undefined;
   const builtFrom = RecordSql.metaGet(sql, "issues_from") ?? null;
@@ -429,9 +431,8 @@ function readBoard(
     query: gathered.query,
     description: descriptionOf(sql, project),
     columnsEditable:
-      writes !== null &&
-      writes(RecordSchema.columnsFile(project, issuesFolder, schema), null) ===
-        null,
+      pushes?.(RecordSchema.columnsFile(project, issuesFolder, schema)) ===
+      true,
   };
 }
 

@@ -5,6 +5,7 @@ import type { Env } from "../cloudflare.ts";
 import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as Parse from "../issues/issues-parse.ts";
+import { rank } from "../repo/actions.ts";
 import { can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -302,6 +303,54 @@ function parseIssueEdit(body: unknown): Record_.IssueEdit {
   };
 }
 
+/** One value of a move, as front matter holds it on its line; `form` is what it may be. */
+function placed(
+  v: unknown,
+  field: string,
+  form: RegExp,
+): string | null | undefined {
+  const s = Parse.nullableStr(v, field);
+  if (typeof s === "string" && !form.test(s))
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `${field} isn't one a card can have: ${s.slice(0, 64)}`,
+    });
+  return s;
+}
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** PATCH /record/cards's body: only where a card stands, its dates and whom it's for. */
+function parseCardMoves(body: unknown): Record_.CardMoves {
+  const b = Parse.record(body);
+  const list = b["cards"];
+  if (
+    !Array.isArray(list) ||
+    list.length === 0 ||
+    list.length > Record_.CARD_MOVES
+  )
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `cards must be a list of 1 to ${String(Record_.CARD_MOVES)} cards`,
+    });
+  const said = Parse.within(Parse.str(b["said"], "said"), "said", 100);
+  return {
+    said: said.replace(/\s+/g, " ").trim(),
+    cards: list.map((item: unknown) => {
+      const c = Parse.record(item);
+      return {
+        path: Parse.str(c["path"], "path"),
+        column: placed(c["column"], "column", /^[^\p{C}]{1,64}$/u),
+        rank: placed(c["rank"], "rank", /^[\w.+-]{1,64}$/),
+        start: placed(c["start"], "start", DAY),
+        due: placed(c["due"], "due", DAY),
+        assignees: names(c["assignees"], "assignees"),
+      };
+    }),
+  };
+}
+
 function invalidProject(message: string): HttpError {
   return new HttpError({ status: 422, type: "validation", message });
 }
@@ -377,7 +426,8 @@ async function routeRecord(
         (/@me\b/i.test(q) && id !== null
           ? (await access.context.ports.directory.logins([id])).get(id)
           : undefined);
-      // Whether the viewer can move cards and change columns: a refusal here only means it can't.
+      // Whether the viewer can move cards (triage) and change columns (a push): a hint, so a refusal
+      // here only means they can't.
       const answer = await can(access, "contents:write").then(
         (a) => a,
         (e: unknown) => {
@@ -385,7 +435,11 @@ async function routeRecord(
           throw e;
         },
       );
-      const writes = answer === null ? null : writesOf(access, answer);
+      const writes =
+        answer !== null ||
+        (reader.inside && rank(reader.role) >= rank("triage"))
+          ? heldOn(access.context)
+          : null;
       if (url.searchParams.get("layout") === "list") {
         return json(
           RecordOps.list(access, projectParam(url), Date.now(), {
@@ -405,6 +459,7 @@ async function routeRecord(
           Date.now(),
           q.trim() === "" ? null : { q, me: me ?? undefined },
           writes,
+          answer === null ? null : pushesTo(access.context, answer),
         ),
       );
     }
@@ -454,40 +509,42 @@ async function routeRecord(
 }
 
 /**
- * Why a caller can() let write can't commit to a path on a branch (null: the default one), as a page
- * of cards asks of each: every branch judged once, by what can() already read.
+ * Why someone with triage here can't move a card on a branch (null: the default one): they move it
+ * themselves where they can push, and githost commits it for them where they can't
+ * (RecordNumbers.writerOf), so only a branch that's gone or locked holds it. Each branch once.
  */
-function writesOf(
-  access: Repo.ContextAccess,
-  answer: CanAnswer,
-): RecordBoard.Writes {
-  const { context } = access;
+function heldOn(context: Repo.Context): RecordBoard.Writes {
   const judged = new Map<string, string | null>();
-  const judge = (branch: string, ref: string): string | null => {
-    if (RefsSql.select(context.sql, ref) === undefined)
-      return `Its branch, ${branch}, is gone.`;
-    if (RecordWrites.isLocked(context, branch))
-      return `${branch} is locked, so nothing on it changes.`;
+  return (_path, on) => {
+    const branch = on ?? context.entity.defaultBranch;
+    let held = judged.get(branch);
+    if (held === undefined) {
+      held =
+        RefsSql.select(context.sql, "refs/heads/" + branch) === undefined
+          ? `Its branch, ${branch}, is gone.`
+          : RecordWrites.isLocked(context, branch)
+            ? `${branch} is locked, so nothing on it changes.`
+            : null;
+      judged.set(branch, held);
+    }
+    return held;
+  };
+}
+
+/** Whether a caller can() let write may push a path to the default branch, where a board's columns are. */
+function pushesTo(
+  context: Repo.Context,
+  answer: CanAnswer,
+): (path: string) => boolean {
+  const ref = "refs/heads/" + context.entity.defaultBranch;
+  return (path) => {
     try {
       answer.on(ref);
-      return null;
     } catch (error) {
-      if (!(error instanceof HttpError)) throw error;
-      return `It's on ${branch}, and you can't commit to ${branch} directly.`;
+      if (error instanceof HttpError) return false;
+      throw error;
     }
-  };
-  return (path, on) => {
-    const branch = on ?? context.entity.defaultBranch;
-    const ref = "refs/heads/" + branch;
-    let held = judged.get(ref);
-    if (held === undefined) {
-      held = judge(branch, ref);
-      judged.set(ref, held);
-    }
-    if (held !== null) return held;
-    return answer.paths.check(ref, [path], true).ok
-      ? null
-      : "Your access here doesn't reach this file.";
+    return answer.paths.check(ref, [path], true).ok;
   };
 }
 
@@ -529,6 +586,21 @@ async function routeWrite(
           access,
           await RecordNumbers.editorOf(access, edit),
           edit,
+          Date.now(),
+        ),
+      );
+    }
+    case "PATCH /record/cards": {
+      const moves = parseCardMoves(await readBody(request));
+      return json(
+        await RecordWrites.moveCards(
+          access,
+          await RecordNumbers.writerOf(
+            access,
+            moves.cards[0]?.path ?? "",
+            "triage",
+          ),
+          moves,
           Date.now(),
         ),
       );

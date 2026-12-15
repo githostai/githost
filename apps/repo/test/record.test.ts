@@ -3793,8 +3793,15 @@ describe("record: what web's board reads of a card's family and the page (web-co
       await RecordOps.compute(access, T0);
       const now = Date.UTC(2026, 11, 15);
       return {
-        writer: RecordOps.board(access, "", null, now, null, (p, branch) =>
-          p !== "issues/b.md" && branch === null ? null : "Held: " + p,
+        writer: RecordOps.board(
+          access,
+          "",
+          null,
+          now,
+          null,
+          (p, branch) =>
+            p !== "issues/b.md" && branch === null ? null : "Held: " + p,
+          () => true,
         ),
         onBranches: RecordOps.board(access, "", null, now, null, () => null),
         reader: RecordOps.board(access, "", null, now),

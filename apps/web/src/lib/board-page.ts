@@ -10,9 +10,9 @@
  *
  * Steering posts back here: the Move menu (`to` or `column`), a drop (`into` and `after`, from a
  * drag or the keyboard's Space), Add and Rename column, and Start a project. Each move reads the
- * board afresh, works out the card's place on that board, reads the files it rewrites at their tip
- * (the card, and up to 4 neighbors renumbered: at most 5 blobs), and commits them as the person on
- * the card's branch, each against the blob just read (1 commit). So what the move is checked
+ * board afresh, works out the card's place on that board, and has the repository write it
+ * (PATCH /record/cards: the card, and up to 4 neighbors renumbered, one commit as the person on the
+ * card's branch, each against the blob it reads). So what the move is checked
  * against is the board at the post, not the page the person saw, as on main: a card that moved since
  * the page was drawn moves again from where it is now. A drop also names the neighbor it was dropped
  * after: when that neighbor moved since, nothing is written and the page says so, as an expected
@@ -21,7 +21,6 @@
  */
 import type { AstroGlobal } from "astro";
 import { HttpError } from "@githost/lib/http-error";
-import * as CommitsClient from "@githost/repo/commits-client";
 import * as RecordClient from "@githost/repo/record-client";
 import { ApiError, type Readme } from "./api";
 import {
@@ -47,7 +46,6 @@ import {
 import { viewerCan } from "./can";
 import { isDate, ZOOMS, type Zoom } from "./roadmap";
 import { failure } from "./collab-forms";
-import { withKeys } from "@githost/lib/front-matter";
 import type { SavedView, ViewOp } from "@githost/repo/record-views-file";
 import {
   hasQualifier,
@@ -545,6 +543,8 @@ export type BoardPage = {
   /** The current project's status line. */
   line: string | null;
   canSteer: boolean;
+  /** The viewer can push here: the board offers to file an issue in a column. */
+  canFile: boolean;
   canColumns: boolean;
   canStart: boolean;
   /** Where steering forms post (this view, with recent moves carried). */
@@ -752,8 +752,9 @@ export async function boardPage(
       [...written.filter((w) => !now.some((n) => n.path === w.path)), ...now],
       now.length > 0 ? Date.now() / 1000 : wt,
     );
+  // Where a card stands is triage's to say, as on any issue: githost commits it for one who can't push.
   const canSteer =
-    me !== undefined && read !== null && viewerCan(repo, "contents:write");
+    me !== undefined && read !== null && viewerCan(repo, "issues:triage");
   const canColumns = canSteer && read.columns_editable;
   const canStart =
     viewerCan(repo, "contents:write") && repo.defaultBranch !== null;
@@ -1138,31 +1139,21 @@ export async function boardPage(
     if ((start !== "" && !isDate(start)) || (due !== "" && !isDate(due)))
       return { text: "Dates are written YYYY-MM-DD.", kind: "danger" };
     if (start !== "" && due !== "" && due < start) [start, due] = [due, start];
-    const dueKey = card.schema?.due ?? "due";
-    const branch = card.branch !== null ? shortRef(card.branch) : base;
     const said =
       start === "" && due === ""
         ? "Dates cleared"
         : `Dates: ${start !== "" && due !== "" ? `${start} to ${due}` : start !== "" ? `from ${start}` : `due ${due}`}`;
     try {
-      const blob = await code.blob(name, { ref: branch, path });
-      const content =
-        blob.content !== null
-          ? withKeys(blob.content, {
+      await onRepo(s, "repo record move", (a) =>
+        RecordClient.moveCards(a, repoId, {
+          said,
+          cards: [
+            {
+              path,
               start: start !== "" ? start : null,
-              [dueKey]: due !== "" ? due : null,
-            })
-          : undefined;
-      if (content === undefined)
-        return {
-          text: `${path} has no front matter, so there's nowhere to write its dates.`,
-          kind: "danger",
-        };
-      await onRepo(s, "repo commit", (a) =>
-        CommitsClient.commitFiles(a, repoId, {
-          branch,
-          message: `${said}: ${card.title}`,
-          edits: [{ path, content, base: blob.oid }],
+              due: due !== "" ? due : null,
+            },
+          ],
         }),
       );
       return Astro.redirect(
@@ -1210,7 +1201,11 @@ export async function boardPage(
         text: "That card isn't on this board any more, so it wasn't moved. Here's the board as it stands.",
         kind: "attention",
       };
-    const branch = card.branch !== null ? shortRef(card.branch) : base;
+    if (card.held !== null)
+      return {
+        text: `“${card.title}” can't be moved. ${card.held}`,
+        kind: "danger",
+      };
     const conflict = {
       text: `Someone changed “${card.title}” since the board loaded, so it stayed where it was. Here's the board as it stands.`,
       kind: "attention" as const,
@@ -1230,21 +1225,10 @@ export async function boardPage(
           kind: "attention",
         };
       try {
-        const blob = await code.blob(name, { ref: branch, path });
-        const content =
-          blob.content !== null
-            ? withKeys(blob.content, { assignees: next })
-            : undefined;
-        if (content === undefined)
-          return {
-            text: `${path} has no front matter, so there's nowhere to write who it's for.`,
-            kind: "danger",
-          };
-        await onRepo(s, "repo commit", (a) =>
-          CommitsClient.commitFiles(a, repoId, {
-            branch,
-            message: `Reassigned to ${who}: ${card.title}`,
-            edits: [{ path, content, base: blob.oid }],
+        await onRepo(s, "repo record move", (a) =>
+          RecordClient.moveCards(a, repoId, {
+            said: `Reassigned to ${who}`,
+            cards: [{ path, assignees: next }],
           }),
         );
         return Astro.redirect(
@@ -1351,25 +1335,13 @@ export async function boardPage(
     }
     const cards = drawn.columns.flatMap((c) => c.cards);
     const moving = placed.column !== card.column;
-    const edits = [
+    const moves = [
       {
         path,
-        keys: {
-          ...(placed.rank !== card.rank
-            ? { [card.schema?.order ?? read.order]: placed.rank }
-            : {}),
-          ...(moving
-            ? { [card.schema?.column ?? read.column]: placed.column }
-            : {}),
-        },
+        ...(placed.rank !== card.rank ? { rank: placed.rank } : {}),
+        ...(moving ? { column: placed.column } : {}),
       },
-      ...placed.renumber.map((r) => ({
-        path: r.path,
-        keys: {
-          [cards.find((k) => k.path === r.path)?.schema?.order ?? read.order]:
-            r.rank,
-        },
-      })),
+      ...placed.renumber.map((r) => ({ path: r.path, rank: r.rank })),
     ];
     if (
       !placed.renumber.every(
@@ -1407,30 +1379,8 @@ export async function boardPage(
       }
     }
     try {
-      const blobs = await Promise.all(
-        edits.map((e) => code.blob(name, { ref: branch, path: e.path })),
-      );
-      const files = edits.flatMap((e, i) => {
-        const blob = blobs[i];
-        const content =
-          blob !== undefined && blob.content !== null
-            ? withKeys(blob.content, e.keys)
-            : undefined;
-        return blob !== undefined && content !== undefined
-          ? [{ path: e.path, content, base: blob.oid }]
-          : [];
-      });
-      if (files.length < edits.length)
-        return {
-          text: `${path} has no front matter, so there's nowhere to write its place.`,
-          kind: "danger",
-        };
-      await onRepo(s, "repo commit", (a) =>
-        CommitsClient.commitFiles(a, repoId, {
-          branch,
-          message: `${placed.said}: ${card.title}`,
-          edits: files,
-        }),
+      await onRepo(s, "repo record move", (a) =>
+        RecordClient.moveCards(a, repoId, { said: placed.said, cards: moves }),
       );
       const undo: [string, string][] =
         first !== null
@@ -1569,6 +1519,7 @@ export async function boardPage(
     projectsMore: listed.next !== null,
     line: current?.branch?.status_line ?? current?.status_line ?? null,
     canSteer,
+    canFile: canStart,
     canColumns,
     canStart,
     action: back(carried(written, wt)),

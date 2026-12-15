@@ -285,9 +285,9 @@ const newIssue = `${repoPath(name)}/issues/new?${new URLSearchParams({ kind: "fi
         ) : roadmap ? (
           <BoardRoadmap repo={name} board={board} group={a.group} sort={a.order} zoom={a.zoom} at={a.at} today={p.today} href={(c) => p.href(c)} steer={steer} written={p.dated} />
         ) : list ? (
-          <BoardTable repo={name} board={board} group={a.group} sort={a.sort} fields={shown} href={p.href} steer={steer} file={p.canSteer ? { project } : undefined} />
+          <BoardTable repo={name} board={board} group={a.group} sort={a.sort} fields={shown} href={p.href} steer={steer} file={p.canFile ? { project } : undefined} />
         ) : (
-          <BoardColumns repo={name} board={board} base={p.base} me={p.me} lanes={a.lanes} cardHide={a.cardHide} steer={steer} file={p.canSteer ? { project } : undefined} more={(s) => p.href({ view: "list" }) + (s !== null ? `#${encodeURIComponent(s)}` : "")} edit={p.canColumns && a.lanes === "none" ? { action: p.action, open: p.columnForm } : undefined} hide={{ hidden: a.hide, href: (hide) => p.href({ hide }) }} />
+          <BoardColumns repo={name} board={board} base={p.base} me={p.me} lanes={a.lanes} cardHide={a.cardHide} steer={steer} file={p.canFile ? { project } : undefined} more={(s) => p.href({ view: "list" }) + (s !== null ? `#${encodeURIComponent(s)}` : "")} edit={p.canColumns && a.lanes === "none" ? { action: p.action, open: p.columnForm } : undefined} hide={{ hidden: a.hide, href: (hide) => p.href({ hide }) }} />
         )}
         {p.canSteer && !roadmap && <BoardDrag />}
       </>
