@@ -280,7 +280,7 @@ function shape(
     body: {
       config: configOf(parsed),
       transcriptDays: transcriptDaysOf(parsed),
-      issuesNamed: !("error" in parsed) && parsed.keys["issues"] !== undefined,
+      marked: raw.config.tree !== null,
       ref: raw.ref,
       builtFrom: raw.built_from,
       configError: "error" in parsed ? parsed.error : null,
@@ -2212,17 +2212,16 @@ function issuesFolderOf(sql: SqlStorage): string | null {
 }
 
 /**
- * Whether a new issue here belongs in a file: the repository says so (`issues:` in
- * `.githost/config`), has an issue file, or has a project. The issue folder alone isn't enough: every
- * repository has the usual one, and an ordinary one's `gh issue create` mustn't commit to it.
+ * Whether a new issue here belongs in a file: the repository has a `.githost/` directory, and its
+ * config doesn't turn issue files off. That directory is the owner's yes. Without it this is an
+ * ordinary repository, and an `issues/` folder of its own means nothing to a new issue.
  */
 function keepsIssueFiles(sql: SqlStorage): boolean {
   if (issuesFolderOf(sql) === null) return false;
   const row = RecordSql.selectSummary(sql);
   return (
-    (row !== undefined &&
-      (JSON.parse(row.body) as Record_.Stored).issuesNamed) ||
-    RecordSql.hasIssuesOrProjects(sql)
+    row !== undefined &&
+    (JSON.parse(row.body) as Record_.Stored).marked === true
   );
 }
 

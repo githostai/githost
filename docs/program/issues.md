@@ -147,8 +147,8 @@ A repository on githost also has issues in GitHub's shapes, at `/<owner>/<repo>/
 tools built for GitHub (`gh issue`, Octokit, Actions). Those are stored by githost, not in the
 repository's files, and the board doesn't read them. [Issues](../using/issues.md) covers them.
 
-A repository that has an issue file or a project, or names `issues:` in `.githost/config`, keeps its
-issues as files. There, every way of opening an issue writes a file (`gh issue create` and the API
+A repository with a `.githost/` directory keeps its issues as files, unless its config says
+`issues: []`. There, every way of opening an issue writes a file (`gh issue create` and the API
 included), and its number works wherever an issue's does. It stays a GitHub-shaped issue in two
 cases: it was opened before the repository kept files, or by someone with no role here. What's said on
 an issue is kept where the issue is.

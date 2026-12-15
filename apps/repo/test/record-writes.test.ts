@@ -31,6 +31,7 @@ import * as RecordWrites from "../src/record/record-writes.ts";
 import * as PushHooksActor from "../src/pushhooks/pushhooks-actor.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import type { HooksService } from "@githost/hooks/client";
+import { MIGRATED } from "../src/protection/protection.ts";
 import * as ProtectionSql from "../src/protection/protection-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
@@ -332,6 +333,13 @@ async function caughtUp(
     }),
   );
   await RecordOps.compute(access, at);
+}
+
+/** `answer` from a repository with a `.githost/` directory: its issues are files. */
+function marked(answer: CodeRecordAnswer): CodeRecordAnswer {
+  return "config" in answer
+    ? { ...answer, config: { ...answer.config, tree: "9".repeat(40) } }
+    : answer;
 }
 
 /** What the branch holds after a write, as the engine will read it next. */
@@ -2394,7 +2402,7 @@ describe("record: issue files by number", () => {
       await started(access);
       const open = (body: Record<string, unknown>) =>
         asked(access, "POST", "/issues", body);
-      // An ordinary repository: the usual folder's name, but no issue file, project or `issues:`.
+      // An ordinary repository, with no `.githost/`.
       expect(RecordOps.keepsIssueFiles(access.context.sql)).toBe(false);
       const plainly = await open({ title: "First" });
       expect(plainly.status).toBe(201);
@@ -2418,6 +2426,23 @@ describe("record: issue files by number", () => {
         filed.path,
         RecordText.issueText("Filed", "", { state: "todo" }),
       );
+      // Markdown in an `issues/` folder of its own doesn't change what it is; `.githost/` does.
+      expect(RecordOps.keepsIssueFiles(access.context.sql)).toBe(false);
+      expect(at((await open({ title: "Next" })).json, "file")).toBeUndefined();
+      const tip = RefsSql.select(access.context.sql, "refs/heads/main")?.oid;
+      fake.records.push(
+        marked(
+          first(tip, {
+            sig: "sig-1",
+            built_from: tip ?? A,
+            sources: {},
+            at: SECOND,
+            files: [],
+            mode: "diff",
+          }),
+        ),
+      );
+      await RecordOps.compute(access, T0 + 5_000);
       expect(RecordOps.keepsIssueFiles(access.context.sql)).toBe(true);
       const made = await open({
         title: "Wrap the\nheader",
@@ -2441,8 +2466,8 @@ describe("record: issue files by number", () => {
       });
       expect(
         column((await asked(access, "GET", "/issues")).json, "title"),
-        "none but the first in the table",
-      ).toEqual(["First"]);
+        "none but the first two in the table",
+      ).toEqual(["Next", "First"]);
       expect((await open({ title: "x", milestone: 1 })).status).toBe(422);
       expect((await open({ title: "x", project: "nowhere" })).status).toBe(404);
 
@@ -2464,7 +2489,7 @@ describe("record: issue files by number", () => {
       files: new Map([
         ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
       ]),
-      records: [first()],
+      records: [marked(first())],
       calls: [],
       roles: new Map([
         [PAT, "triage"],
@@ -2597,6 +2622,52 @@ describe("record: issue files by number", () => {
           },
         },
       });
+
+      // A locked branch takes nothing from anyone, whoever commits it; a new issue is a numbered one.
+      const lockedAt = RefsSql.select(sql, "refs/heads/main")?.oid;
+      ProtectionSql.put(
+        sql,
+        "main",
+        { ...MIGRATED, enforceAdmins: false, lock: true },
+        OWNER,
+        T0,
+      );
+      for (const who of [undefined, rae, pat]) {
+        expect(
+          (
+            await asked(
+              access,
+              "POST",
+              `/issues/${n}/comments`,
+              { body: "Now?" },
+              who,
+            )
+          ).status,
+        ).toBe(403);
+        const opened = await asked(
+          access,
+          "POST",
+          "/issues",
+          { title: "While it's locked" },
+          who,
+        );
+        expect(opened.status).toBe(201);
+        expect(at(opened.json, "file")).toBeUndefined();
+      }
+      expect(
+        (await asked(access, "GET", issue + "/page", undefined, rae)).json,
+      ).toMatchObject({
+        viewer: {
+          can: {
+            comment: {
+              allowed: false,
+              reason: "This issue is a file, and the branch it's on is locked.",
+            },
+          },
+        },
+      });
+      expect(RefsSql.select(sql, "refs/heads/main")?.oid).toBe(lockedAt);
+      ProtectionSql.put(sql, "main", null, OWNER, T0);
 
       // Someone nobody gave a role writes to no file.
       const tip = RefsSql.select(sql, "refs/heads/main")?.oid;

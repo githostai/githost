@@ -161,18 +161,6 @@ function hasRecord(sql: SqlStorage): boolean {
   );
 }
 
-/** Whether the index holds an issue file, or a project below the root. */
-function hasIssuesOrProjects(sql: SqlStorage): boolean {
-  return (
-    sql
-      .exec<{ readonly has: number }>(
-        "SELECT EXISTS (SELECT 1 FROM record_files WHERE kind = 'issue') " +
-          "OR EXISTS (SELECT 1 FROM record_projects WHERE path <> '') AS has",
-      )
-      .one().has === 1
-  );
-}
-
 function putSummary(
   sql: SqlStorage,
   githost: boolean,
@@ -1384,7 +1372,6 @@ function pruneAssignedBy(sql: SqlStorage): void {
 }
 
 export {
-  hasIssuesOrProjects,
   putWorkers,
   selectWorkers,
   selectIssueChanges,

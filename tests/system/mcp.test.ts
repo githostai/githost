@@ -222,11 +222,24 @@ void describe("mcp on serve:system", () => {
 
   void it("open_issue writes a file where issues are files, and what's said on it is read back by its number", async () => {
     const repo = "acceptance/r1";
-    const opened = await tool("open_issue", {
+    // An issue file of its own doesn't make a repository one that keeps issues as files: `.githost/` does.
+    await tool("commit_files", {
       repo,
-      title: "Choose the header's width",
-      markdown: "Narrow or wide?",
+      message: "Keep issues as files",
+      edits: [
+        { path: ".githost/config", base: null, content: "issues: issues/\n" },
+      ],
     });
+    // The record reads the push a moment after it: until then an issue is a numbered one.
+    let opened: unknown;
+    for (let i = 0; i < 60 && field(opened, "file") === undefined; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      opened = await tool("open_issue", {
+        repo,
+        title: "Choose the header's width",
+        markdown: "Narrow or wide?",
+      });
+    }
     strictEqual(field(opened, "file"), "issues/choose-the-header-s-width.md");
     const number = field(opened, "number");
     await tool("comment", { repo, number, markdown: "Narrow. Go ahead." });

@@ -15,6 +15,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
+import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -22,6 +23,7 @@ import * as Issues from "../issues/issues.ts";
 import { rank } from "../repo/actions.ts";
 import { allows, can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
+import { mostSpecific } from "../repo/patterns.ts";
 import * as RecordFeed from "./record-feed.ts";
 import * as RecordPeople from "./record-people.ts";
 import * as RecordOps from "./record-ops.ts";
@@ -335,13 +337,22 @@ const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
         },
 });
 
+/** Whether the default branch is locked: that refuses every write to it, githost's own included. */
+function isLocked({ sql, entity }: Repo.Context): boolean {
+  const rule = mostSpecific(
+    "refs/heads/" + entity.defaultBranch,
+    ProtectionSql.list(sql),
+  )?.rule;
+  return rule?.lock === true;
+}
+
 type Asks = "speak" | "state" | "triage" | "own";
 
 /**
  * Who a write to the issue file at `path` is for. One who may push it commits it themselves. Anyone
  * else with a role somebody gave them here, and issues: write on what they came with, has githost
  * commit it, protected branch or not: keeping issues as files is the owner's consent to that folder
- * changing so. They may do what they could on a numbered issue: `speak`; close or reopen (`state`) their own, or any
+ * changing so. A locked branch takes nothing from anyone. They may do what they could on a numbered issue: `speak`; close or reopen (`state`) their own, or any
  * with triage; label and assign with `triage`. A comment they change is their `own`, always. Someone who only reads a public repository is refused. ≤ 2 subrequests.
  */
 async function writerOf(
@@ -359,6 +370,10 @@ async function writerOf(
     ).ok === true
   )
     return direct;
+  if (isLocked(context))
+    return forbidden(
+      "this issue is a file, and the branch it's on is locked: a maintainer unlocks it in its protection rule",
+    );
   const answer = await can(
     access,
     asks === "triage" ? "issues:triage" : "issues:write",
@@ -437,10 +452,16 @@ async function viewerOf(
     accountId === null
       ? null
       : await ifAllowed(writerOf(access, besideOf(path), "speak"));
+  const locked = isLocked(access.context);
   const no = (reason: string, hint: string): Issues.Allowance =>
     accountId === null
       ? refused("You're not signed in.", "Sign in to take part.")
-      : refused(reason, hint);
+      : locked
+        ? refused(
+            "This issue is a file, and the branch it's on is locked.",
+            "A maintainer can unlock it in its protection rule.",
+          )
+        : refused(reason, hint);
   const triage =
     may !== null && rank(may.role) >= rank("triage")
       ? ALLOWED
