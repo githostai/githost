@@ -2702,6 +2702,21 @@ describe("record: issue files by number", () => {
     });
   });
 
+  it("never names an issue's file as one agents read as instructions", () => {
+    const named = (title: string) => RecordText.issuePath("issues", title, 1);
+    for (const title of ["Claude", "AGENTS", "agents!", "Readme", "Skill"])
+      expect(named(title)).toBe(
+        `issues/${title.toLowerCase().replace("!", "")}-issue.md`,
+      );
+    expect(named("Claude forgets the header")).toBe(
+      "issues/claude-forgets-the-header.md",
+    );
+    expect(named("🐛")).toBe("issues/issue.md");
+    for (const name of ["CLAUDE.md", "Claude.local.md", "AGENTS.MD", "agents"])
+      expect([name, RecordText.readAsInstructions(name)]).toEqual([name, true]);
+    expect(RecordText.readAsInstructions("claude-2.md")).toBe(false);
+  });
+
   it("opens a file however it's opened, a protected branch or not", async () => {
     const fake: Fake = {
       files: new Map([
