@@ -320,10 +320,8 @@ const writer = (access: Repo.ContextAccess): Promise<CanAnswer> =>
 /** Paths githost may write for someone who can't push: Markdown inside an issue folder, nothing else. */
 const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
   limited: false,
-  hooksGranted: false,
   scopes: [],
-  needed: () => false,
-  check: (_ref, changed) =>
+  check: (changed) =>
     changed.every(
       (p) => p.endsWith(".md") && ("/" + p).includes("/" + folder + "/"),
     )
@@ -359,6 +357,8 @@ async function writerOf(
   access: Repo.ContextAccess,
   path: string,
   asks: Asks,
+  /** can()'s answer for issues:write, from a caller that has asked: one subrequest fewer. */
+  asked?: CanAnswer,
 ): Promise<RecordWrites.Writer> {
   const { context } = access;
   const direct = await ifAllowed(writer(access));
@@ -374,10 +374,9 @@ async function writerOf(
     return forbidden(
       "this issue is a file, and the branch it's on is locked: a maintainer unlocks it in its protection rule",
     );
-  const answer = await can(
-    access,
-    asks === "triage" ? "issues:triage" : "issues:write",
-  );
+  const answer =
+    asked ??
+    (await can(access, asks === "triage" ? "issues:triage" : "issues:write"));
   const folder = RecordOps.issuesFolderOf(context.sql);
   if (!answer.inside || folder === null || answer.subject.accountId === null)
     return forbidden(
@@ -507,6 +506,7 @@ async function viewerOf(
  */
 async function open(
   access: Repo.ContextAccess,
+  asked: CanAnswer,
   create: Issues.Create,
   now: number,
 ): Promise<Issues.Val | undefined> {
@@ -520,6 +520,7 @@ async function open(
       access,
       (project === "" ? "" : project + "/") + folder + "/x.md",
       "speak",
+      asked,
     ),
   );
   if (answer === null) return undefined;

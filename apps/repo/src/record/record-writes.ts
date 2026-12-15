@@ -8,9 +8,10 @@
 // Read-your-writes: the commit's files go into the index at once (noted), and what each row was
 // before is kept so the record pass's diff of that commit still tells whom it names.
 //
-// Subrequests, a fixed bound: can() 1, the caller's login 1 (when the seal has none), then the
-// engine's blobs 1 (an edit reads the file) or, for a comment that asks agents to look now, their
-// logins 1 (its Reach-Now trailers), then commitFiles ≤ 9 (commits-ops.ts). ≤ 12.
+// Subrequests, a fixed bound: can() 1, or 2 for one who can't push, the caller's login 1 (when the
+// seal has none), then the engine's blobs 1 (an edit reads the file) or, for a comment that asks
+// agents to look now, their logins 1 (its Reach-Now trailers), then commitFiles ≤ 7 (commits-ops.ts:
+// the caller is known by then, can() and the login its own count has). ≤ 11.
 import type { CodeActions, CodeRecordFile } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
@@ -175,7 +176,8 @@ function note(
 
 async function commit(
   access: Repo.ContextAccess,
-  answer: Writer,
+  /** Who it's for; `login` is what callerOf found, so the commit doesn't look it up again. */
+  answer: Writer & { readonly login?: string },
   message: string,
   edits: readonly Commits.Edit[],
   /** The tip the write was planned at: a branch moved since is a 409. */
@@ -184,16 +186,26 @@ async function commit(
   hook?: string,
 ): Promise<Commits.Committed> {
   const branch = branchOf(access.context);
-  return CommitsOps.commitFiles(access, answer, {
-    branch,
-    message,
-    edits,
-    ...(expect === undefined ? {} : { expect }),
-    ...(hook === undefined ? {} : { hook }),
-    ...(answer.behalf === true
-      ? { as: "issue" as const, role: answer.role }
-      : {}),
-  });
+  return CommitsOps.commitFiles(
+    access,
+    {
+      ...answer,
+      subject: {
+        ...answer.subject,
+        login: answer.login ?? answer.subject.login,
+      },
+    },
+    {
+      branch,
+      message,
+      edits,
+      ...(expect === undefined ? {} : { expect }),
+      ...(hook === undefined ? {} : { hook }),
+      ...(answer.behalf === true
+        ? { as: "issue" as const, role: answer.role }
+        : {}),
+    },
+  );
 }
 
 /** POST /record/issues: an issue file in `project`'s issue folder, named for its title. */
@@ -207,9 +219,12 @@ async function openIssue(
   const caller = await callerOf(context, answer);
   const planned = planIssue(context, input, new Set());
   const message = `Open ${input.title.trim()}`;
-  const committed = await commit(access, answer, message, [
-    { path: planned.path, content: encoder.encode(planned.text), base: null },
-  ]);
+  const committed = await commit(
+    access,
+    { ...answer, login: caller.login },
+    message,
+    [{ path: planned.path, content: encoder.encode(planned.text), base: null }],
+  );
   note(context, caller, committed, message, [planned], now);
   return {
     path: planned.path,
@@ -250,7 +265,7 @@ async function openIssues(
       : cutLine(`Open ${titles.join("; ")}`, 200);
   const committed = await commit(
     access,
-    answer,
+    { ...answer, login: caller.login },
     message,
     planned.map((p) => ({
       path: p.path,
@@ -367,7 +382,7 @@ async function comment(
     `Comment on ${issue.title}` + (await trailers(context, reach));
   const committed = await commit(
     access,
-    answer,
+    { ...answer, login: caller.login },
     message,
     [{ path, content: encoder.encode(text), base: null }],
   );
@@ -524,9 +539,12 @@ async function editIssue(
   if (text.length > TEXT_MAX)
     fail(422, "validation", "the file would be over 64 KiB");
   const message = comment ? "Edit a comment" : `Update ${row.title}`;
-  const committed = await commit(access, answer, message, [
-    { path: input.path, content: encoder.encode(text), base: input.base },
-  ]);
+  const committed = await commit(
+    access,
+    { ...answer, login: caller.login },
+    message,
+    [{ path: input.path, content: encoder.encode(text), base: input.base }],
+  );
   note(
     context,
     caller,
@@ -600,10 +618,15 @@ async function promote(
     [schema.parent]: parent,
   });
   const message = `Issue: ${input.title.trim()}, from ${row.title}`;
-  const committed = await commit(access, answer, message, [
-    { path: child, content: encoder.encode(text), base: null },
-    { path: input.path, content: encoder.encode(linked), base: current.oid },
-  ]);
+  const committed = await commit(
+    access,
+    { ...answer, login: caller.login },
+    message,
+    [
+      { path: child, content: encoder.encode(text), base: null },
+      { path: input.path, content: encoder.encode(linked), base: current.oid },
+    ],
+  );
   note(
     context,
     caller,
@@ -866,7 +889,13 @@ async function changeColumns(
     });
   const where = project === "" ? "the root" : project;
   const message = columnsMessage(change, renamed, where);
-  const committed = await commit(access, answer, message, edits, tip);
+  const committed = await commit(
+    access,
+    { ...answer, login: caller.login },
+    message,
+    edits,
+    tip,
+  );
   // The schema file is the record pass's to index; the moved issues are noted at once.
   note(context, caller, committed, message, noted, now);
   return {
@@ -912,9 +941,12 @@ async function deleteComment(
     fail(404, "not-found", `no comment file at ${path}`);
   const caller = await callerOf(context, answer);
   const message = `Remove a comment on ${row.issue ?? path}`;
-  const committed = await commit(access, answer, message, [
-    { path, content: null, base },
-  ]);
+  const committed = await commit(
+    access,
+    { ...answer, login: caller.login },
+    message,
+    [{ path, content: null, base }],
+  );
   note(
     context,
     caller,
@@ -986,7 +1018,7 @@ async function closeFiles(
     try {
       const committed = await commit(
         access,
-        answer,
+        { ...answer, login: caller.login },
         message,
         closing.map((f) => ({
           path: f.path,
