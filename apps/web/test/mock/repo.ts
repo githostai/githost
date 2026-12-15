@@ -854,6 +854,7 @@ function legacyRepo(request: Request): Response {
       openPulls: 0,
       inside: true,
       record: false,
+      issueFiles: false,
       usage: null,
     });
   if (url.pathname === "/refs") {
@@ -902,6 +903,7 @@ function legacyRepo(request: Request): Response {
           branchesTruncated: false,
           projectActivity: [],
           activityMore: false,
+          workers: [],
           decisions: null,
           issues: null,
         });
@@ -1660,6 +1662,7 @@ function notesRepo(request: Request): Response {
       openPulls: 0,
       inside: true,
       record: false,
+      issueFiles: false,
       usage: null,
     });
   if (url.pathname === "/" && request.method === "PATCH") return json(row);
@@ -1708,6 +1711,7 @@ function emptyRepo(request: Request): Response {
       openPulls: 0,
       inside: true,
       record: false,
+      issueFiles: false,
       usage: null,
     });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
@@ -2256,6 +2260,7 @@ export class RepoDomain {
         inside: true,
         // atlas keeps a record: its issue files join the Issues list.
         record: true,
+        issueFiles: true,
         usage: null,
       });
     // #4's merge box: it conflicts in two of 102 paths kept and counted.
@@ -2454,6 +2459,7 @@ export class RepoDomain {
         projects: [csvProject],
         next: null,
         truncated: false,
+        workers: [],
         pending: false,
       });
     // An issue file filed: its path from its title, under the project's issue folder. Each
@@ -2732,6 +2738,7 @@ export class RepoDomain {
             ]
           : [],
         activityMore: false,
+        workers: [],
         decisions: null,
         issues: csv
           ? {
@@ -4069,14 +4076,24 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/reach/teams/1/members")
       return json({ accountIds: [101, 102], next: null });
     // An owner's changes, as the Tenant answers them; nothing is kept. A PUT on someone who
-    // isn't a member (anyone but ada, grace and scout) invites them.
+    // isn't a member (anyone but ada, grace and scout) invites them; an agent joins at once.
     const put = /^\/reach\/members\/(\d+)$/.exec(url.pathname)?.[1];
     if (method === "PUT" && put !== undefined) {
       const known = members.find((m) => m.accountId === Number(put));
+      const agent = Number(put) >= 2 ** 40;
+      if (agent && Reflect.get(Object(body), "role") === "owner")
+        return json(
+          {
+            type: "not-a-user",
+            message:
+              "Only a person can own an organization: add the agent as a member",
+          },
+          422,
+        );
       return json({
         accountId: Number(put),
         role: "member",
-        state: known?.state === "active" ? "active" : "pending",
+        state: agent || known?.state === "active" ? "active" : "pending",
       });
     }
     if (method === "POST" && url.pathname === "/reach/teams")

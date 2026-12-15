@@ -50,9 +50,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues",
     accepts: write,
-    subrequests: 1,
+    subrequests: 18,
     summary:
-      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val.",
+      "Open an issue (issues:write). Where the repository keeps issues as files and the caller may commit to the default branch, an issue file in `project`'s folder (the repository's own when left out), by one commit of theirs; a milestone is a 422 there. Else a numbered issue: labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val, whose `file` names the file.",
   },
   {
     aspect: "issues",

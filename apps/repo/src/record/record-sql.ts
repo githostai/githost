@@ -16,6 +16,7 @@ import migration0008 from "../../migrations/record/0008-renames.sql";
 import migration0009 from "../../migrations/record/0009-assigned-by.sql";
 import migration0010 from "../../migrations/record/0010-parent-from-top.sql";
 import migration0011 from "../../migrations/record/0011-changed-keys.sql";
+import migration0012 from "../../migrations/record/0012-workers.sql";
 import * as Record_ from "./record.ts";
 
 const migrations: readonly Migration[] = [
@@ -35,6 +36,7 @@ const migrations: readonly Migration[] = [
     sql: migration0010,
   },
   { aspect: "record", version: 11, name: "changed-keys", sql: migration0011 },
+  { aspect: "record", version: 12, name: "workers", sql: migration0012 },
 ];
 
 /** A file's row as stored; the two tables (live and a rebuild's staging) share it. */
@@ -159,6 +161,18 @@ function hasRecord(sql: SqlStorage): boolean {
   );
 }
 
+/** Whether the index holds an issue file, or a project below the root. */
+function hasIssuesOrProjects(sql: SqlStorage): boolean {
+  return (
+    sql
+      .exec<{ readonly has: number }>(
+        "SELECT EXISTS (SELECT 1 FROM record_files WHERE kind = 'issue') " +
+          "OR EXISTS (SELECT 1 FROM record_projects WHERE path <> '') AS has",
+      )
+      .one().has === 1
+  );
+}
+
 function putSummary(
   sql: SqlStorage,
   githost: boolean,
@@ -198,6 +212,32 @@ function replaceProjects(
       p.doc === null ? null : JSON.stringify(p.doc),
       JSON.stringify(p.activity),
     );
+}
+
+/** The agents whose commits a pass read, kept: seen again, each is the latest. */
+function putWorkers(
+  sql: SqlStorage,
+  accounts: readonly Repo.AccountId[],
+  now: number,
+): void {
+  if (accounts.length === 0) return;
+  sql.exec(
+    "INSERT INTO record_workers (account_id, seen_at) SELECT value, ? FROM json_each(?) WHERE true " +
+      "ON CONFLICT (account_id) DO UPDATE SET seen_at = excluded.seen_at",
+    now,
+    JSON.stringify(accounts),
+  );
+}
+
+/** The agents who have worked here, the latest first, at most Record.WORKERS. */
+function selectWorkers(sql: SqlStorage): Repo.AccountId[] {
+  return sql
+    .exec<{ account_id: number }>(
+      "SELECT account_id FROM record_workers ORDER BY seen_at DESC, account_id DESC LIMIT ?",
+      Record_.WORKERS,
+    )
+    .toArray()
+    .map((r) => r.account_id);
 }
 
 type ProjectRow = {
@@ -1344,6 +1384,9 @@ function pruneAssignedBy(sql: SqlStorage): void {
 }
 
 export {
+  hasIssuesOrProjects,
+  putWorkers,
+  selectWorkers,
   selectIssueChanges,
   selectNumberedIssues,
   selectIssueProjects,

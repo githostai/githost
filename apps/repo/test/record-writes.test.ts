@@ -31,6 +31,7 @@ import * as RecordWrites from "../src/record/record-writes.ts";
 import * as PushHooksActor from "../src/pushhooks/pushhooks-actor.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import type { HooksService } from "@githost/hooks/client";
+import * as ProtectionSql from "../src/protection/protection-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as IssuesHttp from "../src/issues/issues-http.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -180,6 +181,17 @@ function withFake(base: Repo.ContextAccess, fake: Fake): Repo.ContextAccess {
               grantVersion: q.accountId === AGENT ? 3 : null,
               grant: null,
               teams: [],
+            }),
+          // Whom an issue may be assigned to: the agent.
+          roles: (_t, q) =>
+            Promise.resolve({
+              roles: q.accounts
+                .filter((id) => id === AGENT)
+                .map((accountId) => ({
+                  repoId: q.repos[0] ?? 0,
+                  accountId,
+                  role: "write" as const,
+                })),
             }),
           reserve: () =>
             Promise.resolve({
@@ -2224,8 +2236,9 @@ describe("record: issue files by number", () => {
     };
     await withCollab(async (plain) => {
       const access = withFake(plain, fake);
-      await started(access);
+      // Opened before the repository kept its issues as files: a numbered one, which stays so.
       const opened = await asked(access, "POST", "/issues", { title: "A row" });
+      await started(access);
       const row = Number(at(opened.json, "number"));
       const input = {
         project: "",
@@ -2358,6 +2371,79 @@ describe("record: issue files by number", () => {
           .json,
       ).toEqual({ issues: [{ number: n, pull: false }] });
       expect((await asked(access, "GET", "/issues/999")).status).toBe(404);
+    });
+  });
+
+  it("opens a file however it's opened, and a numbered issue for one who can't commit to the branch", async () => {
+    const fake: Fake = {
+      files: new Map([
+        ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
+      ]),
+      records: [first()],
+      calls: [],
+    };
+    await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      await started(access);
+      const open = (body: Record<string, unknown>) =>
+        asked(access, "POST", "/issues", body);
+      // An ordinary repository: the usual folder's name, but no issue file, project or `issues:`.
+      expect(RecordOps.keepsIssueFiles(access.context.sql)).toBe(false);
+      const plainly = await open({ title: "First" });
+      expect(plainly.status).toBe(201);
+      expect(at(plainly.json, "file")).toBeUndefined();
+      const filed = await RecordWrites.openIssue(
+        access,
+        owner(),
+        {
+          project: "",
+          title: "Filed",
+          body: "",
+          state: null,
+          parent: null,
+          assignees: [],
+          labels: [],
+        },
+        T0,
+      );
+      await keep(
+        fake,
+        filed.path,
+        RecordText.issueText("Filed", "", { state: "todo" }),
+      );
+      expect(RecordOps.keepsIssueFiles(access.context.sql)).toBe(true);
+      const made = await open({
+        title: "Wrap the\nheader",
+        body: "It overflows.",
+        labels: ["bug", "bug"],
+        assignees: [AGENT],
+      });
+      expect(made).toMatchObject({
+        status: 201,
+        json: {
+          title: "Wrap the header",
+          body: "It overflows.",
+          state: "open",
+          author: { accountId: OWNER },
+          labels: [{ name: "bug" }],
+          file: {
+            path: "issues/wrap-the-header.md",
+            assignees: ["octo/helper"],
+          },
+        },
+      });
+      expect(
+        column((await asked(access, "GET", "/issues")).json, "title"),
+        "none but the first in the table",
+      ).toEqual(["First"]);
+      expect((await open({ title: "x", milestone: 1 })).status).toBe(422);
+      expect((await open({ title: "x", project: "nowhere" })).status).toBe(404);
+
+      // The branch takes no commit from them: the issue is still opened, numbered.
+      ProtectionSql.put(access.context.sql, "main", null, OWNER, T0);
+      const numbered = await open({ title: "Second" });
+      expect(numbered.status).toBe(201);
+      expect(at(numbered.json, "file")).toBeUndefined();
     });
   });
 

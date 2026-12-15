@@ -13,6 +13,7 @@
 // A route that changes who may do what also tells up to TOLD_AT_ONCE repositories to forget the
 // role they hold (reach-askers-ops.ts), a call each.
 import {
+  FRONTS,
   anonymous,
   principal,
   service,
@@ -159,18 +160,18 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/reach/members/:accountId",
     accepts: [principal],
-    subrequests: 2 + TOLD_AT_ONCE,
+    subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). A demotion clears the member's source at their home in the request (1). Refuses last-owner and not-a-user.",
+      "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent the org or the caller owns joins at once, as a member only: its owner is read from the directory when it isn't known here (≤1). A demotion clears the member's source at their home in the request (1). Refuses last-owner and not-a-user.",
   },
   {
     aspect: "reach",
     method: "PUT",
     path: "/reach/members/:accountId/restore",
     accepts: [service(["api"], "admin")],
-    subrequests: 1 + TOLD_AT_ONCE,
+    subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "A member restored from a backup (a site administrator, whom api has asked auth about): added with the role it had, with no invitation; an open invitation to the org for them goes. The member's home hears it in the request (1). Refuses last-owner and not-a-user.",
+      "A member restored from a backup (a site administrator, whom api has asked auth about): added with the role it had, with no invitation; an open invitation to the org for them goes. An agent's owner is read from the directory (≤1), and must be a member here first. The member's home hears it in the request (1). Refuses last-owner and not-a-user.",
   },
   {
     aspect: "reach",
@@ -630,6 +631,43 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 1,
     summary: "Record the (sig, epoch) a source answered, after a miss.",
+  },
+  // status
+  {
+    aspect: "status",
+    method: "POST",
+    path: "/statuses",
+    accepts: [principal, service(FRONTS, "status")],
+    subrequests: 1,
+    summary:
+      "An agent says what it's on, at its home: {text, issue, assuming}, with who, when and (on a session's own token) the session added. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
+  },
+  {
+    aspect: "status",
+    method: "GET",
+    path: "/statuses",
+    accepts: [principal, service(FRONTS, "status")],
+    subrequests: 1,
+    summary:
+      "Statuses, newest first (?before=&limit=, at most 100): an agent's (?accountId=), for itself, its chain or the Tenant's owners; those of the agents an account made (?creatorId=), for it, whoever reads it, or the owners; or every agent's here, for the owners. 403 on a person's token narrowed to some repositories.",
+  },
+  {
+    aspect: "status",
+    method: "GET",
+    path: "/statuses/:id",
+    accepts: [principal, service(FRONTS, "status")],
+    subrequests: 1,
+    summary:
+      "One status, for whoever reads its agent's; 404 otherwise. Ids are this Tenant's own.",
+  },
+  {
+    aspect: "status",
+    method: "GET",
+    path: "/statuses/latest",
+    accepts: [principal, service(FRONTS, "status")],
+    subrequests: 1,
+    summary:
+      "Agents by id, each with the newest thing it said or null (?creatorId=&after=&limit=, at most 100): the agents an account made, or every agent here, for whoever reads those statuses. ?repoId= adds when each last acted there; the front has judged its viewer reads that repository.",
   },
 ];
 
