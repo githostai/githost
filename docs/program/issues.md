@@ -146,8 +146,15 @@ issue is the one who confirms it's done, so assign deliberately.
 A repository on githost also has issues in GitHub's shapes, at `/<owner>/<repo>/issues`, for the
 tools built for GitHub (`gh issue`, Octokit, Actions). Those are stored by githost, not in the
 repository's files, and the board doesn't read them. [Issues](../using/issues.md) covers them.
-A program can use either; this guide uses files, because they live in the repository beside the
-status and plans.
+
+A repository that has an issue file or a project, or names `issues:` in `.githost/config`, keeps its
+issues as files. There, every way of opening an issue writes a file (`gh issue create` and the API
+included), and its number works wherever an issue's does. It stays a GitHub-shaped issue in two
+cases: it was opened before the repository kept files, or by someone who can't commit to the default
+branch. What's said on an issue is kept where the issue is.
+
+A comment in a file is a commit. Deleting it takes it off the page, but it stays in the repository's
+history and in every clone, so never put a secret in one.
 
 ## What's planned
 

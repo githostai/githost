@@ -13,6 +13,7 @@
 // list its filters' logins (1). A write is one record write (record-routes.ts), read back.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Issues from "../issues/issues.ts";
@@ -352,6 +353,59 @@ async function viewerOf(
 }
 
 // ---- the issues routes, for a file ----
+
+/**
+ * `POST /issues` in a repository that keeps its issues as files: a file, whichever way it's opened,
+ * so whoever works here next finds it, and what's said on it, where they look. Undefined where the
+ * repository keeps none, or the caller can't commit to the default branch (their role, their path
+ * grants or the branch's protection): the issue is then a numbered one, as it always was.
+ */
+async function open(
+  access: Repo.ContextAccess,
+  create: Issues.Create,
+  now: number,
+): Promise<Issues.Val | undefined> {
+  const { context } = access;
+  if (!RecordOps.keepsIssueFiles(context.sql)) return undefined;
+  const { title, body } = IssuesOps.checkOpen(context, create);
+  const answer = await ifAllowed(writer(access));
+  if (answer === null) return undefined;
+  if (create.milestone !== undefined && create.milestone !== null)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        "this repository keeps its issues as files, which have no milestone",
+    });
+  const ids = create.assignees ?? [];
+  const logins =
+    ids.length === 0
+      ? new Map<number, string>()
+      : await context.ports.directory.logins(ids);
+  try {
+    const { path } = await RecordWrites.openIssue(
+      access,
+      answer,
+      {
+        project: create.project ?? "",
+        // One line: it's the file's heading.
+        title: title.replace(/\s+/g, " ").trim(),
+        body,
+        state: null,
+        parent: null,
+        assignees: ids.flatMap((id) => logins.get(id) ?? []),
+        labels: [...new Set(create.labels ?? [])],
+      },
+      now,
+    );
+    return await issueAt(context, path);
+  } catch (error) {
+    // Their path grants leave the folder out, which the commit alone knows.
+    if (error instanceof HttpError && error.type === "forbidden")
+      return undefined;
+    throw error;
+  }
+}
 
 async function read(
   access: Repo.ContextAccess,
@@ -750,6 +804,7 @@ async function list(
 }
 
 export {
+  open,
   fileAt,
   notOfAFile,
   isFileComment,

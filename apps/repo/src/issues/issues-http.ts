@@ -375,6 +375,8 @@ async function routeIssues(
       const open = Parse.parseIssueOpen(await readBody(request));
       const acting = await writer(access, "issues:write");
       await mustAssign(access, "assignees", open.create.assignees);
+      const filed = await RecordNumbers.open(access, open.create, now);
+      if (filed !== undefined) return json(filed, 201);
       const teamMentions = await NotifyTeams.expand(
         access.context,
         open.teams,

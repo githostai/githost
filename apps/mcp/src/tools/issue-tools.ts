@@ -336,12 +336,17 @@ const openIssue: Tool = {
   name: "open_issue",
   title: "Open an issue",
   description:
-    "Opens an issue as you, with its assignees and labels (a new label name makes the label). @mentions in the body notify who they name.",
+    "Opens an issue as you, with its assignees and labels (a new label name makes the label). Where the repository keeps its issues as files it's a file, committed as you when you can write to the default branch: `file` is its path, and its number works in every issue tool. @mentions in the body notify who they name.",
   inputSchema: object(
     {
       repo: S.repo,
       title: { type: "string" },
       markdown: S.markdown,
+      project: {
+        type: "string",
+        description:
+          "Where issues are files, the project it belongs to, by its folder's path; the repository's own issues when left out.",
+      },
       assignees: S.logins("Who works on it"),
       labels: S.labels,
     },
@@ -375,6 +380,7 @@ const openIssue: Tool = {
       IssuesClient.open(collab(ctx, token), repoId, {
         title,
         body,
+        project: str(a, "project"),
         labels,
         assignees: assignees === undefined ? undefined : ids,
         mentions: mentionIds(names, body, full),
@@ -383,7 +389,7 @@ const openIssue: Tool = {
     const url = pageOf(ctx, names, opened.number, false);
     return toolResult(
       false,
-      { number: opened.number, url },
+      { number: opened.number, url, ...fileView(opened.file) },
       "opened #" + String(opened.number),
     );
   },

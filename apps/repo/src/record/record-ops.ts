@@ -280,6 +280,7 @@ function shape(
     body: {
       config: configOf(parsed),
       transcriptDays: transcriptDaysOf(parsed),
+      issuesNamed: !("error" in parsed) && parsed.keys["issues"] !== undefined,
       ref: raw.ref,
       builtFrom: raw.built_from,
       configError: "error" in parsed ? parsed.error : null,
@@ -2200,6 +2201,21 @@ function issuesFolderOf(sql: SqlStorage): string | null {
   return (JSON.parse(row.body) as Record_.Stored).config.issues;
 }
 
+/**
+ * Whether a new issue here belongs in a file: the repository says so (`issues:` in
+ * `.githost/config`), has an issue file, or has a project. The issue folder alone isn't enough: every
+ * repository has the usual one, and an ordinary one's `gh issue create` mustn't commit to it.
+ */
+function keepsIssueFiles(sql: SqlStorage): boolean {
+  if (issuesFolderOf(sql) === null) return false;
+  const row = RecordSql.selectSummary(sql);
+  return (
+    (row !== undefined &&
+      (JSON.parse(row.body) as Record_.Stored).issuesNamed) ||
+    RecordSql.hasIssuesOrProjects(sql)
+  );
+}
+
 /** GET /record/board: 404 for a project the record doesn't have. */
 function board(
   access: Repo.ContextAccess,
@@ -2300,6 +2316,7 @@ function similar(access: Repo.ContextAccess, title: string): Record_.Similar {
 }
 
 export {
+  keepsIssueFiles,
   issueKeysOf,
   assigneesOf,
   quietPaths,
