@@ -2388,6 +2388,7 @@ describe("record: issue files by number", () => {
       const open = (body: Record<string, unknown>) =>
         asked(access, "POST", "/issues", body);
       // An ordinary repository: the usual folder's name, but no issue file, project or `issues:`.
+      expect(RecordOps.keepsIssueFiles(access.context.sql)).toBe(false);
       const plainly = await open({ title: "First" });
       expect(plainly.status).toBe(201);
       expect(at(plainly.json, "file")).toBeUndefined();
@@ -2410,6 +2411,7 @@ describe("record: issue files by number", () => {
         filed.path,
         RecordText.issueText("Filed", "", { state: "todo" }),
       );
+      expect(RecordOps.keepsIssueFiles(access.context.sql)).toBe(true);
       const made = await open({
         title: "Wrap the\nheader",
         body: "It overflows.",
