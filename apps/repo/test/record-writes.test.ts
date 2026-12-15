@@ -225,6 +225,7 @@ function owner(): CanAnswer {
     },
     pushes: true,
     bypass: null,
+    on: () => null,
     paths: pathGate([], "admin", (ref) => ref === "refs/heads/main", false),
   };
 }
@@ -714,6 +715,285 @@ describe("record: writes", () => {
       };
     });
     expect(out).toEqual({ edit: 403, remove: 403 });
+  });
+
+  it("writes a project's issues on its own branch, judged there, and leaves the default branch alone", async () => {
+    const RAE = 22;
+    const tip = "b".repeat(40);
+    const seen = "---\nstate: todo\n---\n# Seen\n\n- [ ] Draw it\n";
+    const path = "api/issues/seen.md";
+    const fake: Fake = {
+      files: new Map([[path, { text: seen, oid: await blobOid(seen) }]]),
+      records: [],
+      calls: [],
+      roles: new Map([[RAE, "read"]]),
+    };
+    const who = { sha: tip, subject: "File it", at: SECOND };
+    const author = { name: "Octo", email: "1+octo@noreply.127.0.0.1" };
+    const answer = marked(
+      first(
+        A,
+        {
+          sig: "sig-1",
+          built_from: A,
+          sources: { "project/api": tip },
+          at: SECOND,
+          files: [
+            {
+              path,
+              project: "api",
+              kind: "issue",
+              oid: await blobOid(seen),
+              title: "Seen",
+              front: { state: "todo" },
+              body: "- [ ] Draw it",
+              body_truncated: false,
+              branch: "project/api",
+              diverged: true,
+              added_by: { ...who, author },
+              changed_by: { ...who, author },
+            },
+          ],
+          mode: "page",
+          next: null,
+          truncated: false,
+        },
+        ["", "api"],
+      ),
+    );
+    if (!("projects" in answer)) throw new Error("not a whole record");
+    fake.records.push({
+      ...answer,
+      projects: answer.projects.map((p) =>
+        p.path === "api"
+          ? {
+              ...p,
+              branch: {
+                name: "project/api",
+                sha: tip,
+                ahead: 1,
+                behind: 0,
+                capped: false,
+                ahead_capped: false,
+                behind_capped: false,
+                last: { ...who, author },
+                status_line: null,
+              },
+            }
+          : p,
+      ),
+    });
+    const out = await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      const { sql } = access.context;
+      access.context.storage.transactionSync(() =>
+        RefsOps.apply(
+          access,
+          [{ name: "refs/heads/project/api", old: ZERO, new: tip }],
+          {
+            by: { accountId: OWNER, ownerId: null },
+            kind: "user",
+            reason: "push",
+            session: null,
+            chain: [],
+          },
+          T0,
+          true,
+        ),
+      );
+      await started(access);
+      const tipOf = (ref: string) =>
+        RefsSql.select(sql, "refs/heads/" + ref)?.oid;
+      const only = (open: string): CanAnswer => ({
+        ...owner(),
+        on: (ref) => {
+          if (ref !== "refs/heads/" + open)
+            throw new HttpError({
+              status: 403,
+              type: "forbidden",
+              message: ref + " is protected",
+            });
+          return null;
+        },
+      });
+      const mine = only("project/api");
+      const row = (p: string) =>
+        RecordSql.selectFileRow(sql, "record_files", p) ?? null;
+      const input = (project: string) => ({
+        project,
+        title: "New one",
+        body: "",
+        state: null,
+        parent: null,
+        assignees: [],
+        labels: [],
+      });
+      const said = {
+        issue: path,
+        body: "Here too.",
+        mentions: [],
+        reach: new Map(),
+      };
+      // May write the default branch alone: not where this issue is.
+      const refusedThere = [
+        await refused(RecordWrites.comment(access, only("main"), said, T0)),
+        await refused(
+          RecordWrites.openIssue(access, only("main"), input("api"), T0),
+        ),
+        // And the root's issues are the default branch's, which `mine` may not write.
+        await refused(RecordWrites.openIssue(access, mine, input(""), T0)),
+      ];
+      const tips: (string | undefined)[] = [];
+      const done = async <T>(write: Promise<T>): Promise<T> => {
+        const answered = await write;
+        tips.push(tipOf("project/api"));
+        return answered;
+      };
+      const opened = await done(
+        RecordWrites.openIssue(access, mine, input("api"), T0 + 2_000),
+      );
+      const comment = await done(
+        RecordWrites.comment(access, mine, said, T0 + 2_100),
+      );
+      await keep(fake, comment.path, RecordText.commentText(said.body));
+      const edited = await done(
+        RecordWrites.editIssue(
+          access,
+          mine,
+          { path, base: await blobOid(seen), state: "doing" },
+          T0 + 2_200,
+        ),
+      );
+      const now = seen.replace("todo", "doing");
+      await keep(fake, path, now);
+      const rows = {
+        issue: row(path),
+        opened: row(opened.path),
+        comment: row(comment.path),
+      };
+      const promoted = await done(
+        RecordWrites.promote(
+          access,
+          mine,
+          {
+            path,
+            base: await blobOid(now),
+            item: "Draw it",
+            title: "Draw it",
+            body: "",
+          },
+          T0 + 2_300,
+        ),
+      );
+      const removed = await done(
+        RecordWrites.deleteComment(
+          access,
+          mine,
+          comment.path,
+          await blobOid(RecordText.commentText(said.body)),
+          T0 + 2_400,
+        ),
+      );
+      // Someone who can't push: githost commits for them there too, and only that branch's lock counts.
+      const rae = user(RAE, "rae");
+      const n = String(IssuesSql.selectFileNumber(sql, path));
+      const lock = (name: string, on: boolean) =>
+        ProtectionSql.put(
+          sql,
+          name,
+          on ? { ...MIGRATED, enforceAdmins: false, lock: true } : null,
+          OWNER,
+          T0,
+        );
+      const says = () =>
+        asked(access, "POST", `/issues/${n}/comments`, { body: "Mine." }, rae);
+      const offered = async () =>
+        at(
+          (await asked(access, "GET", `/issues/${n}/page`, undefined, rae))
+            .json,
+          "viewer",
+          "can",
+          "comment",
+          "allowed",
+        );
+      const before = tipOf("project/api");
+      lock("project/api", true);
+      const behalf: unknown[] = [(await says()).status, await offered()];
+      const unmoved = tipOf("project/api") === before;
+      lock("project/api", false);
+      lock("main", true);
+      const theirs = await says();
+      behalf.push(theirs.status, await offered());
+      const spoken = String(at(theirs.json, "file", "path"));
+      const moved = tipOf("project/api") !== before;
+      const theirBranch = row(spoken)?.branch;
+      lock("main", false);
+
+      // Its branch is gone and no pass has read that yet: nothing is written anywhere else.
+      access.context.storage.transactionSync(() =>
+        RefsOps.apply(
+          access,
+          [
+            {
+              name: "refs/heads/project/api",
+              old: String(tipOf("project/api")),
+              new: ZERO,
+            },
+          ],
+          {
+            by: { accountId: OWNER, ownerId: null },
+            kind: "user",
+            reason: "push",
+            session: null,
+            chain: [],
+          },
+          T0 + 2_500,
+          true,
+        ),
+      );
+      const afterGone = [
+        await refused(RecordWrites.comment(access, owner(), said, T0 + 2_600)),
+        (await says()).status,
+      ];
+      return {
+        behalf,
+        unmoved,
+        moved,
+        theirBranch,
+        afterGone,
+        refusedThere,
+        tips,
+        commits: [opened, comment, edited, promoted, removed].map(
+          (w) => w.commit,
+        ),
+        main: tipOf("main"),
+        rows,
+        child: row(promoted.path),
+        gone: row(comment.path),
+      };
+    });
+    expect(out.refusedThere).toEqual([403, 403, 403]);
+    expect(out.behalf).toEqual([403, false, 201, true]);
+    expect([out.unmoved, out.moved, out.theirBranch]).toEqual([
+      true,
+      true,
+      "project/api",
+    ]);
+    expect(out.afterGone).toEqual([409, 409]);
+    // Five commits, each the project branch's new tip; the default branch never moved.
+    expect(out.tips).toEqual(out.commits);
+    expect(new Set(out.commits).size).toBe(5);
+    expect(out.main).toBe(A);
+    // Each is in the index as read from that branch, and the issue is still marked diverged.
+    expect(out.rows.issue).toMatchObject({
+      branch: "project/api",
+      diverged: 1,
+      state: "doing",
+    });
+    expect(out.rows.opened?.branch).toBe("project/api");
+    expect(out.rows.comment?.branch).toBe("project/api");
+    expect(out.child?.branch).toBe("project/api");
+    expect(out.gone).toBeNull();
   });
 
   it("promotes a checklist item to a child issue in one commit, the item a link to it", async () => {
@@ -2160,6 +2440,7 @@ describe("record: noting a landed commit (plat-record's review of /32)", () => {
       };
       RecordWrites.note(
         access.context,
+        "main",
         { id: OWNER, login: "octo" },
         committed,
         "Open two",

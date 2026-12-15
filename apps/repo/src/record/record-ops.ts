@@ -2041,7 +2041,7 @@ function conversation(
 }
 
 /**
- * Every record write is a commit on the default branch: contents:write. On an issue, githost also
+ * Every record write is a commit: contents:write. On an issue, githost also
  * commits for someone with a role here who can't (RecordNumbers.writerOf).
  */
 function viewerOf(role: Role, has: boolean): Record_.ConversationViewer {
@@ -2233,8 +2233,8 @@ function board(
   now: number,
   /** A view's query, and the viewer's login for `@me`. */
   view: { readonly q: string; readonly me: string | undefined } | null = null,
-  /** Whether the viewer may write a path on the default branch; null when they can't write. */
-  writes: ((path: string) => boolean) | null = null,
+  /** Whether the viewer may write a path on a branch; null when they can't write. */
+  writes: RecordBoard.Writes | null = null,
 ): Record_.Board {
   const { sql } = access.context;
   if (project !== "" && RecordSql.selectProject(sql, project) === undefined)

@@ -15,7 +15,6 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
-import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -23,7 +22,6 @@ import * as Issues from "../issues/issues.ts";
 import { rank } from "../repo/actions.ts";
 import { allows, can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
-import { mostSpecific } from "../repo/patterns.ts";
 import * as RecordFeed from "./record-feed.ts";
 import * as RecordPeople from "./record-people.ts";
 import * as RecordOps from "./record-ops.ts";
@@ -311,11 +309,9 @@ function windowOf(
 
 // ---- who may ----
 
-/** can() for a write to the default branch, where the record's writes commit. */
+/** can() for a write; the branch it's to is judged as it's made (RecordWrites.writerOf). */
 const writer = (access: Repo.ContextAccess): Promise<CanAnswer> =>
-  can(access, "contents:write", {
-    ref: "refs/heads/" + access.context.entity.defaultBranch,
-  });
+  can(access, "contents:write");
 
 /** Paths githost may write for someone who can't push: Markdown inside an issue folder, nothing else. */
 const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
@@ -337,43 +333,32 @@ const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
         },
 });
 
-/** Whether the default branch is locked: that refuses every write to it, githost's own included. */
-function isLocked({ sql, entity }: Repo.Context): boolean {
-  const rule = mostSpecific(
-    "refs/heads/" + entity.defaultBranch,
-    ProtectionSql.list(sql),
-  )?.rule;
-  return rule?.lock === true;
-}
-
 type Asks = "speak" | "state" | "triage" | "own";
 
 /**
  * Who a write to the issue file at `path` is for. One who may push it commits it themselves. Anyone
  * else with a role somebody gave them here, and issues: write on what they came with, has githost
  * commit it, protected branch or not: keeping issues as files is the owner's consent to that folder
- * changing so. A locked branch takes nothing from anyone. They may do what they could on a numbered issue: `speak`; close or reopen (`state`) their own, or any
- * with triage; label and assign with `triage`. A comment they change is their `own`, always. Someone who only reads a public repository is refused. ≤ 2 subrequests.
+ * changing so. They may do what they could on a numbered issue: `speak`; close or reopen (`state`)
+ * their own, or any with triage; label and assign with `triage`. A comment they change is their
+ * `own`, always. Someone who only reads a public repository is refused. All of it is judged on the
+ * branch the write goes to (`to`, for a file that isn't there yet), and a locked branch takes
+ * nothing from anyone. ≤ 2 subrequests.
  */
 async function writerOf(
   access: Repo.ContextAccess,
   path: string,
   asks: Asks,
+  to: RecordWrites.Target = { path },
 ): Promise<RecordWrites.Writer> {
   const { context } = access;
-  const direct = await ifAllowed(writer(access));
+  const direct = await ifAllowed(
+    writer(access).then((a) => RecordWrites.writerOf(context, a, to)),
+  );
   if (
-    direct?.paths.check(
-      "refs/heads/" + context.entity.defaultBranch,
-      [path],
-      true,
-    ).ok === true
+    direct?.paths.check("refs/heads/" + direct.branch, [path], true).ok === true
   )
     return direct;
-  if (isLocked(context))
-    return forbidden(
-      "this issue is a file, and the branch it's on is locked: a maintainer unlocks it in its protection rule",
-    );
   const answer = await can(
     access,
     asks === "triage" ? "issues:triage" : "issues:write",
@@ -388,7 +373,11 @@ async function writerOf(
     return forbidden("only its author, or someone who can write here");
   if (asks === "state" && rank(answer.role) < rank("triage") && !theirs())
     return forbidden("only its author, or someone with triage access");
-  return { ...answer, paths: issueFilesOnly(folder), behalf: true };
+  return RecordWrites.writerOf(
+    context,
+    { ...answer, paths: issueFilesOnly(folder), behalf: true },
+    to,
+  );
 }
 
 /** Whether the caller is who githost saw add the file at `path`; a commit's author line isn't asked. */
@@ -401,6 +390,13 @@ function isTheirs(sql: SqlStorage, path: string, answer: CanAnswer): boolean {
 
 /** A file beside issue `path`, where its comments go: what path grants are asked about. */
 const besideOf = (path: string): string => path.replace(/\.md$/, "/x.md");
+
+/** Who a comment on the issue file at `issue` is for: it goes where the issue is. */
+const speakerOf = (
+  access: Repo.ContextAccess,
+  issue: string,
+): Promise<RecordWrites.Writer> =>
+  writerOf(access, besideOf(issue), "speak", { path: issue });
 
 function forbidden(message: string): never {
   throw new HttpError({ status: 403, type: "forbidden", message });
@@ -423,7 +419,7 @@ async function ifAllowed<T>(asked: Promise<T>): Promise<T | null> {
 function editorOf(
   access: Repo.ContextAccess,
   edit: Record_.IssueEdit,
-): Promise<RecordWrites.Writer> {
+): Promise<RecordWrites.Asked> {
   const row = RecordSql.selectFileRow(
     access.context.sql,
     "record_files",
@@ -449,10 +445,17 @@ async function viewerOf(
   const { accountId } = reader.subject;
   // Asked once, as the least: what a role adds is read from the answer, as writerOf reads it.
   const may =
-    accountId === null
-      ? null
-      : await ifAllowed(writerOf(access, besideOf(path), "speak"));
-  const locked = isLocked(access.context);
+    accountId === null ? null : await ifAllowed(speakerOf(access, path));
+  // A file whose branch is gone has no page to act on until the next pass: nothing is offered.
+  const branch = RecordSql.selectFileRow(
+    access.context.sql,
+    "record_files",
+    path,
+  )?.branch;
+  const locked = RecordWrites.isLocked(
+    access.context,
+    branch ?? access.context.entity.defaultBranch,
+  );
   const no = (reason: string, hint: string): Issues.Allowance =>
     accountId === null
       ? refused("You're not signed in.", "Sign in to take part.")
@@ -520,6 +523,7 @@ async function open(
       access,
       (project === "" ? "" : project + "/") + folder + "/x.md",
       "speak",
+      { project },
     ),
   );
   if (answer === null) return undefined;
@@ -626,7 +630,7 @@ async function comment(
   },
   now: number,
 ): Promise<Issues.CommentVal> {
-  const answer = await writerOf(access, besideOf(f.path), "speak");
+  const answer = await speakerOf(access, f.path);
   const { path } = await RecordWrites.comment(
     access,
     answer,
@@ -958,7 +962,7 @@ async function list(
 export {
   writerOf,
   editorOf,
-  besideOf,
+  speakerOf,
   open,
   fileAt,
   notOfAFile,
