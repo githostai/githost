@@ -114,7 +114,8 @@ function refMoved(
   now: number,
 ): void {
   // Nothing a hook does sets off a `pushed` hook: no loops.
-  if (write.hook !== undefined) return;
+  // Nor does an issue or a comment githost wrote, which is an issue event and not a push.
+  if (write.hook !== undefined || write.as !== undefined) return;
   const { sql } = access.context;
   const reg = PushHooksSql.selectRegistration(sql)?.registration ?? null;
   if (reg === null || pushedHooks(reg, c.name).length === 0) return;

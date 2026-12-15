@@ -409,6 +409,8 @@ async function commitFiles(
           chain: answer.subject.chain,
           login,
           ...(req.hook === undefined ? {} : { hook: req.hook }),
+          ...(req.as === undefined ? {} : { as: req.as }),
+          ...(req.role === undefined ? {} : { role: req.role }),
         };
         const [result] = RefsOps.apply(
           access,
@@ -481,6 +483,7 @@ async function commitFiles(
               new: out.commit,
               forced: false,
               reason: "push",
+              ...(req.as === undefined ? {} : { as: req.as }),
             },
           },
           at,
