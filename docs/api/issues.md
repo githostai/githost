@@ -131,6 +131,13 @@ read from the default branch: a decision is answered there, so that's where it's
 is read with its issue. When the branch is deleted, the board goes back to the default branch's
 folder.
 
+**Where a write goes.** To the branch the file was read from: a move, an edit, a comment or a
+checklist item made an issue is one commit there, judged by that branch's protection and the
+caller's path and ref limits, and the default branch isn't touched. A new issue goes to its
+project's branch when it has one. A board's columns and saved views, and an issue closed by a commit
+that says so, are written on the default branch. If a file's branch was deleted and githost hasn't
+read the record since, the write is a 409: try again in a moment.
+
 The union costs one merge-base lookup per branched project, from ancestry marks the pass
 computes anyway, plus a read of the folder at each of the three commits. A push that leaves a
 branched folder's tree the same on both sides reads nothing more. A folder too large to read
@@ -168,7 +175,7 @@ type Card = { path: string; project: string; title: string;
               due: string | null;          // the date it's needed by (Due dates); null without one
               past_due: boolean;           // open, and its date has passed
               schema: { project: string; column: string; order: string; due: string; states: string[] } | null;   // its own project's schema, when a project below the page has one: what it's placed and moved by. Null: the page's
-              movable: boolean };          // may the viewer's path grants write its file (Path grants, auth.md)? True without any. The board page's Move menu shows only where it is
+              movable: boolean };          // may the viewer write its file on the branch it's on (protection, and path grants: auth.md)? The board page's Move menu shows only where it is
 type Description = { path: string; markdown: string; truncated: boolean; branch: string | null };
 type Board = {
   project: string;

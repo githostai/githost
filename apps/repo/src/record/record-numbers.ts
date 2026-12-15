@@ -350,6 +350,8 @@ async function writerOf(
   path: string,
   asks: Asks,
   to: RecordWrites.Target = { path },
+  /** can()'s answer for issues:write, from a caller that has asked: one subrequest fewer. */
+  asked?: CanAnswer,
 ): Promise<RecordWrites.Writer> {
   const { context } = access;
   const direct = await ifAllowed(
@@ -359,10 +361,9 @@ async function writerOf(
     direct?.paths.check("refs/heads/" + direct.branch, [path], true).ok === true
   )
     return direct;
-  const answer = await can(
-    access,
-    asks === "triage" ? "issues:triage" : "issues:write",
-  );
+  const answer =
+    asked ??
+    (await can(access, asks === "triage" ? "issues:triage" : "issues:write"));
   const folder = RecordOps.issuesFolderOf(context.sql);
   if (!answer.inside || folder === null || answer.subject.accountId === null)
     return forbidden(
@@ -510,6 +511,7 @@ async function viewerOf(
  */
 async function open(
   access: Repo.ContextAccess,
+  asked: CanAnswer,
   create: Issues.Create,
   now: number,
 ): Promise<Issues.Val | undefined> {
@@ -524,6 +526,7 @@ async function open(
       (project === "" ? "" : project + "/") + folder + "/x.md",
       "speak",
       { project },
+      asked,
     ),
   );
   if (answer === null) return undefined;

@@ -491,8 +491,8 @@ interface Card {
     readonly late: number;
   } | null;
   /**
-   * Whether the page offers to move it: the viewer has contents:write on the default branch, their
-   * path grants reach the file, and the card is on that branch. A hint, as ListCard's is.
+   * Whether the page offers to move it: the viewer may write the branch the card was read from, and
+   * their path grants reach the file there. A hint, as ListCard's is.
    */
   readonly movable: boolean;
   /**
