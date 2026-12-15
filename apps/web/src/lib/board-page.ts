@@ -30,6 +30,8 @@ import {
   namedAssignees,
   place,
   placeAt,
+  firstOf,
+  rankNumber,
   reassigned,
   titleOf,
   unread,
@@ -387,6 +389,60 @@ export function filtered(
   };
 }
 
+/**
+ * The board with a column for each carried move into a state it has no column for yet. A state only
+ * some projects use has one only while it holds a card, so the first card moved there had nowhere to
+ * be drawn until the index read the move.
+ */
+function withColumnsOf(board: Board, carried: Written[]): Board {
+  const cards = new Map(
+    board.columns.flatMap((c) => c.cards).map((k) => [k.path, k]),
+  );
+  const missing = new Set(
+    carried.flatMap((w) =>
+      w.column !== null &&
+      !board.columns.some((c) => c.value === w.column) &&
+      (cards.get(w.path)?.schema?.states.includes(w.column) ?? false)
+        ? [w.column]
+        : [],
+    ),
+  );
+  if (missing.size === 0) return board;
+  const last = board.columns.findIndex(
+    (c) => c.value !== null && c.value === board.closed,
+  );
+  const at = last < 0 ? board.columns.length : last;
+  return {
+    ...board,
+    columns: [
+      ...board.columns.slice(0, at),
+      ...[...missing].map((value) => ({
+        value,
+        count: 0,
+        cards: [],
+        unlisted: true,
+        color: null,
+        description: null,
+        limit: null,
+      })),
+      ...board.columns.slice(at),
+    ],
+  };
+}
+
+/** A card's place as Undo checks it: `<rank>~<column>`. */
+const placeOf = (k: { rank: string | null; column: string | null }): string =>
+  `${rankNumber(k.rank) ?? ""}~${k.column ?? ""}`;
+
+/** A move made a card first of every open one: what to say, and what Undo puts back. */
+export interface NowFirst {
+  text: string;
+  column: string | null;
+  rank: string | null;
+  /** Where the move left it, `<rank>~<column>`: Undo stands only while it's still there. */
+  was: string;
+}
+
 /** What the picker lists: every project, nested, with its open issues as the board read counts them. */
 export type Pick = {
   path: string;
@@ -494,7 +550,9 @@ export type BoardPage = {
   /** Where steering forms post (this view, with recent moves carried). */
   action: string;
   /** Just moved: its path, what was said, and where it went. */
-  moved: { path: string; said: string } | undefined;
+  moved:
+    | { path: string; said: string; first: NowFirst | undefined }
+    | undefined;
   /** Why the last move wasn't made: a fault (danger) or someone else's change first (attention). */
   error: { text: string; kind: "danger" | "attention" } | undefined;
   columnForm: ColumnForm | undefined;
@@ -678,14 +736,22 @@ export async function boardPage(
       ...q,
     ]);
 
+  // When the newest carried move was made (`wt`, in seconds): the index reads a commit within a few
+  // seconds, and after half a minute someone else's move of the same card may be the newer one.
+  const wt = Number(Astro.url.searchParams.get("wt") ?? "0");
+  const fresh = Math.abs(Date.now() / 1000 - wt) < 30;
+  const carriedIn = writtenOf(Astro.url.searchParams);
+  const whole = read !== null ? withColumnsOf(read, carriedIn) : null;
   const written: Written[] =
-    read !== null ? unread(read, writtenOf(Astro.url.searchParams)) : [];
-  const drawn = read !== null ? withWritten(read, written) : null;
+    whole !== null ? unread(whole, carriedIn, fresh) : [];
+  const drawn = whole !== null ? withWritten(whole, written) : null;
+  const carried = (ws: Written[], at: number): [string, string][] =>
+    ws.length > 0 ? [...writtenParams(ws), ["wt", String(Math.floor(at))]] : [];
   const carry = (now: Written[]) =>
-    writtenParams([
-      ...written.filter((w) => !now.some((n) => n.path === w.path)),
-      ...now,
-    ]);
+    carried(
+      [...written.filter((w) => !now.some((n) => n.path === w.path)), ...now],
+      now.length > 0 ? Date.now() / 1000 : wt,
+    );
   const canSteer =
     me !== undefined && read !== null && viewerCan(repo, "contents:write");
   const canColumns = canSteer && read.columns_editable;
@@ -1198,8 +1264,29 @@ export async function boardPage(
       }
     }
     let placed: Placed | undefined;
-    if (dropped) {
-      const target = into === ":none" ? null : into;
+    const target = into === ":none" ? null : into;
+    if (form("undo") === "1") {
+      // Only while it's where the move left it: a later move, anyone's, isn't undone with it.
+      if (form("was") !== placeOf(card))
+        return {
+          text: `“${card.title}” moved again since, so it stayed where it is.`,
+          kind: "attention",
+        };
+      const states = card.schema?.states ?? read.states;
+      if (column !== ":none" && !states.includes(column))
+        return {
+          text: `“${card.title}” has no state ${column}.`,
+          kind: "danger",
+        };
+      const rank = form("rank").split(/[\r\n]/)[0] ?? "";
+      placed = {
+        column: column === ":none" ? null : column,
+        rank: rank !== "" ? rank : null,
+        renumber: [],
+        after: null,
+        said: "Moved back",
+      };
+    } else if (dropped && !(form("keep") === "1" && target !== null)) {
       const after = form("after") !== "" ? form("after") : null;
       const r = placeAt(drawn, path, target, after);
       if ("refused" in r) {
@@ -1234,11 +1321,14 @@ export async function boardPage(
       placed = r;
     } else {
       const move: Move | undefined =
-        column !== ""
-          ? { column }
-          : to === "top" || to === "up" || to === "down" || to === "bottom"
-            ? { to }
-            : undefined;
+        dropped && target !== null
+          ? // Dropped on a column, not at a place in it: as the menu's "Move to".
+            { column: target }
+          : column !== ""
+            ? { column }
+            : to === "top" || to === "up" || to === "down" || to === "bottom"
+              ? { to }
+              : undefined;
       if (move === undefined)
         return {
           text: `“${card.title}” wasn't moved: the form didn't say where to.`,
@@ -1265,8 +1355,10 @@ export async function boardPage(
       {
         path,
         keys: {
-          [card.schema?.order ?? read.order]: placed.rank,
-          ...(moving && placed.column !== null
+          ...(placed.rank !== card.rank
+            ? { [card.schema?.order ?? read.order]: placed.rank }
+            : {}),
+          ...(moving
             ? { [card.schema?.column ?? read.column]: placed.column }
             : {}),
         },
@@ -1288,6 +1380,32 @@ export async function boardPage(
         text: `There's no room for “${card.title}” there without renumbering cards on another branch. Change their rank: by hand.`,
         kind: "danger",
       };
+    const now = [
+      { path, column: placed.column, rank: placed.rank },
+      ...placed.renumber.map((r) => ({
+        path: r.path,
+        column: cards.find((k) => k.path === r.path)?.column ?? null,
+        rank: r.rank,
+      })),
+    ];
+    const becomesFirst = (b: Board, before: Written[]) =>
+      firstOf(withWritten(b, before))?.path !== path &&
+      firstOf(withWritten(b, [...before, ...now]))?.path === path;
+    let first: "here" | "all" | null = null;
+    if (placed.said !== "Moved back" && becomesFirst(drawn, [])) {
+      first = "here";
+      // First in a project may be first in the whole repository too: one more read, then only.
+      if (project !== "") {
+        const all = await onRepo(s, "repo board", (a) =>
+          RecordClient.readBoard(a, repoId, { project: "" }),
+        ).catch((e: unknown) => {
+          if (e instanceof HttpError && e.status === 404) return null;
+          throw e;
+        });
+        const wide = all !== null ? boardOf(all) : null;
+        if (wide !== null && becomesFirst(wide, written)) first = "all";
+      }
+    }
     try {
       const blobs = await Promise.all(
         edits.map((e) => code.blob(name, { ref: branch, path: e.path })),
@@ -1314,16 +1432,16 @@ export async function boardPage(
           edits: files,
         }),
       );
-      const now = [
-        { path, column: placed.column, rank: placed.rank },
-        ...placed.renumber.map((r) => ({
-          path: r.path,
-          column: placed.column,
-          rank: r.rank,
-        })),
-      ];
+      const undo: [string, string][] =
+        first !== null
+          ? [
+              ["first", first],
+              ["uc", card.column ?? ""],
+              ["ur", card.rank ?? ""],
+            ]
+          : [];
       return Astro.redirect(
-        back([["moved", path], ["said", placed.said], ...carry(now)]),
+        back([["moved", path], ["said", placed.said], ...undo, ...carry(now)]),
         303,
       );
     } catch (e) {
@@ -1357,7 +1475,7 @@ export async function boardPage(
   const movedPath = params.get("moved") ?? undefined;
   const saidRaw = params.get("said") ?? "";
   const said =
-    /^(Moved (up|down|to the top|to the bottom|to [^<>]{1,60})|Reassigned to [\w.@-]{1,60}|Dates cleared|Dates: (\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}|from \d{4}-\d{2}-\d{2}|due \d{4}-\d{2}-\d{2}))$/.test(
+    /^(Moved (up|down|back|to [^<>]{1,80})|Reassigned to [\w.@-]{1,60}|Dates cleared|Dates: (\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}|from \d{4}-\d{2}-\d{2}|due \d{4}-\d{2}-\d{2}))$/.test(
       saidRaw,
     )
       ? saidRaw
@@ -1398,6 +1516,22 @@ export async function boardPage(
           })
           .catch((): Readme | null => null)
       : null;
+  const firstRaw = params.get("first");
+  const nowFirst: NowFirst | undefined =
+    (firstRaw === "here" || firstRaw === "all") &&
+    drawn !== null &&
+    movedCard !== undefined &&
+    firstOf(drawn)?.path === movedCard.path
+      ? {
+          text:
+            project === ""
+              ? "Now first on the board"
+              : `Now first in ${projectName}${firstRaw === "all" ? ` and in all of ${rootName}` : ""}`,
+          column: params.get("uc") !== "" ? params.get("uc") : null,
+          rank: params.get("ur") !== "" ? params.get("ur") : null,
+          was: placeOf(movedCard),
+        }
+      : undefined;
   const list = listed.projects;
   const current = list.find((p) => p.path === project);
   const made = params.get("made");
@@ -1437,10 +1571,10 @@ export async function boardPage(
     canSteer,
     canColumns,
     canStart,
-    action: back(writtenParams(written)),
+    action: back(carried(written, wt)),
     moved:
       movedCard !== undefined && error === undefined && said !== ""
-        ? { path: movedCard.path, said }
+        ? { path: movedCard.path, said, first: nowFirst }
         : undefined,
     error,
     columnForm,

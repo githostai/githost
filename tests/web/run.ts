@@ -5723,10 +5723,12 @@ try {
         after.html.search(/board-col-h"[^>]*>Doing </),
       );
       expect(
-        after.html.includes("Moved to the top:") &&
+        after.html.includes("Moved to the top of the board:") &&
+          /Now first in [^<]+ and in all of brd</.test(after.html) &&
+          /name="undo" value="1"/.test(after.html) &&
           todo.indexOf("Write the launch copy") < todo.indexOf("Fix the nav") &&
           todo.indexOf("Write the launch copy") >= 0,
-        "the page drawn after the move shows the card at the top, before the index has read it",
+        "the page drawn after the move shows the card at the top, says it's first of everything, with Undo, before the index has read it",
       );
       // Down and straight back up, each from the page the last drew, within a second: the index
       // may not have read either commit, so each starts from where the page carries the card.
@@ -6221,7 +6223,7 @@ try {
       const made = await b.post(page, {
         action: "promote",
         item: "Write the copy",
-        base: base ?? "",
+        base,
       });
       const back = await b.get(made.location ?? page);
       expect(
