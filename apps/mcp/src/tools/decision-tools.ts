@@ -260,7 +260,7 @@ const askDecision: Tool = {
   name: "ask_decision",
   title: "Ask for a decision",
   description:
-    "Asks a person to decide: a new decision file on the default branch, the commit yours. You needn't be able to push there: a role in the repository is enough, where it has a .githost/ directory. The file has front matter `options`, `recommend` and `for` (whom it asks; nobody named asks the repository's administrators), and a body of the title, the question with your reasons, and what each option means. Give a path in a project's decisions/ folder; a file elsewhere isn't a decision. Refused (409) when a file is already there, so it never changes a question. Returns the decision's page, the link to send whoever decides.",
+    "Asks a person to decide: a new decision file on the default branch, the commit yours. You needn't be able to push there: a role in the repository is enough, where it has a .githost/ directory, and githost then names the file itself, from the date and the title: use the `path` it returns. The file has front matter `options`, `recommend` and `for` (whom it asks; nobody named asks the repository's administrators), and a body of the title, the question with your reasons, and what each option means. Give a path in a project's decisions/ folder; a file elsewhere isn't a decision. Refused (409) when a file is already there, so it never changes a question. Returns the decision's page, the link to send whoever decides.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -345,11 +345,12 @@ const askDecision: Tool = {
         message: str(a, "message"),
       }),
     );
-    const page = decisionPage(ctx, names, path);
+    // The file's own path: githost names it where the caller can't push.
+    const page = decisionPage(ctx, names, done.path);
     return toolResult(
       false,
       {
-        path,
+        path: done.path,
         commit: done.commit,
         page,
         note: "The record lists it within seconds. If `decision` or the page answers 404, the file isn't in the folder `decisions:` names (the record's `config.decisions`): move it there.",

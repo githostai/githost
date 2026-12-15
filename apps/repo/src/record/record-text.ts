@@ -101,9 +101,19 @@ function slugOf(title: string): string {
 /** The `n`th name tried for a new file (`-2`, `-3` … when the plain one is taken). */
 const nth = (stem: string, n: number) => `${n > 1 ? `${stem}-${n}` : stem}.md`;
 
-/** A new issue's path in `dir`, the `n`th try. */
-const issuePath = (dir: string, title: string, n: number): string =>
-  `${dir}/${nth(slugOf(title), n)}`;
+/** A new issue's path in `dir`, the `n`th try: `stem` is slugOf its title, or datedStem. */
+const issuePath = (dir: string, stem: string, n: number): string =>
+  `${dir}/${nth(stem, n)}`;
+
+const dateOf = (at: Date): string => at.toISOString().slice(0, 10);
+
+/**
+ * The name of a file githost commits for someone who can't push: the date, then the title's slug.
+ * Agents read some files as instructions by their name alone (CLAUDE.md, AGENTS.md, and the next
+ * tool's), so a name its writer could choose would put their words there. None begins with a date.
+ */
+const datedStem = (title: string, at: Date): string =>
+  `${dateOf(at)}-${slugOf(title)}`;
 
 /** A comment's path beside `issue` (`issues/x.md` → `issues/x/<date>-<login>.md`), the `n`th try. */
 function commentPath(
@@ -112,7 +122,7 @@ function commentPath(
   at: Date,
   n: number,
 ): string {
-  const date = at.toISOString().slice(0, 10);
+  const date = dateOf(at);
   const clean = login
     .replace(/[^A-Za-z0-9_.-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "");
@@ -377,6 +387,7 @@ export {
   linkItem,
   numberItem,
   slugOf,
+  datedStem,
   issuePath,
   commentPath,
   commentText,

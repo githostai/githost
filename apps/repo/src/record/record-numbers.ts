@@ -320,10 +320,8 @@ const writer = (access: Repo.ContextAccess): Promise<CanAnswer> =>
 /** Paths githost may write for someone who can't push: Markdown inside an issue folder, nothing else. */
 const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
   limited: false,
-  hooksGranted: false,
   scopes: [],
-  needed: () => false,
-  check: (_ref, changed) =>
+  check: (changed) =>
     changed.every(
       (p) => p.endsWith(".md") && ("/" + p).includes("/" + folder + "/"),
     )
@@ -359,6 +357,8 @@ async function writerOf(
   access: Repo.ContextAccess,
   path: string,
   asks: Asks,
+  /** can()'s answer for issues:write, from a caller that has asked: one subrequest fewer. */
+  asked?: CanAnswer,
 ): Promise<RecordWrites.Writer> {
   const { context } = access;
   const direct = await pusherOf(access, path);
@@ -369,6 +369,7 @@ async function writerOf(
     asks === "triage" ? "issues:triage" : "issues:write",
     folder === null ? null : issueFilesOnly(folder),
     "issue",
+    asked,
   );
   const theirs = (): boolean => isTheirs(context.sql, path, answer);
   if (asks === "own" && !theirs())
@@ -402,12 +403,14 @@ async function behalfOf(
   action: "issues:triage" | "issues:write",
   paths: CanAnswer["paths"] | null,
   what: "issue" | "question",
+  /** can()'s answer for `action`, from a caller that has asked. */
+  asked?: CanAnswer,
 ): Promise<RecordWrites.Writer> {
   if (isLocked(access.context))
     return forbidden(
       `this ${what} is a file, and the branch it's on is locked: a maintainer unlocks it in its protection rule`,
     );
-  const answer = await can(access, action);
+  const answer = asked ?? (await can(access, action));
   if (!answer.inside || answer.subject.accountId === null)
     return forbidden(
       what === "issue"
@@ -424,11 +427,13 @@ async function behalfOf(
 /**
  * Who asks the question to be filed at `path`: one who may push it, or anyone with a role here and
  * issues: write, for whom githost commits that one new file, where it's a decision of a project's
- * (`.githost/` is the owner's consent, as it is for issues). ≤ 2 subrequests.
+ * (`.githost/` is the owner's consent, as it is for issues). They choose the folder; the file is
+ * `named`, which githost made. ≤ 2 subrequests.
  */
 async function askerOf(
   access: Repo.ContextAccess,
   path: string,
+  named: string,
 ): Promise<RecordWrites.Writer> {
   const direct = await pusherOf(access, path);
   if (direct !== null) return direct;
@@ -437,7 +442,7 @@ async function askerOf(
   const answer = await behalfOf(
     access,
     "issues:write",
-    folder === null ? null : onlyPath(path),
+    folder === null ? null : onlyPath(named),
     "question",
   );
   if (folder !== null && !RecordOps.inProjectFolder(sql, path, folder))
@@ -583,6 +588,7 @@ async function viewerOf(
  */
 async function open(
   access: Repo.ContextAccess,
+  asked: CanAnswer,
   create: Issues.Create,
   now: number,
 ): Promise<Issues.Val | undefined> {
@@ -596,6 +602,7 @@ async function open(
       access,
       (project === "" ? "" : project + "/") + folder + "/x.md",
       "speak",
+      asked,
     ),
   );
   if (answer === null) return undefined;

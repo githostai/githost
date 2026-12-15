@@ -510,7 +510,11 @@ async function routeWrite(
     }
     case "POST /record/decisions":
       return json(
-        await RecordAsk.ask(access, questionOf(await readBody(request))),
+        await RecordAsk.ask(
+          access,
+          questionOf(await readBody(request)),
+          Date.now(),
+        ),
         201,
       );
     case "PATCH /record/file": {

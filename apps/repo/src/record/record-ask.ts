@@ -7,6 +7,7 @@
 import { yamlValue } from "@githost/lib/front-matter";
 import type * as Repo from "../repo/repo.ts";
 import * as RecordNumbers from "./record-numbers.ts";
+import * as RecordText from "./record-text.ts";
 import * as RecordWrites from "./record-writes.ts";
 import type * as Record_ from "./record.ts";
 
@@ -34,6 +35,9 @@ function optionOf(v: string, what: string): string {
     return invalid(`${what} must be at most ${String(MAX_OPTION)} characters`);
   return o;
 }
+
+/** Control characters and Unicode's line separators: readers disagree on which of them end a line. */
+const CONTROL = /[^\P{Cc}\t\n\r]|[\u2028\u2029]/u;
 
 /** Whether `text` has the heading the record reads a reply under (the engine's issues.rs feedback). */
 const hasReply = (text: string): boolean =>
@@ -102,21 +106,27 @@ function fileOf(q: Record_.Question): {
     "---",
   ];
   const text = front.join("\n") + "\n" + body.replace(/\n+$/, "") + "\n";
+  if (CONTROL.test(text))
+    return invalid("a question has no control characters but tabs and newlines");
   if (text.length > MAX_FILE) return invalid("the file would be over 64 KiB");
   return { title, text };
 }
 
 /**
  * The question as a new file at `q.path`: 409 where one is already there, so asking never changes a
- * question. The commit is the asker's. Its message is theirs to choose only where the push is too.
+ * question. The commit is the asker's. Its message and the file's name are theirs to choose only where
+ * the push is too: for anyone else githost names both, the file in the folder `q.path` is in.
  */
 async function ask(
   access: Repo.ContextAccess,
   q: Record_.Question,
+  now: number,
 ): Promise<Record_.Asked> {
-  const path = pathOf(q.path);
+  const asked = pathOf(q.path);
   const { title, text } = fileOf(q);
-  const writer = await RecordNumbers.askerOf(access, path);
+  const named = `${asked.slice(0, asked.lastIndexOf("/") + 1)}${RecordText.datedStem(title, new Date(now))}.md`;
+  const writer = await RecordNumbers.askerOf(access, asked, named);
+  const path = writer.behalf === true ? named : asked;
   const own = writer.behalf === true ? null : q.message;
   const done = await RecordWrites.commit(
     access,

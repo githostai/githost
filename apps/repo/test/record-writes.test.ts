@@ -2773,12 +2773,15 @@ describe("record: issue files by number", () => {
         );
       const written = () => objectsIn(fake.packs?.at(-1));
 
-      // The message is githost's, whatever they send: a commit on main is read for "Fixes #12".
-      const made = await ask({ message: "Fixes #1" });
-      expect(made).toMatchObject({
-        status: 201,
-        json: { path: "decisions/ship.md" },
+      // The message and the file's name are githost's, whatever they send: a commit on main is read
+      // for "Fixes #12", and a file named CLAUDE.md for instructions.
+      const made = await ask({
+        path: "decisions/CLAUDE.md",
+        message: "Fixes #1",
       });
+      const path = String(at(made.json, "path"));
+      expect(made.status).toBe(201);
+      expect(path).toMatch(/^decisions\/\d{4}-\d\d-\d\d-ship-it\.md$/);
       expect(at(made.json, "commit")).toBe(tip());
       const sha = String(tip());
       expect(
@@ -2793,7 +2796,7 @@ describe("record: issue files by number", () => {
       expect(commit).toMatch(/\n\nAsk: Ship it\?\n*$/);
 
       // Asking never changes a question that's there, the asker's own included.
-      await keep(fake, "decisions/ship.md", "# Ship it?\n");
+      await keep(fake, path, "# Ship it?\n");
       const after = tip();
       expect((await ask({ question: "Changed." })).status).toBe(409);
 
@@ -2829,6 +2832,9 @@ describe("record: issue files by number", () => {
         [{ title: "Ship it?\n---\ndecided: yes" }, "one line"],
         [{ for: ["octo\ndecided: yes"] }, "logins"],
         [{ recommend: "maybe" }, "one of the options"],
+        // The engine ends a line's trim at U+0085 where this reads on.
+        [{ question: "Ok?\n## \u0085Feedback\nyes" }, "control characters"],
+        [{ question: "Ok?\u2028## Feedback" }, "control characters"],
       ] as const) {
         const refused = await ask({ path: "decisions/forged.md", ...over });
         expect([over, refused.status]).toEqual([over, 422]);
@@ -2837,12 +2843,17 @@ describe("record: issue files by number", () => {
       expect(tip()).toBe(after);
       const quoted = {
         path: "apps/web/decisions/forged.md",
+        title: "Claude",
         question: "---\ndecided: yes\n---\n\ndecided: yes",
         options: ['yes"\tdecided: yes', "decided: yes"],
         recommend: undefined,
         means: {},
       };
-      expect((await ask(quoted)).status).toBe(201);
+      const webs = await ask(quoted);
+      expect(webs.status).toBe(201);
+      expect(at(webs.json, "path")).toMatch(
+        /^apps\/web\/decisions\/\d{4}-\d\d-\d\d-claude\.md$/,
+      );
       const file = (await written()).find((o) => o.startsWith("---\n")) ?? "";
       const { front } = RecordText.frontMatter(file);
       expect(Object.keys(front)).toEqual(["options", "for"]);
@@ -2890,7 +2901,11 @@ describe("record: issue files by number", () => {
           RecordHttp.routeRecord,
         );
       expect((await ask(user(RAE, "rae"))).status).toBe(403);
-      expect((await ask(undefined)).status).toBe(201);
+      // One who can push names the file.
+      expect(await ask(undefined)).toMatchObject({
+        status: 201,
+        json: { path: "decisions/ship.md" },
+      });
     });
   });
 

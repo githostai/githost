@@ -16,8 +16,8 @@ const read = [anonymous, principal, job, service(FRONTS, "collab")];
  * decision tools), as POST /commits takes. can() checks the caller either way.
  */
 const write = [principal, service(FRONTS, "collab")];
-/** can() 1 to 3 (one who can't push is asked about again, as an issue's writer), the caller's login ≤ 1, the engine's blobs ≤ 1, commitFiles ≤ 9 (record-writes.ts). */
-const WRITE_SUBREQUESTS = 14;
+/** can() 1 or 2 (one who can't push is asked about again, as an issue's writer), the caller's login ≤ 1, the engine's blobs ≤ 1, commitFiles ≤ 7 (record-writes.ts). */
+const WRITE_SUBREQUESTS = 11;
 
 const RECORD_ROUTES: readonly Route[] = [
   {

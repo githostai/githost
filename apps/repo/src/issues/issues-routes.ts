@@ -50,7 +50,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues",
     accepts: write,
-    subrequests: 20,
+    // can() 2, whom it assigns 1, their logins 1, the writer's 1, the commit 7, the people it names 2.
+    subrequests: 14,
     summary:
       "Open an issue (issues:write). Where the repository keeps issues as files and the caller may commit to the default branch, an issue file in `project`'s folder (the repository's own when left out), by one commit of theirs; a milestone is a 422 there. Else a numbered issue: labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val, whose `file` names the file.",
   },
@@ -85,7 +86,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/issues/:number(\\d+)",
     accepts: write,
-    subrequests: 17,
+    subrequests: 15,
     summary:
       "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value. An issue file: state, labels and assignees, one commit; 422 for its title, body or a milestone.",
   },
@@ -128,7 +129,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues/:number(\\d+)/labels",
     accepts: write,
-    subrequests: 17,
+    subrequests: 15,
     summary:
       "Add labels by name, creating unknown names (triage). At most 100 on an issue.",
   },
@@ -137,7 +138,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/issues/:number(\\d+)/labels",
     accepts: write,
-    subrequests: 17,
+    subrequests: 15,
     summary: "Replace the issue's labels (triage).",
   },
   {
@@ -145,7 +146,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/issues/:number(\\d+)/labels/:name",
     accepts: write,
-    subrequests: 17,
+    subrequests: 15,
     summary: "Take a label off the issue (triage). 404 if it isn't on it.",
   },
   {
@@ -153,7 +154,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues/:number(\\d+)/assignees",
     accepts: write,
-    subrequests: 17,
+    subrequests: 15,
     summary: "Add assignees by account id (triage). At most 10.",
   },
   {
@@ -161,7 +162,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/issues/:number(\\d+)/assignees",
     accepts: write,
-    subrequests: 16,
+    subrequests: 15,
     summary: "Remove assignees by account id (triage).",
   },
   {
@@ -178,7 +179,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues/:number(\\d+)/comments",
     accepts: write,
-    subrequests: 14,
+    subrequests: 12,
     summary:
       "Comment (issues:write; pulls:write for a pull request). A locked conversation takes comments from write access up. 201 with CommentVal. On an issue file, a comment file beside it.",
   },
