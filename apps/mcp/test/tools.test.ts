@@ -541,6 +541,7 @@ const RECORD = {
   projectsTotal: 1,
   projectActivity: [],
   activityMore: false,
+  workers: [],
   decisions: {
     open: [
       {

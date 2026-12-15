@@ -293,6 +293,42 @@ describe("record: keeping the index", () => {
     });
   });
 
+  it("an agent who worked here is still named once others' commits fill every project's authors", async () => {
+    const SCOUT = 2 ** 40 + 5;
+    const out = await withCollab(async (plain) => {
+      const scouts = full(A, index(A, []));
+      const access = withEngine(
+        plain,
+        scripted(
+          [
+            {
+              ...scouts,
+              projects: scouts.projects.map((p) => ({
+                ...p,
+                authors: [
+                  {
+                    name: "scout",
+                    email: `${String(SCOUT)}+ines/scout@noreply.127.0.0.1`,
+                  },
+                ],
+              })),
+            },
+            full(B, index(B, [], "diff")),
+          ],
+          [],
+        ),
+      );
+      push(access, ZERO, A, T0);
+      await RecordOps.compute(access, T0 + 1_500);
+      push(access, A, B, T0 + 2_000);
+      await RecordOps.compute(access, T0 + 3_500);
+      return RecordOps.projects(access, "", null);
+    });
+    // Alice wrote the last commits, and is a person: only agents are kept.
+    expect(out.projects[0]?.authors).toEqual([{ accountId: 7, name: "Alice" }]);
+    expect(out.workers).toEqual([SCOUT]);
+  });
+
   it("edited is a different commit, not a later time: an add and an edit in the same second", async () => {
     const out = await withCollab(async (plain) => {
       const file = (over: Partial<IssueFile>) => issue("issues/wrap.md", over);

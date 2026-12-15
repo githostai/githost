@@ -154,6 +154,8 @@ interface Summary extends Omit<Stored, "transcriptDays"> {
   readonly project: ProjectPage | null;
   readonly projects: readonly ProjectPage[];
   readonly projectsTotal: number;
+  /** The agents who have worked in the repository, as ProjectList has them. */
+  readonly workers: readonly number[];
   /** The root's branches past the ones listed (branchesTotal is all of them). */
   readonly branchesTruncated: boolean;
   /** A project page: its activity and its sub-projects', on any branch, newest first. */
@@ -218,6 +220,8 @@ interface ProjectList {
   readonly next: string | null;
   /** The pass stopped at its cap of projects (record.rs MAX_PROJECTS): some folders aren't listed. */
   readonly truncated: boolean;
+  /** The agents who have worked in the repository, the latest first (at most WORKERS), by account. */
+  readonly workers: readonly number[];
   /** No pass has been stored yet. */
   readonly pending: boolean;
 }
@@ -812,6 +816,8 @@ const STALE_PATHS = 20;
 const PAGE_FILES = 100;
 /** Projects one GET /record/projects lists (the gateway's PROJECTS_PAGE). */
 const PROJECTS_PAGE = 100;
+/** Agents who have worked here that one answer names, the latest first. */
+const WORKERS = 200;
 /** Open decisions a page lists, decided ones, and the viewer's assigned issues (the gateway's). */
 const DECISIONS_OPEN = 20;
 const DECISIONS_DECIDED = 10;
@@ -977,6 +983,7 @@ export {
   PAGE_COMMENTS,
   PAGE_FILES,
   PROJECTS_PAGE,
+  WORKERS,
   DECISIONS_OPEN,
   DECISIONS_DECIDED,
   ASSIGNED,

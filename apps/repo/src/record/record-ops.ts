@@ -25,6 +25,7 @@ import type {
   CodeRecordPlaces,
   CodeRecordProject,
 } from "@githost/engine/contract";
+import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as NotifyState from "../notify/notify-state.ts";
 import * as Queue from "@githost/lib/queue";
@@ -1558,7 +1559,16 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
           raw.githost === true ? namesOf(sql, raw.issues, next, schemaOf) : [],
         );
   const who = people.who;
+  const workers = new Set(
+    raw === null
+      ? []
+      : emailsOf(raw).flatMap((email) => {
+          const { accountId } = who({ name: "", email });
+          return accountId !== null && isAgentId(accountId) ? [accountId] : [];
+        }),
+  );
   context.storage.transactionSync(() => {
+    RecordSql.putWorkers(sql, [...workers], now);
     if (raw === null || raw.githost !== true) {
       // No branches, or no default branch: nothing to read. Kept as a row, so a read isn't pending.
       RecordSql.putSummary(sql, false, null, g, now);
@@ -1919,6 +1929,7 @@ function summary(
         : { ...here.project, below: RecordSql.countBelow(sql, project) },
     projects: children.items,
     projectsTotal: children.total,
+    workers: RecordSql.selectWorkers(sql),
     projectActivity: projectActivity.slice(0, Record_.PAGE_ACTIVITY),
     activityMore: projectActivity.length > Record_.PAGE_ACTIVITY,
     decisions:
@@ -1958,6 +1969,7 @@ function projects(
     next:
       rows.length > Record_.PROJECTS_PAGE ? (items.at(-1)?.path ?? null) : null,
     truncated: stored?.projectsTruncated ?? false,
+    workers: RecordSql.selectWorkers(sql),
     pending: row === undefined,
   };
 }

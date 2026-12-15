@@ -588,7 +588,7 @@ export async function boardPage(
     const [{ who, named }, summary] = await Promise.all([
       peopleAndNames(
         s,
-        projectPeople(listed.projects),
+        projectPeople(listed),
         read === null ? [] : assigneesOf(read),
         name.split("/")[0] ?? "",
       ),
