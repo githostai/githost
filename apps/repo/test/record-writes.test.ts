@@ -2739,6 +2739,20 @@ describe("record: issue files by number", () => {
     });
   });
 
+  it("writes a front matter value on its one line, whatever it holds", () => {
+    const broken = "done\nparent: other.md\r\n---\n# Not its title";
+    const text = RecordText.withFront("---\nstate: todo\n---\n# Title\n", {
+      state: broken,
+      labels: ["a\u2028b: c", "ok"],
+    });
+    const { front, body } = RecordText.frontMatter(text);
+    expect(Object.keys(front)).toEqual(["state", "labels"]);
+    expect(body.trim()).toBe("# Title");
+    expect(
+      RecordText.issueText("T", "", { state: broken }).split("\n"),
+    ).toHaveLength(5);
+  });
+
   it("never names an issue's file as one agents read as instructions", () => {
     const named = (title: string) =>
       RecordText.issuePath("issues", RecordText.slugOf(title), 1);
