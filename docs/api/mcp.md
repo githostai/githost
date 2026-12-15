@@ -292,7 +292,8 @@ It's one call, `POST …/record/decisions` inside githost, which writes the file
 Text that would add a `## Feedback` heading is refused, because replies are read under it. An
 agent that can't push to the default branch can still ask where the repository has a `.githost/`
 directory and the agent has a role there: githost commits that one new file as the agent, with the
-message `Ask: <title>` whatever `message` says.
+message `Ask: <title>` whatever `message` says, in the folder `path` is in and under a name githost
+makes from the date and the title. The answer's `path` is the file's.
 A file already at the path is a 409. `decide` is for the user deciding: it's refused, with
 `decision`'s `reason` (`not_asked` or `no_write`), unless `decision` says the agent may decide
 it, so the tool, the page and `decision` agree. It sets `decided` to one

@@ -661,7 +661,7 @@ function repoAnswer(s: Sent): Answer {
   if (s.path === "/record/decisions" && s.method === "POST")
     return {
       status: 201,
-      body: { path: at(s.body, "path"), commit: "c".repeat(40) },
+      body: { path: "decisions/named.md", commit: "c".repeat(40) },
     };
   if (s.path === "/commits" && s.method === "POST")
     return {
@@ -2811,7 +2811,7 @@ describe("the decision tools", () => {
 
   it("ask_decision sends the question's parts, which the repo writes as a new file", async () => {
     const w = fakeWorld({ repo: repoAnswer });
-    await callTool(w, w.accounts.agent.token, "ask_decision", {
+    const r = await callTool(w, w.accounts.agent.token, "ask_decision", {
       repo: "mona/kiosk",
       path: "decisions/new.md",
       title: "Ship it?",
@@ -2832,6 +2832,10 @@ describe("the decision tools", () => {
       means: { no: "Wait a week." },
     });
     expect(sent(w).some((c) => c.path === "/commits")).toBe(false);
+    // The file is the one the repo says it wrote: it names it for one who can't push.
+    const answer = at(r.body, "result", "structuredContent");
+    expect(at(answer, "path")).toBe("decisions/named.md");
+    expect(at(answer, "page")).toMatch(/\/decisions\/decisions\/named\.md$/);
     const bad = await callTool(w, w.accounts.agent.token, "ask_decision", {
       repo: "mona/kiosk",
       path: "notes/x.txt",

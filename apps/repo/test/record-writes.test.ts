@@ -2430,6 +2430,23 @@ describe("record: issue files by number", () => {
     });
   });
 
+  it("never names an issue's file as one agents read as instructions", () => {
+    const named = (title: string) =>
+      RecordText.issuePath("issues", RecordText.slugOf(title), 1);
+    for (const title of ["Claude", "AGENTS", "agents!", "Readme", "Skill"])
+      expect(named(title)).toBe(
+        `issues/${title.toLowerCase().replace("!", "")}-issue.md`,
+      );
+    expect(named("Claude forgets the header")).toBe(
+      "issues/claude-forgets-the-header.md",
+    );
+    expect(named("🐛")).toBe("issues/issue.md");
+    // Where githost commits it for someone who can't push, the name starts with the date.
+    expect(RecordText.datedStem("Claude", new Date(T0))).toMatch(
+      /^\d{4}-\d\d-\d\d-claude$/,
+    );
+  });
+
   it("opens a file however it's opened, a protected branch or not", async () => {
     const fake: Fake = {
       files: new Map([
@@ -2515,10 +2532,10 @@ describe("record: issue files by number", () => {
       // A protected branch takes no push from them; their issue is a file all the same.
       ProtectionSql.put(access.context.sql, "main", null, OWNER, T0);
       const kept = await open({ title: "Second" });
-      expect(kept).toMatchObject({
-        status: 201,
-        json: { file: { path: "issues/second.md" } },
-      });
+      expect(kept.status).toBe(201);
+      expect(at(kept.json, "file", "path")).toMatch(
+        /^issues\/\d{4}-\d\d-\d\d-second\.md$/,
+      );
     });
   });
 
@@ -2635,12 +2652,14 @@ describe("record: issue files by number", () => {
         status: 201,
         json: {
           labels: [],
-          file: { path: "issues/her-own.md", author: "rae" },
+          file: { author: "rae" },
         },
       });
+      const herPath = String(at(hers.json, "file", "path"));
+      expect(herPath).toMatch(/^issues\/\d{4}-\d\d-\d\d-her-own\.md$/);
       await keep(
         fake,
-        "issues/her-own.md",
+        herPath,
         RecordText.issueText("Her own", "", { state: "todo" }),
       );
       expect(

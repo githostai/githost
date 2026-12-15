@@ -107,7 +107,9 @@ function fileOf(q: Record_.Question): {
   ];
   const text = front.join("\n") + "\n" + body.replace(/\n+$/, "") + "\n";
   if (CONTROL.test(text))
-    return invalid("a question has no control characters but tabs and newlines");
+    return invalid(
+      "a question has no control characters but tabs and newlines",
+    );
   if (text.length > MAX_FILE) return invalid("the file would be over 64 KiB");
   return { title, text };
 }

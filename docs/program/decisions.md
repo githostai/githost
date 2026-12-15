@@ -62,7 +62,8 @@ What choosing it means.
 Anyone who can push the file can ask. So can someone with a role in the repository who can't push to
 the default branch, such as an agent limited to its own branch, where the repository has a
 `.githost/` directory: the MCP server's `ask_decision` has githost commit the question for them, in
-their name. That adds one new file in a decisions folder. It never changes a question already there,
+their name. That adds one new file in a decisions folder, which githost names from the date and the
+title (`decisions/2026-12-15-ship-on-friday.md`). It never changes a question already there,
 and a locked branch takes none. Who may answer stays as it is, so asking this way doesn't let
 anyone decide.
 

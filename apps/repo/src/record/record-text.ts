@@ -85,8 +85,8 @@ function withoutKeys(lines: string[], keys: string[]): string[] {
   return out;
 }
 
-/** A file name's slug for a title: lowercase words joined by hyphens, at most 60 characters. */
-function slugOf(title: string): string {
+/** A title as a file name: lowercase words joined by hyphens, at most 60 characters. */
+function slug(title: string): string {
   const s = title
     .normalize("NFKD")
     .toLowerCase()
@@ -94,8 +94,29 @@ function slugOf(title: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
     .replace(/-+$/, "");
-  // A README describes its folder, so an issue is never named one.
-  return s === "" || s === "readme" ? `${s === "" ? "" : "readme-"}issue` : s;
+  return s === "" ? "issue" : s;
+}
+
+/**
+ * README, which describes its folder, and names agents read as instructions: on a disk that ignores
+ * case, `claude.md` is CLAUDE.md. Kept so that one who can push doesn't write such a file by
+ * accident. It's no guard against one who can't: datedStem is.
+ */
+const READ_AS_INSTRUCTIONS: ReadonlySet<string> = new Set([
+  "agent",
+  "agents",
+  "claude",
+  "gemini",
+  "qwen",
+  "readme",
+  "skill",
+  "warp",
+]);
+
+/** A new issue file's name for its title. */
+function slugOf(title: string): string {
+  const s = slug(title);
+  return READ_AS_INSTRUCTIONS.has(s) ? s + "-issue" : s;
 }
 
 /** The `n`th name tried for a new file (`-2`, `-3` … when the plain one is taken). */
@@ -113,7 +134,7 @@ const dateOf = (at: Date): string => at.toISOString().slice(0, 10);
  * tool's), so a name its writer could choose would put their words there. None begins with a date.
  */
 const datedStem = (title: string, at: Date): string =>
-  `${dateOf(at)}-${slugOf(title)}`;
+  `${dateOf(at)}-${slug(title)}`;
 
 /** A comment's path beside `issue` (`issues/x.md` → `issues/x/<date>-<login>.md`), the `n`th try. */
 function commentPath(
