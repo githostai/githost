@@ -122,7 +122,7 @@ function writerOf(context: Repo.Context, asked: Asked, to: Target): Writer {
     return fail(
       403,
       "forbidden",
-      "this issue is a file, and the branch it's on is locked: a maintainer unlocks it in its protection rule",
+      `${branch} is locked: a maintainer unlocks it in its protection rule`,
     );
   return { ...asked, bypass: asked.on("refs/heads/" + branch), branch };
 }
@@ -284,7 +284,12 @@ async function openIssue(
   const { context } = access;
   const answer = writerOf(context, asked, { project: input.project });
   const caller = await callerOf(context, answer);
-  const planned = planIssue(context, input, new Set());
+  const planned = planIssue(
+    context,
+    input,
+    new Set(),
+    answer.behalf === true ? new Date(now) : null,
+  );
   const message = `Open ${input.title.trim()}`;
   const committed = await commit(
     access,
@@ -364,6 +369,8 @@ function planIssue(
   context: Repo.Context,
   input: Record_.NewIssue,
   taken: ReadonlySet<string>,
+  /** Set where githost commits it for someone who can't push (RecordText.datedStem). */
+  dated: Date | null = null,
 ): Noted & { readonly text: string } {
   if (
     input.project !== "" &&
@@ -394,9 +401,13 @@ function planIssue(
       : RecordSql.selectFileRow(context.sql, "record_files", input.parent);
   if (input.parent !== null && parentRow?.kind !== "issue")
     fail(422, "validation", `parent: no issue file at ${input.parent}`);
+  const stem =
+    dated === null
+      ? RecordText.slugOf(input.title)
+      : RecordText.datedStem(input.title, dated);
   const path = freePath(
     context,
-    (n) => RecordText.issuePath(dir, input.title, n),
+    (n) => RecordText.issuePath(dir, stem, n),
     taken,
   );
   // The state under the schema's own key; a new issue takes its first value when none is given. The
@@ -783,7 +794,7 @@ async function promote(
   const dir = input.path.slice(0, slash);
   const parent = input.path.slice(slash + 1);
   const child = freePath(context, (n) =>
-    RecordText.issuePath(dir, input.title, n),
+    RecordText.issuePath(dir, RecordText.slugOf(input.title), n),
   );
   const current = await readText(access, answer, input.path);
   if (current.oid !== input.base)

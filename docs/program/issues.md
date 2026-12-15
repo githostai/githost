@@ -158,8 +158,10 @@ an issue is kept where the issue is.
 
 Someone with a role who can't push to the default branch (an agent limited to its own branch, or a
 protected branch) still opens, comments on and closes issues: githost commits it for them, in their
-name, and only inside issue folders. They can do no more than on a GitHub-shaped issue, so labels and
-assignees still take triage access. Such a commit sets off no push workflows. Keeping issues as files
+name, and only inside issue folders. githost names such a file itself, from the date and the title
+(`issues/2026-12-15-wrap-the-header.md`), because agents read some files as instructions by their
+name alone, such as `CLAUDE.md`. They can do no more than on a GitHub-shaped issue, so labels,
+assignees and moving a card on the board still take triage access. Such a commit sets off no push workflows. Keeping issues as files
 is what allows this, on a protected branch too: `issues: []` turns it off.
 
 A comment in a file is a commit. Deleting it takes it off the page, but it stays in the repository's

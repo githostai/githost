@@ -210,7 +210,9 @@ rank compared as numbers, lower first (`3`, `1.5`, `-2`: a plain decimal), then 
 is missing or isn't a number, by path; `count` is the column's full size. The board page's drag
 writes `rank:` as a plain decimal between its neighbors (`3`, `1.5`, `-1`), renumbering at most four
 neighbors in the same commit when a gap is crowded. A list where a single
-value belongs reads as its first item.
+value belongs reads as its first item. Moving a card on the board page takes triage access. Where
+the mover can't push to the card's branch, githost commits the move in their name, and it changes
+only the card's column, order, dates and assignees. A locked branch takes no moves: `held` says so.
 
 **Adding and renaming a column.** A board's columns are its schema's state values, so changing
 them is a commit to the schema file, as the caller, on the project's branch. It needs a push's

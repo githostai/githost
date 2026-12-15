@@ -2225,6 +2225,31 @@ function keepsIssueFiles(sql: SqlStorage): boolean {
   );
 }
 
+/**
+ * The decisions folder githost files questions in, for those who can't push: null without a
+ * `.githost/` directory (as for issues), or where the config turns decisions off.
+ */
+function questionsFolderOf(sql: SqlStorage): string | null {
+  const row = RecordSql.selectSummary(sql);
+  if (row === undefined || row.githost === 0) return null;
+  const stored = JSON.parse(row.body) as Record_.Stored;
+  return stored.marked === true ? stored.config.decisions : null;
+}
+
+/** Whether `path` is in `folder` of the root or of a project the record has (the engine's project_of). */
+function inProjectFolder(
+  sql: SqlStorage,
+  path: string,
+  folder: string,
+): boolean {
+  if (path.startsWith(folder + "/")) return true;
+  const between = "/" + folder + "/";
+  for (let i = path.indexOf(between); i > 0; i = path.indexOf(between, i + 1))
+    if (RecordSql.selectProject(sql, path.slice(0, i)) !== undefined)
+      return true;
+  return false;
+}
+
 /** GET /record/board: 404 for a project the record doesn't have. */
 function board(
   access: Repo.ContextAccess,
@@ -2328,7 +2353,9 @@ function similar(access: Repo.ContextAccess, title: string): Record_.Similar {
 }
 
 export {
+  inProjectFolder,
   keepsIssueFiles,
+  questionsFolderOf,
   issueKeysOf,
   assigneesOf,
   quietPaths,

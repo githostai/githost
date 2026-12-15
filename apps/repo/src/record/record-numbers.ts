@@ -316,10 +316,8 @@ const writer = (access: Repo.ContextAccess): Promise<CanAnswer> =>
 /** Paths githost may write for someone who can't push: Markdown inside an issue folder, nothing else. */
 const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
   limited: false,
-  hooksGranted: false,
   scopes: [],
-  needed: () => false,
-  check: (_ref, changed) =>
+  check: (changed) =>
     changed.every(
       (p) => p.endsWith(".md") && ("/" + p).includes("/" + folder + "/"),
     )
@@ -354,32 +352,120 @@ async function writerOf(
   asked?: CanAnswer,
 ): Promise<RecordWrites.Writer> {
   const { context } = access;
-  const direct = await ifAllowed(
-    writer(access).then((a) => RecordWrites.writerOf(context, a, to)),
-  );
-  if (
-    direct?.paths.check("refs/heads/" + direct.branch, [path], true).ok === true
-  )
-    return direct;
-  const answer =
-    asked ??
-    (await can(access, asks === "triage" ? "issues:triage" : "issues:write"));
+  const direct = await pusherOf(access, path, to);
+  if (direct !== null) return direct;
   const folder = RecordOps.issuesFolderOf(context.sql);
-  if (!answer.inside || folder === null || answer.subject.accountId === null)
-    return forbidden(
-      "this issue is a file, and changing it takes a role in the repository",
-    );
+  const answer = await behalfOf(
+    access,
+    asks === "triage" ? "issues:triage" : "issues:write",
+    folder === null ? null : issueFilesOnly(folder),
+    "issue",
+    to,
+    asked,
+  );
   const theirs = (): boolean => isTheirs(context.sql, path, answer);
   if (asks === "own" && !theirs())
     return forbidden("only its author, or someone who can write here");
   if (asks === "state" && rank(answer.role) < rank("triage") && !theirs())
     return forbidden("only its author, or someone with triage access");
+  return answer;
+}
+
+/** The caller, when they may push `path` themselves to the branch `to` is on; else null. 1 subrequest. */
+async function pusherOf(
+  access: Repo.ContextAccess,
+  path: string,
+  to: RecordWrites.Target,
+): Promise<RecordWrites.Writer | null> {
+  const direct = await ifAllowed(
+    writer(access).then((a) => RecordWrites.writerOf(access.context, a, to)),
+  );
+  return direct?.paths.check("refs/heads/" + direct.branch, [path], true).ok ===
+    true
+    ? direct
+    : null;
+}
+
+/**
+ * The caller as one githost commits for: someone with a role here and `action`, where `to`'s branch
+ * isn't locked, at `paths` alone (null: this repository keeps none here). 1 subrequest.
+ */
+async function behalfOf(
+  access: Repo.ContextAccess,
+  action: "issues:triage" | "issues:write",
+  paths: CanAnswer["paths"] | null,
+  what: "issue" | "question",
+  to: RecordWrites.Target,
+  /** can()'s answer for `action`, from a caller that has asked. */
+  asked?: CanAnswer,
+): Promise<RecordWrites.Writer> {
+  const answer = asked ?? (await can(access, action));
+  if (!answer.inside || answer.subject.accountId === null)
+    return forbidden(
+      what === "issue"
+        ? "this issue is a file, and changing it takes a role in the repository"
+        : "a question is a file here, and asking takes a role in the repository",
+    );
+  if (paths === null)
+    return forbidden(
+      `this repository has no folder githost commits ${what}s to for you: ask someone who can push`,
+    );
   return RecordWrites.writerOf(
-    context,
-    { ...answer, paths: issueFilesOnly(folder), behalf: true },
+    access.context,
+    { ...answer, paths, behalf: true },
     to,
   );
 }
+
+/**
+ * Who asks the question to be filed at `path`: one who may push it, or anyone with a role here and
+ * issues: write, for whom githost commits that one new file, where it's a decision of a project's
+ * (`.githost/` is the owner's consent, as it is for issues). They choose the folder; the file is
+ * `named`, which githost made. ≤ 2 subrequests.
+ */
+async function askerOf(
+  access: Repo.ContextAccess,
+  path: string,
+  named: string,
+): Promise<RecordWrites.Writer> {
+  // Every decision is read from the default branch, so that's where one is asked.
+  const direct = await pusherOf(access, path, "record");
+  if (direct !== null) return direct;
+  const { sql } = access.context;
+  const folder = RecordOps.questionsFolderOf(sql);
+  const answer = await behalfOf(
+    access,
+    "issues:write",
+    folder === null ? null : onlyPath(named),
+    "question",
+    "record",
+  );
+  if (folder !== null && !RecordOps.inProjectFolder(sql, path, folder))
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `a question goes in a project's ${folder}/ folder: ${folder}/<name>.md for the repository's own`,
+    });
+  return answer;
+}
+
+/** The one path githost may write for someone who can't push. */
+const onlyPath = (path: string): CanAnswer["paths"] => ({
+  limited: false,
+  hooksGranted: false,
+  scopes: [],
+  needed: () => false,
+  check: (_ref, changed) =>
+    changed.every((p) => p === path)
+      ? { ok: true }
+      : {
+          ok: false,
+          status: 403,
+          reason: "only the question is written this way",
+          path: null,
+          source: "githost",
+        },
+});
 
 /** Whether the caller is who githost saw add the file at `path`; a commit's author line isn't asked. */
 function isTheirs(sql: SqlStorage, path: string, answer: CanAnswer): boolean {
@@ -963,6 +1049,7 @@ async function list(
 }
 
 export {
+  askerOf,
   writerOf,
   editorOf,
   speakerOf,

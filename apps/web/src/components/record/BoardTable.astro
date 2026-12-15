@@ -148,7 +148,9 @@ let n = 0;
               const movable = draggable && k.movable;
               return (
                 <tr class:list={["bt-row", { landed: steer?.focus === k.path }]} data-path={k.path} data-title={k.title} data-rank={rankNumber(k.rank)} data-movable={movable ? "" : undefined}>
-                  <td class="bt-n"><span class="bt-n-in">{n}</span>{movable && <span class="bt-grip" aria-hidden="true"><Icon name="grabber" /></span>}</td>
+                  <td class="bt-n"><span class="bt-n-in">{n}</span>{movable && <span class="bt-grip" aria-hidden="true"><Icon name="grabber" /></span>}{draggable && k.held !== null && (
+                    <Menu label={`Why “${k.title}” can't be moved`} icon="lock" summaryClass="btn btn-sm btn-invisible bt-held-b" class="bt-held"><p class="bt-held-t small">Can't be moved. {k.held}</p></Menu>
+                  )}</td>
                   {fields.map((f) => {
                     if (f === "title") return (
                       <th scope="row" class="bt-c bt-title">
@@ -231,6 +233,10 @@ let n = 0;
   /* The number column: the row's place, and its grip where it drags. */
   .bt-n { width: 3rem; text-align: end !important; color: var(--fg-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; position: relative; }
   .bt-grip { display: none; color: var(--fg-muted); }
+  /* A row that can't be moved, among ones that can: a lock where its number is, which says why. */
+  .bt-n:has(:global(.bt-held)) .bt-n-in { display: none; }
+  .bt-n :global(.bt-held-b) { padding-inline: var(--space-1); color: var(--fg-muted); }
+  .bt-held-t { margin: 0; padding: var(--space-2) var(--space-3); max-width: 16rem; white-space: normal; text-align: start; color: var(--fg-default); }
   @media (pointer: fine) {
     .bt-row[data-movable]:hover .bt-n-in { display: none; }
     .bt-row[data-movable]:hover .bt-grip { display: inline-flex; justify-content: end; }

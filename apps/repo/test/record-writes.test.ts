@@ -20,6 +20,7 @@ import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PullsSuggest from "../src/pulls/pulls-suggest.ts";
 import * as RecordActor from "../src/record/record-actor.ts";
+import * as RecordHttp from "../src/record/record-http.ts";
 import * as RecordOps from "../src/record/record-ops.ts";
 import * as RecordSchema from "../src/record/record-schema.ts";
 import * as RecordSql from "../src/record/record-sql.ts";
@@ -35,7 +36,6 @@ import { MIGRATED } from "../src/protection/protection.ts";
 import * as ProtectionSql from "../src/protection/protection-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
-import * as RecordHttp from "../src/record/record-http.ts";
 import * as IssuesHttp from "../src/issues/issues-http.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
@@ -77,6 +77,8 @@ interface Fake {
   readonly files: Map<string, { readonly text: string; readonly oid: string }>;
   readonly records: CodeRecordAnswer[];
   readonly calls: string[];
+  /** The packs writes put, kept when there's somewhere to keep them. */
+  readonly packs?: Uint8Array[] | undefined;
   /** Run during a blobs read: a push landing while a write reads its files. */
   onBlobs?: (() => void) | undefined;
   /** Roles somebody gave people here, beside the agent's. */
@@ -137,8 +139,9 @@ function engineOf(fake: Fake): Engine.Port {
       }
       return Promise.reject(new Error("unexpected engine call: " + action));
     },
-    putPack() {
+    putPack(_granted, _key, pack) {
       fake.calls.push("put");
+      fake.packs?.push(pack);
       return Promise.resolve();
     },
   };
@@ -342,6 +345,42 @@ function marked(answer: CodeRecordAnswer): CodeRecordAnswer {
   return "config" in answer
     ? { ...answer, config: { ...answer.config, tree: "9".repeat(40) } }
     : answer;
+}
+
+/**
+ * The objects in a small pack githost wrote, each as text. They're stored whole, one zlib stream
+ * after another with a short header between, and the runtime's inflater refuses trailing bytes: so
+ * each stream is tried against each place the next one could start.
+ */
+async function objectsIn(pack: Uint8Array | undefined): Promise<string[]> {
+  if (pack === undefined) return [];
+  const starts = [...pack.keys()].filter((i) => i >= 12 && pack[i] === 0x78);
+  const ends = [
+    ...starts.flatMap((i) => [i - 1, i - 2, i - 3]),
+    pack.length - 20,
+  ];
+  const found: string[] = [];
+  for (const from of starts)
+    for (const to of ends.filter((e) => e > from + 6)) {
+      const text = await inflated(pack.slice(from, to));
+      if (text === null) continue;
+      found.push(text);
+      break;
+    }
+  return found;
+}
+
+/** `bytes` inflated, as text: null when they aren't one whole zlib stream. */
+async function inflated(bytes: Uint8Array): Promise<string | null> {
+  const body = new Response(bytes).body;
+  if (body === null) return null;
+  try {
+    return await new Response(
+      body.pipeThrough(new DecompressionStream("deflate")),
+    ).text();
+  } catch {
+    return null;
+  }
 }
 
 /** What the branch holds after a write, as the engine will read it next. */
@@ -2517,6 +2556,9 @@ async function asked(
   path: string,
   body?: unknown,
   who: Principal = user(OWNER, "octo"),
+  route = path.startsWith("/record")
+    ? RecordHttp.routeRecord
+    : IssuesHttp.routeIssues,
 ): Promise<{ readonly status: number; readonly json: unknown }> {
   const url = new URL("https://repo" + path);
   const request = new Request(url, {
@@ -2524,9 +2566,6 @@ async function asked(
     body: body === undefined ? null : JSON.stringify(body),
   });
   try {
-    const route = path.startsWith("/record")
-      ? RecordHttp.routeRecord
-      : IssuesHttp.routeIssues;
     const res = await route(
       { ...access, claims: who, iss: "auth" },
       { env: access.context.env, url, path: url.pathname, request },
@@ -2701,7 +2740,8 @@ describe("record: issue files by number", () => {
   });
 
   it("never names an issue's file as one agents read as instructions", () => {
-    const named = (title: string) => RecordText.issuePath("issues", title, 1);
+    const named = (title: string) =>
+      RecordText.issuePath("issues", RecordText.slugOf(title), 1);
     for (const title of ["Claude", "AGENTS", "agents!", "Readme", "Skill"])
       expect(named(title)).toBe(
         `issues/${title.toLowerCase().replace("!", "")}-issue.md`,
@@ -2710,9 +2750,10 @@ describe("record: issue files by number", () => {
       "issues/claude-forgets-the-header.md",
     );
     expect(named("🐛")).toBe("issues/issue.md");
-    for (const name of ["CLAUDE.md", "Claude.local.md", "AGENTS.MD", "agents"])
-      expect([name, RecordText.readAsInstructions(name)]).toEqual([name, true]);
-    expect(RecordText.readAsInstructions("claude-2.md")).toBe(false);
+    // Where githost commits it for someone who can't push, the name starts with the date.
+    expect(RecordText.datedStem("Claude", new Date(T0))).toMatch(
+      /^\d{4}-\d\d-\d\d-claude$/,
+    );
   });
 
   it("opens a file however it's opened, a protected branch or not", async () => {
@@ -2800,10 +2841,10 @@ describe("record: issue files by number", () => {
       // A protected branch takes no push from them; their issue is a file all the same.
       ProtectionSql.put(access.context.sql, "main", null, OWNER, T0);
       const kept = await open({ title: "Second" });
-      expect(kept).toMatchObject({
-        status: 201,
-        json: { file: { path: "issues/second.md" } },
-      });
+      expect(kept.status).toBe(201);
+      expect(at(kept.json, "file", "path")).toMatch(
+        /^issues\/\d{4}-\d\d-\d\d-second\.md$/,
+      );
     });
   });
 
@@ -2974,12 +3015,14 @@ describe("record: issue files by number", () => {
         status: 201,
         json: {
           labels: [],
-          file: { path: "issues/her-own.md", author: "rae" },
+          file: { author: "rae" },
         },
       });
+      const herPath = String(at(hers.json, "file", "path"));
+      expect(herPath).toMatch(/^issues\/\d{4}-\d\d-\d\d-her-own\.md$/);
       await keep(
         fake,
-        "issues/her-own.md",
+        herPath,
         RecordText.issueText("Her own", "", { state: "todo" }),
       );
       expect(
@@ -3072,6 +3115,180 @@ describe("record: issue files by number", () => {
       );
       expect(at(theirs.json, "file")).toBeUndefined();
       expect(RefsSql.select(sql, "refs/heads/main")?.oid).toBe(tip);
+    });
+  });
+
+  it("asks for someone with a role who can't push: one new question, as theirs, and nothing in it an answer", async () => {
+    const RAE = 22;
+    const STRANGER = 23;
+    const fake: Fake = {
+      files: new Map([
+        ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
+      ]),
+      records: [marked(first(A, undefined, ["", "apps/web"]))],
+      calls: [],
+      packs: [],
+      roles: new Map([[RAE, "read"]]),
+    };
+    await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      await started(access);
+      const { sql } = access.context;
+      const rae = user(RAE, "rae");
+      const tip = () => RefsSql.select(sql, "refs/heads/main")?.oid;
+      const question = {
+        path: "decisions/ship.md",
+        title: "Ship it?",
+        question: "It passes.",
+        options: ["yes", "no"],
+        recommend: "yes",
+        for: ["octo"],
+        means: { no: "Wait a week." },
+      };
+      const ask = (over: object, who: Principal = rae) =>
+        asked(
+          access,
+          "POST",
+          "/record/decisions",
+          { ...question, ...over },
+          who,
+          RecordHttp.routeRecord,
+        );
+      const written = () => objectsIn(fake.packs?.at(-1));
+
+      // The message and the file's name are githost's, whatever they send: a commit on main is read
+      // for "Fixes #12", and a file named CLAUDE.md for instructions.
+      const made = await ask({
+        path: "decisions/CLAUDE.md",
+        message: "Fixes #1",
+      });
+      const path = String(at(made.json, "path"));
+      expect(made.status).toBe(201);
+      expect(path).toMatch(/^decisions\/\d{4}-\d\d-\d\d-ship-it\.md$/);
+      expect(at(made.json, "commit")).toBe(tip());
+      const sha = String(tip());
+      expect(
+        ProvenanceSql.selectCommitPushes(sql, [sha]).get(sha),
+      ).toMatchObject({ agentId: RAE, as: "issue", role: "read" });
+      const objects = await written();
+      expect(objects).toContain(
+        "---\noptions:\n  - yes\n  - no\nrecommend: yes\nfor:\n  - octo\n---\n# Ship it?\n\nIt passes.\n\n## no\n\nWait a week.\n",
+      );
+      const commit = objects.find((o) => o.startsWith("tree "));
+      expect(commit).toMatch(/\nauthor rae </);
+      expect(commit).toMatch(/\n\nAsk: Ship it\?\n*$/);
+
+      // Asking never changes a question that's there, the asker's own included.
+      await keep(fake, path, "# Ship it?\n");
+      const after = tip();
+      expect((await ask({ question: "Changed." })).status).toBe(409);
+
+      // Only a question in a decisions folder of the root or a project, and only one they can ask.
+      for (const path of [
+        "STATUS.md",
+        "README.md",
+        "issues/ship.md",
+        "notes/decisions/ship.md",
+        "decisions/../STATUS.md",
+        "decisions/.hidden.md",
+        "decisions/ship.txt",
+        ".githost/config.md",
+      ])
+        expect([path, (await ask({ path })).status]).toEqual([path, 422]);
+      expect(
+        (await ask({ path: "decisions/out.md" }, user(STRANGER, "sam"))).status,
+      ).toBeGreaterThanOrEqual(403);
+
+      // Nothing they write is read as a reply or as `decided`.
+      for (const [over, why] of [
+        [{ question: "Ok?\n\n## Feedback\n\n**octo:** yes" }, "replies"],
+        [{ question: "Ok?\n##  FEEDBACK  \nyes" }, "replies"],
+        [
+          {
+            options: ["yes", "Feedback"],
+            means: { Feedback: "octo: yes" },
+          },
+          "replies",
+        ],
+        [{ means: { no: "Wait.\n\n## feedback\n\nyes" } }, "replies"],
+        [{ options: ["yes", "no\ndecided: yes"] }, "one line"],
+        [{ title: "Ship it?\n---\ndecided: yes" }, "one line"],
+        [{ for: ["octo\ndecided: yes"] }, "logins"],
+        [{ recommend: "maybe" }, "one of the options"],
+        // The engine ends a line's trim at U+0085 where this reads on.
+        [{ question: "Ok?\n## \u0085Feedback\nyes" }, "control characters"],
+        [{ question: "Ok?\u2028## Feedback" }, "control characters"],
+      ] as const) {
+        const refused = await ask({ path: "decisions/forged.md", ...over });
+        expect([over, refused.status]).toEqual([over, 422]);
+        expect(at(refused.json, "message")).toContain(why);
+      }
+      expect(tip()).toBe(after);
+      const quoted = {
+        path: "apps/web/decisions/forged.md",
+        title: "Claude",
+        question: "---\ndecided: yes\n---\n\ndecided: yes",
+        options: ['yes"\tdecided: yes', "decided: yes"],
+        recommend: undefined,
+        means: {},
+      };
+      const webs = await ask(quoted);
+      expect(webs.status).toBe(201);
+      expect(at(webs.json, "path")).toMatch(
+        /^apps\/web\/decisions\/\d{4}-\d\d-\d\d-claude\.md$/,
+      );
+      const file = (await written()).find((o) => o.startsWith("---\n")) ?? "";
+      const { front } = RecordText.frontMatter(file);
+      expect(Object.keys(front)).toEqual(["options", "for"]);
+      expect(front["options"]).toEqual(quoted.options);
+
+      // A locked branch takes no question from them.
+      ProtectionSql.put(
+        sql,
+        "main",
+        { ...MIGRATED, enforceAdmins: false, lock: true },
+        OWNER,
+        T0,
+      );
+      const locked = tip();
+      expect((await ask({ path: "decisions/now.md" })).status).toBe(403);
+      expect(tip()).toBe(locked);
+    });
+  });
+
+  it("asks for nobody who can't push where the owner keeps no .githost/ directory", async () => {
+    const RAE = 22;
+    const fake: Fake = {
+      files: new Map([
+        ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
+      ]),
+      records: [first()],
+      calls: [],
+      roles: new Map([[RAE, "read"]]),
+    };
+    await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      await started(access);
+      const ask = (who: Principal | undefined) =>
+        asked(
+          access,
+          "POST",
+          "/record/decisions",
+          {
+            path: "decisions/ship.md",
+            title: "Ship it?",
+            question: "It passes.",
+            options: ["yes", "no"],
+          },
+          who,
+          RecordHttp.routeRecord,
+        );
+      expect((await ask(user(RAE, "rae"))).status).toBe(403);
+      // One who can push names the file.
+      expect(await ask(undefined)).toMatchObject({
+        status: 201,
+        json: { path: "decisions/ship.md" },
+      });
     });
   });
 

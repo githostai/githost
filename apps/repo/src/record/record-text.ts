@@ -85,10 +85,22 @@ function withoutKeys(lines: string[], keys: string[]): string[] {
   return out;
 }
 
+/** A title as a file name: lowercase words joined by hyphens, at most 60 characters. */
+function slug(title: string): string {
+  const s = title
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/, "");
+  return s === "" ? "issue" : s;
+}
+
 /**
- * Names agents read as instructions wherever they're found, and README, which describes its folder.
- * A file whose name somebody's words chose is never one of them: on a disk that ignores case,
- * `claude.md` is CLAUDE.md.
+ * README, which describes its folder, and names agents read as instructions: on a disk that ignores
+ * case, `claude.md` is CLAUDE.md. Kept so that one who can push doesn't write such a file by
+ * accident. It's no guard against one who can't: datedStem is.
  */
 const READ_AS_INSTRUCTIONS: ReadonlySet<string> = new Set([
   "agent",
@@ -100,31 +112,29 @@ const READ_AS_INSTRUCTIONS: ReadonlySet<string> = new Set([
   "skill",
   "warp",
 ]);
-/** Whether `name`, a file's without its folder (its `.md` or not), is one of those, in any case. */
-const readAsInstructions = (name: string): boolean =>
-  READ_AS_INSTRUCTIONS.has(
-    name.toLowerCase().replace(/(\.local)?(\.md)?$/, ""),
-  );
 
-/** A file name's slug for a title: lowercase words joined by hyphens, at most 60 characters. */
+/** A new issue file's name for its title. */
 function slugOf(title: string): string {
-  const s = title
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-    .replace(/-+$/, "");
-  if (s === "") return "issue";
-  return readAsInstructions(s) ? s + "-issue" : s;
+  const s = slug(title);
+  return READ_AS_INSTRUCTIONS.has(s) ? s + "-issue" : s;
 }
 
 /** The `n`th name tried for a new file (`-2`, `-3` … when the plain one is taken). */
 const nth = (stem: string, n: number) => `${n > 1 ? `${stem}-${n}` : stem}.md`;
 
-/** A new issue's path in `dir`, the `n`th try. */
-const issuePath = (dir: string, title: string, n: number): string =>
-  `${dir}/${nth(slugOf(title), n)}`;
+/** A new issue's path in `dir`, the `n`th try: `stem` is slugOf its title, or datedStem. */
+const issuePath = (dir: string, stem: string, n: number): string =>
+  `${dir}/${nth(stem, n)}`;
+
+const dateOf = (at: Date): string => at.toISOString().slice(0, 10);
+
+/**
+ * The name of a file githost commits for someone who can't push: the date, then the title's slug.
+ * Agents read some files as instructions by their name alone (CLAUDE.md, AGENTS.md, and the next
+ * tool's), so a name its writer could choose would put their words there. None begins with a date.
+ */
+const datedStem = (title: string, at: Date): string =>
+  `${dateOf(at)}-${slug(title)}`;
 
 /** A comment's path beside `issue` (`issues/x.md` → `issues/x/<date>-<login>.md`), the `n`th try. */
 function commentPath(
@@ -133,7 +143,7 @@ function commentPath(
   at: Date,
   n: number,
 ): string {
-  const date = at.toISOString().slice(0, 10);
+  const date = dateOf(at);
   const clean = login
     .replace(/[^A-Za-z0-9_.-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "");
@@ -398,7 +408,7 @@ export {
   linkItem,
   numberItem,
   slugOf,
-  readAsInstructions,
+  datedStem,
   issuePath,
   commentPath,
   commentText,
