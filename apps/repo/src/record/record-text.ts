@@ -85,6 +85,27 @@ function withoutKeys(lines: string[], keys: string[]): string[] {
   return out;
 }
 
+/**
+ * Names agents read as instructions wherever they're found, and README, which describes its folder.
+ * A file whose name somebody's words chose is never one of them: on a disk that ignores case,
+ * `claude.md` is CLAUDE.md.
+ */
+const READ_AS_INSTRUCTIONS: ReadonlySet<string> = new Set([
+  "agent",
+  "agents",
+  "claude",
+  "gemini",
+  "qwen",
+  "readme",
+  "skill",
+  "warp",
+]);
+/** Whether `name`, a file's without its folder (its `.md` or not), is one of those, in any case. */
+const readAsInstructions = (name: string): boolean =>
+  READ_AS_INSTRUCTIONS.has(
+    name.toLowerCase().replace(/(\.local)?(\.md)?$/, ""),
+  );
+
 /** A file name's slug for a title: lowercase words joined by hyphens, at most 60 characters. */
 function slugOf(title: string): string {
   const s = title
@@ -94,8 +115,8 @@ function slugOf(title: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
     .replace(/-+$/, "");
-  // A README describes its folder, so an issue is never named one.
-  return s === "" || s === "readme" ? `${s === "" ? "" : "readme-"}issue` : s;
+  if (s === "") return "issue";
+  return readAsInstructions(s) ? s + "-issue" : s;
 }
 
 /** The `n`th name tried for a new file (`-2`, `-3` … when the plain one is taken). */
@@ -377,6 +398,7 @@ export {
   linkItem,
   numberItem,
   slugOf,
+  readAsInstructions,
   issuePath,
   commentPath,
   commentText,
