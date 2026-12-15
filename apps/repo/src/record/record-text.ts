@@ -143,7 +143,14 @@ function commentPath(
 
 /** A list or a value as a front-matter line's value, as the engine reads it back. */
 const valueOf = (v: string | string[]): string =>
-  typeof v === "string" ? yamlValue(v) : `[${v.map(yamlValue).join(", ")}]`;
+  typeof v === "string"
+    ? yamlValue(oneLine(v))
+    : `[${v.map((x) => yamlValue(oneLine(x))).join(", ")}]`;
+
+/** A value on one line: a break in it would start lines of its own, front matter's or the text's. */
+const oneLine = (v: string): string =>
+  // eslint-disable-next-line no-control-regex
+  v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
 
 const ensureNewline = (s: string) => (s.endsWith("\n") ? s : `${s}\n`);
 
