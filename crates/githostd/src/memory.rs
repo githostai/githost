@@ -1132,7 +1132,11 @@ mod tests {
         assert!(back.restore().unwrap());
         let g = home.join("work/.git");
         assert_eq!(back.waiting_clones(), vec![g.clone()]);
-        crate::clones::wake(&g, &[]).unwrap();
+        assert!(
+            crate::clones::wake(&g, &[], crate::clones::FETCH_LIMIT)
+                .unwrap()
+                .is_empty()
+        );
         assert!(back.waiting_clones().is_empty());
         let work = home.join("work");
         assert_eq!(git(&work, &["log", "--format=%s"]), "mine\ntwo\none\n");
@@ -1171,7 +1175,11 @@ mod tests {
         let mut back = lean(&home, &base, &store);
         back.restore().unwrap();
         let g = home.join("work/.git");
-        crate::clones::wake(&g, &[]).unwrap();
+        assert!(
+            crate::clones::wake(&g, &[], crate::clones::FETCH_LIMIT)
+                .unwrap()
+                .is_empty()
+        );
         let work = home.join("work");
         assert_eq!(git(&work, &["log", "--format=%s"]), "mine\ntwo\n");
         assert_eq!(
@@ -1191,14 +1199,17 @@ mod tests {
     }
 
     #[test]
-    fn a_clone_origin_lost_history_of_stays_waiting_and_its_saved_work_is_kept() {
+    fn a_commit_origin_purged_is_skipped_and_what_reached_it_is_said() {
         let base = dir("lean-lost");
         let store = Fake::default();
-        clone_with_work(&base, &base.join("home"));
+        let work = clone_with_work(&base, &base.join("home"));
+        let mine = git(&work, &["rev-parse", "HEAD"]).trim().to_string();
         lean(&base.join("home"), &base, &store).save().unwrap();
-        // Origin forgets its last commit, which the clone had seen there.
+        // Origin pushes its last commit, which the clone had seen there, over, and purges it.
         let origin = base.join("origin.git");
-        git(&origin, &["update-ref", "refs/heads/main", "main~1"]);
+        let two = git(&origin, &["rev-parse", "main"]).trim().to_string();
+        let one = git(&origin, &["rev-parse", "main~1"]).trim().to_string();
+        git(&origin, &["update-ref", "refs/heads/main", &one]);
         git(&origin, &["reflog", "expire", "--expire=now", "--all"]);
         git(&origin, &["gc", "-q", "--prune=now"]);
 
@@ -1206,20 +1217,64 @@ mod tests {
         let mut back = lean(&home, &base, &store);
         back.restore().unwrap();
         let g = home.join("work/.git");
-        let e = crate::clones::wake(&g, &[]).unwrap_err();
-        assert!(e.contains("fetching the 1 commit(s)"), "{e}");
-        let note = crate::clones::still_waiting(&g, &e);
-        assert!(note.contains(&home.join("work").display().to_string()) && note.contains(&e));
-        assert!(note.contains(&g.join(crate::clones::UNPUSHED).display().to_string()));
-        assert_eq!(back.waiting_clones(), vec![g.clone()]);
-        let pack = fs::read(g.join(crate::clones::UNPUSHED)).unwrap();
-        back.save().unwrap();
-        let mut again = lean(&base.join("home3"), &base, &store);
-        again.restore().unwrap();
-        assert_eq!(
-            fs::read(base.join("home3/work/.git").join(crate::clones::UNPUSHED)).unwrap(),
-            pack
+        let said = crate::clones::wake(&g, &[], crate::clones::FETCH_LIMIT).unwrap();
+        assert!(back.waiting_clones().is_empty());
+        let note = crate::clones::lost(&g, &said);
+        assert!(note.contains(&two) && note.contains(&mine), "{note}");
+        assert!(
+            note.contains("origin/main is now where origin's main is"),
+            "{note}"
         );
+        assert!(
+            note.contains("refs/heads/main reached history that's gone"),
+            "{note}"
+        );
+        // origin/main is where origin's is; main is off, kept by name and tip; its commit is here.
+        let work = home.join("work");
+        assert_eq!(git(&work, &["rev-parse", "origin/main"]).trim(), one);
+        assert_eq!(
+            fs::read_to_string(g.join(crate::clones::LOST)).unwrap(),
+            format!("refs/heads/main {mine}\n")
+        );
+        git(&work, &["cat-file", "-e", &mine]);
+        // Every ref's history is whole (fsck also says HEAD's branch is unborn, which it is).
+        git(&work, &["rev-list", "--objects", "--all", "--quiet"]);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_fetch_that_takes_too_long_is_stopped_and_the_clone_left_waiting() {
+        let base = dir("lean-slow");
+        let store = Fake::default();
+        clone_with_work(&base, &base.join("home"));
+        lean(&base.join("home"), &base, &store).save().unwrap();
+        let home = base.join("home2");
+        let mut back = lean(&home, &base, &store);
+        back.restore().unwrap();
+        let g = home.join("work/.git");
+        // An origin that never answers.
+        let mut config = fs::read_to_string(g.join("config")).unwrap();
+        config = config.replace(
+            &format!("file://{}/origin.git", base.display()),
+            "ext::sleep 60",
+        );
+        fs::write(g.join("config"), config).unwrap();
+        let env = [
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "protocol.ext.allow"),
+            ("GIT_CONFIG_VALUE_0", "always"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let began = std::time::Instant::now();
+        let e = crate::clones::wake(&g, &env, Duration::from_secs(1)).unwrap_err();
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            began.elapsed()
+        );
+        assert!(e.contains("longer than 1 s"), "{e}");
+        assert_eq!(back.waiting_clones(), vec![g.clone()]);
+        assert!(g.join(crate::clones::UNPUSHED).is_file());
         let _ = fs::remove_dir_all(base);
     }
 

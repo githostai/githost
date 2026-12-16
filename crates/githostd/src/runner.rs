@@ -1376,14 +1376,14 @@ impl Runner {
         // alongside the others': a wake waits on the slowest, not on all of them in turn.
         static WAKING: Mutex<()> = Mutex::new(());
         let _one = WAKING.lock().unwrap_or_else(|e| e.into_inner());
-        let woken: Vec<(PathBuf, Res<()>, Duration)> = std::thread::scope(|scope| {
+        let woken: Vec<(PathBuf, Res<Vec<String>>, Duration)> = std::thread::scope(|scope| {
             let env = &env;
             let all: Vec<_> = waiting
                 .into_iter()
                 .map(|g| {
                     scope.spawn(move || {
                         let began = Instant::now();
-                        let r = crate::clones::wake(&g, env);
+                        let r = crate::clones::wake(&g, env, crate::clones::FETCH_LIMIT);
                         (g, r, began.elapsed())
                     })
                 })
@@ -1396,7 +1396,8 @@ impl Runner {
             eprintln!(
                 "githostd: {repo}: {} ({} ms)",
                 match &r {
-                    Ok(()) => "its objects are back".to_string(),
+                    Ok(said) if said.is_empty() => "its objects are back".to_string(),
+                    Ok(said) => format!("its objects are back, without: {}", said.join("; ")),
                     Err(e) => format!("its objects couldn't be put back: {e}"),
                 },
                 took.as_millis()
@@ -1404,8 +1405,11 @@ impl Runner {
             record(
                 &self.home,
                 match r {
-                    Ok(()) => {
-                        json!({ "session": s.session, "woke": repo, "ms": took.as_millis() as u64 })
+                    Ok(said) => {
+                        if !said.is_empty() {
+                            note += &crate::clones::lost(&g, &said);
+                        }
+                        json!({ "session": s.session, "woke": repo, "ms": took.as_millis() as u64, "lost": said })
                     }
                     Err(e) => {
                         note += &crate::clones::still_waiting(&g, &e);
@@ -1441,14 +1445,11 @@ impl Runner {
             let args: Vec<String> = vec![
                 "clone".into(),
                 "-q".into(),
-                // Fifty commits of every branch, not the whole history: a fresh container clones
-                // each repository at every start, and a record grows without end (githost.ai's
-                // was 300 MB). `git fetch --deepen`/`--unshallow` brings more. Measured on
-                // run.githost.ai: branches, checkout, push and deepen all work; a blob filter
-                // didn't (its pack left out a commit).
-                "--depth".into(),
-                "50".into(),
-                "--no-single-branch".into(),
+                // The whole history, not a shallow one: githost streams a whole clone from the
+                // packs it stores, and builds a new pack in its engine for anything shallow. Of
+                // githost/program (2026-12-16, 50 branches): whole 145 s, 50 commits of every
+                // branch 261 s, 50 of one branch 23 to 41 s, each of those last two costing the
+                // engine a delta search at every start.
                 r.url.clone(),
                 dest.display().to_string(),
             ];
