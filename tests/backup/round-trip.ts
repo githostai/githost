@@ -145,6 +145,11 @@ export async function exportRestoreCheck({
   }>;
 }): Promise<string[]> {
   const problems: string[] = [];
+  // Said as it's found too: a later step that throws would otherwise hide it.
+  const problem = (what: string): void => {
+    process.stderr.write(`[problem] ${what}\n`);
+    problems.push(what);
+  };
   const c = client(base, admin);
   const one = aimed(manifest, "upa");
   const want = (
@@ -169,7 +174,7 @@ export async function exportRestoreCheck({
   // export's own grants go back as restore-all gives them.
   await restoreRepo(c, dir, "upa-copy");
   for (const f of await regrant(c, dir, "acceptance/upa-copy"))
-    problems.push(`regrant: ${JSON.stringify(f)}`);
+    problem(`regrant: ${JSON.stringify(f)}`);
   const same = await snapshot({
     base,
     admin,
@@ -178,11 +183,13 @@ export async function exportRestoreCheck({
   });
   if (want === undefined) throw new Error("the original's snapshot has no upa");
   for (const d of differences(want, asOriginal(same, "upa-copy")))
-    problems.push(`restored on the same instance: ${d}`);
+    problem(`restored on the same instance: ${d}`);
 
   // Sign-in as a backup carries it: a person with a linked identity (no secret), the instance's
   // name and join policy, and invites, one used up by that person's identity.
-  await c.json("POST", "/api/users", { body: { login: "upid" } });
+  await c.json("POST", "/api/principals", {
+    body: { name: "upid", kind: "user", token: false },
+  });
   await c.json("PUT", "/api/admin/instance", {
     body: { name: "Upgrade test" },
   });
@@ -255,9 +262,7 @@ export async function exportRestoreCheck({
     ).creator !== "hal";
   ) {
     if (Date.now() - t0 > 15_000) {
-      problems.push(
-        "bot-b: its alarm didn't record hal as its creator within 15 s",
-      );
+      problem("bot-b: its alarm didn't record hal as its creator within 15 s");
       break;
     }
     await new Promise((d) => setTimeout(d, 200));
@@ -266,19 +271,16 @@ export async function exportRestoreCheck({
   // The instance backup: every repository, one bounded request at a time, each export whole.
   const all = join(work, "backup");
   const b = await backupAll(c, all);
-  for (const f of b.failed)
-    problems.push(`backup: ${f.repo} failed: ${f.error}`);
+  for (const f of b.failed) problem(`backup: ${f.repo} failed: ${f.error}`);
   for (const name of ["acceptance/upa", "uporg/svc", "acceptance/upa-copy"]) {
     if (!b.done.includes(name))
-      problems.push(
-        `backup: ${name} not backed up (done: ${b.done.join(", ")})`,
-      );
+      problem(`backup: ${name} not backed up (done: ${b.done.join(", ")})`);
     else
       for (const p of await verifyExport(join(all, ...name.split("/"))))
-        problems.push(`backup of ${name}: ${p}`);
+        problem(`backup of ${name}: ${p}`);
   }
 
-  if ((b.accounts ?? 0) === 0) problems.push("backup: no accounts exported");
+  if ((b.accounts ?? 0) === 0) problem("backup: no accounts exported");
 
   // A second, empty instance: the whole backup restored onto it, accounts first. Nobody there has
   // a credential until an administrator gives one, so each principal gets a new token (rotation).
@@ -287,11 +289,9 @@ export async function exportRestoreCheck({
     const o = client(other.base, other.admin);
     const signedIn = client(other.base, other.adminSession);
     const r = await restoreAll(o, all);
-    for (const f of r.failed)
-      problems.push(`restore-all: ${JSON.stringify(f)}`);
+    for (const f of r.failed) problem(`restore-all: ${JSON.stringify(f)}`);
     for (const name of b.done)
-      if (!r.done.includes(name))
-        problems.push(`restore-all: ${name} not restored`);
+      if (!r.done.includes(name)) problem(`restore-all: ${name} not restored`);
 
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>
@@ -307,10 +307,9 @@ export async function exportRestoreCheck({
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );
     for (const a of lines(join(all, "accounts.jsonl")))
-      if (!theirs.has(a.login))
-        problems.push(`accounts: ${a.login} not restored`);
+      if (!theirs.has(a.login)) problem(`accounts: ${a.login} not restored`);
       else if (strip(a) !== strip(theirs.get(a.login)!))
-        problems.push(
+        problem(
           `accounts: ${a.login} differs:\n    was   ${strip(a)}\n    is    ${strip(theirs.get(a.login)!)}`,
         );
 
@@ -323,21 +322,21 @@ export async function exportRestoreCheck({
       JSON.stringify(kid.chain?.map((x) => x.login)) !==
       JSON.stringify([trLead, "hal"])
     )
-      problems.push(
+      problem(
         `restored on another instance: tr-kid's chain is ${JSON.stringify(kid.chain)}`,
       );
     if (
       JSON.stringify(kid.grant?.repositories) !==
       JSON.stringify(["acceptance/upa"])
     )
-      problems.push(
+      problem(
         `restored on another instance: tr-kid's grant is ${JSON.stringify(kid.grant)}`,
       );
     const org = await tree(trOrg);
     if (
       JSON.stringify(org.chain?.map((x) => x.login)) !== JSON.stringify(["hal"])
     )
-      problems.push(
+      problem(
         `restored on another instance: tr-org's chain is ${JSON.stringify(org.chain)} (a member-made org agent must stay capped by its member)`,
       );
     const botb = await tree("hal/bot-b");
@@ -345,7 +344,7 @@ export async function exportRestoreCheck({
       JSON.stringify(botb.chain?.map((x) => x.login)) !==
       JSON.stringify(["hal"])
     )
-      problems.push(
+      problem(
         `restored on another instance: bot-b's chain is ${JSON.stringify(botb.chain)}`,
       );
 
@@ -356,18 +355,18 @@ export async function exportRestoreCheck({
       head(join(work, "accounts-other.jsonl")),
     ];
     if (was?.invites?.some((i) => i.usedBy === "upid") !== true)
-      problems.push(
+      problem(
         `sign-in: the export's invites lack the used one (${JSON.stringify(was)})`,
       );
     if (JSON.stringify(was) !== JSON.stringify(is))
-      problems.push(
+      problem(
         `sign-in settings differ:\n    was   ${JSON.stringify(was)}\n    is    ${JSON.stringify(is)}`,
       );
     if (
       (lines(join(work, "accounts-other.jsonl")).find((a) => a.login === "upid")
         ?.identities?.length ?? 0) === 0
     )
-      problems.push("sign-in: upid's identity not restored");
+      problem("sign-in: upid's identity not restored");
 
     // New credentials there, as an operator gives them after a restore: a person signs in with the
     // administrator's one-time link; an agent is revoked and restored, which answers a new token.
@@ -416,14 +415,14 @@ export async function exportRestoreCheck({
     if (thereUpa === undefined)
       throw new Error("the other instance's snapshot has no upa");
     for (const d of differences(want, thereUpa))
-      problems.push(`restored on another instance: ${d}`);
+      problem(`restored on another instance: ${d}`);
     // An org repository's team grant came back by slug (regrant).
     const svc = await o.json<{ repo: string }[]>(
       "GET",
       "/api/orgs/uporg/teams/core/repos",
     );
     if (!svc.some((x) => x.repo.toLowerCase() === "uporg/svc"))
-      problems.push(
+      problem(
         `restored on another instance: team core has no grant on uporg/svc (${JSON.stringify(svc)})`,
       );
   } finally {
