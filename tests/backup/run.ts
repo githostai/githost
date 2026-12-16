@@ -23,7 +23,7 @@ import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { PEOPLE, seed } from "./seed.ts";
 import { humanKinds, snapshot } from "./snapshot.ts";
-import { exportRestoreCheck } from "./round-trip.ts";
+import { PLAN, exportRestoreCheck } from "./round-trip.ts";
 import { unsettledCi } from "./settled.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -80,6 +80,11 @@ async function serve(state: string, label: string): Promise<Served> {
         ACCEPTANCE_TOKEN: TOKEN,
         GITHOST_STATE_DIR: state,
         ADMIN_CLAIM: code,
+        // A plan to set (round-trip.ts) beside the default one.
+        GITHOST_PLANS: JSON.stringify({
+          default: "free",
+          plans: { free: { label: "Free" }, [PLAN]: { label: "Kept" } },
+        }),
         ...idp.env,
       },
       detached: true,

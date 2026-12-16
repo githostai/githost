@@ -25,10 +25,14 @@ interface Tree {
   chain?: { login: string }[];
   grant?: { repositories?: string[] };
 }
+/** The plan the test sets for uporg, beside the default one (run.ts serves both). */
+export const PLAN = "kept";
+
 /** A line of an accounts file (the fields read here). */
 interface AccountLine {
   login: string;
   identities?: unknown[] | undefined;
+  plan?: { plan: string } | null | undefined;
   signin?:
     | { invites?: { usedBy?: string | undefined }[] | undefined }
     | undefined;
@@ -282,6 +286,21 @@ export async function exportRestoreCheck({
     await new Promise((d) => setTimeout(d, 200));
   }
 
+  // A plan an administrator set, for an organization they're a member of: who set it and why is an
+  // operator's to read, and the export reads it as this administrator.
+  const { login: root } = await c.json<{ login: string }>(
+    "GET",
+    "/api/v3/user",
+  );
+  await c.json(
+    "PUT",
+    `/api/admin/orgs/uporg/members/${encodeURIComponent(root)}`,
+    { body: { role: "member" } },
+  );
+  await c.json("PUT", "/api/v3/admin/accounts/uporg/plan", {
+    body: { plan: PLAN, reason: "kept by a backup" },
+  });
+
   // The instance backup: every repository, one bounded request at a time, each export whole.
   const all = join(work, "backup");
   const b = await backupAll(c, all);
@@ -295,6 +314,17 @@ export async function exportRestoreCheck({
   }
 
   if ((b.accounts ?? 0) === 0) problem("backup: no accounts exported");
+  // Both sides without it would compare equal, so the export itself must hold it.
+  const uporg = readFileSync(join(all, "accounts.jsonl"), "utf8")
+    .split("\n")
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as AccountLine)
+    .find((a) => a.login === "uporg");
+  if (uporg?.plan?.plan !== PLAN)
+    problem(
+      `backup: uporg's plan is ${JSON.stringify(uporg?.plan)}, not the one set for it`,
+    );
 
   // A second, empty instance: the whole backup restored onto it, accounts first. Nobody there has
   // a credential until an administrator gives one, so each principal gets a new token (rotation).

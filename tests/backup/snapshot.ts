@@ -315,9 +315,7 @@ export async function snapshot({
       r.ci = rci;
       for (const sha of new Set([ci.sha, ci.runSha].filter(Boolean))) {
         const c: Rec = (rci[sha as string] = {});
-        c.checkRuns = await body(
-          `${V}/commits/${sha}/check-runs?filter=all&per_page=100`,
-        );
+        c.checkRuns = await body(`${V}/commits/${sha}/check-runs?per_page=100`);
         c.statuses = await body(`${V}/commits/${sha}/statuses?per_page=100`);
         c.status = await body(`${V}/commits/${sha}/status`);
         c.suites = await body(`${V}/commits/${sha}/check-suites`);
@@ -336,7 +334,7 @@ export async function snapshot({
       for (const id of ci.workflowRuns) {
         const x = (run[id] = {
           one: await body(`${V}/actions/runs/${id}`),
-          jobs: await body(`${V}/actions/runs/${id}/jobs?filter=all`),
+          jobs: await body(`${V}/actions/runs/${id}/jobs`),
           logs: {} as Rec,
         });
         for (const j of (x.jobs as { jobs?: { id: number }[] } | null)?.jobs ??
