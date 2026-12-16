@@ -1337,8 +1337,8 @@ function labelsOf(front: Record_.Front | undefined): string[] {
 
 /**
  * What a diff did to its issue files as GitHub's `issues` and `issue_comment` actions, for webhooks,
- * workflows and watches. An issue file added is `opened` (one moved isn't), its text changed is
- * `edited`, its project's closed value reached or left is `closed` or `reopened`, and each label and
+ * workflows and watches. An issue file added is `opened` (one moved isn't), its title or text changed
+ * is `edited`, its project's closed value reached or left is `closed` or `reopened`, and each label and
  * assignee added or taken off is one more; a comment file added is `created`, its text changed
  * `edited`. A comment taken back has no file left to shape: none. Read before the diff is applied, as
  * tellsOf is; the numbers are read after, once put has numbered the new files.
@@ -1393,7 +1393,9 @@ function issueActionsOf(
       ];
       if (isClosed !== wasClosed)
         mine.push({ action: isClosed ? "closed" : "reopened" });
-      if (was.body !== f.body) mine.push({ action: "edited" });
+      // GitHub's edited is its title's or its text's.
+      if (was.title !== f.title || was.body !== f.body)
+        mine.push({ action: "edited" });
     }
     const before = frontOf(was?.front);
     const [hadLabels, hasLabels] = [labelsOf(before), labelsOf(f.front)];
@@ -1827,7 +1829,11 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
   );
   const people: RecordPeople.People =
     raw === null
-      ? { who: (a) => ({ accountId: null, name: a.name }), account: () => null }
+      ? {
+          who: (a) => ({ accountId: null, name: a.name }),
+          account: () => null,
+          owner: null,
+        }
       : await RecordPeople.people(
           context,
           emailsOf(raw),
@@ -2527,6 +2533,21 @@ function inProjectFolder(
   return false;
 }
 
+/**
+ * Whether every one of `paths` is Markdown in an issue or a question folder the record knows: a
+ * commit of only those changes no code (Refs.Write.standsFor).
+ */
+function changesNoCode(sql: SqlStorage, paths: readonly string[]): boolean {
+  const folders = [issuesFolderOf(sql), questionsFolderOf(sql)].filter(
+    (f) => f !== null && f !== "",
+  );
+  return paths.every(
+    (p) =>
+      p.endsWith(".md") &&
+      folders.some((f) => f !== null && inProjectFolder(sql, p, f)),
+  );
+}
+
 /** GET /record/board: 404 for a project the record doesn't have. */
 function board(
   access: Repo.ContextAccess,
@@ -2633,6 +2654,7 @@ export {
   inProjectFolder,
   keepsIssueFiles,
   questionsFolderOf,
+  changesNoCode,
   issueKeysOf,
   assigneesOf,
   quietPaths,

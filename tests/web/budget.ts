@@ -107,7 +107,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/reviews/index.astro": 2,
   "[owner]/[repo]/runs/[id].ts": 5,
   "[owner]/[repo]/invitations.astro": 5, // the caller's pending repository invitations (one call); answering is one more, then a redirect
-  "[owner]/[repo]/search.astro": 7, // the repository (2), and a code or commit search (1) or an issue search (3), plus the shell's fixed calls
+  "[owner]/[repo]/search.astro": 9, // the repository (2), and a code or commit search (1 a repository it names, 5 at most) or an issue search (3), plus the shell's fixed calls
   "[owner]/[repo]/settings/access.astro": 11, // +1 pending invitations, to those who manage access
   "[owner]/[repo]/compare/[...spec].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/releases/download/[...path].ts": 6, // the shell's 2, the repository (2), its release, the stream
@@ -116,6 +116,9 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/branches/index.astro": 4,
   "[owner]/[repo]/settings/branches/[...pattern].astro": 7, // the branches page's calls, plus the rule (GET …/protection) and the default branch's latest check runs (job names): two fixed calls (collab-lead's design)
   "[owner]/[repo]/settings/index.astro": 6,
+  "[owner]/[repo]/settings/keys/index.astro": 7, // the keys, whether workflows have secrets and the names, plus the shell's and page's fixed calls
+  "[owner]/[repo]/settings/keys/new.astro": 6, // a save, and the list once more when its name is taken
+  "[owner]/[repo]/settings/keys/[number].astro": 10, // the key and its names; giving it, the agent by login and the write; and once that's refused, the agents to choose from and their names
   // Watch or Unwatch: the session's calls, then at most your watches here and one write.
   "[owner]/[repo]/watch.ts": 6,
   "[owner]/[repo]/tree.astro": 14, // the root lists who is added directly (+1); at the top, Code's front page: repo, refs, the ref log, open pulls, the tree, the latest commit, each entry's last commit (one tree/commits walk), README, plus the shell's; below it repo, refs (the branch picker), the tree, each entry's last commit (which names the folder's latest too) and the viewer's watches, plus the shell's

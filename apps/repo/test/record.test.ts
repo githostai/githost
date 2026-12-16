@@ -1243,7 +1243,7 @@ describe("record: GitHub's issue actions, for whoever hears them", () => {
     added_by: commit(C, SECOND, ALICE),
     changed_by: commit(sha, SECOND, ALICE),
   });
-  /** Filed with a label and Bob at B; closed, edited, Bob off, Carol on and a comment at C; the comment edited at D. */
+  /** Filed with a label and Bob at B; closed, edited, Bob off, Carol on and a comment at C; the comment and the title edited at D. */
   const answers = () => [
     full(A, index(A, [])),
     full(
@@ -1272,7 +1272,22 @@ describe("record: GitHub's issue actions, for whoever hears them", () => {
         "diff",
       ),
     ),
-    full(D, index(D, [reply(D, "Fixed, on main.")], "diff")),
+    // And its title alone changed at D: GitHub's edited too.
+    full(
+      D,
+      index(
+        D,
+        [
+          reply(D, "Fixed, on main."),
+          wrap(D, {
+            title: "Wrap the long header",
+            front: { state: "done", labels: ["bug"], assignees: ["carol"] },
+            body: "It overflows on phones.",
+          }),
+        ],
+        "diff",
+      ),
+    ),
   ];
   type Action = {
     event: string;
@@ -1423,6 +1438,7 @@ describe("record: GitHub's issue actions, for whoever hears them", () => {
         action: "edited",
         comment: "issues/wrap/reply.md",
       },
+      { event: "issues", action: "edited" },
     ]);
     // B's pusher isn't known, so its actions are no one's; C's are Bob's, whoever wrote the commit.
     expect(rows.map((r) => r.actor_id)).toEqual([
@@ -1435,10 +1451,12 @@ describe("record: GitHub's issue actions, for whoever hears them", () => {
       11,
       11,
       null,
+      null,
     ]);
+    // Shaped from the file as it stands when sent, so with D's title: GitHub's is as of the event.
     expect(bodies[0]).toMatchObject({
       action: "opened",
-      issue: { number, title: "Wrap the header", state: "open" },
+      issue: { number, title: "Wrap the long header", state: "open" },
     });
     expect(bodies[1]).toMatchObject({
       action: "labeled",
@@ -1695,6 +1713,44 @@ describe("record: the board, similar issues, and decision files", () => {
     ]);
     // Only waiting is suggested as a state to add.
     expect(out.outside.map((o) => o.value)).toEqual(["waiting"]);
+  });
+
+  it("GitHub's open and closed go in the first open column and the closed one, unless the schema lists them", async () => {
+    const answer = full(
+      A,
+      index(A, [
+        schemaFile,
+        card("issues/a.md", "Written for GitHub", { state: "open" }),
+        card("issues/b.md", "Shipped", { state: "Closed" }),
+        card("issues/c.md", "Ours", { state: "doing" }),
+      ]),
+    );
+    const out = await withCollab(async (plain) => {
+      const access = withEngine(plain, scripted([answer], []));
+      push(access, ZERO, A, T0);
+      await RecordOps.compute(access, T0);
+      return {
+        board: RecordOps.board(access, "", null, Date.UTC(2026, 11, 15)),
+        queried: RecordOps.board(access, "", null, Date.UTC(2026, 11, 15), {
+          q: "is:open",
+          me: undefined,
+        }),
+      };
+    });
+    const where = (b: typeof out.board) =>
+      b.columns.flatMap((c) => c.cards.map((k) => [k.path, c.value, k.state]));
+    expect(where(out.board)).toEqual([
+      ["issues/a.md", "todo", "open"],
+      ["issues/c.md", "doing", "doing"],
+      ["issues/b.md", "done", "Closed"],
+    ]);
+    expect(out.board.outside).toEqual([]);
+    expect(out.board.columns.every((c) => !c.unlisted)).toBe(true);
+    // A view's query reads them the same way: closed is closed.
+    expect(where(out.queried)).toEqual([
+      ["issues/a.md", "todo", "open"],
+      ["issues/c.md", "doing", "doing"],
+    ]);
   });
 
   it("a column's look, limit and sums, and a card's start and number fields, from the schema", async () => {
