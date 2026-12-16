@@ -706,7 +706,7 @@ async function main(system: System): Promise<void> {
           async () => num(obj((await plan(a)).ci_minutes).used),
           (x) => x >= want,
         );
-        if (m !== want) {
+        if (m !== want || process.env.DIAG === "1") {
           for (const r of await runs()) {
             const js = arr(obj(await ok(a, "GET", `/repos/${repo}/actions/runs/${String(num(r.id))}/jobs`)).jobs).map((j) => obj(j));
             console.log("diag run", num(r.id), str(r.name), str(r.created_at), str(r.run_started_at ?? ""), str(r.updated_at), JSON.stringify(js.map((j) => [str(j.name), str(j.created_at ?? ""), str(j.started_at ?? ""), str(j.completed_at ?? ""), str(j.conclusion ?? "")])));
