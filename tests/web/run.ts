@@ -14,6 +14,7 @@ import { session } from "../../plugins/githost/test/live.ts";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
+  copyFileSync,
   createWriteStream,
   mkdirSync,
   mkdtempSync,
@@ -54,11 +55,20 @@ const CLAIM = envOr("ADMIN_CLAIM", randomBytes(32).toString("base64url"));
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const tmp = mkdtempSync(join(tmpdir(), "githost-web-"));
 // Removed on every exit path (success, failure, SIGINT, SIGTERM, SIGHUP); the path is printed so
-// cleanup goes by recorded path, never by glob.
+// cleanup goes by recorded path, never by glob. A failed run keeps its serve.log beside it first, and
+// says where: an intermittent failure (a push refused for a missing object) brings the engine's and
+// Workers' own lines with it.
 console.log(`INFO temp dir ${tmp}`);
-process.on("exit", () =>
-  rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }),
-);
+process.on("exit", (code) => {
+  if (code !== 0) {
+    const kept = `${tmp}-serve.log`;
+    try {
+      copyFileSync(join(tmp, "serve.log"), kept);
+      console.log(`INFO serve.log kept at ${kept}`);
+    } catch {}
+  }
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+});
 const exits: [NodeJS.Signals, number][] = [
   ["SIGINT", 130],
   ["SIGTERM", 143],
