@@ -2,11 +2,11 @@
 // fresh host, through the API and git only. Returns a JSON-serializable manifest of what it made,
 // for snapshot.ts.
 //
-//   seed({ base, admin, adminSession, acceptance, work }) → manifest
+//   seed({ base, admin, adminSession, work }) → manifest
 //     base:  "http://127.0.0.1:PORT"; admin: the administrator's token; adminSession: their signed-in
-//     session, which a sign-in link takes; acceptance: the ACCEPTANCE_TOKEN; work: a scratch dir for clones.
+//     session, which a sign-in link takes; work: a scratch dir for clones.
 //
-// CLI (debugging): node tests/backup/seed.ts <base> <admin> <admin session> <acceptance> <work>  → the manifest on stdout.
+// CLI (debugging): node tests/backup/seed.ts <base> <admin> <admin session> <work>  → the manifest on stdout.
 //
 // Deterministic where it can be: fixed names, fixed commit/tag dates and authors (so the pushed
 // shas repeat run to run). Server-made things (squash commit, ids, times) are whatever the host gives.
@@ -92,15 +92,10 @@ export interface SeedOptions {
   admin: string;
   /** The administrator's signed-in session: sign-in links are made in one, never on a token. */
   adminSession: string;
-  /** The instance's ACCEPTANCE_TOKEN, for /acceptance/*. */
-  acceptance: string;
   work: string;
   log?: (s: string) => void;
 }
 
-interface Token {
-  token: string;
-}
 interface Num {
   number: number;
 }
@@ -126,7 +121,6 @@ export async function seed({
   base,
   admin,
   adminSession,
-  acceptance,
   work,
   log = (s: string) => process.stderr.write(`[seed] ${s}\n`),
 }: SeedOptions): Promise<Manifest> {
@@ -289,15 +283,23 @@ export async function seed({
   };
   const ada = await human("ada", true); // a human administrator
   const hal = await human("hal", false); // a plain human
-  // An acceptance agent: made by its bare name, its login `acceptance-agents/<name>` everywhere else.
-  const accAgent = async (name: string): Promise<SeedPrincipal> => ({
-    name: `acceptance-agents/${name}`,
-    token: (
-      await api<Token>("POST", "/acceptance/agents", { name }, acceptance)
-    ).token,
-    kind: "agent",
-  });
-  const botA = await accAgent("bot-a"); // an agent of the built-in acceptance org
+  // An organization of ada's, whose repository is upa: bot-a, rot and gone are its agents, made by her.
+  await api("POST", "/api/orgs", { login: "acme" }, ada.token);
+  const orgAgent = async (name: string): Promise<SeedPrincipal> => {
+    const agent = await api<{ login?: string | undefined; token: string }>(
+      "POST",
+      "/api/v3/orgs/acme/agents",
+      { name },
+      ada.token,
+    );
+    return {
+      name: agent.login ?? `acme/${name}`,
+      token: agent.token,
+      kind: "agent",
+      owner: "acme",
+    };
+  };
+  const botA = await orgAgent("bot-a");
   // hal's own agent: its login is `hal/bot-b`, and its first token comes from making it.
   const made = await api<{ login?: string | undefined; token: string }>(
     "POST",
@@ -314,8 +316,8 @@ export async function seed({
   const BOTB = botB.name;
   // rot was rotated by an administrator on main; the system has no route for an administrator to
   // rotate an agent's token, so rot keeps its first one.
-  const rot = await accAgent("rot");
-  const gone = await accAgent("gone");
+  const rot = await orgAgent("rot");
+  const gone = await orgAgent("gone");
   await api("DELETE", `/api/principals/${encodeURIComponent(gone.name)}/token`); // revoked
   gone.revoked = true;
   Object.assign(m.principals, {
@@ -357,26 +359,20 @@ export async function seed({
 
   // ---- Repositories ----
   // hal writes where his agent bot-b does: since V2 an agent does at most what its person can.
-  // The acceptance interface grants only its own agents: bot-a (upa's admin too) and rot. hal and his
-  // agent join as collaborators, which bot-a invites; hal accepts for both.
-  await api(
-    "POST",
-    "/acceptance/repos",
-    { name: "upa", writers: ["bot-a"], readers: ["rot"], admins: ["bot-a"] },
-    acceptance,
-  );
-  // ada triages, protects and merges on upa: a site administrator reads everything on main, but
-  // on the system she needs the grant, so she's upa's admin too and accepts for herself.
+  // hal and his agent join upa as collaborators, whom ada invites; hal accepts for both. bot-a
+  // administers it and rot reads it: the organization's own, so granted at once.
+  await api("POST", "/api/v3/orgs/acme/repos", { name: "upa" }, ada.token);
   for (const [who, permission] of [
-    [ada, "admin"],
     [hal, "push"],
     [botB, "push"],
+    [botA, "admin"],
+    [rot, "pull"],
   ] as const) {
     const inv = await call(
       "PUT",
-      `/api/v3/repos/acceptance/upa/collaborators/${encodeURIComponent(who.name)}`,
+      `/api/v3/repos/acme/upa/collaborators/${encodeURIComponent(who.name)}`,
       { permission },
-      botA.token,
+      ada.token,
     );
     if (inv.status >= 300)
       throw new Error(
@@ -388,7 +384,7 @@ export async function seed({
         "PATCH",
         `/api/v3/user/repository_invitations/${String(id)}`,
         {},
-        who === ada ? ada.token : hal.token, // hal accepts his own, and for his agent (H6)
+        hal.token, // hal accepts his own, and for his agent (H6)
       );
   }
   await api("POST", "/api/v3/orgs/uporg/repos", { name: "svc" }, hal.token);
@@ -402,10 +398,10 @@ export async function seed({
   );
   const upa: SeedRepo = {
     name: "upa",
-    full: "acceptance/upa",
+    full: "acme/upa",
     api: "upa",
-    v3: "/api/v3/repos/acceptance/upa",
-    git: "acceptance/upa",
+    v3: "/api/v3/repos/acme/upa",
+    git: "acme/upa",
   };
   const svc: SeedRepo = {
     name: "uporg/svc",
@@ -857,14 +853,14 @@ export async function seed({
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const [base = "", admin = "", adminSession = "", acceptance = "", work = ""] =
+  const [base = "", admin = "", adminSession = "", work = ""] =
     process.argv.slice(2);
-  if ([base, admin, adminSession, acceptance, work].includes("")) {
+  if ([base, admin, adminSession, work].includes("")) {
     console.error(
-      "usage: node tests/backup/seed.ts <base> <admin token> <admin session> <acceptance token> <work dir>",
+      "usage: node tests/backup/seed.ts <base> <admin token> <admin session> <work dir>",
     );
     process.exit(2);
   }
-  const m = await seed({ base, admin, adminSession, acceptance, work });
+  const m = await seed({ base, admin, adminSession, work });
   process.stdout.write(JSON.stringify(m, null, 2) + "\n");
 }

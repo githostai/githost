@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Manifest } from "./seed.ts";
 
 /** A JSON object whose fields aren't named: the snapshot's structure is the API's, read as unknown. */
@@ -165,12 +166,7 @@ export async function snapshot({
     "/api/v3/user",
     principal("rot").oldToken,
   );
-  s.refused.revokedGit = gitStatus(
-    base,
-    "acceptance/upa",
-    principal("gone"),
-    work,
-  );
+  s.refused.revokedGit = gitStatus(base, "acme/upa", principal("gone"), work);
   // Tokens: bot-b's, listed by its owner.
   s.tokens["hal/bot-b"] = await body(
     "/api/v3/users/hal%2Fbot-b/tokens",
@@ -212,7 +208,7 @@ export async function snapshot({
   };
   for (const [key, repo] of Object.entries(m.repos)) {
     const V = repo.v3;
-    as = principal(repo.full.startsWith("acceptance/") ? "ada" : "hal").token;
+    as = principal(repo.full.startsWith("acme/") ? "ada" : "hal").token;
     unread = [];
     const r: Rec = (s.repos[key] = {});
     r.git = gitState(base, repo.git, reader, join(work, `snap-${key}`));
@@ -225,8 +221,7 @@ export async function snapshot({
     r.collaborators = await body(
       `${V}/collaborators?affiliation=direct&per_page=100`,
     ); // direct grants, as v0.1 listed them (4c-people: all adds every source)
-    if (!repo.full.startsWith("acceptance/"))
-      r.teams = await body(`${V}/teams`); // acceptance repositories have no teams (404)
+    r.teams = await body(`${V}/teams`);
     r.tags = await body(`${V}/tags?per_page=100`);
     r.tagRefs = await body(`${V}/git/refs/tags`);
     const tagObjects: Rec = {};
@@ -271,7 +266,19 @@ export async function snapshot({
     r.pull = pull;
     for (const p of list<{ number: number }>(pulls)) {
       const x: Rec = (pull[p.number] = {});
-      x.one = await body(`${V}/pulls/${p.number}`);
+      // Whether an open pull merges is worked out after it's first asked for, so ask until it's known:
+      // a restored repository has every one still to work out.
+      for (let tries = 0; ; tries++) {
+        const one = await body(`${V}/pulls/${p.number}`);
+        x.one = one;
+        const unknown =
+          typeof one === "object" &&
+          one !== null &&
+          "mergeable_state" in one &&
+          one.mergeable_state === "unknown";
+        if (!unknown || tries === 30) break;
+        await sleep(1000);
+      }
       x.reviews = await body(`${V}/pulls/${p.number}/reviews?per_page=100`);
       x.comments = await body(`${V}/pulls/${p.number}/comments?per_page=100`);
       x.requestedReviewers = await body(

@@ -67,10 +67,10 @@ function aimed(
     upa: {
       ...manifest.repos.upa,
       name,
-      full: `acceptance/${name}`,
+      full: `acme/${name}`,
       api: name,
-      v3: `/api/v3/repos/acceptance/${name}`,
-      git: `acceptance/${name}`,
+      v3: `/api/v3/repos/acme/${name}`,
+      git: `acme/${name}`,
     },
   };
   return { ...manifest, principals, repos };
@@ -180,7 +180,7 @@ export async function exportRestoreCheck({
   if (ada === undefined) throw new Error("the manifest has no principal ada");
   const invited = await client(base, ada.token).json<{ id?: number } | null>(
     "PUT",
-    `/api/v3/repos/acceptance/upa/collaborators/${encodeURIComponent(trLead)}`,
+    `/api/v3/repos/acme/upa/collaborators/${encodeURIComponent(trLead)}`,
     { body: { permission: "pull" } },
   );
   if (invited?.id !== undefined)
@@ -194,7 +194,7 @@ export async function exportRestoreCheck({
         name: "tr-kid",
         grant: {
           permissions: { contents: "read", metadata: "read" },
-          repositories: ["acceptance/upa"],
+          repositories: ["acme/upa"],
         },
       },
     }),
@@ -219,7 +219,7 @@ export async function exportRestoreCheck({
   ).repos.upa;
   const dir = join(work, "export-upa");
   const t0 = Date.now();
-  const contents = await exportRepo(c, "acceptance/upa", dir);
+  const contents = await exportRepo(c, "acme/upa", dir);
   const rows = Object.values(contents.tables).reduce((a, t) => a + t.rows, 0);
   process.stderr.write(
     `[export] upa: ${rows} rows in ${Object.keys(contents.tables).length} tables, ${contents.objects.length} objects, ${((Date.now() - t0) / 1000).toFixed(1)}s\n`,
@@ -230,7 +230,7 @@ export async function exportRestoreCheck({
   // The same instance, a new name. A restore gives nobody access, its administrator included, so the
   // export's own grants go back as restore-all gives them.
   await restoreRepo(c, dir, "upa-copy");
-  for (const f of await regrant(c, dir, "acceptance/upa-copy"))
+  for (const f of await regrant(c, dir, "acme/upa-copy"))
     problem(`regrant: ${JSON.stringify(f)}`);
   const same = await snapshot({
     base,
@@ -305,7 +305,7 @@ export async function exportRestoreCheck({
   const all = join(work, "backup");
   const b = await backupAll(c, all);
   for (const f of b.failed) problem(`backup: ${f.repo} failed: ${f.error}`);
-  for (const name of ["acceptance/upa", "uporg/svc", "acceptance/upa-copy"]) {
+  for (const name of ["acme/upa", "uporg/svc", "acme/upa-copy"]) {
     if (!b.done.includes(name))
       problem(`backup: ${name} not backed up (done: ${b.done.join(", ")})`);
     else
@@ -370,8 +370,7 @@ export async function exportRestoreCheck({
         `restored on another instance: tr-kid's chain is ${JSON.stringify(kid.chain)}`,
       );
     if (
-      JSON.stringify(kid.grant?.repositories) !==
-      JSON.stringify(["acceptance/upa"])
+      JSON.stringify(kid.grant?.repositories) !== JSON.stringify(["acme/upa"])
     )
       problem(
         `restored on another instance: tr-kid's grant is ${JSON.stringify(kid.grant)}`,

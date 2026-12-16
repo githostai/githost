@@ -162,7 +162,6 @@ async function main(): Promise<void> {
       base: host.base,
       admin: host.admin,
       adminSession: host.adminSession,
-      acceptance: TOKEN,
       work: join(work, "git"),
     });
     if (manifest.incomplete !== undefined)
