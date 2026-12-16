@@ -1,7 +1,7 @@
 # The engine, CI runner and agent Container images, built for linux/amd64 on every push to main that
 # changes them, and pushed to the Cloudflare account's own registry:
 #
-#   registry.cloudflare.com/<account>/githost-{engine,runner,agent}:src-<hash>
+#   registry.cloudflare.com/<account>/githost-{engine,runner,agent,agent-web}:src-<hash>
 #
 # src-<hash> is the hash of every input of the image's Dockerfile at this commit
 # (scripts/selfhost/images.ts), the tag `pnpm selfhost` looks for. A deploy whose commit has CI's
@@ -57,6 +57,10 @@ jobs:
             dockerfile: crates/runner/Dockerfile
           - key: agent
             dockerfile: crates/githostd/Dockerfile
+          # The agent image with WebKit: the Dockerfile's `web` stage (lib's agent-image.ts).
+          - key: agent-web
+            dockerfile: crates/githostd/Dockerfile
+            target: web
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_IMAGES_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -87,7 +91,7 @@ jobs:
         if: steps.configured.outputs.yes == 'true'
         run: |
           [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
-          src="$(node scripts/selfhost/images.ts tag ${{ matrix.dockerfile }})"
+          src="$(node scripts/selfhost/images.ts tag ${{ matrix.dockerfile }} ${{ matrix.target }})"
           echo "image=registry.cloudflare.com/${CLOUDFLARE_ACCOUNT_ID:-unpushed}/githost-${{ matrix.key }}:${src}" >> "$GITHUB_OUTPUT"
 
       # githost's job container has Docker and sudo, and no daemon running: this starts one. A
@@ -142,6 +146,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
           platforms: linux/amd64
           # githost's daemon has no bridge (its microVM is the job's own): RUN steps use the host's network.
           network: ${{ github.server_url == 'https://github.com' && 'default' || 'host' }}

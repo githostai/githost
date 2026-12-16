@@ -158,6 +158,18 @@ function must<T>(v: T | undefined, what: string): T {
   return v;
 }
 
+/**
+ * This process's environment without the git config passed on the command line
+ * (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT and its pairs). Git reads that config last, so a caller
+ * that sets `credential.helper=` there (githostd's runner does, to put its own helper first) empties
+ * every helper a test configures in its clone, and git, answered 401, has nobody to ask. Every git
+ * call here is to the loopback host, which needs nothing from the caller's config.
+ */
+const SH_ENV = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([k]) => !/^GIT_CONFIG_(PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$/.test(k),
+  ),
+);
 function sh(
   cmd: string,
   args: string[],
@@ -169,7 +181,7 @@ function sh(
       execFile(
         cmd,
         args,
-        { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env } },
+        { cwd, env: { ...SH_ENV, GIT_TERMINAL_PROMPT: "0", ...env } },
         (err, stdout, stderr) =>
           resolve({ code: err !== null ? (err.code ?? 1) : 0, stdout, stderr }),
       ),
@@ -887,14 +899,17 @@ jobs:
     expect(/href="\/signin"/.test(r.html), "no sign-in link");
     // The test host enables no sign-in provider, so nobody can join: no "Get started".
     expect(!/Get started/.test(r.html), "offered joining without a provider");
-    // No PLANS configured: the header still opens /pricing, as "What you get", since there's no price.
+    // The header opens the whole list, /features; with no PLANS there's no price, so no /pricing link.
     expect(
-      /href="\/pricing"[^>]*>What you get</.test(r.html) &&
-        !/href="\/pricing"[^>]*>Pricing</.test(r.html),
-      "the header's /pricing link names a price without PLANS",
+      /href="\/features"/.test(r.html),
+      "the header doesn't open /features",
+    );
+    expect(
+      !/href="\/pricing"/.test(r.html),
+      "the header names a price without PLANS",
     );
     // The page shows what githost does with what githost.ai printed (front-dev, 2026-12-16): no
-    // feature list here; the whole list, each line opening its docs, is /pricing's (checked below).
+    // feature list here; the whole list, each line opening its docs, is /features' (checked below).
     // Every printed block is a keyboard-scrollable region with a name.
     expect(
       /<pre class="term" tabindex="0" aria-label="[^"]+"/.test(r.html),
@@ -909,12 +924,20 @@ jobs:
   });
 
   await check(
-    "signed out, /pricing lists everything you get, each line opening its docs page",
+    "signed out, /features lists everything githost does, each line opening its docs page, and /pricing links to it",
     async () => {
-      const r = await b.get("/pricing");
+      const p = await b.get("/pricing");
+      expect(p.status === 200, `/pricing: got ${p.status} ${p.location ?? ""}`);
+      // No PLANS here: no price, and the way to the whole list.
+      expect(!/class="plan-list"/.test(p.html), "showed plans without PLANS");
+      expect(
+        /href="\/features"/.test(p.html),
+        "/pricing doesn't link to /features",
+      );
+      const pv = await audit("/pricing", p.html);
+      expect(pv.length === 0, pv.join("\n    "));
+      const r = await b.get("/features");
       expect(r.status === 200, `got ${r.status} ${r.location ?? ""}`);
-      // No PLANS here: no price, the list alone.
-      expect(!/class="plan-list"/.test(r.html), "showed plans without PLANS");
       // Every line is a link into the docs, but what nobody can do yet and has no page.
       const { FEATURES } = await import("../../apps/web/src/lib/features.ts");
       const lines = FEATURES.flatMap((s) => s.lines);
@@ -937,7 +960,7 @@ jobs:
         const d = await b.get(href);
         expect(d.status === 200, `${href}: ${d.status}`);
       }
-      const v = await audit("/pricing", r.html);
+      const v = await audit("/features", r.html);
       expect(v.length === 0, v.join("\n    "));
     },
   );
@@ -3620,6 +3643,24 @@ jobs:
         after.html.includes("No branches deleted in the last 90 days"),
         "nothing left deleted",
       );
+
+      // Remove a commit: asking only starts a look, so the repository is left as it was.
+      const removals = "/acceptance/keep/log/removals";
+      const form = await b.get(removals);
+      expect(
+        form.status === 200 && form.html.includes("First, change the secret"),
+        `the removal form: ${form.status}`,
+      );
+      await audit(removals, form.html);
+      const asked = await b.post(removals, { commit: tip.sha });
+      expect(
+        asked.status === 303 &&
+          (asked.location ?? "").startsWith(`${removals}/`),
+        `asking a removal: ${asked.status} ${asked.location}`,
+      );
+      const removal = await b.get(asked.location!);
+      expect(removal.status === 200, `the removal: ${removal.status}`);
+      await audit(asked.location!, removal.html);
     },
   );
 
