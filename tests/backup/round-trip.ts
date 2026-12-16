@@ -10,11 +10,11 @@ import {
   client,
   exportAccounts,
   exportRepo,
+  regrant,
   restoreAll,
   restoreRepo,
   verifyExport,
 } from "../../scripts/backup.ts";
-import type { Client } from "../../scripts/backup.ts";
 import type { Manifest, SeedPrincipal } from "./seed.ts";
 import { compare, snapshot } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
@@ -33,15 +33,6 @@ interface AccountLine {
     | { invites?: { usedBy?: string | undefined }[] | undefined }
     | undefined;
 }
-
-/** The seed's grants on upa (seed.ts): a restore keeps the target's access, so they're granted again. */
-const GRANTS: Record<string, string> = {
-  ada: "admin",
-  "acceptance-agents/bot-a": "push",
-  "hal/bot-b": "push",
-  hal: "push",
-  "acceptance-agents/rot": "pull",
-};
 
 /**
  * What legitimately differs in a restored copy, beside its name: its own repository id, its
@@ -174,40 +165,11 @@ export async function exportRestoreCheck({
   const bad = await verifyExport(dir);
   if (bad.length > 0) return [`the export isn't whole: ${bad.join("; ")}`];
 
-  // A person (or an agent no one here owns) is invited, and accepts with their own token (threat review H6).
-  const grant = async (
-    cl: Client,
-    name: string,
-    at: string,
-    principals: Record<string, SeedPrincipal>,
-  ) => {
-    for (const [who, permission] of Object.entries(GRANTS)) {
-      // GitHub's answer: 201 with the invitation for a person, 204 (no body) for an agent added at once.
-      const r = await cl.json<{ id?: number | undefined } | null>(
-        "PUT",
-        `/api/v3/repos/acceptance/${name}/collaborators/${encodeURIComponent(who)}`,
-        { body: { permission } },
-      );
-      if (r?.id === undefined) continue;
-      // A person accepts their own; an agent's owner accepts for it (H6).
-      const accepter = who.includes("/")
-        ? who.slice(0, who.lastIndexOf("/"))
-        : who;
-      const invited = Object.values(principals).find(
-        (p) => p.name === accepter,
-      );
-      if (invited === undefined)
-        throw new Error(`the manifest has no principal ${who}`);
-      await client(at, invited.token).json(
-        "PATCH",
-        `/api/v3/user/repository_invitations/${String(r.id)}`,
-      );
-    }
-  };
-
-  // The same instance, a new name.
+  // The same instance, a new name. A restore gives nobody access, its administrator included, so the
+  // export's own grants go back as restore-all gives them.
   await restoreRepo(c, dir, "upa-copy");
-  await grant(c, "upa-copy", base, manifest.principals);
+  for (const f of await regrant(c, dir, "acceptance/upa-copy"))
+    problems.push(`regrant: ${JSON.stringify(f)}`);
   const same = await snapshot({
     base,
     admin,
