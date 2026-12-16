@@ -5,7 +5,7 @@
 // - a full clone of a few stored packs with no duplicates streams them back to back (planClone);
 // - an incremental fetch from a complete client streams the newest packs when its haves cover
 //   their bottoms (planStream);
-// - anything else (shallow, a filter, depth, too many packs, a fork pull's run) is the engine's upload-pack.
+// - anything else (shallow, a filter, depth, too many packs) is the engine's upload-pack.
 import type { GrantScope, UploadPackHead } from "@githost/engine/contract";
 import type { FetchHead } from "../packs/packs.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
@@ -26,15 +26,12 @@ const NO_SHALLOW = { shallow: [], unshallow: [] };
 
 /**
  * The plan for an authorized read of this repository. `for`: the principal the fetch serves (null
- * for a signed-out reader), named in the grant. `borrowed`: a fork head's keys, lent for its pull's
- * own run (ci-checkout.ts): the engine then serves exactly what the wants reach. Stored packs never
- * do: this repository's lack the fork's commit, and the fork's hold more than it.
+ * for a signed-out reader), named in the grant.
  */
 async function planFetch(
   context: Repo.Context,
   head: FetchHead,
   forId: number | null,
-  borrowed: readonly string[] = [],
 ): Promise<FetchPlan> {
   const { sql } = context;
   const packs = PacksSql.select(sql);
@@ -43,9 +40,8 @@ async function planFetch(
     head.deepen === null &&
     head.deepenSince === null &&
     head.deepenNot.length === 0 &&
-    head.filter === null &&
-    borrowed.length === 0;
-  const grant = () => grantFor(context, "fetch", forId, packs, borrowed);
+    head.filter === null;
+  const grant = () => grantFor(context, "fetch", forId, packs);
 
   // A full clone never needs delta search: the stored packs back to back. A clone wants every ref,
   // so include-tag adds nothing the stream lacks.
