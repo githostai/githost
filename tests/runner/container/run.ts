@@ -31,7 +31,7 @@ type State = {
   saves: number;
   disk: Record<string, number>;
   transcripts: Record<string, number>;
-  answers: { text?: string; command?: string; messages: number }[];
+  answers: { text?: string; command?: string; model: string; tools: string[]; messages: number }[];
   sent: { runner: string[]; claude: string[]; disk: string[] };
 };
 
@@ -89,7 +89,7 @@ const step = (t: string): void => console.log(`ok  ${t}`);
 try {
   docker(["network", "create", NAME]);
   docker([
-    ...["run", "-d", "--name", GATEWAY, "--network", NAME, "--network-alias", "gateway.internal"],
+    ...["run", "-d", "--name", GATEWAY, "--network", NAME, "--network-alias", "gateway.internal", "--network-alias", "mcp.githost.internal"],
     ...["-v", `${HERE}:/repo/tests/runner/container:ro`],
     ...["-v", `${join(HERE, "../../../plugins/githost/test")}:/repo/plugins/githost/test:ro`],
     ...["node:24-trixie-slim", "node", "/repo/tests/runner/container/gateway.ts"],
@@ -166,9 +166,10 @@ try {
     "a process of the last container isn't taken for a running one",
   );
   assert.equal(docker(["exec", NAME, "cat", "/home/agent/.githostd/agents/a1/work.txt"]), "half");
-  console.log(await ends());
+  // Its turn was cut off, and nothing tells it to go on: it stays up, read as still working.
+  await sleep(8000);
+  console.log(docker(["exec", NAME, "claude", "agents", "--json", "--all"]));
   job("j8", "stop", "s3");
-  boot();
   await until("stopped after dying", (x) => x.acks.j8?.ok === true);
   await ends();
   job("j9", "resume", "s4", { resumes: "s3", native_id: native, message: "RECALL" });
@@ -178,6 +179,12 @@ try {
   await ends();
 
   s = state();
+  // What it was started on, through every wake and resume, whatever pays for it.
+  assert.deepEqual(
+    [...new Set(s.answers.filter((a) => a.tools.length > 0).map((a) => a.model))],
+    ["claude-opus-5-5 medium"],
+  );
+  step("the same model and effort throughout");
   console.log(JSON.stringify({ saves: s.saves, disk: s.disk, transcripts: s.transcripts, sent: s.sent }, null, 1));
 } finally {
   docker(["rm", "-f", NAME, GATEWAY], false);

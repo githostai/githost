@@ -59,10 +59,16 @@ createServer((req, res) => {
       jobs.push(JSON.parse((await body(req)).toString()) as Job);
       return json({});
     }
+    if (path === "/mcp" && req.headers.host !== "mcp.githost.internal") {
+      // A deployed githost sends this to its sign-in page: MCP has a host of its own.
+      res.writeHead(303, { location: "/signin" });
+      res.end();
+      return;
+    }
     if (path === "/mcp") {
       const answer = await fetch(mcp.url, {
         method: req.method ?? "POST",
-        ...(req.method === "POST" ? { body: await body(req) } : {}),
+        ...(req.method === "POST" ? { body: new Uint8Array(await body(req)) } : {}),
       });
       res.writeHead(answer.status, {
         "content-type": answer.headers.get("content-type") ?? "application/json",
@@ -93,12 +99,17 @@ createServer((req, res) => {
     }
     if (!path.startsWith("/api/runner")) return json({ error: "stand-in" }, 404);
     sent.runner.add(cred);
-    if (path === "/api/runner") return json({ id: "r1", name: "a1", capacity: 1, sessions: [] });
+    if (path === "/api/runner")
+      return json({
+        ...{ id: "r1", name: "a1", capacity: 1, sessions: [] },
+        mcp_url: "http://mcp.githost.internal/mcp",
+      });
     if (path === "/api/runner/jobs/take") {
       const { wait } = JSON.parse((await body(req)).toString()) as { wait: number };
-      for (let i = 0; i < Math.min(wait, 5) * 10 && jobs.length === 0; i++)
+      for (let i = 0; i < Math.min(wait, 5) * 10 && jobs.length === 0 && !res.destroyed; i++)
         await new Promise((r) => setTimeout(r, 100));
-      const job = jobs.shift() ?? null;
+      // A killed container's call stays here a moment; it mustn't take the next one's job.
+      const job = res.destroyed ? null : (jobs.shift() ?? null);
       // The agent's live session, as githost's `session` tool tells the plugin.
       if (job !== null && job.kind !== "stop") {
         if (!started.has(job.session)) started.set(job.session, new Date().toISOString());
