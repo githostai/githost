@@ -80,9 +80,14 @@ export async function snapshot({
     if (p === undefined) throw new Error(`manifest: no principal ${name}`);
     return p;
   };
+  // Who reads where no one is named. A site administrator has no role on a repository, so each is read
+  // as someone who administers it (below).
+  let as = admin;
+  /** The reads that had no answer, since the last time it was emptied. */
+  let unread: string[] = [];
   async function get(
     path: string,
-    token = admin,
+    token = as,
     {
       raw = false,
       accept,
@@ -119,7 +124,9 @@ export async function snapshot({
   /** The body of a GET that must succeed (else the status, recorded so a compare shows it). */
   async function body(path: string, token?: string): Promise<unknown> {
     const r = await get(path, token);
-    return r.status === 200 ? r.json : { __status: r.status, __body: r.json };
+    if (r.status === 200) return r.json;
+    unread.push(`${path} -> ${String(r.status)}`);
+    return { __status: r.status, __body: r.json };
   }
   const status = async (path: string, token?: string) =>
     (await get(path, token)).status;
@@ -204,19 +211,16 @@ export async function snapshot({
     token: botb.fineGrained?.token ?? botb.token,
   };
   for (const [key, repo] of Object.entries(m.repos)) {
-    const R = `/api/repos/${repo.api}`,
-      V = repo.v3;
+    const V = repo.v3;
+    as = principal(repo.full.startsWith("acceptance/") ? "ada" : "hal").token;
+    unread = [];
     const r: Rec = (s.repos[key] = {});
     r.git = gitState(base, repo.git, reader, join(work, `snap-${key}`));
-    if (repo.full.startsWith("acceptance/"))
-      r.acceptanceLog = await body(`/acceptance/repos/${repo.name}/log`);
-    r.log = await body(`${R}/log?limit=200`);
-    r.repo = await body(R);
+    r.activity = await body(`${V}/activity?per_page=100`);
     r.v3 = await body(V);
     r.v3AsReader = await body(V, reader.token);
-    r.refs = await body(`${R}/refs`);
-    r.commits = await body(`${R}/commits?ref=main&limit=100`);
-    r.branches = await body(`${R}/branches?per_page=100`);
+    r.commits = await body(`${V}/commits?sha=main&per_page=100`);
+    r.branches = await body(`${V}/branches?per_page=100`);
     r.collaborators = await body(
       `${V}/collaborators?affiliation=direct&per_page=100`,
     ); // direct grants, as v0.1 listed them (4c-people: all adds every source)
@@ -239,51 +243,50 @@ export async function snapshot({
       protection[`${b} rules`] = await body(`${V}/rules/branches/${b}`);
     }
     // Collab: labels, milestones, issues (pulls included), comments, reactions, timelines.
-    r.labels = await body(`${R}/labels?per_page=100`);
-    r.milestones = await body(`${R}/milestones?state=all&per_page=100`);
-    r.issues = await body(`${R}/issues?state=all&per_page=100`);
+    r.labels = await body(`${V}/labels?per_page=100`);
+    r.milestones = await body(`${V}/milestones?state=all&per_page=100`);
+    r.issues = await body(`${V}/issues?state=all&per_page=100`);
     const issue: Record<string, Rec> = {};
     r.issue = issue;
     for (const i of list<{ number: number }>(r.issues)) {
       const x: Rec = (issue[i.number] = {});
-      x.one = await body(`${R}/issues/${i.number}`);
-      x.comments = await body(`${R}/issues/${i.number}/comments?per_page=100`);
+      x.one = await body(`${V}/issues/${i.number}`);
+      x.comments = await body(`${V}/issues/${i.number}/comments?per_page=100`);
       x.reactions = await body(
-        `${R}/issues/${i.number}/reactions?per_page=100`,
+        `${V}/issues/${i.number}/reactions?per_page=100`,
       );
-      x.events = await body(`${R}/issues/${i.number}/events?per_page=100`);
+      x.events = await body(`${V}/issues/${i.number}/events?per_page=100`);
       const commentReactions: Rec = {};
       x.commentReactions = commentReactions;
       for (const c of list<{ id: number }>(x.comments))
         commentReactions[c.id] = await body(
-          `${R}/issues/comments/${c.id}/reactions`,
+          `${V}/issues/comments/${c.id}/reactions`,
         );
     }
     // A pull's mergeability and size are computed when it is read alone and stored; lists show what was
     // last computed. So read each pull first, then the list, which then shows stored values on any serve.
-    const pulls = await body(`${R}/pulls?state=all&per_page=100`);
+    const pulls = await body(`${V}/pulls?state=all&per_page=100`);
     const pull: Record<string, Rec> = {};
     r.pull = pull;
     for (const p of list<{ number: number }>(pulls)) {
       const x: Rec = (pull[p.number] = {});
-      x.one = await body(`${R}/pulls/${p.number}`);
-      x.reviews = await body(`${R}/pulls/${p.number}/reviews?per_page=100`);
-      x.comments = await body(`${R}/pulls/${p.number}/comments?per_page=100`);
-      x.threads = await body(`${R}/pulls/${p.number}/threads?per_page=100`);
+      x.one = await body(`${V}/pulls/${p.number}`);
+      x.reviews = await body(`${V}/pulls/${p.number}/reviews?per_page=100`);
+      x.comments = await body(`${V}/pulls/${p.number}/comments?per_page=100`);
       x.requestedReviewers = await body(
-        `${R}/pulls/${p.number}/requested_reviewers`,
+        `${V}/pulls/${p.number}/requested_reviewers`,
       );
-      x.merged = await status(`${R}/pulls/${p.number}/merge`); // 204 merged, 404 not
-      x.commits = await body(`${R}/pulls/${p.number}/commits?per_page=100`);
-      x.files = await body(`${R}/pulls/${p.number}/files?per_page=100`);
+      x.merged = await status(`${V}/pulls/${p.number}/merge`); // 204 merged, 404 not
+      x.commits = await body(`${V}/pulls/${p.number}/commits?per_page=100`);
+      x.files = await body(`${V}/pulls/${p.number}/files?per_page=100`);
       const reviewComments: Rec = {};
       x.reviewComments = reviewComments;
       for (const rv of list<{ id: number }>(x.reviews))
         reviewComments[rv.id] = await body(
-          `${R}/pulls/${p.number}/reviews/${rv.id}/comments`,
+          `${V}/pulls/${p.number}/reviews/${rv.id}/comments`,
         );
     }
-    r.pulls = await body(`${R}/pulls?state=all&per_page=100`);
+    r.pulls = await body(`${V}/pulls?state=all&per_page=100`);
     // Releases and their assets' bytes (the published asset through its download URL).
     r.releases = await body(`${V}/releases?per_page=100`);
     const release: Record<
@@ -301,7 +304,7 @@ export async function snapshot({
       for (const a of list<{ name: string; browser_download_url: string }>(
         x.assets,
       ))
-        x.bytes[a.name] = await get(a.browser_download_url, admin, {
+        x.bytes[a.name] = await get(a.browser_download_url, as, {
           raw: true,
         });
     }
@@ -338,7 +341,7 @@ export async function snapshot({
         });
         for (const j of (x.jobs as { jobs?: { id: number }[] } | null)?.jobs ??
           [])
-          x.logs[j.id] = await get(`${V}/actions/jobs/${j.id}/logs`, admin, {
+          x.logs[j.id] = await get(`${V}/actions/jobs/${j.id}/logs`, as, {
             raw: true,
           });
       }
@@ -355,6 +358,11 @@ export async function snapshot({
           config: await body(`${V}/hooks/${id}/config`),
         };
     }
+    // Two copies that can't be read look the same: say so, and never compare them.
+    if (unread.length > 0)
+      throw new Error(
+        `snapshot: ${repo.full} can't be read whole:\n  ${unread.join("\n  ")}`,
+      );
   }
   return canonical(normalize(s, base)) as Snapshot;
 }

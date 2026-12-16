@@ -151,6 +151,59 @@ export async function exportRestoreCheck({
     problems.push(what);
   };
   const c = client(base, admin);
+  // V2's agent tree, which a restore must rebuild no wider (accounts format 2): hal's own agent
+  // tr-lead, its agent tr-kid with a grant on upa alone, and uporg's agent tr-org that hal made.
+  // bot-b (hal's, from the baseline) got hal as creator from its alarm; wait for that, so the
+  // backup says so.
+  const hal = manifest.principals.hal;
+  if (hal === undefined) throw new Error("the manifest has no principal hal");
+  const halC = client(base, hal.token);
+  // An owned agent's login is `owner/name`; its first token comes from making it.
+  interface Made {
+    login?: string | undefined;
+    token: string;
+  }
+  const made = (r: Made, owner: string, name: string): string =>
+    r.login ?? `${owner}/${name}`;
+  const lead = await halC.json<Made>("POST", "/api/v3/user/agents", {
+    body: { name: "tr-lead" },
+  });
+  const trLead = made(lead, "hal", "tr-lead");
+  const leadC = client(base, lead.token);
+  // An agent names only a repository it can read, so tr-lead is let into upa first: ada invites it, and
+  // hal accepts for it, before the snapshot and the export, which hold it too.
+  const ada = manifest.principals.ada;
+  if (ada === undefined) throw new Error("the manifest has no principal ada");
+  const invited = await client(base, ada.token).json<{ id?: number } | null>(
+    "PUT",
+    `/api/v3/repos/acceptance/upa/collaborators/${encodeURIComponent(trLead)}`,
+    { body: { permission: "pull" } },
+  );
+  if (invited?.id !== undefined)
+    await halC.json(
+      "PATCH",
+      `/api/v3/user/repository_invitations/${String(invited.id)}`,
+    );
+  const trKid = made(
+    await leadC.json<Made>("POST", "/api/v3/user/agents", {
+      body: {
+        name: "tr-kid",
+        grant: {
+          permissions: { contents: "read", metadata: "read" },
+          repositories: ["acceptance/upa"],
+        },
+      },
+    }),
+    trLead,
+    "tr-kid",
+  );
+  const trOrg = made(
+    await halC.json<Made>("POST", "/api/v3/orgs/uporg/agents", {
+      body: { name: "tr-org" },
+    }),
+    "uporg",
+    "tr-org",
+  );
   const one = aimed(manifest, "upa");
   const want = (
     await snapshot({
@@ -213,45 +266,6 @@ export async function exportRestoreCheck({
     },
   });
 
-  // V2's agent tree, which a restore must rebuild no wider (accounts format 2): hal's own agent
-  // tr-lead, its agent tr-kid with a grant on upa alone, and uporg's agent tr-org that hal made.
-  // bot-b (hal's, from the baseline) got hal as creator from its alarm; wait for that, so the
-  // backup says so.
-  const hal = manifest.principals.hal;
-  if (hal === undefined) throw new Error("the manifest has no principal hal");
-  const halC = client(base, hal.token);
-  // An owned agent's login is `owner/name`; its first token comes from making it.
-  interface Made {
-    login?: string | undefined;
-    token: string;
-  }
-  const made = (r: Made, owner: string, name: string): string =>
-    r.login ?? `${owner}/${name}`;
-  const lead = await halC.json<Made>("POST", "/api/v3/user/agents", {
-    body: { name: "tr-lead" },
-  });
-  const trLead = made(lead, "hal", "tr-lead");
-  const leadC = client(base, lead.token);
-  const trKid = made(
-    await leadC.json<Made>("POST", "/api/v3/user/agents", {
-      body: {
-        name: "tr-kid",
-        grant: {
-          permissions: { contents: "read", metadata: "read" },
-          repositories: ["acceptance/upa"],
-        },
-      },
-    }),
-    trLead,
-    "tr-kid",
-  );
-  const trOrg = made(
-    await halC.json<Made>("POST", "/api/v3/orgs/uporg/agents", {
-      body: { name: "tr-org" },
-    }),
-    "uporg",
-    "tr-org",
-  );
   for (
     const t0 = Date.now();
     (
@@ -417,11 +431,12 @@ export async function exportRestoreCheck({
     for (const d of differences(want, thereUpa))
       problem(`restored on another instance: ${d}`);
     // An org repository's team grant came back by slug (regrant).
-    const svc = await o.json<{ repo: string }[]>(
-      "GET",
-      "/api/orgs/uporg/teams/core/repos",
-    );
-    if (!svc.some((x) => x.repo.toLowerCase() === "uporg/svc"))
+    const owner = principals.hal;
+    if (owner === undefined) throw new Error("hal has no token there");
+    const svc = await client(other.base, owner.token).json<
+      { full_name: string }[]
+    >("GET", "/api/v3/orgs/uporg/teams/core/repos");
+    if (!svc.some((x) => x.full_name.toLowerCase() === "uporg/svc"))
       problem(
         `restored on another instance: team core has no grant on uporg/svc (${JSON.stringify(svc)})`,
       );
