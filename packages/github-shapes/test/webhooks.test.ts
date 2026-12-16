@@ -196,6 +196,18 @@ void describe("delivery bodies", () => {
     assert.deepEqual(of("comments.created", "issue-comment"), [
       { event: "issue_comment", action: "created" },
     ]);
+    // An issue file's action, as the record pass found it; one GitHub has no file for, none.
+    const file = (event: string, action: string) =>
+      of("record.issue_action", "file", { event, action });
+    assert.deepEqual(file("issues", "closed"), [
+      { event: "issues", action: "closed" },
+    ]);
+    assert.deepEqual(file("issue_comment", "edited"), [
+      { event: "issue_comment", action: "edited" },
+    ]);
+    assert.deepEqual(file("issue_comment", "deleted"), []);
+    assert.deepEqual(file("push", "opened"), []);
+    assert.deepEqual(of("record.file_changed", "file", {}), []);
     assert.deepEqual(of("comments.created", "review-comment"), [
       { event: "pull_request_review_comment", action: "created" },
     ]);

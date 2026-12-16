@@ -29,6 +29,10 @@ import * as RecordSchema from "../src/record/record-schema.ts";
 import * as RecordSql from "../src/record/record-sql.ts";
 import * as Record_ from "../src/record/record.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
+import * as CiDefaultSql from "../src/ci/ci-default-sql.ts";
+import * as WebhooksBody from "../src/webhooks/webhooks-body.ts";
+import * as WebhooksOps from "../src/webhooks/webhooks-ops.ts";
+import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
@@ -1204,6 +1208,259 @@ describe("record: whom a diff tells", () => {
       "File",
       "issues/wrap.md",
     ]);
+  });
+});
+
+describe("record: GitHub's issue actions, for whoever hears them", () => {
+  const DIRECTORY: Record<string, number> = { bob: 11, carol: 12 };
+  const directory = (_owner: number, names: readonly string[]) =>
+    Promise.resolve({
+      owner: { login: "acme", organization: true },
+      ids: new Map(
+        names.flatMap((n) => {
+          const id = DIRECTORY[n];
+          return id === undefined ? [] : [[n, id] as const];
+        }),
+      ),
+    });
+  const ALICE = "7+alice@noreply.127.0.0.1";
+  const wrap = (sha: string, over: Partial<IssueFile> = {}): CodeRecordFile =>
+    issue("issues/wrap.md", {
+      added_by: commit(B, SECOND, ALICE),
+      changed_by: commit(sha, SECOND, ALICE),
+      ...over,
+    });
+  const reply = (sha: string, body: string): CodeRecordFile => ({
+    path: "issues/wrap/reply.md",
+    project: "",
+    kind: "comment",
+    issue: "issues/wrap.md",
+    title: "",
+    front: {},
+    body,
+    body_truncated: false,
+    oid: "c".repeat(40),
+    added_by: commit(C, SECOND, ALICE),
+    changed_by: commit(sha, SECOND, ALICE),
+  });
+  /** Filed with a label and Bob at B; closed, edited, Bob off, Carol on and a comment at C; the comment edited at D. */
+  const answers = () => [
+    full(A, index(A, [])),
+    full(
+      B,
+      index(
+        B,
+        [
+          wrap(B, {
+            front: { state: "open", labels: ["bug"], assignees: ["bob"] },
+          }),
+        ],
+        "diff",
+      ),
+    ),
+    full(
+      C,
+      index(
+        C,
+        [
+          wrap(C, {
+            front: { state: "done", labels: ["bug"], assignees: ["carol"] },
+            body: "It overflows on phones.",
+          }),
+          reply(C, "Fixed."),
+        ],
+        "diff",
+      ),
+    ),
+    full(D, index(D, [reply(D, "Fixed, on main.")], "diff")),
+  ];
+  type Action = {
+    event: string;
+    action: string;
+    number: number;
+    label?: unknown;
+    assignee?: unknown;
+    comment?: unknown;
+  };
+  type Row = { seq: number; actor_id: number | null; payload: string };
+  const pass = <T>(
+    hooked: readonly string[] | null,
+    then: (access: Repo.ContextAccess, rows: Row[]) => Promise<T>,
+  ) =>
+    withCollab(async (plain) => {
+      const access = withEngine(plain, scripted(answers(), []), directory);
+      if (hooked !== null)
+        WebhooksSql.insert(
+          access.context.sql,
+          {
+            active: true,
+            events: hooked,
+            url: "https://hooks.example.com/",
+            contentType: "json",
+            insecureSsl: false,
+            sealedSecret: null,
+          },
+          T0,
+        );
+      push(access, ZERO, A, T0);
+      // CI has read the default branch's workflows, and none listens.
+      const unread = CiDefaultSql.unread(access.context.sql, "refs/heads/main");
+      if (unread !== undefined)
+        CiDefaultSql.setRead(access.context.sql, unread);
+      // Bob (11) pushed C, Alice's commit: Bob did what it did.
+      ProvenanceSql.recordCommits(
+        access.context.sql,
+        [C],
+        {
+          by: { accountId: 11, ownerId: null },
+          kind: "user",
+          reason: "push",
+          session: null,
+          chain: [],
+          countsAs: null,
+        },
+        1,
+        T0,
+      );
+      for (let i = 0; i < 4; i += 1) await RecordOps.compute(access, T0 + i);
+      const rows = access.context.sql
+        .exec<Row>(
+          "SELECT seq, actor_id, payload FROM repo_events WHERE type = 'record.issue_action' ORDER BY seq",
+        )
+        .toArray();
+      return then(access, rows);
+    });
+
+  it("records each action a push did to a numbered issue file, as its pusher's, and shapes it as GitHub's", async () => {
+    const { rows, bodies } = await pass(
+      ["issues", "issue_comment"],
+      async (access, rows) => {
+        // Every port a body could call, counted.
+        let spent = 0;
+        const { ports } = access.context;
+        const named: Repo.ContextAccess = {
+          ...access,
+          context: {
+            ...access.context,
+            ports: {
+              ...ports,
+              engine: {
+                ...ports.engine,
+                code: (...a) => {
+                  spent += 1;
+                  return ports.engine.code(...a);
+                },
+              },
+              directory: {
+                ...ports.directory,
+                codeOwners: (...a) => {
+                  spent += 1;
+                  return ports.directory.codeOwners(...a);
+                },
+              },
+              webhooks: {
+                ...ports.webhooks,
+                names: () => {
+                  spent += 1;
+                  return Promise.resolve({
+                    people: new Map(),
+                    forks: new Map(),
+                  });
+                },
+              },
+            },
+          },
+        };
+        const bodies: unknown[] = [];
+        for (const r of rows) {
+          const ev = WebhooksOps.eventAt(named, r.seq);
+          if (ev === null) throw new Error("no event " + String(r.seq));
+          const [w] = WebhooksOps.githubEvents(ev);
+          if (w === undefined) throw new Error("no GitHub event");
+          spent = 0;
+          bodies.push(
+            await WebhooksBody.eventBody(
+              named,
+              ev,
+              WebhooksOps.eventFacts(ev),
+              w,
+            ),
+          );
+          // The names, and the issue's assignees as accounts in 0 to 2 (RecordPeople.people).
+          expect(spent).toBeLessThanOrEqual(3);
+          expect(spent).toBeGreaterThan(0);
+        }
+        return { rows, bodies };
+      },
+    );
+    const actions = rows.map((r) => JSON.parse(r.payload) as Action);
+    const number = actions[0]?.number;
+    expect(number).toBeGreaterThan(0);
+    expect(
+      actions.map(({ event, action, label, assignee, comment }) => ({
+        event,
+        action,
+        ...(label === undefined ? {} : { label }),
+        ...(assignee === undefined ? {} : { assignee }),
+        ...(comment === undefined ? {} : { comment }),
+      })),
+    ).toEqual([
+      { event: "issues", action: "opened" },
+      { event: "issues", action: "labeled", label: { name: "bug" } },
+      { event: "issues", action: "assigned", assignee: 11 },
+      // Closed first, then the rest.
+      { event: "issues", action: "closed" },
+      { event: "issues", action: "edited" },
+      { event: "issues", action: "assigned", assignee: 12 },
+      { event: "issues", action: "unassigned", assignee: 11 },
+      {
+        event: "issue_comment",
+        action: "created",
+        comment: "issues/wrap/reply.md",
+      },
+      {
+        event: "issue_comment",
+        action: "edited",
+        comment: "issues/wrap/reply.md",
+      },
+    ]);
+    // B's pusher isn't known, so its actions are no one's; C's are Bob's, whoever wrote the commit.
+    expect(rows.map((r) => r.actor_id)).toEqual([
+      null,
+      null,
+      null,
+      11,
+      11,
+      11,
+      11,
+      11,
+      null,
+    ]);
+    expect(bodies[0]).toMatchObject({
+      action: "opened",
+      issue: { number, title: "Wrap the header", state: "open" },
+    });
+    expect(bodies[1]).toMatchObject({
+      action: "labeled",
+      label: { name: "bug" },
+    });
+    expect(bodies[3]).toMatchObject({
+      action: "closed",
+      issue: { number, state: "closed" },
+    });
+    expect(bodies[7]).toMatchObject({
+      action: "created",
+      comment: { body: "Fixed, on main." },
+      issue: { number },
+    });
+  });
+
+  it("records none when no hook, workflow or watch hears it", async () => {
+    const rowsOf = (_: Repo.ContextAccess, rows: Row[]) =>
+      Promise.resolve(rows);
+    expect(await pass(null, rowsOf)).toEqual([]);
+    // A hook for pushes alone hears none of them either.
+    expect(await pass(["push"], rowsOf)).toEqual([]);
   });
 });
 

@@ -51,6 +51,9 @@ import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as RecordSchema from "./record-schema.ts";
 import { rank, type Role } from "../repo/actions.ts";
 import * as RecordSql from "./record-sql.ts";
+import * as CiDefaultSql from "../ci/ci-default-sql.ts";
+import * as WatchesSql from "../watches/watches-sql.ts";
+import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Record_ from "./record.ts";
 
@@ -1306,6 +1309,148 @@ function tellsOf(
   return result;
 }
 
+/** The most of GitHub's actions one issue file's change is recorded as: opened, closed, reopened first. */
+const MAX_FILE_ACTIONS = 5;
+
+/** One of GitHub's actions a diff did to a numbered issue file: record.issue_action's facts. */
+interface IssueAction {
+  readonly path: string;
+  readonly number: number;
+  readonly event: "issues" | "issue_comment";
+  readonly action: string;
+  /** The commit that did it, whose pusher is its actor. */
+  readonly sha: string | null;
+  /** issue_comment's comment file. */
+  readonly comment?: string | undefined;
+  /** labeled and unlabeled's label. */
+  readonly label?: string | undefined;
+  /** assigned and unassigned's account, when the name is one. */
+  readonly assignee?: Repo.AccountId | undefined;
+}
+
+/** Front matter's labels, each once: `labels: bug` and `labels: [bug]` alike. */
+function labelsOf(front: Record_.Front | undefined): string[] {
+  const v = front?.["labels"];
+  const list = v === undefined ? [] : typeof v === "string" ? [v] : v;
+  return [...new Set(list.map((l) => l.trim()).filter((l) => l !== ""))];
+}
+
+/**
+ * What a diff did to its issue files as GitHub's `issues` and `issue_comment` actions, for webhooks,
+ * workflows and watches. An issue file added is `opened` (one moved isn't), its text changed is
+ * `edited`, its project's closed value reached or left is `closed` or `reopened`, and each label and
+ * assignee added or taken off is one more; a comment file added is `created`, its text changed
+ * `edited`. A comment taken back has no file left to shape: none. Read before the diff is applied, as
+ * tellsOf is; the numbers are read after, once put has numbered the new files.
+ */
+function issueActionsOf(
+  sql: SqlStorage,
+  files: readonly CodeRecordFile[],
+  moved: ReadonlyMap<string, string>,
+  people: RecordPeople.People,
+  schemaOf: (project: string) => PassKeys,
+): Omit<IssueAction, "number">[] {
+  const out: Omit<IssueAction, "number">[] = [];
+  const firstOf = (v: unknown): string | null =>
+    typeof v === "string"
+      ? v
+      : Array.isArray(v) && typeof v[0] === "string"
+        ? v[0]
+        : null;
+  for (const f of files) {
+    if ("deleted" in f) continue;
+    const sha =
+      f.changed_by === undefined || f.changed_by === null
+        ? null
+        : f.changed_by.sha;
+    const was = priorOf(sql, moved.get(f.path) ?? f.path);
+    if (f.kind === "comment") {
+      if (f.issue === undefined) continue;
+      const edited = was !== undefined && was.body !== f.body;
+      if ((was === undefined && !moved.has(f.issue)) || edited)
+        out.push({
+          path: f.issue,
+          event: "issue_comment",
+          action: edited ? "edited" : "created",
+          sha,
+          comment: f.path,
+        });
+      continue;
+    }
+    if (f.kind !== "issue") continue;
+    const mine: Omit<IssueAction, "number" | "path" | "event" | "sha">[] = [];
+    if (was === undefined) {
+      if (!moved.has(f.path)) mine.push({ action: "opened" });
+    } else {
+      const k = schemaOf(f.project);
+      const closedOf = (front: Record_.Front | undefined) =>
+        k.closed !== null &&
+        front !== undefined &&
+        firstOf(front[k.key]) === k.closed;
+      const [isClosed, wasClosed] = [
+        closedOf(f.front),
+        closedOf(frontOf(was.front)),
+      ];
+      if (isClosed !== wasClosed)
+        mine.push({ action: isClosed ? "closed" : "reopened" });
+      if (was.body !== f.body) mine.push({ action: "edited" });
+    }
+    const before = frontOf(was?.front);
+    const [hadLabels, hasLabels] = [labelsOf(before), labelsOf(f.front)];
+    for (const label of hasLabels)
+      if (!hadLabels.includes(label)) mine.push({ action: "labeled", label });
+    for (const label of hadLabels)
+      if (!hasLabels.includes(label)) mine.push({ action: "unlabeled", label });
+    const [had, has] = [assigneesOf(before), assigneesOf(f.front)];
+    const account = (name: string) => people.account(name) ?? undefined;
+    for (const name of has)
+      if (!had.includes(name))
+        mine.push({ action: "assigned", assignee: account(name) });
+    for (const name of had)
+      if (!has.includes(name))
+        mine.push({ action: "unassigned", assignee: account(name) });
+    for (const a of mine.slice(0, MAX_FILE_ACTIONS))
+      out.push({ ...a, path: f.path, event: "issues", sha });
+  }
+  return out;
+}
+
+/**
+ * Who hears an issue file's GitHub action: an active hook subscribed to its event, a default-branch
+ * workflow that listens for it (or one not read yet, which may), or a watch waiting on its issue's
+ * close. Each of a pass's actions is recorded only when one does. Local SQL: the hooks once, a
+ * listener lookup once per event and action, a watch lookup per close.
+ */
+function hearersOf(
+  sql: SqlStorage,
+  defaultBranch: string,
+): (event: string, action: string, number: number) => boolean {
+  const hooks = WebhooksSql.list(sql, 0).filter((h) => h.val.active);
+  const unread =
+    CiDefaultSql.unread(sql, "refs/heads/" + defaultBranch) !== undefined;
+  const ci = new Map<string, boolean>();
+  return (event, action, number) => {
+    if (
+      hooks.some(
+        (h) => h.val.events.includes("*") || h.val.events.includes(event),
+      )
+    )
+      return true;
+    const key = event + "." + action;
+    let heard = ci.get(key);
+    if (heard === undefined) {
+      heard = unread || CiDefaultSql.listening(sql, event, action).length > 0;
+      ci.set(key, heard);
+    }
+    return (
+      heard ||
+      (event === "issues" &&
+        action === "closed" &&
+        WatchesSql.anyWaiting(sql, `issue/${String(number)}`))
+    );
+  };
+}
+
 /**
  * `next`: a column whose top card changed tells the new top's assignees and the old top's (if it's
  * still an issue), each under that card's own subject, after whatever else its event tells. A top
@@ -1440,6 +1585,7 @@ function applyIssues(
     // assigned whom. Reads record_files only, which nothing has changed yet.
     const moved = renamesOf(sql, i.files, i.built_from, now);
     const tells = tellsOf(sql, i.files, moved, people, schemaOf);
+    const actions = issueActionsOf(sql, i.files, moved, people, schemaOf);
     assignedByOf(sql, i.files, moved, who);
     // The decision feed's marks: each decision file the diff added, changed or deleted.
     const decisions: string[] = [];
@@ -1527,6 +1673,41 @@ function applyIssues(
         now,
         { act: Acts.NOBODY },
       );
+    }
+    // GitHub's issue actions, for whoever hears them; a file with no number has no issue to shape.
+    if (actions.length > 0) {
+      const heard = hearersOf(sql, context.entity.defaultBranch);
+      const pushes = ProvenanceSql.selectCommitPushes(
+        sql,
+        actions.flatMap((a) => (a.sha === null ? [] : [a.sha])),
+      );
+      for (const a of actions) {
+        const number = IssuesSql.selectFileNumber(sql, a.path);
+        if (number === undefined || !heard(a.event, a.action, number)) continue;
+        // Whoever pushed it did it; the commit's author is only what it says.
+        const push = a.sha === null ? undefined : pushes.get(a.sha);
+        RecordEvent.event(
+          context,
+          {
+            type: "record.issue_action",
+            actor:
+              push === undefined || push.agentId === null
+                ? null
+                : { accountId: push.agentId, ownerId: push.ownerId },
+            subject: { kind: "file", id: a.path },
+            payload: {
+              path: a.path,
+              number,
+              event: a.event,
+              action: a.action,
+              ...(a.comment === undefined ? {} : { comment: a.comment }),
+              ...(a.label === undefined ? {} : { label: { name: a.label } }),
+              ...(a.assignee === undefined ? {} : { assignee: a.assignee }),
+            },
+          },
+          now,
+        );
+      }
     }
     RecordSql.clearNoted(
       sql,

@@ -8,7 +8,6 @@ import { capPerms, type JobPerms } from "@githost/lib/claims";
 import { pastCounting } from "@githost/lib/page-skip";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
-import * as RecordSql from "../record/record-sql.ts";
 import * as CiAsks from "./ci-asks.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiPlaceholderSql from "./ci-placeholder-sql.ts";
@@ -42,12 +41,10 @@ type WorkflowRow = {
 const WORKFLOW_COLUMNS =
   "workflow_id AS workflowId, path, name, state, created_at AS createdAt, updated_at AS updatedAt, asks";
 
-/** A workflow as read; `filed` is whether the repository keeps its issues as files (RecordSql.hasRecord). */
 const fromWorkflowRow = (
   repoId: number,
-  filed: boolean,
   { asks, ...r }: WorkflowRow,
-): Ci.WorkflowVal => ({ repoId, ...r, ...CiAsks.unstarted(asks, filed) });
+): Ci.WorkflowVal => ({ repoId, ...r, ...CiAsks.unstarted(asks) });
 
 /** What a workflow is when a run first comes from it: its file and its `name:`. */
 interface WorkflowInsert {
@@ -75,7 +72,7 @@ function registerWorkflow(
       now,
     )
     .one();
-  return fromWorkflowRow(repoId, RecordSql.hasRecord(sql), row);
+  return fromWorkflowRow(repoId, row);
 }
 
 function selectWorkflow(
@@ -89,9 +86,7 @@ function selectWorkflow(
       workflowId,
     )
     .toArray()[0];
-  return row === undefined
-    ? undefined
-    : fromWorkflowRow(repoId, RecordSql.hasRecord(sql), row);
+  return row === undefined ? undefined : fromWorkflowRow(repoId, row);
 }
 
 function workflowAt(
@@ -105,9 +100,7 @@ function workflowAt(
       path,
     )
     .toArray()[0];
-  return row === undefined
-    ? undefined
-    : fromWorkflowRow(repoId, RecordSql.hasRecord(sql), row);
+  return row === undefined ? undefined : fromWorkflowRow(repoId, row);
 }
 
 /** The paths of the workflows that are off. */
@@ -162,7 +155,6 @@ function selectWorkflows(
   limit: number,
   skip = 0,
 ): Ci.WorkflowVal[] {
-  const filed = RecordSql.hasRecord(sql);
   return sql
     .exec<WorkflowRow>(
       "SELECT " +
@@ -173,7 +165,7 @@ function selectWorkflows(
       skip,
     )
     .toArray()
-    .map((r) => fromWorkflowRow(repoId, filed, r));
+    .map((r) => fromWorkflowRow(repoId, r));
 }
 
 /** The most workflows a repository's count walks. */

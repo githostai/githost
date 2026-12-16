@@ -391,8 +391,8 @@ function refuse(
 
 /**
  * ci/trigger: an issue's or a comment's event starts the default branch's workflows that listen for
- * it. At most 2 subrequests: the workflow files, when a push isn't read yet, and the names in the
- * event's body. With more pushes to read, it waits its turn behind them.
+ * it. At most 4 subrequests: the workflow files, when a push isn't read yet, the names in the
+ * event's body, and for an issue file's event its assignees as accounts (0 to 2). With more pushes to read, it waits its turn behind them.
  */
 async function receiveTrigger(
   context: Repo.Context,

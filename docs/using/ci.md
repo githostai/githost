@@ -200,10 +200,15 @@ listening once it's on the default branch.
 - **In a public repository nobody has touched for 60 days,** scheduled workflows are turned off.
   Changing the `cron`, or turning the workflow on, starts them again. CI's own runs don't count as
   activity. A new fork's scheduled workflows start turned off too.
-- **Issues kept as files don't start `issues` or `issue_comment` workflows yet.** In a repository with a
-  `.githost/` directory that's every issue, however it's opened. A change to one that's pushed with git
-  runs `on: push` workflows as any push does; one made on the page or through the API starts nothing. There
-  the Actions page and `unsupported_events` name `issues` and `issue_comment` as starting nothing.
+- **Issues kept as files start them too.** In a repository with a `.githost/` directory that's every
+  issue, however it's opened, and each change to its file is GitHub's action on the issue: a file added
+  is `opened` (one only moved isn't), its text changed `edited`, its project's closed state reached or
+  left `closed` or `reopened`, and each label or assignee added or taken off `labeled`, `unlabeled`,
+  `assigned` or `unassigned`. A comment file added is `created`, and its text changed `edited`. A
+  comment taken back sends nothing, because its file is gone. One push starts at most 5 of one issue's,
+  `opened`, `closed` and `reopened` first. The actor is whoever pushed the change, whoever the commit
+  names as its author. Milestones, locks and the rest aren't kept in files, so no file sends them. A
+  push that changes more than 500 issue files at once is read whole again, and sends none of these.
 
 To turn a workflow off or on: `PUT …/actions/workflows/<file>/disable` and `/enable`. While it's
 off nothing starts it, pushes included.

@@ -75,7 +75,9 @@ export type SubjectKind =
   | "suite"
   | "check"
   | "status"
-  | "webhook";
+  | "webhook"
+  /** An issue or decision file under `.githost/`: record.issue_action is one of GitHub's on one. */
+  | "file";
 
 /** The parts of Repo's Events.Val a delivery body reads. */
 export interface EventFacts {
@@ -286,8 +288,41 @@ function repositoryEdited(p: EventFacts["payload"]): WebhookEvent[] {
 
 const REPOSITORY = named("repository", ["created", "deleted", "transferred"]);
 
+/**
+ * What a push can do to a numbered issue file, as GitHub names it: record.issue_action's `event`
+ * and `action`. A comment taken back has no file left to shape, so it's none.
+ */
+const FILE_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [
+    "issues",
+    new Set([
+      "opened",
+      "edited",
+      "closed",
+      "reopened",
+      "labeled",
+      "unlabeled",
+      "assigned",
+      "unassigned",
+    ]),
+  ],
+  ["issue_comment", new Set(["created", "edited"])],
+]);
+
+/** record.issue_action's GitHub event, when it's one. */
+function fileAction(p: EventFacts["payload"]): WebhookEvent[] {
+  const { event, action } = p;
+  return typeof event === "string" &&
+    typeof action === "string" &&
+    FILE_ACTIONS.get(event)?.has(action) === true
+    ? [{ event, action }]
+    : [];
+}
+
 /** One mapping per subject kind: GitHub's events for Repo's, by the type's action. */
 const BY_KIND: Readonly<Record<SubjectKind, Mapping>> = {
+  // One of GitHub's actions on an issue file, by a push: the record pass records each apart.
+  file: (action, p) => (action === "issue_action" ? fileAction(p) : []),
   // repo.forked is GitHub's `fork`, which has no action; the rest are `repository`'s.
   repo: (action, p) =>
     action === "forked"

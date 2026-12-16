@@ -36,8 +36,12 @@ function eventRecorded(
       const oid = event.payload.headOid;
       if (typeof oid === "string") thingMoved(sql, `commit/${oid}`);
     }
+    // An issue file's is by its path; a watch waits on its number.
     if (n.event === "issues" && n.action === "closed")
-      thingMoved(sql, `issue/${id}`);
+      thingMoved(
+        sql,
+        `issue/${event.subject.kind === "file" ? String(event.payload.number) : id}`,
+      );
     if (n.event === "pull_request" && n.action === "closed")
       thingMoved(sql, `pull/${id}`);
   }

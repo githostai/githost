@@ -84,8 +84,9 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   "ci/trigger": {
     kind: "must-not-be-lost",
     why: "It is the only thing that starts an issue's or a comment's workflows: lost, the run never happens and nothing says so. Its receiver never throws: a failed call queues its own retry, for 6 hours.",
-    // The engine's read, when ci/learn hasn't made it yet, and the names in the event's body.
-    cost: 2,
+    // The engine's read, when ci/learn hasn't made it yet, the names in the event's body, and an
+    // issue file's assignees as accounts (0 to 2, webhooks-body.ts fileIssue).
+    cost: 4,
   },
   "ci/schedule": {
     kind: "must-not-be-lost",

@@ -289,6 +289,7 @@ const DELIVERED_KINDS: ReadonlySet<string> = new Set<SubjectKind>([
   "suite",
   "check",
   "status",
+  "file",
 ]);
 
 function isDeliveredKind(kind: Events.SubjectKind): kind is SubjectKind {
@@ -389,7 +390,7 @@ type Prepared =
  * secret never leaves the Domain. Null when there's nothing to send: the hook is gone or inactive
  * (a ping still goes), or the event or the delivery redelivered has gone. At most 3 subrequests,
  * the body's reads (webhooks-body.ts): 1 names everyone in it; a push reads its commits in 1 or 2
- * more, and a run, a suite or a status its commit in 1.
+ * more, a run, a suite or a status its commit in 1, and an issue file's event its assignees in 0 to 2.
  */
 async function prepare(
   access: Repo.ContextAccess,

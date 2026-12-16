@@ -316,8 +316,10 @@ const writer = (access: Repo.ContextAccess): Promise<CanAnswer> =>
 /** Paths githost may write for someone who can't push: Markdown inside an issue folder, nothing else. */
 const issueFilesOnly = (folder: string): CanAnswer["paths"] => ({
   limited: false,
+  hooksGranted: false,
   scopes: [],
-  check: (changed) =>
+  needed: () => false,
+  check: (_ref, changed) =>
     changed.every(
       (p) => p.endsWith(".md") && ("/" + p).includes("/" + folder + "/"),
     )
@@ -1086,6 +1088,8 @@ async function list(
 }
 
 export {
+  issueAt,
+  commentAt,
   askerOf,
   writerOf,
   editorOf,

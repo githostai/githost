@@ -67,6 +67,8 @@ import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Pulls from "../pulls/pulls.ts";
+import { HttpError } from "@githost/lib/http-error";
+import * as RecordNumbers from "../record/record-numbers.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
 import type * as Releases from "../releases/releases.ts";
@@ -396,6 +398,60 @@ function editIn(sql: SqlStorage, ev: Events.Val): unknown {
   const from = Words.replacedBody(sql, ev);
   const { body: _, ...rest } = changes;
   return from === undefined ? rest : { ...rest, body: { from } };
+}
+
+/**
+ * An issue file as an issue, or a comment file as a comment on one, as it stands now; null when it's
+ * gone since. 0 to 2 subrequests: the names its front matter assigns (RecordNumbers.issueAt).
+ */
+async function fileIssue(
+  context: Repo.Context,
+  path: string,
+): Promise<Issues.Val | null> {
+  try {
+    return await RecordNumbers.issueAt(context, path);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** record.issue_action's `issues`: the issue file it changed, in the state it left it in. */
+async function fileIssues(
+  access: Repo.ContextAccess,
+  ev: Events.Val,
+  action: string,
+): Promise<Shaped> {
+  const { context } = access;
+  const row = await fileIssue(context, ev.subject.id);
+  if (row === null) return () => null;
+  const issue = issueAsOf(row, action, ev.at);
+  const more = detail(context, action, ev.payload);
+  return (s) => ({
+    ...issuesPayload(action, issueShape(s, issue)),
+    ...more(s),
+  });
+}
+
+/** record.issue_action's `issue_comment`: its comment file, on the issue file it's on. */
+async function fileComment(
+  access: Repo.ContextAccess,
+  ev: Events.Val,
+  action: string | null,
+): Promise<Shaped> {
+  const { context } = access;
+  const path = text(ev.payload, "comment");
+  const issue = await fileIssue(context, ev.subject.id);
+  if (path === undefined || issue === null) return () => null;
+  let comment: Issues.CommentVal;
+  try {
+    comment = RecordNumbers.commentAt(context, path);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return () => null;
+    throw error;
+  }
+  return (s) =>
+    issueCommentPayload(action, commentShape(s, comment), issueShape(s, issue));
 }
 
 function issues(
@@ -810,9 +866,13 @@ async function shapedOf(
     case "delete":
       return () => deletePayload(ref);
     case "issues":
-      return issues(access, ev, action);
+      return ev.subject.kind === "file"
+        ? fileIssues(access, ev, action)
+        : issues(access, ev, action);
     case "issue_comment":
-      return issueComment(access, ev, w.action);
+      return ev.subject.kind === "file"
+        ? fileComment(access, ev, w.action)
+        : issueComment(access, ev, w.action);
     case "pull_request":
       return pullRequest(access, ev, action);
     case "pull_request_review":
@@ -890,7 +950,7 @@ async function withNames<T>(
 /**
  * The body of `w` for `ev` (`facts`: the event as github-shapes reads it). 1 subrequest, the names;
  * and for an event whose payload carries commits, the engine's: a push at most PUSH_READS, a run, a
- * suite or a status 1.
+ * suite or a status 1; for an issue file's, its assignees as accounts, 0 to 2.
  */
 async function eventBody(
   access: Repo.ContextAccess,

@@ -173,6 +173,9 @@ type CollabEventType =
   | "decisions.restored"
   // The record (record-ops.ts): a diff changed an issue file or its comments; tells whom it names.
   | "record.file_changed"
+  // One of GitHub's issues or issue_comment actions a diff did to a numbered issue file, recorded
+  // only when a hook, a workflow or a watch hears it (record-ops.ts issueActionsOf); tells no one.
+  | "record.issue_action"
   // Provenance (provenance-http.ts): a session attached to commits by API, its own audit trail.
   | "provenance.session_attached"
   // Spend (spend-ops.ts tellSpent): the budget an agent worked on an issue here from is used up.
