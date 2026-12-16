@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // githostd against a served githost: the local runner end to end, through the public API only.
 //   node tests/runner/githostd.ts --serve    (serves its own host on a free port)
+//   PORT=… ACCEPTANCE_TOKEN=… node tests/runner/githostd.ts   (against a host already serving)
 //
-// The host is serve:system, claimed by ada, who makes the person and hands them a sign-in link.
-// The person isn't an administrator: everything below is what an owner may do. A person makes an agent and a repository, registers this machine as a runner with
+// A person makes an agent and a repository, registers this machine as a runner with
 // `githostd register`, and starts the agent (the start act). The session is a fake `claude`
 // (crates/githostd/tests/fake-claude.ts, as Claude Code's docs describe it): it clones and pushes
 // through githostd's credential helper with the agent's session token, calls githost's /mcp with
@@ -20,7 +20,6 @@ import {
 } from "node:child_process";
 import {
   createWriteStream,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -34,20 +33,14 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
-import {
-  claimFirstAdminSession,
-  claimIdp,
-  signInByLink,
-} from "../signin/claim.ts";
+import { oldGateway } from "../../scripts/old-gateway.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fake = join(root, "crates", "githostd", "tests", "fake-claude.ts");
 const PORT = await servePort();
 const BASE = `http://127.0.0.1:${PORT}`;
+const ADMIN = process.env.ACCEPTANCE_TOKEN ?? randomBytes(16).toString("hex");
 const R = `gd${Date.now().toString(36)}`;
-const OWNER = `owner-${R}`;
-const CLAIM = randomBytes(24).toString("hex");
-const idp = await claimIdp(BASE, ["ada", OWNER]);
 const tmp = mkdtempSync(join(tmpdir(), "githostd-served-"));
 // githostd's home: short, for its socket path (the test uses the TCP helper anyway).
 const shortBase = (() => {
@@ -160,15 +153,9 @@ function git(cwd: string, ...args: string[]): string {
 
 async function serve(): Promise<ChildProcess> {
   const log = createWriteStream(join(tmp, "serve.log"));
-  const child = spawn("pnpm", ["serve:system"], {
+  const child = spawn(process.execPath, oldGateway(), {
     cwd: root,
-    env: {
-      ...process.env,
-      PORT: String(PORT),
-      ACCEPTANCE_TOKEN: randomBytes(16).toString("hex"),
-      ADMIN_CLAIM: CLAIM,
-      ...idp.env,
-    },
+    env: { ...process.env, PORT: String(PORT), ACCEPTANCE_TOKEN: ADMIN },
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
   });
@@ -284,7 +271,7 @@ interface Sessions {
 }
 
 async function main(): Promise<void> {
-  children.push(await serve());
+  if (process.argv.includes("--serve")) children.push(await serve());
 
   // githostd, as the person will have built it.
   execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
@@ -293,35 +280,22 @@ async function main(): Promise<void> {
   });
   const githostd = join(root, "target", "debug", "githostd");
 
-  // The person, as an administrator hands one in: made, then signed in once through their link,
-  // which the administrator makes in their own signed-in session.
-  const { token: admin, session: adminSession } = await claimFirstAdminSession(
-    BASE,
-    CLAIM,
-    "ada",
-  );
-  await ok("POST", "/api/v3/admin/users", admin, { login: OWNER });
-  const link = await ok<{ url: string }>(
-    "POST",
-    "/api/admin/signin/links",
-    adminSession,
-    { login: OWNER },
-  );
-  const { token } = await signInByLink(BASE, link.url, OWNER, OWNER);
-  const person: Person = { name: OWNER, token };
+  const person = await ok<Person>("POST", "/api/users", ADMIN, {
+    login: `owner-${R}`,
+  });
   // The person's agent, with a token of its own for this test's checks (the session never sees it).
   const repo = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
     name: `work-${R}`,
   });
   // The person's agent, made as the owner makes one, with a grant that reaches one repository
   // and one branch: its ended work goes outside that, under the ended/ rule.
-  const made = await ok<{ login: string; token: string }>(
+  const made = await ok<{ login: string }>(
     "POST",
     "/api/v3/user/agents",
     person.token,
     {
-      name: `pilot-${R}`,
-      display_name: "Pilot",
+      login: `pilot-${R}`,
+      name: "Pilot",
       grant: {
         permissions: { contents: "write", issues: "write", metadata: "read" },
         repositories: [repo.full_name],
@@ -337,11 +311,23 @@ async function main(): Promise<void> {
       permission: "push",
     },
   );
-  const agent: Agent = { login: made.login, token: made.token };
+  // A token of the agent's own for this test's checks (the session never sees it).
+  const minted = await ok<{ token: string }>(
+    "POST",
+    `/api/v3/users/${made.login}/tokens`,
+    person.token,
+    {
+      name: "e2e checks",
+      permissions: { contents: "write", metadata: "read" },
+      repositories: [repo.full_name],
+      expires_at: null,
+    },
+  );
+  const agent: Agent = { login: made.login, token: minted.token };
   const url =
     repo.clone_url !== "" ? repo.clone_url : `${BASE}/${repo.full_name}.git`;
   const dir = repo.full_name.split("/")[1] ?? "work";
-  const sessionsPath = `/api/v3/users/${encodeURIComponent(agent.login)}/sessions`;
+  const sessionsPath = `/api/v3/users/${agent.login}/sessions`;
 
   // Register this machine (the person's token, as the owner's run does), then point githostd at
   // the fake claude. This sandbox refuses Unix sockets, so the helpers listen on loopback.
@@ -734,7 +720,7 @@ async function main(): Promise<void> {
     async () => {
       const r = await call(
         "POST",
-        `/api/v3/users/${encodeURIComponent(agent.login)}/retire`,
+        `/api/v3/users/${agent.login}/retire`,
         person.token,
       );
       must(r.status >= 200 && r.status < 300, `retire → ${r.status} ${r.text}`);
@@ -757,8 +743,6 @@ async function main(): Promise<void> {
     },
   );
 
-  if (failed > 0)
-    console.log(`--- sessions\n${JSON.stringify(await state(), null, 1)}`);
   console.log(
     failed === 0
       ? "all checks passed"
@@ -796,19 +780,12 @@ try {
   );
 } finally {
   for (const c of children.reverse()) await stopGroup(c);
-  await idp.close();
   reapFakes();
   if (failed === 0) {
     rmSync(tmp, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   } else {
     console.log(`kept for a look: ${tmp} and ${home}`);
-    // On GitHub's machines nobody can look, so the runner's log and records are printed.
-    for (const f of [join(tmp, "githostd.log"), join(home, "records.jsonl")])
-      if (existsSync(f))
-        console.log(
-          `--- ${f}\n${readFileSync(f, "utf8").split("\n").slice(-200).join("\n")}`,
-        );
   }
 }
 process.exitCode = failed === 0 ? 0 : 1;
