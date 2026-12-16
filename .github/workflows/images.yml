@@ -143,6 +143,8 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64
+          # githost's daemon has no bridge (its microVM is the job's own): RUN steps use the host's network.
+          network: ${{ github.server_url == 'https://github.com' && 'default' || 'host' }}
           push: ${{ steps.configured.outputs.push == 'true' }}
           # One plain image manifest, no attestation index: what Cloudflare's registry takes.
           provenance: false
