@@ -34,7 +34,11 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
-import { claimFirstAdmin, claimIdp, signInByLink } from "../signin/claim.ts";
+import {
+  claimFirstAdminSession,
+  claimIdp,
+  signInByLink,
+} from "../signin/claim.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fake = join(root, "crates", "githostd", "tests", "fake-claude.ts");
@@ -289,13 +293,18 @@ async function main(): Promise<void> {
   });
   const githostd = join(root, "target", "debug", "githostd");
 
-  // The person, as an administrator hands one in: made, then signed in once through their link.
-  const admin = await claimFirstAdmin(BASE, CLAIM, "ada");
+  // The person, as an administrator hands one in: made, then signed in once through their link,
+  // which the administrator makes in their own signed-in session.
+  const { token: admin, session: adminSession } = await claimFirstAdminSession(
+    BASE,
+    CLAIM,
+    "ada",
+  );
   await ok("POST", "/api/v3/admin/users", admin, { login: OWNER });
   const link = await ok<{ url: string }>(
     "POST",
     "/api/admin/signin/links",
-    admin,
+    adminSession,
     { login: OWNER },
   );
   const { token } = await signInByLink(BASE, link.url, OWNER, OWNER);

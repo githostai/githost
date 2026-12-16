@@ -13,10 +13,10 @@ its token. `tests/gh` (in `pnpm gate:quick`) runs it against `pnpm serve:system`
 downloads, checks its SHA-256, and prints the binary's path. It is cached in `$GITHOST_GH_CACHE`,
 else `$XDG_CACHE_HOME/githost-gh`, else `~/.cache/githost-gh`, and never committed.
 
-| asset                           | sha256                                                             |
-| ------------------------------- | ------------------------------------------------------------------ |
-| `gh_2.107.0_macOS_arm64.zip`    | `91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe` |
-| `gh_2.107.0_macOS_amd64.zip`    | `fdaeb8bc75e2af94ef5beb57723c9d7521e546070479dffa370f98de95f006be` |
+| asset | sha256 |
+|---|---|
+| `gh_2.107.0_macOS_arm64.zip` | `91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe` |
+| `gh_2.107.0_macOS_amd64.zip` | `fdaeb8bc75e2af94ef5beb57723c9d7521e546070479dffa370f98de95f006be` |
 | `gh_2.107.0_linux_arm64.tar.gz` | `2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f` |
 | `gh_2.107.0_linux_amd64.tar.gz` | `3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270` |
 
@@ -119,7 +119,6 @@ Only the commands under "What works" are tested. Everything below is known not t
 depends on something githost doesn't have.
 
 **Known not to work:**
-
 - `gh codespace`, `gh gist`, `gh project`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`,
   `gh org`: githost has no Codespaces, gists, Projects, Copilot, attestations or SSH access.
 - `gh search …` and `gh status`: GitHub's search GraphQL (`search(type: …)`) isn't served.
