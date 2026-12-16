@@ -551,7 +551,13 @@ function expireKept(
 
 /**
  * An administrator's expiry: every kept tip kept at or before `before` goes on the next pass, now,
+<<<<<<< HEAD
  * not when the window ends. Brings the pass forward to now. → how many kept tips there are now.
+=======
+ * not when the window ends, ahead of background work: someone is waiting. Arms the pass at once (one
+ * refs/expire-kept now; a later one queued
+ * meanwhile finds its due moved and does nothing). → how many kept tips there are now.
+>>>>>>> origin/main
  */
 function askExpireKept(sql: SqlStorage, before: number, now: number): number {
   sql.exec(
@@ -562,7 +568,7 @@ function askExpireKept(sql: SqlStorage, before: number, now: number): number {
   QueueSql.ensure(
     sql,
     { type: "refs/expire-kept" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
   return sql.exec<{ n: number }>("SELECT count(*) AS n FROM kept_tips").one().n;
 }
