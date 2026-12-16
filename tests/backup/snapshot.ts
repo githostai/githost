@@ -218,7 +218,8 @@ export async function snapshot({
     r.git = gitState(base, repo.git, reader, join(work, `snap-${key}`));
     r.activity = await body(`${V}/activity?per_page=100`);
     r.v3 = await body(V);
-    r.v3AsReader = await body(V, reader.token);
+    // bot-b reads upa and not svc, whose organization it isn't in: either answer is part of the state.
+    r.v3AsReader = await get(V, reader.token);
     r.commits = await body(`${V}/commits?sha=main&per_page=100`);
     r.branches = await body(`${V}/branches?per_page=100`);
     r.collaborators = await body(
