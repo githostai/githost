@@ -16,8 +16,6 @@
 // repositories), only with no agents, so never with the orders.
 
 import * as ReadsClient from "@githost/repo/reads";
-import type { DecisionCard } from "../inbox/read";
-import { issuePath, pullPath, runPath } from "../format";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
 import { orderRepos, readOrders, type Order } from "./order";
@@ -278,14 +276,4 @@ export async function readableRepos(
     ),
     failing: failingOf(found.found.map((f) => f.repo)),
   };
-}
-
-/** Where a decision is decided (lib/account/at-work.ts, until decisions leave githost): the pull request, issue or run it's about. */
-export function decisionHref(
-  repo: string,
-  subject: DecisionCard["subject"],
-): string {
-  if (subject.kind === "pull") return pullPath(repo, subject.number);
-  if (subject.kind === "issue") return issuePath(repo, subject.number);
-  return runPath(repo, subject.number);
 }

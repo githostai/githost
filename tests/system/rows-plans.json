@@ -46,7 +46,6 @@
     "RepoDomain scan: SELECT wiki_synced AS synced FROM repo": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "RepoDomain scan: UPDATE ci_workflows SET asks = '[]' WHERE asks != '[]'": "to sweep",
     "RepoDomain scan: UPDATE repo SET pushed_at = ? RETURNING pushed_at": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
-    "RepoDomain sort: SELECT MAX(k) AS k FROM (SELECT k FROM (SELECT rowid AS k, head AS oid FROM decisions WHERE state = 'open' AND head IS NOT NULL) WHERE k > ? ORDER BY k LIMIT ?)": "to sweep",
     "RepoDomain sort: SELECT MAX(k) AS k FROM (SELECT k FROM (SELECT rowid AS k, head_oid AS oid FROM pulls WHERE head_repo_id = 1 AND let_go_at IS NULL) WHERE k > ? ORDER BY k LIMIT ?)": "to sweep",
     "RepoDomain sort: SELECT MAX(k) AS k FROM (SELECT k FROM (SELECT rowid AS k, head_oid AS oid FROM pulls WHERE head_repo_id = 2 AND let_go_at IS NULL) WHERE k > ? ORDER BY k LIMIT ?)": "to sweep",
     "RepoDomain sort: SELECT body, doc, activity, (SELECT COUNT(*) FROM record_projects d WHERE d.path > c.path || '/' AND d.path < c.path || '0') AS below FROM record_projects c WHERE parent = ? ORDER BY last_at DESC NULLS LAST, path LIMIT ?": "to sweep",
