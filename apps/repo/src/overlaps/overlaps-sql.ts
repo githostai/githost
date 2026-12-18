@@ -5,11 +5,13 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/overlaps/0001-branches.sql";
 import migration0002 from "../../migrations/overlaps/0002-pushed.sql";
+import migration0003 from "../../migrations/overlaps/0003-backfill.sql";
 import type * as Overlaps from "./overlaps.ts";
 
 const overlapsMigrations: readonly Migration[] = [
   { aspect: "overlaps", version: 1, name: "branches", sql: migration0001 },
   { aspect: "overlaps", version: 2, name: "pushed", sql: migration0002 },
+  { aspect: "overlaps", version: 3, name: "backfill", sql: migration0003 },
 ];
 
 type RowSql = {
@@ -21,10 +23,12 @@ type RowSql = {
   readonly pull: number | null;
   readonly listed: string;
   readonly pushedAt: number;
+  readonly agentId: number | null;
+  readonly ownerId: number | null;
 };
 
 const COLUMNS =
-  "ref, base_ref AS baseRef, head_oid AS headOid, paths, wide, pull, listed, pushed_at AS pushedAt";
+  "ref, base_ref AS baseRef, head_oid AS headOid, paths, wide, pull, listed, pushed_at AS pushedAt, agent_id AS agentId, owner_id AS ownerId";
 
 /** Paths are newline-joined (a path never holds a newline: git refuses one in a tree entry). */
 const pathsOf = (text: string): string[] =>
@@ -47,6 +51,8 @@ function fromRow(r: RowSql): Overlaps.Row {
     pull: r.pull,
     listed: numbers(r.listed),
     pushedAt: r.pushedAt,
+    agentId: r.agentId,
+    ownerId: r.ownerId,
   };
 }
 
@@ -99,9 +105,10 @@ function putMeasure(
     );
   const changed = sql
     .exec(
-      "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, wide, pull, pushed_at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, wide, pull, pushed_at, agent_id, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (ref) DO UPDATE SET base_ref = excluded.base_ref, head_oid = excluded.head_oid, " +
-        "paths = excluded.paths, wide = excluded.wide, pull = excluded.pull, pushed_at = excluded.pushed_at " +
+        "paths = excluded.paths, wide = excluded.wide, pull = excluded.pull, pushed_at = excluded.pushed_at, " +
+        "agent_id = excluded.agent_id, owner_id = excluded.owner_id " +
         "WHERE base_ref IS NOT excluded.base_ref OR head_oid IS NOT excluded.head_oid OR " +
         "paths IS NOT excluded.paths OR wide IS NOT excluded.wide OR pull IS NOT excluded.pull " +
         "RETURNING ref",
@@ -112,6 +119,8 @@ function putMeasure(
       row.wide,
       row.pull,
       row.pushedAt,
+      row.agentId,
+      row.ownerId,
     )
     .toArray();
   return changed.length > 0;
@@ -134,7 +143,7 @@ function selectRecent(sql: SqlStorage, limit: number): Overlaps.Row[] {
     .exec<RowSql>(
       "SELECT " +
         COLUMNS +
-        " FROM overlap_branches ORDER BY pushed_at DESC LIMIT ?",
+        " FROM overlap_branches ORDER BY pushed_at DESC, ref LIMIT ?",
       limit,
     )
     .toArray()

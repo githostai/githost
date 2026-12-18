@@ -252,7 +252,7 @@ function applyRefs(
       // A moved branch joins the overlap index (overlap/fold, armed here; a deleted one leaves it).
       OverlapOps.refMoved(access, write, c, now);
       // And its own row of open work (overlaps, §5): rewritten, dropped, or the sweep armed.
-      OverlapsOps.refMoved(access, c, now);
+      OverlapsOps.refMoved(access, write, c, now);
     }
     // The default branch moved (not created or deleted): what it gained may close issues. An issue or
     // a comment githost wrote closes nothing by its words: its writer may have no right to. Nor does

@@ -23,7 +23,7 @@ import type * as Inbox from "@githost/repo/inbox";
 import type * as Issues from "@githost/repo/issues";
 import type * as Merge from "@githost/repo/merge";
 import type * as MergeQueue from "@githost/repo/merge-queue";
-import type * as Overlap from "@githost/repo/overlap";
+import type * as Overlaps from "@githost/repo/overlaps";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
@@ -1198,7 +1198,8 @@ function repoAnswer(s: Sent): Answer {
           },
         ],
         more: true,
-      } satisfies Overlap.Page,
+        older: true,
+      } satisfies Overlaps.Page,
     };
   if (s.path === "/commits" && s.method === "POST")
     return {
@@ -6325,6 +6326,8 @@ describe("board, schema, promote, overlaps, session", () => {
     ]);
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "truncated")).toBe(true);
+    // Older branches weren't compared, so it says where the whole answer is.
+    expect(at(out, "note")).toContain("overlaps check compares every one");
     expect(arrayAt(at(out, "overlaps"))[0]).toMatchObject({
       agent: "mona/scout",
       owner: "mona",

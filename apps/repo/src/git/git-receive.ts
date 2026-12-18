@@ -1012,7 +1012,12 @@ function applyReceive(
     // The other open branches changing the files this push's branches change (overlaps, §5): one
     // page of rows, local SQL, nothing written, ≤ 5 lines. Printed beside the path index's lines
     // until every open branch has a row and the tool, route and e.work read the rows too.
-    const newTold = OverlapsOps.pushLines(context, applied);
+    const newTold = OverlapsOps.pushLines(
+      context,
+      [...applied, ...proposed.heads],
+      actor,
+      now,
+    );
     const told = {
       lines: [...oldTold.lines, ...newTold.lines],
       link: oldTold.link ?? newTold.link,

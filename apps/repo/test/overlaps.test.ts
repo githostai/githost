@@ -12,9 +12,11 @@ import type * as Engine from "../src/repo/engine-port.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeActor from "../src/merge/merge-actor.ts";
+import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Overlaps from "../src/overlaps/overlaps.ts";
 import * as OverlapsActor from "../src/overlaps/overlaps-actor.ts";
 import * as OverlapsOps from "../src/overlaps/overlaps-ops.ts";
+import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type * as Refs from "../src/refs/refs.ts";
@@ -356,6 +358,8 @@ describe("overlaps: the words (pure)", () => {
     pull: 1,
     listed: [],
     pushedAt: 0,
+    agentId: null,
+    ownerId: null,
     ...over,
   });
 
@@ -381,6 +385,9 @@ describe("overlaps: the words (pure)", () => {
 
 type By = { readonly accountId: number; readonly ownerId: number | null };
 const agent: By = { accountId: AGENT, ownerId: OWNER };
+/** Another agent, with no owner. */
+const AGENT2 = 9902;
+const other: By = { accountId: AGENT2, ownerId: null };
 
 const changed = (paths: string[], reverted: string[] = []): Refs.Changed => ({
   paths: [...paths, ...reverted],
@@ -396,6 +403,7 @@ function push(
   next: string,
   what: Refs.Changed | null,
   forced: boolean | undefined = false,
+  by: By = agent,
 ): Refs.Command {
   const ref = "refs/heads/" + name;
   const old =
@@ -414,7 +422,7 @@ function push(
       access,
       [command],
       {
-        by: agent,
+        by,
         kind: "user",
         reason: "push",
         session: null,
@@ -615,29 +623,248 @@ describe("overlaps: pushes", () => {
     });
   });
 
-  it("the push line names the other open branches on the same files, and says when older ones weren't compared", async () => {
+  it("the push line names others' open branches on the same files, and says when older ones weren't compared", async () => {
     await withCollab(async (access) => {
       seed(access, {});
       push(access, "first", B, changed(["src/geocode.ts", "a.ts"]));
-      const second = push(access, "second", C, changed(["src/geocode.ts"]));
-      const told = OverlapsOps.pushLines(access.context, [
-        { ...second, changed: null },
-      ]);
+      push(access, "own", E, changed(["src/geocode.ts"]), false, other);
+      const second = push(
+        access,
+        "second",
+        C,
+        changed(["src/geocode.ts"]),
+        false,
+        other,
+      );
+      const told = OverlapsOps.pushLines(
+        access.context,
+        [{ ...second, changed: null }],
+        other,
+        T0,
+      );
+      // Not the pusher's own other branch: they know it.
       expect(told.lines).toEqual([
         "also changing these files: first: src/geocode.ts",
       ]);
       expect(told.link?.path).toBe("/compare?base=main&head=first");
-      for (let i = 0; i < Overlaps.PAGE; i++)
-        access.context.sql.exec(
-          "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, pushed_at) VALUES (?, 'main', ?, 'cold.ts', ?)",
-          "refs/heads/old" + String(i),
-          D,
-          T0 + 100 + i,
-        );
-      const later = OverlapsOps.pushLines(access.context, [second]);
+      // A week on with no pull request, it's no longer open work to be told of.
+      expect(
+        OverlapsOps.pushLines(
+          access.context,
+          [second],
+          other,
+          T0 + Overlaps.OPEN_MS + 1,
+        ).lines,
+      ).toEqual([]);
+      fill(access, Overlaps.PAGE);
+      const later = OverlapsOps.pushLines(access.context, [second], other, T0);
       expect(later.lines.at(-1)).toContain(
         "a pull request's overlaps check compares every one",
       );
+    });
+  });
+
+  it("the push line covers what this push adds to a pull request's branch, before merge/compute measures it, and a refs/for proposal", async () => {
+    await withCollab(async (plain) => {
+      const access = measuring(plain, { [B]: paths("mine.ts") }, []);
+      seed(access, { pr: B });
+      await compute(access, openPull(access, "pr", B));
+      push(access, "theirs", D, changed(["hot.ts"]), false, other);
+      const again = push(access, "pr", C, changed(["hot.ts"]));
+      const said = ["also changing these files: theirs: hot.ts"];
+      expect(
+        OverlapsOps.pushLines(access.context, [again], agent, T0).lines,
+      ).toEqual(said);
+      expect(
+        OverlapsOps.pushLines(
+          access.context,
+          [{ ...again, name: "refs/pull/99/head", old: ZERO_OID }],
+          agent,
+          T0,
+        ).lines,
+      ).toEqual(said);
+    });
+  });
+
+  it("at most five lines, the rest counted", async () => {
+    await withCollab(async (access) => {
+      seed(access, {});
+      for (let i = 0; i < 9; i++)
+        push(access, "b" + String(i), B, changed(["hot.ts"]));
+      const mine = push(access, "mine", C, changed(["hot.ts"]), false, other);
+      const { lines, link } = OverlapsOps.pushLines(
+        access.context,
+        [mine],
+        other,
+        T0,
+      );
+      expect(lines).toHaveLength(4);
+      expect(lines.at(-1)).toBe("also changing these files: 6 more branches");
+      expect(link).not.toBeNull();
+    });
+  });
+});
+
+/** `n` other branches pushed after everything else, none sharing a file with it. */
+function fill(access: Repo.ContextAccess, n: number): void {
+  for (let i = 0; i < n; i++)
+    access.context.sql.exec(
+      "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, pushed_at) VALUES (?, 'main', ?, 'cold.ts', ?)",
+      "refs/heads/fill" + String(i),
+      D,
+      T0 + 100 + i,
+    );
+}
+
+describe("overlaps: asked for", () => {
+  it("by path: every open branch changing it, newest first, with its pull request and who pushed it", async () => {
+    await withCollab(async (plain) => {
+      const access = measuring(plain, { [B]: paths("hot.ts", "a.ts") }, []);
+      seed(access, {});
+      push(access, "pr", B, changed(["hot.ts"]), false, other);
+      // Opened by AGENT, pushed by AGENT2: whoever pushed it is who's on the file.
+      const n = openPull(access, "pr", B);
+      await compute(access, n);
+      push(access, "plain", C, changed(["hot.ts"]));
+      const page = OverlapsOps.byPath(access, "hot.ts");
+      expect(page).toEqual({
+        hits: [
+          {
+            path: "hot.ts",
+            ref: "refs/heads/plain",
+            pull: null,
+            agentId: AGENT,
+            ownerId: OWNER,
+            pushedAt: T0,
+          },
+          {
+            path: "hot.ts",
+            ref: "refs/heads/pr",
+            pull: n,
+            agentId: AGENT2,
+            ownerId: null,
+            pushedAt: T0,
+          },
+        ],
+        more: false,
+        older: false,
+      });
+      expect(OverlapsOps.byPath(access, "cold.ts").hits).toEqual([]);
+      fill(access, Overlaps.PAGE);
+      expect(OverlapsOps.byPath(access, "hot.ts")).toEqual({
+        hits: [],
+        more: true,
+        older: true,
+      });
+    });
+  });
+
+  it("by ref, as typed or whole, and one of its paths; a pull request's groups", async () => {
+    await withCollab(async (plain) => {
+      const access = measuring(plain, { [B]: paths("a.ts", "b.ts") }, []);
+      seed(access, { pr: B });
+      const n = openPull(access, "pr", B);
+      await compute(access, n);
+      push(access, "both", C, changed(["a.ts", "b.ts", "c.ts"]));
+      const of = (ref: string, path: string | null): string[] =>
+        OverlapsOps.byRef(access, ref, path).hits.map(
+          (h) => h.ref + " " + h.path,
+        );
+      expect(of("pr", null)).toEqual([
+        "refs/heads/both a.ts",
+        "refs/heads/both b.ts",
+      ]);
+      expect(of("refs/heads/pr", "b.ts")).toEqual(["refs/heads/both b.ts"]);
+      expect(of("pr", "c.ts")).toEqual([]);
+      expect(of("nowhere", null)).toEqual([]);
+      const groups = OverlapsOps.forPull(access, n);
+      expect(groups.more).toBe(false);
+      expect(groups.groups).toMatchObject([
+        { branch: "both", pull: null, paths: ["a.ts", "b.ts"] },
+      ]);
+    });
+  });
+
+  it("the work a push hook hears of: a push to main hears pull requests into it; a branch, not its own line of work; never the pusher's own, nor work left behind", async () => {
+    await withCollab(async (plain) => {
+      const access = measuring(
+        plain,
+        { [C]: paths("lib.ts"), [D]: paths("lib.ts", "x.ts") },
+        [],
+      );
+      seed(access, {});
+      push(access, "base-work", B, changed(["lib.ts", "b.ts"]), false, other);
+      push(access, "on-top", C, changed(["lib.ts"]));
+      await compute(access, openPull(access, "on-top", C, "base-work", B));
+      push(access, "into-main", D, changed(["lib.ts"]), false, other);
+      await compute(access, openPull(access, "into-main", D));
+      const work = (ref: string, by: By | null, refs = 20, now = T0) =>
+        OverlapsOps.workOn(
+          access.context,
+          "refs/heads/" + ref,
+          ["lib.ts", "b.ts"],
+          by,
+          refs,
+          now,
+        );
+      const seen = (...a: Parameters<typeof work>): string[] =>
+        work(...a).groups.map(
+          (g) => `${String(g.branch)} ${g.paths.join(",")}`,
+        );
+      expect(seen("main", null)).toEqual([
+        "base-work b.ts,lib.ts",
+        "into-main lib.ts",
+        "on-top lib.ts",
+      ]);
+      expect(seen("base-work", null)).toEqual(["into-main lib.ts"]);
+      expect(seen("main", other)).toEqual(["on-top lib.ts"]);
+      const one = work("main", null, 1);
+      expect([one.groups.length, one.more]).toEqual([1, true]);
+      expect(seen("main", null, 20, T0 + Overlaps.OPEN_MS + 1)).toEqual([
+        "into-main lib.ts",
+        "on-top lib.ts",
+      ]);
+    });
+  });
+});
+
+describe("overlaps: branches open before their rows were kept", () => {
+  it("the migration queues the sweep and each base's pull requests; the sweep leaves a pull request's branch to its merge/compute", async () => {
+    const calls: EngineCall[] = [];
+    await withCollab(async (plain) => {
+      const access = holding(
+        plain,
+        { [C]: { paths: ["plain.ts"], truncated: false } },
+        calls,
+      );
+      const { sql } = access.context;
+      seed(access, { pr: B, plain: C });
+      // Opening lists it under its base (MergeOps, from the route).
+      MergeSql.putOpen(sql, openPull(access, "pr", B), "main");
+      sql.exec("DELETE FROM actor_queue");
+      const backfill = OverlapsSql.migrations.find(
+        (m) => m.name === "backfill",
+      );
+      if (backfill === undefined || !("sql" in backfill))
+        throw new Error("no backfill");
+      sql.exec(backfill.sql);
+      expect(
+        sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue ORDER BY messageId",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+      ).toEqual([
+        { type: "overlaps/sweep", after: "" },
+        { type: "merge/base", baseRef: "main", after: 0 },
+      ]);
+      await drainSweeps(access);
+      expect(rowOf(access, "plain")?.paths).toBe("plain.ts");
+      expect(rowOf(access, "pr")).toBeUndefined();
+      expect(
+        (calls[0]?.params as { pairs: unknown[] } | undefined)?.pairs,
+      ).toHaveLength(1);
     });
   });
 });

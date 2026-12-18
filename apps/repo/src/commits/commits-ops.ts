@@ -715,7 +715,7 @@ async function commitFiles(
           { act: ActsSql.put(sql, write.act) },
         );
         // What a push of it would answer on its remote: lines (one page of rows, nothing written).
-        const told = OverlapsOps.pushLines(context, [command]);
+        const told = OverlapsOps.pushLines(context, [command], actor, at);
         return {
           end: "committed",
           committed: {
