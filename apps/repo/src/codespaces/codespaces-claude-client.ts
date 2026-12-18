@@ -125,20 +125,5 @@ async function refuse(
   await call(access, ref, "/login/refuse", body);
 }
 
-async function carry(
-  access: Access,
-  ref: AccountRef,
-  body: CodespacesClaude.LoginCarry,
-): Promise<CodespacesClaude.LoginCarried> {
-  const answer = await call<CodespacesClaude.LoginCarried>(
-    access,
-    ref,
-    "/login/carry",
-    body,
-  );
-  if (answer === undefined) throw new Error("keys: carry answered nothing");
-  return answer;
-}
-
 export type { Access, AccountRef };
-export { ask, carry, hold, holder, kept, refuse, release, runtime };
+export { ask, hold, holder, kept, refuse, release, runtime };

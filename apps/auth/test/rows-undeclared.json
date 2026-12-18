@@ -1,6 +1,5 @@
 [
   "AccountDomain DELETE /claude-key",
-  "AccountDomain DELETE /claude-login/old",
   "AccountDomain DELETE /connector/grants/:id",
   "AccountDomain DELETE /credentials",
   "AccountDomain DELETE /runners/:id",

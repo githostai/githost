@@ -2,7 +2,6 @@
 // container's leave to spend on it.
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
-import * as Claude from "./claude.ts";
 import * as LoginOps from "./claude-login-ops.ts";
 import * as ClaudeOps from "./claude-ops.ts";
 
@@ -52,16 +51,9 @@ async function postLoginStanding(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const body = Claude.parseLoginStanding(await AccountOps.readJson(request));
-  return AccountOps.json(await LoginOps.standing(access, body, Date.now()));
-}
-
-/** DELETE /claude-login/old: the old store's login was carried; it's forgotten. */
-async function deleteOldLogin(
-  access: Account.ContextAccess,
-): Promise<Response> {
-  await LoginOps.forgetOld(access);
-  return new Response(null, { status: 204 });
+  // No body: the claim names the agent.
+  await request.body?.cancel();
+  return AccountOps.json(await LoginOps.standing(access));
 }
 
 /** GET /claude-login: whether the person keeps one and which agent holds it (Claude.LoginHolding), for that person. */
@@ -71,7 +63,6 @@ async function getLogin(access: Account.ContextAccess): Promise<Response> {
 
 export {
   deleteKey,
-  deleteOldLogin,
   getHere,
   getKey,
   getLogin,
