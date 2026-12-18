@@ -14,6 +14,8 @@ const LISTED = 20;
 const PATHS_SHOWN = 5;
 /** Overlapping branches a check's title names before "and N more". */
 const TITLE_NAMES = 5;
+/** Branches one sweep step re-measures: one engine call (overlap.rs MEASURE_PAIRS). */
+const SWEEP_PAGE = 25;
 
 /** One open branch's row: what it changes against its base, at its measured head. */
 interface OverlapsRow {
@@ -32,6 +34,8 @@ interface OverlapsRow {
   readonly wide: "capped" | "unrelated" | null;
   /** The open pull request with this head, if any. */
   readonly pull: number | null;
+  /** When its branch last moved (a push, or its pull request's measure). */
+  readonly pushedAt: number;
   /** The pull requests its last check named, ascending, at most LISTED. */
   readonly listed: readonly number[];
 }
@@ -47,4 +51,12 @@ interface OverlapsFound {
 }
 
 export type { OverlapsRow as Row, OverlapsFound as Found };
-export { CHECK_NAME, CAP_PATHS, PAGE, LISTED, PATHS_SHOWN, TITLE_NAMES };
+export {
+  CHECK_NAME,
+  CAP_PATHS,
+  PAGE,
+  LISTED,
+  PATHS_SHOWN,
+  TITLE_NAMES,
+  SWEEP_PAGE,
+};

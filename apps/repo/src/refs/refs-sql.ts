@@ -544,24 +544,20 @@ function selectAcceptanceLog(
     .toArray();
 }
 
-/** The act that last put `oid` at the tip of `ref`, as its log says; undefined when none did. */
-function selectPushAct(
-  sql: SqlStorage,
-  ref: string,
-  oid: string,
-): Acts.Val | undefined {
-  const row = sql
-    .exec<{ act: number }>(
-      "SELECT act FROM ref_log WHERE new = ? AND ref = ? ORDER BY seq DESC LIMIT 1",
-      oid,
-      ref,
-    )
-    .toArray()[0];
-  return row === undefined ? undefined : ActsSql.select(sql, row.act);
+/** Who last moved `ref`, as its log says; null when no account did, or it never moved. */
+/** When `ref` last moved, as its log says (one seek of ref_log_ref); null: never logged. */
+function lastMovedAt(sql: SqlStorage, ref: string): number | null {
+  return (
+    sql
+      .exec<{ at: number }>(
+        "SELECT at FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT 1",
+        ref,
+      )
+      .toArray()[0]?.at ?? null
+  );
 }
 
-/** The act that last moved `ref`, as its log says; nobody's when no account did, or it never moved. */
-function lastMover(sql: SqlStorage, ref: string): Acts.Val {
+function lastMover(sql: SqlStorage, ref: string): Repo.Actor | null {
   const row = sql
     .exec<{ act: number }>(
       "SELECT act FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT 1",
@@ -1159,6 +1155,7 @@ export {
   selectAcceptanceLog,
   lastLogSeq,
   lastMover,
+  lastMovedAt,
   movedFromAt,
   selectKept,
   selectKeptMany,

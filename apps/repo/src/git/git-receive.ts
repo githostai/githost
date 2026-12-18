@@ -34,6 +34,7 @@ import { requireService } from "@githost/lib/claims";
 import { HttpError, type RefusalCode } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as OverlapOps from "../overlap/overlap-ops.ts";
+import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RecordEvent from "../events/record.ts";
@@ -1002,12 +1003,20 @@ function applyReceive(
     }
     // Other work on the paths this push changed, its branches' and its pull requests', for the
     // pusher now (local SQL, ≤ 5 lines).
-    const told = OverlapOps.pushLines(
+    const oldTold = OverlapOps.pushLines(
       context,
       [...applied, ...proposed.heads],
       actor,
       now,
     );
+    // The other open branches changing the files this push's branches change (overlaps, §5): one
+    // page of rows, local SQL, nothing written, ≤ 5 lines. Printed beside the path index's lines
+    // until every open branch has a row and the tool, route and e.work read the rows too.
+    const newTold = OverlapsOps.pushLines(context, applied);
+    const told = {
+      lines: [...oldTold.lines, ...newTold.lines],
+      link: oldTold.link ?? newTold.link,
+    };
     const ignored =
       o.sessionsIgnored === 0
         ? []

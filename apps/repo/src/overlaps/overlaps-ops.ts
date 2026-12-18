@@ -1,15 +1,18 @@
-// The overlaps aspect's ops (MECHANISMS.md §5, "Overlaps, redesigned"; product requirements §5:
-// right when a pull request is opened, reviewed or landed, and when an agent asks; never a
-// notification). Which open branches change the same paths reaches people and agents as one check
-// run on each pull request, `overlaps`, by githost[bot]: neutral either way, its title saying what
-// overlaps (hooks-lead, 2026-12-17: an overlap isn't a failure, and a red dot for a busy file would
-// teach everyone to read red as noise).
+// The overlaps aspect's ops (MECHANISMS.md §5, "Overlaps, redesigned"): which open branches change
+// the same paths, said when it can still change what someone does: in a push's answer and
+// commit_files', and as one check run on each pull request, `overlaps`, by githost[bot]. Never a
+// notification. The check is neutral either way, its title saying what overlaps: an overlap isn't a
+// failure, and a red dot for a busy file would teach everyone to read red as noise.
 //
 // - One row per open branch: the paths it changes against its base. A pull request's head branch is
 //   measured by its merge/compute, merge-base(base tip, head)..head, from the mergeability call it
-//   makes anyway (+0 subrequests): `measured` writes it, only when it changed. What the base already
-//   took in (a merge of the branch, the base merged into it) is behind the merge base and never
-//   counts, so landed work stops showing without a prune.
+//   makes anyway (+0 subrequests): `measured` writes it, only when it changed. Any other branch's
+//   row is rewritten by its own push (`refMoved`), from the paths the push's engine call answered.
+// - The default branch moving queues the sweep, which measures every other branch whole against it,
+//   SWEEP_PAGE per engine call: work it took in, by merge, squash or cherry-pick, stops showing, and a
+//   branch with no row gets one.
+// - A push's answer (`pushLines`) reads the PAGE most recently pushed branches, since nobody waits
+//   for more than a page, and says when there were more.
 // - The check is computed right after (`measured`, same transaction), and again when another pull
 //   request's check gains or loses this one: each check compares its row with a page of PAGE
 //   others (≤ PAGE + 1 rows read, whatever the number open); past a page it goes on in an
@@ -25,22 +28,27 @@
 //   stop naming it at once.
 // - Two branches that are one line of work (one is the other's base) never overlap: the upper one is
 //   already measured against the lower one.
-import * as Acts from "../acts/acts.ts";
 import { GITHOST_ID } from "@githost/directory/read";
+import type { CodeActions } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as CiSql from "../ci/ci-sql.ts";
+import { codeGrant } from "../code/code-ops.ts";
 import type * as Ci from "../ci/ci.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import type * as Refs from "../refs/refs.ts";
+import { isEnded, ZERO_OID } from "../refs/refs.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Overlaps from "./overlaps.ts";
 import * as OverlapsSql from "./overlaps-sql.ts";
 
 const HEADS = "refs/heads/";
+const QUEUE_REFS = "refs/heads/gh-readonly-queue/";
 
 /** githost itself, as a check run's creator. */
 const GITHOST: Repo.Actor = { accountId: GITHOST_ID, ownerId: null };
@@ -66,6 +74,20 @@ interface CheckMessage {
   readonly after: string;
   readonly tally: Tally;
 }
+
+/**
+ * overlaps/sweep: the default branch moved, so each branch that isn't a pull request's is measured
+ * again against it, SWEEP_PAGE per step (one engine call), from ref `after`; a branch whose work the
+ * default branch now holds loses its row. overlaps/measure: one branch measured whole (a force-push,
+ * or a push whose paths weren't known).
+ */
+type SweepMessage =
+  | { readonly type: "overlaps/sweep"; readonly after: string }
+  | {
+      readonly type: "overlaps/measure";
+      readonly ref: string;
+      readonly head: string;
+    };
 
 /** A row's branch name, or null for refs/pull/<n>/head. Pure. */
 const branchOf = (ref: string): string | null =>
@@ -305,7 +327,6 @@ function finish(
         },
       },
       now,
-      { act: Acts.NOBODY },
     );
     MergeQueueOps.checksChanged(
       access,
@@ -404,6 +425,7 @@ function measured(
           ? "capped"
           : null,
       pull: number,
+      pushedAt: now,
     });
     checkStep(access, number, head, "", EMPTY, now);
   });
@@ -443,5 +465,325 @@ function receiveCheck(
   });
 }
 
-export type { CheckMessage, Tally, Measure };
-export { measured, pullClosed, receiveCheck, tallied, outputOf, oneLine };
+// ---- pushes ----
+
+/** Whether `ref` is a branch whose push keeps a row: not the default, the merge queue's, or saved work. */
+function pushedBranch(context: Repo.Context, ref: string): boolean {
+  return (
+    ref.startsWith(HEADS) &&
+    ref !== HEADS + context.entity.defaultBranch &&
+    !ref.startsWith(QUEUE_REFS) &&
+    !isEnded(ref)
+  );
+}
+
+/** Queue branch `ref`'s whole measure at `head` (coalesced per ref and head). */
+function requestMeasure(
+  context: Repo.Context,
+  ref: string,
+  head: string,
+  now: number,
+): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "overlaps/measure", ref, head } satisfies SweepMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/**
+ * A ref moved (RefsOps.apply, in its transaction; O(1), local SQL). A branch's push rewrites only
+ * its own row, against its merge base with the default branch: a new branch's paths are the
+ * engine's whole set already (overlap.rs `fork`); an update's are what this push changed, joined to
+ * what the row held, less what it set back to the default branch's version. A force-push, or a
+ * push whose paths aren't known, is measured whole in a queued step. A pull request's branch is its
+ * merge/compute's to measure. A deleted branch's row goes. The default branch moving queues the
+ * sweep, which drops the branches whose work it now holds.
+ */
+function refMoved(
+  access: Repo.ContextAccess,
+  command: Refs.Command,
+  now: number,
+): void {
+  const { context } = access;
+  const { sql } = context;
+  const ref = command.name;
+  if (ref === HEADS + context.entity.defaultBranch) {
+    if (command.new !== ZERO_OID)
+      QueueSql.ensure(
+        sql,
+        { type: "overlaps/sweep", after: "" } satisfies SweepMessage,
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+      );
+    return;
+  }
+  if (!pushedBranch(context, ref)) return;
+  if (command.new === ZERO_OID) {
+    const gone = OverlapsSql.deleteBranch(sql, ref);
+    for (const n of gone?.listed ?? []) requestCheck(context, n, now);
+    return;
+  }
+  const row = OverlapsSql.selectBranch(sql, ref);
+  if (row !== undefined && row.pull !== null) return;
+  const changed = command.changed ?? null;
+  const created = command.old === ZERO_OID;
+  // A rewrite (undefined counts as one) or an update with no row to join to isn't the whole set.
+  const whole = created || (command.forced === false && row !== undefined);
+  if (changed === null || !whole)
+    requestMeasure(context, ref, command.new, now);
+  if (changed === null) return;
+  const reverted = new Set(changed.reverted);
+  const held = new Set(created ? [] : (row?.paths ?? []));
+  for (const p of changed.paths) if (!reverted.has(p)) held.add(p);
+  for (const p of reverted) held.delete(p);
+  const sorted = [...held].toSorted();
+  OverlapsSql.putMeasure(sql, {
+    ref,
+    baseRef: context.entity.defaultBranch,
+    headOid: command.new,
+    paths: sorted.slice(0, Overlaps.CAP_PATHS),
+    wide:
+      changed.truncated ||
+      sorted.length > Overlaps.CAP_PATHS ||
+      (!created && row?.wide === "capped")
+        ? "capped"
+        : null,
+    pull: null,
+    pushedAt: now,
+  });
+}
+
+// ---- the synchronous reads: a push's line ----
+
+/** Lines a push's report gives overlaps at most, and each line's length. */
+const PUSH_LINES = 5;
+const LINE_CHARS = 200;
+/** Branches of one push answered, at most (git-receive's report lists the rest without them). */
+const PUSH_BRANCHES = 5;
+
+const cut = (line: string): string =>
+  line.length <= LINE_CHARS ? line : line.slice(0, LINE_CHARS - 1) + "…";
+
+/**
+ * What a push answers on its `remote:` lines (§5): for each branch it moved, the other open branches
+ * changing the same files, "also changing these files: <branch> (#<pull request>)", from one page of
+ * the PAGE most recently pushed open branches (≤ PAGE + PUSH_BRANCHES rows read, nothing written),
+ * then a link to the first, and when there are more open branches than the page, where the whole
+ * answer is: the pull request's `overlaps` check. Call it after RefsOps.apply, so each branch's
+ * own row is what this push left.
+ */
+function pushLines(
+  context: Repo.Context,
+  commands: readonly Refs.Command[],
+): {
+  readonly lines: string[];
+  readonly link: { readonly text: string; readonly path: string } | null;
+} {
+  const { sql, entity } = context;
+  const mine = commands
+    .filter((c) => c.new !== ZERO_OID && pushedBranch(context, c.name))
+    .slice(0, PUSH_BRANCHES)
+    .flatMap((c) => {
+      const row = OverlapsSql.selectBranch(sql, c.name);
+      return row === undefined ? [] : [row];
+    });
+  if (mine.length === 0) return { lines: [], link: null };
+  const recent = OverlapsSql.selectRecent(sql, Overlaps.PAGE + 1);
+  const page = recent.slice(0, Overlaps.PAGE);
+  const lines: string[] = [];
+  let first: Overlaps.Found | null = null;
+  for (const me of mine) {
+    const t = tallied(me, page, EMPTY);
+    for (const f of t.found) {
+      first ??= f;
+      if (lines.length >= PUSH_LINES - 1) break;
+      const branch = branchOf(f.ref);
+      const where =
+        branch !== null && f.pull !== null
+          ? branch + " (#" + String(f.pull) + ")"
+          : (branch ?? nameOf(f));
+      const rest = f.count - 1;
+      lines.push(
+        cut(
+          "also changing these files: " +
+            where +
+            ": " +
+            (f.paths[0] ?? "") +
+            (rest > 0 ? " and " + String(rest) + " more" : ""),
+        ),
+      );
+    }
+  }
+  if (recent.length > Overlaps.PAGE)
+    lines.push(
+      cut(
+        `overlaps: compared with the ${String(Overlaps.PAGE)} most recently pushed open branches; ` +
+          "a pull request's overlaps check compares every one",
+      ),
+    );
+  if (first === null) return { lines, link: null };
+  const branch = branchOf(first.ref);
+  const [text, path] =
+    first.pull !== null
+      ? [
+          "also changing these files: see pull request #" + String(first.pull),
+          "/pull/" + String(first.pull) + "/files",
+        ]
+      : [
+          "also changing these files: see " +
+            String(branch) +
+            " compared with " +
+            entity.defaultBranch,
+          "/compare?" +
+            new URLSearchParams({
+              base: entity.defaultBranch,
+              head: String(branch),
+            }).toString(),
+        ];
+  return { lines, link: { text: cut(text), path } };
+}
+
+// ---- the sweep ----
+
+type Held = CodeActions["overlap-paths"]["answer"]["answers"][number];
+
+/** One branch asked of the engine: its ref and the head measured, and whether it had a row. */
+interface Asked {
+  readonly ref: string;
+  readonly head: string;
+  readonly had: boolean;
+}
+
+/**
+ * Branches measured whole against the default tip: a row kept, made (a branch with none: the
+ * backfill), or gone when the tip holds its work. Each guarded: a branch that moved or became a
+ * pull request's since it was read is left to that.
+ */
+function applyHeld(
+  context: Repo.Context,
+  asked: readonly Asked[],
+  answers: readonly Held[],
+  now: number,
+): void {
+  const { sql } = context;
+  asked.forEach(({ ref, head, had }, i) => {
+    const a = answers[i];
+    if (a === undefined || a === null || "error" in a) return;
+    if (a.unrelated !== true && a.paths.length === 0 && !a.truncated) {
+      // Its work is all in the default branch (merged, squashed, cherry-picked): not open work.
+      const gone = OverlapsSql.deleteBranch(sql, ref, head);
+      for (const n of gone?.listed ?? []) requestCheck(context, n, now);
+      return;
+    }
+    const sorted = a.unrelated === true ? [] : [...a.paths].toSorted();
+    const paths = sorted.slice(0, Overlaps.CAP_PATHS);
+    const wide =
+      a.unrelated === true
+        ? "unrelated"
+        : a.truncated || sorted.length > Overlaps.CAP_PATHS
+          ? "capped"
+          : null;
+    if (had) {
+      OverlapsSql.keepMeasured(sql, ref, head, paths, wide);
+      return;
+    }
+    // The backfill: a branch with no row yet, still at the head measured.
+    if (
+      RefsSql.select(sql, ref)?.oid !== head ||
+      OverlapsSql.selectBranch(sql, ref) !== undefined
+    )
+      return;
+    OverlapsSql.putMeasure(sql, {
+      ref,
+      baseRef: context.entity.defaultBranch,
+      headOid: head,
+      paths,
+      wide,
+      pull: null,
+      pushedAt: RefsSql.lastMovedAt(sql, ref) ?? 0,
+    });
+  });
+}
+
+/** One engine call: what each of `asked` holds against `tip` (overlap-paths, ≤ SWEEP_PAGE pairs). */
+async function heldAgainst(
+  context: Repo.Context,
+  tip: string,
+  asked: readonly Asked[],
+): Promise<readonly Held[]> {
+  const a = await context.ports.engine.code<
+    CodeActions["overlap-paths"]["answer"]
+  >(await codeGrant(context, null), "overlap-paths", {
+    pairs: asked.map((x) => ({ ours: tip, theirs: x.head })),
+    paths: Overlaps.CAP_PATHS + 1,
+  });
+  if (!a.ok) throw new Error("overlap-paths answered " + String(a.status));
+  return a.value.answers;
+}
+
+/**
+ * One step of overlaps/sweep or overlaps/measure: a page of ≤ SWEEP_PAGE branch refs and their rows
+ * read (one row for a measure), one engine call (none when nothing is asked), then each answer
+ * applied in a transaction and the sweep's next page queued. The sweep walks the branches, not the
+ * rows, so it also makes the rows of branches that have none: the first default-branch move after
+ * this lands backfills every open branch, a page at a time.
+ */
+async function sweepStep(
+  access: Repo.ContextAccess,
+  message: SweepMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  const { sql } = context;
+  const tip = RefsSql.select(sql, HEADS + context.entity.defaultBranch)?.oid;
+  if (tip === undefined) return;
+  let asked: Asked[];
+  let last: string | null = null;
+  if (message.type === "overlaps/measure") {
+    const row = OverlapsSql.selectBranch(sql, message.ref);
+    asked =
+      row === undefined || row.headOid !== message.head || row.pull !== null
+        ? []
+        : [{ ref: row.ref, head: row.headOid, had: true }];
+  } else {
+    // A page of the branches themselves, so one with no row yet gets one (the backfill).
+    const refs = RefsSql.selectMany(sql, {
+      prefix: HEADS,
+      after: message.after,
+      limit: Overlaps.SWEEP_PAGE,
+    });
+    if (refs.length === Overlaps.SWEEP_PAGE) last = refs.at(-1)?.name ?? null;
+    asked = refs
+      .filter((r) => pushedBranch(context, r.name))
+      .flatMap((r) => {
+        const row = OverlapsSql.selectBranch(sql, r.name);
+        return row !== undefined && row.pull !== null
+          ? []
+          : [{ ref: r.name, head: r.oid, had: row !== undefined }];
+      });
+  }
+  const answers =
+    asked.length === 0 ? [] : await heldAgainst(context, tip, asked);
+  context.storage.transactionSync(() => {
+    applyHeld(context, asked, answers, now);
+    if (last !== null)
+      QueueSql.enqueue(
+        sql,
+        { type: "overlaps/sweep", after: last } satisfies SweepMessage,
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
+  });
+}
+
+export type { CheckMessage, SweepMessage, Tally, Measure };
+export {
+  measured,
+  pullClosed,
+  receiveCheck,
+  refMoved,
+  pushLines,
+  sweepStep,
+  tallied,
+  outputOf,
+  oneLine,
+};
