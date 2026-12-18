@@ -41,6 +41,7 @@ import * as RefsSql from "../../src/refs/refs-sql.ts";
 import * as ReplicationSql from "../../src/replication/replication-sql.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
 import * as OverlapSql from "../../src/overlap/overlap-sql.ts";
+import * as OverlapsSql from "../../src/overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../../src/watches/watches-sql.ts";
 import type { Role } from "../../src/repo/actions.ts";
 import type { RepoDomain } from "../../src/repo/repo-domain.ts";
@@ -183,6 +184,7 @@ async function withCollab<T>(
         ...SaidSql.migrations,
         ...WatchesSql.migrations,
         ...OverlapSql.migrations,
+        ...OverlapsSql.migrations,
         ...ForksSql.migrations,
         ...ActsSql.migrations,
         ...PushHooksSql.migrations,
