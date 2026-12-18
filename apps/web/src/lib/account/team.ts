@@ -571,7 +571,7 @@ export async function readTeam(
       viewer === null
     )
       continue;
-    // Ready for the viewer (at-work.ts's rule, isReady): they may write there, it isn't a draft, it
+    // Ready for the viewer (../ready-list.ts's rule, isReady): they may write there, it isn't a draft, it
     // merges cleanly with its required checks passing, its author isn't the one to move, and they
     // haven't given a verdict on what it is now.
     const p = e.pull;
