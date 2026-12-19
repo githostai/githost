@@ -18,7 +18,6 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Said from "@githost/repo/said";
 import * as SaidClient from "@githost/repo/said-client";
 import * as PullsClient from "@githost/repo/pulls-client";
-import * as RecordClient from "@githost/repo/record-client";
 import { MAX_READABLE, readable } from "@githost/repo/reads";
 import { mentionsAmong } from "@githost/rest/names";
 import {

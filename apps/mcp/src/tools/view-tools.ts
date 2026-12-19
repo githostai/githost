@@ -7,7 +7,6 @@
 // the view was drawn from comes back as arguments, so a client that keeps no session (MCP
 // 2026-07-28) marks as one that does. Nothing is kept between the two calls.
 import { subjectLinks } from "@githost/github-shapes/notifications";
-import { issueSlug } from "@githost/lib/record-page";
 import { namedByIds, reposByIds } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { reviews as readReviews } from "@githost/repo/reads";

@@ -4,7 +4,6 @@
  * so the page and its tests share it. A day is a whole number: days since 1970-01-01, in UTC, because
  * the dates in the files are calendar dates with no time or zone.
  */
-import type { Card } from "./record";
 
 export type Zoom = "month" | "quarter" | "year";
 export const ZOOMS: readonly Zoom[] = ["month", "quarter", "year"];
@@ -105,12 +104,12 @@ export type Span = {
 };
 /** An item's span, or null without either date. A `due` before `start` is read the other way round. */
 export function spanOf(
-  card: Pick<Card, "start" | "due">,
+  dates: { readonly start: string | null; readonly due: string | null },
   today: number,
   open: boolean,
 ): Span | null {
-  const s = isDate(card.start) ? dayOf(card.start) : null;
-  const e = isDate(card.due) ? dayOf(card.due) : null;
+  const s = isDate(dates.start) ? dayOf(dates.start) : null;
+  const e = isDate(dates.due) ? dayOf(dates.due) : null;
   if (s !== null && e !== null)
     return {
       kind: "both",

@@ -46,7 +46,6 @@ export function movesOf(grid: Grid, href: ViewHref): Moves {
   // itself (labels, repository…) takes none.
   const lane =
     laneField !== undefined &&
-    !files &&
     (laneField.dataType === "ASSIGNEES" ||
       grid.groups.every((g) => settable(g.key)))
       ? laneField
