@@ -651,6 +651,41 @@ function setSaid(sql: SqlStorage, accountId: number, seq: number): void {
   );
 }
 
+/** The repositories still to ask are those past this id; undefined when there are none. */
+function selectArchivedAfter(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{
+      readonly after: number;
+    }>("SELECT after FROM archived_backfill WHERE id = 1")
+    .toArray()[0]?.after;
+}
+
+function setArchivedAfter(sql: SqlStorage, repoId: number): void {
+  sql.exec("UPDATE archived_backfill SET after = ? WHERE id = 1", repoId);
+}
+
+function deleteArchivedAfter(sql: SqlStorage): void {
+  sql.exec("DELETE FROM archived_backfill WHERE id = 1");
+}
+
+/** A page of the Tenant's repositories, by id past `after`. */
+function selectRepoIdsAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{
+      readonly repoId: number;
+    }>(
+      "SELECT repo_id AS repoId FROM repos WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
 export type {
   AgentPlace,
   RepoRow,
@@ -698,4 +733,8 @@ export {
   setSaid,
   selectAgentsOf,
   selectRepoCounts,
+  selectArchivedAfter,
+  setArchivedAfter,
+  deleteArchivedAfter,
+  selectRepoIdsAfter,
 };
