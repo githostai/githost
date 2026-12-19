@@ -772,7 +772,7 @@ table.code tr.note td {
 .markdown.status-md > :is(ul, ol) > li > ul { list-style-type: circle; }
 .markdown.status-md pre { padding: var(--space-3); }
 /* The same status as one run: in a dense list's row, or folded until its Show all (the next
-   element) is open. Blocks follow one another in the line, with a dot before each list item and table row. */
+   element) is open. Blocks follow one another in the line, with a dot between list items and table rows. */
 .markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(p, ul, ol, li, blockquote, pre, pre code, table, thead, tbody, tr, th, td) {
   display: inline;
   margin: 0;
@@ -785,7 +785,9 @@ table.code tr.note td {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(li, tr)::before { content: "· "; }
+/* The dots: after an item, held to its last word, so a line never begins with one. */
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(li:not(:last-child), :is(ul, ol, table, pre):not(:last-child), thead, tbody tr:not(:last-child))::after { content: "\a0·"; }
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) li > :is(ul, ol)::before { content: "\a0· "; }
 .markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) hr { display: none; }
 .status-run { display: inline; }
 .markdown sup.footnote-reference { font-size: 75%; }
