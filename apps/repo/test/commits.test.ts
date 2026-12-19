@@ -17,7 +17,7 @@ import * as CommitsOps from "../src/commits/commits-ops.ts";
 import * as CommitsSave from "../src/commits/commits-save.ts";
 import * as CommitsStage from "../src/commits/commits-stage.ts";
 import { blobPackBytes } from "../src/commits/blob-pack.ts";
-import type * as Commits from "../src/commits/commits.ts";
+import * as Commits from "../src/commits/commits.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
@@ -565,6 +565,41 @@ describe("POST /commits", () => {
     expect(out.settles).toContain(out.staged.bytes);
     expect(out.twice).toMatchObject({ status: 409, type: "gone" });
     expect(out.tooBig.status).toBe(422);
+  });
+
+  it("commits as many uploaded files as a commit may edit (#286)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const edits: Commits.Edit[] = [];
+      for (let i = 0; i < Commits.MAX_EDITS; i++) {
+        const bytes = enc.encode(`day ${String(i)}\n`);
+        const staged = await CommitsStage.stage(ctx, owner(), bytes.length);
+        const blob = await objectOid("blob", bytes);
+        CommitsStage.stored(ctx, owner(), staged.id, blob);
+        edits.push({
+          path: `logs/${String(i)}.txt`,
+          content: null,
+          staged: staged.id,
+          base: null,
+        });
+      }
+      const c = await CommitsOps.commitFiles(w.access, owner(), {
+        branch: "main",
+        message: "Add logs\n",
+        edits,
+      });
+      return {
+        named: Object.keys(c.blobs).length,
+        receives: ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE staged_by IS NOT NULL",
+          )
+          .one().n,
+      };
+    });
+    expect(out).toEqual({ named: 100, receives: 0 });
   });
 
   it("refuses an upload in which secret scanning found a githost token: its receive ended and its pack garbage (#286)", async () => {
