@@ -52,7 +52,7 @@ cancel it.
   |---|---|
   | `repos` | The repositories you can reach. |
   | `program_status` | Where a program stands: its status, plan and projects. |
-  | `project`, `board` | One project, its board. |
+  | `project` | One project: its status, its plan and the projects below it. |
   | `record` | A file, a folder, the history, or what changed between two branches. |
   | `search` | Words in a repository's files. |
   | `issue`, `comment` | Read an issue, and answer on it, as you, for everyone working on it. |
