@@ -24,6 +24,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -420,10 +421,7 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
           PacksSql.UNCOUNTED,
           2,
         );
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/pushed', ?, NULL)",
-          pushed,
-        );
+        moveRef(c.sql, "refs/heads/pushed", pushed);
       });
     });
     await alarm;

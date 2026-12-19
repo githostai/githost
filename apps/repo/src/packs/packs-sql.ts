@@ -367,8 +367,8 @@ function nameStray(sql: SqlStorage, oids: readonly string[], by: string): void {
 
 /**
  * How long a garbage pack stays in R2: a fetch or clone planned from the list just before can still
- * be reading it (the gateway's PACK_GRACE_MS). Engines stop serving a rewritten pack at once
- * (`forget`), so the grace is for readers of R2 alone.
+ * be reading it (the gateway's PACK_GRACE_MS). Engines are told to forget a rewritten pack well
+ * before (FORGET_AFTER_MS).
  */
 const COLLECT_GRACE_MS = 15 * 60_000;
 
@@ -739,7 +739,7 @@ function addRewritten(sql: SqlStorage, key: string): void {
   );
 }
 
-/** The keys every grant must name in `forget` until the engine echoes them. */
+/** The keys grants must name in `forget` (selectForgetNow) until the engine echoes them. */
 function selectForget(sql: SqlStorage): string[] {
   const [row] = sql
     .exec<{ cursor: string | null }>(
@@ -751,6 +751,39 @@ function selectForget(sql: SqlStorage): string[] {
   return Array.isArray(keys) && keys.every((k) => typeof k === "string")
     ? keys
     : [];
+}
+
+/**
+ * How long after a rewrite replaced a pack its engine is told to forget it. A read whose packs were
+ * listed just before the swap reaches the engine just after: told at once, the engine answered it
+ * without the old pack, so a commit in it was "never pushed here" (githost/program#485). No later
+ * list names the old pack, so until then only such a read is given it. Two minutes covers a read
+ * waiting for a busy engine, well inside the grace that keeps the pack in R2 (COLLECT_GRACE_MS).
+ */
+const FORGET_AFTER_MS = 2 * 60_000;
+
+/**
+ * The keys a grant made now names in `forget`: the forget list's, less `live` ones (the engine
+ * retires what it's told to) and those replaced in the last FORGET_AFTER_MS, by their garbage rows.
+ */
+function selectForgetNow(
+  sql: SqlStorage,
+  live: ReadonlySet<string>,
+  now: number,
+): string[] {
+  const keys = selectForget(sql).filter((k) => !live.has(k));
+  if (keys.length === 0) return keys;
+  const recent = new Set(
+    sql
+      .exec<{ key: string }>(
+        "SELECT key FROM pack_garbage WHERE key IN (SELECT value FROM json_each(?)) AND at > ?",
+        JSON.stringify(keys),
+        now - FORGET_AFTER_MS,
+      )
+      .toArray()
+      .map((r) => r.key),
+  );
+  return keys.filter((k) => !recent.has(k));
 }
 
 /** Drop the keys the engine said it has forgotten from the forget list. */
@@ -1958,7 +1991,7 @@ function replaceInPlace(
   sql.exec("DELETE FROM pack_live WHERE key = ?", old);
 }
 
-/** A pack a rewrite replaced: every grant names it in `forget` until the engine echoes it. */
+/** A pack a rewrite replaced: grants name it in `forget` (selectForgetNow) until the engine echoes it. */
 function addForget(sql: SqlStorage, key: string): void {
   const keys = selectForget(sql);
   if (keys.includes(key)) return;
@@ -2388,7 +2421,9 @@ export {
   setStagedBlob,
   selectStaged,
   selectStagedOpen,
+  FORGET_AFTER_MS,
   selectForget,
+  selectForgetNow,
   dropForgotten,
   selectPurged,
   markOwnPurged,

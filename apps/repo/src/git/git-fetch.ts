@@ -354,7 +354,7 @@ async function grantFor(
   const scope: GrantScope = {
     read: readPrefixes(keys, repo),
     keys,
-    forget: PacksSql.selectForget(context.sql).filter((k) => !live.has(k)),
+    forget: PacksSql.selectForgetNow(context.sql, live, Date.now()),
   };
   const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
     purpose,

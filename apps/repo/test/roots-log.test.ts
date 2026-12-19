@@ -464,23 +464,22 @@ describe("reclaim's roots log", () => {
           for (let i = 0; i < times; i++) {
             moveRef(c.sql, "refs/heads/b", oid(i + 1));
             c.sql.exec(
-              "INSERT INTO kept_tips (ref, oid, peeled, at) VALUES ('refs/heads/b', ?, ?, 1)",
+              "INSERT INTO kept_tips (ref, oid, peeled, at) VALUES ('refs/heads/b', ?, NULL, 1)",
               oid(i + 1),
-              oid(i + 10_000),
             );
             c.sql.exec("DELETE FROM kept_tips");
           }
         });
       };
       // Never seeded: the first seed reads every root itself.
-      move(3_000);
+      move(5_000);
       const before = logged(c.sql);
       expect(before).toBeGreaterThan(4_096);
       await ReclaimOps.foldLong(c);
       expect(logged(c.sql)).toBeLessThanOrEqual(4_096);
       await ReclaimOps.copyRoots(c);
       expect(folded(c.sql)).toEqual(rootsNow(c.sql, 9819));
-      move(3_000);
+      move(5_000);
       await ReclaimOps.foldLong(c);
       expect(logged(c.sql)).toBeLessThanOrEqual(4_096);
       await ReclaimOps.copyRoots(c);

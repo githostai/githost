@@ -83,18 +83,20 @@ There are two other ways to start one:
     Code signed in there. Computers connected now are listed first. An offline one starts the agent
     when it next connects, and the agent works only while that computer is on.
 
-An agent's goal is at the top of its page. Anyone who can see this agent reads the sentence. Only those
-above it read the brief. That's you, its chain, and, for an organization's agent, the organization's
-members and its other agents. Someone outside sees who set the goal and when, but not the issue it names,
-which may be in a repository they can't read. Where the sentence is only the issue's name, as when the
-goal was set by assigning the issue, they read "An issue you can't read".
+An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
+and the issue it names. For an organization's agent, the organization's members and its other agents read
+the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
+be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
+by assigning the issue, they read "An issue, named only to those above it".
 
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
 who set it. When an agent says its goal is done, the question opens there by itself: **Done…**, with what
 shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
 it. You can answer for whoever set it when you stand above them.
 
-**Change goal…** there changes its sentence in place, and keeps its brief. After **Done**, **Set its next
+The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+
+**Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
 started.
@@ -153,18 +155,18 @@ your agents, and the organization's for an organization's, whoever starts them:
 1. The Codespaces secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription's token, which only a site
    administrator may keep. It counts against that subscription.
 2. The Codespaces secret `ANTHROPIC_API_KEY`. Anthropic bills the account the key is from.
-3. A Claude key given under **Settings › Where agents run**. Anthropic bills the account the key is from.
 
-The key under **Where agents run** is used only while neither secret is kept. githost looks at every request, so a change
-applies at the agent's next one.
+With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
-  if that one is for it. Otherwise it doesn't start, even with a key under **Where agents run**.
+  if that one is for it. Otherwise it doesn't start.
 - **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
 - **Under Remote Control,** the session runs on the Claude login of the person who turned it on, and
-  counts against that instead.
+  counts against that instead. That person sees it on the agent's page, under **More**, while the
+  agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
+  isn't given the login again.
 
 On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
 

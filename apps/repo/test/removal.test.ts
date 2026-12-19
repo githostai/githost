@@ -20,6 +20,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -684,10 +685,7 @@ describe("removing a commit for good: confirming", () => {
     await look(9409, id);
     // A branch pushed while the round ran: its answer can't say the branch doesn't hold it.
     await inRepo(9409, (c) => {
-      c.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/new', ?, NULL)",
-        oid(7),
-      );
+      moveRef(c.sql, "refs/heads/new", oid(7));
     });
     expect(
       await answer(9409, started.at(-1), {

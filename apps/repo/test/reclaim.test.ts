@@ -1130,11 +1130,26 @@ describe("reclaim", () => {
         ).toEqual([]);
       }
     });
-    // The next grant names the old pack in `forget`, so no engine serves it again.
+    // A grant made just after doesn't name the old pack in `forget`: a read whose packs were listed
+    // before the swap may still be on its way to the engine, and is answered from it (#485).
     await step(9201);
     const next = started[2];
-    expect(next?.scope.forget).toEqual([p1]);
+    expect(next?.scope.forget).toEqual([]);
     expect(next?.job.kind).toBe("scan");
+    // Once no such read can be left, every grant names it, so no engine serves it again; nor, ever,
+    // one the repository lists.
+    await inRepo(9201, (c) => {
+      const at = Date.now() + PacksSql.FORGET_AFTER_MS;
+      const none = new Set<string>();
+      expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(c.sql, new Set([p1]), at + 1)).toEqual(
+        [],
+      );
+      // Its garbage row gone, deleted from R2 long since: named still, until the engine says so.
+      c.sql.exec("DELETE FROM pack_garbage WHERE key = ?", p1);
+      expect(PacksSql.selectForgetNow(c.sql, none, Date.now())).toEqual([p1]);
+    });
   });
 
   it("collects a rewrite again under the same key when any aspect's root moved", async () => {
