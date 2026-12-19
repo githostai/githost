@@ -91,6 +91,7 @@ as `member` only, and a person's agent after its person (422). `404` for an unkn
 What `pnpm backup` reads of an organization and puts back, for a site administrator. The
 organization's own people use [`/api/v3/orgs`](v3.md), which tells an administrator outside it nothing.
 Lists are at most 100 a page (`?limit=`), `?after=` the last row's login or slug, with the next page in `Link`.
+An `after` that names nothing is `422`, as when a team is deleted between two pages: start the list again.
 
 - `GET /api/admin/orgs/:org/members` → `[{"login", "role": "member"|"owner"}]`
 - `GET /api/admin/orgs/:org/teams` → `[{"slug", "name", "members"}]`, `members` how many

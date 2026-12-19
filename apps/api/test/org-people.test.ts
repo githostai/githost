@@ -374,6 +374,19 @@ describe("an organization backed up and restored (/api/admin/orgs, admin/admin-o
     }
   });
 
+  it("refuses an `after` that names nothing (422), never an empty page a backup would take for the end", async () => {
+    const w = fakeWorld();
+    for (const path of ["/members", "/teams", "/teams/core/members"])
+      expect(
+        (
+          await call(w, "GET", AT + path + "?after=gone", {
+            auth: "Bearer " + w.accounts.admin.token,
+          })
+        ).status,
+        path,
+      ).toBe(422);
+  });
+
   it("makes an organization with no owner, its bio and its base role, read unless given", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;

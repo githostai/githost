@@ -17,7 +17,7 @@
 // (instance-export.ts); siteAdmin refuses it the rest.
 //
 // The Tenant is called on S(api, admin) for the administrator. A page is at most 100, by id; `after`
-// is the last row's login or slug, and a page with more to come links the next.
+// is the last row's login or slug (422 when it names nothing), and a page with more to come links the next.
 import { registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
 import { primary, reads, repoByNameQuery } from "@githost/directory/read";
@@ -66,6 +66,13 @@ const ROUTE_CALLS = {
 const fail = (status: number, type: string, message: string): never => {
   throw new HttpError({ status, type, message });
 };
+
+/**
+ * An `after` that names nothing, as a team deleted between two pages: refused, since an empty page
+ * would read as the end of the list and the backup would be missing the rest without a word.
+ */
+const noSuchAfter = (after: string): never =>
+  fail(422, "invalid", `after: nothing here is named ${after}; start again`);
 
 const noTeam = (): never => fail(404, "not-found", "no such team");
 
@@ -133,8 +140,10 @@ async function getMembers(call: RestCall, org: string): Promise<Response> {
   const limit = limitOf(call.url);
   const after = afterOf(call.url);
   const o = await orgAnd(call, org, after === null ? [] : [after]);
-  const from = after === null ? 0 : o.named.get(after.toLowerCase())?.id;
-  if (from === undefined) return pageOf(call.url, [], undefined, false, limit);
+  const from =
+    after === null
+      ? 0
+      : (o.named.get(after.toLowerCase())?.id ?? noSuchAfter(after));
   const page = await TenantClient.members(
     tenant,
     { tenantId: o.org.id },
@@ -169,8 +178,10 @@ async function getTeams(call: RestCall, org: string): Promise<Response> {
   const limit = limitOf(call.url);
   const after = afterOf(call.url);
   const o = await orgAnd(call, org, []);
-  const from = after === null ? 0 : await teamIdOf(tenant, o.org.id, after);
-  if (from === undefined) return pageOf(call.url, [], undefined, false, limit);
+  const from =
+    after === null
+      ? 0
+      : ((await teamIdOf(tenant, o.org.id, after)) ?? noSuchAfter(after));
   const page = await TenantClient.teams(
     tenant,
     { tenantId: o.org.id },
@@ -195,8 +206,10 @@ async function getTeamMembers(
   const after = afterOf(call.url);
   const o = await orgAnd(call, org, after === null ? [] : [after]);
   const teamId = (await teamIdOf(tenant, o.org.id, slug)) ?? noTeam();
-  const from = after === null ? 0 : o.named.get(after.toLowerCase())?.id;
-  if (from === undefined) return pageOf(call.url, [], undefined, false, limit);
+  const from =
+    after === null
+      ? 0
+      : (o.named.get(after.toLowerCase())?.id ?? noSuchAfter(after));
   const page = await TenantClient.teamMembers(
     tenant,
     { tenantId: o.org.id },
