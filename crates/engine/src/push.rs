@@ -23,7 +23,7 @@ use githost_wire::{Pkt, ZERO_ID};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Cfg, Res, View, odb_at};
+use super::{Cfg, Res, View};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -300,6 +300,7 @@ fn parse_report(body: &[u8], sideband: bool) -> Res<Report> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::odb_at;
 
     #[test]
     fn advertisement_of_an_empty_repository_has_no_refs() {
