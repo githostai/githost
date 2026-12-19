@@ -4324,6 +4324,116 @@ jobs:
           .status === 303,
         "una can't sign in",
       );
+      // What an agent may do is for those it answers to: ada reads it, and una, signed in, doesn't.
+      const others = await ub.get("/agents/ada/ada-bot");
+      expect(
+        r.html.includes('id="may-h"') &&
+          others.status === 200 &&
+          !others.html.includes('id="may-h"'),
+        `what ada-bot may do: ada ${String(r.html.includes('id="may-h"'))}; una ${others.status} ${String(others.html.includes('id="may-h"'))}`,
+      );
+      // Its sentences are the grant the API answers: a full one, one for a single repository it only
+      // reads, and one kept to a branch and a folder.
+      const grantOf = "/api/v3/agents/ada/ada-bot/grant";
+      const asAda = { auth: `Bearer ${ada.token}` };
+      interface Granted {
+        version: number;
+        grant: {
+          permissions: Record<string, string>;
+          repositories: "all" | string[];
+          refs: string[] | null;
+          paths: string[] | null;
+        } | null;
+      }
+      const was = await api<Granted>("GET", grantOf, asAda);
+      const grants: {
+        set: Record<string, unknown>;
+        says: string[];
+        not: string[];
+      }[] = [
+        {
+          set: {
+            permissions: {
+              contents: "write",
+              workflows: "write",
+              administration: "write",
+              agents: "write",
+            },
+            repositories: "all",
+          },
+          says: [
+            "Can read and change contents, workflows and administration.",
+            "Can make repositories.",
+            "Can make agents, and start, steer, fund and retire",
+          ],
+          not: ["Works only in", "Pushes and merges only to", "Can't"],
+        },
+        {
+          set: {
+            permissions: { contents: "read" },
+            repositories: ["acceptance/atlas"],
+          },
+          says: [
+            "Can read contents, and not change them.",
+            "Works only in acceptance/atlas.",
+            "Can't make repositories.",
+            "Can't make or start agents.",
+          ],
+          not: ["Can read and change", "Can make"],
+        },
+        {
+          set: {
+            permissions: { contents: "write" },
+            repositories: ["acceptance/atlas"],
+            refs: ["refs/heads/agent/*"],
+            paths: ["docs/", "README.md"],
+          },
+          says: [
+            "Can read and change contents.",
+            "Works only in acceptance/atlas.",
+            "Pushes and merges only to refs/heads/agent/*.",
+            "Changes files only in docs/ and README.md.",
+            "Can't change workflow files or hooks.",
+            "Can't change githost's settings file, .githost/config.",
+          ],
+          not: ["Can make"],
+        },
+      ];
+      for (const { set, says: wanted, not } of grants) {
+        const { version } = await api<Granted>("GET", grantOf, asAda);
+        await api("PUT", grantOf, { ...asAda, body: { version, grant: set } });
+        const held = (await api<Granted>("GET", grantOf, asAda)).grant;
+        expect(
+          held !== null &&
+            JSON.stringify(held.permissions) ===
+              JSON.stringify(set["permissions"]) &&
+            JSON.stringify(held.repositories) ===
+              JSON.stringify(set["repositories"]) &&
+            JSON.stringify(held.refs) === JSON.stringify(set["refs"] ?? null) &&
+            JSON.stringify(held.paths) === JSON.stringify(set["paths"] ?? null),
+          `the grant as set: ${JSON.stringify(held)}`,
+        );
+        const may = (
+          (await b.get("/agents/ada/ada-bot")).html
+            .split('id="may-h"')[1]
+            ?.split("</section>")[0] ?? ""
+        )
+          .replace(/<[^>]*>/g, "")
+          .replaceAll("&#39;", "'");
+        expect(
+          wanted.every((w) => may.includes(w)) &&
+            !not.some((w) => may.includes(w)),
+          `${JSON.stringify(set)} reads: ${may}`,
+        );
+      }
+      // As it was: the checks after this one use ada-bot.
+      await api("PUT", grantOf, {
+        ...asAda,
+        body: {
+          version: (await api<Granted>("GET", grantOf, asAda)).version,
+          grant: was.grant,
+        },
+      });
       const first = await ub.get("/");
       const wants: [string, boolean][] = [
         ["the steps", first.html.includes('id="start-h"')],
@@ -16173,6 +16283,69 @@ jobs:
       expect(
         !readFileSync(join(tmp, "serve.log"), "utf8").includes("nowhere else."),
         "the words are in the server's log",
+      );
+    },
+  );
+
+  await check(
+    "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
+    async () => {
+      await api("POST", "/acceptance/repos", {
+        body: { name: "cvn", writers: ["builder"], readers: ["critic"] },
+      });
+      const epic = await api<Issue>(
+        "POST",
+        "/api/v3/repos/acceptance/cvn/issues",
+        {
+          body: {
+            title: "Get ready",
+            body: "- [ ] Write the `copy` & more\n- [x] Pick a date\n\n```\n- [ ] not a line\n```\n\n- [ ] Book the room\n",
+          },
+        },
+      );
+      const page = `/acceptance/cvn/issues/${String(epic.number)}`;
+      const r = await b.get(page);
+      const offers = (html: string) =>
+        (html.match(/>Convert to sub-issue</g) ?? []).length;
+      expect(
+        r.status === 200 && offers(r.html) === 2,
+        `offered on the two unticked lines, not the ticked one or the one in code: ${r.status} ${offers(r.html)}`,
+      );
+      const v = await audit(page, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      const reader = browser();
+      await reader.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      expect(
+        !(await reader.get(page)).html.includes("Convert to"),
+        "a reader is offered it on someone else's issue",
+      );
+      const item = "Write the `copy` & more";
+      const made = await b.post(page, { action: "promote", item });
+      const back = await b.get(made.location ?? page);
+      const n = /sub-issue #(\d+)\./.exec(back.html)?.[1] ?? "none";
+      expect(
+        made.status === 303 && n !== "none" && offers(back.html) === 1,
+        `the line is converted, with a flash naming its issue: ${made.status} ${made.location}`,
+      );
+      const child = await b.get(`/acceptance/cvn/issues/${n}`);
+      const { body } = await api<{ body: string }>(
+        "GET",
+        `/api/v3/repos/acceptance/cvn/issues/${String(epic.number)}`,
+      );
+      expect(
+        child.html.includes("Sub-issue of") &&
+          child.html.includes("Get ready") &&
+          body.includes(`- ${item} (#${n})`),
+        `the sub-issue, and the line that names it: ${child.status} ${JSON.stringify(body)}`,
+      );
+      // Sent again from a page read before: nothing new is made, and it says why.
+      const again = await b.post(page, { action: "promote", item });
+      expect(
+        decodeURIComponent(again.location ?? "").includes("failed="),
+        `a line that's gone: ${again.status} ${again.location}`,
       );
     },
   );

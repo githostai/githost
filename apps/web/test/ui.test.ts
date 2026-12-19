@@ -654,6 +654,18 @@ void describe("server rendering", () => {
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
     );
+    // What it may do: its grant in sentences, its limit on pushes as it's written.
+    const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
+    assert.match(may, /Can read and change contents\./);
+    assert.match(
+      may,
+      /Pushes and merges only to <code[^>]*>refs\/heads\/agent\/\*<\/code>\./,
+    );
+    // And what it lets it start agents on (#236).
+    assert.match(
+      may,
+      /Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
+    );
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
     assert.match(on, /role="tab"[^>]*aria-selected="true"[^>]*>Message</);
     assert.match(on, /role="tab"[^>]*>Comment on #3</);
@@ -715,11 +727,6 @@ void describe("server rendering", () => {
     assert.match(
       page,
       /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas, and holds your Claude login for Remote Control\./,
-    );
-    // What its grant lets it start agents on (#236), beside what it may use.
-    assert.match(
-      page,
-      /class="ah-uses"[^>]*>Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
     );
     assert.match(
       page,
@@ -5619,6 +5626,11 @@ void describe("server rendering", () => {
     const agent = await getAs("/agents", AGENT_SESSION);
     assert.match(agent, />Agents<\/h1>/);
     assert.doesNotMatch(agent, /Whose agents/);
+    // Which aren't running, for it: read from itself down (the mock has none below builder-1), so
+    // none of ada's others, and never the refusal its owner's whole tree would be.
+    const itsStopped = await getAs("/agents/stopped", AGENT_SESSION);
+    assert.match(itsStopped, /You haven(?:'|&#39;)t started any agents/);
+    assert.doesNotMatch(itsStopped, /Only those who answer|ledger-bot|helper/);
     // An organization she isn't in is nobody's: 404. (Her own, acceptance, is the one the API hides:
     // ACCEPTANCE_ORG.)
     const org = await fetch(`${base}/agents?org=nobody-here`, {
