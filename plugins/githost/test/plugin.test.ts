@@ -1474,7 +1474,9 @@ void describe("the goal", () => {
       const session = new Session();
       const c = new Courier(port(host(s, session)));
       let looks = 0;
-      c.lookAgain = async () => void looks++;
+      c.lookAgain = async () => {
+        looks++;
+      };
       await c.begin();
       // The line alone: the goal is said, the delivery only acknowledged.
       s.setSession({

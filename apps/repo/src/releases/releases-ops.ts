@@ -1023,8 +1023,10 @@ async function assetPart(
  * `POST /releases/assets/:id/parts/complete` (contents:write, the uploader): R2's multipart upload
  * completed from `parts`, then the asset `uploaded`. 400 when R2 refuses the parts (the upload stays,
  * for a retry); 422 when R2 holds another size than was reserved, the asset removed as an abort
- * removes it. Completing an uploaded asset answers it again. Subrequests: can()'s Tenant call, R2's
- * complete.
+ * removes it. With `as`, it takes that name and the file that had it goes, in the transaction that
+ * makes it `uploaded`: a reader finds the old file or the new, and an upload that fails or is
+ * abandoned leaves the old. Completing an uploaded asset answers it again. Subrequests: can()'s
+ * Tenant call, R2's complete.
  */
 async function completeAssetParts(
   access: Repo.ContextAccess,
@@ -1035,6 +1037,7 @@ async function completeAssetParts(
   const { context } = access;
   if (complete.parts.length === 0 || complete.parts.length > MAX_ASSET_PARTS)
     invalid("parts lists 1 to " + String(MAX_ASSET_PARTS) + " parts");
+  if (complete.as !== undefined) checkAssetName(complete.as);
   const { draft } = assetOf(access, assetId);
   const actor = authorOf(await writer(access, draft, "Asset", undefined));
   const target = context.storage.transactionSync(() => {
@@ -1075,10 +1078,20 @@ async function completeAssetParts(
       removeUpload(context, asset, now);
       return undefined;
     }
+    if (complete.as !== undefined && complete.as !== asset.name) {
+      // One still uploading goes too: the file that's whole has the name, rather than be refused at its end.
+      const old = ReleasesSql.selectAssetByName(
+        context.sql,
+        asset.releaseId,
+        complete.as,
+      );
+      if (old !== undefined)
+        removeAssets(context, asset.releaseId, [old.assetId], now);
+    }
     return ReleasesSql.updateAsset(
       context.sql,
       assetId,
-      { state: "uploaded" },
+      { name: complete.as, state: "uploaded" },
       now,
     );
   });

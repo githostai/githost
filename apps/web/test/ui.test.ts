@@ -101,8 +101,8 @@ function findChrome() {
   return candidates.find((p) => p !== undefined && existsSync(p));
 }
 
-/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3). */
-const SUBREQUESTS_NOTIFICATIONS = "13";
+/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3), and which of the asks' repositories are archived. */
+const SUBREQUESTS_NOTIFICATIONS = "14";
 
 // Pages as ada sees them, signed in; "signed out" pages as a stranger does (/signin's form is
 // only shown signed out: signed in, it says who you are); "joining" ones as someone new does,
@@ -1576,12 +1576,27 @@ void describe("server rendering", () => {
     );
     assert.match(page, /Quoted fields with commas split in two\./);
     assert.match(page, /href="\/notifications\/44"/);
+    // A run waiting for approval says who has it, and its button opens the pull request.
+    assert.match(
+      page,
+      /has a run waiting for your approval on <a class="n-title"[^>]*href="\/notifications\/46"[^>]*>Stream large files/,
+    );
+    assert.match(
+      page,
+      /aria-label="Open #4: Stream large files"[^>]*>[\s\S]*?Open #4/,
+    );
+    // A review asked for in a repository since archived waits on no one: information, with no button.
+    assert.match(
+      page,
+      /<h2 id="g-info"[\s\S]*?Tidy the old notes[\s\S]*?Repository archived/,
+    );
+    assert.doesNotMatch(page, /aria-label="Review: Tidy the old notes"/);
     // An offer, not a backlog: no count beside Ready for you.
     assert.doesNotMatch(
       page,
       /<h2 id="g-ready"[^>]*>Ready for you<\/h2>\s*<span/,
     );
-    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), and what waits on them to merge (3).
+    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), what waits on them to merge (3), and which repositories asking something are archived.
     assert.equal(
       res.headers.get("x-githost-web-subrequests"),
       SUBREQUESTS_NOTIFICATIONS,

@@ -37,16 +37,23 @@ async function asked(
   }
 }
 
-/** `f` sent to the release `id` in parts, `gone` told of each byte; its name is freed if it fails. */
+/**
+ * `f` sent to the release `id` in parts, `gone` told of each byte. One that `replaces` the file of
+ * its name goes up under another and takes the name as it completes, so the old one is there until
+ * then, and still there if this fails. Only people who can write see one that's still uploading.
+ */
 async function attach(
   to: string,
   id: string,
   f: File,
+  replaces: boolean,
   gone: (loaded: number) => void,
 ): Promise<void> {
   const q = new URLSearchParams({
     release: id,
-    name: f.name,
+    name: replaces
+      ? `${f.name.slice(0, 200)} (new ${crypto.randomUUID().slice(0, 8)})`
+      : f.name,
     type: f.type,
     bytes: String(f.size),
   });
@@ -57,9 +64,9 @@ async function attach(
     1,
   );
   const at = `${to}/${String(asset)}`;
+  const parts: unknown[] = [];
   try {
     const size = Number(partSize);
-    const parts: unknown[] = [];
     for (let from = 0; from < f.size; from += size) {
       const part = f.slice(from, from + size);
       const n = parts.length + 1;
@@ -72,14 +79,17 @@ async function attach(
       );
       gone(from + part.size);
     }
-    const ending = new Blob([JSON.stringify({ parts })], {
-      type: "application/json",
-    });
-    await asked(() => send("POST", at, ending, () => undefined));
   } catch (fault) {
     await fetch(at, { method: "DELETE" }).catch(() => undefined);
     throw fault;
   }
+  // Never deleted from here on: an ending whose answer was lost may have put the file on the release.
+  // One that didn't end is removed within the hour (Repo's releases/expire-upload).
+  const ending = new Blob(
+    [JSON.stringify(replaces ? { parts, as: f.name } : { parts })],
+    { type: "application/json" },
+  );
+  await asked(() => send("POST", at, ending, () => undefined));
 }
 
 export function releaseForm(form: HTMLFormElement): void {
@@ -115,21 +125,22 @@ export function releaseForm(form: HTMLFormElement): void {
     taken: () => new Set(have().map((h) => h.name)),
     refuse: (f) =>
       f.size > MAX_BYTES
-        ? "more than 2 GiB"
+        ? "more than 2 GB"
         : f.size === 0
           ? "empty"
           : undefined,
     problem(all) {
       const big = all.find((f) => f.size > MAX_BYTES);
       if (big !== undefined)
-        return `${big.name} is over the 2 GiB a release's file can be. Remove it to save.`;
+        return `${big.name} is over the 2 GB a release's file can be. Remove it to save.`;
       const empty = all.find((f) => f.size === 0);
       return empty === undefined
         ? undefined
         : `${empty.name} is empty, and a release can't hold an empty file. Remove it to save.`;
     },
     changed(all) {
-      // One with a chosen file's name goes as the form is saved, and its box says so.
+      // One with a chosen file's name goes as that file arrives, and its box says so. Disabled, the
+      // box isn't in the form's post: saving doesn't take the file off.
       for (const { name, box } of have()) {
         const replaced = all.has(name);
         if (replaced === box.disabled) continue;
@@ -173,8 +184,6 @@ export function releaseForm(form: HTMLFormElement): void {
     ...more: readonly (readonly [string, string])[]
   ): Promise<Response> => {
     const body = new FormData(form, by);
-    for (const { name, box } of have())
-      if (files.files.has(name)) body.append("remove", box.value);
     for (const [k, v] of more) body.set(k, v);
     return fetch(location.href, { method: "POST", body }).then(notTooSoon);
   };
@@ -206,6 +215,10 @@ export function releaseForm(form: HTMLFormElement): void {
       return;
     }
     take(doc, FILES);
+    files.show();
+    for (const b of form.querySelectorAll<HTMLButtonElement>(".up-list button"))
+      b.disabled = true;
+    const there = new Set(have().map((h) => h.name));
     form.removeAttribute("data-posted");
     opened = typed();
     const done = at.searchParams.get("done") ?? "";
@@ -224,7 +237,7 @@ export function releaseForm(form: HTMLFormElement): void {
           `Uploading ${all.length === 1 ? f.name : `${i + 1} of ${all.length}: ${f.name}`}…`,
         );
         files.sent(f, 0);
-        await attach(to, id, f, (n) => {
+        await attach(to, id, f, there.has(f.name), (n) => {
           files.sent(f, n);
         }).catch((fault: unknown) => {
           throw new Said(
