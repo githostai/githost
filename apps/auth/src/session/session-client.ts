@@ -330,6 +330,22 @@ async function startByMod(
   return response.json<Session.ModStart>();
 }
 
+/** `POST /session/assign`: an assignment's start of the agent (auth `assign-start`). */
+async function startByAssign(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.AssignStartMessage,
+): Promise<Session.ModStart> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/assign",
+    { json: body },
+  );
+  return response.json<Session.ModStart>();
+}
+
 /** `POST /session/wake-check`: whether what waits for the agent wakes it (auth `inbox/wake`). */
 async function wakeCheck(
   access: Client.AccountAccess,
@@ -453,12 +469,14 @@ async function getUsageDays(
   return response.json<Session.Days>();
 }
 
-/** `GET /transcripts/:session`: a page of a session's transcript. */
+/** `GET /transcripts/:session`: a page of a session's transcript, from a byte or the latest one. */
 async function getTranscript(
   access: Client.AccountAccess,
   ref: Account.Ref,
   session: string,
-  q: { readonly from: number; readonly limit?: number | undefined },
+  q:
+    | { readonly from: number; readonly limit?: number | undefined }
+    | { readonly latest: true },
 ): Promise<Session.TranscriptPage> {
   const response = await Client.callAccount(
     access,
@@ -467,9 +485,11 @@ async function getTranscript(
     "/transcripts/" +
       segment(session) +
       query(
-        q.limit === undefined
-          ? { from: q.from }
-          : { from: q.from, limit: q.limit },
+        "latest" in q
+          ? { latest: 1 }
+          : q.limit === undefined
+            ? { from: q.from }
+            : { from: q.from, limit: q.limit },
       ),
     null,
   );
@@ -714,6 +734,7 @@ export {
   runnerMachine,
   runnerRemoved,
   sessionMoved,
+  startByAssign,
   startByMod,
   wakeCheck,
   covered,

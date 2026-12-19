@@ -136,30 +136,27 @@ export class AccountDomain {
             headers: { "content-type": "application/json" },
           });
     }
-    // builder-1's grant, as ada reads it: it may start agents on Sonnet 5.5 and Haiku 5.5, up to high
-    // effort (#236). Every other Account's isn't the mock's to answer.
+    // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
+    // and Haiku 5.5, up to high effort (#236). Every other Account's isn't the mock's to answer.
     if (
       request.method === "GET" &&
       path === "/grant" &&
       this.name === `a${2 ** 40 + 1}`
-    )
+    ) {
+      const grant = {
+        scopes: { contents: "write", metadata: "read", agents: "write" },
+        repos: "all",
+        refs: ["refs/heads/agent/*"],
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+        models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+        effort: "high",
+      };
       return json(
-        JSON.stringify({
-          grant: {
-            scopes: { contents: "write", agents: "write" },
-            repos: "all",
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            makesRepos: false,
-            models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
-            effort: "high",
-          },
-          version: 3,
-          covers: null,
-          chosen: null,
-        }),
+        JSON.stringify({ grant, version: 3, covers: grant, chosen: null }),
       );
+    }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
     if (request.method === "GET" && path === "/goal")
       return this.name === `a${2 ** 40 + 1}`
@@ -1036,6 +1033,16 @@ async function sessionRoutes(
   if (method === "GET" && path.startsWith("/transcripts/")) {
     const id = decodeURIComponent(path.slice("/transcripts/".length));
     if (byId[id] === undefined) return notFound();
+    // Its latest page starts past its first words.
+    if (id === "s3" && new URL(request.url).searchParams.get("latest") === "1")
+      return json(
+        JSON.stringify({
+          from: 5_000_000,
+          text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The newest words."}]}}\n',
+          next: null,
+          final: false,
+        }),
+      );
     // s3's first page is cut mid-line, as auth cuts a page at a character.
     if (id === "s3")
       return json(

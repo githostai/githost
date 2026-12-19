@@ -341,7 +341,9 @@ function mayWait(
  * addressed to it on a slot's subject, `d` counted: what may start it again once its session was
  * canceled (auth's wakeCheck). Anyone may write to an agent, so never anyone else: a stranger, or two
  * agents writing to each other, would undo a person's cancel. Kept beside the slot's facets, which say
- * neither who nor when.
+ * neither who nor when. An assignment isn't one: it starts an agent that isn't running by itself, as the
+ * assigner with the issue as its goal (issues-assign-start.ts), or is refused; counted here too, the
+ * two would race, and an assignment that mayn't start an agent would start it anyway.
  */
 function addressedBy(
   context: Ctx.Context,
@@ -352,7 +354,8 @@ function addressedBy(
   const before = stored(held, askedIn) ?? null;
   const self = context.entity.accountId;
   if (!isAgentId(self) || d.actor === null) return before;
-  if (!isReason(reason) || !addressed(reason)) return before;
+  if (!isReason(reason) || !addressed(reason) || reason === "assign")
+    return before;
   const by = d.actor.accountId;
   const chain = ChainSql.select(context.sql);
   if (

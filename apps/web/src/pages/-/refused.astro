@@ -1,6 +1,6 @@
 ---
 // A refusal no page caught: a service answered 403 while the page was built, and the middleware
-// rewrites here (middleware.ts, refusedPage) in place of the 500 that said "Something went wrong …
+// rewrites here (lib/caught-page.ts) in place of the 500 that said "Something went wrong …
 // report this message: Forbidden" (walker's walks: /orgs/<org>/agents, settings/mirror,
 // settings/keys). It's a refusal, said as one: the viewer is signed in and their access doesn't
 // reach this. The service's own message isn't shown: it's written for programs, and names grants
