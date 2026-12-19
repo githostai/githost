@@ -414,7 +414,6 @@ function fakeEngine(
       domain: {
         follow: async () => "unknown" as const,
         uploadPack: unused,
-        tail: unused,
         code: unused,
         importPack: unused,
         receivePack: async (_, head, pack) => {
@@ -1935,7 +1934,10 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(after.events).toContain("refs.pushed");
     expect(after.pushedAt).toBeGreaterThan(0);
+    // The facts go on the push's own event's row, so after the checks, which the move noted before it;
+    // each sets columns of its own on the repository's row.
     expect(replicated).toMatchObject([
+      { type: "repo/checks", checks: { state: "none" } },
       {
         type: "repo/facts",
         repoId: r.repoId,
@@ -1945,7 +1947,6 @@ describe("RepoService POST /git/receive", () => {
         refs: 1,
         openPulls: 0,
       },
-      { type: "repo/checks", checks: { state: "none" } },
       { type: "feed/event", kind: "refs.pushed", actorId: OWNER_ID },
     ]);
     await drain(r.repoId);
@@ -2164,6 +2165,87 @@ describe("RepoService POST /git/receive", () => {
       { oid: X, ref: "refs/heads/topic" },
       { oid: Y, ref: null },
     ]);
+  });
+
+  it("queues nothing for what isn't there: no workflow file, no open pull, no other branch", async () => {
+    const X = "e".repeat(40);
+    const Y = "f".repeat(40);
+    const r = await repository("private", [["refs/heads/main", A]]);
+    const to = async (
+      old: string,
+      oid: string,
+      workflows: boolean,
+      paths: string[],
+    ) => {
+      const { engine } = fakeEngine((h) =>
+        stored(h, {
+          commits: [oid],
+          tips: [{ oid, kind: "commit", peeled: null, workflows }],
+          paths: [{ ref: "refs/heads/main", paths, truncated: false }],
+        }),
+      );
+      await sql(r.repoId, (s) => {
+        s.exec("DELETE FROM actor_queue");
+        s.exec("DELETE FROM ci_dispatch_armed");
+      });
+      await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/main", old, new: oid }],
+        engine,
+      );
+      return sql(r.repoId, (s) => ({
+        queued: s
+          .exec<{ type: string }>(
+            "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'ci/learn', 'merge/base', 'overlaps/sweep') ORDER BY type",
+          )
+          .toArray()
+          .map((q) => q.type),
+        dispatches: s
+          .exec<{ n: number }>("SELECT count(*) AS n FROM ci_dispatches")
+          .one().n,
+        learned: s
+          .exec<{ learned: string | null }>(
+            "SELECT learned FROM ci_default_state",
+          )
+          .one().learned,
+        // The facts are on the push's own row.
+        puts: s
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM repo_events WHERE type = 'stream.put' AND sends LIKE '%\"facts\"%'",
+          )
+          .one().n,
+        facts: s
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM repo_events WHERE type = 'refs.pushed' AND sends LIKE '%\"facts\"%'",
+          )
+          .one().n,
+      }));
+    };
+    const none = await to(A, B, false, ["src/a.ts"]);
+    expect(none).toMatchObject({ queued: [], dispatches: 0, learned: B });
+    expect(none.facts).toBe(1);
+    // The push that adds the first workflow runs it, and is read.
+    const added = await to(B, X, true, [".github/workflows/ci.yml"]);
+    expect(added).toMatchObject({
+      queued: ["ci/dispatch", "ci/learn"],
+      dispatches: 1,
+      learned: B,
+      puts: none.puts,
+    });
+    // Read at X: a push that leaves the files alone runs them, and reads nothing.
+    await sql(r.repoId, (s) =>
+      s.exec(
+        "UPDATE ci_default_state SET learned = ?, read_to = (SELECT max(seq) FROM ref_log)",
+        X,
+      ),
+    );
+    const kept = await to(X, Y, true, ["src/a.ts"]);
+    expect(kept).toMatchObject({
+      queued: ["ci/dispatch"],
+      dispatches: 2,
+      learned: Y,
+    });
   });
 
   it("attributes a refs/for push's commits to its pusher, carried by the pull request's head", async () => {
@@ -4774,7 +4856,6 @@ function importEngine(answer: (req: ImportRequest) => ImportResult): {
       domain: {
         follow: async () => "unknown" as const,
         uploadPack: unused,
-        tail: unused,
         code: unused,
         receivePack: unused,
         importPack: async (_, req) => {
