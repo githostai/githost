@@ -103,7 +103,6 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/commits.astro": 9, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 18, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
   "[owner]/[repo]/index.astro": 18, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the status-and-projects summary, the status rendered, the read marker, the watches, plus the shell's fixed calls (was 10, when a root was one or the other)
-  "[owner]/[repo]/record/[...path].astro": 3, // where the Record tab's pages were: a 301, past the shell's fixed calls
   // The Projects tab (lib/projects/repo-projects.ts): the repository's linked Projects. The shell's 2,
   // the repository (2), the caller's standing with its owner (1, signed in and not the owner: whether
   // the owner's private Projects show), then one directory batch, a page of 30 with the Open and
@@ -385,8 +384,8 @@ export function pageRoutes(pagesDir: string) {
         segs.findIndex((x) => x.startsWith("[...")) !== -1 &&
         !(segs.at(-1) ?? "").startsWith("[..."),
       re: new RegExp(`^${parts("/.+")}/?$`),
-      // A rest parameter matches nothing too, as Astro's does (`record/[...path]` serves
-      // `/record`), but only where no other route matches the path.
+      // A rest parameter matches nothing too, as Astro's does (`tree/[...path]` serves
+      // `/tree`), but only where no other route matches the path.
       empty: new RegExp(`^${parts("")}/?$`),
       rank,
     };

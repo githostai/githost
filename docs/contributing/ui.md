@@ -79,7 +79,7 @@ each page shows what's there, with a blank slate that says how it starts when no
   with New project folder for a writer.
 - `/projects/<path>`: a project folder's status, plan, sub-projects and latest changes, with a button
   to the Project tied to it, or to the repository's Projects. The root's is the Overview.
-- `/record`, `/record/<path>` and `/projects/<path>/overview` answer 301 to where they are now.
+- `/projects/<path>/overview` answers 301 to `/projects/<path>`.
 
 A project folder's address mirrors its path, `projects/` twice included
 (`/projects/projects/maps`), so it's predictable from the path.

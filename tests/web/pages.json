@@ -32,9 +32,7 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
@@ -305,9 +303,6 @@
   ],
   "[owner]/[repo]/raw.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
-  ],
-  "[owner]/[repo]/record/[...path].astro": [
-    "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
   ],
   "[owner]/[repo]/releases/download/[...path].ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"

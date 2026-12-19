@@ -29,7 +29,6 @@ const PAGES: Record<string, string> = {
 /** A repository's pages, by their first segment after the repository. */
 const REPO_PAGES: Record<string, string> = {
   actions: "Actions",
-  board: "the board",
   issues: "issues",
   projects: "Projects",
   pulls: "pull requests",

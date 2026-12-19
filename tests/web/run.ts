@@ -8274,25 +8274,15 @@ jobs:
           !there.html.includes("New since your last visit"),
         "the other device: nothing new, the marker is one place",
       );
-      // Where the pages under /record and /board were: each answers 301 to where it is now.
-      for (const [from, to] of [
-        ["/acceptance/wide/record", "/acceptance/wide"],
-        ["/acceptance/rec/record", "/acceptance/rec"],
-        [
-          "/acceptance/rec/record/projects/maps?x=1",
-          "/acceptance/rec/projects/projects/maps?x=1",
-        ],
-        [
-          "/acceptance/rec/projects/projects/maps/overview?x=1",
-          "/acceptance/rec/projects/projects/maps?x=1",
-        ],
-      ] as const) {
-        const moved = await b.get(from);
-        expect(
-          moved.status === 301 && moved.location === to,
-          `${from}: ${moved.status} ${moved.location} (wanted 301 ${to})`,
-        );
-      }
+      // A folder's older address, with /overview after it, answers 301 to the folder's page.
+      const older = await b.get(
+        "/acceptance/rec/projects/projects/maps/overview?x=1",
+      );
+      expect(
+        older.status === 301 &&
+          older.location === "/acceptance/rec/projects/projects/maps?x=1",
+        `the older /overview address: ${older.status} ${older.location}`,
+      );
       // Projects lists the linked Projects (none here), then the folders, and the tab is current.
       const tab = await b.get("/acceptance/rec/projects");
       expect(
