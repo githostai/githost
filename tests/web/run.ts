@@ -989,6 +989,34 @@ jobs:
       draft: true,
     },
   });
+  // Deployments: production twice (the second replaces the first), a failed staging, a preview taken down.
+  for (const [environment, states, transient] of [
+    ["production", ["success"], false],
+    ["production", ["in_progress", "success"], false],
+    ["staging", ["failure"], false],
+    ["preview/parser", ["success", "inactive"], true],
+  ] as const) {
+    const d = await api<{ id: number }>("POST", `${V}/deployments`, {
+      auth: asBuilder,
+      body: {
+        ref: "main",
+        environment,
+        required_contexts: [],
+        description: `Atlas to ${environment}`,
+        transient_environment: transient,
+      },
+    });
+    for (const state of states)
+      await api("POST", `${V}/deployments/${d.id}/statuses`, {
+        auth: asBuilder,
+        body: {
+          state,
+          description: state === "failure" ? "The health check timed out" : "",
+          environment_url: "https://atlas.example/" + environment,
+          log_url: "https://ci.example/runs/" + String(d.id),
+        },
+      });
+  }
 
   const b = browser();
 
@@ -1524,6 +1552,27 @@ jobs:
       ["nightly/2026-12-10", "No release notes."],
     ],
     ["/acceptance/atlas/releases/tag/v2.0.0", ["Atlas 2 (draft)", "Draft"]],
+    [
+      "/acceptance/atlas/deployments",
+      [
+        "3 environments",
+        "production",
+        "active",
+        "staging",
+        "The health check timed out",
+        "preview/parser",
+        "destroyed",
+        "https://atlas.example/production",
+      ],
+    ],
+    [
+      "/acceptance/atlas/deployments/activity_log",
+      ["All deployments", "Atlas to staging", "Atlas to preview/parser"],
+    ],
+    [
+      "/acceptance/atlas/deployments/activity_log?environments_filter=production",
+      ["Atlas to production", "active", "inactive", "https://ci.example/runs/"],
+    ],
     [
       "/acceptance/mq/queue/main",
       [
@@ -2763,8 +2812,12 @@ jobs:
           /name="markdown_was"[^>]*value="The quoting notes need a third pass\."/.test(
             late.html,
           ) &&
-          late.html.includes("Save my version"),
-        `an edit of a comment changed since: ${late.status} ${late.location}`,
+          late.html.includes("Save my version") &&
+          // Its own earlier edit, from the record: made elsewhere, said with when.
+          /You changed this comment <time[^>]*>[^<]+<\/time>, in another tab or window\./.test(
+            late.html,
+          ),
+        `an edit of a comment changed since, saying who changed it and when: ${late.status} ${late.location}`,
       );
       const cv = await audit(`${pr} (edit conflict)`, late.html);
       expect(cv.length === 0, cv.join("\n    "));
@@ -7730,7 +7783,7 @@ jobs:
   );
 
   await check(
-    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with a tree API link for the ref",
+    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with how the API lists the rest",
     async () => {
       const { url: wurl } = await api<{ url: string }>(
         "POST",
@@ -7765,11 +7818,8 @@ jobs:
         "the truncation note comes before the file list",
       );
       expect(
-        r.html.includes(
-          `href="/api/repos/wide/tree?ref=topic&amp;path=big+dir"`,
-        ) ||
-          r.html.includes(`href="/api/repos/wide/tree?ref=topic&path=big+dir"`),
-        "a tree API link with the ref and the encoded path",
+        r.html.includes("the API's <code>git/trees</code>"),
+        "how the API lists the rest",
       );
       expect(
         r.html.includes("f0999.txt") && !r.html.includes("f1000.txt"),
@@ -14114,12 +14164,20 @@ jobs:
       );
       inBudget(home, to);
       const empty = await b.get(`${home}/views/1`);
-      // Empty, its owner still sees the table, to add to.
+      // Empty, its owner still sees the table, to add to, with no count of nothing beside it.
       expect(
-        empty.status === 200 && shows(empty.html, "Add item"),
+        empty.status === 200 &&
+          shows(empty.html, "Add item") &&
+          !/>\s*0 items\s*</.test(empty.html) &&
+          !/class="pj-none/.test(empty.html),
         `${home}/views/1: ${empty.status}`,
       );
       inBudget(`${home}/views/1`, empty);
+      const unmatched = await b.get(`${home}/views/1?filter=nothing-like-it`);
+      expect(
+        shows(unmatched.html, "No items match this filter"),
+        "a filter that matches nothing doesn't say so",
+      );
       v = await audit(`${home}/views/1`, empty.html);
       expect(v.length === 0, v.join("\n    "));
       // With no repository named, the page offers the viewer's recent ones.
@@ -16137,6 +16195,69 @@ jobs:
       expect(
         !readFileSync(join(tmp, "serve.log"), "utf8").includes("nowhere else."),
         "the words are in the server's log",
+      );
+    },
+  );
+
+  await check(
+    "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
+    async () => {
+      await api("POST", "/acceptance/repos", {
+        body: { name: "cvn", writers: ["builder"], readers: ["critic"] },
+      });
+      const epic = await api<Issue>(
+        "POST",
+        "/api/v3/repos/acceptance/cvn/issues",
+        {
+          body: {
+            title: "Get ready",
+            body: "- [ ] Write the `copy` & more\n- [x] Pick a date\n\n```\n- [ ] not a line\n```\n\n- [ ] Book the room\n",
+          },
+        },
+      );
+      const page = `/acceptance/cvn/issues/${String(epic.number)}`;
+      const r = await b.get(page);
+      const offers = (html: string) =>
+        (html.match(/>Convert to sub-issue</g) ?? []).length;
+      expect(
+        r.status === 200 && offers(r.html) === 2,
+        `offered on the two unticked lines, not the ticked one or the one in code: ${r.status} ${offers(r.html)}`,
+      );
+      const v = await audit(page, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      const reader = browser();
+      await reader.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      expect(
+        !(await reader.get(page)).html.includes("Convert to"),
+        "a reader is offered it on someone else's issue",
+      );
+      const item = "Write the `copy` & more";
+      const made = await b.post(page, { action: "promote", item });
+      const back = await b.get(made.location ?? page);
+      const n = /sub-issue #(\d+)\./.exec(back.html)?.[1] ?? "none";
+      expect(
+        made.status === 303 && n !== "none" && offers(back.html) === 1,
+        `the line is converted, with a flash naming its issue: ${made.status} ${made.location}`,
+      );
+      const child = await b.get(`/acceptance/cvn/issues/${n}`);
+      const { body } = await api<{ body: string }>(
+        "GET",
+        `/api/v3/repos/acceptance/cvn/issues/${String(epic.number)}`,
+      );
+      expect(
+        child.html.includes("Sub-issue of") &&
+          child.html.includes("Get ready") &&
+          body.includes(`- ${item} (#${n})`),
+        `the sub-issue, and the line that names it: ${child.status} ${JSON.stringify(body)}`,
+      );
+      // Sent again from a page read before: nothing new is made, and it says why.
+      const again = await b.post(page, { action: "promote", item });
+      expect(
+        decodeURIComponent(again.location ?? "").includes("failed="),
+        `a line that's gone: ${again.status} ${again.location}`,
       );
     },
   );

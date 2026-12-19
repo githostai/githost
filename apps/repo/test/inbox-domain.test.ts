@@ -29,6 +29,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import { rowsOf } from "./rows-of.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import * as RetentionOps from "../src/inbox/retention/retention-ops.ts";
@@ -1915,6 +1916,48 @@ describe("a Repo's stream of notifications", () => {
       (await ok(name, "GET", "/watches" + q, as(who))) as Inbox.WatchesAnswer;
     const mutes = async (name: string, q = "") =>
       (await ok(name, "GET", "/mutes" + q, as("person"))) as Inbox.MutesAnswer;
+
+    it("waits on a watch that answers once, for a day, and never on one for paths", async () => {
+      const name = await fresh("agent");
+      const at = now();
+      const HOUR = 3600_000;
+      const waits = async () =>
+        (await ok(
+          name,
+          "GET",
+          "/watches/waiting",
+          as("agent"),
+        )) as Inbox.WatchesWaiting;
+      const put = (watchId: string, set: number, expiresAt: number | null) =>
+        runInDurableObject(stubOf(name), (_d, state) => {
+          WatchesSql.put(
+            state.storage.sql,
+            {
+              repoId: REPOS.personRepo,
+              watchId,
+              ref: null,
+              paths: expiresAt === null ? ["**"] : [],
+              ...(expiresAt === null
+                ? {}
+                : { once: { thing: "run/41", why: "to land", expiresAt } }),
+            },
+            set,
+          );
+        });
+      await put("paths", at, null);
+      await put("old", at - 25 * HOUR, at + 600 * HOUR);
+      await put("over", at - 2 * HOUR, at - HOUR);
+      expect(await waits()).toEqual({ waiting: false });
+      await put("build", at - HOUR, at + 600 * HOUR);
+      expect(await waits()).toEqual({ waiting: true });
+
+      // However many have run out, it looks at five.
+      for (let i = 0; i < 40; i++)
+        await put("out" + String(i), at - HOUR - 1 - i, at - 1);
+      const { read, written } = await rowsOf(stubOf(name), waits);
+      expect(read).toBeLessThanOrEqual(12);
+      expect(written).toBe(0);
+    });
 
     it("leaves out a watch, and doesn't say a mute's repository, once they have no role there", async () => {
       const name = await fresh("person");
