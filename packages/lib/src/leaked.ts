@@ -67,6 +67,32 @@ function findLeaks(
   return { leaks, more: false };
 }
 
+/** A token already written over (redact): where it ends, its kind letter and its account. */
+interface Redacted {
+  readonly end: number;
+  readonly kind: string;
+  readonly accountId: number;
+}
+
+/** A redacted token's shape: LEAK's, with its secret all `*`. */
+const REDACTED =
+  /gh([pourcan])_\*{43}\.[1-9][0-9]{0,5}\.([1-9][0-9]{0,15})(?![0-9])/g;
+
+/**
+ * The tokens in `bytes` already redacted: whose and of what kind they were, which redact keeps. Each
+ * byte read as one character, as findLeaks does; `bytes` bounds how many there are.
+ */
+function findRedacted(bytes: Uint8Array): readonly Redacted[] {
+  const out: Redacted[] = [];
+  for (const m of latin1.decode(bytes).matchAll(REDACTED))
+    out.push({
+      end: m.index + m[0].length,
+      kind: m[1] ?? "",
+      accountId: Number(m[2]),
+    });
+  return out;
+}
+
 /** `bytes` with each leak's secret written over with `*`, byte for byte: the rest stays. */
 function redact(bytes: Uint8Array, leaks: readonly Leak[]): Uint8Array {
   if (leaks.length === 0) return bytes;
@@ -76,5 +102,5 @@ function redact(bytes: Uint8Array, leaks: readonly Leak[]): Uint8Array {
   return out;
 }
 
-export type { Leak };
-export { findLeaks, redact, LEAK_TAIL, MAX_LEAKS, MAX_TOKEN };
+export type { Leak, Redacted };
+export { findLeaks, findRedacted, redact, LEAK_TAIL, MAX_LEAKS, MAX_TOKEN };

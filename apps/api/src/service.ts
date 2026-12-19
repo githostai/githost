@@ -17,6 +17,7 @@ import * as AdminPitr from "./admin/admin-pitr.ts";
 import * as AdminCaps from "./admin/admin-caps.ts";
 import * as AdminRefused from "./admin/admin-refused.ts";
 import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
+import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
@@ -71,6 +72,7 @@ import * as RepoAgentsOps from "./rest/repo-agents-ops.ts";
 import * as StatusesOps from "./rest/statuses-ops.ts";
 import * as TimelineOps from "./rest/timeline-ops.ts";
 import * as TokensOps from "./rest/tokens-ops.ts";
+import * as AppsOps from "./rest/apps-ops.ts";
 import * as RestOps from "./rest/rest-ops.ts";
 import {
   RateRefused,
@@ -295,6 +297,10 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       ? await AdminRepos.postKeptExpire(call, repo)
       : notAllowed();
   const [, org, members, member] = s;
+  if (s.length === 2 && area === "orgs" && org === "without-owner")
+    return routing.request.method === "GET"
+      ? await AdminOwners.getOrgsWithoutOwner(call)
+      : notAllowed();
   if (
     s.length === 4 &&
     area === "orgs" &&
@@ -320,6 +326,15 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     s.length === 3 &&
     area === "accounts" &&
     account !== undefined &&
+    piece === "owns-alone"
+  )
+    return routing.request.method === "GET"
+      ? await AdminOwners.getOwnsAlone(call, account)
+      : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "accounts" &&
+    account !== undefined &&
     piece === "grant"
   )
     return routing.request.method === "PUT"
@@ -339,6 +354,18 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminAccounts.postTranscriptsRescan(call, agent)
         : notAllowed();
+  // An account's credentials of a kind made before a time ended (scripts/end-credentials-before.ts).
+  const [, holder, credentials, endBefore] = s;
+  if (
+    s.length === 4 &&
+    area === "accounts" &&
+    holder !== undefined &&
+    credentials === "credentials" &&
+    endBefore === "end-before"
+  )
+    return routing.request.method === "POST"
+      ? await AdminAccounts.postCredentialsEndBefore(call, holder)
+      : notAllowed();
   // The repository as one segment (`owner%2Fname`, as backup.ts sends it).
   const [, full, grants, login] = s;
   if (
@@ -640,6 +667,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       : await get(() => PrincipalsOps.getAgentGrant(call, b, c));
   if (s.length === 2 && a === "users" && b !== undefined)
     return await get(() => RestOps.getUser(call, b));
+  if (s.length === 2 && a === "apps" && b !== undefined)
+    return await get(() => AppsOps.getApp(call, b));
   // An agent's reach, its `owner/name` one segment (%2F) or two.
   if (s.length === 3 && a === "users" && b !== undefined && c === "reach")
     return await get(() => ReachOps.getReach(call, b));

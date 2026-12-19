@@ -211,7 +211,7 @@ async function setSessionModel(
   return response.json<ModelChoice>();
 }
 
-/** `GET /session/runs-on`: what the agent runs on, null where githost doesn't know, for one it made (auth `session`). */
+/** `GET /session/model`: what's chosen for the agent's next session, null where nobody chose. */
 async function getSessionModel(
   access: Client.AccountAccess,
   ref: Account.Ref,
@@ -226,6 +226,7 @@ async function getSessionModel(
   return response.json<ModelChoice>();
 }
 
+/** `GET /session/runs-on`: what the agent runs on, null where githost doesn't know, for one it made (auth `session`). */
 async function getRunsOn(
   access: Client.AccountAccess,
   ref: Account.Ref,
@@ -475,11 +476,14 @@ async function getTranscript(
   return response.json<Session.TranscriptPage>();
 }
 
-/** `GET /transcripts/rescan`: where the agent's rescan of its stored transcripts stands; null for none. */
+/**
+ * `GET /transcripts/rescan`: where the agent's rescan of its stored transcripts stands, and the
+ * holders it found outside the agent's chain; null for none.
+ */
 async function getTranscriptsRescan(
   access: Client.AccountAccess,
   ref: Account.Ref,
-): Promise<Session.TranscriptRescanState | null> {
+): Promise<Session.TranscriptRescanRead | null> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -487,7 +491,7 @@ async function getTranscriptsRescan(
     "/transcripts/rescan",
     null,
   );
-  return response.json<Session.TranscriptRescanState | null>();
+  return response.json<Session.TranscriptRescanRead | null>();
 }
 
 /**
