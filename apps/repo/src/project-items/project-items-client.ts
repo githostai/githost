@@ -66,7 +66,7 @@ async function joinMany(
   return res.json<Projects.BatchJoinAnswer>();
 }
 
-/** `PUT /project-items/:n/:projectId`: the item's Status now; with `close`, the issue closed, as the person may. */
+/** `PUT /project-items/:n/:projectId`: the item's Status now; with `close`, the issue closed, or with `reopen` that close taken back, as the person may. */
 async function status(
   access: ProjectItemsAccess,
   repoId: number,
@@ -76,8 +76,9 @@ async function status(
     readonly itemId: number;
     readonly status: ItemStatus;
     readonly close: boolean;
+    readonly reopen: number | null;
   },
-): Promise<Projects.AutoClose | null> {
+): Promise<Projects.StatusTold> {
   const res = await fetchDomain(
     access.RepoDomain.getByName("r" + String(repoId)),
     "https://repo.local/project-items/" +
@@ -94,11 +95,12 @@ async function status(
         itemId: m.itemId,
         status: m.status,
         close: m.close,
+        reopen: m.reopen,
       }),
     },
   );
   if (!res.ok) throw await fromHttpErrorResponse(res);
-  return (await res.json<Projects.StatusTold>()).autoClose;
+  return res.json<Projects.StatusTold>();
 }
 
 /** `PUT /project-items/restored/:projectId`: a restored Project's items in the repository, on S(repo, project-restored). */

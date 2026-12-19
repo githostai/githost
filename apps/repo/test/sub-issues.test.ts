@@ -92,8 +92,6 @@ describe("sub-issues", () => {
     });
     expect(out.one).toEqual({
       number: 3,
-      path: null,
-      commit: null,
       parentRefused: null,
     });
     expect(out.under).toEqual([2, 3]);

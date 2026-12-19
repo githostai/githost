@@ -2561,6 +2561,7 @@ describe("links to issues in other repositories", () => {
                 ownerLogin: "acceptance",
                 visibility: "private",
                 createdAt: 1,
+                archived: false,
                 description: null,
                 defaultBranch: "main",
                 parentId: null,

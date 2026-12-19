@@ -363,6 +363,11 @@ interface ItemPatch {
    * assigned to, changed there as the caller, so its Repo decides whether they may.
    */
   readonly assignees?: AssigneesChange | undefined;
+  /**
+   * githost's web alone (Undo of a write that closed the issue, "Auto-close issue"): reopen it as the
+   * caller, if it's still as that close left it. The value is the close's own time, its `closedAt`.
+   */
+  readonly reopen?: number | undefined;
 }
 
 /** People put on an issue and taken off it, by account id. */
@@ -1501,9 +1506,22 @@ type FramedItem = Framed & { readonly item: ItemVal };
  * Status may not close it in its repository; or couldn't tell, as the repository didn't answer.
  */
 type AutoClose = "closed" | "refused" | "failed";
+/**
+ * What became of reopening the issue (ItemPatch.reopen). `changed`: it's closed, and it has changed
+ * since that close; `refused`: the caller may not reopen it; `failed`: its Repo didn't answer.
+ */
+type Reopened = "reopened" | "changed" | "refused" | "failed";
+/** An issue's state as its Repo just set it, for the item's copy of it. */
+type IssueState = Pick<
+  ContentFacts,
+  "state" | "stateReason" | "updatedAt" | "closedAt"
+>;
 /** The Repo's answer to an item's Status (PUT /project-items/:n/:projectId). */
 interface StatusTold {
   readonly autoClose: AutoClose | null;
+  readonly reopened: Reopened | null;
+  /** The issue's state now, when this closed or reopened it. */
+  readonly issue: IssueState | null;
 }
 /**
  * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
@@ -1512,6 +1530,8 @@ interface StatusTold {
 type ChangedItem = FramedItem & {
   readonly before: ItemBefore;
   readonly autoClose: AutoClose | null;
+  /** What reopening did; null when the write didn't ask, or the issue was open already. */
+  readonly reopened: Reopened | null;
 };
 type FramedItems = Framed & { readonly page: Page<ItemVal> };
 /**
@@ -1582,6 +1602,8 @@ interface ProjectAccess {
 export type {
   AutoClose,
   StatusTold,
+  IssueState,
+  Reopened,
   AutoAddPatch,
   AutoAddSave,
   AutoAddVal,
