@@ -553,6 +553,8 @@ function requestSweep(context: Repo.Context, now: number): void {
  * what it held until it's pushed again: nothing is read past the page. So does one that shared no
  * history with the default branch and was then merged into it: its row lists no files to match, and
  * measuring it at every push would cost an engine call each, for good, beside a gh-pages branch.
+ * And so does one merged with none of its changes kept (`git merge -s ours`): the push changed no file
+ * of its, so it's listed as changing them until it's pushed or the default branch changes one.
  */
 function requestTouched(
   context: Repo.Context,
