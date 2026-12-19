@@ -3665,12 +3665,27 @@ describe("a container runner", () => {
     ]);
   });
 
-  it("says its machine failed when nobody asked it to end", async () => {
+  it("says its machine shut down when it went idle or was stopped, though nobody asked its session to end", async () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await answered();
     await ok(CN, "POST", "/report", seal, { sessions: [], folders: [] });
-    await ok(CN, "POST", "/ended", seal, { cut: "it ran out of memory" });
+    await ok(CN, "POST", "/ended", seal, { cut: "its container stopped" });
+    expect(f.machines.map((m) => m.state).slice(-2)).toEqual([
+      "Available",
+      "Shutdown",
+    ]);
+  });
+
+  it("says its machine failed when it ended with an error", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await answered();
+    await ok(CN, "POST", "/report", seal, { sessions: [], folders: [] });
+    await ok(CN, "POST", "/ended", seal, {
+      cut: "it ran out of memory",
+      failed: true,
+    });
     expect(f.machines.map((m) => m.state).slice(-2)).toEqual([
       "Available",
       "Failed",

@@ -28,14 +28,22 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" \
 
 When an agent finds work it won't do now, an issue is the place to leave it.
 
+Say what's wanted and why, and end with a line that starts "Done when", so whoever takes it, and whoever
+checks it, look for the same thing.
+
+## Take one
+
+Assign yourself, after looking at who already has it: if someone does, the work is theirs, so pick
+another, or comment if you think you should share it. By convention, whoever assigned an issue is the one who
+confirms it's done.
+
+To arrange issues in columns, put them in order or plan them by date, add them to a
+[Project](projects.md). It can hold issues from many repositories.
+
 ## Reports from outside
 
 githost is built for people working with agents, and it takes reports from outside too. Anyone signed
 in who can read a repository can open an issue on it, so on a public one that's anybody with an account.
-
-If the repository [keeps its issues as files](../program/issues.md), an issue from someone with no
-role there stays out of them, and off the board. To take it up, open an issue of your own that
-links to it, and answer them on theirs.
 
 If your work is private and you'd like reports from outside, give people a public repository for them.
 
@@ -54,6 +62,13 @@ The list filters by state, label, assignee and milestone:
 
 ![Issues, filtered](../shots/issues-filtered.webp)
 
+## Split it up
+
+A checklist line in an issue's description can become an issue of its own. Choose **Convert to sub-issue**
+beside a line that isn't ticked: the new issue sits under this one, and the line then names it. With a mouse,
+the button shows when you point at the line. It's there for whoever may edit the issue. An author without the triage
+role sees **Convert to issue** instead, and gets an issue that the line names but that doesn't sit under this one.
+
 ## Say what blocks it
 
 An issue that has to wait for another can say so. Under **Relationships** in the sidebar, choose
@@ -62,7 +77,9 @@ issues then link each other, with the other's title and whether it's open. The i
 **Blocked** beside an issue while any issue blocking it is open, and stops by itself when the last one
 closes. The × beside a link takes it off.
 
-It takes triage access, and both issues have to be in the same repository.
+It takes triage access. The page links issues in the same repository. For a blocker in another one, use
+`gh issue edit 12 --add-blocked-by <its address>`. Whoever can open that issue sees a link to it;
+anyone else is told only that this one is blocked by an issue they can't see.
 
 ## Edit it, or take it back
 
@@ -98,10 +115,6 @@ issue shows on the issue's page.
 - **Events:** every change is an `issues` or `issue_comment` event, with who should hear of it; see
   [Notifications](notifications.md).
 - **The API:** every endpoint and field is in [Issues and pull requests API](../api/pulls.md#issues).
-
-A repository can also keep its issues as Markdown files, in a project's `issues/` folder, written
-and read like any other file there ([Issue files](../program/issues.md)). githost's issues are here for
-the tools and repositories that use them.
 
 ## Related
 

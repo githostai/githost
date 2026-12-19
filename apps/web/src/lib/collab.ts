@@ -194,6 +194,8 @@ export function queueAbilities(
  * identity it named, and how githost credited it.
  */
 export interface ImportedFrom {
+  /** The file an issue was; null for a comment's. */
+  path: string | null;
   sha: string | null;
   identity: string;
   credit: "push" | "mapped" | "placeholder" | "ghost";
@@ -243,11 +245,27 @@ export interface IssueDependency {
   state: "open" | "closed";
   state_reason: string | null;
 }
+/** One end of a dependency in another repository the viewer reads, which this one keeps by its number alone. */
+export interface IssueDependencyElsewhere {
+  /** Its `owner/name`. */
+  repo: string;
+  number: number;
+  /** Null where this repository's counts don't say which of several are open, and always for one this issue blocks. */
+  state: "open" | "closed" | null;
+}
 /** What an issue is blocked by and what it blocks, as far as the viewer may know. */
 export interface IssueDependencies {
   blocked_by: IssueDependency[];
   blocking: IssueDependency[];
-  /** It's blocked by an open issue the viewer can't see: said, with nothing of what it is. */
+  /** Those in other repositories the viewer reads. */
+  elsewhere: {
+    blocked_by: IssueDependencyElsewhere[];
+    blocking: IssueDependencyElsewhere[];
+  };
+  /**
+   * It's blocked by an issue the viewer can't see: said, with nothing of what it is, so nobody starts
+   * on it unaware. One it blocks that they can't see isn't said: it gives them nothing to act on.
+   */
   hidden: boolean;
 }
 export interface IssueComment {
@@ -332,9 +350,11 @@ export interface IssueEvent {
   };
   milestone?: { number: number; title?: string };
   /** The other issue: a sub-issue, the parent, one that blocks this, or one this blocks. */
-  related?: { number: number };
-  /** The link's other issue is in another repository: the page says so, without naming it. */
-  elsewhere?: boolean;
+  related?: {
+    number: number;
+    /** In another repository the viewer reads: its `owner/name`. Absent: this repository. */
+    repo?: string | undefined;
+  };
   /** issue_type_added, _changed and _removed: the type's name now, and before. */
   issue_type?: { name: string | null; from: string | null };
   state_reason?: string | null;

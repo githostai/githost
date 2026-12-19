@@ -67,7 +67,11 @@ try {
     console.error(
       `${name}: ${String(Math.round(read))} read, ${String(Math.round(written))} written`,
     );
-    if (DETAIL)
+    if (DETAIL) {
+      for (const m of summarize(uses).filter((r) => !keys.has(r.key)))
+        console.error(
+          `  ${m.key} ×${String(m.uses)}: at most ${String(m.read.max)} R ${String(m.written.max)} W each`,
+        );
       for (const { key } of reached) {
         console.error(`  ${key}, per use:`);
         for (const t of topGrowth([], uses, key))
@@ -75,6 +79,7 @@ try {
             `    ${String(t.read)} R ${String(t.written)} W ${t.sql}`,
           );
       }
+    }
   }
   console.log(lines.join("\n"));
   if (answers.length > 0)
