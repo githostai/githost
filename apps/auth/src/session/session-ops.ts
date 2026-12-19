@@ -2584,19 +2584,33 @@ interface SessionStopParams {
  * it's ended here. The agent isn't suspended: its other tokens, wherever it runs, go on as before,
  * and the agents it made stay its own. Whoever may suspend it may (StopOps.standingOf). A retired
  * agent is refused (422), as a suspension is.
+ *
+ * `remoteControlOff`: its Remote Control goes off in the same write, by a person (requireMaySetRemoteControl). Ending
+ * the session alone leaves it on, and the agent's next start is given the person's Claude login again. With no open
+ * session that's all it does.
  */
 async function endSession(
   access: Account.ContextAccess,
   now: number,
+  remoteControlOff = false,
 ): Promise<void> {
   const by = await StopOps.standingOf(access, "stop", now);
+  if (remoteControlOff) requireMaySetRemoteControl(access, by, false);
   const { context } = access;
   const agent = refreshAgent(context);
   requireNotRetired(agent);
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
-  if (open === undefined) throw noSession();
+  if (open === undefined) {
+    if (!remoteControlOff) throw noSession();
+    AuditActs.byCaller(access, now, () => {
+      SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
+    });
+    return;
+  }
   const overdue = isOverdue(open, now);
   const changed = AuditActs.byCaller(access, now, () => {
+    if (remoteControlOff)
+      SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
     const stopping = open.state !== "stopping";
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });

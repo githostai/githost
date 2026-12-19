@@ -217,6 +217,23 @@ function hold(
   });
 }
 
+/** Who holds the login's lease now, for the person whose login it is. 2 R, 0 W. */
+function holder(context: Context, now: number): CodespacesClaude.LoginHolding {
+  if (CodespacesSql.selectSecret(context.sql, NAME) === undefined)
+    return { kept: false, holder: null };
+  const lease = CodespacesClaudeSql.selectLease(context.sql, NAME);
+  return {
+    kept: true,
+    holder:
+      lease !== undefined &&
+      lease.holder_agent !== null &&
+      lease.lease_until !== null &&
+      lease.lease_until > now
+        ? { agentId: lease.holder_agent, until: lease.lease_until }
+        : null,
+  };
+}
+
 /** The start `boot` lets the lease go, if it's the one holding it. */
 function release(
   context: Context,
@@ -293,4 +310,4 @@ function forget(sql: SqlStorage, name: string): void {
 }
 
 export type { Context };
-export { ask, carry, forget, hold, kept, refuse, release, runtime };
+export { ask, carry, forget, hold, holder, kept, refuse, release, runtime };

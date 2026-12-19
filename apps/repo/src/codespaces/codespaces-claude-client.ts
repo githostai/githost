@@ -1,5 +1,6 @@
 // The codespaces-claude aspect's typed client (backend-client): one function a route, each one call to an
-// account's keys object (`a<id>`), on a `codespaces-claude` claim: auth's for `kept`, api's for the rest.
+// account's keys object (`a<id>`), on a `codespaces-claude` claim: auth's for `kept` and `holder`, api's for the
+// rest.
 import {
   type DomainStub,
   fetchDomain,
@@ -54,6 +55,21 @@ const kept = async (
     body,
   );
   if (answer === undefined) throw new Error("keys: kept answered nothing");
+  return answer;
+};
+
+/** Which agent holds the account's login now (auth's claim, acting for the account). */
+const holder = async (
+  access: Access,
+  ref: AccountRef,
+): Promise<CodespacesClaude.LoginHolding> => {
+  const answer = await call<CodespacesClaude.LoginHolding>(
+    access,
+    ref,
+    "/login/holder",
+    {},
+  );
+  if (answer === undefined) throw new Error("keys: holder answered nothing");
   return answer;
 };
 
@@ -125,4 +141,4 @@ async function carry(
 }
 
 export type { Access, AccountRef };
-export { ask, carry, hold, kept, refuse, release, runtime };
+export { ask, carry, hold, holder, kept, refuse, release, runtime };

@@ -159,7 +159,9 @@ applies at the agent's next one.
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
 - **Under Remote Control,** the session runs on the Claude login of the person who turned it on, and
-  counts against that instead.
+  counts against that instead. That person sees it on the agent's page, under **More**, while the
+  agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
+  isn't given the login again.
 
 On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
 

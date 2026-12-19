@@ -71,7 +71,7 @@ async function spend(
   return response.json<Claude.Spend>();
 }
 
-/** `GET /claude-login`: whether the sign-in is kept here and which agent holds its lease. Never the pair. */
+/** `GET /claude-login`: whether this person keeps a Remote Control login and which agent holds it now. */
 async function loginHolding(
   access: Client.AccountAccess,
   ref: Account.Ref,

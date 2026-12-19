@@ -95,10 +95,11 @@ async function answer(
       type: "forbidden",
       message: "This claim isn't for these secrets",
     });
-  // auth asks one thing, whether there's a credential; everything that answers a box is api's alone.
-  if (
-    opened.iss !== (route.path === "/codespaces/claude/kept" ? "auth" : "api")
-  )
+  // auth asks whether there's a credential and who holds the login; everything that answers a box is api's alone.
+  const auths =
+    route.path === "/codespaces/claude/kept" ||
+    route.path === "/codespaces/claude/login/holder";
+  if (opened.iss !== (auths ? "auth" : "api"))
     throw new HttpError({
       status: 403,
       type: "forbidden",
@@ -120,6 +121,8 @@ async function answer(
           b["agentId"] === undefined ? 0 : idOf(b["agentId"], "agentId"),
         ),
       );
+    case "/codespaces/claude/login/holder":
+      return json(CodespacesClaudeOps.holder(context, now));
     case "/codespaces/claude/login/ask":
       return json(
         CodespacesClaudeOps.ask(

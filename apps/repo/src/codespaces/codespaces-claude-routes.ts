@@ -28,6 +28,16 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
   {
     aspect: "codespaces-claude",
     method: "POST",
+    path: "/codespaces/claude/login/holder",
+    accepts: AUTH,
+    subrequests: 0,
+    summary:
+      "Whether a login is kept here and which agent holds its lease, until when, for auth to tell the person whose it is: CodespacesClaude.LoginHolding, never a box.",
+    rows: { read: 2, written: 0 },
+  },
+  {
+    aspect: "codespaces-claude",
+    method: "POST",
     path: "/codespaces/claude/login/ask",
     accepts: API,
     subrequests: 0,

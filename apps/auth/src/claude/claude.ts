@@ -84,8 +84,8 @@ type ClaudeLoginStanding =
     };
 
 /**
- * GET /claude-login's answer, for the account's own people: whether the sign-in is kept here, and which agent
- * holds its lease now, until when. Never anything of the pair.
+ * GET /claude-login's answer, for the person themself: whether they keep a Remote Control login, and which agent
+ * holds its lease now, until when. Never anything of the login.
  */
 interface ClaudeLoginHolding {
   readonly kept: boolean;

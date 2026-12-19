@@ -807,9 +807,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/claude-login",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "Whether the owner's claude.ai sign-in is kept at this account, and which agent holds its lease now, until when ({kept, holder: {agentId, until} | null}), as an agent's page shows it. Never anything of the pair. The person itself, or an organization's member (whichMembers, 1); 403 for an agent or a connector.",
+      "Whether this person keeps a Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON), and which agent holds its lease now, until when ({kept, holder: {agentId, until} | null}), as an agent's page shows it. Never anything of the login. The person themself, from their keys object (1); an organization keeps none, and its members hear that (whichMembers, 1); 403 for an agent or a connector.",
   },
   {
     aspect: "claude",
@@ -854,7 +854,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 4,
     summary:
-      "End the agent's session, and only that (404 no-session without one): whoever may suspend it. Its runner's stop job (1) pushes its work and ends it; its owner's list hears (1). The agent isn't suspended: its other tokens go on, and the agents it made stay its own.",
+      "End the agent's session, and only that (404 no-session without one): whoever may suspend it. Its runner's stop job (1) pushes its work and ends it; its owner's list hears (1). The agent isn't suspended: its other tokens go on, and the agents it made stay its own. With ?remoteControl=off, by a person, its Remote Control goes off with it, session or none, so its next start isn't given the person's Claude login.",
   },
   {
     aspect: "stop",

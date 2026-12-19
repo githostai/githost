@@ -689,6 +689,22 @@ describe("a start's pick", () => {
       remoteControl: false,
       remoteControlBy: null,
     });
+
+    // Taking the login back. Ending the session alone leaves Remote Control on for its next start.
+    const on = await call("agent", await seal("person"), "POST", "/session", {
+      ...body,
+      fresh: true,
+    });
+    expect(on.status).toBe(202);
+    const end = async (path: string) =>
+      (await call("agent", await seal("person"), "DELETE", path)).status;
+    expect(await end("/session")).toBe(204);
+    expect(await ends()).toMatchObject({ remoteControlBy: ACCOUNTS.person });
+    expect(await end("/session?remoteControl=off")).toBe(204);
+    expect(await ends()).toMatchObject({
+      remoteControl: false,
+      remoteControlBy: null,
+    });
   });
 
   it("says what to do when there's neither", async () => {

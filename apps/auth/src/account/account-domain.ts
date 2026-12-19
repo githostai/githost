@@ -473,7 +473,7 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /session":
         return await SessionDomain.postSession(access, request);
       case "DELETE /session":
-        return await SessionDomain.deleteSession(access);
+        return await SessionDomain.deleteSession(access, request);
       case "PUT /stop":
         return await SessionDomain.putStop(access, request);
       case "DELETE /stop":

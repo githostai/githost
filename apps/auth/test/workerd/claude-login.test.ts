@@ -2,6 +2,7 @@
 // "The login"): whether the agent the engine's claim names may hold its person's login now, and whose; and the
 // one-time carry of the old store's login (ClaudeLogin), only while its person is a site administrator,
 // its lease only to the caller's own start. auth only ever sees boxes, so these are stand-in strings.
+import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as AccountSql from "../../src/account/account-sql.ts";
@@ -172,6 +173,27 @@ describe("the Remote Control login's standing", () => {
     expect(await standing(true, BOOT_2)).toMatchObject({
       carry: { generation: 7, holder: null },
     });
+  });
+
+  it("tells the person which agent holds their login, from their own keys object, and nobody else", async () => {
+    await world();
+    const held = async (as: "person" | "stranger") =>
+      await call(await principalSeal(as, "session"), "GET", "/claude-login");
+    // What the old store says counts for nothing: the login is the person's secret now.
+    await oldLogin(BOOT_1);
+    expect((await held("person")).body).toEqual({ kept: false, holder: null });
+    const login = {
+      kept: true,
+      holder: { agentId: ACCOUNTS.agent, until: 9_000 },
+    };
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_i, state) => {
+        await state.storage.put("login", login);
+      },
+    );
+    expect((await held("person")).body).toEqual(login);
+    expect((await held("stranger")).status).toBe(403);
   });
 
   it("forgets the old store's login for a standing agent only", async () => {

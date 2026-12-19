@@ -292,6 +292,39 @@ describe("the login's lease", () => {
     });
   });
 
+  it("tells auth which agent holds it while the lease runs, and nobody else", async () => {
+    const p = await person();
+    const claim = (id: number) =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose: "codespaces-claude", for: id },
+      });
+    const holder = async (token: string) =>
+      await call<CodespacesClaude.LoginHolding>(
+        p.name,
+        token,
+        "POST",
+        "/claude/login/holder",
+        {},
+      );
+    const mine = async () => (await holder(await claim(p.id))).body;
+    expect(await mine()).toEqual({ kept: false, holder: null });
+    await p.set(LOGIN, "made-up");
+    expect(await mine()).toEqual({ kept: true, holder: null });
+    const given = (await ask(p.name, BOOT_1)).body;
+    if (given.kind !== "given") throw new Error(given.kind);
+    expect(await mine()).toEqual({
+      kept: true,
+      holder: { agentId: AGENT, until: given.until },
+    });
+    // Taken from the agent: nobody holds it.
+    await claude(p.name, "/login/refuse", { agentId: AGENT });
+    expect(await mine()).toEqual({ kept: true, holder: null });
+    expect([401, 403]).toContain((await holder(await claim(fresh()))).status);
+    expect([401, 403]).toContain((await holder(await api())).status);
+  });
+
   it("carries the old store's login once, at its generation and with its holder, never over the person's own", async () => {
     const p = await person();
     const carry = (box: string) =>

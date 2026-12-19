@@ -64,9 +64,9 @@ async function deleteOldLogin(
   return new Response(null, { status: 204 });
 }
 
-/** GET /claude-login: whether it's kept and who holds its lease (Claude.LoginHolding), for the account's people. */
+/** GET /claude-login: whether the person keeps one and which agent holds it (Claude.LoginHolding), for that person. */
 async function getLogin(access: Account.ContextAccess): Promise<Response> {
-  return AccountOps.json(await LoginOps.holding(access, Date.now()));
+  return AccountOps.json(await LoginOps.holding(access));
 }
 
 export {

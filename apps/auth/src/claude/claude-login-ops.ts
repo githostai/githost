@@ -15,6 +15,7 @@
 //
 // Interleaving: the awaits are the agent's standing and, for a carry, the person's. The row is read after them.
 import { HttpError } from "@githost/lib/http-error";
+import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
@@ -154,28 +155,27 @@ async function forgetOld(access: Account.ContextAccess): Promise<void> {
 }
 
 /**
- * GET /claude-login: whether the old store still holds a login here and which agent holds its lease, for the
- * account's own people (the person itself, or an organization's member: its Tenant says, 1), as an agent's page
- * shows it. Nothing of the pair. Once the login is carried into its person's secret this says none; the agent
- * page reads the lease from the keys object in cs-2b, with the old store's removal.
+ * GET /claude-login: whether this person keeps a Remote Control login, and which agent holds its lease now, for the
+ * person themself, as an agent's page shows it. Nothing of the login. Their own keys object says (1), since the
+ * login is theirs wherever the agent belongs.
  */
 async function holding(
   access: Account.ContextAccess,
-  now: number,
 ): Promise<Claude.LoginHolding> {
   await RunnerOps.requireRole(access, "member");
-  const { context } = access;
-  const row = ClaudeSql.selectLogin(context.sql, context.entity.accountId);
-  if (row === undefined) return { kept: false, holder: null };
-  return {
-    kept: true,
-    holder:
-      row.holderAgent !== null &&
-      row.leaseUntil !== null &&
-      row.leaseUntil > now
-        ? { agentId: row.holderAgent, until: row.leaseUntil }
-        : null,
-  };
+  const { context, rid } = access;
+  const { accountId } = context.entity;
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "codespaces-claude",
+    aud: ["repo"],
+    acting: { for: accountId },
+    rid,
+  });
+  return await CodespacesClaudeClient.holder(
+    { KeysDomain: context.env.KeysDomain, token },
+    { accountId },
+  );
 }
 
 export { forgetOld, holding, standing };
