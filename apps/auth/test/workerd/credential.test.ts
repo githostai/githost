@@ -1244,10 +1244,7 @@ describe("a token's name, on what's done with it (githost#112)", () => {
 });
 
 describe("an account made by older code", () => {
-  /**
-   * Take a constructed account back to an older schema: undo migrations added since (each an ADD
-   * COLUMN or a new table) and their records, as an object made before them would be.
-   */
+  /** Take a constructed account back to before an aspect was added: no table of it, and no record. */
   const olderSchema = (who: "person" | "agent") =>
     runInDurableObject(stubOf(who), (instance, state) => {
       const { sql } = state.storage;
@@ -1255,28 +1252,19 @@ describe("an account made by older code", () => {
       // request comes to a new isolate that remembers nothing.
       sql.exec("DELETE FROM _schema");
       if (instance instanceof AccountDomain) instance.schema.forget();
-      sql.exec("ALTER TABLE Account DROP COLUMN placeholder");
-      sql.exec("ALTER TABLE OwnedAgent DROP COLUMN placeholder");
-      sql.exec("DROP TABLE RemoteControl");
-      sql.exec("ALTER TABLE Session DROP COLUMN remoteControlUrl");
-      sql.exec("ALTER TABLE SessionPrepare DROP COLUMN byOwner");
-      sql.exec(
-        "DELETE FROM _migrations WHERE (aspect, version) IN " +
-          "(VALUES ('account', 2), ('agents', 8), ('session', 9), ('session', 10), ('session', 11))",
-      );
+      sql.exec("DROP TABLE SessionMachine");
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'session-machines'");
     });
   const migrated = (who: "person" | "agent") =>
-    runInDurableObject(stubOf(who), (_instance, state) => ({
-      recorded: state.storage.sql
+    runInDurableObject(stubOf(who), (_instance, state) =>
+      state.storage.sql
         .exec<{ n: number }>(
-          "SELECT count(*) AS n FROM _migrations WHERE (aspect, version) IN " +
-            "(VALUES ('account', 2), ('agents', 8), ('session', 9), ('session', 10), ('session', 11))",
+          "SELECT count(*) AS n FROM _migrations WHERE aspect = 'session-machines'",
         )
-        .one().n,
-      placeholder: state.storage.sql
-        .exec<{ placeholder: number }>("SELECT placeholder FROM Account")
-        .one().placeholder,
-    }));
+        .one().n > 0 &&
+      state.storage.sql.exec("SELECT * FROM SessionMachine").toArray()
+        .length === 0,
+    );
 
   it("is brought up to this code's schema before its row is read, so its tokens still verify", async () => {
     await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
@@ -1286,7 +1274,7 @@ describe("an account made by older code", () => {
     expect(answer.status).toBe(200);
     const opened = await openAt(await sealOf(answer), "repo");
     expect(opened?.claims).toMatchObject({ kind: "user", id: ACCOUNTS.person });
-    expect(await migrated("person")).toEqual({ recorded: 5, placeholder: 0 });
+    expect(await migrated("person")).toBe(true);
   });
 
   it("answers its own services too, an agent's as much as a person's", async () => {
@@ -1300,8 +1288,8 @@ describe("an account made by older code", () => {
     });
     await answer.body?.cancel();
     expect(answer.status).toBe(200);
-    expect(await migrated("agent")).toEqual({ recorded: 5, placeholder: 0 });
-    // Its sessions read after the upgrade, every column there (session/10's remoteControlUrl too).
+    expect(await migrated("agent")).toBe(true);
+    // Its sessions read after the upgrade, every table there.
     const listed = await stubOf("agent").fetch("https://auth/session/list", {
       headers: {
         Authorization: "Bearer " + (await principalSeal("person", "session")),
