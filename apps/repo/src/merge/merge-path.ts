@@ -468,7 +468,7 @@ async function engineMerge(
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
   const spec = PushHooksJudge.specOf(
-    PushHooksSql.selectRegistration(context.sql)?.registration ?? null,
+    PushHooksSql.selectRegistration(context.sql),
   );
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     // A fork's head not stored here: the grant borrows its packs (forks/lend), and `carry` puts what the head
@@ -817,7 +817,7 @@ async function queueGroup(
   const headRef = "refs/heads/" + repo.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
   const spec = PushHooksJudge.specOf(
-    PushHooksSql.selectRegistration(context.sql)?.registration ?? null,
+    PushHooksSql.selectRegistration(context.sql),
   );
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     await grantWith(context, by, "push", borrowed),

@@ -284,6 +284,11 @@ export async function run(t: Helpers): Promise<void> {
           body: { body: "The first." },
         });
         await waitsOn([]);
+        eq(
+          await stop(),
+          undefined,
+          "answered, but idle already: no second nudge",
+        );
 
         // It asks for a review: it waits until that's given.
         await ok("POST", `${repo}/files`, {
@@ -311,6 +316,23 @@ export async function run(t: Helpers): Promise<void> {
         });
         await waitsOn([]);
         expect((await stop()) !== undefined, "merged: nothing pending again");
+        eq(await stop(true), undefined, "nudged once for that, too");
+
+        // It watches an issue, as githost tells it to: it waits until that closes.
+        await tool("watch", {
+          repo: made.full_name,
+          issue: issue.number,
+          id: "which-page",
+          why: "to index the next page",
+        });
+        await waitsOn([{ on: "watch", person: false }]);
+        eq(await stop(), undefined, "watching: it rests");
+        await ok("PATCH", `${repo}/issues/${issue.number}`, {
+          ...as(owner.token),
+          body: { state: "closed" },
+        });
+        await waitsOn([]);
+        expect((await stop()) !== undefined, "closed: nothing pending again");
         const rests = seen
           .filter((c) => c.tool === "turn_rest")
           .map((c) => obj(c.args))
@@ -320,7 +342,10 @@ export async function run(t: Helpers): Promise<void> {
           [
             ["idle", []],
             ["waiting", ["mention"]],
+            ["idle", []],
             ["waiting", ["review"]],
+            ["idle", []],
+            ["waiting", ["watch"]],
           ],
           "each rest, with what it waited on",
         );
