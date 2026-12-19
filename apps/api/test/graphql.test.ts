@@ -553,6 +553,21 @@ const release = (releaseId: number, tag: string, draft: boolean) => ({
 
 /** The owner's Tenant on Projects: mona is inside; it makes Project 7. */
 function graphqlTenant(s: Sent): Answer | undefined {
+  if (s.path.split("?")[0] === "/reach/people") {
+    const person = { sources: [], refs: null, paths: null, limitedBy: null };
+    return {
+      status: 200,
+      body: {
+        people: [
+          { accountId: 101, role: "write", ...person },
+          { accountId: 102, role: "read", ...person },
+        ],
+        shutOut: [],
+        next: "102.olga",
+        trimmed: false,
+      },
+    };
+  }
   if (s.path.split("?")[0] === "/directory/repos")
     return {
       status: 200,
@@ -622,6 +637,7 @@ const PR_ID = nodeId("PullRequest", PIN, PULL.issue.number);
 /** The reviewer the fake pull has asked: the directory's agent acceptance-agents/r. */
 const ASKED = 2 ** 40 + 2;
 const ISSUE_ID = nodeId("Issue", PIN, 1);
+const MONA_ID = btoa("U_101").replace(/=+$/, "");
 
 /** A gh text's variable, pointed at acceptance/pin: its node ids, at any depth. */
 function pinned(x: unknown): unknown {
@@ -631,6 +647,7 @@ function pinned(x: unknown): unknown {
     if (/^R_/.test(x)) return nodeId("Repository", PIN);
     if (/^IC_/.test(x)) return nodeId("IssueComment", PIN, COMMENT.commentId);
     if (/^LA_/.test(x)) return nodeId("Label", PIN, LABEL.name);
+    if (/^U_/.test(x)) return MONA_ID;
     if (/^MI_/.test(x)) return nodeId("Milestone", PIN, MILESTONE.number);
     // The repository a search names is the one the text opens.
     return x.replace(/\brepo:\S+/g, `repo:${PIN.owner}/${PIN.name}`);
@@ -821,39 +838,7 @@ describe("a Project item's Reviewers and Linked pull requests (GitHub's field va
 
 describe("gh on an Enterprise host and from a branch", () => {
   it("answers assignableUsers as gh asks it there: people and agents with triage or more, paged", async () => {
-    const w = fakeWorld({
-      repo: graphqlRepo,
-      project: graphqlProject,
-      tenant: (s) =>
-        s.path.split("?")[0] === "/reach/people"
-          ? {
-              status: 200,
-              body: {
-                people: [
-                  {
-                    accountId: 101,
-                    role: "write",
-                    sources: [],
-                    refs: null,
-                    paths: null,
-                    limitedBy: null,
-                  },
-                  {
-                    accountId: 102,
-                    role: "read",
-                    sources: [],
-                    refs: null,
-                    paths: null,
-                    limitedBy: null,
-                  },
-                ],
-                shutOut: [],
-                next: "102.olga",
-                trimmed: false,
-              },
-            }
-          : graphqlTenant(s),
-    });
+    const w = world();
     // api/queries_repo.go RepoAssignableUsers, as gh 2.107 sends it.
     const r = await gql(
       w,
@@ -1615,7 +1600,6 @@ describe("gh repo list, release list and view, pr view --json files, repo create
 describe("labels, milestones and assignees (gh issue create and edit)", () => {
   const LABEL_ID = nodeId("Label", PIN, LABEL.name);
   const MILESTONE_ID = nodeId("Milestone", PIN, MILESTONE.number);
-  const MONA_ID = btoa("U_101").replace(/=+$/, "");
   const repoCalls = (w: FakeWorld) =>
     w.sent
       .filter((s) => s.to === "repo" && s.path !== "/")
@@ -2663,6 +2647,48 @@ describe("sub-issue mutations", () => {
       expect(JSON.stringify(answerOf(r).errors)).toContain(says);
     }
     expect(writes(w)).toEqual([]);
+  });
+});
+
+describe("gh issue status", () => {
+  it("answers its three lists in one query, the viewer's login read with the repository", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      `fragment issue on Issue{number,title,url,state,updatedAt,labels(first: 100) {nodes {id,name,description,color},totalCount}}
+      query IssueStatus($owner: String!, $repo: String!, $viewer: String!, $per_page: Int = 10) {
+        repository(owner: $owner, name: $repo) {
+          hasIssuesEnabled
+          assigned: issues(filterBy: {assignee: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { ...issue } }
+          mentioned: issues(filterBy: {mentioned: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { ...issue } }
+          authored: issues(filterBy: {createdBy: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { ...issue } }
+        }
+      }`,
+      { owner: "acceptance", repo: "pin", viewer: "Mona" },
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    const asked = w.sent
+      .filter((s) => s.path.startsWith("/issues?"))
+      .map((s) => new URLSearchParams(s.path.slice("/issues?".length)));
+    expect(
+      ["assignee", "mentioned", "author"].map((k) =>
+        asked.flatMap((q) => q.get(k) ?? []),
+      ),
+    ).toEqual([["101"], ["101"], ["101"]]);
+    expect(asked.map((q) => q.get("state"))).toEqual(["open", "open", "open"]);
+  });
+
+  it("answers no issues for a login nobody has, and asks for none", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      '{ repository(owner:"acceptance",name:"pin"){ issues(first:10,filterBy:{assignee:"nobody-here"}){ totalCount nodes{ number } } } }',
+    );
+    expect(answerOf(r).data).toEqual({
+      repository: { issues: { totalCount: 0, nodes: [] } },
+    });
+    expect(w.sent.filter((s) => s.path.startsWith("/issues?"))).toEqual([]);
   });
 });
 

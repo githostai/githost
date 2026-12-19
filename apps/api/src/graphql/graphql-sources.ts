@@ -41,8 +41,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S(
     "issueList",
-    3,
-    "the directory's accounts a filter names (assignee, author, mentioned), Repo GET /issues, names",
+    2,
+    "Repo GET /issues, names (the accounts a filter names come with the repositories' batch)",
   ),
   S("pullList", 2, "Repo GET /pulls, names and head forks"),
   S("comments", 2, "Repo GET /issues/:n/comments, names"),
