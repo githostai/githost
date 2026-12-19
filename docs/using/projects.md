@@ -127,7 +127,11 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 
 ### Insights
 
-**Insights**, in the Project's **⋯** menu, charts its items. Choose what goes along the bottom (any
+**Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
+how many were finished on each day, over two weeks, a month, three months or the whole time. Give it a filter to
+follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
+
+For a chart of your own, choose what goes along the bottom (any
 field, such as Status or a person), how they're grouped, and a column, bar or line chart, with a filter
 like a view's. **Save changes** keeps the chart under its name for everyone, and **New chart** adds
 another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's

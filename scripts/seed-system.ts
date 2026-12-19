@@ -49,6 +49,7 @@ function must<T>(v: T | undefined, what: string): T {
 interface Resp {
   number: number;
   id: number;
+  node_id: string;
   token: string;
   sha: string;
   state: string;
@@ -831,7 +832,7 @@ const i3 = await api(
 await api(
   "PATCH",
   `${AT}/issues/${i3.number}`,
-  { labels: ["docs"] },
+  { labels: ["docs"], assignees: [docs.name] },
   human.token,
 );
 const i4 = await api(
@@ -842,6 +843,12 @@ const i4 = await api(
     body: "Fixed by warming the index at start.",
   },
   builder.token,
+);
+await api(
+  "PATCH",
+  `${AT}/issues/${i4.number}`,
+  { assignees: [builder.name] },
+  human.token,
 );
 await api(
   "PATCH",
@@ -1509,18 +1516,6 @@ await repo("orbit", ORBIT_WRITERS, [auditor]);
 const O = join(WORK, "orbit");
 git(WORK, "clone", "-q", url("orbit", planner), O);
 git(O, "checkout", "-q", "-b", "main");
-/** An issue file: front matter, its title, a body ending in "Done when", and its notes. */
-const issue = (
-  front: Record<string, string | number | string[]>,
-  title: string,
-  body: string,
-  notes: string[] = [],
-) =>
-  `---\n${Object.entries(front)
-    .map(([k, v]) => `${k}: ${Array.isArray(v) ? `[${v.join(", ")}]` : v}`)
-    .join(
-      "\n",
-    )}\n---\n\n# ${title}\n\n${body}\n${notes.length > 0 ? `\n## Notes\n\n${notes.map((n) => `- ${n}`).join("\n")}\n` : ""}`;
 /** Commit as `who` on `branch` (from its tip on the host), dated `m` minutes ago, and push. */
 function orbit(
   who: Who,
@@ -1540,231 +1535,335 @@ function orbit(
   git(O, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
 }
 /**
- * An agent says what it's on (docs/api/statuses.md), for orbit's issue file at `path` when there's
+ * An agent says what it's on (docs/api/statuses.md), for orbit's issue `on` when there's
  * one: its words, then what it hasn't checked, in the same prose.
  */
 async function says(
   who: Who,
   text: string,
-  path: string | undefined,
+  on?: string,
   unchecked: readonly string[] = [],
 ): Promise<void> {
   await api(
     "POST",
     "/api/v3/user/statuses",
     {
-      // A status is just text: the issue file it names is what it's indexed by.
+      // A status is just text: the issue it names is what it's indexed by.
       text: [
         text,
-        ...(path === undefined ? [] : [`(${ORG}/orbit:${path})`]),
+        ...(on === undefined ? [] : [`(${ORG}/orbit#${issueOf(on)})`]),
         ...unchecked,
       ].join(" "),
     },
     who.token,
   );
 }
-const GA = "/issues/reverse-ga.md";
-/** The calendar date `d` days from the seed's now (YYYY-MM-DD, UTC), for `due:`. */
+/** The calendar date `d` days from the seed's now (YYYY-MM-DD, UTC), for a Project's dates. */
 const day = (d: number) =>
   new Date(T0 + d * D * 60_000).toISOString().slice(0, 10);
 const geo = "projects/geocoding";
 const bill = "projects/billing";
+/** The launch's issues in orbit: each one's title and its text. */
 const ISSUES = {
-  ga: issue(
-    {
-      state: "doing",
-      rank: 1,
-      assignees: ["planner"],
-      labels: ["launch"],
-      start: day(-21),
-      due: day(7),
-    },
-    "Reverse geocoding GA",
-    "Reverse lookups for every customer of the maps product, billed per thousand.\n\nDone when: reverse lookups serve production traffic at p95 < 120 ms and billing invoices them.",
-  ),
-  note: issue(
-    {
-      state: "todo",
-      rank: 2,
-      assignees: ["ines"],
-      labels: ["launch"],
-      start: day(-6),
-      due: day(-1),
-    },
-    "Write the launch note",
-    "What customers can do on the 20th, what it costs, and how to try it.\n\nDone when: the note is approved by ines and scheduled.",
-  ),
-  measure: issue(
-    {
-      state: "doing",
-      rank: 1,
-      assignees: ["scout"],
-      labels: ["latency"],
-      parent: GA,
-      start: day(-9),
-      due: day(2),
-    },
-    "Measure p95 latency against staging",
-    "Forward and reverse, from three regions, cold tiles counted apart.\n\nDone when: the numbers are in notebooks/latency.md with how they were taken.",
-  ),
-  radius: issue(
-    {
-      state: "doing",
-      rank: 2,
-      assignees: [builder.name],
-      labels: ["api"],
-      parent: GA,
-      start: day(-12),
-      due: day(4),
-    },
-    "Radius search for reverse lookups",
-    "The nearest named place within a radius, with its distance in meters. The code is atlas's pull request *Radius search for reverse lookups*.\n\nDone when: it's merged in atlas and deployed to staging.",
-  ),
-  antimeridian: issue(
-    {
-      state: "doing",
-      rank: 3,
-      assignees: [builder.name],
-      labels: ["bug"],
-      parent: GA,
-      start: day(-3),
-    },
-    "Handle negative longitudes across the antimeridian",
-    "A point at 179.99 west finds nothing, though Levuka is 2 km away across the line.\n\nDone when: the search window wraps, with a test from both sides.",
-  ),
-  warm: issue(
-    {
-      state: "todo",
-      rank: 4,
-      assignees: ["scout"],
-      labels: ["latency"],
-      parent: GA,
-      start: day(3),
-      due: day(10),
-    },
-    "Warm the tile cache before peak",
-    "The first lookup in a cold tile is the reverse p99. Warm the busiest 500 tiles at 07:00 in each region.\n\nDone when: the 08:00 p99 is under the budget three days running.",
-  ),
-  diacritics: issue(
-    { state: "todo", rank: 5, labels: ["search"], parent: GA },
-    "Diacritics in street labels",
-    "Labels drop their accents at zoom 16: Zürichstrasse reads Zurichstrasse.\n\nDone when: labels keep their marks at every zoom.",
-  ),
-  limit: issue(
-    { state: "todo", rank: 6, labels: ["api"], parent: GA, due: day(6) },
-    "Rate-limit the reverse endpoint",
-    "One routing agent in a retry loop took a third of the capacity on Tuesday.\n\nDone when: each caller is held to 50 lookups a second, with a 429 that says when to retry.",
-  ),
-  gazetteer: issue(
-    {
-      state: "doing",
-      rank: 7,
-      assignees: ["old-indexer"],
-      labels: ["cleanup"],
-      start: day(-16),
-      due: day(12),
-    },
-    "Delete the old gazetteer import",
-    "The 2019 import still runs nightly and nothing reads it.\n\nDone when: the job and its table are gone.",
-  ),
-  flicker: issue(
-    {
-      state: "done",
-      rank: 8,
-      assignees: ["builder-7"],
-      labels: ["bug"],
-      start: day(-20),
-      due: day(-15),
-    },
-    "Street labels flicker on zoom",
-    "Labels redrew twice between zoom levels.\n\nDone when: one draw per level.",
-    [
-      "Monday, builder-7: fixed in atlas by drawing labels after the tiles settle.",
-    ],
-  ),
-  invoice: issue(
-    {
-      state: "doing",
-      rank: 1,
-      assignees: ["ledger-bot"],
-      labels: ["billing"],
-      parent: GA,
-      start: day(-5),
-      due: day(6),
-    },
-    "Invoice reverse lookups per thousand",
-    "A line on each invoice: reverse lookups, per thousand, at the launch price.\n\nDone when: November's usage invoices correctly in the dry run.",
-  ),
-  runbook: issue(
-    {
-      state: "doing",
-      rank: 2,
-      assignees: ["ledger-bot"],
-      labels: ["migration"],
-      start: day(8),
-      due: day(20),
-    },
-    "Cutover runbook",
-    "The steps to move billing's regions onto geocoding, the rollback, and who's on call.\n\nDone when: pat has walked through it once on staging.",
-  ),
-  regions: issue(
-    {
-      state: "waiting",
-      rank: 3,
-      assignees: ["ledger-bot"],
-      labels: ["migration"],
-      start: day(15),
-      due: day(29),
-    },
-    "Region mapping for invoices",
-    "Which region each invoice belongs to, from geocoding instead of billing's own table.\n\nDone when: last month's invoices map to the same regions both ways.",
-  ),
+  ga: {
+    title: "Reverse geocoding GA",
+    body: "Reverse lookups for every customer of the maps product, billed per thousand.\n\nDone when: reverse lookups serve production traffic at p95 < 120 ms and billing invoices them.",
+  },
+  note: {
+    title: "Write the launch note",
+    body: "What customers can do on the 20th, what it costs, and how to try it.\n\nDone when: the note is approved by ines and scheduled.",
+  },
+  measure: {
+    title: "Measure p95 latency against staging",
+    body: "Forward and reverse, from three regions, cold tiles counted apart.\n\nDone when: the numbers are in notebooks/latency.md with how they were taken.",
+  },
+  radius: {
+    title: "Radius search for reverse lookups",
+    body: "The nearest named place within a radius, with its distance in meters. The code is atlas's pull request *Radius search for reverse lookups*.\n\nDone when: it's merged in atlas and deployed to staging.",
+  },
+  antimeridian: {
+    title: "Handle negative longitudes across the antimeridian",
+    body: "A point at 179.99 west finds nothing, though Levuka is 2 km away across the line.\n\nDone when: the search window wraps, with a test from both sides.",
+  },
+  warm: {
+    title: "Warm the tile cache before peak",
+    body: "The first lookup in a cold tile is the reverse p99. Warm the busiest 500 tiles at 07:00 in each region.\n\nDone when: the 08:00 p99 is under the budget three days running.",
+  },
+  diacritics: {
+    title: "Diacritics in street labels",
+    body: "Labels drop their accents at zoom 16: Zürichstrasse reads Zurichstrasse.\n\nDone when: labels keep their marks at every zoom.",
+  },
+  limit: {
+    title: "Rate-limit the reverse endpoint",
+    body: "One routing agent in a retry loop took a third of the capacity on Tuesday.\n\nDone when: each caller is held to 50 lookups a second, with a 429 that says when to retry.",
+  },
+  gazetteer: {
+    title: "Delete the old gazetteer import",
+    body: "The 2019 import still runs nightly and nothing reads it.\n\nDone when: the job and its table are gone.",
+  },
+  flicker: {
+    title: "Street labels flicker on zoom",
+    body: "Labels redrew twice between zoom levels.\n\nDone when: one draw per level.",
+  },
+  invoice: {
+    title: "Invoice reverse lookups per thousand",
+    body: "A line on each invoice: reverse lookups, per thousand, at the launch price.\n\nDone when: November's usage invoices correctly in the dry run.",
+  },
+  runbook: {
+    title: "Cutover runbook",
+    body: "The steps to move billing's regions onto geocoding, the rollback, and who's on call.\n\nDone when: pat has walked through it once on staging.",
+  },
+  regions: {
+    title: "Region mapping for invoices",
+    body: "Which region each invoice belongs to, from geocoding instead of billing's own table.\n\nDone when: last month's invoices map to the same regions both ways.",
+  },
+  ttl: {
+    title: "Cache TTL: honor the provider's max-age?",
+    body: "The tile provider now sends max-age, from 10 minutes to a day. atlas caps everything at 10 minutes.\n\n- **honor:** keep tiles as long as the provider says. Fewer cold tiles; a corrected tile can take up to a day to show.\n- **cap-10-min:** keep the 10-minute cap. Corrections show fast; the cache stays colder.\n\nbuilder-7 recommends honor.\n\nDone when: ines has chosen.",
+  },
+  reach: {
+    title: "Reverse lookups: answer within 2 km, or 5?",
+    body: "Out at sea and in the desert, nothing is named within 2 km, and callers get a 404. scout's [latency notebook](/geo/orbit/blob/main/projects/geocoding/notebooks/latency.md) has the numbers.\n\n- **2 km:** a 404 says plainly that nothing is near, and the p95 stays at 74 ms.\n- **5 km:** fewer 404s, but the search reads about six times the index and the p95 nears the budget.\n\nbuilder-7 recommends 2 km.\n\nDone when: ines has chosen.",
+  },
+  week: {
+    title: "Billing cutover: week 49 or week 50?",
+    body: "Billing moves its regions from its own table onto geocoding. The mapping is written and tested; the runbook waits on the week.\n\n- **week 49:** cut over next week. Reverse lookups launch on the 20th, so billing changes before them.\n- **week 50:** wait a week, so reverse lookups land first and the fleet changes once.\n\nledger-bot recommends week 50.\n\nDone when: pat has chosen, and the runbook says the week.",
+  },
 };
+note(2 * D + 21 * H);
+// The launch's work as a Project of geo's (docs/using/projects.md): issues from orbit and atlas on one board, by
+// Status, with the area each is in and its dates. Its plan and status are files in orbit.
+type Work = {
+  key: keyof typeof ISSUES;
+  by: Who;
+  on: string[];
+  label: string;
+  status: "Todo" | "In Progress" | "Done";
+  area: "Launch" | "Geocoding" | "Billing";
+  start?: number;
+  due?: number;
+};
+const graphql = async <T>(query: string, variables: object): Promise<T> => {
+  const r = await api<{ data: T; errors?: unknown[] }>(
+    "POST",
+    "/api/graphql",
+    { query, variables },
+    ines.token,
+  );
+  if (r.errors !== undefined)
+    throw new Error(`graphql: ${JSON.stringify(r.errors).slice(0, 400)}`);
+  return r.data;
+};
+for (const [name, color] of [
+  ["launch", "5319e7"],
+  ["latency", "fbca04"],
+  ["api", "1d76db"],
+  ["search", "0e8a16"],
+  ["cleanup", "c5def5"],
+  ["billing", "d4c5f9"],
+  ["question", "d876e3"],
+])
+  await api("POST", `${OT}/labels`, { name, color }, ines.token);
+// In order: what comes first on the board, and on Home.
+const LAUNCH: Work[] = [
+  {
+    key: "warm",
+    by: ines,
+    on: [scout.name],
+    label: "latency",
+    status: "Todo",
+    area: "Geocoding",
+    start: 3,
+    due: 10,
+  },
+  {
+    key: "ga",
+    by: planner,
+    on: [planner.name],
+    label: "launch",
+    status: "In Progress",
+    area: "Launch",
+    start: -21,
+    due: 7,
+  },
+  {
+    key: "invoice",
+    by: planner,
+    on: [ledgerBot.name],
+    label: "billing",
+    status: "In Progress",
+    area: "Billing",
+    start: -5,
+    due: 6,
+  },
+  {
+    key: "radius",
+    by: planner,
+    on: [builder.name],
+    label: "api",
+    status: "In Progress",
+    area: "Geocoding",
+    start: -12,
+    due: 4,
+  },
+  {
+    key: "note",
+    by: planner,
+    on: ["ines"],
+    label: "launch",
+    status: "Todo",
+    area: "Launch",
+    start: -1,
+    due: 5,
+  },
+  {
+    key: "runbook",
+    by: ledgerBot,
+    on: [ledgerBot.name, "pat"],
+    label: "billing",
+    status: "Todo",
+    area: "Billing",
+    start: 8,
+    due: 20,
+  },
+  {
+    key: "antimeridian",
+    by: scout,
+    on: [builder.name],
+    label: "api",
+    status: "In Progress",
+    area: "Geocoding",
+    start: -3,
+  },
+  {
+    key: "regions",
+    by: ledgerBot,
+    on: [ledgerBot.name],
+    label: "billing",
+    status: "Todo",
+    area: "Billing",
+    start: 15,
+    due: 29,
+  },
+  {
+    key: "week",
+    by: ledgerBot,
+    on: ["pat"],
+    label: "question",
+    status: "Todo",
+    area: "Billing",
+  },
+  {
+    key: "diacritics",
+    by: rhea,
+    on: [builder.name],
+    label: "search",
+    status: "Todo",
+    area: "Geocoding",
+  },
+  {
+    key: "limit",
+    by: rhea,
+    on: ["rhea"],
+    label: "api",
+    status: "Todo",
+    area: "Geocoding",
+    due: 6,
+  },
+  {
+    key: "reach",
+    by: builder,
+    on: ["ines"],
+    label: "question",
+    status: "Todo",
+    area: "Geocoding",
+  },
+  {
+    key: "measure",
+    by: planner,
+    on: [scout.name],
+    label: "latency",
+    status: "Done",
+    area: "Geocoding",
+    start: -9,
+    due: 2,
+  },
+  {
+    key: "gazetteer",
+    by: planner,
+    on: [oldIndexer.name],
+    label: "cleanup",
+    status: "Done",
+    area: "Geocoding",
+    start: -16,
+    due: -2,
+  },
+  {
+    key: "flicker",
+    by: rhea,
+    on: [builder.name],
+    label: "cleanup",
+    status: "Done",
+    area: "Geocoding",
+    start: -20,
+    due: -15,
+  },
+  {
+    key: "ttl",
+    by: builder,
+    on: ["ines"],
+    label: "question",
+    status: "Done",
+    area: "Geocoding",
+  },
+];
+const tracked: { work: Work; number: number; id: string }[] = [];
+for (const work of LAUNCH) {
+  const made = await api(
+    "POST",
+    `${OT}/issues`,
+    ISSUES[work.key],
+    work.by.token,
+  );
+  await api(
+    "PATCH",
+    `${OT}/issues/${made.number}`,
+    { assignees: work.on, labels: [work.label] },
+    ines.token,
+  );
+  tracked.push({ work, number: made.number, id: made.node_id });
+}
+/** The number of orbit's issue `key`. */
+const issueOf = (key: string) =>
+  must(
+    tracked.find((t) => t.work.key === key),
+    `orbit's issue ${key}`,
+  ).number;
+const launch = await makeProject();
+
 // A project's files are worked on its branch (project/geocoding, once scout starts it), which the
 // record reads ahead of main for that project; main gets them by pull request (10).
-// 1. planner writes the plan and the status, files the issues and orders the board.
+// 1. planner writes the plan and the status.
 orbit(
   planner,
   "main",
-  "Start the orbit program: plan, status, issues",
+  "Start the orbit program: plan and status",
   {
     ".githost/config":
-      "status: STATUS.md\nplan: PLAN.md\nissues: issues/\nbranch: project/{name}\n",
+      "status: STATUS.md\nplan: PLAN.md\nbranch: project/{name}\n",
     "AGENTS.md":
-      "# Working in orbit\n\nRead the plan, then the status, then your issues. Claim an issue by adding yourself to its assignees, in a commit of your own. Work on your project's branch (project/<name>); main is merged from them by pull request.\n\nAsk a person in an issue assigned to them and labeled question, not in a message.\n",
+      "# Working in orbit\n\nRead the plan, then the status, then your issues. Claim an issue by assigning yourself. Work on your project's branch (project/<name>); main is merged from them by pull request.\n\nAsk a person in an issue assigned to them and labeled question, not in a message.\n",
     "PLAN.md":
       '---\ntitle: Reverse geocoding GA\nowner: ines\n---\n\n# Reverse geocoding, generally available by the 20th\n\nThe maps product answers "what\'s here?" for any point: the nearest named place, its distance, and the street when there is one. Customers have asked for it since the summer, and routing needs it for pickups.\n\n## Order\n\n1. **Geocoding:** radius search, the antimeridian, a warm tile cache.\n2. **Billing:** reverse lookups on the invoice, per thousand.\n3. **Launch:** the note, the price, the date.\n\n## Out of scope\n\nAddresses inside buildings, and anything offline.\n',
-    "STATUS.md":
-      "# Status\n\nReverse geocoding is on track for the 20th. Forward lookups are live; radius search is in review in atlas.\n\n## Projects\n\n- **geocoding:** radius search in review, the antimeridian next.\n- **billing:** the invoice line is being written; the cutover week isn't chosen.\n\n## Main issues\n\n- [Reverse geocoding GA](issues/reverse-ga.md)\n- [Write the launch note](issues/launch-note.md)\n",
-    "issues/reverse-ga.md": ISSUES.ga,
-    "issues/launch-note.md": ISSUES.note,
-    // The team's saved views: the Projects page's tabs (views-ux DIRECTION, program repository).
-    "issues/views.yaml":
-      "# The tabs on orbit's Projects page, in order; the first is where it opens.\n# A view's query is the filter box's text.\nviews:\n  - name: Team backlog\n    query: is:open\n    group: assignee\n  - name: My work\n    layout: table\n    query: is:open assignee:@me\n    sort: due\n  # Triage on Mondays: anything labeled bug that nobody has taken.\n  - name: Bug triage\n    layout: table\n    query: is:open label:bug\n  - name: Launch\n    query: label:launch\n  - name: Due this week\n    layout: table\n    query: is:open due:<=@today+7d\n    sort: due\n  - name: Roadmap\n    layout: roadmap\n    query: has:due\n    group: parent\n    zoom: month\n  - name: Latency\n    query: label:latency\n  - name: Done\n    layout: table\n    query: is:closed\n    sort: updated\n",
+    "STATUS.md": `# Status\n\nReverse geocoding is on track for the 20th. Forward lookups are live; radius search is in review in atlas.\n\n## Projects\n\n- **geocoding:** radius search in review, the antimeridian next.\n- **billing:** the invoice line is being written; the cutover week isn't chosen.\n\n## Main issues\n\n- Reverse geocoding GA: ${ORG}/orbit#${issueOf("ga")}\n- Write the launch note: ${ORG}/orbit#${issueOf("note")}\n`,
     [`${geo}/PLAN.md`]:
       "# Geocoding: the plan\n\nReverse lookups under 120 ms at p95, from every region.\n\n## Radius search\n\nThe nearest named place within a radius. In atlas.\n\n## The antimeridian\n\nA search window that wraps at 180°.\n\n## Cold tiles\n\nWarm the busiest tiles before peak, so the first lookup in a tile is rarely cold.\n",
     [`${geo}/STATUS.md`]:
       "# Geocoding\n\nForward lookups are live at 38 ms p95. Radius search is in review; scout is measuring reverse lookups on staging.\n",
-    // What the project is: its issues folder's README, which the board shows under the project's name.
-    [`${geo}/issues/README.md`]:
-      "# Geocoding\n\nFrom a point to the place a person would name: the nearest street, city and region, fast enough to answer on every request.\n",
-    [`${geo}/issues/measure-p95.md`]: ISSUES.measure,
-    [`${geo}/issues/radius-search.md`]: ISSUES.radius,
-    [`${geo}/issues/antimeridian.md`]: ISSUES.antimeridian,
-    [`${geo}/issues/warm-tiles.md`]: ISSUES.warm,
-    [`${geo}/issues/diacritics.md`]: ISSUES.diacritics,
-    [`${geo}/issues/rate-limit.md`]: ISSUES.limit,
-    [`${geo}/issues/old-gazetteer.md`]: ISSUES.gazetteer,
-    [`${geo}/issues/label-flicker.md`]: ISSUES.flicker,
     [`${bill}/PLAN.md`]:
       "# Billing: the plan\n\nReverse lookups on the invoice from the first day, per thousand.\n\n## The invoice line\n\nledger-bot writes it; pat checks November's dry run.\n\n## The cutover\n\nBilling reads regions from geocoding instead of its own table, in the week pat chooses.\n",
     [`${bill}/STATUS.md`]:
       "# Billing\n\nThe invoice line is in the dry run. Regions still come from billing's own table until the cutover.\n",
-    [`${bill}/issues/schema.yaml`]:
-      "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\nproperties:\n  state:\n    enum: [todo, doing, blocked, done]\n  rank:\n    type: number\n",
-    [`${bill}/issues/invoice-per-thousand.md`]: ISSUES.invoice,
-    [`${bill}/issues/cutover-runbook.md`]: ISSUES.runbook,
-    [`${bill}/issues/region-mapping.md`]: ISSUES.regions,
     "scripts/check-links.ts":
       '// Every link in the notes resolves: run by .github/workflows/links.yml.\nimport { readFileSync } from "node:fs";\nimport { globSync } from "node:fs";\n\nlet bad = 0;\nfor (const f of globSync("**/*.md")) {\n  for (const [, href] of readFileSync(f, "utf8").matchAll(/\\]\\(([^)#]+)\\)/g))\n    if (!href.startsWith("http") && !globSync(new URL(href, `file:///${f}`).pathname.slice(1)).length) {\n      console.error(`${f}: ${href} doesn\'t resolve`);\n      bad++;\n    }\n}\nprocess.exit(bad > 0 ? 1 : 0);\n',
     ".github/workflows/links.yml":
@@ -1789,40 +1888,18 @@ await api(
   },
 );
 // old-indexer clears the old import before it's revoked: its issue is done, and stays credited to it.
-orbit(
-  oldIndexer,
-  "main",
-  "geocoding: the old gazetteer import is gone",
-  {
-    [`${geo}/issues/old-gazetteer.md`]: ISSUES.gazetteer
-      .replace("state: doing", "state: done")
-      .concat(
-        "\n## Notes\n\n- Monday, old-indexer: the nightly job and its table are deleted.\n",
-      ),
-  },
-  2 * D + 18 * H,
+note(2 * D + 18 * H);
+await api(
+  "POST",
+  `${OT}/issues/${issueOf("gazetteer")}/comments`,
+  { body: "The nightly job and its table are deleted." },
+  oldIndexer.token,
 );
-// builder-7 asks ines about the cache TTL in an issue (she answers it from her phone, mid-week).
-/** The cache TTL question, open, or with `notes` when answered. */
-const ttl = (state: string, notes: string[] = []) =>
-  issue(
-    {
-      state,
-      rank: 9,
-      assignees: ["ines"],
-      labels: ["question"],
-      parent: GA,
-    },
-    "Cache TTL: honor the provider's max-age?",
-    "The tile provider now sends max-age, from 10 minutes to a day. atlas caps everything at 10 minutes.\n\n- **honor:** keep tiles as long as the provider says. Fewer cold tiles; a corrected tile can take up to a day to show.\n- **cap-10-min:** keep the 10-minute cap. Corrections show fast; the cache stays colder.\n\nbuilder-7 recommends honor.\n\nDone when: ines has chosen.",
-    notes,
-  );
-orbit(
-  builder,
-  "main",
-  "geocoding: ask ines about the cache TTL",
-  { [`${geo}/issues/cache-ttl.md`]: ttl("todo") },
-  2 * D + 16 * H,
+await api(
+  "PATCH",
+  `${OT}/issues/${issueOf("gazetteer")}`,
+  { state: "closed", state_reason: "completed" },
+  oldIndexer.token,
 );
 // 2. scout measures against staging with its own script, writes the notebook, and closes its issue.
 orbit(
@@ -1832,15 +1909,23 @@ orbit(
   {
     "scripts/measure-latency.ts":
       '// scout\'s tool: 2,000 lookups an hour against atlas\'s staging, half forward and half reverse,\n// from three regions; writes the table in projects/geocoding/notebooks/latency.md.\nconst STAGING = "https://atlas.staging.example";\nexport async function measure(kind: "forward" | "reverse", n = 2000): Promise<number[]> {\n  const times: number[] = [];\n  for (let i = 0; i < n; i++) {\n    const t = performance.now();\n    await fetch(`${STAGING}/${kind === "reverse" ? "reverse?lat=51.5&lon=-0.12" : "?q=London"}`);\n    times.push(performance.now() - t);\n  }\n  return times.sort((a, b) => a - b);\n}\n',
-    [`${geo}/notebooks/latency.md`]:
-      "# Reverse lookup latency on staging\n\n*scout, measured with scripts/measure-latency.ts.*\n\nForward lookups are well under budget. Reverse lookups meet it at p95 and miss it at p99, nearly all of it the first lookup in a cold tile.\n\n## Method\n\n2,000 lookups an hour, half forward and half reverse, from three regions. Times are measured at the caller, so they include the network.\n\n## Results\n\n| Lookup | p50 | p95 | p99 |\n| --- | ---: | ---: | ---: |\n| Forward | 12 ms | 38 ms | 61 ms |\n| Reverse | 21 ms | 74 ms | 140 ms |\n| Reverse, warm tile | 9 ms | 22 ms | 35 ms |\n\n## Next\n\nWarm the busiest tiles before peak ([the issue](../issues/warm-tiles.md)).\n",
-    [`${geo}/issues/measure-p95.md`]: ISSUES.measure
-      .replace("state: doing", "state: done")
-      .concat(
-        "\n## Notes\n\n- Tuesday, scout: done; the numbers and the method are in [the latency notebook](../notebooks/latency.md).\n",
-      ),
+    [`${geo}/notebooks/latency.md`]: `# Reverse lookup latency on staging\n\n*scout, measured with scripts/measure-latency.ts.*\n\nForward lookups are well under budget. Reverse lookups meet it at p95 and miss it at p99, nearly all of it the first lookup in a cold tile.\n\n## Method\n\n2,000 lookups an hour, half forward and half reverse, from three regions. Times are measured at the caller, so they include the network.\n\n## Results\n\n| Lookup | p50 | p95 | p99 |\n| --- | ---: | ---: | ---: |\n| Forward | 12 ms | 38 ms | 61 ms |\n| Reverse | 21 ms | 74 ms | 140 ms |\n| Reverse, warm tile | 9 ms | 22 ms | 35 ms |\n\n## Next\n\nWarm the busiest tiles before peak (${ORG}/orbit#${issueOf("warm")}).\n`,
   },
   2 * D + 10 * H,
+);
+await api(
+  "POST",
+  `${OT}/issues/${issueOf("measure")}/comments`,
+  {
+    body: "Done: the numbers and the method are in projects/geocoding/notebooks/latency.md.",
+  },
+  scout.token,
+);
+await api(
+  "PATCH",
+  `${OT}/issues/${issueOf("measure")}`,
+  { state: "closed", state_reason: "completed" },
+  scout.token,
 );
 // 3. builder-7 opens atlas's pull request for radius search; ines asks for one change.
 git(A, "remote", "set-url", "origin", url("atlas", builder));
@@ -1861,7 +1946,7 @@ git(A, "push", "-q", "origin", "HEAD:refs/heads/feat/radius");
 await says(
   builder,
   "Finding the nearest named place within a radius, and its distance in meters.",
-  `${geo}/issues/radius-search.md`,
+  "radius",
   [
     "2 km is far enough: every city I tried answers within it. I haven't tried anywhere rural.",
     "Nobody calls nearest() without a radius yet, so giving it a default changes nothing for anyone. I searched atlas and orbit for callers and found two, and both pass one. I haven't searched the apps that use atlas from outside, and the access log doesn't record whether a radius was sent.",
@@ -1874,7 +1959,7 @@ const radiusPr = await api(
     title: "Radius search for reverse lookups",
     head: "feat/radius",
     base: "main",
-    body: "For orbit's [Radius search for reverse lookups](https://githost.example/geo/orbit/blob/main/projects/geocoding/issues/radius-search.md). The nearest named place within a radius, with its distance in meters. 2 km by default, pending ines's decision on the radius.",
+    body: `For ${ORG}/orbit#${issueOf("radius")}. The nearest named place within a radius, with its distance in meters. 2 km by default, pending ines's decision on the radius.`,
   },
   builder.token,
 );
@@ -1908,34 +1993,18 @@ commit(
 git(A, "push", "-q", "origin", "HEAD:refs/heads/feat/radius");
 // 4. builder-7 asks ines how far reverse lookups reach; ines answers the TTL from her phone, and
 // builder-7's next push follows the answer.
-const RADIUS = issue(
-  {
-    state: "todo",
-    rank: 10,
-    assignees: ["ines"],
-    labels: ["question"],
-    parent: GA,
-  },
-  "Reverse lookups: answer within 2 km, or 5?",
-  "Out at sea and in the desert, nothing is named within 2 km, and callers get a 404. scout's [latency notebook](../notebooks/latency.md) has the numbers.\n\n- **2 km:** a 404 says plainly that nothing is near, and the p95 stays at 74 ms.\n- **5 km:** fewer 404s, but the search reads about six times the index and the p95 nears the budget.\n\nbuilder-7 recommends 2 km.\n\nDone when: ines has chosen.",
+note(D + 18 * H);
+await api(
+  "POST",
+  `${OT}/issues/${issueOf("ttl")}/comments`,
+  { body: "Honor it. A corrected tile taking a day is fine for now." },
+  ines.token,
 );
-orbit(
-  builder,
-  "project/geocoding",
-  "geocoding: ask ines how far reverse lookups reach",
-  { [`${geo}/issues/reverse-radius.md`]: RADIUS },
-  D + 20 * H,
-);
-orbit(
-  ines,
-  "project/geocoding",
-  "geocoding: ines answers the cache TTL: honor",
-  {
-    [`${geo}/issues/cache-ttl.md`]: ttl("done", [
-      "Wednesday, ines: honor. A corrected tile taking a day is fine for now.",
-    ]),
-  },
-  D + 18 * H,
+await api(
+  "PATCH",
+  `${OT}/issues/${issueOf("ttl")}`,
+  { state: "closed", state_reason: "completed" },
+  ines.token,
 );
 orbit(
   builder,
@@ -1981,32 +2050,31 @@ orbit(
   D + 10 * H,
 );
 // The antimeridian issue's conversation: builder-7's question, scout's finding, ines's answer.
-const antiNotes = [
-  "Wednesday, builder-7: should a point at exactly 180° belong to the east side or the west?",
-  "Wednesday, scout: the provider puts 180° on the west side; Levuka's tile is on the east, so we need both.",
-  "Thursday, ines: search both sides whenever the window crosses the line; don't pick one.",
-];
-for (const [i, who] of [builder, scout, ines].entries())
-  orbit(
-    who,
-    "project/geocoding",
-    `geocoding: antimeridian, ${i === 2 ? "an answer" : i === 1 ? "what the provider does" : "a question"}`,
-    {
-      [`${geo}/issues/antimeridian.md`]: issue(
-        {
-          state: "doing",
-          rank: 3,
-          assignees: [builder.name],
-          labels: ["bug"],
-          parent: GA,
-        },
-        "Handle negative longitudes across the antimeridian",
-        "A point at 179.99 west finds nothing, though Levuka is 2 km away across the line.\n\nDone when: the search window wraps, with a test from both sides.",
-        antiNotes.slice(0, i + 1),
-      ),
-    },
-    D + 8 * H - i * 60,
-  );
+note(D + 8 * H);
+await api(
+  "POST",
+  `${OT}/issues/${issueOf("antimeridian")}/comments`,
+  {
+    body: "Should a point at exactly 180° belong to the east side or the west?",
+  },
+  builder.token,
+);
+await api(
+  "POST",
+  `${OT}/issues/${issueOf("antimeridian")}/comments`,
+  {
+    body: "The provider puts 180° on the west side; Levuka's tile is on the east, so we need both.",
+  },
+  scout.token,
+);
+await api(
+  "POST",
+  `${OT}/issues/${issueOf("antimeridian")}/comments`,
+  {
+    body: "Search both sides whenever the window crosses the line; don't pick one.",
+  },
+  ines.token,
+);
 // 6. Two agents push the antimeridian notebook on different branches; the second push names the first.
 const ANTI =
   "# Reverse lookups across the antimeridian\n\nA point at 179.99 east and one at 179.99 west are 2 km apart. The nearest-place search should find the same town from either side.\n\n| From | Expected | Found |\n| --- | --- | --- |\n| 179.99 E | Levuka | Levuka |\n| 179.99 W | Levuka | none |\n";
@@ -2035,7 +2103,7 @@ orbit(
   "AGENTS.md: say what done means",
   {
     "AGENTS.md":
-      '# Working in orbit\n\nRead the plan, then the status, then your issues. Claim an issue by adding yourself to its assignees, in a commit of your own. Work on your project\'s branch (project/<name>); main is merged from them by pull request.\n\nAn issue is done when its "Done when" holds. Close it with `state: done` and a last note saying what landed.\n\nAsk a person in an issue assigned to them and labeled question, not in a message.\n',
+      '# Working in orbit\n\nRead the plan, then the status, then your issues. Claim an issue by assigning yourself. Work on your project\'s branch (project/<name>); main is merged from them by pull request.\n\nAn issue is done when its "Done when" holds. Close it with a comment saying what merged.\n\nAsk a person in an issue assigned to them and labeled question, not in a message.\n',
   },
   D + H,
 );
@@ -2045,19 +2113,6 @@ await api(
   "/api/v3/agents/ines/old-indexer/revoke",
   undefined,
   ines.token,
-);
-// 9. ines reorders the geocoding board: warming the tile cache goes to the top.
-orbit(
-  ines,
-  "project/geocoding",
-  "geocoding: warm the tile cache first",
-  {
-    [`${geo}/issues/warm-tiles.md`]: ISSUES.warm.replace(
-      "rank: 4",
-      "rank: 0.5",
-    ),
-  },
-  18 * H,
 );
 // 10. planner opens orbit's pull request, project/geocoding into main; rhea approves, ines merges.
 orbit(
@@ -2093,42 +2148,15 @@ await api(
   { merge_method: "merge" },
   ines.token,
 );
-// 11. builder-7 claims the diacritics issue.
-orbit(
-  builder,
-  "project/geocoding",
-  "geocoding: builder-7 takes diacritics in street labels",
-  {
-    [`${geo}/issues/diacritics.md`]: ISSUES.diacritics.replace(
-      "rank: 5\n",
-      "rank: 5\nassignees: [builder-7]\n",
-    ),
-  },
-  3 * H,
-);
-// 12. ledger-bot marks the runbook blocked and asks pat which week to cut over.
-orbit(
-  ledgerBot,
-  "main",
-  "billing: the runbook waits on the cutover week; ask pat",
-  {
-    [`${bill}/issues/cutover-runbook.md`]: ISSUES.runbook.replace(
-      "state: doing",
-      "state: blocked",
-    ),
-    [`${bill}/issues/cutover-week.md`]: issue(
-      {
-        state: "todo",
-        rank: 4,
-        assignees: ["pat"],
-        labels: ["question"],
-      },
-      "Billing cutover: week 49 or week 50?",
-      "Billing moves its regions from its own table onto geocoding. The mapping is written and tested; the runbook waits on the week.\n\n- **week 49:** cut over next week. Reverse lookups launch on the 20th, so billing changes before them.\n- **week 50:** wait a week, so reverse lookups land first and the fleet changes once.\n\nledger-bot recommends week 50.\n\nDone when: pat has chosen, and the runbook says the week.",
-    ),
-  },
-  H,
-);
+// builder-7's fix for the labels closed its issue.
+for (const { work, number } of tracked)
+  if (work.key === "flicker")
+    await api(
+      "PATCH",
+      `${OT}/issues/${number}`,
+      { state: "closed", state_reason: "completed" },
+      builder.token,
+    );
 // The root status names atlas by commit, as of now.
 git(A, "fetch", "-q", "origin", "main");
 const atlasAt = git(A, "rev-parse", "--short=7", "FETCH_HEAD");
@@ -2137,7 +2165,7 @@ orbit(
   "main",
   "Status: where the launch stands",
   {
-    "STATUS.md": `# Status\n\nReverse geocoding is on track for the 20th. atlas at ${atlasAt} has forward lookups live; radius search is in review there.\n\n## Open questions\n\n- How far reverse lookups reach: [2 km or 5](projects/geocoding/issues/reverse-radius.md).\n\n## Projects\n\n- **geocoding:** plan v2 merged; warm tiles first, then the antimeridian.\n- **billing:** the invoice line is in the dry run; the runbook waits on pat's cutover week.\n\n## Main issues\n\n- [Reverse geocoding GA](issues/reverse-ga.md)\n- [Write the launch note](issues/launch-note.md)\n`,
+    "STATUS.md": `# Status\n\nReverse geocoding is on track for the 20th. atlas at ${atlasAt} has forward lookups live; radius search is in review there.\n\n## Open questions\n\n- How far reverse lookups reach: ${ORG}/orbit#${issueOf("reach")}.\n\n## Projects\n\n- **geocoding:** plan v2 merged; warm tiles first, then the antimeridian.\n- **billing:** the invoice line is in the dry run; the runbook waits on pat's cutover week.\n\n## Main issues\n\n- Reverse geocoding GA: ${ORG}/orbit#${issueOf("ga")}\n- Write the launch note: ${ORG}/orbit#${issueOf("note")}\n`,
   },
   30,
 );
@@ -2152,12 +2180,12 @@ await api(
 await says(
   migrator,
   "Checking that nothing still reads the old gazetteer's table.",
-  `${geo}/issues/old-gazetteer.md`,
+  "gazetteer",
 );
 await says(
   scout,
   "Warming the busiest 500 tiles at 07:00 in each region. The first region is done.",
-  `${geo}/issues/warm-tiles.md`,
+  "warm",
   [
     "December's busiest tiles are the same as November's. I only had November's logs to look at.",
     "07:00 is before the morning rush everywhere we serve. I took that from the London logs alone.",
@@ -2167,7 +2195,7 @@ await says(
 await says(
   builder,
   "Finding which fonts drop the accents from street labels at zoom 16.",
-  `${geo}/issues/diacritics.md`,
+  "diacritics",
   [
     "The fonts we ship all have the accented letters. I opened two of the five.",
   ],
@@ -2175,7 +2203,7 @@ await says(
 await says(
   builder,
   "Keeping the accents on street labels at zoom 16, while radius search is in review.",
-  `${geo}/issues/diacritics.md`,
+  "diacritics",
 );
 await says(
   planner,
@@ -2188,7 +2216,7 @@ await says(
 await says(
   ledgerBot,
   "Running November's usage through the new invoice line to see whether it adds up.",
-  `${bill}/issues/invoice-per-thousand.md`,
+  "invoice",
 );
 // atlas's wiki (program#395), the repository geo/atlas.wiki, as a team keeps one: started by an
 // agent through MCP (save_wiki_page makes the wiki on its first page, as GitHub's first page does in
@@ -2315,6 +2343,7 @@ const runners = await seedRunners({
   human: { name: human.name, token: human.token },
   org: ORG,
   issue: i1.number,
+  orbitIssue: issueOf("diacritics"),
 });
 writeFileSync(
   join(WORK, "seed.json"),
@@ -2331,6 +2360,7 @@ writeFileSync(
         health: i4.number,
         w3w: i5.number,
         fixed: i6.number,
+        orbit: issueOf("diacritics"),
       },
       pulls: {
         diacritics: pr.number,
@@ -2342,6 +2372,7 @@ writeFileSync(
         plan: plan2.number,
       },
       merged: { oid: merged.sha, method: "rebase" },
+      project: launch,
       runners,
       ...(ci !== undefined ? { ci } : {}),
       ...(seedNow === ""
@@ -2353,6 +2384,150 @@ writeFileSync(
   ),
 );
 console.log("SEEDED", human.name, human.token);
+
+/** geo's Project, with orbit's work (LAUNCH) and atlas's open questions and bugs, on a board by Status. */
+async function makeProject(): Promise<{ number: number; view: number }> {
+  type Field = { id: string; options: { id: string; name: string }[] };
+  const ids = await graphql<{
+    organization: { id: string };
+    orbit: { id: string };
+    atlas: { id: string };
+  }>(
+    'query($o:String!){organization(login:$o){id} orbit:repository(owner:$o,name:"orbit"){id} atlas:repository(owner:$o,name:"atlas"){id}}',
+    { o: ORG },
+  );
+  const { createProjectV2: made } = await graphql<{
+    createProjectV2: { projectV2: { id: string; number: number } };
+  }>(
+    "mutation($i:CreateProjectV2Input!){createProjectV2(input:$i){projectV2{id number}}}",
+    {
+      i: {
+        ownerId: ids.organization.id,
+        title: "Reverse geocoding launch",
+        repositoryId: ids.orbit.id,
+      },
+    },
+  );
+  const { id: projectId, number } = made.projectV2;
+  await graphql(
+    "mutation($i:LinkProjectV2ToRepositoryInput!){linkProjectV2ToRepository(input:$i){repository{id}}}",
+    { i: { projectId, repositoryId: ids.atlas.id } },
+  );
+  const newField = async (input: object): Promise<Field> =>
+    (
+      await graphql<{ createProjectV2Field: { projectV2Field: Field } }>(
+        "mutation($i:CreateProjectV2FieldInput!){createProjectV2Field(input:$i){projectV2Field{... on ProjectV2Field{id} ... on ProjectV2SingleSelectField{id options{id name}}}}}",
+        { i: { projectId, ...input } },
+      )
+    ).createProjectV2Field.projectV2Field;
+  const area = await newField({
+    dataType: "SINGLE_SELECT",
+    name: "Area",
+    singleSelectOptions: [
+      { name: "Launch", color: "PURPLE", description: "" },
+      { name: "Geocoding", color: "BLUE", description: "" },
+      { name: "Billing", color: "GREEN", description: "" },
+    ],
+  });
+  const start = await newField({ dataType: "DATE", name: "Start" });
+  const due = await newField({ dataType: "DATE", name: "Due" });
+  const {
+    organization: {
+      projectV2: { field: status },
+    },
+  } = await graphql<{ organization: { projectV2: { field: Field } } }>(
+    'query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}',
+    { o: ORG, n: number },
+  );
+  const option = (f: Field, name: string) =>
+    must(
+      f.options.find((o) => o.name === name),
+      `the option ${name}`,
+    ).id;
+  const add = async (
+    contentId: string,
+    w: Pick<Work, "status" | "area" | "start" | "due">,
+  ) => {
+    const { addProjectV2ItemById: added } = await graphql<{
+      addProjectV2ItemById: { item: { id: string } };
+    }>(
+      "mutation($i:AddProjectV2ItemByIdInput!){addProjectV2ItemById(input:$i){item{id}}}",
+      { i: { projectId, contentId } },
+    );
+    for (const [field, value] of [
+      [status, { singleSelectOptionId: option(status, w.status) }],
+      [area, { singleSelectOptionId: option(area, w.area) }],
+      [start, w.start === undefined ? undefined : { date: day(w.start) }],
+      [due, w.due === undefined ? undefined : { date: day(w.due) }],
+    ] as const)
+      if (value !== undefined)
+        await graphql(
+          "mutation($i:UpdateProjectV2ItemFieldValueInput!){updateProjectV2ItemFieldValue(input:$i){projectV2Item{id}}}",
+          { i: { projectId, itemId: added.item.id, fieldId: field.id, value } },
+        );
+  };
+  // atlas's own issues sit among orbit's, so both repositories show at the top of each column.
+  const FROM_ATLAS = [
+    [i2, "Todo", 1],
+    [i1, "In Progress", 2],
+    [i3, "Todo", 5],
+    [i4, "Done", 8],
+  ] as const;
+  for (const [n, { work, id }] of tracked.entries()) {
+    for (const [from, s, before] of FROM_ATLAS)
+      if (before === n)
+        await add(from.node_id, { status: s, area: "Geocoding" });
+    await add(id, work);
+  }
+  const { createProjectV2View: view } = await graphql<{
+    createProjectV2View: { projectV2View: { number: number } };
+  }>(
+    "mutation($i:CreateProjectV2ViewInput!){createProjectV2View(input:$i){projectV2View{number}}}",
+    {
+      i: {
+        projectId,
+        name: "Board",
+        layout: "BOARD_LAYOUT",
+        // Every item has a Status, so No Status would be an empty first column.
+        configuration: { columns: { hidden: ["none"] } },
+      },
+    },
+  );
+  await graphql(
+    "mutation($i:CreateProjectV2ViewInput!){createProjectV2View(input:$i){projectV2View{number}}}",
+    {
+      i: {
+        projectId,
+        name: "Roadmap",
+        layout: "ROADMAP_LAYOUT",
+        configuration: {
+          roadmap: {
+            startFieldId: start.id,
+            targetFieldId: due.id,
+            zoom: "MONTH",
+          },
+        },
+      },
+    },
+  );
+  // Every Project starts with a table, called View 1 until somebody names it.
+  const first = await graphql<{
+    organization: { projectV2: { view: { id: string } } };
+  }>(
+    "query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){view(number:1){id}}}}",
+    { o: ORG, n: number },
+  );
+  await graphql(
+    "mutation($i:UpdateProjectV2ViewInput!){updateProjectV2View(input:$i){projectV2View{id}}}",
+    {
+      i: {
+        viewId: first.organization.projectV2.view.id,
+        name: "Table",
+      },
+    },
+  );
+  return { number, view: view.projectV2View.number };
+}
 
 /**
  * A run of CI that fails, run for real by serve's runner (crates/runner): builder-7 pushes a workflow to

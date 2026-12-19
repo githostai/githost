@@ -69,7 +69,6 @@ const CONNECTOR_TOOLS = [
   "program_status",
   "record",
   "project",
-  "board",
   "projects",
   "project_view",
   "search",
@@ -526,7 +525,7 @@ export async function run(t: Helpers): Promise<void> {
     return r.json;
   };
 
-  // The old gateway's reads of a blob, the log and a board were routes; the system leaves them to
+  // The old gateway's reads of a blob and the log were routes; the system leaves them to
   // MCP's tools and GitHub's contents and commits.
   /** A file at the default branch: its blob id and text. */
   const blobAt = async (repo: string, path: string) => {
@@ -539,15 +538,6 @@ export async function run(t: Helpers): Promise<void> {
     return {
       oid: f.sha,
       content: Buffer.from(f.content, "base64").toString("utf8"),
-    };
-  };
-  /** A project's board as MCP's `board` tool reads it. */
-  const boardAt = async (repo: string, project: string) => {
-    const r = await toolCall(bearer(agent), "board", { repo, path: project });
-    const bad = r.result?.isError === true;
-    return {
-      status: bad ? 404 : 200,
-      json: (bad ? {} : r.result?.structuredContent) as { columns?: unknown },
     };
   };
 
@@ -1085,7 +1075,7 @@ export async function run(t: Helpers): Promise<void> {
       );
       eq(dots.result?.isError, true, "a project path with .. is refused");
 
-      // A project with a plan and a board, set up by the agent.
+      // A project with a plan, set up by the agent.
       const cfg = await blobAt(repo, `.githost/config`);
       const seeded = await toolCall(bearer(agent), "commit_files", {
         repo,
@@ -1096,7 +1086,7 @@ export async function run(t: Helpers): Promise<void> {
             path: ".githost/config",
             base: cfg.oid,
             content:
-              "status: STATUS.md\nplan: PLAN.md\nprojects: [projects/]\nissues: issues/\n",
+              "status: STATUS.md\nplan: PLAN.md\nprojects: [projects/]\n",
           },
           {
             path: "projects/alpha/STATUS.md",
@@ -1108,11 +1098,6 @@ export async function run(t: Helpers): Promise<void> {
             base: null,
             content: "# Plan\n\n## Measure\n\nFirst.\n\n## Ship\n\nThen.\n",
           },
-          {
-            path: "projects/alpha/issues/a-1.md",
-            base: null,
-            content: `---\nstate: doing\nassignees: [${owner.name}]\n---\n# Gauge the load\n`,
-          },
         ],
       });
       expect(
@@ -1120,20 +1105,18 @@ export async function run(t: Helpers): Promise<void> {
         `seed the project: ${seeded.result?.content[0]?.text}`,
       );
       await until(
-        () => boardAt(repo, "projects/alpha"),
-        (r) => r.status === 200 && r.json.columns !== undefined,
-        "the project's board",
+        () =>
+          call("GET", `/api/repos/${repo}/projects?path=projects/alpha`, {
+            auth: bearer(agent),
+          }),
+        (r) => r.status === 200,
+        "the project's page",
       );
       type Shown = {
         project: string;
         page: string;
-        board_page: string;
         status: { opening: string };
         plan: { outline: string[] };
-        board: {
-          columns: { value: string | null; count: number }[];
-          doing: { title: string; assignees: string[] }[];
-        } | null;
         changed: { subject: string }[];
         seen_at: string | null;
         mark_seen: { thing: string; at: number } | null;
@@ -1154,16 +1137,10 @@ export async function run(t: Helpers): Promise<void> {
       const p1 = await project();
       expect(
         p1.status.opening.includes("Alpha is measuring.") &&
-          p1.page.endsWith(`/${repo}/projects/projects/alpha`) &&
-          p1.board_page.endsWith(`/${repo}/board/projects/alpha`),
-        `the project's opening and links: ${JSON.stringify(p1).slice(0, 400)}`,
+          p1.page.endsWith(`/${repo}/projects/projects/alpha`),
+        `the project's opening and link: ${JSON.stringify(p1).slice(0, 400)}`,
       );
       eq(p1.plan.outline, ["Measure", "Ship"], "the plan's outline");
-      eq(
-        p1.board?.doing.map((d) => [d.title, d.assignees]),
-        [["Gauge the load", [owner.name]]],
-        "Doing, with who has it",
-      );
       expect(
         p1.changed.some((c) => c.subject === "a project") &&
           p1.seen_at === null &&
@@ -1196,7 +1173,7 @@ export async function run(t: Helpers): Promise<void> {
         `seen: nothing new since: ${JSON.stringify([p3.seen_at, p3.changed])}`,
       );
       // "Every row links to its page" (show_open's description, apps/mcp/src/tools/view-tools.ts):
-      // an issue file's mention row too, from the notification's subject.html_url.
+      // a mention's row too, from the notification's subject.html_url.
       expect(
         /^https?:\/\//.test(row.page),
         `the row links to its page: ${row.page}`,
