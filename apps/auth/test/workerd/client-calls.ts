@@ -276,6 +276,14 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.postLeaked(access, ref, f.body);
   },
+  "POST /credentials/end-before": (
+    f: Fixture<Credential.EndBeforeBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.postEndBefore(access, ref, f.body);
+  },
   "POST /tokens/made-by": (
     f: Fixture<{ readonly memberId: number }, unknown>,
     sent: Sent[],
