@@ -301,7 +301,6 @@ function checkReserve(body: Usage.ReserveBody): void {
  */
 function reserve(
   sql: SqlStorage,
-  tenantId: number,
   body: Usage.ReserveBody,
   largest: readonly LargestRepo[],
   now: number,
@@ -408,7 +407,7 @@ function reserve(
     expiresAt: now + RESERVATION_TTL_MS,
   });
   return {
-    reservationId: reservationId(tenantId, held.reservationId),
+    reservationId: "r" + String(held.reservationId),
     warnings: warningsOf(limits, metersOf(sql, now)),
     notice: storageNotice(limits, before.storageBytes),
   };
@@ -420,20 +419,11 @@ function randomId(): number {
   return (high >>> 11) * 2 ** 32 + low;
 }
 
-/** A reservation's id: the Tenant that gave it and its row key there, `r<tenantId>-<key>`. */
-const reservationId = (tenantId: number, key: number): string =>
-  "r" + String(tenantId) + "-" + String(key);
-
-/**
- * The row key of a reservation this Tenant gave; undefined for another's. A push that started
- * before its repository was transferred settles at the new owner's Tenant, naming the old one's.
- */
-function reservationKey(tenantId: number, id: string): number | undefined {
-  const m = /^r(\d{1,16})-(\d{1,16})$/.exec(id);
-  const key = Number(m?.[2]);
-  return m !== null && Number(m[1]) === tenantId && Number.isSafeInteger(key)
-    ? key
-    : undefined;
+/** A reservation id's row key ("r12" → 12); undefined when it isn't one. */
+function reservationKey(id: string): number | undefined {
+  if (!/^r[1-9][0-9]{0,15}$/.test(id)) return undefined;
+  const n = Number(id.slice(1));
+  return Number.isSafeInteger(n) ? n : undefined;
 }
 
 function checkSettle(body: Usage.SettleBody): void {
@@ -455,13 +445,13 @@ function checkSettle(body: Usage.SettleBody): void {
  * payer's stored bytes just crossed 80% or 100% of its plan: once a crossing, so again only after
  * they went back under.
  *
- * What makes a repeat a no-op: a reservation of this Tenant's is there until its settle takes it,
- * and no two settles name the same one, so a settle that doesn't find it was applied before. Any
- * other change is recorded by its `id`. A total is written only when it changes.
+ * What makes a repeat a no-op: a reservation is there until its settle takes it, and no two
+ * settles name the same one, so a settle that doesn't find it was applied before. Any other change
+ * is recorded by its `id`. A total is written only when it changes, but a repository counted here
+ * has its row from the start.
  */
 function settle(
   sql: SqlStorage,
-  tenantId: number,
   body: Usage.SettleBody,
   now: number,
 ): StorageCrossing | null {
@@ -469,7 +459,7 @@ function settle(
   const key =
     body.reservationId === undefined
       ? undefined
-      : reservationKey(tenantId, body.reservationId);
+      : reservationKey(body.reservationId);
   const held =
     key === undefined ? undefined : UsageSql.deleteReservation(sql, key);
   const first =
@@ -479,7 +469,8 @@ function settle(
   if (!first) return null;
   const repos = body.repos ?? (held !== undefined && held.repo === 1 ? 1 : 0);
   const before = UsageSql.selectTotals(sql).storageBytes;
-  if (body.bytes !== 0) UsageSql.addRepoBytes(sql, body.repoId, body.bytes);
+  if (body.bytes !== 0 || repos === 1)
+    UsageSql.addRepoBytes(sql, body.repoId, body.bytes);
   const released =
     body.gone === true ? UsageSql.deleteRepoBytes(sql, body.repoId) : 0;
   const bytes = body.bytes - released;

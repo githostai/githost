@@ -2131,7 +2131,6 @@ class TenantDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const sql = access.context.sql;
     const storage = access.context.storage;
-    const { tenantId } = access.context.entity;
     const now = Date.now();
     switch (key) {
       case "POST /usage/reserve": {
@@ -2158,7 +2157,7 @@ class TenantDomain extends DurableObject<Env> {
                 "deleted repository " + String(r.repoId),
               bytes: r.bytes,
             }));
-            return UsageOps.reserve(sql, tenantId, body, largest, now);
+            return UsageOps.reserve(sql, body, largest, now);
           }),
         );
       }
@@ -2166,7 +2165,7 @@ class TenantDomain extends DurableObject<Env> {
         const body = settleOf(await readObject(request));
         // A crossing of 80% or 100% of the plan's storage is queued with the change that made it.
         storage.transactionSync(() => {
-          const crossed = UsageOps.settle(sql, tenantId, body, now);
+          const crossed = UsageOps.settle(sql, body, now);
           if (crossed === null) return;
           QueueSql.enqueue(
             sql,
