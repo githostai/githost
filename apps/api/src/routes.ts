@@ -276,6 +276,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/accounts/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{admin?, fullName?, bio?, token?, restore?, placeholder?}: a person or an agent put back from a backup (scripts/backup.ts), by the name GET /api/admin/accounts/:name exports it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/restore with S(api, admin) (1), its creator by login and its grant to come empty, and no token when the caller is the instance's restore; or, with placeholder, its POST /agents/placeholders (1), already retired, for a backup's history to name. 201 {name, kind, admin, id, type, owner, token, restore?, message?}; 400 a name, 409 taken, 422 no such owner.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:name/revoke",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 404 for no such live account.",
+  },
+  {
+    aspect: "admin",
     method: "POST",
     path: "/api/principals",
     accepts: [raw],
@@ -327,7 +345,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, permission, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
+      "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
   },
   // An organization as a backup reads it and a restore puts it back (admin/admin-orgs.ts).
   {

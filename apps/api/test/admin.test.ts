@@ -613,7 +613,7 @@ describe("an administrator's connectivity check (GET /api/admin/repos/:repo/chec
 
 describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:login)", () => {
   const PIN = "/api/admin/repos/" + encodeURIComponent("acceptance/pin");
-  const grant = { role: "writer", refs: ["main"], paths: ["docs"] };
+  const grant = { role: "write", refs: ["main"], paths: ["docs"] };
 
   it("restores a person's and an agent's grant with no invitation, on the Tenant's restore route", async () => {
     const w = fakeWorld();
@@ -625,8 +625,7 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
     expect(person.status).toBe(200);
     expect(person.body).toEqual({
       name: "acceptance-agents",
-      role: "writer",
-      permission: "write",
+      role: "write",
       refs: ["refs/heads/main"],
       paths: ["docs"],
       restore: true,
@@ -661,8 +660,7 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
     );
     expect(agent.body).toEqual({
       name: "acceptance-agents/w",
-      role: "writer",
-      permission: "maintain",
+      role: "maintain",
       refs: null,
       paths: null,
       restore: true,
@@ -755,6 +753,18 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
         .status,
     ).toBe(400);
     expect(w.sent.filter((s) => s.to === "tenant")).toHaveLength(sent);
+  });
+
+  it("refuses the old role names, which no backup made since the fold holds", async () => {
+    const w = fakeWorld();
+    for (const role of ["reader", "writer"]) {
+      const r = await call(w, "PUT", PIN + "/grants/mona", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: { role },
+      });
+      expect([role, r.status]).toEqual([role, 400]);
+    }
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(false);
   });
 
   it("refuses a field it would ignore, and grants nothing", async () => {
@@ -1271,6 +1281,49 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
     );
     expect(agent.status).toBe(200);
     expect(w.sent.at(-1)?.name).toBe("a" + String(2 ** 40 + 1));
+  });
+
+  it("is the same at POST /api/admin/accounts/:name/revoke, for administrators only", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const r = await call(w, "POST", "/api/admin/accounts/Mona/revoke", {
+      auth,
+    });
+    expect([r.status, r.body]).toEqual([
+      200,
+      {
+        login: "Mona",
+        organizations_without_owner: [],
+        more: false,
+        complete: true,
+      },
+    ]);
+    expect(w.sent.at(-1)?.path).toBe("/revoke");
+    const agent = await call(
+      w,
+      "POST",
+      "/api/admin/accounts/" +
+        encodeURIComponent("acceptance-agents/w") +
+        "/revoke",
+      { auth },
+    );
+    expect(agent.status).toBe(200);
+    expect(w.sent.at(-1)?.name).toBe("a" + String(2 ** 40 + 1));
+    const other = fakeWorld();
+    const refused = await call(
+      other,
+      "POST",
+      "/api/admin/accounts/mona/revoke",
+      {
+        auth: "Bearer " + other.accounts.person.token,
+      },
+    );
+    expect(refused.status).toBe(403);
+    expect(other.sent.some((s) => s.path === "/revoke")).toBe(false);
+    expect(
+      (await call(w, "GET", "/api/admin/accounts/mona/revoke", { auth }))
+        .status,
+    ).toBe(405);
   });
 
   it("answers 404 for no such account, without asking any Account", async () => {

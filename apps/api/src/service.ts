@@ -10,6 +10,7 @@ import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import * as Acceptance from "./acceptance/acceptance.ts";
 import * as AcceptanceOps from "./acceptance/acceptance-ops.ts";
 import * as AdminAccounts from "./admin/admin-accounts.ts";
+import * as AdminRestoredAccounts from "./admin/admin-restored-accounts.ts";
 import * as LegacyAccounts from "./rest/legacy-accounts-ops.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
 import * as AdminBackup from "./admin/admin-backup.ts";
@@ -285,9 +286,22 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
         : notAllowed();
   if (s[0] === "projects") return await routeAdminProjects(call, s.slice(1));
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
+  // One account as a backup carries it, and put back from one (an agent's `owner/name` as one
+  // segment, `owner%2Fname`).
   if (s.length === 2 && s[0] === "accounts" && s[1] !== undefined)
     return get
       ? await AdminAccountBackup.getAdminAccount(call, s[1])
+      : routing.request.method === "PUT"
+        ? await AdminRestoredAccounts.putRestoredAccount(call, s[1])
+        : notAllowed();
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "revoke"
+  )
+    return routing.request.method === "POST"
+      ? await AdminAccounts.postAccountRevoke(call, s[1])
       : notAllowed();
   if (s.length === 2 && s[0] === "export" && s[1] === "accounts")
     return get ? await AdminLists.getAccountsExport(call) : notAllowed();
@@ -2527,7 +2541,7 @@ async function routePrincipals(routing: ApiRouting): Promise<Response> {
   const [name, token] = s;
   if (s.length === 2 && name !== undefined && token === "token")
     return routing.request.method === "DELETE"
-      ? await AdminAccounts.deletePrincipalToken(adminCall(routing), name)
+      ? await AdminAccounts.postAccountRevoke(adminCall(routing), name)
       : notAllowed();
   return notFound();
 }

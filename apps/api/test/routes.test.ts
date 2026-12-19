@@ -2998,6 +2998,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "PUT",
+    route: "/api/admin/accounts/:name",
+    name: "a site administrator's person, an administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "PUT", "/api/admin/accounts/octocat", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: { admin: true },
+      });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/accounts/:name/revoke",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/accounts/mona/revoke", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
     method: "DELETE",
     route: "/api/principals/:name/token",
     name: "a site administrator not yet verified",
@@ -5465,11 +5492,13 @@ describe("each route's subrequest bound", () => {
         3 + AdminOrgs.ROUTE_CALLS.restoreMember,
       "POST /api/admin/accounts/:login/identities": 4,
       "DELETE /api/principals/:name/token": 6,
+      "POST /api/admin/accounts/:name/revoke": 6,
       "GET /api/admin/orgs/without-owner": 4 + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
         5 + AdminOwners.BOUNDS.settled,
       "PUT /api/admin/accounts/:login/grant": 8,
       "POST /api/principals": 6,
+      "PUT /api/admin/accounts/:name": 6,
       "POST /api/admin/pitr": 9,
       "GET /api/admin/backup": 5,
       "GET /api/admin/projects": 5,
