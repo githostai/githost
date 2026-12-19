@@ -38,6 +38,7 @@ import * as MadeRepos from "./made-repos.ts";
 import * as OwnersOps from "./owners-ops.ts";
 import * as OwnersSql from "./owners-sql.ts";
 import * as ReachSql from "./reach-sql.ts";
+import * as ReachToldOps from "./reach-told-ops.ts";
 import {
   MAX_BULK_GRANTS,
   MAX_CHAIN,
@@ -1589,12 +1590,19 @@ function writeAccess(
       const invite = ReachSql.removeRepoInvitationOf(sql, repoId, accountId);
       if (invite !== undefined)
         ViewsOps.uninvited(context, accountId, invite, now);
+      const from = ReachSql.selectAccess(sql, repoId, accountId)?.role ?? null;
       ReachSql.putAccess(
         sql,
         repoId,
         accountId,
         grant,
         root !== undefined ? root : giverRoot(access),
+      );
+      ReachToldOps.queue(
+        access,
+        repoId,
+        { accountId, from, to: grant.role },
+        now,
       );
       ReachAskersOps.changed(context);
       ViewsOps.standingChanged(context, accountId, now);
@@ -1725,8 +1733,11 @@ function removeAccess(
       invite === undefined
         ? null
         : ViewsOps.uninvited(context, accountId, invite, now);
+    const from =
+      ReachSql.selectAccess(context.sql, repoId, accountId)?.role ?? null;
     const held =
       ReachSql.removeAccess(context.sql, repoId, accountId) !== undefined;
+    ReachToldOps.queue(access, repoId, { accountId, from, to: null }, now);
     // An agent another agent made reaches what its maker does: taken off, it's kept out until it's
     // given a role here again.
     const shut =
@@ -2765,6 +2776,15 @@ async function accept(
       return { accountId: m.accountId, role: m.role, state: "active" };
     }
     if (row.repoId !== null && row.role !== "owner" && row.role !== "member") {
+      const from =
+        ReachSql.selectAccess(context.sql, row.repoId, row.inviteeId)?.role ??
+        null;
+      ReachToldOps.queue(
+        access,
+        row.repoId,
+        { accountId: row.inviteeId, from, to: row.role },
+        now,
+      );
       ReachSql.putAccess(
         context.sql,
         row.repoId,
