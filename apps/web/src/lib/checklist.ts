@@ -1,7 +1,6 @@
 /**
- * Convert to issue on an issue file's page: each unticked checklist line in its rendered text gets
- * a small form that posts the line, as written, to promote (docs/api/record.md), which makes it a
- * child issue. The engine renders the Markdown, so the lines are read from the text as written and
+ * Convert to sub-issue on an issue's page: each unticked checklist line in its rendered text gets a
+ * small form that posts the line, as written, to promote, which makes it an issue of its own. The engine renders the Markdown, so the lines are read from the text as written and
  * paired, in order, with the unticked boxes in the HTML. When the two don't pair one for one (a
  * list in a quote, a truncated text), no line gets a form: never a form on the wrong line.
  */

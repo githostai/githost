@@ -403,10 +403,24 @@ describe("an agent's goal", () => {
     await rest({});
     expect(await goalState()).toBe("idle");
     expect(await heard()).toBe(1);
-    // Its next turn works on it again, so the next stop is said too.
+    // A turn that answers a message isn't work taken up again, nor is waiting on an answer: still
+    // idle, and nobody hears of it twice.
     expect((await turn({ usedTool: true })).body).toMatchObject({
-      goal: { state: "working" },
+      goal: { state: "idle" },
     });
+    await rest({ as: "waiting", on: ["message", "mention"] });
+    expect(await goalState()).toBe("idle");
+    await rest({});
+    expect(await heard()).toBe(1);
+    // Waiting on work of its own says it was: the next stop with nothing pending is a new one.
+    for (const on of ["review", "check", "merge", "watch"]) {
+      await rest({ as: "waiting", on: ["message", on] });
+      expect(await goalState(), on).toBe("working");
+      if (on !== "watch")
+        await inAgent((c) =>
+          GoalSql.setState(c.sql, AGENT, "idle", Date.now()),
+        );
+    }
     await turn({ usedTool: false });
     await rest({ as: "stalled" });
     expect(await heard()).toBe(2);
@@ -536,6 +550,7 @@ describe("an agent's goal", () => {
       plain: await rowsOf(() => turn(null)),
       rest: await rowsOf(() => rest(waiting)),
       again: await rowsOf(() => rest(waiting)),
+      idle: await rowsOf(() => rest({ version: 2, as: "idle" })),
     };
     // A plain turn reads the goal and writes nothing: what it reads is what any request here does.
     const floor = turns.plain[0];
@@ -554,6 +569,8 @@ describe("an agent's goal", () => {
       plain: [0, 0],
       rest: [2, 1],
       again: [2, 0],
+      // Its state, its rest, its home told, and the word to whoever set the goal.
+      idle: [17, 9],
     });
   });
 });

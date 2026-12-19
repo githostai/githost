@@ -7,6 +7,8 @@ import * as Prices from "../usage/prices.ts";
 import * as Budget from "./budget.ts";
 
 const DAY_MS = 86_400_000;
+/** What's spent is told on (to an agent's home, an issue's or a rule's repository) at most this often. */
+const SPEND_EVERY_MS = 5 * 60_000;
 /** Spending is summed in slots this long, and its pace is read from them. */
 const SLOT_MS = 300_000;
 /** The slots the pace by the hour is taken over: the latest hour it was working. */
@@ -447,6 +449,7 @@ export type {
   LedgerUsed as Used,
 };
 export {
+  SPEND_EVERY_MS,
   CLOSED,
   DAY_MS,
   SLOT_MS,
