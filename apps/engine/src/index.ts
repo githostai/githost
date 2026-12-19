@@ -422,7 +422,7 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
           status: 400,
           type: "contract",
           message:
-            'a deploy is {version, outcome: "held" | "rolled_back", why}: why null when it held, a sentence when it rolled back',
+            'a deploy is {version, outcome: "held" | "failed", why}: why null when it held, a sentence when it failed',
         });
       return Response.json(await domain.deployed(body), { status: 201 });
     }
