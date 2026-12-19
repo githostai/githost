@@ -114,7 +114,6 @@ const unusedDirectory: Repo.Ports["directory"] = {
   placeholders: () => Promise.resolve(new Map()),
   codeOwners: unused,
   logins: unused,
-  ended: unused,
   siteAdmins: unused,
   askHearers: unused,
   takenNames: unused,
@@ -285,6 +284,7 @@ async function world(): Promise<World> {
         owns: () => Promise.resolve(false),
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),
+        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
       },
       directory: {

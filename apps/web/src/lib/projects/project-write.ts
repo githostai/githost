@@ -6,6 +6,8 @@
 // - `op=move`: the item's place (after an item, or the top) and, across columns or lanes, their
 //   values, in one PATCH with `expect`. Its answer's `before` is Undo, carried in the address and
 //   then in Undo's form: nothing is kept on the server.
+//   A drop in another person's lane assigns the issue in the same PATCH; the Project asks its
+//   repository as the viewer.
 // - `op=set`: N field values in one PATCH with one `expect`, each read by its field's kind, so the
 //   Project's fields are read first.
 // - `op=add`: an issue or pull request it names (`owner/repo#12`, or its address; the directory finds
@@ -36,8 +38,10 @@ import type {
   FramedItem,
   ItemPatch,
   ItemVal,
+  ProjectPerson,
   ValueSet,
 } from "@githost/repo/projects";
+import { contentFacts } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -54,6 +58,7 @@ import {
   writeFormOf,
   type AddBatchForm,
   type AddForm,
+  type Assign,
   type ArchiveForm,
   type ColumnForm,
   type FieldForm,
@@ -89,6 +94,7 @@ const patchOf = (
   sets: readonly ValueSet[],
   position: ItemPatch["position"],
   expect: number | undefined,
+  assignees?: ItemPatch["assignees"],
 ): ItemPatch => ({
   values: sets,
   named: [],
@@ -96,7 +102,33 @@ const patchOf = (
   draft: null,
   position,
   expect: expect ?? null,
+  assignees,
 });
+
+/** Who a write put on the item's issue and who it took off, from what the Project answered. */
+function reassigned(c: ChangedItem): {
+  readonly on: readonly ProjectPerson[];
+  readonly off: readonly ProjectPerson[];
+} {
+  const was = c.before.assignees;
+  if (was === undefined) return { on: [], off: [] };
+  const now = contentFacts(c.item.content)?.assignees ?? [];
+  const without = (
+    all: readonly ProjectPerson[],
+    others: readonly ProjectPerson[],
+  ) => all.filter((p) => !others.some((o) => o.id === p.id));
+  return { on: without(now, was), off: without(was, now) };
+}
+
+/** " and assigned it to mara in place of rhea"; "" when no one changed. */
+function assignedSaid(c: ChangedItem): string {
+  const names = (people: readonly ProjectPerson[]): string =>
+    people.map((p) => p.login).join(" and ");
+  const { on, off } = reassigned(c);
+  if (on.length === 0)
+    return off.length === 0 ? "" : ` and unassigned ${names(off)}`;
+  return ` and assigned it to ${names(on)}${off.length === 0 ? "" : ` in place of ${names(off)}`}`;
+}
 
 const fieldsOf = (fields: readonly FieldVal[]): ReadonlyMap<number, FieldVal> =>
   new Map(fields.map((f) => [f.fieldId, f]));
@@ -117,7 +149,7 @@ function holds(
 }
 
 /** Where a move left the item, as the outcome says it. */
-function movedSaid(form: MoveForm, now: FramedItem): string {
+function movedSaid(form: MoveForm, now: ChangedItem): string {
   const fields = fieldsOf(now.fields);
   const title = `“${itemTitle(now.item)}”`;
   const field = form.field === undefined ? undefined : fields.get(form.field);
@@ -126,7 +158,7 @@ function movedSaid(form: MoveForm, now: FramedItem): string {
       ? undefined
       : keyName(field, keyOn(now.item, field.fieldId));
   if (form.undo)
-    return `Put ${title} back${column === undefined ? "" : ` in ${column}`}.`;
+    return `Put ${title} back${column === undefined ? "" : ` in ${column}`}${assignedSaid(now)}.`;
   const crossed = form.values.some((v) => v.fieldId === form.field);
   const others = form.values
     .filter((v) => v.fieldId !== form.field)
@@ -148,7 +180,7 @@ function movedSaid(form: MoveForm, now: FramedItem): string {
     others.length === 0
       ? ""
       : ` and set ${holds(now.item, fields, others, "to")}`;
-  return `Moved ${title}${where === "" ? "" : " " + where}${set}.`;
+  return `Moved ${title}${where === "" ? "" : " " + where}${set}${assignedSaid(now)}.`;
 }
 
 /**
@@ -195,7 +227,7 @@ async function move(
       a,
       projectId,
       form.item,
-      patchOf(v.sets, position, form.expect),
+      patchOf(v.sets, position, form.expect, form.assign),
     ),
   );
   const ids = [
@@ -221,7 +253,16 @@ const undoOf = (c: ChangedItem): Outcome["undo"] => ({
     fieldId: b.fieldId,
     key: keyOfValue(b.value),
   })),
+  assign: backOf(c),
 });
+
+/** Those a write took off, put back, and those it put on, taken off; undefined when it changed no one. */
+function backOf(c: ChangedItem): Assign | undefined {
+  const { on, off } = reassigned(c);
+  return on.length === 0 && off.length === 0
+    ? undefined
+    : { add: off.map((p) => p.id), remove: on.map((p) => p.id) };
+}
 
 /**
  * An `op=set` value as the PATCH sets it, read by its field's kind; a reason for one no Project

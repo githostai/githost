@@ -529,6 +529,16 @@ async function importRoute(
   return json(issue, status);
 }
 
+/** @route POST /api/v3/repos/:owner/:repo/issues/import/links */
+async function importLinksRoute(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const { deps, body } = await writing(call);
+  return json(await Issues.linkImported(deps, owner, name, body));
+}
+
 /**
  * @route PUT /api/v3/repos/:owner/:repo/issues/:number/lock
  * @route DELETE /api/v3/repos/:owner/:repo/issues/:number/lock
@@ -687,6 +697,7 @@ export {
   listMilestones,
   listReactions,
   listRepoComments,
+  importLinksRoute,
   importRoute,
   lockRoute,
   milestoneRoute,

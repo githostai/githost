@@ -21,8 +21,8 @@ GitHub's GraphQL API, the subset `gh` sends (pinned gh 2.107.0: repo view/clone/
 | Limit                                                                                                                                       | Value                                                                  | Error `type`                                            |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------- |
 | `first` or `last` on a connection whose `nodes` or `edges` are selected                                                                     | required, 1–100                                                        | `MISSING_PAGINATION_BOUNDARIES`, `EXCESSIVE_PAGINATION` |
-| Nodes: each connection's `first`/`last` times its parents' (`first: 0` asks a count alone, with no nodes below it)                             | ≤ 500,000, GitHub's own                                                 | `MAX_NODE_LIMIT_EXCEEDED`                               |
-| Depth (introspection exempt)                                                                                                                | ≤ 12                                                                   | `MAX_DEPTH_EXCEEDED`                                    |
+| Nodes: each connection's `first`/`last` times its parents' (`first: 0` asks a count alone, with no nodes below it)                          | ≤ 500,000, GitHub's own                                                | `MAX_NODE_LIMIT_EXCEEDED`                               |
+| Depth (introspection exempt)                                                                                                                | ≤ 14                                                                   | `MAX_DEPTH_EXCEEDED`                                    |
 | Repositories per request, counting every node id in the arguments however long the list                                                     | ≤ 3                                                                    | `RESOURCE_LIMITS_EXCEEDED`                              |
 | Worst-case subrequests: authorize (1 + 2 per repository) plus each route the query can reach, at that route's audited ceiling               | ≤ 10 (the program holds every route to 10 of the 16-subrequest budget) | `RESOURCE_LIMITS_EXCEEDED`                              |
 | A field that needs its own route call (comments, reviews, a pull request's merge state, status checks) under a list of more than one object | refused                                                                | `RESOURCE_LIMITS_EXCEEDED`                              |
@@ -47,7 +47,6 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 **githost's additions** (GitHub's clients don't ask for them, and nothing else changes):
 
 - `Bot.agentOwner: Actor`: who the agent acts for (REST's `agent_owner`), wherever a Bot appears (`author`, `mergedBy`, `enabledBy`, `enqueuer`, `viewer`).
-- `PullRequestReview.delegatedBy: [Actor!]!`: who delegated the decision the review answered, in order (REST's `delegated_by`).
 
 `PullRequest.mergedBy` is GitHub's, answered from the pull request (no extra call).
 
