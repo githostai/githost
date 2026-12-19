@@ -163,10 +163,8 @@ describe("a transcript append holding githost credentials", () => {
       }),
     );
     expect(computer.revokedAt).toBeNull();
-    expect(computer.keyFound).toMatchObject({
-      where: expect.stringMatching(/^in a conversation of .+'s?$/),
-      kept: false,
-    });
+    expect(computer.keyFound?.where).toMatch(/^in a conversation of .+'s?$/);
+    expect(computer.keyFound?.kept).toBe(false);
   });
 
   it("ends the agent's own token when it's split across two appends", async () => {

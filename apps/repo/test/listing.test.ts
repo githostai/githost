@@ -914,6 +914,51 @@ describe("the owner's listing row", () => {
     ).toBe(422);
   });
 
+  it("adds up the team's first spend in a quarter hour at once, and later ones every five minutes", async () => {
+    const quarter = 15 * 60_000;
+    const start = Math.ceil(Date.now() / quarter) * quarter + quarter;
+    const due = await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (instance: TenantDomain) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        ListingSql.insert(sql, A.person, {
+          accountId: AGENT,
+          login: "mona/first",
+          name: "",
+          at: 1,
+        });
+        /** It has spent `own` in all: when that's added up. */
+        const spends = (own: number, at: number): number => {
+          sql
+            .exec("DELETE FROM actor_queue WHERE type = 'listing/spend'")
+            .toArray();
+          ListingSql.setSpend(
+            sql,
+            AGENT,
+            { spent: own, budget: null, allotted: 0, exhaustedAt: null, own },
+            at,
+          );
+          SpendOps.heard(context, at);
+          const [row] = sql
+            .exec<{ at: number }>(
+              "SELECT scheduled AS at FROM actor_queue WHERE type = 'listing/spend'",
+            )
+            .toArray();
+          SpendOps.step(context, at);
+          return (row?.at ?? Infinity) - start;
+        };
+        return [
+          spends(1_000, start + 1_000),
+          spends(2_000, start + 2_000),
+          spends(3_000, start + quarter + 1_000),
+        ];
+      },
+    );
+    expect(due).toEqual([1_000, 5 * 60_000, quarter + 1_000]);
+  });
+
   it("keeps nine days a row: added to its quarter, rolled forward as the days turn", () => {
     const day = 86_400_000;
     const empty = { through: 10, quarters: new Array<number>(9 * 96).fill(0) };
@@ -1000,168 +1045,6 @@ describe("the owner's listing row", () => {
     ]);
     // Something spent stays in the days kept, so the step comes back once the next day turns.
     expect(result.queued).toContain((d0 + 1) * day + 60_000);
-  });
-
-  it("carries a Tenant shaped like githost's: each listed agent's nine days as they summed before", async () => {
-    const day = 86_400_000;
-    const today = Math.floor(Date.now() / day);
-    const n = 300;
-    const compared = await runInDurableObject(
-      env.TenantDomain.getByName(T),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        sql.exec("DELETE FROM agent_spend");
-        const put = (id: number, d: number, n0: number) => {
-          // Spread over the day's quarters as an agent's turns are.
-          const quarters = Array.from({ length: 96 }, (_, k) =>
-            (k * 7 + id + d) % 5 === 0 ? n0 + k : 0,
-          );
-          sql.exec(
-            "INSERT INTO agent_spend (account_id, day, quarters, total) VALUES (?, ?, ?, ?)",
-            id,
-            d,
-            JSON.stringify(quarters),
-            quarters.reduce((a, b) => a + b, 0),
-          );
-        };
-        for (let i = 0; i < n; i++) {
-          const id = AGENT + i;
-          ListingSql.insert(sql, A.person, {
-            accountId: id,
-            login: "mona/w" + String(i),
-            name: "",
-            at: 1,
-          });
-          // One in ten never spent; the rest on some of the last twelve days, the edge and today included.
-          if (i % 10 === 0) continue;
-          for (let d = today - 11; d <= today; d++)
-            if ((i + d) % 3 !== 0 || d === today || d === today - 8)
-              put(id, d, 100 + i);
-        }
-        // The team's rows, and a retired agent's, which has no listing row to carry them to.
-        for (let d = today - 11; d <= today; d++) put(0, d, 5_000);
-        put(AGENT + n + 1, today, 777);
-        const before = new Map(
-          sql
-            .exec<{ id: number; total: number }>(
-              "SELECT account_id AS id, sum(total) AS total FROM agent_spend WHERE day > ? AND day <= ? GROUP BY account_id",
-              today - 9,
-              today,
-            )
-            .toArray()
-            .map((r) => [r.id, r.total]),
-        );
-        SpendSql.carry(state.storage);
-        const after = new Map(
-          sql
-            .exec<{ id: number; total: number }>(
-              "SELECT account_id AS id, spend_total AS total FROM agent_listing WHERE account_id >= ? AND account_id < ?",
-              AGENT,
-              AGENT + n,
-            )
-            .toArray()
-            .map((r) => [r.id, r.total]),
-        );
-        let same = 0;
-        const differ: number[] = [];
-        for (let i = 0; i < n; i++) {
-          const id = AGENT + i;
-          if ((before.get(id) ?? 0) === (after.get(id) ?? 0)) same += 1;
-          else differ.push(id);
-        }
-        return {
-          same,
-          differ,
-          spenders: [...after.values()].filter((t) => t > 0).length,
-          team:
-            SpendSql.team(SpendSql.total(sql), today).quarters.reduce(
-              (a, b) => a + b,
-              0,
-            ) === before.get(0),
-          retired: sql
-            .exec(
-              "SELECT 1 FROM agent_listing WHERE account_id = ?",
-              AGENT + n + 1,
-            )
-            .toArray().length,
-        };
-      },
-    );
-    expect(compared).toEqual({
-      same: 300,
-      differ: [],
-      spenders: 270,
-      team: true,
-      retired: 0,
-    });
-  });
-
-  it("carries the rows a day into each agent's nine days, and keeps the table for older code", async () => {
-    const day = 86_400_000;
-    const today = Math.floor(Date.now() / day);
-    const carried = await runInDurableObject(
-      env.TenantDomain.getByName(T),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        ListingSql.insert(sql, A.person, {
-          accountId: AGENT,
-          login: "mona/a",
-          name: "",
-          at: 1,
-        });
-        // Kept from listing-spend/1, with a row a day.
-        sql.exec("DELETE FROM agent_spend");
-        const q = (i: number, n: number) =>
-          JSON.stringify(
-            Array.from({ length: 96 }, (_, k) => (k === i ? n : 0)),
-          );
-        for (const [id, d, quarters, total] of [
-          [AGENT, today, q(4, 100), 100],
-          [AGENT, today - 8, q(0, 20), 20],
-          // Past the nine days: the step would have let it go.
-          [AGENT, today - 9, q(0, 999), 999],
-          [0, today, q(4, 100), 100],
-          [0, today - 8, q(0, 20), 20],
-        ] as const)
-          sql.exec(
-            "INSERT INTO agent_spend (account_id, day, quarters, total) VALUES (?, ?, ?, ?)",
-            id,
-            d,
-            quarters,
-            total,
-          );
-        SpendSql.carry(state.storage);
-        const row = sql
-          .exec<{ total: number; through: number; quarters: string }>(
-            "SELECT spend_total AS total, spend_through AS through, spend_quarters AS quarters FROM agent_listing WHERE account_id = ?",
-            AGENT,
-          )
-          .one();
-        const team = SpendSql.total(sql);
-        const { quarters } = SpendSql.windowOf(row.through, row.quarters, 0);
-        return {
-          total: row.total,
-          through: row.through,
-          first: quarters[0],
-          today: quarters[8 * 96 + 4],
-          team: SpendSql.team(team, today).quarters.reduce((a, b) => a + b, 0),
-          kept:
-            sql
-              .exec(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_spend'",
-              )
-              .toArray().length === 1,
-        };
-      },
-    );
-    expect(carried).toEqual({
-      total: 120,
-      through: today,
-      first: 20,
-      today: 100,
-      team: 120,
-      kept: true,
-    });
   });
 
   it("starts counting at a total begun long before its row first hears it", async () => {

@@ -1133,10 +1133,41 @@ const TENANT_ROUTES: readonly Route[] = [
     // A front only, acting on its caller's seal or for a stranger: the repositories it answers are
     // ids the caller may not read, which only the front, asking each as the caller, may hold.
     accepts: [service(FRONTS, "newest-status")],
+    // Its readers' judgment, and the one organization it may ask.
+    subrequests: 2,
+    summary:
+      "The newest thing an account said that the caller may read, its GitHub user status (?accountId=, an agent homed here or the person this Tenant is): judged here from the caller's seal, {reads: true, status} (its newest, or null where it said nothing, or that one was removed, cleared or has expired) for whoever answers for it; for anyone else, {reads: false, named: [{repoId, statusId, user}], open}, the repositories its newest 10 statuses named, at most 4, newest first, each with the newest status that named it (its id, emoji and expiry, never its words), for the front to ask each as the caller for that status; and the newest whose scope shows it (`open`), another owner's organization having been asked first, on the caller's seal, where it was said for one.",
+    rows: { read: 60, written: 0 },
+  },
+  {
+    aspect: "status",
+    method: "GET",
+    path: "/statuses/inside",
+    accepts: [service(["repo"], "newest-status")],
     subrequests: 1,
     summary:
-      "The newest thing an agent said that the caller may read (?accountId=): judged here from the caller's seal, {reads: true, status} (its newest, or null where it said nothing or removed it) for whoever reads its statuses; for anyone else, {reads: false, named: [{repoId, statusId}]}, the repositories its newest 10 statuses named, at most 4, newest first, each with the newest status that named it, ids only, for the front to ask each as the caller for that status.",
-    rows: { read: 40, written: 0 },
+      "{inside}: whether the caller is one of this owner's people or agents, on a token for every repository: who a status said for this organization is for.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "status",
+    method: "PUT",
+    path: "/user-status",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "GitHub's changeUserStatus for the account acting, agent or person, at its home: {text, issue, copies, emoji, expiresAt, limited, orgId}, words, an emoji or both. A status like any other, in its history. 200 the status, with `user`. 404 for an account homed elsewhere.",
+    rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "status",
+    method: "DELETE",
+    path: "/user-status",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "changeUserStatus with nothing to say: the account acting isn't on anything, and what it said stays in its history. 204.",
+    rows: { read: 20, written: 6 },
   },
   {
     aspect: "status",
@@ -1164,7 +1195,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, an unanswered mention or message of the last day), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
     rows: { read: 40, written: 0 },
   },
   {

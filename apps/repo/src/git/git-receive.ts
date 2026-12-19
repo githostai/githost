@@ -40,6 +40,7 @@ import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
@@ -450,6 +451,7 @@ async function openReceive(
     bytes: reserved,
     use: "push",
     deletes,
+    counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
 
@@ -630,15 +632,17 @@ async function commitReceive(
     repoId: repo.repoId,
     bytes: o.bytes - reserved,
     use: "push",
+    counted: ReplicationOps.streams(repo),
   });
   if (!more.ok) return applyReceive(access, req, sent, overLimitWords(more));
   const report = applyReceive(access, req, sent);
-  PacksActor.enqueueSettleOf(
-    context.sql,
-    "receive-more:" + req.id,
-    more.reservationId,
-    0,
-  );
+  if (more.reservationId !== "")
+    PacksActor.enqueueSettleOf(
+      context.sql,
+      "receive-more:" + req.id,
+      more.reservationId,
+      0,
+    );
   return report;
 }
 
@@ -926,6 +930,7 @@ function applyReceive(
       reason: "push",
       session,
       factsWithEvent: true,
+      pushedBytes: o.stored && PacksActor.countsPushed(receive) ? o.bytes : 0,
       // Not when a ref was refused: it may be the one that would have been chosen, and the engine
       // looked for the hooks there.
       choosesDefault:
@@ -1136,6 +1141,12 @@ function applyReceive(
       );
       JobsOps.noteInsert(sql, now);
       PacksActor.enqueueSettle(context, receive, o.bytes);
+      // Counted with the refs it moved (write.pushedBytes); a push that only opened a pull request
+      // moved none.
+      if (applied.length === 0 && PacksActor.countsPushed(receive)) {
+        RepoSql.addPushedBytes(sql, o.bytes);
+        ReplicationOps.recordFacts(context, now);
+      }
     } else {
       if (o.stored)
         PacksSql.insertGarbage(sql, receive.packKey, "no ref applied", now);
