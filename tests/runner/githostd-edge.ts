@@ -284,7 +284,7 @@ async function main(): Promise<void> {
     cwd: root,
     stdio: "inherit",
   });
-  const githostd = join(root, "target", "debug", "githostd");
+  const githostd = join(root, "target", "debug", "githost-runner");
 
   // The person, as an administrator hands one in: made, then signed in once through their link.
   // A sign-in link is made in the administrator's signed-in session, never with a token.

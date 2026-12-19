@@ -211,8 +211,8 @@ githost looks for its own tokens (they start `ghp_`, `gho_`, `ghu_`, `ghr_`, `gh
 every one, and ends the live ones itself, except these:
 
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
-  computer. End it yourself by [taking the computer off githost](agents.md): stop `githostd run`, then
-  run `githostd leave` there. If you can't get to the computer, remove it on its page under
+  computer. End it yourself by [taking the computer off githost](agents.md): stop `githost-runner run`, then
+  run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
   **Settings › Where agents run**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
   that opened it, and within 12 hours at most.

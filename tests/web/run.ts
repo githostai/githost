@@ -12581,12 +12581,12 @@ jobs:
         `register: ${made.status}, no credential shown`,
       );
       expect(
-        made.html.includes("githostd join --host"),
+        made.html.includes("githost-runner join --host"),
         "register: no command to start the runner",
       );
       expect(
-        !made.html.includes(`githostd join --host ${token}`) &&
-          !/githostd[^<]*ghn_/.test(made.html),
+        !made.html.includes(`githost-runner join --host ${token}`) &&
+          !/githost-runner[^<]*ghn_/.test(made.html),
         "the credential is in the command",
       );
       const id = new RegExp(`href="${list}/([0-9a-f]{16})"`).exec(

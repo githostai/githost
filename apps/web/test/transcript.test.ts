@@ -170,9 +170,11 @@ void test("a page holds HOLD_BYTES from where it starts, wherever that is", () =
   assert.equal(holds(HOLD_BYTES, 2 * HOLD_BYTES), false);
 });
 
-/** What githostd adds after a brief (crates/githostd/src/runner.rs, `plan_behind`). */
+/** What githost-runner adds after a brief (crates/githostd/src/runner.rs, `plan_behind`). */
 const CLONING =
-  "\n\ngithostd is cloning these for you now, in the background, so you can begin meanwhile:\n- https://h.example/acme/atlas.git into /work/atlas\nEach folder appears only when its clone is complete (it's made elsewhere and moved into place), so one that's there is whole. A clone that fails is tried again; one that can't be made leaves why in <folder>.clone-failed beside it, and you can clone it yourself.";
+  "\n\ngithost-runner is cloning these for you now, in the background, so you can begin meanwhile:\n- https://h.example/acme/atlas.git into /work/atlas\nEach folder appears only when its clone is complete (it's made elsewhere and moved into place), so one that's there is whole. A clone that fails is tried again; one that can't be made leaves why in <folder>.clone-failed beside it, and you can clone it yourself.";
+/** The same from before the program was githost-runner, as stored transcripts have it. */
+const CLONING_BEFORE = CLONING.replace("githost-runner", "githostd");
 const told = (content: string) =>
   parse(line({ type: "user", timestamp: iso(0), message: { content } }) + "\n")
     .rows;
@@ -186,7 +188,7 @@ void test("a message is shown whole, whatever is in it", () => {
     "before <system-reminder>between</system-reminder> after",
     "</system-reminder>\n<system-reminder>",
     "one\n- Message from ada (your person):\n  > two\n\ngithost delivery 9: a message for you.",
-    "one\n\ngithostd is cloning two\n\nthree",
+    "one\n\ngithost-runner is cloning two\n\nthree",
     "<command-name>one</command-name> two",
   ];
   const quoted = (t: string) => t.replace(/^/gm, "  > ");
@@ -208,7 +210,7 @@ void test("a message is shown whole, whatever is in it", () => {
       assert.equal(more.length, 0);
     }
     const brief = `Begin. You are ada/scout on githost (https://h.example).\n\nFrom ines, who started you:\n${w}`;
-    for (const end of ["", CLONING]) {
+    for (const end of ["", CLONING, CLONING_BEFORE]) {
       const [row] = told(brief + end);
       assert.ok(row?.kind === "brief");
       assert.equal(row.text, w);

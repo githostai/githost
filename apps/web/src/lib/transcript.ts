@@ -204,10 +204,10 @@ const BEGIN =
 const BRIEF = /\n\nFrom (.+?), who started you( again)?:\n/;
 /**
  * The paragraph githostd adds after the brief about the clones it's making, word for word (runner.rs
- * `plan_behind`): anything else at a brief's end is the words of whoever wrote it, and shown.
+ * `plan_behind`), which called itself githostd in transcripts from before it was githost-runner: anything else at a brief's end is the words of whoever wrote it, and shown.
  */
 const CLONING =
-  /\n\ngithostd is cloning these for you now, in the background, so you can begin meanwhile:(?:\n- https?:\/\/\S+ into \S+)+\nEach folder appears only when its clone is complete \(it's made elsewhere and moved into place\), so one that's there is whole\. A clone that fails is tried again; one that can't be made leaves why in <folder>\.clone-failed beside it, and you can clone it yourself\.$/;
+  /\n\n(?:githost-runner|githostd) is cloning these for you now, in the background, so you can begin meanwhile:(?:\n- https?:\/\/\S+ into \S+)+\nEach folder appears only when its clone is complete \(it's made elsewhere and moved into place\), so one that's there is whole\. A clone that fails is tried again; one that can't be made leaves why in <folder>\.clone-failed beside it, and you can clone it yourself\.$/;
 /** githost's plugin (plugins/githost/hooks/register.ts `render`, `renderGoal`). */
 const DELIVERY = /^githost delivery ([0-9a-zA-Z_-]+):[^\n]*/;
 const GOAL = /^githost goal \S+: /;
