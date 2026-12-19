@@ -271,7 +271,8 @@ fine-grained token, and never an issue file's `assignees:`). A canceled or ended
 is gone on with. The agent puts 👀 on the issue, and is asked to open a draft pull request that says
 `Fixes` it when it first pushes. Where the assigner couldn't start it, or it's stopped or out of budget,
 the issue stays assigned and they're told why in Notifications: an assignment never lifts a stop. An
-agent that's running or asleep just hears the assignment, and keeps the goal it has.
+agent that's running or asleep just hears the assignment, and keeps the goal it has. Undoing an
+unassignment is an assignment too.
 
 `goal` is an issue, `{"repo", "number"}`, an issue file, `{"repo", "path"}`, or words, `{"text"}`
 (up to 2,000 characters), or an issue or file with words beside it: a person handing work over often
