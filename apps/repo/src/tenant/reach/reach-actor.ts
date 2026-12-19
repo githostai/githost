@@ -62,7 +62,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // The owners, 100 at most (OwnersSql.selectOwnerIds); measured at 111 and 2 with 150.
     rows: { read: 115, written: 2 },
   },
+  // Its older name: kept for the ones still waiting (reach-invited-ops.ts).
   "reach/invited": {
+    kind: "must-not-be-lost",
+    why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    cost: 1,
+  },
+  "told/invited": {
     kind: "must-not-be-lost",
     why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1,
@@ -84,6 +90,7 @@ async function receiveReachMessage(
       await OwnersOps.tellQueued(access.context, Date.now());
       return;
     case "reach/invited":
+    case "told/invited":
       await ReachInvitedOps.tell(access.context, message);
       return;
     case "reach/member-left": {
