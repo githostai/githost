@@ -999,6 +999,15 @@ function readGoal(value: unknown): SessionGoal | undefined {
   return undefined;
 }
 
+/**
+ * A goal someone sets now, or undefined when it isn't one: an issue by its number, or words. One
+ * stored earlier may still name an issue file's path, and readGoal reads it.
+ */
+function readNewGoal(value: unknown): SessionGoal | undefined {
+  const goal = readGoal(value);
+  return goal !== undefined && "path" in goal ? undefined : goal;
+}
+
 /** The repository a goal names; undefined for words alone. */
 const goalRepo = (goal: SessionGoal): string | undefined =>
   "repo" in goal ? goal.repo : undefined;
@@ -1416,6 +1425,7 @@ export {
   listedRetryMs,
   UNHEARD_TOLD_MS,
   readGoal,
+  readNewGoal,
   viewOfSession as viewOf,
   GOALS_TOP,
   HARNESS,
