@@ -690,6 +690,7 @@ try {
         : shots(seed).filter((s) => ONLY === undefined || ONLY.includes(s.id));
   if (list.some((s) => s.id.startsWith("search")))
     await waitForIndex(seed.token);
+  if (list.some((s) => s.id === "needs-you")) await waitForSpend(seed.token);
   let bad = 0;
   for (const s of list) {
     const res = await fetch(BASE + s.path, {
@@ -1453,5 +1454,28 @@ async function waitForIndex(token: string) {
   }
   console.error(
     `WARN search index not ready after 90 s (${last}); the search shots will show an empty index`,
+  );
+}
+
+/**
+ * Home adds up the day's spend at each five-minute mark of the clock (apps/repo's listing/spend-ops.ts), which a
+ * seed may end just before: shoot Home once it has, or it says $0.00 beside an agent that's out of budget.
+ */
+async function waitForSpend(token: string) {
+  const until = Date.now() + 6 * 60_000;
+  let last = "";
+  while (Date.now() < until) {
+    const r = await fetch(`${BASE}/api/v3/user/home/spend`, {
+      headers: { authorization: `Bearer ${token}` },
+    }).catch((e) => ({ ok: false as const, status: String(e) }));
+    if (r.ok) {
+      const b = (await r.json()) as { today_usd: number };
+      if (b.today_usd > 0) return console.error("today's spend ready");
+      last = `today_usd ${b.today_usd}`;
+    } else last = `status ${r.status}`;
+    await new Promise((res) => setTimeout(res, 5000));
+  }
+  console.error(
+    `WARN today's spend not ready after 6 min (${last}); Home will say nothing was spent`,
   );
 }
