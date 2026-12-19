@@ -3,7 +3,7 @@
 // in repo; its record is here, at the agent.
 
 import type { AgentImage } from "@githost/lib/agent-image";
-import type { ModelChoice, RunsOnFrom } from "@githost/lib/agent-model";
+import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
@@ -188,6 +188,11 @@ interface SessionView {
   readonly effort: string | null;
   readonly modelFrom: RunsOnFrom | null;
   readonly effortFrom: RunsOnFrom | null;
+  /**
+   * What its newest answer really ran on, which can differ: a harness may run a level it doesn't know
+   * as another, and another model may answer. Null until its runner has said.
+   */
+  readonly ran: RanOn | null;
   /**
    * What it can't get past by itself, while that lasts: its last turn failed for good (`turn`), its
    * runner refused to wake it (`wake-refused`), or it never got going (`start`), with the runner's own
@@ -686,6 +691,25 @@ type TranscriptAppended =
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
+/** POST /transcripts/rescan's body: `again` starts a rescan over once the last one is done. */
+interface TranscriptRescanBody {
+  readonly again?: boolean | undefined;
+}
+
+/**
+ * POST /transcripts/rescan: where the agent's rescan of its stored transcripts stands. Its cursor
+ * (the next byte, `at` of `session`), when it started and finished (null while it runs), the chain's
+ * credentials it redacted and the others it ended.
+ */
+interface TranscriptRescanState {
+  readonly startedAt: number;
+  readonly doneAt: number | null;
+  readonly session: string;
+  readonly at: number;
+  readonly redacted: number;
+  readonly ended: number;
+}
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -780,6 +804,8 @@ type SessionRow = {
   readonly effort: string | null;
   readonly modelFrom: string | null;
   readonly effortFrom: string | null;
+  readonly ranModel: string | null;
+  readonly ranEffort: string | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1006,6 +1032,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
     // The table's CHECK keeps these to RunsOnFrom.
     modelFrom: row.modelFrom as RunsOnFrom | null,
     effortFrom: row.effortFrom as RunsOnFrom | null,
+    ran:
+      row.ranModel === null
+        ? null
+        : { model: row.ranModel, effort: row.ranEffort },
     goalSetAt: row.goalSetAt,
     goalSetBy: row.goalSetBy,
     goalVersion: row.goalVersion,
@@ -1061,6 +1091,7 @@ function viewOfSession(session: SessionVal): SessionView {
     effort: session.effort,
     modelFrom: session.modelFrom,
     effortFrom: session.effortFrom,
+    ran: session.ran,
     failed: session.failed,
     goalSetAt: session.goalSetAt,
     goalSetBy: session.goalSetBy,
@@ -1250,6 +1281,8 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   TranscriptPage,
+  TranscriptRescanBody,
+  TranscriptRescanState,
   TranscriptWholeState,
 };
 
