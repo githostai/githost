@@ -308,6 +308,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /credential/leaked":
         return await CredentialDomain.postLeaked(access, request);
+      case "POST /credentials/end-before":
+        return await CredentialDomain.postEndBefore(access, request);
       case "POST /tokens/made-by":
         return await CredentialDomain.postTokensMadeBy(access, request);
       case "POST /agents/member-left":
@@ -480,8 +482,18 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.machine(access, params["op"] ?? "", request);
       case "PUT /machine/file":
         return await SessionDomain.machine(access, "file", request);
+      case "GET /codespace/relay":
+        return await SessionDomain.codespaceRelay(access, request);
       case "POST /machine/wake":
         return await SessionDomain.postMachineWake(access);
+      case "GET /codespace":
+        return await SessionDomain.getCodespace(access, url);
+      case "POST /codespace/tunnel":
+        return await SessionDomain.postCodespaceTunnel(access, request);
+      case "POST /codespace/start":
+        return await SessionDomain.postCodespaceStart(access);
+      case "POST /codespace/stop":
+        return await SessionDomain.postCodespaceStop(access);
       case "POST /session/wake":
         return await SessionDomain.postWake(access);
       case "POST /session/undo":
@@ -506,6 +518,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMoved(access, request);
       case "POST /session/disk":
         return await SessionDomain.postDisk(access, request);
+      case "POST /session/codespace":
+        return await SessionDomain.postMachineState(access, request);
       case "POST /session/removed":
         return await SessionDomain.postRemoved(access, request);
       case "POST /remove":
