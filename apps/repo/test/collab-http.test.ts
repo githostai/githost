@@ -1413,7 +1413,7 @@ describe("an agent's start puts its 👀 on the issue", () => {
     ).toBeGreaterThanOrEqual(401);
     const { body } = await call(stub, OWNER, "GET", path + "/reactions");
     expect((body as { items: unknown[] }).items).toMatchObject([
-      { content: "eyes", account: { accountId: AGENT } },
+      { content: "eyes", account: AGENT },
     ]);
   });
 });
