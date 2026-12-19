@@ -1079,6 +1079,7 @@ async function completeAssetParts(
       return undefined;
     }
     if (complete.as !== undefined && complete.as !== asset.name) {
+      // One still uploading goes too: the file that's whole has the name, rather than be refused at its end.
       const old = ReleasesSql.selectAssetByName(
         context.sql,
         asset.releaseId,
