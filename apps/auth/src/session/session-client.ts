@@ -157,12 +157,12 @@ async function listSessions(
   return response.json<Session.List>();
 }
 
-/** `GET /session/:id`: one of the agent's sessions, with its usage and what renewed it. */
+/** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
 async function getSessionById(
   access: Client.AccountAccess,
   ref: Account.Ref,
   id: string,
-): Promise<Session.Detail> {
+): Promise<Session.ById> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -170,7 +170,7 @@ async function getSessionById(
     "/session/" + encodeURIComponent(id),
     null,
   );
-  return response.json<Session.Detail>();
+  return response.json<Session.ById>();
 }
 
 /** `GET /session/token`: the live session's token, for its runner. */
@@ -505,6 +505,24 @@ async function getTranscript(
   return response.json<Session.TranscriptPage>();
 }
 
+/**
+ * `DELETE /transcripts/:session`: the session's transcript deleted for good, by a person who
+ * answers for it (204; 404 to anyone else).
+ */
+async function deleteTranscript(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  session: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "DELETE",
+    "/transcripts/" + segment(session),
+    null,
+  );
+}
+
 /** `PUT /transcripts/:session`: where a transcript part starts (its runner). */
 async function checkTranscript(
   access: Client.AccountAccess,
@@ -757,5 +775,6 @@ export {
   getUsageDays,
   getTranscript,
   checkTranscript,
+  deleteTranscript,
   appendTranscript,
 };

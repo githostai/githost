@@ -20,7 +20,13 @@ import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
-import { OWNER, acting, queued, withCollab } from "./fixtures/collab-world.ts";
+import {
+  ALL_WRITE,
+  OWNER,
+  acting,
+  queued,
+  withCollab,
+} from "./fixtures/collab-world.ts";
 import * as Rules from "./fixtures/rules.ts";
 
 /** An agent's id, whose home is its owner's (collab-world's AGENT is below an agent's ids). */
@@ -184,6 +190,7 @@ function enter(
         by.ownerId,
       ),
       bypass: false,
+      reviewers: ALL_WRITE,
     },
     number,
     {},
@@ -253,7 +260,12 @@ function fakePath(calls: Calls, refuses: readonly number[] = []): Path.Path {
       return Promise.resolve(
         refuses.includes(ask.number)
           ? { ok: false, refused: "merge", reason: "this agent is stopped" }
-          : { ok: true, acting: acting(OWNER, "admin"), bypass: false },
+          : {
+              ok: true,
+              acting: acting(OWNER, "admin"),
+              bypass: false,
+              reviewers: ALL_WRITE,
+            },
       );
     },
     applyLand: (access, ask) => {

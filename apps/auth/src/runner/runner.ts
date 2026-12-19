@@ -5,6 +5,7 @@
 // the same protocol, signed for by the engine Worker.
 
 import * as Caps from "../caps/caps.ts";
+import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
 const RUNNER_KINDS = ["local", "container"] as const;
@@ -32,7 +33,7 @@ const DEFAULT_CAPACITY = 4;
 const CONTAINER_NAME = "githost container";
 /** What a start names to run in githost's own container rather than on a computer. */
 const CONTAINER_RUNNER = "githost";
-/** A runner is online when it called within this long. */
+/** A runner with no socket is online when it called within this long. */
 const ONLINE_MS = 3 * 60_000;
 /**
  * A runner's lastUsedAt is written at most this often: unlike a token's (Credential.TOUCH_MS), it's
@@ -70,6 +71,8 @@ interface RunnerView {
   readonly createdAt: number;
   readonly createdBy: number;
   readonly lastUsedAt: number | null;
+  /** Whether githost can reach it now (`isOnline`). */
+  readonly online: boolean;
   readonly revokedAt: number | null;
   /** Who removed it, its owner or itself; null while it isn't removed. */
   readonly revokedBy: RunnerRevokedBy | null;
@@ -100,6 +103,8 @@ interface RunnerVal extends RunnerDef {
   readonly revokedAt: number | null;
   /** Who removed it; null while it isn't removed. */
   readonly revokedBy: RunnerRevokedBy | null;
+  /** Whether its socket is open, as its queue last said, and since when; null: it never had one. */
+  readonly link: { readonly open: boolean; readonly at: number } | null;
 }
 
 /** The SQL row: its kind as text, checked on the way out. */
@@ -116,6 +121,8 @@ type RunnerRow = {
   readonly lastUsedAt: number | null;
   readonly revokedAt: number | null;
   readonly revokedBy: string | null;
+  readonly linked: number | null;
+  readonly linkedAt: number | null;
 };
 
 function isRunnerKind(value: unknown): value is RunnerKind {
@@ -144,11 +151,34 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
     lastUsedAt: row.lastUsedAt,
     revokedAt: row.revokedAt,
     revokedBy: row.revokedBy,
+    link:
+      row.linked === null || row.linkedAt === null
+        ? null
+        : { open: row.linked === 1, at: row.linkedAt },
   };
 }
 
-/** A runner as its owner sees it: never its hash. */
-function viewOfRunner(runner: RunnerVal): RunnerView {
+/**
+ * Whether a runner is online at `now`: its socket is open; or, for a githostd that polls instead, it
+ * called within ONLINE_MS, and since its socket closed if it ever had one.
+ */
+function isOnline(
+  runner: Pick<RunnerVal, "lastUsedAt" | "link" | "revokedAt">,
+  now: number,
+): boolean {
+  const { lastUsedAt, link, revokedAt } = runner;
+  // Removed, its credential is refused, though its socket may take a moment to close.
+  if (revokedAt !== null) return false;
+  if (link?.open === true) return true;
+  return (
+    lastUsedAt !== null &&
+    now - lastUsedAt < ONLINE_MS &&
+    lastUsedAt > (link?.at ?? -1)
+  );
+}
+
+/** A runner as its owner sees it at `now`: never its hash. */
+function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
   return {
     id: runner.id,
     name: runner.name,
@@ -157,6 +187,7 @@ function viewOfRunner(runner: RunnerVal): RunnerView {
     createdAt: runner.createdAt,
     createdBy: runner.createdBy,
     lastUsedAt: runner.lastUsedAt,
+    online: isOnline(runner, now),
     revokedAt: runner.revokedAt,
     revokedBy: runner.revokedBy,
   };
@@ -279,6 +310,10 @@ interface RunnerPickBody {
    * owner keeps a Claude credential for the agent, else the least loaded computer online that `by` may start agents on.
    */
   readonly runner: string | null;
+  /** The runner is a renewed session's: it stays there, whatever's chosen for its agent since. */
+  readonly renews?: boolean;
+  /** None named: the runner its last conversation is on, kept where that's still where the agent runs. */
+  readonly resumes?: string | null;
 }
 
 /** A container's runner, as its RunnerQueue's row needs it beside the job's agent and owner. */
@@ -301,8 +336,27 @@ type RunnerPick =
       readonly online: boolean;
       /** For a container: what its RunnerQueue is constructed with. Null for a computer. */
       readonly container: RunnerContainer | null;
+      /** A computer, for an agent that goes to githost when it's offline or full, and can. */
+      readonly overflows?: boolean;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
+  | {
+      /** The runner named is none of the owner's, by id or by name. */
+      readonly picked: false;
+      readonly why: "unknown";
+      /** The owner's computers the starter may start on, by name, to choose from. */
+      readonly runners: readonly {
+        readonly id: string;
+        readonly name: string;
+      }[];
+    }
+  | {
+      /** Two or more of the owner's computers that `by` may start on have the name asked for. */
+      readonly picked: false;
+      readonly why: "ambiguous";
+      readonly name: string;
+      readonly ids: readonly string[];
+    }
   | ({
       /** `githost`'s container can't be had: containers off, no Claude credential, or one not for this agent. */
       readonly picked: false;
@@ -315,6 +369,14 @@ type RunnerPick =
       /** The owner's secret that isn't for this agent. */
       | { readonly because: "not-chosen"; readonly secret: string }
     ))
+  | {
+      readonly picked: false;
+      /** An agent named a runner, and a person chose elsewhere for the agent it starts. */
+      readonly why: "not-there";
+      readonly place: Place.Place;
+      /** The computer it runs on, when one is chosen. */
+      readonly name: string | null;
+    }
   | {
       readonly picked: false;
       readonly why: "not-allowed";
@@ -337,7 +399,7 @@ function pickedOf(
     capacity: load.runner.capacity,
     live: load.live,
     seenAt,
-    online: seenAt !== null && now - seenAt < ONLINE_MS,
+    online: isOnline(load.runner, now),
     container,
   };
 }
@@ -349,8 +411,7 @@ function pickedOf(
  * owner with no runner gets none.
  */
 function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
-  const online = (l: RunnerLoad): boolean =>
-    l.runner.lastUsedAt !== null && now - l.runner.lastUsedAt < ONLINE_MS;
+  const online = (l: RunnerLoad): boolean => isOnline(l.runner, now);
   const roomy = (l: RunnerLoad): boolean =>
     online(l) && l.live < l.runner.capacity;
   const room = (l: RunnerLoad): number => l.runner.capacity - l.live;
@@ -408,5 +469,6 @@ export {
   fromRunnerRow as fromRow,
   pickedOf,
   isRunnerKind as isKind,
+  isOnline,
   viewOfRunner as viewOf,
 };

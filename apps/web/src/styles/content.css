@@ -670,6 +670,10 @@ table.code tr.note td {
 .markdown.notes h3 { font-size: 1em; }
 .markdown.notes h4 { font-size: 0.875em; }
 .markdown :is(ul, ol) { padding-left: 2em; }
+/* A list's bullets go by its depth in the text, not by the page's own lists around it (a timeline, the releases). */
+:where(.markdown) ul { list-style-type: disc; }
+:where(.markdown) :is(ul, ol) ul { list-style-type: circle; }
+:where(.markdown) :is(ul, ol) :is(ul, ol) ul { list-style-type: square; }
 .markdown li + li { margin-top: 0.25em; }
 .markdown li > :is(ul, ol) { margin: 0.25em 0 0; }
 /* GFM task lists: li > label > input[type=checkbox][disabled] + the item text, so the box has
@@ -758,6 +762,32 @@ table.code tr.note td {
   border: 0;
 }
 .markdown del { color: var(--fg-muted); }
+/* A status (StatusText, AgentStatus): a comment's Markdown in the size of what holds it. */
+.status-md { font-size: inherit; line-height: inherit; }
+.markdown.status-md :is(p, ul, ol, blockquote, pre, table, hr) { margin-bottom: var(--space-2); }
+.markdown.status-md :last-child { margin-bottom: 0; }
+.markdown.status-md :is(ul, ol) { padding-left: 1.5em; }
+/* A page's list of statuses is a list itself: one in a status still starts with a solid dot. */
+.markdown.status-md > ul { list-style-type: disc; }
+.markdown.status-md > :is(ul, ol) > li > ul { list-style-type: circle; }
+.markdown.status-md pre { padding: var(--space-3); }
+/* The same status as one run: in a dense list's row, or folded until its Show all (the next
+   element) is open. Blocks follow one another in the line, with a dot before each list item. */
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(p, ul, ol, li, blockquote, pre, pre code, table, thead, tbody, tr, th, td) {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 1em;
+  line-height: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) li::before { content: "· "; }
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) hr { display: none; }
+.status-run { display: inline; }
 .markdown sup.footnote-reference { font-size: 75%; }
 .markdown sup.footnote-reference a { text-decoration: none; }
 .markdown .footnote-definition {

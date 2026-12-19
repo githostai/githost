@@ -868,7 +868,44 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: a.id, live: 0 });
   });
 
-  it("answers a named runner as it stands, and none for one removed", async () => {
+  it("takes the computer whose socket is open over one that only called lately, whatever order it's told in", async () => {
+    await world();
+    const connected = await register("person", "person", "connected");
+    const called = await register("person", "person", "called");
+    await standing(connected.id, 24 * 60 * 60_000, 0);
+    await standing(called.id, 1000, 1);
+    const tell = async (online: boolean, at: number): Promise<number> =>
+      (
+        await call(
+          "person",
+          await serviceSeal("auth", "runner-queue/moved", {
+            for: ACCOUNTS.person,
+          }),
+          "POST",
+          "/runner/link",
+          {
+            kind: "runner/link",
+            ownerId: ACCOUNTS.person,
+            runner: connected.id,
+            online,
+            at,
+          },
+        )
+      ).status;
+    expect((await pick(null)).body).toMatchObject({ id: called.id });
+    expect(await tell(true, 20)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({
+      id: connected.id,
+      online: true,
+    });
+    // An older word, late: it changes nothing.
+    expect(await tell(false, 10)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id: connected.id });
+    expect(await tell(false, 30)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id: called.id });
+  });
+
+  it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {
     await world();
     const a = await register("person", "person", "a");
     const b = await register("person", "person", "b");
@@ -885,8 +922,33 @@ describe("pick", () => {
       "/runners/" + b.id,
       null,
     );
-    expect((await pick(b.id)).body).toEqual({ picked: false, why: "none" });
+    expect((await pick(b.id)).body).toEqual({
+      picked: false,
+      why: "unknown",
+      runners: [{ id: a.id, name: "a" }],
+    });
     expect((await pick(null)).body).toMatchObject({ id: a.id });
+  });
+
+  it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {
+    await world();
+    const studio = await register("person", "person", "Studio laptop");
+    expect((await pick("studio LAPTOP")).body).toMatchObject({
+      picked: true,
+      id: studio.id,
+      name: "Studio laptop",
+    });
+    // An id first: a computer named as another's id is asked for by that id.
+    const named = await register("person", "person", studio.id);
+    expect((await pick(studio.id)).body).toMatchObject({ id: studio.id });
+    expect(named.id).not.toBe(studio.id);
+    const twin = await register("person", "person", "studio laptop");
+    expect((await pick("Studio laptop")).body).toEqual({
+      picked: false,
+      why: "ambiguous",
+      name: "Studio laptop",
+      ids: [studio.id, twin.id].toSorted(),
+    });
   });
 
   /** The pick for the agent, started by `by`. */
@@ -974,6 +1036,31 @@ describe("pick", () => {
         through: "session",
       },
     ]);
+  });
+  it("counts only the computers the asker may start on when two share a name", async () => {
+    await world();
+    const a = await register("person", "person", "studio");
+    const b = await register("person", "person", "studio");
+    const other = ACCOUNTS.agent;
+    // Neither is theirs to use: refused as one computer would be, with no ids.
+    expect((await pickBy(other, "studio")).body).toEqual({
+      picked: false,
+      why: "not-allowed",
+      name: "studio",
+      owner: "mona",
+    });
+    // One is: nothing left to choose between.
+    await allowed("person", "PUT", b.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      picked: true,
+      id: b.id,
+    });
+    // Both are: which one is theirs to say.
+    await allowed("person", "PUT", a.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      why: "ambiguous",
+      ids: [a.id, b.id].toSorted(),
+    });
   });
   it("takes githost's own container when it's asked for by name, or says why there's none", async () => {
     await world();
