@@ -21,6 +21,7 @@ import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
+import migration0018 from "../migrations/projects/0018-item-states.sql";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { declared, rowsOf } from "./rows-of.ts";
@@ -3284,6 +3285,223 @@ describe("its items follow their issues", () => {
     expect(after).toEqual(before);
     expect(after[0]).not.toHaveProperty("body");
     expect(after[1]).toMatchObject({ body: "The draft's own text" });
+  });
+
+  it("draws GitHub's burn-up from each item's kept history: added, closed, reopened, deleted, filtered, and the past seeded", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Burn up");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const issue = async (title: string) =>
+      (
+        await ok(
+          call<{ number: number }>(R, owner, "POST", "/issues", {
+            title,
+            body: "",
+          }),
+        )
+      ).number;
+    const add = async (number: number) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        )
+      ).item.itemId;
+    const told = async (number: number, change: Record<string, unknown>) => {
+      await ok(call(R, owner, "PATCH", "/issues/" + String(number), change));
+      await runDurableObjectAlarm(R);
+    };
+    const [na, nb, nc] = [await issue("A"), await issue("B"), await issue("C")];
+    const [a, b, c] = [await add(na), await add(nb), await add(nc)];
+    await ok(call(P, owner, "POST", "/drafts", { title: "D" }));
+    await told(na, { state: "closed" });
+    await told(nb, { state: "closed", stateReason: "not_planned" });
+    // A change that isn't one of state keeps no row.
+    await told(nc, { title: "C, renamed" });
+
+    const read = (q = "") =>
+      ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup" + q));
+    const today = await read();
+    expect([today.range, today.step, today.points.length]).toEqual([
+      "2w",
+      "day",
+      15,
+    ]);
+    expect(today.points.at(-1)).toMatchObject({
+      at: today.to,
+      open: 2,
+      completed: 1,
+      notPlanned: 1,
+      closed: 0,
+    });
+    expect([today.historyFrom, today.cut, today.total, today.unread]).toEqual([
+      null,
+      null,
+      4,
+      0,
+    ]);
+    const rowsOfItem = (itemId: number) =>
+      runInDurableObject(P, (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ state: string; was: string | null }>(
+            "SELECT state, was FROM item_states WHERE item_id = ? ORDER BY at",
+            itemId,
+          )
+          .toArray(),
+      );
+    expect(await rowsOfItem(a)).toEqual([
+      { state: "open", was: null },
+      { state: "completed", was: "open" },
+    ]);
+    expect(await rowsOfItem(c)).toEqual([{ state: "open", was: null }]);
+
+    // Spread over days: all added ten days ago, A completed five days ago, B not planned two.
+    const DAY = 86_400_000;
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      sql.exec(
+        "UPDATE item_states SET at = at - ? WHERE was IS NULL",
+        10 * DAY,
+      );
+      sql.exec(
+        "UPDATE item_states SET at = at - ? WHERE item_id = ? AND was IS NOT NULL",
+        5 * DAY,
+        a,
+      );
+      sql.exec(
+        "UPDATE item_states SET at = at - ? WHERE item_id = ? AND was IS NOT NULL",
+        2 * DAY,
+        b,
+      );
+    });
+    const spread = await read();
+    const day = (ago: number) => {
+      const point = spread.points[14 - ago];
+      return point === undefined
+        ? undefined
+        : [point.open, point.completed, point.notPlanned, point.closed];
+    };
+    expect(day(11)).toEqual([0, 0, 0, 0]);
+    expect(day(10)).toEqual([4, 0, 0, 0]);
+    expect(day(6)).toEqual([4, 0, 0, 0]);
+    expect(day(5)).toEqual([3, 1, 0, 0]);
+    expect(day(2)).toEqual([2, 1, 1, 0]);
+    expect(day(0)).toEqual([2, 1, 1, 0]);
+
+    // A filter like a view's, on what the items are now: the draft left out.
+    const issues = await read("?filter=is%3Aissue");
+    expect(issues.total).toBe(3);
+    expect(issues.points.at(-1)).toMatchObject({ open: 1 });
+    expect(issues.points[4]).toMatchObject({ open: 3 });
+
+    // Reopened, A's change is kept with the state it left; deleted, C and its history go.
+    await told(na, { state: "open" });
+    expect((await rowsOfItem(a)).map((r) => [r.state, r.was])).toEqual([
+      ["open", null],
+      ["completed", "open"],
+      ["open", "completed"],
+    ]);
+    await ok(call(P, owner, "DELETE", "/items/" + String(c)));
+    expect(await rowsOfItem(c)).toEqual([]);
+    const after = await read();
+    expect(after.points.at(-1)).toMatchObject({
+      open: 2,
+      completed: 0,
+      notPlanned: 1,
+    });
+    expect(after.points[9]).toMatchObject({ open: 2, completed: 1 });
+
+    // Everything: from the oldest item's add. A range it doesn't know is refused.
+    expect((await read("?range=max")).points.at(-1)).toMatchObject({ open: 2 });
+    expect(
+      (await call(P, owner, "GET", "/insights/burnup?range=1y")).status,
+    ).toBe(400);
+
+    // Its rows stay within what the route declares, warm.
+    const used = await rowsOf(P, () => read("?range=3m"));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/insights/burnup").read,
+    );
+    expect(used.written).toBe(0);
+
+    // A Project from before its history was kept: migration 0018 marks it, and its alarms seed each
+    // item's past. Until they have, the chart says it's being read, and draws nothing.
+    const before = () =>
+      runInDurableObject(P, (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        sql.exec("DELETE FROM item_states");
+        sql.exec(
+          migration0018.split(";").find((q) => q.includes("UPDATE project")) ??
+            "",
+        );
+      });
+    await before();
+    const early = await read();
+    expect([early.reading, early.points]).toEqual([true, []]);
+    await runDurableObjectAlarm(P);
+    const seeded = await read();
+    expect(seeded.reading).toBe(false);
+    expect(seeded.historyFrom).not.toBeNull();
+    expect(seeded.points.at(-1)).toMatchObject({ open: 2, notPlanned: 1 });
+    const statesOf = async (itemId: number) =>
+      (await rowsOfItem(itemId)).map((r) => [r.state, r.was]);
+    expect(await statesOf(a)).toEqual([["open", null]]);
+    expect(await statesOf(b)).toEqual([
+      ["open", null],
+      ["not_planned", "open"],
+    ]);
+    // One that changes before its page comes keeps its past, and isn't seeded twice.
+    await before();
+    await told(na, { state: "closed" });
+    await runDurableObjectAlarm(P);
+    expect(await statesOf(a)).toEqual([
+      ["open", null],
+      ["completed", "open"],
+    ]);
+    expect((await read()).points.at(-1)).toMatchObject({
+      open: 1,
+      completed: 1,
+      notPlanned: 1,
+    });
+  });
+
+  it("seeds a large Project's past a page at a time, each item once", async () => {
+    const p = await makeProject(OWNER, "p4801", OWNER, "Large past");
+    const left = await runInDurableObject(
+      projectOf(p.id),
+      (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100) " +
+            "INSERT INTO items (item_id, content_type, facts, title, position, creator, created_at, updated_at) " +
+            "SELECT i, 'DraftIssue', '{\"title\":\"d\",\"body\":\"\"}', 'd', i, '{}', i, i FROM n",
+        );
+        sql.exec("UPDATE project SET states_after = 0");
+        const pages: [number, boolean][] = [];
+        for (let k = 0; k < 4; k++) {
+          ProjectsSql.fillItemStates(sql);
+          pages.push([
+            sql
+              .exec<{ n: number }>("SELECT count(*) AS n FROM item_states")
+              .one().n,
+            ProjectsSql.itemStatesPending(sql),
+          ]);
+        }
+        return pages;
+      },
+    );
+    expect(left).toEqual([
+      [500, true],
+      [1000, true],
+      [1100, false],
+      [1100, false],
+    ]);
   });
 
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {
