@@ -32,7 +32,7 @@ const note = flash(Astro.url);
 const writer = viewerCan(found.detail, "contents:write");
 ---
 <Layout title={`Releases · ${name}`} repo={{ name, tab: "code", code: "releases", detail: found.detail, openPulls: found.openPulls }}>
-  <PageHeader title="Releases" named>{items.length > 0 && <Fragment slot="description">Newest first</Fragment>}{writer && items.length > 0 && <Button slot="actions" variant="primary" size="sm" href={newReleasePath(name)}>Draft a new release</Button>}</PageHeader>
+  <PageHeader title="Releases" named>{(items.length > 1 || before !== null) && <Fragment slot="description">Newest first</Fragment>}{writer && items.length > 0 && <Button slot="actions" variant="primary" size="sm" href={newReleasePath(name)}>Draft a new release</Button>}</PageHeader>
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
   {items.length === 0 ? (
     <Blankslate icon="tag" title="No releases yet">
@@ -58,10 +58,12 @@ const writer = viewerCan(found.detail, "contents:write");
               </p>
             </header>
             {r.bodyHtml !== undefined ? <div class="markdown notes panel-pad rel-body" set:html={nested(r.bodyHtml, 2)} /> : r.body ? <p class="panel-pad rel-body rel-text">{r.body}</p> : null}
-            <footer class="panel-pad small rel-foot">
-              <a href={`${releasePath(name, r.tag)}#assets`}>{plural(r.assets.length + (r.draft ? 0 : 2), "asset")}</a>
-              {!r.draft && <span class="muted"> (including the source code archives)</span>}
-            </footer>
+            {(!r.draft || r.assets.length > 0) && (
+              <footer class="panel-pad small rel-foot">
+                <a href={`${releasePath(name, r.tag)}#assets`}>{plural(r.assets.length + (r.draft ? 0 : 2), "asset")}</a>
+                {!r.draft && <span class="muted"> (including the source code archives)</span>}
+              </footer>
+            )}
           </article>
         </li>
       ))}

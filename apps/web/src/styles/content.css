@@ -670,6 +670,10 @@ table.code tr.note td {
 .markdown.notes h3 { font-size: 1em; }
 .markdown.notes h4 { font-size: 0.875em; }
 .markdown :is(ul, ol) { padding-left: 2em; }
+/* A list's bullets go by its depth in the text, not by the page's own lists around it (a timeline, the releases). */
+:where(.markdown) ul { list-style-type: disc; }
+:where(.markdown) :is(ul, ol) ul { list-style-type: circle; }
+:where(.markdown) :is(ul, ol) :is(ul, ol) ul { list-style-type: square; }
 .markdown li + li { margin-top: 0.25em; }
 .markdown li > :is(ul, ol) { margin: 0.25em 0 0; }
 /* GFM task lists: li > label > input[type=checkbox][disabled] + the item text, so the box has

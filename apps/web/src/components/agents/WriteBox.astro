@@ -62,7 +62,7 @@ const readers =
   others === null || (writerAgent && others.length > 2) ? (writerAgent ? `Only you, ${short} and those above each of you can read this.` : `Only you, ${short} and those above it can read this.`)
   : writerAgent ? `Only you, ${[short, ...others].join(", ")} and those above you can read this.`
   : others.length === 0 ? `Only you and ${short} can read this.`
-  : `Only you, ${short}, ${others.length === 1 ? others[0] : `${others.slice(0, -1).join(", ")} and ${others.at(-1)}`} can read this.`;
+  : `Only you, ${[short, ...others.slice(0, -1)].join(", ")} and ${others.at(-1)} can read this.`;
 ---
 <section class:list={["write-box", { "is-in-card": inCard }]} aria-labelledby="write-h" id="write" data-write-box>
   <h2 id="write-h" class="sr-only">Write to {short}</h2>
