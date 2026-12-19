@@ -11,16 +11,16 @@ const TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v";
 void describe("a backup report's errors", () => {
   void it("keep the 02:17 run's names and statuses, without the export's id", () => {
     const keys = scrubError(
-      `GET /api/repos/acceptance%2Flive-proof-mxpb2c8x/export/${ID}/keys/keys → 403 {"type":"forbidden","message":"outside a scheduled backup's reads"}`,
+      `GET /api/repos/acceptance/live-proof-mxpb2c8x/export/${ID}/keys/keys → 403 {"type":"forbidden","message":"outside a scheduled backup's reads"}`,
     );
     assert.equal(
       keys,
-      `GET /api/repos/acceptance%2Flive-proof-mxpb2c8x/export/<id>/keys/keys → 403 {"type":"forbidden","message":"outside a scheduled backup's reads"}`,
+      `GET /api/repos/acceptance/live-proof-mxpb2c8x/export/<id>/keys/keys → 403 {"type":"forbidden","message":"outside a scheduled backup's reads"}`,
     );
     const gone = scrubError(
-      `GET /api/repos/githost%2Fgithost/export/${ID}/object?path=packs%2F%7Bkey%7D%2F1797454837602-177d9588.pack → 404 {"type":"not-found","message":"no such export: it may have expired"}`,
+      `GET /api/repos/githost/githost/export/${ID}/object?path=packs%2F%7Bkey%7D%2F1797454837602-177d9588.pack → 404 {"type":"not-found","message":"no such export: it may have expired"}`,
     );
-    assert.match(gone, /githost%2Fgithost\/export\/<id>\/object\?path=packs/);
+    assert.match(gone, /githost\/githost\/export\/<id>\/object\?path=packs/);
     assert.match(gone, /404 .*no such export: it may have expired/);
     assert.ok(!gone.includes(ID));
     assert.equal(
@@ -73,7 +73,7 @@ void describe("a backup report's errors", () => {
       failed: [
         {
           what: "githost/githost",
-          error: `GET /api/repos/githost%2Fgithost/export/${ID}/object → 404`,
+          error: `GET /api/repos/githost/githost/export/${ID}/object → 404`,
         },
       ],
       uploaded: null,
@@ -83,7 +83,7 @@ void describe("a backup report's errors", () => {
     assert.deepEqual(report.failed, [
       {
         what: "githost/githost",
-        error: "GET /api/repos/githost%2Fgithost/export/<id>/object → 404",
+        error: "GET /api/repos/githost/githost/export/<id>/object → 404",
       },
     ]);
     assert.equal(report.stopped, "not uploaded: GET https://r2.example/x?…");
