@@ -1803,7 +1803,7 @@ const RELEASES: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/releases/store.ts:196",
     check: "releases/latest never returns a draft or a prerelease.",
-    system: "apps/repo/src/releases/releases-sql.ts:200",
+    system: "apps/repo/src/releases/releases-sql.ts:204",
     anchor:
       '" FROM releases WHERE draft = 0 AND prerelease = 0 AND latest_at IS NOT -1 " +',
     status: "same",

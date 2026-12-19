@@ -388,7 +388,6 @@
   "RepoDomain POST /issues/:number(\\d+)/reactions",
   "RepoDomain POST /issues/:number(\\d+)/sub_issues",
   "RepoDomain POST /issues/comments/:commentId(\\d+)/reactions",
-  "RepoDomain POST /issues/import",
   "RepoDomain POST /issues/versions/restore",
   "RepoDomain POST /keys",
   "RepoDomain POST /keys/asks",

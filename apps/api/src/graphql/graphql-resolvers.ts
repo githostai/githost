@@ -916,7 +916,6 @@ class RepositoryNode {
     const n = wanted(a);
     const q: Issues.Query = {
       pulls: false,
-      files: true,
       state:
         one !== undefined && others.length === 0
           ? one === "CLOSED"
