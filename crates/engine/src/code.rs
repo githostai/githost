@@ -183,6 +183,8 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
             "mergeability" => api::mergeability(g, o, max_objects)?,
             // The overlap index's measure, a page of branches at a time (overlap.rs held_pairs; githost#95).
             "overlap-paths" => Out::Json(200, super::overlap::held_pairs(&g, o)?),
+            // A base branch's move, for its open pull requests (overlap.rs base_moved).
+            "base-moved" => Out::Json(200, super::overlap::base_moved(&g, o)?),
             // The actions that write (a merge, and git's objects made one at a time): only with the `write` EngineDomain passes on a push grant
             // (and on no read), and a key under it.
             "merge" | "make" => {
