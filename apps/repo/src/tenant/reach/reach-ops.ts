@@ -1487,19 +1487,22 @@ function requireGrantTakes(
   role: Role,
 ): void {
   if (grant === null || isNoGrant(grant)) return;
+  const own =
+    context.entity.kind === "Organization" &&
+    homeId === context.entity.tenantId;
   if (grant.repos !== "all" && !grant.repos.includes(repoId))
     refuse(
       422,
       "outside-grant",
-      "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant. That gives it " +
-        String(ReachSql.roleAt(AccessSetOps.grantRank(grant))) +
-        " here, so set the role you want again afterward",
+      "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again" +
+        // Only an organization's own agent is given rows by its grant (AccessSetOps.regranted).
+        (own
+          ? ": until you do, the grant gives it " +
+            String(ReachSql.roleAt(AccessSetOps.grantRank(grant))) +
+            " here"
+          : ""),
     );
-  if (
-    context.entity.kind !== "Organization" ||
-    homeId !== context.entity.tenantId
-  )
-    return;
+  if (!own) return;
   const most = AccessSetOps.grantCap(context, grant);
   if (ReachSql.rankOf(role) > most)
     refuse(

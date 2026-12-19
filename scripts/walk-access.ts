@@ -1,0 +1,266 @@
+// An organization's agents and the repositories they're given, as an administrator does it, signed in as
+// mara on the seeded team (scripts/look.ts --walk): an agent made with a grant reaches what it names, a role
+// set by hand holds or is refused in words, a repository taken from an agent goes from the ones it made,
+// and an agent whose person leaves loses what it had. Only made-up people and organizations.
+import { signInByLink } from "../tests/signin/claim.ts";
+import type { Walk } from "./look.ts";
+
+interface Answer {
+  readonly status: number;
+  readonly body: Record<string, unknown>;
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(20_000);
+  const call = async (
+    method: string,
+    path: string,
+    token: string,
+    body?: unknown,
+  ): Promise<Answer> => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    return {
+      status: r.status,
+      body: text.startsWith("{")
+        ? (JSON.parse(text) as Record<string, unknown>)
+        : { text },
+    };
+  };
+  const must = async (
+    method: string,
+    path: string,
+    token: string,
+    body?: unknown,
+  ): Promise<Record<string, unknown>> => {
+    const r = await call(method, path, token, body);
+    if (r.status >= 300)
+      throw new Error(
+        `${method} ${path}: ${String(r.status)} ${JSON.stringify(r.body)}`,
+      );
+    return r.body;
+  };
+  /** Asks until it's as expected, 60 seconds at most: what it saw last, and how long it took. */
+  const until = async (
+    what: string,
+    want: string,
+    ask: () => Promise<string>,
+  ): Promise<void> => {
+    const from = Date.now();
+    let saw = await ask();
+    while (saw !== want && Date.now() - from < 60_000) {
+      await new Promise((d) => setTimeout(d, 250));
+      saw = await ask();
+    }
+    check(
+      `${what}: ${want}`,
+      saw === want,
+      `${saw} after ${String(Date.now() - from)} ms`,
+    );
+  };
+  let files = 0;
+  /** What an agent's own token can do in a repository, by trying: nothing, read or write. */
+  const can = async (token: string, repo: string): Promise<string> => {
+    const at = `/api/v3/repos/harbor/${repo}`;
+    if ((await call("GET", at, token)).status !== 200) return "nothing";
+    files += 1;
+    const wrote = await call(
+      "PUT",
+      `${at}/contents/by-agent-${String(files)}.txt`,
+      token,
+      {
+        message: "A line",
+        content: Buffer.from("a line\n").toString("base64"),
+      },
+    );
+    return wrote.status < 300 ? "write" : "read";
+  };
+  const permission = async (agent: string, repo: string): Promise<string> =>
+    String(
+      (
+        await must(
+          "GET",
+          `/api/v3/repos/harbor/${repo}/collaborators/${encodeURIComponent(agent)}/permission`,
+          seed.token,
+        )
+      )["role_name"],
+    );
+  const set = (
+    agent: string,
+    repo: string,
+    to: string,
+    token = seed.token,
+  ): Promise<Answer> =>
+    call(
+      "PUT",
+      `/api/v3/repos/harbor/${repo}/collaborators/${encodeURIComponent(agent)}`,
+      token,
+      { permission: to },
+    );
+  const shots = async (name: string): Promise<void> => {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await shot(`${name}-${String(width)}`, true);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  };
+
+  for (const name of ["alpha", "bravo", "charlie"])
+    await must("POST", "/api/v3/orgs/harbor/repos", seed.token, {
+      name,
+      private: true,
+      auto_init: true,
+    });
+  const grant = {
+    permissions: { contents: "write", agents: "write" },
+    repositories: ["harbor/alpha", "harbor/bravo"],
+  };
+  const agent = async (
+    path: string,
+    token: string,
+    name: string,
+    its: object = grant,
+  ): Promise<string> =>
+    String((await must("POST", path, token, { name, grant: its }))["token"]);
+
+  // Made as the program makes its agents: by the organization's owner, with a grant.
+  const desk = await agent("/api/v3/orgs/harbor/agents", seed.token, "desk");
+  await until("a new agent in alpha", "write", () => can(desk, "alpha"));
+  await until("a new agent in bravo", "write", () => can(desk, "bravo"));
+  check(
+    "a new agent in charlie: nothing",
+    (await can(desk, "charlie")) === "nothing",
+  );
+  check(
+    "its permission in charlie reads none",
+    (await permission("harbor/desk", "charlie")) === "none",
+  );
+
+  // A role its grant would leave without effect.
+  const outside = await set("harbor/desk", "charlie", "read");
+  check(
+    "read on charlie is refused, saying what to do",
+    outside.status === 422 &&
+      JSON.stringify(outside.body).includes("Add this repository to its grant"),
+    outside,
+  );
+  check(
+    "and its permission still reads none",
+    (await permission("harbor/desk", "charlie")) === "none",
+  );
+  const above = await set("harbor/desk", "alpha", "admin");
+  check(
+    "admin on alpha is refused, saying the most it can have",
+    above.status === 422 &&
+      JSON.stringify(above.body).includes("at most write"),
+    above,
+  );
+
+  // Added to its grant, then lowered by hand: what's asked is what it has.
+  const wider = {
+    ...grant,
+    repositories: [...grant.repositories, "harbor/charlie"],
+  };
+  await must("PUT", "/api/v3/agents/harbor/desk/grant", seed.token, wider);
+  await until("charlie once its grant names it", "write", () =>
+    can(desk, "charlie"),
+  );
+  check(
+    "read on charlie is taken",
+    (await set("harbor/desk", "charlie", "read")).status < 300,
+  );
+  await until("charlie, lowered by hand", "read", () => can(desk, "charlie"));
+  check(
+    "its permission in charlie reads read",
+    (await permission("harbor/desk", "charlie")) === "read",
+    await permission("harbor/desk", "charlie"),
+  );
+  await must("PUT", "/api/v3/agents/harbor/desk/grant", seed.token, wider);
+  await new Promise((d) => setTimeout(d, 3_000));
+  check(
+    "and stays read when its grant is saved again",
+    (await can(desk, "charlie")) === "read",
+  );
+  check(
+    "alpha stays write",
+    (await permission("harbor/desk", "alpha")) === "write",
+  );
+
+  // An agent it makes has at most what it has, and loses what it loses.
+  const helper = await agent("/api/v3/user/agents", desk, "desk-helper", {
+    permissions: { contents: "write" },
+    repositories: wider.repositories,
+  });
+  await until("its helper in alpha", "write", () => can(helper, "alpha"));
+  await until("its helper in charlie", "read", () => can(helper, "charlie"));
+  await page.goto(`${base}/harbor/alpha/settings/access`);
+  await page.waitForLoadState();
+  const people = await page.locator("main").innerText();
+  check(
+    "the People page lists both",
+    people.includes("desk") && people.includes("desk-helper"),
+    people.slice(0, 1500),
+  );
+  await shots("access-before");
+  await must(
+    "DELETE",
+    "/api/v3/repos/harbor/alpha/collaborators/harbor%2Fdesk",
+    seed.token,
+  );
+  // The very next request.
+  for (const [name, token] of Object.entries({ desk, helper }))
+    check(
+      `${name} has nothing in alpha at once`,
+      (await can(token, "alpha")) === "nothing",
+    );
+  check("its helper keeps bravo", (await can(helper, "bravo")) === "write");
+  await until("the helper's permission in alpha", "none", () =>
+    permission("harbor/desk-helper", "alpha"),
+  );
+  await page.goto(`${base}/harbor/alpha/settings/access`);
+  await page.waitForLoadState();
+  await shots("access-after");
+  await page.goto(`${base}/agents/harbor/desk`);
+  await page.waitForLoadState();
+  await shots("agent");
+
+  // A member's own agent loses what it had here as they leave.
+  await must("POST", "/api/principals", seed.token, {
+    name: "ines",
+    kind: "user",
+    token: false,
+  });
+  const link = await must("POST", "/api/admin/signin/links", seed.session, {
+    login: "ines",
+  });
+  const ines = await signInByLink(base, String(link["url"]), "ines", "ines");
+  await must("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
+    role: "owner",
+  });
+  const scribe = await agent("/api/v3/user/agents", ines.token, "scribe", {
+    permissions: { contents: "write" },
+    repositories: ["harbor/bravo"],
+  });
+  check(
+    "ines gives their own agent bravo",
+    (await set("ines/scribe", "bravo", "write", ines.token)).status < 300,
+  );
+  await until("ines's agent in bravo", "write", () => can(scribe, "bravo"));
+  await must("DELETE", "/api/v3/orgs/harbor/members/ines", seed.token);
+  check(
+    "ines's agent has nothing in bravo at once",
+    (await can(scribe, "bravo")) === "nothing",
+  );
+  check(
+    "the organization's own keeps it",
+    (await can(desk, "bravo")) === "write",
+  );
+}

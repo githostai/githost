@@ -453,7 +453,7 @@ describe("a role given by hand to an organization's agent", () => {
       );
     await made(MAKER, grantOf([R1, R2]));
     expect(await gives(R3, "read")).toMatch(
-      /422 .*outside-grant.*gives it write here/,
+      /422 .*outside-grant.*the grant gives it write here/,
     );
     expect(await role(MAKER, R3)).toBe(null);
     expect(await gives(R1, "admin")).toMatch(
