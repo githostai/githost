@@ -51,6 +51,7 @@ function must<T>(v: T | undefined, what: string): T {
 interface Resp {
   number: number;
   id: number;
+  node_id: string;
   token: string;
   sha: string;
   state: string;
@@ -1792,6 +1793,162 @@ await api(
     restrictions: null,
   },
 );
+// The launch's work as a Project of geo's (docs/using/projects.md): issues from orbit and atlas on one board, by
+// Status, with the area each is in and its dates. The same work as the issue files above, for the pages' boards.
+type Work = {
+  title: string;
+  body: string;
+  by: Who;
+  on: string[];
+  label: string;
+  status: "Todo" | "In Progress" | "Done";
+  area: "Launch" | "Geocoding" | "Billing";
+  start?: number;
+  due?: number;
+};
+const graphql = async <T>(query: string, variables: object): Promise<T> => {
+  const r = await api<{ data: T; errors?: unknown[] }>(
+    "POST",
+    "/api/graphql",
+    { query, variables },
+    ines.token,
+  );
+  if (r.errors !== undefined)
+    throw new Error(`graphql: ${JSON.stringify(r.errors).slice(0, 400)}`);
+  return r.data;
+};
+for (const [name, color] of [
+  ["launch", "5319e7"],
+  ["latency", "fbca04"],
+  ["api", "1d76db"],
+  ["search", "0e8a16"],
+  ["cleanup", "c5def5"],
+  ["billing", "d4c5f9"],
+])
+  await api("POST", `${OT}/labels`, { name, color }, ines.token);
+/** A file's words as an issue's: its title and its text. */
+const words = (file: string) => {
+  const [, title = "", body = ""] = /\n# (.+)\n\n([\s\S]*)$/.exec(file) ?? [];
+  return { title, body: body.trim() };
+};
+// In the board's order: each column's first card first.
+const LAUNCH: Work[] = [
+  {
+    ...words(ISSUES.warm),
+    by: ines,
+    on: [scout.name],
+    label: "latency",
+    status: "Todo",
+    area: "Geocoding",
+    start: 3,
+    due: 10,
+  },
+  {
+    ...words(ISSUES.ga),
+    by: planner,
+    on: [planner.name],
+    label: "launch",
+    status: "In Progress",
+    area: "Launch",
+    start: -21,
+    due: 7,
+  },
+  {
+    ...words(ISSUES.radius),
+    by: planner,
+    on: [builder.name],
+    label: "api",
+    status: "In Progress",
+    area: "Geocoding",
+    start: -12,
+    due: 4,
+  },
+  {
+    ...words(ISSUES.note),
+    by: planner,
+    on: ["ines"],
+    label: "launch",
+    status: "Todo",
+    area: "Launch",
+    start: -1,
+    due: 5,
+  },
+  {
+    ...words(ISSUES.invoice),
+    by: planner,
+    on: [ledgerBot.name],
+    label: "billing",
+    status: "In Progress",
+    area: "Billing",
+    start: -5,
+    due: 6,
+  },
+  {
+    ...words(ISSUES.limit),
+    by: rhea,
+    on: ["rhea"],
+    label: "api",
+    status: "Todo",
+    area: "Geocoding",
+    due: 6,
+  },
+  {
+    ...words(ISSUES.diacritics),
+    by: rhea,
+    on: [builder.name],
+    label: "search",
+    status: "Todo",
+    area: "Geocoding",
+  },
+  {
+    ...words(ISSUES.runbook),
+    by: ledgerBot,
+    on: [ledgerBot.name, "pat"],
+    label: "billing",
+    status: "Todo",
+    area: "Billing",
+    start: 8,
+    due: 20,
+  },
+  {
+    ...words(ISSUES.measure),
+    by: planner,
+    on: [scout.name],
+    label: "latency",
+    status: "Done",
+    area: "Geocoding",
+    start: -9,
+    due: 2,
+  },
+  {
+    ...words(ISSUES.flicker),
+    by: rhea,
+    on: [builder.name],
+    label: "cleanup",
+    status: "Done",
+    area: "Geocoding",
+    start: -20,
+    due: -15,
+  },
+];
+const tracked: { work: Work; number: number; id: string }[] = [];
+for (const work of LAUNCH) {
+  const made = await api(
+    "POST",
+    `${OT}/issues`,
+    { title: work.title, body: work.body },
+    work.by.token,
+  );
+  await api(
+    "PATCH",
+    `${OT}/issues/${made.number}`,
+    { assignees: work.on, labels: [work.label] },
+    ines.token,
+  );
+  tracked.push({ work, number: made.number, id: made.node_id });
+}
+const launch = await makeProject();
+
 // old-indexer clears the old import before it's revoked: its issue is done, and stays credited to it.
 orbit(
   oldIndexer,
@@ -2134,6 +2291,15 @@ orbit(
   },
   H,
 );
+// What's finished on the Project's board is closed, each by whoever did it.
+for (const { work, number } of tracked)
+  if (work.status === "Done")
+    await api(
+      "PATCH",
+      `${OT}/issues/${number}`,
+      { state: "closed", state_reason: "completed" },
+      work.on.includes(scout.name) ? scout.token : builder.token,
+    );
 // The root status names atlas by commit, as of now.
 git(A, "fetch", "-q", "origin", "main");
 const atlasAt = git(A, "rev-parse", "--short=7", "FETCH_HEAD");
@@ -2349,6 +2515,7 @@ writeFileSync(
         plan: plan2.number,
       },
       merged: { oid: merged.sha, method: "rebase" },
+      project: launch,
       runners,
       ...(ci !== undefined ? { ci } : {}),
       ...(seedNow === ""
@@ -2360,6 +2527,109 @@ writeFileSync(
   ),
 );
 console.log("SEEDED", human.name, human.token);
+
+/** geo's Project, with orbit's work (LAUNCH) and atlas's open questions and bugs, on a board by Status. */
+async function makeProject(): Promise<{ number: number; view: number }> {
+  type Field = { id: string; options: { id: string; name: string }[] };
+  const ids = await graphql<{
+    organization: { id: string };
+    orbit: { id: string };
+    atlas: { id: string };
+  }>(
+    'query($o:String!){organization(login:$o){id} orbit:repository(owner:$o,name:"orbit"){id} atlas:repository(owner:$o,name:"atlas"){id}}',
+    { o: ORG },
+  );
+  const { createProjectV2: made } = await graphql<{
+    createProjectV2: { projectV2: { id: string; number: number } };
+  }>(
+    "mutation($i:CreateProjectV2Input!){createProjectV2(input:$i){projectV2{id number}}}",
+    {
+      i: {
+        ownerId: ids.organization.id,
+        title: "Reverse geocoding launch",
+        repositoryId: ids.orbit.id,
+      },
+    },
+  );
+  const { id: projectId, number } = made.projectV2;
+  await graphql(
+    "mutation($i:LinkProjectV2ToRepositoryInput!){linkProjectV2ToRepository(input:$i){repository{id}}}",
+    { i: { projectId, repositoryId: ids.atlas.id } },
+  );
+  const newField = async (input: object): Promise<Field> =>
+    (
+      await graphql<{ createProjectV2Field: { projectV2Field: Field } }>(
+        "mutation($i:CreateProjectV2FieldInput!){createProjectV2Field(input:$i){projectV2Field{... on ProjectV2Field{id} ... on ProjectV2SingleSelectField{id options{id name}}}}}",
+        { i: { projectId, ...input } },
+      )
+    ).createProjectV2Field.projectV2Field;
+  const area = await newField({
+    dataType: "SINGLE_SELECT",
+    name: "Area",
+    singleSelectOptions: [
+      { name: "Launch", color: "PURPLE", description: "" },
+      { name: "Geocoding", color: "BLUE", description: "" },
+      { name: "Billing", color: "GREEN", description: "" },
+    ],
+  });
+  const start = await newField({ dataType: "DATE", name: "Start" });
+  const due = await newField({ dataType: "DATE", name: "Due" });
+  const {
+    organization: {
+      projectV2: { field: status },
+    },
+  } = await graphql<{ organization: { projectV2: { field: Field } } }>(
+    'query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}',
+    { o: ORG, n: number },
+  );
+  const option = (f: Field, name: string) =>
+    must(
+      f.options.find((o) => o.name === name),
+      `the option ${name}`,
+    ).id;
+  const add = async (
+    contentId: string,
+    w: Pick<Work, "status" | "area" | "start" | "due">,
+  ) => {
+    const { addProjectV2ItemById: added } = await graphql<{
+      addProjectV2ItemById: { item: { id: string } };
+    }>(
+      "mutation($i:AddProjectV2ItemByIdInput!){addProjectV2ItemById(input:$i){item{id}}}",
+      { i: { projectId, contentId } },
+    );
+    for (const [field, value] of [
+      [status, { singleSelectOptionId: option(status, w.status) }],
+      [area, { singleSelectOptionId: option(area, w.area) }],
+      [start, w.start === undefined ? undefined : { date: day(w.start) }],
+      [due, w.due === undefined ? undefined : { date: day(w.due) }],
+    ] as const)
+      if (value !== undefined)
+        await graphql(
+          "mutation($i:UpdateProjectV2ItemFieldValueInput!){updateProjectV2ItemFieldValue(input:$i){projectV2Item{id}}}",
+          { i: { projectId, itemId: added.item.id, fieldId: field.id, value } },
+        );
+  };
+  // atlas's own issues sit among orbit's, so both repositories show at the top of each column.
+  const FROM_ATLAS = [
+    [i2, "Todo", 1],
+    [i1, "In Progress", 2],
+    [i3, "Todo", 5],
+    [i4, "Done", 8],
+  ] as const;
+  for (const [n, { work, id }] of tracked.entries()) {
+    for (const [from, s, before] of FROM_ATLAS)
+      if (before === n)
+        await add(from.node_id, { status: s, area: "Geocoding" });
+    await add(id, work);
+  }
+  const { createProjectV2View: view } = await graphql<{
+    createProjectV2View: { projectV2View: { number: number } };
+  }>(
+    "mutation($i:CreateProjectV2ViewInput!){createProjectV2View(input:$i){projectV2View{number}}}",
+    { i: { projectId, name: "Board", layout: "BOARD_LAYOUT" } },
+  );
+  return { number, view: view.projectV2View.number };
+}
 
 /**
  * A run of CI that fails, run for real by serve's runner (crates/runner): builder-7 pushes a workflow to
