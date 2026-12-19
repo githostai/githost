@@ -416,7 +416,7 @@ function insertOpened(
   const { context } = access;
   const { sql } = context;
   const { title, body, head, base, draft } = pull;
-  const number = IssuesSql.allocateNumber(sql, "pull", null, now);
+  const number = IssuesSql.allocateNumber(sql, "pull", now);
   IssuesSql.insert(sql, {
     repoId: context.entity.repoId,
     number,

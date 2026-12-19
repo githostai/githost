@@ -32,6 +32,7 @@ import migration0021 from "../../migrations/issues/0021-mention-words.sql";
 import migration0022 from "../../migrations/issues/0022-xref-source.sql";
 import migration0023 from "../../migrations/issues/0023-state-counts.sql";
 import migration0024 from "../../migrations/issues/0024-reaction-counts.sql";
+import migration0025 from "../../migrations/issues/0025-no-paths.sql";
 import counts0001 from "../../migrations/issue-counts/0001-counts.sql";
 import via0001 from "../../migrations/issue-via/0001-via.sql";
 import dependencies0001 from "../../migrations/issue-dependencies/0001-dependencies.sql";
@@ -98,6 +99,7 @@ const issuesMigrations: readonly Migration[] = [
     name: "reaction-counts",
     sql: migration0024,
   },
+  { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
   // Columns of the tables above: each an aspect of its own, after the tables it adds to.
   { aspect: "issue-counts", version: 1, name: "counts", sql: counts0001 },
   { aspect: "issue-via", version: 1, name: "via", sql: via0001 },
@@ -550,52 +552,15 @@ function eventData(data: string): Issues.EventData {
 function allocateNumber(
   sql: SqlStorage,
   kind: Issues.NumberKind,
-  path: string | null,
   now: number,
 ): number {
   return sql
     .exec<{ number: number }>(
-      "INSERT INTO issue_numbers (kind, path, at) VALUES (?, ?, ?) RETURNING number",
+      "INSERT INTO issue_numbers (kind, at) VALUES (?, ?) RETURNING number",
       kind,
-      path,
       now,
     )
     .one().number;
-}
-
-/** The issue file that holds `number`, if one does. */
-function selectFilePath(sql: SqlStorage, number: number): string | undefined {
-  return (
-    sql
-      .exec<{ path: string | null }>(
-        "SELECT path FROM issue_numbers WHERE kind = 'file' AND number = ?",
-        number,
-      )
-      .toArray()[0]?.path ?? undefined
-  );
-}
-
-/** The number `path` holds: the issue its file became. */
-function selectPathNumber(sql: SqlStorage, path: string): number | undefined {
-  return sql
-    .exec<{ number: number }>(
-      "SELECT number FROM issue_numbers WHERE path = ?",
-      path,
-    )
-    .toArray()[0]?.number;
-}
-
-/** The issue files holding any of `numbers`, on whichever branch each is. One read. */
-function selectFilePaths(
-  sql: SqlStorage,
-  numbers: readonly number[],
-): { readonly number: number; readonly path: string }[] {
-  return sql
-    .exec<{ number: number; path: string }>(
-      "SELECT number, path FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?)) ORDER BY number",
-      JSON.stringify(numbers),
-    )
-    .toArray();
 }
 
 // ---- issues ----
@@ -4145,8 +4110,6 @@ function withMentionedPage<
 export type { LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
-  selectFilePaths,
-  selectPathNumber,
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
@@ -4176,7 +4139,6 @@ export {
   encodeCursor,
   noReactions,
   allocateNumber,
-  selectFilePath,
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,

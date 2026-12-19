@@ -89,7 +89,7 @@ type IssueAuthorRelation =
   | "none";
 
 /** What a number was given to: the one sequence is shared. */
-type IssueNumberKind = "issue" | "pull" | "file";
+type IssueNumberKind = "issue" | "pull";
 
 /**
  * Who is acting and what they may do, as the route's can() answered it. Ops decide the per-field

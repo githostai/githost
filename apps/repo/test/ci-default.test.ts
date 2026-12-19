@@ -253,7 +253,7 @@ async function pullEvents(
 ): Promise<string[]> {
   await withAccess(w, (a) => {
     const { sql } = a.context;
-    const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+    const n = IssuesSql.allocateNumber(sql, "pull", 1);
     IssuesSql.insert(sql, {
       repoId: w.repoId,
       number: n,
@@ -801,7 +801,7 @@ describe("the default branch's events", () => {
     w.planned.length = 0;
     const number = await withAccess(w, (a) => {
       const { sql } = a.context;
-      const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+      const n = IssuesSql.allocateNumber(sql, "pull", 1);
       IssuesSql.insert(sql, {
         repoId: w.repoId,
         number: n,
@@ -896,7 +896,7 @@ describe("the default branch's events", () => {
         const { sql } = a.context;
         let number = n;
         if (number === null) {
-          number = IssuesSql.allocateNumber(sql, "pull", null, 1);
+          number = IssuesSql.allocateNumber(sql, "pull", 1);
           IssuesSql.insert(sql, {
             repoId: w.repoId,
             number,

@@ -2399,7 +2399,7 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
   /** An open pull request from `flow` into main. */
   const pull = (w: World): number => {
     const { entity, sql } = w.access.context;
-    const number = IssuesSql.allocateNumber(sql, "pull", null, 1);
+    const number = IssuesSql.allocateNumber(sql, "pull", 1);
     IssuesSql.insert(sql, {
       repoId: entity.repoId,
       number,

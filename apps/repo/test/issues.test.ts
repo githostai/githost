@@ -30,7 +30,7 @@ const person = acting(PERSON, "read");
 const other = acting(OTHER, "read");
 
 describe("issues: opening", () => {
-  it("numbers issues and issue files from one sequence, and drops a reader's labels as GitHub does", async () => {
+  it("numbers issues and pull requests from one sequence, and drops a reader's labels as GitHub does", async () => {
     const out = await withCollab((access) => {
       const a = IssuesOps.openIssue(
         access,
@@ -41,12 +41,7 @@ describe("issues: opening", () => {
         },
         T0,
       );
-      const file = IssuesSql.allocateNumber(
-        access.context.sql,
-        "file",
-        "issues/x.md",
-        T0,
-      );
+      const file = IssuesSql.allocateNumber(access.context.sql, "pull", T0);
       const b = IssuesOps.openIssue(
         access,
         person,
@@ -129,7 +124,7 @@ describe("issues: promoting a checklist item", () => {
         types,
         refused,
         unchanged: IssuesOps.mustIssue(access, n).body === after,
-        next: IssuesSql.allocateNumber(sql, "issue", null, T0 + 2),
+        next: IssuesSql.allocateNumber(sql, "issue", T0 + 2),
         timeline: IssuesSql.selectEvents(
           sql,
           access.context.entity.repoId,
