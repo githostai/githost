@@ -38,7 +38,6 @@ import type * as Issues from "../issues/issues.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
-import * as PushHooksOps from "../pushhooks/pushhooks-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RecordBoard from "./record-board.ts";
 import {

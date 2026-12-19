@@ -453,6 +453,7 @@ const startPolicies: Queue.Policies<StartMessage> = {
     why: "A hook's start, off the transaction that recorded its run: the agent's and the owner's logins, then the start on githost-mod-start for auth to check at the agent. Schedules its own retry, and marks the run after the last; never throws.",
     // The directory 2, the queue 1.
     cost: 3,
+    rows: { read: 60, written: 15 },
   },
 };
 

@@ -4,7 +4,9 @@
 // these never do.
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
+import * as InboxClient from "@githost/repo/inbox";
 import * as TenantClient from "@githost/repo/tenant";
+import { INBOX_PURPOSE } from "./collab-kit.ts";
 import {
   badArguments,
   int,
@@ -51,7 +53,7 @@ const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
   description:
-    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention or message, and `person` when only people can move it). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), and `person` when only people can move it). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
   inputSchema: object(
     {
       nudged: {
@@ -64,9 +66,9 @@ const turnEnd: Tool = {
   ),
   annotations: { title: "Your goal, at a turn's end", ...HIDDEN },
   purpose: SESSION_PURPOSE,
-  otherPurposes: [STATUS_PURPOSE],
-  // The Account's goal, then the home's facts.
-  bound: 2,
+  otherPurposes: [STATUS_PURPOSE, INBOX_PURPOSE],
+  // The Account's goal, then the home's facts and the agent's own watches.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     if (notAnAgent(ctx)) return badArguments("turn_end is for an agent");
@@ -91,15 +93,26 @@ const turnEnd: Tool = {
     const tenantId =
       ctx.principal.kind === "agent" ? ctx.principal.owner : null;
     if (tenantId === null) return badArguments("turn_end is for an agent");
-    const home = await ctx.call(
-      "repo",
-      (token) =>
-        TenantClient.waiting(
-          { TenantDomain: ctx.bindings.TenantDomain, token },
-          { tenantId },
-        ),
-      STATUS_PURPOSE,
-    );
+    const [home, watch] = await Promise.all([
+      ctx.call(
+        "repo",
+        (token) =>
+          TenantClient.waiting(
+            { TenantDomain: ctx.bindings.TenantDomain, token },
+            { tenantId },
+          ),
+        STATUS_PURPOSE,
+      ),
+      ctx.call(
+        "repo",
+        (token) =>
+          InboxClient.waitingOnWatch(
+            { InboxDomain: ctx.bindings.InboxDomain, token },
+            { accountId: ctx.principal.id },
+          ),
+        INBOX_PURPOSE,
+      ),
+    ]);
     return toolResult(false, {
       goal: {
         sentence: goal.sentence,
@@ -107,7 +120,10 @@ const turnEnd: Tool = {
         version: goal.version,
         state: goal.state,
       },
-      waiting: home.waiting,
+      waiting: [
+        ...home.waiting,
+        ...(watch.waiting ? [{ on: "watch", person: false }] : []),
+      ],
     });
   },
 };

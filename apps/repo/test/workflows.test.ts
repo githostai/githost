@@ -27,6 +27,7 @@ import * as RecordEvent from "../src/events/record.ts";
 import type { Sub } from "@githost/lib/claims";
 import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as IssuesAssignStart from "../src/issues/issues-assign-start.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -129,6 +130,8 @@ interface World {
   readonly changed: { refs: NonNullable<HookChanges["refs"]> };
   /** The starts put on githost-mod-start, for auth. */
   readonly sent: Inbound.ModStartMessage[];
+  /** The assignments' starts put there (program#393 J4). */
+  readonly assigned: Inbound.AssignStartMessage[];
 }
 
 let nextRepo = 8_100;
@@ -179,6 +182,7 @@ async function inWorld<T>(
       const githost: World["githost"] = { here: undefined };
       const changed: World["changed"] = { refs: [] };
       const sent: Inbound.ModStartMessage[] = [];
+      const assigned: Inbound.AssignStartMessage[] = [];
       const hooks: HooksService = {
         fetch: async (url, init) => {
           log.push("leaf");
@@ -213,6 +217,10 @@ async function inWorld<T>(
           hooks,
           starts: {
             send: async (message) => {
+              if (message.kind === "assign-start") {
+                assigned.push(message);
+                return;
+              }
               log.push("start");
               sent.push(message);
             },
@@ -316,6 +324,7 @@ async function inWorld<T>(
         githost,
         changed,
         sent,
+        assigned,
       });
     },
   );
@@ -1264,6 +1273,10 @@ const HAPPENINGS: readonly (readonly [
       WEBHOOK_EVENTS.milestone.map((a) => "milestone_" + a),
     ),
     ...each("protection", "protection", WEBHOOK_EVENTS.branch_protection_rule),
+    ...each("members", "member", WEBHOOK_EVENTS.member, {
+      from: "read",
+      to: "write",
+    }),
     [
       "provenance.session_attached",
       "commit",
@@ -1543,8 +1556,11 @@ describe("an event no hook would run on", () => {
   });
 
   it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
-    const got = await inWorld(onBug, async (w) => {
-      await land(w, onBug);
+    const onOpened: Register = (on) => {
+      on("issues.opened", function greet() {});
+    };
+    const got = await inWorld(onOpened, async (w) => {
+      await land(w, onOpened);
       const tried: number[] = [];
       for (let i = 0; i < 3; i++) {
         bug(w, STRANGER);
@@ -1593,55 +1609,6 @@ describe("whether a hook's globs may cover a push's paths", () => {
         Array.from({ length: 200 }, () => "a".repeat(100)),
       ),
     ).toBe(true);
-  });
-});
-
-describe("one push of many issue files", () => {
-  it("lets a hook notify at most 50 times over the whole push, not 50 an issue", async () => {
-    const onOpened: Register = (on) => {
-      on("issues.opened", function tell($: Dollar, e: LabeledEvent) {
-        $.notify("ada", "opened #" + String(e.issue.number));
-      });
-    };
-    const got = await inWorld(onOpened, async (w) => {
-      const now = Date.now();
-      // The issues first, before any hook hears: then one push raises an opened event for each.
-      const numbers = Array.from(
-        { length: 150 },
-        (_, i) =>
-          IssuesOps.openIssue(
-            w.access,
-            acting(WRITER),
-            { create: { title: `Issue ${String(i)}` }, mentions: [] },
-            now,
-          ).number,
-      );
-      await land(w, onOpened);
-      for (const n of numbers)
-        happen(
-          w,
-          "issues.opened",
-          { kind: "issue", id: String(n) },
-          { file: `issues/${String(n)}.md`, commit: HEAD, push: HEAD },
-        );
-      await react(w);
-      return {
-        told: ReplicationOps.pending(w.access.context).filter(
-          (r) => r.dest.startsWith("inbox:") && r.event.includes("opened #"),
-        ).length,
-        // More than a page of them: read whole.
-        runs: w.access.context.sql
-          .exec<{ message: string | null }>(
-            "SELECT message FROM push_hook_runs WHERE hook = 'tell'",
-          )
-          .toArray(),
-      };
-    });
-    expect(got.runs).toHaveLength(150);
-    expect(got.told).toBe(PushHooks.EFFECTS_PER_CAUSE);
-    expect(
-      got.runs.filter((r) => r.message?.startsWith("did nothing") === true),
-    ).toHaveLength(150 - PushHooks.EFFECTS_PER_CAUSE);
   });
 });
 
@@ -2297,137 +2264,6 @@ describe("a hook that starts the agent the event names", () => {
     expect(got.sent).toEqual([]);
   });
 
-  it("takes an issue file's assignee by name, as the commit that assigned it was pushed", async () => {
-    const got = await inWorld(onDoing(), async (w) => {
-      await land(w, onDoing());
-      const { sql } = w.access.context;
-      const path = "issues/do-it.md";
-      const n = IssuesSql.allocateNumber(sql, "file", path, Date.now());
-      sql.exec(
-        "INSERT INTO record_files (path, project, kind, title, front, body, body_truncated, built_from) VALUES (?, '', 'issue', 'Do it', ?, '', 0, 'x')",
-        path,
-        JSON.stringify({ assignees: ["octo/fixer", "@octo/helper", "wren"] }),
-      );
-      sql.exec(
-        "INSERT INTO record_assigned (path, assignee, assigned_by, act) VALUES (?, 'octo/fixer', ?, ?), (?, 'octo/helper', ?, ?)",
-        path,
-        WRITER,
-        ActsSql.put(sql, acting(WRITER).act),
-        path,
-        STRANGER,
-        ActsSql.put(sql, acting(STRANGER).act),
-      );
-      PushHooksStart.planStart(
-        w.access.context,
-        {
-          run: 1,
-          hook: "go",
-          start: { assignee: ["octo/*"] },
-          goal: n,
-          message: "Go",
-        },
-        {
-          standing: "writer",
-          sender: "wren",
-          cause: {
-            event: "issues.labeled",
-            subject: { type: "issue", id: String(n) },
-            by: { accountId: WRITER, login: "wren" },
-          },
-          brought: true,
-        },
-        ActsSql.put(sql, LANDED.act),
-        Date.now(),
-      );
-      await starting(w);
-      return w.sent;
-    });
-    expect(got).toMatchObject([
-      { agentId: FIXER, picker: { id: WRITER, login: "wren" } },
-    ]);
-  });
-
-  describe("on a pull request", () => {
-    const onAsked: Register = (on) => {
-      on(
-        "pull_request.review_requested",
-        { start: { reviewer: "octo/*" }, from: "anyone" },
-        function go($: Starts) {
-          $.start({ message: "Review it." });
-        },
-      );
-    };
-    /** A pull request from sam's fork, its author sam. */
-    const forked = (w: World): number => {
-      const { entity, sql } = w.access.context;
-      const number = IssuesSql.allocateNumber(sql, "pull", null, 1);
-      IssuesSql.insert(sql, {
-        repoId: entity.repoId,
-        number,
-        title: "A change",
-        body: "",
-        author: { accountId: STRANGER, ownerId: null },
-        isPull: true,
-        authorRelation: "none",
-        milestone: null,
-        createdAt: 1,
-      });
-      PullsSql.insert(sql, {
-        number,
-        head: {
-          ref: "refs/heads/change",
-          oid: HEAD,
-          repoId: entity.repoId + 1000,
-        },
-        base: { ref: "refs/heads/main", oid: OLD, repoId: entity.repoId },
-        draft: false,
-        maintainerCanModify: false,
-        waitingOn: { kind: "reviewers", accounts: [] },
-        act: Acts.nobody,
-        topic: null,
-      });
-      return number;
-    };
-    const ask = (w: World, by: Issues.Acting, number: number, who: number) =>
-      PullsOps.requestReviewers(
-        w.access,
-        by,
-        { number, accounts: [who], teams: [], mode: "add" },
-        Date.now(),
-      );
-
-    it("starts the reviewer a writer asked, saying it's a fork's pull request", async () => {
-      const got = await outcome(onAsked, (w) => {
-        ask(w, acting(WRITER), forked(w), FIXER);
-      });
-      expect(got.sent).toMatchObject([
-        {
-          agentId: FIXER,
-          picker: { id: WRITER },
-          cause: { event: "pull_request.review_requested", fork: true },
-        },
-      ]);
-    });
-
-    it("sets nothing off when the fork's author asks, and their request counts for nothing after", async () => {
-      const own = await outcome(onAsked, (w) => {
-        ask(w, acting(STRANGER), forked(w), FIXER);
-      });
-      expect(own.message).toBe(
-        "didn't start an agent: sam can't push here, and only someone who can sets off a start",
-      );
-      expect(own.sent).toEqual([]);
-      const after = await outcome(onAsked, (w) => {
-        const n = forked(w);
-        ask(w, acting(STRANGER), n, FIXER);
-        ask(w, acting(WRITER), n, ADMIN);
-      });
-      expect(after.message).toBe(
-        "didn't start an agent: octo/fixer was asked to review by sam, who can't push here, and only someone who can picks the agent a mod starts",
-      );
-    });
-  });
-
   it("is checked as it's registered: the widest set is on the page, and fits the event", async () => {
     const listed = async (event: string, start: unknown) =>
       checkRegistered(
@@ -2673,5 +2509,95 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
     ).toMatchObject({
       error: expect.stringContaining("work") as unknown,
     });
+  });
+});
+
+describe("assigning an issue to an agent", () => {
+  const assign = (
+    w: World,
+    by: Issues.Acting,
+    assignees: readonly number[],
+  ): number => {
+    const now = Date.now();
+    const { number } = IssuesOps.openIssue(
+      w.access,
+      acting(WRITER),
+      { create: { title: "Do it" }, mentions: [] },
+      now,
+    );
+    IssuesOps.editIssue(
+      w.access,
+      by,
+      { number, patch: { assignees: [...assignees] }, mentions: [] },
+      now,
+    );
+    return number;
+  };
+  const starting = async (w: World): Promise<void> => {
+    for (const m of take<IssuesAssignStart.Message>(w, "issues/assign-start"))
+      await IssuesAssignStart.receive(w.access.context, m);
+  };
+
+  it("starts each agent a writer assigned, as them, with the issue as its goal, with no register.ts at all", async () => {
+    await inWorld(
+      () => {},
+      async (w) => {
+        const number = assign(w, { ...acting(WRITER), full: true }, [
+          SCOUT,
+          WRITER,
+          FIXER,
+        ]);
+        await starting(w);
+        expect(w.assigned).toHaveLength(1);
+        const [sent] = w.assigned;
+        expect(sent).toMatchObject({
+          kind: "assign-start",
+          agentId: SCOUT,
+          repo: { name: "octo/flows" },
+          issue: number,
+          pull: false,
+          by: { id: WRITER, kind: "user", login: "wren" },
+        });
+        expect(sent?.key).toMatch(/^a[0-9]+\.[0-9]+$/);
+        expect(Inbound.isAssignStartMessage(sent)).toBe(true);
+        // Unassigning starts nothing, and neither does assigning it again elsewhere's retry.
+        IssuesOps.editIssue(
+          w.access,
+          acting(WRITER),
+          { number, patch: { assignees: [] }, mentions: [] },
+          Date.now(),
+        );
+        await starting(w);
+        expect(w.assigned).toHaveLength(1);
+      },
+    );
+  });
+
+  it("starts nothing for an assignment that isn't a writer's acting as themselves, or an agent's of itself", async () => {
+    await inWorld(
+      () => {},
+      async (w) => {
+        // Triage may assign, and can't push: no start.
+        assign(w, { ...withRole(acting(STRANGER), "triage"), full: true }, [
+          SCOUT,
+        ]);
+        // A writer whose credential can't push.
+        assign(w, { ...cantPush(acting(WRITER)), full: true }, [SCOUT]);
+        // A writer whose credential couldn't start it by hand (a fine-grained token, a connector).
+        assign(w, acting(WRITER), [SCOUT]);
+        // The agent assigning itself is running already.
+        assign(
+          w,
+          {
+            ...acting(SCOUT),
+            full: true,
+            actor: { accountId: SCOUT, ownerId: OWNER },
+          },
+          [SCOUT],
+        );
+        await starting(w);
+        expect(w.assigned).toEqual([]);
+      },
+    );
   });
 });

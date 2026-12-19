@@ -52,12 +52,14 @@ export function notRunning(a: Agents.Listed): boolean {
 }
 
 /**
- * A page of `owner`'s agents that aren't running, after `after` (null: from the top). null where
- * auth refuses the viewer the tree (403, 404). A cursor auth refuses (400) reads the first page.
+ * A page of `owner`'s agents that aren't running, or of those below one (`under`), after `after`
+ * (null: from the top). null where auth refuses the viewer the tree (403, 404). A cursor auth
+ * refuses (400) reads the first page.
  */
 export async function stoppedPage(
   s: Services,
   owner: AgentsOwner,
+  under: number | null,
   after: string | null,
 ): Promise<StoppedPage | null> {
   const ask = (cursor: string | null) =>
@@ -69,7 +71,7 @@ export async function stoppedPage(
           token: on ?? undefined,
         },
         { accountId: owner.id },
-        { under: null, depth: TREE_DEPTH, after: cursor, limit: TREE_PAGE },
+        { under, depth: TREE_DEPTH, after: cursor, limit: TREE_PAGE },
       );
     });
   const page = await ask(after).catch((e: unknown) => {

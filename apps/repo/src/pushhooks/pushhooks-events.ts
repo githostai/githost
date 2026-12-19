@@ -504,8 +504,7 @@ async function receiveEvent(
                 subject: { type: "ref", id: of.ref },
                 by: { accountId: e.by.accountId, login: sender },
               },
-              // A push, or an issue file's change someone pushed: it came in a commit, whose author
-              // line names anyone. One githost committed for an API or MCP act is theirs alone.
+              // A push: it came in commits, whose author lines name anyone.
               brought: moved !== null,
             },
             landing,
@@ -543,6 +542,9 @@ const eventPolicies: Queue.Policies<EventMessage> = {
     // A push: the body 3, its changed paths 1, the other work's pushers' logins 1 (a hook with
     // `work: true`, when there's work), the leaf 1.
     cost: 6,
+    // At most 64 hooks (MAX_MATCHERS) hear it: each a run, what it asked for and its start queued, and
+    // its count; with the event's body, and for `work` the open branches' rows.
+    rows: { read: 700, written: 900 },
   },
 };
 
