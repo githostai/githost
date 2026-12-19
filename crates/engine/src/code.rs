@@ -849,14 +849,14 @@ impl DiffHl {
                 }
                 let Ok(data) = api::blob_data(g, id, *mode) else { continue };
                 self.budget -= size;
-                jobs.push(HlJob { cache: self.cache.clone(), path: path.to_owned(), id: *id, data });
+                jobs.push(HlJob { file: hl_file(&self.cache, path, id), path: path.to_owned(), data });
             }
         }
         self.budget = 0;
         if jobs.is_empty() {
             return;
         }
-        let files: Vec<PathBuf> = jobs.iter().map(HlJob::file).collect();
+        let files: Vec<PathBuf> = jobs.iter().map(|j| j.file.clone()).collect();
         self.line.join(jobs);
         self.line.wait(&files, self.wait);
         if !files.iter().all(|f| f.exists()) {
@@ -882,22 +882,16 @@ impl DiffHl {
             return None;
         }
         self.budget -= data.len();
-        hl_store(&self.cache, path, id, data).as_array().cloned()
+        hl_store(&file, path, data).as_array().cloned()
     }
 }
 
-/// A blob to highlight, of the cache its tokens go into.
+/// A blob to highlight.
 struct HlJob {
-    cache: PathBuf,
+    /// Where its tokens go (`hl_file`), which names it.
+    file: PathBuf,
     path: String,
-    id: ObjectId,
     data: Vec<u8>,
-}
-
-impl HlJob {
-    fn file(&self) -> PathBuf {
-        hl_file(&self.cache, &self.path, &self.id)
-    }
 }
 
 /// The most bytes of blobs that wait to be highlighted (HlLine): past it the oldest go, and a later
@@ -906,7 +900,8 @@ const HL_WAITING: usize = 8 * 1024 * 1024;
 
 /// The blobs waiting to be highlighted, across the engine: the newest page's first, as it's the one
 /// somebody is looking at, and its smallest first, so as many files as can be have colors soonest.
-/// They're highlighted on at most one thread a core, since more finish nothing sooner.
+/// They're highlighted on at most one thread a core, since more finish nothing sooner, and at the
+/// priority of everything else: below it, a busy engine (a repack, a clone) hardly reached them.
 struct HlLine {
     most: usize,
     state: std::sync::Mutex<HlWaiting>,
@@ -917,7 +912,9 @@ struct HlLine {
 #[derive(Default)]
 struct HlWaiting {
     jobs: std::collections::VecDeque<HlJob>,
-    /// Being highlighted, by where its tokens go.
+    /// The files of `jobs`: every page that waits looks for its own here, each time one is done.
+    waiting: std::collections::HashSet<PathBuf>,
+    /// The files being highlighted.
     doing: std::collections::HashSet<PathBuf>,
     threads: usize,
 }
@@ -934,17 +931,20 @@ impl HlLine {
     /// Put a page's blobs at the front, those that wait already moved up, and start the threads.
     fn join(self: &std::sync::Arc<Self>, mut jobs: Vec<HlJob>) {
         jobs.sort_by_key(|j| j.data.len());
-        let files: std::collections::HashSet<PathBuf> = jobs.iter().map(HlJob::file).collect();
         let mut s = self.state();
-        s.jobs.retain(|j| !files.contains(&j.file()));
+        jobs.retain(|j| !s.doing.contains(&j.file));
+        let files: std::collections::HashSet<PathBuf> = jobs.iter().map(|j| j.file.clone()).collect();
+        s.jobs.retain(|j| !files.contains(&j.file));
+        s.waiting.extend(files);
         for j in jobs.into_iter().rev() {
-            if !s.doing.contains(&j.file()) {
-                s.jobs.push_front(j);
-            }
+            s.jobs.push_front(j);
         }
-        let mut bytes = 0;
-        let kept = s.jobs.iter().take_while(|j| { bytes += j.data.len(); bytes <= HL_WAITING }).count();
-        s.jobs.truncate(kept);
+        let mut bytes: usize = s.jobs.iter().map(|j| j.data.len()).sum();
+        while bytes > HL_WAITING {
+            let Some(j) = s.jobs.pop_back() else { break };
+            bytes -= j.data.len();
+            s.waiting.remove(&j.file);
+        }
         while s.threads < self.most.min(s.jobs.len()) {
             s.threads += 1;
             let line = self.clone();
@@ -954,27 +954,28 @@ impl HlLine {
 
     /// Highlight what waits, in order, until nothing does.
     fn work(&self) {
-        // Every page, push and fetch goes before it.
-        super::search::lower_thread_priority();
         loop {
             let mut s = self.state();
             let Some(j) = s.jobs.pop_front() else {
                 s.threads -= 1;
                 return;
             };
-            let file = j.file();
-            s.doing.insert(file.clone());
+            s.waiting.remove(&j.file);
+            s.doing.insert(j.file.clone());
             drop(s);
-            // One that panics on odd input would otherwise take its thread's place for the process's life.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hl_store(&j.cache, &j.path, &j.id, &j.data)));
-            self.state().doing.remove(&file);
+            // One that panics on odd input stays plain. Not caught, it would take its thread's place for
+            // the process's life; not kept, each view of its page would try it again.
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hl_store(&j.file, &j.path, &j.data))).is_err() {
+                hl_keep(&j.file, &Value::Null);
+            }
+            self.state().doing.remove(&j.file);
             self.done.notify_all();
         }
     }
 
     /// Wait until none of `files` waits or is being highlighted, at most `most`.
     fn wait(&self, files: &[PathBuf], most: std::time::Duration) {
-        let waits = |s: &mut HlWaiting| files.iter().any(|f| s.doing.contains(f)) || s.jobs.iter().any(|j| files.contains(&j.file()));
+        let waits = |s: &mut HlWaiting| files.iter().any(|f| s.waiting.contains(f) || s.doing.contains(f));
         drop(self.done.wait_timeout_while(self.state(), most, waits));
     }
 }
@@ -991,8 +992,8 @@ fn hl_file(cache: &std::path::Path, path: &str, id: &gix::oid) -> PathBuf {
     cache.join(format!("{id}-{}.json", hl_ext(path)))
 }
 
-/// Highlight `data` (the blob `id` at `path`) and cache its tokens → them (null: not highlighted).
-fn hl_store(cache: &std::path::Path, path: &str, id: &gix::oid, data: &[u8]) -> Value {
+/// Highlight `data` (a blob at `path`) and cache its tokens in `file` → them (null: not highlighted).
+fn hl_store(file: &std::path::Path, path: &str, data: &[u8]) -> Value {
     let v = match highlight::tokens(path, data) {
         Some((_, lines)) => Value::Array(
             lines
@@ -1002,13 +1003,19 @@ fn hl_store(cache: &std::path::Path, path: &str, id: &gix::oid, data: &[u8]) -> 
         ),
         None => Value::Null,
     };
+    hl_keep(file, &v);
+    v
+}
+
+/// Cache a blob's tokens in `file`.
+fn hl_keep(file: &std::path::Path, v: &Value) {
+    let Some(cache) = file.parent() else { return };
     if std::fs::create_dir_all(cache).is_ok() {
         let tmp = cache.join(format!(".{}", super::unique_id()));
-        if serde_json::to_vec(&v).ok().is_some_and(|b| std::fs::write(&tmp, b).is_ok()) {
-            std::fs::rename(&tmp, hl_file(cache, path, id)).ok();
+        if serde_json::to_vec(v).ok().is_some_and(|b| std::fs::write(&tmp, b).is_ok()) {
+            std::fs::rename(&tmp, file).ok();
         }
     }
-    v
 }
 
 /// `hl` for a file's patch: one entry per line of the patch (split on `\n`, without a final empty
@@ -2042,6 +2049,9 @@ fn markdown_docs(o: &Value, refs: Option<&markdown::Refs>) -> Value {
 mod tests {
     use super::*;
 
+    /// Long enough to highlight a test's file on a busy machine: what waits goes on as soon as it's done.
+    const A_MINUTE: std::time::Duration = std::time::Duration::from_secs(60);
+
     /// `CodeAction` names (apps/engine/src/engine.ts) that code::handle doesn't serve, each with
     /// why. Adding a name to the union means an arm, or a line here.
     const NOT_HERE: &[(&str, &str)] = &[
@@ -2328,7 +2338,7 @@ mod tests {
         // Without hl: no tokens. With it: the changed lines carry tokens that spell them.
         let plain = api::diff_trees(&g, Some(tree(a)), tree(b), None).unwrap();
         assert!(plain[0].get("hl").is_none());
-        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, HL_WAIT, HlLine::new(1));
+        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, A_MINUTE, HlLine::new(1));
         let files = api::diff_trees(&g, Some(tree(a)), tree(b), Some(&mut hl)).unwrap();
         let lines = files[0]["hl"].as_array().expect("hl");
         let added = files[0]["patch"].as_str().unwrap().split('\n').position(|l| l.starts_with('+')).unwrap();
@@ -2383,13 +2393,19 @@ mod tests {
     #[test]
     fn blobs_wait_to_be_highlighted_newest_page_first() {
         let line = HlLine::new(0);
-        let job = |n: u8, size: usize| HlJob { cache: PathBuf::from("c"), path: "a.rs".into(), id: ObjectId::from_bytes_or_panic(&[n; 20]), data: vec![b'x'; size] };
-        let waiting = || line.state().jobs.iter().map(|j| j.id.as_bytes()[0]).collect::<Vec<_>>();
+        let job = |n: u8, size: usize| HlJob { file: PathBuf::from(n.to_string()), path: "a.rs".into(), data: vec![b'x'; size] };
+        let waiting = || {
+            let s = line.state();
+            assert_eq!(s.waiting, s.jobs.iter().map(|j| j.file.clone()).collect());
+            s.jobs.iter().map(|j| j.file.to_string_lossy().parse::<u8>().unwrap()).collect::<Vec<_>>()
+        };
         line.join(vec![job(1, 30), job(2, 10)]);
         line.join(vec![job(3, 20), job(4, 5)]);
         assert_eq!(waiting(), [4, 3, 2, 1]);
         // A page viewed again goes to the front; one being highlighted isn't queued twice.
-        line.state().doing.insert(job(2, 10).file());
+        let two = line.state().jobs.remove(2).unwrap();
+        line.state().waiting.remove(&two.file);
+        line.state().doing.insert(two.file);
         line.join(vec![job(1, 30), job(2, 10)]);
         assert_eq!(waiting(), [1, 4, 3]);
         line.join(vec![job(5, HL_WAITING - 30)]);
@@ -2608,7 +2624,7 @@ mod tests {
         let tree = |c: ObjectId| g.find_commit(c).unwrap().tree_id().unwrap().detach();
         let cache = std::env::temp_dir().join(format!("githost-diff-budget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
-        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, HL_WAIT, HlLine::new(1));
+        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, A_MINUTE, HlLine::new(1));
         let f = changed_files(&g, Some(tree(a)), tree(b), None, Whitespace::Shown, Some(&mut hl)).unwrap();
         let files = f["files"].as_array().unwrap();
         assert_eq!((files.len(), &f["totalFiles"], &f["truncated"]), (64, &json!(64), &json!(false)));
