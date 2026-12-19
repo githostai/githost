@@ -12,11 +12,12 @@
 // hibernation, so connecting writes nothing. githostd pings ("ping"), and the runtime answers "pong"
 // without waking the object (setWebSocketAutoResponse), keeping the time of the last ping. A socket
 // silent past STALE_MS is closed as failed wherever it's looked at: whenever anything asks whether the
-// runner is online (a start's placement, an offer, the view), and by an alarm every WATCH_MS, but only
-// while the runner runs a session or holds a job, where its death has to move them within minutes.
+// runner is online (a start's placement, an offer, the view), and by an alarm. While the runner runs a
+// session or holds a job, that's every WATCH_MS, as its death has to move them within minutes. Idle, it's
+// every IDLE_WATCH_MS, and only while its owner's Account was last told it's online (told-actor.ts).
 // Its last socket closing writes the row once (when and how it left) and queues `link/lost` for the
-// grace (link-actor.ts). So an idle computer costs nothing an hour, connected or not, and one running
-// agents costs the watch's setAlarm, 12 W an hour, inside its agents' active hours (§8's ceiling).
+// grace (link-actor.ts). So a connected computer costs the watch's setAlarm: 12 W an hour running
+// agents, inside their active hours (§8's ceiling), and 4 idle.
 import type { WebSocket } from "@cloudflare/workers-types";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
@@ -25,11 +26,17 @@ import type * as RunnerQueue from "../runner-queue.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as LinkActor from "./link-actor.ts";
+import * as ToldActor from "./told-actor.ts";
 
 /** The tag on a self-hosted runner's own socket; api's take channel has none. */
 const PUSH = "push";
-/** How often the watch looks at a connected runner's socket. */
+/** How often the watch looks at the socket of a runner with something running or held. */
 const WATCH_MS = 5 * 60_000;
+/**
+ * How often it looks while the computer is idle and its owner's Account was last told it's online: a
+ * laptop whose lid closed says nothing, and a start that names no computer may be given to it.
+ */
+const IDLE_WATCH_MS = 15 * 60_000;
 /** A socket whose last ping is older than this is silent (githostd pings each minute). */
 const STALE_MS = 3 * 60_000;
 /** What githostd sends to be answered without waking the object, and the answer. */
@@ -103,6 +110,12 @@ function online(context: Ctx.Context, now: number = Date.now()): boolean {
   return liveSockets(context, now).length > 0;
 }
 
+/** When the runner connected, if it's online; undefined when it isn't. */
+function onlineSince(context: Ctx.Context, now: number): number | undefined {
+  const newest = liveSockets(context, now)[0];
+  return newest === undefined ? undefined : sinceOf(newest);
+}
+
 function send(ws: WebSocket, frame: RunnerQueue.ChannelFrame): boolean {
   try {
     ws.send(JSON.stringify(frame));
@@ -116,16 +129,20 @@ function send(ws: WebSocket, frame: RunnerQueue.ChannelFrame): boolean {
 /**
  * Accept `server` as the runner's socket: the one it's handed jobs on from now. An older one is
  * closed (one githostd per runner; the new one is what's running), and the new one is handed what the
- * runner holds and what's ready. No row is written for connecting: only a lease per new job.
+ * runner holds and what's ready. Connecting writes no row of the runner's: only a lease per job, and,
+ * when it wasn't connected already, the message that tells its owner's Account (told-actor.ts).
  */
 function accept(context: Ctx.Context, server: WebSocket, now: number): void {
   const attachment: LinkAttachment = { since: now };
   context.state.acceptWebSocket(server, [PUSH]);
   server.serializeAttachment(attachment);
-  for (const old of pushSockets(context, server)) shut(old, 4001, "replaced");
-  const jobs = context.storage.transactionSync(() =>
-    JobsOps.push(context, now, true),
-  );
+  const before = pushSockets(context, server);
+  for (const old of before) shut(old, 4001, "replaced");
+  const jobs = context.storage.transactionSync(() => {
+    if (before.length === 0 && RunnerSql.selectLinkTold(context.sql) !== true)
+      ToldActor.queueTold(context, now);
+    return JobsOps.push(context, now, true);
+  });
   for (const job of jobs) send(server, { kind: "job", job });
 }
 
@@ -150,7 +167,10 @@ function offer(context: Ctx.Context, now: number): void {
   for (const ws of waiting) send(ws, { kind: "ready", queued });
 }
 
-/** The last socket went, at `now` and `how`: the row says so (1 W) and the grace starts. */
+/**
+ * The last socket went, at `now` and `how`: the row says so (1 W) and the grace starts, at whose end its
+ * owner hears; a shutdown is meant, so then it hears now.
+ */
 function leave(
   context: Ctx.Context,
   now: number,
@@ -159,6 +179,7 @@ function leave(
   const entity = context.storage.transactionSync(() => {
     const row = RunnerSql.left(context.sql, now, how);
     LinkActor.queueLost(context, now);
+    if (how === "shutdown") ToldActor.queueTold(context, now);
     return row;
   });
   if (entity !== undefined)
@@ -195,20 +216,29 @@ function watched(context: Ctx.Context): boolean {
   return JobsSql.holdsAnything(context.sql);
 }
 
+/** How often its socket needs looking at, or undefined when its going silent would mislead nobody. */
+function watchEvery(context: Ctx.Context): number | undefined {
+  if (watched(context)) return WATCH_MS;
+  return RunnerSql.selectLinkTold(context.sql) === true
+    ? IDLE_WATCH_MS
+    : undefined;
+}
+
 /**
  * The watch, at each alarm: a silent socket is closed, and if none is left the runner has failed; a
  * job pushed and held past its hold fails, as never answered. The next watch time, or undefined when
- * nothing needs watching (offline, or idle: then no alarm is kept for it).
+ * nothing needs watching (offline, or idle with nobody told it's online).
  */
 function watch(context: Ctx.Context, now: number): number | undefined {
   if (liveSockets(context, now).length === 0) return undefined;
   context.storage.transactionSync(() => JobsOps.failDead(context, now, true));
-  return watched(context) ? now + WATCH_MS : undefined;
+  const every = watchEvery(context);
+  return every === undefined ? undefined : now + every;
 }
 
 /**
- * When the watch should next run, for the alarm: kept where it was set while that's within WATCH_MS,
- * so requests don't keep pushing it out; undefined when nothing's connected or nothing needs watching.
+ * When the watch should next run, for the alarm: kept where it was set while that's within the
+ * watch's interval, so requests don't keep pushing it out; undefined when nothing's connected or nothing needs watching.
  * Reads no socket's staleness: that's the watch's, and whatever asks whether it's online.
  */
 function nextWatch(
@@ -216,14 +246,15 @@ function nextWatch(
   now: number,
   set: number | null,
 ): number | undefined {
-  if (pushSockets(context).length === 0 || !watched(context)) return undefined;
-  return set !== null && set > now && set <= now + WATCH_MS
-    ? set
-    : now + WATCH_MS;
+  if (pushSockets(context).length === 0) return undefined;
+  const every = watchEvery(context);
+  if (every === undefined) return undefined;
+  return set !== null && set > now && set <= now + every ? set : now + every;
 }
 
 export type { LinkAttachment as Attachment };
 export {
+  IDLE_WATCH_MS,
   PING,
   PONG,
   PUSH,
@@ -235,6 +266,7 @@ export {
   nextWatch,
   offer,
   online,
+  onlineSince,
   removed,
   watch,
 };
