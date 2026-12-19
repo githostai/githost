@@ -230,6 +230,9 @@ try {
   use("get", "/api/v3/users/harbor/bounds-audit/sessions?per_page=2");
   await until(/^put \S+ 20[01]/m, "mod-mention");
   use("issue", "mod");
+  // The mention alone first, so its wake is its own.
+  await sleep(30);
+  use("run", "0");
   use("issue", "tell");
   await sleep(30);
   use("look", "2");

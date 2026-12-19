@@ -164,7 +164,13 @@ if (step === "land") {
         const took = await call("GET", "/api/v3/notifications?wait=1", undefined, t);
         const d = took.json?.delivery ?? took.json;
         const id = d?.deliveryId ?? d?.delivery_id ?? d?.id;
-        console.log("heard", took.status, JSON.stringify(took.json).slice(0, 200));
+        console.log(
+          "heard",
+          took.status,
+          JSON.stringify(
+            (d?.lines ?? []).map((l: any) => [l.reason, l.tier, l.subject?.type, l.subject?.title]),
+          ),
+        );
         if (typeof id !== "string") break;
         const acked = await call("POST", `/api/v3/notifications/deliveries/${id}/ack`, {}, t);
         console.log("acked", acked.status);
