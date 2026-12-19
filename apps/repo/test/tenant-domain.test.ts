@@ -9493,18 +9493,16 @@ describe("the feed and reviews, as a reader sees them", () => {
     const plans = await runInDurableObject(
       env.TenantDomain.getByName(home),
       (_: TenantDomain, state: DurableObjectState) =>
-        ["feed_events WHERE", "actor_feed WHERE account_id = 1 AND"].map(
-          (from) =>
-            state.storage.sql
-              .exec<{ detail: string }>(
-                "EXPLAIN QUERY PLAN SELECT 1 FROM " +
-                  from +
-                  " repo_id = 1 AND subject_kind = 'issue-comment' AND subject_id = '9' AND " +
-                  POSTED_SQL,
-              )
-              .toArray()
-              .map((r) => r.detail)
-              .join("; "),
+        [
+          "SELECT 1 FROM feed_events WHERE repo_id = 1 AND subject_kind = 'issue-comment' AND subject_id = '9' AND " +
+            POSTED_SQL,
+          ViewsSql.REWORD_ACTED.replaceAll("?", "'9'"),
+        ].map((statement) =>
+          state.storage.sql
+            .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + statement)
+            .toArray()
+            .map((r) => r.detail)
+            .join("; "),
         ),
     );
     expect(plans[0]).toContain(
