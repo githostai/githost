@@ -1,19 +1,12 @@
 // The browser half of FileChooser.astro: files gather as they're chosen or dropped, each in a row
 // with a way to take it off again, and how much of it has gone once the page sends it.
 
-export const size = (n: number): string => {
-  let at = n;
-  for (const unit of ["B", "KiB", "MiB"]) {
-    if (at < 1024) return `${unit === "B" ? at : at.toFixed(1)} ${unit}`;
-    at /= 1024;
-  }
-  return `${at.toFixed(1)} GiB`;
-};
+import { bytes } from "./format.ts";
 
 export interface ChooserOptions {
   /** The names already there, which a chosen file replaces. */
   taken(): ReadonlySet<string>;
-  /** Why a file can't go, as its row says it ("more than 25 MiB"); undefined when it can. */
+  /** Why a file can't go, as its row says it ("more than 25 MB"); undefined when it can. */
   refuse(f: File): string | undefined;
   /** What stops these files as they are, in a sentence; undefined when nothing does. */
   problem(files: readonly File[]): string | undefined;
@@ -54,7 +47,7 @@ export function chooser(root: HTMLElement, o: ChooserOptions): Chooser {
     const part = (s: string): HTMLElement => li.querySelector<HTMLElement>(s)!;
     const over = o.refuse(f);
     part(".up-name").textContent = f.name;
-    part(".up-size").textContent = size(f.size);
+    part(".up-size").textContent = bytes(f.size);
     part(".up-replaces").hidden = !here.has(f.name);
     part(".up-over").hidden = over === undefined;
     part(".up-over").textContent = over ?? "";
@@ -81,7 +74,7 @@ export function chooser(root: HTMLElement, o: ChooserOptions): Chooser {
     const problem = o.problem(all);
     sum.textContent =
       problem ??
-      `${all.length} ${all.length === 1 ? "file" : "files"}, ${size(all.reduce((n, f) => n + f.size, 0))}`;
+      `${all.length} ${all.length === 1 ? "file" : "files"}, ${bytes(all.reduce((n, f) => n + f.size, 0))}`;
     sum.toggleAttribute("data-over", problem !== undefined);
     input.setCustomValidity(problem ?? "");
     o.changed(files, problem);
@@ -110,7 +103,7 @@ export function chooser(root: HTMLElement, o: ChooserOptions): Chooser {
       shown.querySelector("progress")!.value =
         f.size > 0 ? (loaded / f.size) * 100 : 100;
       shown.querySelector(".up-sent")!.textContent =
-        `${size(loaded)} of ${size(f.size)}`;
+        `${bytes(loaded)} of ${bytes(f.size)}`;
     },
     says(what) {
       sending.hidden = what === undefined;

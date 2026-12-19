@@ -45,10 +45,14 @@ const account =
     };
   };
 
+/** What a held-back secret's stand-in looks like. */
+const SHAPE = { prefix: "npm_", length: 40, alphabet: "base62" };
+
 const secret = (name: string, box: string | null, place: unknown = null) => ({
   name,
   box,
   place,
+  shape: place === null ? null : SHAPE,
   updatedAt: 1,
 });
 
@@ -109,11 +113,10 @@ describe("a container start's codespace secrets", () => {
           level: "repository",
           scope: "r501",
           box: null,
-          // No shape kept (a secret held back before 0002): the stand-in says nothing of the key.
           standIn: {
             secret: "r501:NPM_TOKEN",
             where: PLACE,
-            shape: { prefix: "", length: 40, alphabet: "base62" },
+            shape: SHAPE,
           },
         },
         {

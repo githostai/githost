@@ -45,8 +45,11 @@ Set it with `held_back` in the same PUT as the value:
 - `calls`: the only requests that may carry it. In `path`, `*` is one segment, and `**` at the end is
   any number of them. Left out, any request to those hosts may.
 
-A request that goes anywhere else is refused with 403, and the refusal names the call. Deleting the
-secret, or taking it away from an agent or a repository, stops its use within 10 seconds.
+A request to one of those hosts that `calls` doesn't allow is refused with 403, and the refusal names
+the call. A request to any other host goes out as the machine wrote it, carrying only the stand-in.
+If a host repeats the value in its answer, githost puts asterisks in its place, but a host that sends
+it back in another form can still show it to the machine. Deleting the secret, or taking it away from an agent or a repository, stops its use
+within 10 seconds.
 
 ### Change where it goes
 

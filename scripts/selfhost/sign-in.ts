@@ -1,39 +1,107 @@
-// Whether sign-in still works on the instance being deployed: a real token answers `GET /api/v3/user` 200
-// through the public edge, and sealed calls answer too, after each Worker's upload and through the changeover
-// after the last. The deploy says so when it stops. Nothing goes back by itself: a deploy is mended by the next.
+// Whether sign-in works on the instance being deployed: a real token answers `GET /api/v3/user` 200
+// through the public edge, and sealed calls answer too, after each Worker's upload. Nothing goes back by
+// itself: a deploy that breaks it is mended by the next.
 //
 // Why: on 2026-12-17 a deploy made every Account object answer 404 (it read a column its own migration hadn't
 // added yet), so every token, the owner's, devices' and agents', read as bad_credentials. Durable Objects
 // keep their earlier code for up to five minutes after an upload (Cloudflare's deferred code updates), so a
-// fault that only the new objects have shows late: it keeps asking through that window, not only once per upload.
+// fault that only the moved objects have can show after the deploy has ended.
 //
-// The token is the deploying agent's own (live-check.ts gitToken), held in memory for the requests
-// only: never printed, logged or written.
+// The token is the deploying agent's own, from git's credential helper for the host, held in memory for the
+// requests only: never printed, logged or written.
 
-import { execFile } from "node:child_process";
-import { callTool, type Checked } from "./live-check.ts";
+import { execFile, spawnSync } from "node:child_process";
 
-/** How long it keeps asking after the last upload: the objects' five minutes and a margin. */
-export const CHANGEOVER_MS = 6 * 60_000;
+/** How long before a failed ask is asked again: one failure is a blip, two in 15 s aren't. */
+const AGAIN_MS = 15_000;
 
-/** How often it asks while it watches. */
-export const ASK_EVERY_MS = 15_000;
+/** One check's outcome, with a line to say either way. */
+export interface Checked {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
 
-/** Failures in a row that mean sign-in is broken: one is a blip, two in 15 s aren't. */
-export const FAILURES = 2;
+/** The token git's credential helper holds for `https://<host>`, or undefined when it has none. */
+export function gitToken(host: string): string | undefined {
+  const fill = spawnSync("git", ["credential", "fill"], {
+    input: `protocol=https\nhost=${host}\n\n`,
+    encoding: "utf8",
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
+  if (fill.status !== 0) return undefined;
+  const password = /^password=(.+)$/m.exec(fill.stdout)?.[1];
+  return password !== undefined && password !== "" ? password : undefined;
+}
 
-/**
- * Asks in a row that say nothing about sign-in (a spent request limit) before it stops waiting for a real
- * answer: two minutes at its pace. It then says so, loudly.
- */
-export const UNSURE = 8;
+/** What a tools/call answered: the tool's text, or why there was none. */
+export type ToolAnswer =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly detail: string };
+
+/** A JSON-RPC answer's tool text, or why it isn't one. */
+export function toolAnswer(status: number, body: string): ToolAnswer {
+  if (status !== 200)
+    return { ok: false, detail: `HTTP ${status}: ${body.slice(0, 200)}` };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { ok: false, detail: `not JSON: ${body.slice(0, 200)}` };
+  }
+  if (typeof parsed !== "object" || parsed === null)
+    return { ok: false, detail: "not a JSON-RPC answer" };
+  if ("error" in parsed)
+    return {
+      ok: false,
+      detail: `JSON-RPC error: ${JSON.stringify(parsed.error).slice(0, 200)}`,
+    };
+  const result = "result" in parsed ? parsed.result : undefined;
+  if (typeof result !== "object" || result === null)
+    return { ok: false, detail: "no result" };
+  const content = "content" in result ? result.content : undefined;
+  const first = Array.isArray(content) ? (content[0] as unknown) : undefined;
+  const text =
+    typeof first === "object" && first !== null && "text" in first
+      ? first.text
+      : undefined;
+  if (typeof text !== "string") return { ok: false, detail: "no text" };
+  if ("isError" in result && result.isError === true)
+    return { ok: false, detail: text.slice(0, 200) };
+  return { ok: true, text };
+}
+
+/** Calls one MCP tool at `https://mcp.<host>/mcp` as the token's agent (an agent has no session). */
+export async function callTool(
+  host: string,
+  token: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<ToolAnswer> {
+  const r = await fetch(`https://mcp.${host}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+    signal: AbortSignal.timeout(30_000),
+  }).catch((error: unknown) => String(error));
+  if (typeof r === "string") return { ok: false, detail: r };
+  return toolAnswer(r.status, await r.text());
+}
 
 /**
  * Whether a failed ask says nothing about sign-in: the instance limited the requests (429). What December 17's
  * fault answered, 404 to every token, is still a failure.
  */
-export const unsure = (c: Checked): boolean =>
-  !c.ok && /^HTTP 429\b/.test(c.detail);
+const unsure = (c: Checked): boolean => !c.ok && /^HTTP 429\b/.test(c.detail);
 
 /** One ask: `GET https://<host>/api/v3/user` with the token, which must answer 200 and a login. */
 export async function checkUser(host: string, token: string): Promise<Checked> {
@@ -77,56 +145,28 @@ export async function checkUser(host: string, token: string): Promise<Checked> {
 export interface AskPorts {
   readonly probe: () => Promise<Checked>;
   readonly say: (line: string) => void;
-  readonly now?: (() => number) | undefined;
   readonly wait?: ((ms: number) => Promise<void>) | undefined;
 }
 
 /**
- * Asks until `forMs` has passed (at least once), and answers the failing check once
- * FAILURES asks in a row have failed, or undefined when sign-in held. With `forMs` 0 it asks
- * once, and again after `everyMs` only if that failed. An ask that's `unsure` counts neither way: it asks
- * again, until UNSURE of them in a row, when it gives up saying so and answers undefined.
+ * Asks once, and once more when that fails: the failing check, or undefined when sign-in works. A second
+ * answer that says nothing about sign-in (a spent request limit) fails nothing, and is said.
  */
-export async function askSignIn(
-  ports: AskPorts,
-  options: { readonly forMs: number; readonly everyMs: number },
-): Promise<Checked | undefined> {
-  const now = ports.now ?? Date.now;
+export async function askSignIn(ports: AskPorts): Promise<Checked | undefined> {
   const wait =
     ports.wait ??
     ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  const end = now() + options.forMs;
-  let inARow = 0;
-  let unsureInARow = 0;
-  for (;;) {
-    const c = await ports.probe();
-    if (unsure(c)) {
-      unsureInARow += 1;
-      ports.say(
-        `  sign-in can't be told (${unsureInARow} in a row): ${c.name}, ${c.detail}`,
-      );
-      if (unsureInARow >= UNSURE) {
-        ports.say(
-          "  !! the instance kept limiting these requests: sign-in is UNCHECKED. Sign in yourself now.",
-        );
-        return undefined;
-      }
-      await wait(options.everyMs);
-      continue;
-    }
-    unsureInARow = 0;
-    if (c.ok) {
-      inARow = 0;
-      if (now() >= end) return undefined;
-    } else {
-      inARow += 1;
-      ports.say(
-        `  sign-in failed (${inARow} in a row): ${c.name}, ${c.detail}`,
-      );
-      if (inARow >= FAILURES) return c;
-    }
-    await wait(options.everyMs);
-  }
+  const first = await ports.probe();
+  if (first.ok) return undefined;
+  ports.say(`  sign-in failed, asking again: ${first.name}, ${first.detail}`);
+  await wait(AGAIN_MS);
+  const second = await ports.probe();
+  if (second.ok) return undefined;
+  if (!unsure(second)) return second;
+  ports.say(
+    `  !! sign-in is UNCHECKED: ${second.name}, ${second.detail}. Sign in yourself now.`,
+  );
+  return undefined;
 }
 
 /** The repository the sealed calls read: any the deploying agent may read. */
@@ -137,8 +177,7 @@ export const SEALED_REPO = "githost/program";
  * `read_file` of a repository (gh-mcp to gh-repo), and `git ls-remote` with git's own credential
  * (gh-git to gh-repo). On 2026-12-17 at 11:08 a deploy built from a plan's instance.json gave
  * gh-repo another key set: whoami still answered while every repository call and git fetch was
- * refused, "The seal's signature doesn't verify". `/api/v3/user` alone saw nothing. Any commit
- * answers: through a changeover both are live.
+ * refused, "The seal's signature doesn't verify". `/api/v3/user` alone saw nothing.
  */
 export async function checkSealed(
   host: string,

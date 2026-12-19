@@ -1450,6 +1450,30 @@ function itemCursor(item: ItemVal): string {
     .replace(/=+$/, "");
 }
 
+/** The cursor before every item: a cell's whose cards a read counted and didn't draw. */
+const START_CURSOR = btoa(String(-Number.MAX_VALUE) + ":0")
+  .replace(/\+/g, "-")
+  .replace(/\//g, "_")
+  .replace(/=+$/, "");
+
+/** The place an itemCursor names; null for anything else. */
+function parseItemCursor(
+  raw: string,
+): { readonly position: number; readonly itemId: number } | null {
+  let s: string;
+  try {
+    s = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
+  } catch {
+    return null;
+  }
+  const m = /^(-?[\d.e+-]+):(\d+)$/.exec(s);
+  const position = Number(m?.[1]);
+  const itemId = Number(m?.[2]);
+  return m !== null && Number.isFinite(position) && Number.isSafeInteger(itemId)
+    ? { position, itemId }
+    : null;
+}
+
 /**
  * What a field's or an item's route answers beside its own value: the Project and its fields, so a
  * front shapes GitHub's answer (its URLs, an item's values by field) from the one call.
@@ -1518,13 +1542,20 @@ const MAX_PAGE = 100;
 const MAX_FIELDS = 50;
 /** The most options a single select has. */
 const MAX_OPTIONS = 50;
+/**
+ * The most columns a board read from open_values draws cards in: every option and "No <field>". An
+ * iteration field can have more columns, its old ones, which show their count and load their cards
+ * when asked.
+ */
+const MAX_DRAWN_COLUMNS = MAX_OPTIONS + 1;
 /** The most items a Project holds, archived included (GitHub's 50,000). */
 const MAX_ITEMS = 50_000;
 /**
  * The most open items a Project filters, sorts by a field, groups, sums, charts or auto-archives
  * from: those work from a copy of its open items kept in memory (projects-sql.ts selectLiveItems),
  * which at 50,000 took 3.5 s and some 60 MB. Past this, they answer `tooLarge` (or, in the
- * background, stand paused) until a stored index serves them; views in the Project's order work.
+ * background, stand paused) until a stored index serves them; views in the Project's order work,
+ * and so does a board by one select or iteration (projects-ops.ts boardInOrder).
  */
 const MAX_COPIED_ITEMS = 10_000;
 
@@ -1713,6 +1744,9 @@ export {
   SUMS_DEFAULT,
   ZOOMS,
   itemCursor,
+  parseItemCursor,
+  START_CURSOR,
+  MAX_DRAWN_COLUMNS,
   COLORS,
   CUSTOM_TYPES,
   MAX_BODY,
