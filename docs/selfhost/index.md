@@ -37,7 +37,7 @@ say so at the top.
 
 - [Deploying](deploy.md): the steps, then what an instance runs, what limits it, what it costs, and plans and billing.
 - [Sign-in](signin.md): GitHub, Google or your organization's provider.
-- [Upgrading](upgrading.md): how githost's storage changes from one release to the next.
+- [Upgrading](upgrading.md): deploying a newer githost over yours, which no test covers from one release to the next, and the way back.
 - [Backups](backup.md): exporting a repository whole, and restoring it.
 - [Watching an instance](watch.md): knowing within minutes when it stops serving, from outside it.
 - [Data retention](retention.md): what's kept forever, and what expires.

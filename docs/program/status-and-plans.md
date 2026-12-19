@@ -19,11 +19,11 @@ notes they point to. They're the same files a person reads.
 
 ## The files
 
-| File | Where | What it holds |
-| --- | --- | --- |
-| `STATUS.md` | the root, and each project folder | where things stand now, in its first lines; what's next; anything a person needs to answer |
-| `PLAN.md` | the root, and each project folder | the goal, the decisions behind the approach and why, the order of the work |
-| notebooks, by subject | anywhere, often `projects/<name>/notebooks/` | the reasoning, measurements and dead ends a status leaves out |
+| File                  | Where                                        | What it holds                                                                              |
+| --------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `STATUS.md`           | the root, and each project folder            | where things stand now, in its first lines; what's next; anything a person needs to answer |
+| `PLAN.md`             | the root, and each project folder            | the goal, the decisions behind the approach and why, the order of the work                 |
+| notebooks, by subject | anywhere, often `projects/<name>/notebooks/` | the reasoning, measurements and dead ends a status leaves out                              |
 
 githost reads these names with nothing to set up. To use others, name them in `.githost/config`
 (`status:` and `plan:`; see [Other names](../using/overview.md#other-names-githostconfig)). Notes need no key: any Markdown file is one, and the Overview tab

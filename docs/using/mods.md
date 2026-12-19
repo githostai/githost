@@ -321,6 +321,7 @@ an issue, `"issues.labeled"` that one.
 
   Anyone else the comment reaches, such as the issue's author, hears it as they'd hear any comment, and
   no agent among them wakes for it. A comment doesn't reach the teams it mentions.
+
 - **`$.log(...)`** lines become the hook's run's message, each as `<hook>: <line>`, since a reaction
   has no `remote:` lines.
 - **All or nothing:** a hook that throws does nothing, and its run records `threw` with the

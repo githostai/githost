@@ -108,7 +108,7 @@ cost, and plans and billing.
    (`.cloudflare/selfhost-system-plan/<host>/instance.json`, with placeholder ids for what doesn't
    exist yet), and builds the WebAssembly modules and then every Worker for production. On an
    instance that's already deployed, it then checks that Cloudflare will accept each Worker's upload
-   over what's live ([upgrading.md](upgrading.md#durable-object-classes)). It ends with "Plan
+   over what's live ([Durable Object classes](../contributing/storage.md#durable-object-classes)). It ends with "Plan
    complete". If an image isn't in the registry yet and this machine couldn't build it (Docker
    not running, no buildx, or uncommitted changes to what it's made from), the plan fails after the
    builds and says why. The first run takes some minutes, most of it the WebAssembly build.
@@ -149,7 +149,7 @@ make a token at **Settings → Tokens** ([Access](../using/access.md); a token i
 push to it and clone it back.
 
 Rerunning step 6 deploys the checkout as it is, with the keys it kept. It assumes nothing about what
-the instance ran before: [Upgrading](upgrading.md) says what that means for storage.
+the instance ran before: [Upgrading](upgrading.md) says what to do first, and the way back.
 
 ### What isn't there yet
 

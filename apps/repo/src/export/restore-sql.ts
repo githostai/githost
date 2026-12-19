@@ -6,7 +6,7 @@
 // upgrade is a backup taken before it, restored with the code that runs now. Each aspect it restores
 // is built at the export's own migrations, takes the rows, and is then brought up to this githost's
 // as any object is on its next start (migrations are schema, not data, and run over a populated
-// object: docs/selfhost/upgrading.md). An export naming a migration this githost doesn't know comes
+// object: docs/contributing/storage.md). An export naming a migration this githost doesn't know comes
 // from a newer one, or from before the migrations it names were replaced by one, and is refused.
 // The commit, in one transaction: each
 // aspect that owns an exported table is rebuilt (its tables dropped, its migrations applied), and the
