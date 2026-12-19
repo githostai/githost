@@ -104,8 +104,7 @@ export function readDocs(root: string): Doc[] {
   const walk = (d: string): string[] =>
     readdirSync(d).flatMap((f) => {
       const p = join(d, f);
-      if (statSync(p).isDirectory())
-        return f === "screenshots" || f === "shots" ? [] : walk(p);
+      if (statSync(p).isDirectory()) return f === "shots" ? [] : walk(p);
       return f.endsWith(".md") ? [p] : [];
     });
   const docs: Doc[] = walk(docsDir)

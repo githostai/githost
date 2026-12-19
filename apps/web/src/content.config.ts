@@ -15,7 +15,7 @@ const docs = defineCollection({
     root,
     // docs/API.md and docs/api/record.md list where old API sections went, for the file view only.
     files: () => [
-      ...markdownFiles(root, "docs", ["screenshots", "shots"]).filter(
+      ...markdownFiles(root, "docs", ["shots"]).filter(
         (f) => f !== "docs/API.md" && f !== "docs/api/record.md",
       ),
       "ARCHITECTURE.md",

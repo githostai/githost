@@ -955,9 +955,7 @@ and the files with highlighting); the rest is the shell's and the page's fixed c
 `node scripts/ui-shots.ts --shoot --only <ids>` shoots light and dark at 1440 and 390 through
 the platform browser, each full page in one frame with a caption band saying what it is (page,
 commit, day or night, width); add your page to its list. Once the host is served and seeded, a page
-takes a second or two. `--readme` retakes just the README's seven images, with no band (they are the product
-shown to the world), and the commit the README names; run it when a landing changes how those
-pages look. `--states` crops each interaction state at 2x. `--rows` crops dense text rows (Lately, a
+takes a second or two. `--states` crops each interaction state at 2x. `--rows` crops dense text rows (Lately, a
 review timeline, a table) at 2x (`--scales 1,2` adds 1x), to check names, refs and labels sitting on
 the text's baseline up close.
 
@@ -1081,7 +1079,7 @@ A docs page shows a page of the app with plain Markdown naming a page id from
 generated, never made by hand. `pnpm docs:shots` serves and seeds githost, shoots every page the
 docs name (light and dark, 1440 and 390, the first screen of each), and writes them to
 `docs/shots/`. `docs/shots/shots.json` gives each shot's size, and `docs/shots/fingerprints.json`
-records the commit they were taken at.
+records the commit they were taken at. /features and the README show these same pictures.
 
 **Maintainer note: keeping them current.** A UI change can leave a docs screenshot showing the
 page as it was. Nothing fails when that happens, and no landing waits for it. Instead, whoever
