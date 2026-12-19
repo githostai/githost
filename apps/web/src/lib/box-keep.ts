@@ -1,0 +1,89 @@
+// The page's half of lib/box-draft.ts: every box marked `data-keep` is filled with what its reader
+// left in it, and kept as they type.
+import * as Box from "./box-draft";
+
+type Field = HTMLTextAreaElement | HTMLInputElement;
+
+/** A browser writes line breaks as LF in a box, whatever the page sent. */
+const lf = (s: string): string => s.replace(/\r\n?/g, "\n");
+
+/**
+ * Whether this page is the answer to a post that was done. Its address goes on saying so: opened
+ * again by a reload or by Back, it says nothing of what was sent since.
+ */
+function justDone(): boolean {
+  const [nav] = performance.getEntriesByType("navigation");
+  return (
+    new URLSearchParams(location.search).has("done") &&
+    nav instanceof PerformanceNavigationTiming &&
+    nav.type === "navigate"
+  );
+}
+
+export function keepBoxes(store: Storage, login: string): void {
+  // A save that didn't happen answers with a page that holds the words itself (pages/-/kept.astro,
+  // pages/-/edit-conflict.astro): what was sent is still being sent, until it's let go there.
+  const answering = document.querySelector("[data-kept]");
+  if (answering === null) Box.sweep(store, login, justDone());
+  for (const a of answering?.querySelectorAll("[data-keep-cancel]") ?? [])
+    a.addEventListener("click", () => {
+      Box.sweep(store, login, true);
+    });
+  const answers = (box: Field): HTMLInputElement[] => [
+    ...(box.form?.querySelectorAll<HTMLInputElement>(
+      'input[type="radio"][name="event"]',
+    ) ?? []),
+  ];
+  for (const box of document.querySelectorAll<Field>("[data-keep]")) {
+    const at = Box.boxAt(location.pathname, box.dataset["keep"] ?? "");
+    const was = box.form?.querySelector<HTMLInputElement>(
+      `input[type="hidden"][name="${box.name}_was"]`,
+    );
+    let from = lf(box.defaultValue);
+    const save = (sent = false): void => {
+      try {
+        if (lf(box.value) === from) Box.drop(store, at);
+        else
+          Box.keep(store, at, {
+            login,
+            text: box.value,
+            from,
+            choice: answers(box).find((a) => a.checked)?.value ?? "",
+            sent,
+          });
+      } catch {
+        // Storage refused or full: the box still holds the text.
+      }
+    };
+    const left = Box.kept(store, at, login);
+    // Nothing typed here yet: a browser that filled the box itself (Back) has it already.
+    if (left !== undefined && lf(box.value) === from) {
+      // An edit begun from an older text still says so, and the save is compared with that.
+      if (was !== undefined && was !== null) {
+        was.value = left.from;
+        from = left.from;
+      }
+      box.value = left.text;
+      const answer = answers(box).find((a) => a.value === left.choice);
+      if (answer !== undefined) answer.checked = true;
+      const folded = box.closest("details");
+      if (folded !== null) folded.open = true;
+      // What reads the box as it's typed in (the reach line) hears of it.
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    box.addEventListener("input", () => {
+      save();
+    });
+    for (const a of answers(box))
+      a.addEventListener("change", () => {
+        save();
+      });
+    box.form?.addEventListener("submit", () => {
+      save(true);
+    });
+    for (const a of box.form?.querySelectorAll("[data-keep-cancel]") ?? [])
+      a.addEventListener("click", () => {
+        Box.drop(store, at);
+      });
+  }
+}

@@ -3367,6 +3367,91 @@ describe("lists", () => {
     );
     expect(bad.status).toBe(400);
     await bad.text();
+    // Members' groups: highest role first, and within one people before agents, whatever their logins.
+    const byRole = (who: Account, q = ""): Promise<unknown> =>
+      ok(o, "GET", "/reach/people/by-role?repoId=" + repo + q, as(who));
+    const groups = (a: unknown) =>
+      (a as Reach.PeopleByRoleAnswer).groups.map((g) => ({
+        role: g.role,
+        ids: g.people.map((p) => p.accountId),
+        next: g.next,
+      }));
+    expect(groups(await byRole("member"))).toEqual([
+      { role: "admin", ids: [A.person, A.orgAgent], next: null },
+      { role: "write", ids: [A.member], next: null },
+      { role: "read", ids: [A.stranger], next: null },
+    ]);
+    // One group alone, a page at a time.
+    expect(groups(await byRole("member", "&role=admin&limit=1"))).toMatchObject(
+      [{ role: "admin", ids: [A.person] }],
+    );
+    const firstAdmin = groups(await byRole("member", "&role=admin&limit=1"))[0];
+    const after = String(Reflect.get(Object(firstAdmin), "next"));
+    expect(
+      groups(
+        await byRole(
+          "member",
+          "&role=admin&limit=1&after=" + encodeURIComponent(after),
+        ),
+      ),
+    ).toEqual([{ role: "admin", ids: [A.orgAgent], next: null }]);
+    // Trimmed as /reach/people is: direct grants alone.
+    expect(groups(await byRole("stranger"))).toEqual([
+      { role: "read", ids: [A.stranger], next: null },
+    ]);
+    const badRole = await call(
+      o,
+      "GET",
+      "/reach/people/by-role?repoId=" + repo + "&role=owner",
+      as("member"),
+    );
+    expect(badRole.status).toBe(400);
+    await badRole.text();
+  });
+
+  it("puts people before agents in Members' order, an agent from either id range", async () => {
+    const t = tenantName("org");
+    const PERSON = 900_001;
+    const NEW_AGENT = 2 ** 30 + 7;
+    const OLD_AGENT = 2 ** 40 + 8;
+    const order = await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        seeded(state, () => {
+          // Logins that would put either agent first, were it read as a person.
+          for (const [id, login] of [
+            [PERSON, "zed"],
+            [NEW_AGENT, "aaa-new"],
+            [OLD_AGENT, "aab-old"],
+          ] as const) {
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role, refs, paths) VALUES (?, ?, 'read', NULL, NULL)",
+              REPOS.orgRepo,
+              id,
+            );
+            sql.exec(
+              "INSERT OR REPLACE INTO logins (account_id, login_lc, holds) VALUES (?, ?, 1)",
+              id,
+              login,
+            );
+          }
+        });
+        return ReachSql.peopleInOrder(
+          sql,
+          REPOS.orgRepo,
+          "direct",
+          "none",
+          null,
+          10,
+        ).filter((k) => [PERSON, NEW_AGENT, OLD_AGENT].includes(k.accountId));
+      },
+    );
+    expect(order).toEqual([
+      { agent: 0, login: "zed", accountId: PERSON },
+      { agent: 1, login: "aaa-new", accountId: NEW_AGENT },
+      { agent: 1, login: "aab-old", accountId: OLD_AGENT },
+    ]);
   });
 
   it("lists the Users by login: where each stands, and the repositories a grant gives more on, filtered for a non-owner", async () => {
@@ -4768,7 +4853,7 @@ describe("roles for an Inbox's settle", () => {
         at(A.orgAgent, "admin"),
       ],
     });
-    // Asked a decision, a reader is enough; an organization never is.
+    // Of people alone, a reader is enough; an organization never is.
     expect(
       await ok(o, "POST", "/reach/roles", repoSvc("authorize"), {
         repos: [REPOS.orgRepo],
@@ -6323,22 +6408,33 @@ describe("a site administrator's base role restored from a backup", () => {
 
   it("sets an organization's base role with no owner asked, and clears it", async () => {
     const t = tenantName("org");
-    await ok(t, "PUT", "/reach/restore/base", api, { base: "maintain" });
+    await ok(t, "PUT", "/reach/restore/base", api, {
+      base: "maintain",
+      why: "restored",
+    });
     expect(await role()).toMatchObject({ role: "maintain" });
-    await ok(t, "PUT", "/reach/restore/base", api, { base: null });
+    await ok(t, "PUT", "/reach/restore/base", api, {
+      base: null,
+      why: "organization-made",
+    });
     expect(await role()).not.toMatchObject({ role: "maintain" });
   });
 
   it("refuses a role that isn't one, a person's Tenant, and any other caller", async () => {
     const t = tenantName("org");
     expect(
-      (await call(t, "PUT", "/reach/restore/base", api, { base: "owner" }))
-        .status,
+      (
+        await call(t, "PUT", "/reach/restore/base", api, {
+          base: "owner",
+          why: "restored",
+        })
+      ).status,
     ).toBe(400);
     expect(
       (
         await call(tenantName("person"), "PUT", "/reach/restore/base", api, {
           base: "read",
+          why: "restored",
         })
       ).status,
     ).toBe(404);

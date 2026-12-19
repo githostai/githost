@@ -20,7 +20,7 @@ const by = changed?.by;
 const kind = by === undefined ? undefined : kindOf(by) === "agent" ? "agent" : "user";
 ---
 <Layout title={`Edit ${c.noun}`} repo={c.repo}>
-  <div class="stack-lg">
+  <div class="stack-lg" data-kept>
     <h1>Edit {c.noun}</h1>
     <OverlapNotice by={changed === undefined || changed.mine || by === undefined ? undefined : { name: by.login, kind }} passages={[]}>
       <strong>Not saved.</strong>{" "}
@@ -52,7 +52,7 @@ const kind = by === undefined ? undefined : kindOf(by) === "agent" ? "agent" : "
       ))}
       <div class="btn-group">
         <Button type="submit" variant="primary" name="action" value={c.action}>Save my version</Button>
-        <Button href={`${c.here}#${c.anchor}`}>Cancel</Button>
+        <Button href={`${c.here}#${c.anchor}`} data-keep-cancel>Cancel</Button>
       </div>
     </form>
   </div>
