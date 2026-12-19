@@ -266,6 +266,13 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   .n-said-by :global(.who) {
     color: var(--fg-default);
   }
+  /* A title inside the sentence is told from the words around it by more than color (WCAG 1.4.1): a quiet
+     underline, which hover turns to the accent. */
+  .n-said-by .n-title {
+    text-decoration: underline;
+    text-decoration-color: var(--border-default);
+    text-underline-offset: 0.2em;
+  }
   /* At least a 24px target (WCAG 2.5.8) on a line shorter than that: the padding reaches into the
      space around the line, and the margin takes it back, so nothing moves. */
   .n-title,
@@ -277,6 +284,7 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   .n-title:is(:hover, :focus-visible) {
     color: var(--fg-accent);
     text-decoration: underline;
+    text-decoration-color: currentcolor;
   }
   /* What was said: one line of it, muted, cut where the row ends. */
   .n-quote {
