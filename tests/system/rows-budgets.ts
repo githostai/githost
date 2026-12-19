@@ -1,0 +1,223 @@
+// Budgets in the rows world (rows-world.ts): what a call to Claude costs to count, from an agent's own
+// budget and from the one above it, and what moving money costs (MECHANISMS.md §3). The calls are told as
+// the engine tells them, signed with the serve's own key.
+import { keysIn } from "../../config/keys.ts";
+import {
+  importSigningKey,
+  signClaims,
+} from "../../packages/lib/src/claims-sign.ts";
+import { field } from "./rows.ts";
+import type { Action, Agent } from "./rows-world.ts";
+
+interface Access {
+  readonly base: string;
+  /** The serve's keys.json. */
+  readonly keys: string;
+  /** The person, one of their repositories (`owner/name`), and their runner's id. */
+  readonly me: Agent;
+  readonly repo: string;
+  readonly runner: string;
+  readonly rest: (
+    method: string,
+    path: string,
+    bearer: string,
+    body?: unknown,
+  ) => Promise<unknown>;
+  readonly tool: (who: Agent, name: string, args: unknown) => Promise<unknown>;
+  /** Take the next start as the runner and say it's running: its session. */
+  readonly takenUp: (name: string) => Promise<string>;
+  /** A running session's own token. */
+  readonly tokenOf: (session: string) => Promise<string>;
+}
+
+/** Agents ready to retire before the round: a warm-up and the runs (rows-actions.ts, rows.test.ts). */
+const READY = 4;
+
+/**
+ * An agent with a budget of its own, one it made that spends from it, and one it gave a share; a call by
+ * each of the first two, and money moved each way.
+ */
+export async function budgetActions({
+  base,
+  keys,
+  me,
+  repo,
+  runner,
+  rest,
+  tool,
+  takenUp,
+  tokenOf,
+}: Access): Promise<readonly Action[]> {
+  const personId = Number(
+    field(await rest("GET", "/api/v3/user", me.token), "id"),
+  );
+  const made = async (
+    by: string,
+    name: string,
+    budget?: number,
+    permissions: Readonly<Record<string, string>> = {},
+  ): Promise<{ readonly login: string; readonly id: number }> => {
+    const login = String(
+      field(
+        await rest("POST", "/api/v3/user/agents", by, {
+          name,
+          grant: {
+            permissions: { contents: "write", issues: "write", ...permissions },
+            repositories: [repo],
+            ...(budget === undefined ? {} : { budget_usd: budget }),
+          },
+        }),
+        "login",
+      ),
+    );
+    const user = await rest(
+      "GET",
+      `/api/v3/users/${encodeURIComponent(login)}`,
+      me.token,
+    );
+    return { login, id: Number(field(user, "id")) };
+  };
+  const start = (agent: string, on: string): Promise<unknown> =>
+    tool(me, "start_agent", {
+      agent,
+      message: "work",
+      runner: on,
+      goal: { text: "Keep the books" },
+      fresh: true,
+    });
+
+  const keeper = await made(me.token, "keeper", 1000, { agents: "write" });
+  // Those it makes are given the repository, so it has to have it.
+  await rest(
+    "PUT",
+    `/api/v3/repos/${repo}/collaborators/${encodeURIComponent(keeper.login)}`,
+    me.token,
+    { permission: "push" },
+  );
+  // A start on githost makes its calls the engine's to count. The serve runs no containers, so that
+  // session ends at once; the keeper's next is on the computer, for a token of its own.
+  await start(keeper.login, "githost");
+  for (let tries = 0; ; tries++)
+    try {
+      await start(keeper.login, runner);
+      break;
+    } catch (e) {
+      if (tries === 20) throw e;
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  const keeping = await tokenOf(await takenUp("keeper"));
+  const below = await made(keeping, "below");
+  await start(below.login, "githost");
+  const given = await made(keeping, "given", 100);
+  const leaving: string[] = [];
+  const leaver = async (): Promise<string> =>
+    (await made(keeping, "leaver" + crypto.randomUUID().slice(0, 8), 1)).login;
+  for (let i = 0; i < READY; i++) leaving.push(await leaver());
+
+  const ring = keysIn(keys).service.engine;
+  if (ring === undefined)
+    throw new Error("the serve's state has no engine key");
+  const engineKey = await importSigningKey(ring, {
+    iss: "engine",
+    ring: "service",
+  });
+  /** One call to Claude by `agent`, let go by `budgetId`, as the engine tells what it used. */
+  const called = async (agent: number, budgetId: number): Promise<void> => {
+    const now = Date.now();
+    const claim = await signClaims(
+      engineKey,
+      {
+        sub: { kind: "service", purpose: "container", for: agent },
+        aud: ["auth"],
+        exp: now + 60_000,
+        rid: crypto.randomUUID(),
+      },
+      now,
+    );
+    const res = await fetch(base + "/api/runner/claude/used", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + claim,
+        "Content-Type": "application/json",
+        "x-githost-owner": String(personId),
+      },
+      body: JSON.stringify({
+        agent,
+        call: crypto.randomUUID(),
+        at: now,
+        budgetId,
+        usage: {
+          model: "claude-opus-5-5",
+          input: 100,
+          output: 100,
+          cacheCreation: 0,
+          cacheRead: 0,
+          cacheCreation1h: 0,
+        },
+      }),
+    });
+    if (!res.ok)
+      throw new Error(
+        `a call's cost: ${String(res.status)} ${(await res.text()).slice(0, 400)}`,
+      );
+  };
+  const budgetOf = (login: string): string =>
+    `/api/v3/users/${encodeURIComponent(login)}/budget`;
+  const numberOf = async (login: string): Promise<number> =>
+    Number(field(await rest("GET", budgetOf(login), me.token), "budget_usd"));
+  const fundedAgain = (): Promise<unknown> =>
+    tool(me, "fund", { agent: keeper.login, amount_usd: 1, key: "again" });
+  await fundedAgain();
+  let budget = await numberOf(given.login);
+  return [
+    {
+      name: "budget: a call to Claude, from its own budget",
+      rows: { read: 24, written: 4 },
+      act: () => called(keeper.id, keeper.id),
+    },
+    {
+      name: "budget: a call to Claude, from the budget above",
+      rows: { read: 33, written: 5 },
+      act: () => called(below.id, keeper.id),
+    },
+    {
+      name: "budget: a person funds an agent",
+      rows: { read: 105, written: 33 },
+      act: () =>
+        rest("POST", budgetOf(keeper.login), me.token, { amount_usd: 1 }),
+    },
+    {
+      name: "budget: a person's funding, asked again",
+      rows: { read: 10, written: 0 },
+      act: () => fundedAgain(),
+    },
+    {
+      name: "budget: an agent hands some on to one it made",
+      rows: { read: 175, written: 49 },
+      act: async () => {
+        await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
+        budget += 1;
+      },
+    },
+    {
+      name: "budget: an agent lowers one it made, and gets it back",
+      rows: { read: 160, written: 49 },
+      act: async () => {
+        await rest("PUT", budgetOf(given.login), keeping, {
+          budget_usd: budget - 1,
+          was_usd: budget,
+        });
+        budget -= 1;
+      },
+    },
+    {
+      name: "budget: an agent with a share retires",
+      rows: { read: 360, written: 135 },
+      act: async () => {
+        await tool({ name: keeper.login, token: keeping }, "retire_agent", {
+          agent: leaving.pop() ?? (await leaver()),
+        });
+      },
+    },
+  ];
+}
