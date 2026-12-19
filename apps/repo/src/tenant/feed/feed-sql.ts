@@ -8,6 +8,7 @@ import migration0005 from "../../../migrations/feed/0005-words.sql";
 import migration0006 from "../../../migrations/feed/0006-branches-and-tags.sql";
 import migration0007 from "../../../migrations/feed/0007-mention-words.sql";
 import migration0008 from "../../../migrations/feed/0008-ended-branches.sql";
+import migration0009 from "../../../migrations/feed/0009-rows.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { POSTED_SQL, type Excerpt } from "../../events/excerpt.ts";
 import type * as Ingest from "../ingest/ingest.ts";
@@ -22,14 +23,17 @@ const feedMigrations: readonly Migration[] = [
   { aspect: "feed", version: 6, name: "branches-and-tags", sql: migration0006 },
   { aspect: "feed", version: 7, name: "mention-words", sql: migration0007 },
   { aspect: "feed", version: 8, name: "ended-branches", sql: migration0008 },
+  { aspect: "feed", version: 9, name: "rows", sql: migration0009 },
 ];
 
+/** Append an event, at the seq after every one there has been (high_seq: those gone). */
 function insertEvent(sql: SqlStorage, e: Ingest.FeedEvent): number {
   return sql
     .exec<{ readonly seq: number }>(
       "INSERT INTO feed_events " +
-        "(at, repo_id, actor_id, kind, payload, involved, subject_kind, subject_id, title) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+        "(seq, at, repo_id, actor_id, kind, payload, involved, subject_kind, subject_id, title) " +
+        "VALUES (MAX(COALESCE((SELECT MAX(seq) FROM feed_events), 0), " +
+        "COALESCE((SELECT high_seq FROM feed_window WHERE id = 1), 0)) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       e.at,
       e.repoId,
       e.actorId,
@@ -95,8 +99,13 @@ function selectReplaced(sql: SqlStorage, repoId: number, ref: string): number {
   );
 }
 
-/** A removed repository's events go with it. */
+/** A removed repository's events go with it; the newest's seq stays used (high_seq). */
 function removeRepoEvents(sql: SqlStorage, repoId: number): number {
+  sql.exec(
+    "INSERT INTO feed_window (id, low_seq, low_at, high_seq) " +
+      "SELECT 1, 0, 0, MAX(seq) FROM feed_events HAVING MAX(seq) IS NOT NULL " +
+      "ON CONFLICT (id) DO UPDATE SET high_seq = MAX(high_seq, excluded.high_seq)",
+  );
   sql
     .exec("DELETE FROM feed_replaced WHERE repo_id = ? RETURNING seq", repoId)
     .toArray();
@@ -331,11 +340,12 @@ function pruneEvents(sql: SqlStorage, cutoff: number, limit: number): number {
     .toArray().length;
   sql
     .exec(
-      "INSERT INTO feed_window (id, low_seq, low_at) VALUES (1, ?, ?) " +
+      "INSERT INTO feed_window (id, low_seq, low_at, high_seq) VALUES (1, ?, ?, ?) " +
         "ON CONFLICT (id) DO UPDATE SET low_seq = MAX(feed_window.low_seq, excluded.low_seq), " +
-        "low_at = excluded.low_at RETURNING id",
+        "low_at = excluded.low_at, high_seq = MAX(feed_window.high_seq, excluded.high_seq) RETURNING id",
       through + 1,
       throughAt,
+      through,
     )
     .toArray();
   return gone;

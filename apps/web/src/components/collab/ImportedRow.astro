@@ -1,0 +1,30 @@
+---
+/**
+ * The file an imported issue was, first in its timeline: its path, linked at the commit that added
+ * it, so whoever knew the file finds it here and can read it as it was.
+ *
+ * @example <ImportedRow repo={name} path="issues/fix-it.md" sha={sha} />
+ */
+import { blobPath, commitPath } from "../../lib/format";
+import Icon from "../Icon.astro";
+import Oid from "../Oid.astro";
+interface Props {
+  repo: string;
+  path: string;
+  sha: string | null;
+}
+const { repo, path, sha } = Astro.props;
+---
+<li class="was-file">
+  <span class="was-icon"><Icon name="file" /></span>
+  <p class="was-text">Began as the file {sha === null ? <code>{path}</code> : <><a href={blobPath(repo, sha, path)}><code>{path}</code></a>, added in <Oid oid={sha} href={commitPath(repo, sha)} /></>}</p>
+</li>
+<style>
+  /* An event row's line and gutter (EventRow.astro). */
+  .was-file { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--gap-rows); align-items: center; font-size: var(--text-sm); color: var(--fg-muted); position: relative; }
+  .was-icon { display: inline-flex; align-items: center; justify-content: center; justify-self: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); box-shadow: 0 0 0 4px var(--bg-page); position: relative; z-index: 1; }
+  .was-text { margin: 0; padding: var(--pad-row); min-width: 0; overflow-wrap: anywhere; }
+  @media (max-width: 47.99rem) {
+    .was-file { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-inline); }
+  }
+</style>

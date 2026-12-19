@@ -65,7 +65,6 @@
   "KeysDomain POST /codespaces/agents/:agentId(\\d+)/select",
   "KeysDomain POST /codespaces/claude/kept",
   "KeysDomain POST /codespaces/claude/login/ask",
-  "KeysDomain POST /codespaces/claude/login/carry",
   "KeysDomain POST /codespaces/claude/login/hold",
   "KeysDomain POST /codespaces/claude/login/refuse",
   "KeysDomain POST /codespaces/claude/login/release",
