@@ -44,8 +44,8 @@ const notFound = (): HttpError =>
 
 /**
  * A status as it's kept: as written, line breaks and all, since its Markdown is drawn and a list or a
- * code block is nothing without them. Only what no reader sees goes: space at either end and at a
- * line's end, and blank lines past the first.
+ * code block is nothing without them. What goes is space at either end and at a line's end, and blank
+ * lines past the first. Only inside a code block would a reader have seen those.
  */
 const asKept = (text: string): string =>
   text
