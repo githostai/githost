@@ -4713,6 +4713,7 @@ describe("updateRefusal", () => {
     enforceAdmins: false,
     lock: false,
     deletions: false,
+    blockCreations: false,
     forcePushes: false,
     linearHistory: true,
     queue: false,
