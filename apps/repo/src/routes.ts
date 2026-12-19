@@ -137,9 +137,8 @@ const ALARM_BUDGETS = {
   /**
    * Its costliest message is the merge queue's landing, merge-queue/land (30): MergePath's prepare
    * for each of at most MAX_LAND_TOGETHER (5) entries landing together (merge-queue-ops.ts
-   * LAND_SUBREQUESTS), none of it growing with the queue. Then a hook's comment on an issue file,
-   * pushhooks/comment-file (25): whoever landed the hook (1) and a commit's calls
-   * (pushhooks-effects.ts). Then record/close and merge/auto; the rest wait for the next alarm.
+   * LAND_SUBREQUESTS), none of it growing with the queue. Then record/close and merge/auto; the rest
+   * wait for the next alarm.
    */
   RepoDomain: 30,
   /** Its views' deliveries (1 each). */
