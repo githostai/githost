@@ -261,7 +261,11 @@ describe("POST /credential/leaked, a connector token", () => {
     expect(after.every((at) => at !== null)).toBe(true);
     // Already ended: named again, it's only counted, and no second notice.
     const again = await leaked(claim, [tokens.a.refresh]);
-    expect(await again.json<unknown>()).toEqual({ revoked: [], unknown: 1 });
+    expect(await again.json<unknown>()).toEqual({
+      revoked: [],
+      unknown: 1,
+      computers: [],
+    });
     const notices = await stubOf("person").fetch("https://auth/notices", {
       headers: {
         Authorization: "Bearer " + (await principalSeal("person", "session")),
