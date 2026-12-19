@@ -7,6 +7,7 @@ import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
 import { withoutSentence } from "../../events/words.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
@@ -582,6 +583,7 @@ function receive(
 ): Views.ReceiveAnswer {
   if (body.items.length > MAX_RECEIVE_ITEMS)
     contract("At most " + String(MAX_RECEIVE_ITEMS) + " items");
+  countItems(body.items.length);
   const { sql } = context;
   return context.storage.transactionSync((): Views.ReceiveAnswer => {
     const applied = ViewsSql.selectApplied(sql, body.from);
