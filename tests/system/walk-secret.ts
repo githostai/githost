@@ -259,7 +259,10 @@ async function until(
 ): Promise<boolean> {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    if (done()) return true;
+    if (done()) {
+      check(what, true);
+      return true;
+    }
     if (said.some((l) => l.includes("boot-failed"))) break;
     await sleep(1000);
   }
@@ -535,11 +538,13 @@ try {
       "and the agent ran nothing more",
       inside("cat", "/tmp/after").includes("No such file"),
     );
+    // Long enough for githost to notice, if it does, that the agent can't make its calls any more.
+    await sleep(120_000);
     step(
-      "what its agent page says",
+      "what its agent page says, some three minutes after",
       await tool("agent", { agent: chosen.login }),
     );
-    step("the person's Inbox", await rest("GET", "/notifications"));
+    step("the person's Inbox", await rest("GET", "/user/notices?all=true"));
 
     // ---- a start on a key that Claude refuses ----
     await set(
@@ -556,12 +561,15 @@ try {
         message: "hello",
       }),
     );
-    await sleep(60_000);
+    await sleep(90_000);
     step(
       "its agent page, a minute later",
       await tool("agent", { agent: unlucky.login }),
     );
-    step("the person's Inbox then", await rest("GET", "/notifications"));
+    step(
+      "the person's Inbox then",
+      await rest("GET", "/user/notices?all=true"),
+    );
   }
 } catch (e) {
   failed = true;
