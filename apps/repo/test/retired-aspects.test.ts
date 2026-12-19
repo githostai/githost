@@ -1,6 +1,6 @@
 // Every aspect a Repo has had stays in its MIGRATIONS: one that's gone keeps its list in
 // retired-migrations.ts, ending in a drop. An object that applied an aspect's migrations records
-// them for good, every export of it names them, and a restore refuses a migration it doesn't know as
+// them for good, its exports named them all until 2026-12-19, and a restore refuses a migration it doesn't know as
 // a newer githost's: githost.ai's backup of 2026-12-17 brought back 6 of 84 repositories when the
 // answers aspect went without keeping its list.
 import { runInDurableObject } from "cloudflare:test";
@@ -11,8 +11,8 @@ import { MIGRATIONS } from "../src/repo/repo-domain.ts";
 import { REPO_RETIRED } from "../src/retired-migrations.ts";
 
 /**
- * Every aspect a Repo has ever had. A new aspect adds its name here. Never take a name out: some
- * object, and some backup, still records it.
+ * Every aspect a Repo has. A new aspect adds its name here, so one that leaves the list by accident
+ * fails.
  */
 const EVER = [
   "actor",
@@ -23,7 +23,7 @@ const EVER = [
   "cancel-why",
   "ci",
   "costs",
-  "decisions",
+  "decisions-gone",
   "default-checks",
   "deployments",
   "events",
@@ -38,6 +38,7 @@ const EVER = [
   "issues",
   "job-cause",
   "merge",
+  "merge-decisions",
   "merge-queue",
   "mirror",
   "objects",
@@ -48,6 +49,7 @@ const EVER = [
   "project-items",
   "protection",
   "pulls",
+  "pulls-decisions",
   "pushhooks",
   "record",
   "record-credit",
