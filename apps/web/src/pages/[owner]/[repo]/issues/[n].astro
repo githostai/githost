@@ -15,7 +15,6 @@ import Who from "../../../../components/Who.astro";
 import Comment from "../../../../components/collab/Comment.astro";
 import Blocked from "../../../../components/collab/Blocked.astro";
 import Composer from "../../../../components/collab/Composer.astro";
-import ImportedRow from "../../../../components/collab/ImportedRow.astro";
 import EventRow from "../../../../components/collab/EventRow.astro";
 import IssueState from "../../../../components/collab/IssueState.astro";
 import NextBand from "../../../../components/collab/NextBand.astro";
@@ -38,7 +37,7 @@ import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
-import { commitPath, issuePath, newIssuePath, plural, pullPath, repoParam, repoPath } from "../../../../lib/format";
+import { commitPath, issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
@@ -234,7 +233,6 @@ const open = issue.state === "open";
           <h2 id="conv-h" class="sr-only">Conversation</h2>
           <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} imported={issue.imported_from === undefined ? undefined : { from: issue.imported_from, commits: commitPath(name, "") }} />
           <ol class="conv-list" data-more-list="timeline">
-            {issue.imported_from?.path && <ImportedRow repo={name} path={issue.imported_from.path} sha={issue.imported_from.sha} />}
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (

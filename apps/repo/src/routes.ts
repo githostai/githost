@@ -135,12 +135,12 @@ const SERVICE_ROUTES: readonly Route[] = [
  */
 const ALARM_BUDGETS = {
   /**
-   * Its costliest message is the merge queue's landing, merge-queue/land (30): MergePath's prepare
+   * Its costliest message is the merge queue's landing, merge-queue/land (35): MergePath's prepare
    * for each of at most MAX_LAND_TOGETHER (5) entries landing together (merge-queue-ops.ts
    * LAND_SUBREQUESTS), none of it growing with the queue. Then record/close and merge/auto; the rest
    * wait for the next alarm.
    */
-  RepoDomain: 30,
+  RepoDomain: 35,
   /** Its views' deliveries (1 each). */
   TenantDomain: 4,
   /** Its outbox's sends (1 each). */
@@ -205,6 +205,8 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
     // A long-poll's socket closing (webSocketClose).
     other: { read: 40, written: 10 },
   },
+  // Its alarms past these only once, while a Project older than its items' history has that past seeded:
+  // 500 items each (projects-sql.ts fillItemStates), about 2,500 read and 2,000 written.
   ProjectDomain: {
     request: { read: 10, written: 1 },
     alarm: { read: 30, written: 6 },

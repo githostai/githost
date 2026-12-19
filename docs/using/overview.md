@@ -1,6 +1,6 @@
 ---
 title: Overview
-description: Every repository's first tab, and the projects, statuses, plans and issues githost reads from plain files, with nothing to set up.
+description: Every repository's first tab, and the projects, statuses and plans githost reads from plain files, with nothing to set up.
 order: 10
 ---
 

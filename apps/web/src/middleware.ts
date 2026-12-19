@@ -9,6 +9,7 @@ import {
   chargeAddress,
   identify,
   limitedLine,
+  sendsFile,
   tokenOf,
   type Identity,
 } from "./lib/services/identity";
@@ -321,6 +322,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
+            transfer: sendsFile(ctx.request.method, ctx.routePattern),
             rid,
             token: bearer !== null,
           },
@@ -365,6 +367,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
+            transfer: sendsFile(ctx.request.method, ctx.routePattern),
             rid,
             token: bearer !== null,
           },
@@ -802,6 +805,10 @@ async function keepingWords(
   // What the save's own answer set still goes to the browser.
   for (const c of res?.headers.getSetCookie() ?? [])
     page.headers.append("set-cookie", c);
+  // A refusal for coming too soon still says when to come back.
+  const again = res?.headers.get("retry-after");
+  if (again !== null && again !== undefined)
+    page.headers.set("retry-after", again);
   page.headers.set(
     "x-githost-web-subrequests",
     String(ctx.locals.services.budget.used),

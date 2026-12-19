@@ -27,14 +27,10 @@ const PAGES_FORWARD = 3;
 /** Server islands: rendered by the Worker at /_server-islands/<name>, audited by their component
  *  (relative to apps/web/src/pages, as the pages are). */
 const ISLAND_FILE = "../components/docs/DocsHeader.astro";
-const SPENT_FILE = "../components/spend/Spent.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
-const ORDER_LINE_FILE = "../components/record/OrderLine.astro";
 const ISLANDS = new Map([
   ["/_server-islands/DocsHeader", ISLAND_FILE],
-  ["/_server-islands/Spent", SPENT_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
-  ["/_server-islands/OrderLine", ORDER_LINE_FILE],
 ]);
 
 /**
@@ -63,7 +59,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/pick.ts": 5, // Add item's # picker by words: the repository and whether the viewer may read it (2), then its issues, plus the shell's 2
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
-  "-/read/transcript.ts": 8, // the agent, one page of the transcript, its goal's repository, and its words rendered (3)
+  "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/ui.astro": 2,
   "404.astro": 2,
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
@@ -88,15 +84,17 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/edit.astro": 10, // the repository (2), then the branch's tip and the file (2); a post saves instead (1) and asks who else did when the edits overlap (1); a preview renders (≤3); plus the shell's fixed calls
   "[owner]/[repo]/upload.astro": 12, // the repository (2), then the branch's tip and the folder (2); a post reads the folder as it was opened (1) and commits (1), and only when it's refused the tip and folder again (2) and who changed the file meanwhile (1); plus the shell's fixed calls
   "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2
-  "[owner]/[repo]/agents.astro": 8, // the repository (2), what agents said and their merged pull requests (2), the names (1), what the words point to (1), plus the shell's 2
+  "[owner]/[repo]/agents.astro": 8, // the repository (2), what agents said and their merged pull requests (2), the names and the agents the words mention (1), what the words point to (1), plus the shell's 2
   "[owner]/[repo]/branches.astro": 12, // 6 with the deleted branches (…/archived-refs?deleted=1); a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 6, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
   "[owner]/[repo]/deployments/index.astro": 8, // the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls
   "[owner]/[repo]/deployments/activity_log.astro": 8, // the repository (2), a page of deployments (1), the people (1); plus the shell's fixed calls
   "[owner]/[repo]/releases/index.astro": 9, // GET …/releases as html+json (notes rendered in the same call), plus the shell's and page's fixed calls
   "[owner]/[repo]/releases/new.astro": 12, // the repository (2), a preview (3) or a save (1), then the branches and tags (2); plus the shell's fixed calls
-  "[owner]/[repo]/releases/edit/[...tag].astro": 12, // the repository (2), then the release, the latest, and the branches and tags (4), or a preview (3), or a save (1, 2 when someone changed it) and the branches and tags (2); plus the shell's fixed calls
+  "[owner]/[repo]/releases/edit/[...tag].astro": 12, // the repository (2), then the release, the latest, and the branches and tags (4), or a preview (3), or a save (1, 2 when someone changed it) and the branches and tags, and its files (3); plus the shell's fixed calls
   "[owner]/[repo]/releases/tag/[...tag].astro": 10, // the release by tag (html+json), the tag's commit (one commits call), plus the shell's and page's fixed calls
+  "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
+  "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2
   "[owner]/[repo]/people.astro": 6, // the Tenant's people by role (every group's first rows, or one group's page, one call) and their names (one), plus the shell's and page's fixed calls
   "[owner]/[repo]/tags.astro": 7, // the tags with their dates and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 11, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
@@ -322,13 +320,7 @@ export const CEILINGS: Record<string, number> = {
   // The docs' header, a server island the prerendered pages ask for: signed in, the shell's two
   // calls (who, the unread dot); signed out, none.
   [ISLAND_FILE]: 2,
-  // Who put a project's first issue first, its page's island: the shell's two, the issue's history
-  // (1), and who that was (1).
-  [ORDER_LINE_FILE]: 4,
-  // What agents spent on a repository's issues, under a project's views (program #389): the shell's two,
-  // the Repo's rows (1), one readers ask per owner, at most 2, and the agents' names (2).
-  [SPENT_FILE]: 7,
-  // "Spent on this" in an issue's sidebar, the same reads for one issue: the shell's two, its rows
+  // "Spent on this" in an issue's sidebar (program #389): the shell's two, the issue's rows
   // (1), one readers ask per owner, at most 2, and the agents' names (2).
   [ISSUE_SPENT_FILE]: 7,
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.

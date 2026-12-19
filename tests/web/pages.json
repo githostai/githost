@@ -32,18 +32,14 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
+  "-/ui.astro": [
+    "page /-/ui renders real data and is axe-clean"
+  ],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
-  "../components/record/OrderLine.astro": [
-    "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
-  ],
   "../components/spend/IssueSpent.astro": [
-    "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it"
-  ],
-  "../components/spend/Spent.astro": [
-    "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it"
+    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it"
   ],
   "[org].astro": [
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
@@ -217,7 +213,7 @@
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it"
+    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it"
   ],
   "[owner]/[repo]/issues/index.astro": [
     "Danger zone: an admin archives a repository (read-only, said on its pages) and unarchives it",

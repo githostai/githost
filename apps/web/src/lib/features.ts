@@ -181,11 +181,11 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Plans and status from your files",
-    "Each project’s status, plan and board, built from files in the repository your agents already use.",
+    "Each project’s status and plan, built from files in the repository your agents already use.",
     "project",
     {
-      id: "project",
-      alt: "A project’s page: what’s assigned to you, its status and its plan",
+      id: "project-board",
+      alt: "A Project’s board: issues from several repositories, by status, and who’s on each",
     },
     [
       [

@@ -44,6 +44,11 @@
     "height": 900,
     "phone": true
   },
+  "project-board": {
+    "width": 1440,
+    "height": 900,
+    "phone": true
+  },
   "pull-branch": {
     "width": 1440,
     "height": 900,

@@ -204,8 +204,15 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
   let dropped = 0;
   try {
     for (let i = 0; i < QUEUE_DRAIN_MAX; i++) {
-      const { claimed: message } = QueueSql.claim<M>(context.sql, now());
-      if (message === undefined) return { done, dropped, more: false };
+      const { claimed: message } = QueueSql.claim<M>(
+        context.sql,
+        now(),
+        params.retrying === true,
+      );
+      if (message === undefined) {
+        QueueSql.leaveGroups(context.sql);
+        return { done, dropped, more: false };
+      }
       // A stored type this code doesn't know (rolled back, or written by a newer version) has no
       // policy: it's kept for code that does, never dropped, and holds nothing else up.
       const policy = policyOf(message.type);
@@ -226,6 +233,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
       }
       if (policy.cost > params.budgetLeft()) {
         QueueSql.unclaim(context.sql);
+        QueueSql.leaveGroups(context.sql);
         memory.next = now();
         return { done, dropped, more: true };
       }
@@ -270,6 +278,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
       } catch (error) {
         if (isNamed(error, "SubrequestBudgetExceeded")) {
           QueueSql.unclaim(context.sql);
+          QueueSql.leaveGroups(context.sql);
           throw error;
         }
         // A type its policies list and its receiver doesn't: kept like one with no policy.
@@ -298,6 +307,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
       }
     }
     // The cap: more only if a message is due now (one in a held lane makes the next drain move it).
+    QueueSql.leaveGroups(context.sql);
     const next = QueueSql.nextDue(context.sql);
     memory.next = next;
     return { done, dropped, more: next !== null && next <= now() };
@@ -306,6 +316,8 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
     throw error;
   } finally {
     memory.draining = false;
+    // Begun and not left, as when this throws: their rows are whole, and run again from the start.
+    memory.groups = [];
   }
 }
 

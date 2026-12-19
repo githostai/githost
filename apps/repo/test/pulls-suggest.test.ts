@@ -106,7 +106,19 @@ function withFake(base: Repo.ContextAccess, fake: Fake): Repo.ContextAccess {
     ...base,
     context: {
       ...context,
-      ports: { ...context.ports, engine: engineOf(fake) },
+      ports: {
+        ...context.ports,
+        engine: engineOf(fake),
+        tenant: {
+          ...context.ports.tenant,
+          reserve: () =>
+            Promise.resolve({
+              ok: true,
+              reservationId: "res-1",
+              warnings: [],
+            }),
+        },
+      },
     },
   };
 }

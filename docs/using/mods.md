@@ -138,7 +138,7 @@ an issue, `"issues.labeled"` that one.
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `push`                               | A branch or tag moved, however it moved: a push, a merge, a file committed through the API                                                                                                                                                                              |
 | `create`, `delete`                   | A branch or tag was made, or deleted: a `push` too                                                                                                                                                                                                                      |
-| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, and `untyped` (with the `type`)                                                                      |
+| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`)                                         |
 | `issue_comment`                      | A comment on an issue or in a pull request's conversation: `created`, `edited`, `deleted`                                                                                                                                                                               |
 | `sub_issues`                         | An issue's sub-issues, told on both ends: `sub_issue_added`, `sub_issue_removed` (the parent's), `parent_issue_added`, `parent_issue_removed` (the sub-issue's), with `parent_issue` and `sub_issue` whole                                                              |
 | `issue_dependencies`                 | An issue's dependencies, told on both ends: `blocked_by_added`, `blocked_by_removed` (the blocked issue's), `blocking_added`, `blocking_removed` (its blocker's), with `blocked_issue` and `blocking_issue` whole                                                       |
@@ -312,8 +312,9 @@ an issue, `"issues.labeled"` that one.
 - **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
   is asked to look now, as anyone's @-mention asks. A working one hears it after the step it's on, and an
   asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
-  - it set the hook off itself, so an agent and a hook can't set each other going;
-  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs;
+  - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
+  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs.
+    The run still passes, and says `didn't wake acme/fixer: a hook wakes agents at most 10 times an hour`;
   - no budget covers it and only mods, or others from outside, are asking: then it waits for a turn something
     else starts. A mod starts and wakes only agents with a budget. The hook's run doesn't say so, since
     whether an agent wakes is worked out later, from everything waiting for it.
@@ -445,14 +446,14 @@ goes through the merge queue like any other, and its hooks are registered when i
 ## An example: keep a folder's files
 
 A hook that sees a push's changes can refuse one kind of them. This one refuses deleting a file in any
-`issues` folder, and says what to do instead:
+`runbooks` folder, and says what to do instead:
 
 ```ts
 export function register(on) {
-  on("pre-receive", { paths: ["**/issues/**"] }, function keepIssues($, e, next) {
+  on("pre-receive", { paths: ["**/runbooks/**"] }, function keepRunbooks($, e, next) {
     const gone = e.changes.find((c) => c.status === "D");
     if (gone !== undefined)
-      return { refuse: `${gone.path}: issues are kept. Set deleted: true in its front matter instead.` };
+      return { refuse: `${gone.path}: runbooks are kept. Say in the file what replaced it instead.` };
     return next(e);
   });
 }

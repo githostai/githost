@@ -566,16 +566,6 @@ function allocateNumber(
     .one().number;
 }
 
-/** The number an issue file holds, if any. */
-function selectFileNumber(sql: SqlStorage, path: string): number | undefined {
-  return sql
-    .exec<{ number: number }>(
-      "SELECT number FROM issue_numbers WHERE kind = 'file' AND path = ?",
-      path,
-    )
-    .toArray()[0]?.number;
-}
-
 /** The issue file that holds `number`, if one does. */
 function selectFilePath(sql: SqlStorage, number: number): string | undefined {
   return (
@@ -1224,9 +1214,12 @@ function selectDependenciesAway(
     )
     .toArray()
     .map(fromAwayRow)
-    .sort(
-      (a, b) =>
-        b.addedAt - a.addedAt || b.repoId - a.repoId || b.other - a.other,
+    .sort((a, b) =>
+      a.addedAt !== b.addedAt
+        ? b.addedAt - a.addedAt
+        : a.repoId !== b.repoId
+          ? b.repoId - a.repoId
+          : b.other - a.other,
     );
 }
 
@@ -4185,7 +4178,6 @@ export {
   encodeCursor,
   noReactions,
   allocateNumber,
-  selectFileNumber,
   selectFilePath,
   insertIssue as insert,
   updateIssue as update,
