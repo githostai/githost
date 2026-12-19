@@ -359,6 +359,8 @@ try {
 
   await section("upload-large", async () => {
     // Files of 3 and 12 MiB, each sent on its own and stored as it arrives (#286): their ids are git's.
+    // The same at 390 in dark, into its own folder, so a phone shows its sending line and its result.
+    const phone = await view(rhea, 390, "dark");
     const a = await view(rhea, 1440, "light");
     const bin = (name: string, n: number) => {
       const buffer = Buffer.alloc(n);
@@ -387,6 +389,15 @@ try {
       const got = await api(rhea, "GET", `/repos/${H}/contents/charts/${f.name}?ref=main`);
       check(`${f.name} is there, git's own id and size`, got.sha === oid(f.buffer) && got.size === f.buffer.length, { sha: got.sha, size: got.size });
     }
+    await go(phone.page, `/${H}/upload?ref=main&path=charts%2Fphone`);
+    await phone.page.locator("#up-files").setInputFiles([bin("depths.bin", 6 * 2 ** 20)]);
+    await shot(phone, "upload-9-phone-chosen");
+    await phone.page.locator("[data-commit-go]").click();
+    await phone.page.locator("[data-up-sending]:visible").waitFor({ timeout: 20_000 }).catch(() => undefined);
+    await shot(phone, "upload-10-phone-sending");
+    await phone.page.waitForURL(/\/tree\?/, { timeout: 120_000 });
+    await shot(phone, "upload-11-phone-committed");
+    check("at 390 too", (await api(rhea, "GET", `/repos/${H}/contents/charts/phone/depths.bin?ref=main`)).size === 6 * 2 ** 20);
     // Read back whole, as a clone would: the raw bytes are the file's.
     const raw = await fetch(`${BASE}/api/v3/repos/${H}/contents/charts/survey.tif?ref=main`, { headers: { Authorization: `Bearer ${rhea.token}`, Accept: "application/vnd.github.raw" } });
     const back = Buffer.from(await raw.arrayBuffer());
