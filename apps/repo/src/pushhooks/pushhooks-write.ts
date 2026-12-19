@@ -120,8 +120,7 @@ async function judgeWrite(
 ): Promise<WriteJudged> {
   const { context } = access;
   const now = Date.now();
-  const stored = PushHooksSql.selectRegistration(context.sql);
-  const reg = stored?.registration ?? null;
+  const reg = PushHooksSql.selectRegistration(context.sql);
   const defaultRef = "refs/heads/" + context.entity.defaultBranch;
   if (w.given == null && !writeJudged(reg, w.ref, defaultRef, w.paths ?? null))
     return { verdict: null };
@@ -140,7 +139,7 @@ async function judgeWrite(
       now,
     },
     reg,
-    code: stored?.code ?? null,
+    code: PushHooksSql.selectCode(context.sql),
     engine: PushHooksJudge.engineHooksOf(answer),
     updates: [{ ref: w.ref, old: w.old, new: w.new }],
     pusher: { name: agent, kind: subject.kind === "agent" ? "agent" : "user" },
@@ -185,7 +184,7 @@ async function judgeSwitch(
   const from =
     RefsSql.select(sql, "refs/heads/" + context.entity.defaultBranch)?.oid ??
     ZERO_OID;
-  const reg = PushHooksSql.selectRegistration(sql)?.registration ?? null;
+  const reg = PushHooksSql.selectRegistration(sql);
   const got = await context.ports.engine.code<HookChanges>(
     await grantWith(context, null, "code", []),
     "push-hooks",
@@ -232,7 +231,7 @@ function commitSwitch(
   pull: number | null = null,
 ): void {
   const { sql } = access.context;
-  const reg = PushHooksSql.selectRegistration(sql)?.registration ?? null;
+  const reg = PushHooksSql.selectRegistration(sql);
   if (
     (RefsSql.select(sql, s.ref)?.oid ?? ZERO_OID) !== s.to ||
     reg?.tree !== s.judgedBy?.tree ||
