@@ -1,6 +1,6 @@
 // The issues aspect: issues (and the issue part of every pull request), their comments, labels,
 // milestones, assignees, reactions and timeline, and the repository's one number sequence (shared
-// by issues, pull requests and issue files). Its tables: issue_numbers, issues, labels,
+// by issues and pull requests). Its tables: issue_numbers, issues, labels,
 // issue_labels, milestones, issue_assignees, issue_mentions, issue_comments, reactions,
 // issue_events, issues_versions (migrations/issues).
 import type * as Acts from "../acts/acts.ts";
@@ -77,7 +77,10 @@ type IssueLockReason = "off-topic" | "too heated" | "resolved" | "spam";
 
 /**
  * The author's relation to the repository when they wrote it (GitHub's author_association), kept at
- * write. Display and payloads only, never a trust decision.
+ * write, and again when the author rewrites it (issues-ops.ts `rewriting`): people gate workflows on
+ * it, so someone since removed mustn't pass on new words. Display and payloads only, never a trust
+ * decision here. An import says "contributor" for whoever it could name: git shows their commit, not the
+ * role they had.
  */
 type IssueAuthorRelation =
   | "owner"
@@ -172,9 +175,12 @@ interface IssueImportedFrom {
   readonly mappedIn: string | null;
 }
 
-/** A field an issue's file and the issue each changed since its import, differently: the issue's stands. */
+/**
+ * A field an issue's file and the issue each changed since its import, differently: the issue's
+ * stands. A `comment` is a comment file that may be one the issue has, or had: it isn't added.
+ */
 interface IssueImportConflict {
-  readonly field: "state" | "title" | "body" | "parent";
+  readonly field: "state" | "title" | "body" | "parent" | "comment";
   /** The file's commit that changed it. */
   readonly sha: string;
 }
@@ -252,7 +258,7 @@ interface IssueDependencyCounts {
   readonly totalBlocking: number;
 }
 
-/** The counts of an issue with no dependencies: a pull request's and an issue file's always. */
+/** The counts of an issue with no dependencies: a pull request's always. */
 const NO_DEPENDENCIES: IssueDependencyCounts = {
   blockedBy: 0,
   blocking: 0,

@@ -226,8 +226,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     compare: { repo: "mona/kiosk", base: "main", head: "fix" },
     search: { repo: "mona/kiosk", query: "kiosk" },
     pull_files: { repo: "mona/kiosk", number: 7 },
-    board: { repo: "mona/kiosk", path: "projects/web" },
-    schema: { repo: "mona/kiosk" },
     promote: { repo: "mona/kiosk", number: 7, item: "Do it" },
     overlaps: { repo: "mona/kiosk", ref: "fix" },
     session: {},
@@ -268,38 +266,6 @@ const argsFor = (t: Tool) =>
   {};
 
 const SCOUT = DIRECTORY.agents[0].id;
-
-/** An index file at the root, as the record answers it: what `f` says, and nothing else known. */
-const recordFile = (
-  f: Pick<Record_.File, "path" | "kind" | "title"> & Partial<Record_.File>,
-): Record_.File => ({
-  oid: null,
-  project: "",
-  number: null,
-  id: null,
-  issue: null,
-  front: {},
-  state: null,
-  branch: null,
-  diverged: false,
-  added: null,
-  changed: null,
-  edited: false,
-  ...f,
-});
-
-/** The record's read of `file`: no comments, history, parent or children; a viewer who may do all. */
-const conversation = (file: Record_.FileFull): Record_.Conversation => ({
-  file,
-  comments: [],
-  commentsMore: false,
-  commentsTotal: 0,
-  history: [],
-  parent: null,
-  children: null,
-  schema: null,
-  viewer: { admin: true, write: true, comment: true, triage: true },
-});
 
 /** Issue 7 of mona/kiosk, as the Repo answers it: by mona, assigned to her agent scout. */
 const ISSUE: Issues.Val = {
@@ -730,6 +696,7 @@ function accountAnswer(s: Sent): Answer {
         sessions: [{ ...SCOUT_SESSION, usage: null, renewedBy: null }],
         next: null,
         chosen: { model: null, effort: null },
+        yourLogin: false,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -932,7 +899,6 @@ const RECORD: Record_.Summary = {
     include: [],
     exclude: [],
     branch: "project/{name}",
-    issues: "issues",
   },
   ref: "refs/heads/main",
   builtFrom: HEAD,
@@ -963,68 +929,7 @@ const RECORD: Record_.Summary = {
   projectActivity: [],
   activityMore: false,
   workers: [],
-  issues: { assigned: [], assignedMore: false },
 };
-
-/** A board's card, as the Repo answers it: an open issue file at the root, with what `c` says. */
-const card = (
-  c: Pick<Record_.Card, "path" | "title"> & Partial<Record_.Card>,
-): Record_.Card => ({
-  project: "",
-  number: null,
-  column: null,
-  state: null,
-  rank: null,
-  assignees: [],
-  labels: [],
-  changedAt: null,
-  branch: null,
-  diverged: false,
-  comments: 0,
-  due: null,
-  pastDue: false,
-  start: null,
-  fields: {},
-  parent: null,
-  children: null,
-  movable: true,
-  held: null,
-  schema: null,
-  ...c,
-});
-
-/** A board's column of `count` cards, the first `cards` of them, as the schema lists it. */
-const column = (
-  value: string,
-  count: number,
-  cards: readonly Record_.Card[],
-): Record_.Column => ({
-  value,
-  count,
-  cards,
-  unlisted: false,
-  color: null,
-  description: null,
-  limit: null,
-  sums: {},
-});
-
-/** A board read whole from a built index, with `b`'s project, columns and the rest it says. */
-const board = (
-  b: Pick<Record_.Board, "project" | "columns"> & Partial<Record_.Board>,
-): Record_.Board => ({
-  schema: null,
-  due: null,
-  pending: false,
-  builtFrom: null,
-  outside: [],
-  outsideMore: false,
-  truncated: false,
-  query: null,
-  description: null,
-  columnsEditable: false,
-  ...b,
-});
 
 /** Status 4 of mona/scout's, as mona/kiosk keeps it: about issue 7 there. */
 const SCOUT_STATUS: Said.Val = {
@@ -1134,156 +1039,6 @@ function repoAnswer(s: Sent): Answer {
             status: 200,
             body: { statuses: [], next: null } satisfies Said.List,
           };
-  if (s.path === "/record/board?project=app")
-    return {
-      status: 200,
-      body: board({
-        project: "app",
-        columns: [
-          column("todo", 4, []),
-          column("doing", 7, [
-            card({
-              title: "Wrap",
-              path: "issues/wrap.md",
-              assignees: ["mona"],
-            }),
-          ]),
-        ],
-      }),
-    };
-  if (s.path.startsWith("/record/board?layout=list"))
-    return {
-      status: 200,
-      body: {
-        project: "",
-        layout: "list",
-        schema: null,
-        pending: false,
-        builtFrom: null,
-        cards: [
-          {
-            path: "issues/ship.md",
-            project: "",
-            number: 4,
-            title: "Ship it",
-            state: "doing",
-            column: "doing",
-            start: "2026-12-01",
-            due: "2026-12-10",
-            pastDue: true,
-            rank: null,
-            parent: { path: "issues/epic.md", title: "The epic" },
-            children: { total: 0, closed: 0, late: 0 },
-            assignees: ["mona"],
-            labels: [],
-            movable: true,
-            held: null,
-          },
-          {
-            path: "#12",
-            project: "",
-            number: 12,
-            title: "Reported by someone",
-            state: "open",
-            column: null,
-            start: null,
-            due: null,
-            pastDue: false,
-            rank: null,
-            parent: null,
-            children: { total: 0, closed: 0, late: 0 },
-            assignees: ["mona"],
-            labels: ["bug"],
-            movable: false,
-            held: null,
-          },
-        ],
-        next: '[1,"","","#12"]',
-        query: {
-          text: "assignee:mona",
-          errors: [],
-          strange: [],
-          matched: 2,
-          read: 30,
-        },
-        truncated: false,
-      } satisfies Record_.BoardList,
-    };
-  if (s.path.startsWith("/record/board"))
-    return {
-      status: 200,
-      body: board({
-        project: "projects/web",
-        pending: true,
-        query: s.path.includes("q=")
-          ? {
-              text: "is:open bogus:",
-              errors: [
-                {
-                  start: 8,
-                  end: 14,
-                  token: "bogus:",
-                  message: "bogus: takes a value",
-                },
-              ],
-              strange: [],
-              matched: 9,
-              read: 9,
-            }
-          : null,
-        columns: [
-          column(
-            "todo",
-            9,
-            Array.from({ length: 9 }, (_, i) =>
-              card({
-                path: `issues/a${String(i)}.md`,
-                number: i + 1,
-                title: `Card ${String(i)}`,
-                due: i === 1 ? "2026-01-01" : null,
-                pastDue: i === 1,
-                children: i === 1 ? { total: 2, closed: 0, late: 1 } : null,
-                branch: i === 1 ? "plan" : null,
-                diverged: i === 1,
-              }),
-            ),
-          ),
-          column("done", 0, []),
-        ],
-      }),
-    };
-  if (s.path.startsWith("/record/schema"))
-    return {
-      status: 200,
-      body: {
-        project: "",
-        source: "default",
-        text: "type: object\n",
-        writeTo: "issues/schema.yaml",
-        state: { key: "state", values: ["todo", "done"], closed: "done" },
-        rank: "rank",
-        parent: "parent",
-        due: "due",
-        start: "start",
-        sums: [],
-        warnings: [],
-      } satisfies Record_.Schema,
-    };
-  if (s.path.startsWith("/record/file?"))
-    return {
-      status: 200,
-      body: conversation({
-        ...recordFile({
-          path: "issues/a.md",
-          oid: "f".repeat(40),
-          kind: "issue",
-          title: "A",
-          number: 8,
-        }),
-        body: "",
-        bodyTruncated: false,
-      }),
-    };
   if (s.path === "/issues/7/promote")
     return {
       status: 201,
@@ -1291,16 +1046,6 @@ function repoAnswer(s: Sent): Answer {
         number: 12,
         path: null,
         commit: null,
-        parentRefused: null,
-      } satisfies Issues.Promoted,
-    };
-  if (s.path === "/issues/8/promote")
-    return {
-      status: 201,
-      body: {
-        number: 13,
-        path: "issues/do-it.md",
-        commit: "c".repeat(40),
         parentRefused: null,
       } satisfies Issues.Promoted,
     };
@@ -1391,7 +1136,6 @@ function repoAnswer(s: Sent): Answer {
           strict: false,
           checked: true,
           head: HEAD,
-          code: null,
           tip: BASE,
           bypassed: [],
           blockers: [REVIEWS_BLOCKER],
@@ -1780,7 +1524,7 @@ function tenantAnswer(s: Sent): Answer {
 }
 
 /** mona/kiosk, as the merged reads answer it to mona. */
-const KIOSK: Reads.ReposAnswer["repos"][number] = {
+const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   repoId: 501,
   name: "kiosk",
   ownerId: 101,
@@ -1795,6 +1539,7 @@ const KIOSK: Reads.ReposAnswer["repos"][number] = {
   lastPush: null,
   refs: 1,
   openPulls: 0,
+  archived: false,
   role: "admin",
 };
 
@@ -2346,7 +2091,6 @@ describe("the tool table", () => {
       "program_status",
       "record",
       "project",
-      "board",
       "projects",
       "project_view",
       "search",
@@ -3317,56 +3061,6 @@ describe("the issue tools", () => {
     ]);
   });
 
-  it("issue answers an issue file's number: its file, its names as written, its File notification read", async () => {
-    const file = {
-      path: "issues/flaky.md",
-      branch: null,
-      author: "ghost",
-      claimed: "Mona L.",
-      assignees: ["scout", "someone-else"],
-      truncated: true,
-    };
-    const w = fakeWorld({
-      repo: (s) => {
-        const answer = repoAnswer(s);
-        return s.path.startsWith("/issues/7/page")
-          ? {
-              ...answer,
-              body: {
-                ...Object(answer.body),
-                issue: {
-                  ...ISSUE,
-                  author: { accountId: 0, ownerId: null },
-                  file,
-                },
-              },
-            }
-          : answer;
-      },
-    });
-    const r = await callTool(w, w.accounts.person.token, "issue", {
-      repo: "mona/kiosk",
-      number: 7,
-    });
-    expect(at(r.body, "result", "structuredContent", "issue")).toMatchObject({
-      number: 7,
-      file: "issues/flaky.md",
-      truncated: true,
-      // githost saw no push of it: nobody's, with the name its commit gives as a claim.
-      author: "ghost",
-      claimed_author: "Mona L.",
-      // One assignee has no account here: named as the file does.
-      assignees: ["scout", "someone-else"],
-    });
-    // What agents said, by its number or its path: an agent may name it either way.
-    expect(w.repoCalls()[2]?.path).toBe(
-      "/statuses?number=7&path=issues%2Fflaky.md&limit=30",
-    );
-    expect(w.repoCalls()[4]?.body).toEqual({
-      subjects: [{ repoId: 501, type: "File", number: 7, path: null }],
-    });
-  });
-
   it("issue shows each agent's newest status, not one removed, and answers without them", async () => {
     const said = (
       statusId: number,
@@ -3440,13 +3134,7 @@ describe("the issue tools", () => {
     expect(at(sent[0]?.body, "assignees")).toEqual([102, SCOUT]);
     expect(at(sent[0]?.body, "mentions")).toEqual([102, SCOUT]);
     expect(at(r.body, "result", "structuredContent", "number")).toBe(8);
-    // Which kind it made and why, so an agent expecting a file isn't surprised by a number.
-    expect(at(r.body, "result", "structuredContent", "kept")).toMatch(
-      /keeps no issue files \(no \.githost\/ folder\), so it's a numbered issue/,
-    );
-    expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
-      "opened #8: this repository keeps no issue files",
-    );
+    expect(at(r.body, "result", "content", 0, "text")).toMatch(/^opened #8/);
   });
 
   it("open_issue makes a sub-issue, and says a refused parent beside the issue it opened", async () => {
@@ -4667,7 +4355,7 @@ describe("the merge tools", () => {
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       pending: false,
-      config: { issues: "issues" },
+      config: { status: ["STATUS.md"], plan: ["PLAN.md"] },
       status: { path: "STATUS.md", markdown: "# Kiosk" },
       branches: [
         { name: "refs/heads/wrap", ahead_capped: false, behind_capped: true },
@@ -4684,7 +4372,6 @@ describe("the merge tools", () => {
       ],
       activity: [{ sha: HEAD, author: { login: "mona" }, project: "web" }],
       activity_more: false,
-      issues: { assigned: [], assigned_more: false },
     });
     expect(
       w
@@ -7293,171 +6980,16 @@ describe("create_repository", () => {
   });
 });
 
-describe("board, schema, promote, overlaps, session", () => {
+describe("promote, overlaps, session", () => {
   const repoSent = (w: ReturnType<typeof fakeWorld>) =>
     w.repoCalls().filter((c) => c.to === "repo");
 
-  it("board and schema read the project's on the Repo; schema says where to write it", async () => {
-    const w = fakeWorld({ repo: repoAnswer });
-    const b = await callTool(w, w.accounts.person.token, "board", {
-      repo: "mona/kiosk",
-      path: "/projects/web/",
-    });
-    expect(repoSent(w).map((c) => [c.name, c.method, c.path])).toEqual([
-      ["r501", "GET", "/record/board?project=projects%2Fweb"],
-    ]);
-    const board = at(b.body, "result", "structuredContent");
-    expect(at(board, "page")).toMatch(/\/mona\/kiosk\/board\/projects\/web$/);
-    // A summary that fits one result: each column's count and its top cards, brief; a column
-    // holding more says how many and where; a board behind the latest push says it's updating.
-    expect(at(board, "columns", 0, "count")).toBe(9);
-    expect(at(board, "columns", 0, "top")).toHaveLength(5);
-    expect(at(board, "columns", 0, "top", 0)).toEqual({
-      path: "issues/a0.md",
-      number: 1,
-      title: "Card 0",
-      rank: null,
-      assignees: [],
-      labels: [],
-      due: null,
-    });
-    // What a card says beside its title: past due, its children with how many are late, and a
-    // version read from a branch that both sides changed.
-    expect(at(board, "columns", 0, "top", 1)).toEqual({
-      path: "issues/a1.md",
-      number: 2,
-      title: "Card 1",
-      rank: null,
-      assignees: [],
-      labels: [],
-      due: "2026-01-01",
-      past_due: true,
-      children: { total: 2, closed: 0, late: 1 },
-      branch: "plan",
-      diverged: true,
-    });
-    expect(at(board, "columns", 0, "more")).toBe(4);
-    expect(at(board, "columns", 0, "rest")).toMatch(
-      /\/mona\/kiosk\/board\/projects\/web\?layout=table#todo$/,
-    );
-    expect(at(board, "columns", 1, "more")).toBe(undefined);
-    expect(at(board, "updating")).toBe(true);
-    // One column, a page at a time: the repo reads that column from the offset.
-    const col = await callTool(w, w.accounts.person.token, "board", {
-      repo: "mona/kiosk",
-      path: "projects/web",
-      column: "todo",
-      offset: 3,
-    });
-    expect(repoSent(w).at(-1)?.path).toBe(
-      "/record/board?project=projects%2Fweb&column=todo&offset=3",
-    );
-    const page = at(col.body, "result", "structuredContent");
-    expect([at(page, "column"), at(page, "offset"), at(page, "next")]).toEqual([
-      "todo",
-      3,
-      null,
-    ]);
-    const bad = await callTool(w, w.accounts.person.token, "board", {
-      repo: "mona/kiosk",
-      offset: 3,
-    });
-    expect(at(bad.body, "result", "isError")).toBe(true);
-    // A view's query, as the web's filter box takes it: the repo applies it, the answer says how
-    // many it matched and what didn't parse, and the table link carries it.
-    const viewed = await callTool(w, w.accounts.person.token, "board", {
-      repo: "mona/kiosk",
-      path: "projects/web",
-      q: "is:open bogus:",
-    });
-    expect(repoSent(w).at(-1)?.path).toBe(
-      "/record/board?project=projects%2Fweb&q=is%3Aopen+bogus%3A",
-    );
-    const v = at(viewed.body, "result", "structuredContent");
-    expect([at(v, "matched"), at(v, "query_errors")]).toEqual([
-      9,
-      ["bogus: takes a value"],
-    ]);
-    expect(at(v, "columns", 0, "rest")).toMatch(
-      /\?layout=table&q=is%3Aopen%20bogus%3A#todo$/,
-    );
-    // The roadmap: one list by date, then the undated open cards (a numbered issue has no dates),
-    // a page at a time from `after`.
-    const road = await callTool(w, w.accounts.person.token, "board", {
-      repo: "mona/kiosk",
-      layout: "roadmap",
-      q: "assignee:mona",
-      after: '[0,"2026-11-01","","issues/a.md"]',
-    });
-    expect(repoSent(w).at(-1)?.path).toBe(
-      "/record/board?layout=list&project=&q=assignee%3Amona&include=undated&after=%5B0%2C%222026-11-01%22%2C%22%22%2C%22issues%2Fa.md%22%5D",
-    );
-    const r = at(road.body, "result", "structuredContent");
-    expect(at(r, "cards")).toEqual([
-      {
-        path: "issues/ship.md",
-        number: 4,
-        title: "Ship it",
-        column: "doing",
-        start: "2026-12-01",
-        due: "2026-12-10",
-        past_due: true,
-        assignees: ["mona"],
-        labels: [],
-        parent: "The epic",
-      },
-      {
-        number: 12,
-        title: "Reported by someone",
-        column: null,
-        start: null,
-        due: null,
-        assignees: ["mona"],
-        labels: ["bug"],
-      },
-    ]);
-    expect([at(r, "next"), at(r, "matched")]).toEqual(['[1,"","","#12"]', 2]);
-    expect(at(r, "page")).toMatch(
-      /\/mona\/kiosk\/board\?layout=roadmap&q=assignee%3Amona$/,
-    );
-    // A roadmap has no columns to page, and `after` pages only a roadmap.
-    for (const wrong of [
-      { layout: "roadmap", column: "todo" },
-      { after: "x" },
-      { layout: "table" },
-    ])
-      expect(
-        at(
-          (
-            await callTool(w, w.accounts.person.token, "board", {
-              repo: "mona/kiosk",
-              ...wrong,
-            })
-          ).body,
-          "result",
-          "isError",
-        ),
-        JSON.stringify(wrong),
-      ).toBe(true);
-    const s = await callTool(w, w.accounts.person.token, "schema", {
-      repo: "mona/kiosk",
-    });
-    const out = at(s.body, "result", "structuredContent");
-    expect([at(out, "source"), at(out, "write_to")]).toEqual([
-      "default",
-      "issues/schema.yaml",
-    ]);
-  });
-
-  it("promote takes an issue by number in one write, whichever kind holds it", async () => {
-    const promoted = async (
-      number: unknown,
-      named: "number" | "subject" = "number",
-    ) => {
+  it("promote takes an issue by number in one write", async () => {
+    const promoted = async (number: unknown) => {
       const w = fakeWorld({ repo: repoAnswer });
       const r = await callTool(w, w.accounts.agent.token, "promote", {
         repo: "mona/kiosk",
-        [named]: number,
+        number,
         item: "Do it",
         markdown: "For @mona",
       });
@@ -7483,26 +7015,8 @@ describe("board, schema, promote, overlaps, session", () => {
       at(full, "parent"),
       at(full, "parent_refused"),
     ]).toEqual([14, null, "#9 has 100 sub-issues, the most an issue can have"]);
-    const file = await promoted(8);
-    expect(at(file.result, "structuredContent")).toMatchObject({
-      number: 13,
-      subject: "file:issues/do-it.md",
-    });
     const bad = await promoted("issue:7");
     expect([at(bad.result, "isError"), bad.sent]).toEqual([true, []]);
-    // A session that began before `number` sends `subject`, or a number it knows only as text.
-    for (const older of [
-      await promoted("7"),
-      await promoted("issue:7", "subject"),
-      await promoted("#7", "subject"),
-      await promoted("7", "subject"),
-    ])
-      expect(older.sent).toEqual([["POST", "/issues/7/promote", body]]);
-    const byPath = await promoted("file:issues/a.md", "subject");
-    expect(byPath.sent.map((s) => s.slice(0, 2))).toEqual([
-      ["GET", "/record/file?path=issues%2Fa.md"],
-      ["POST", "/issues/8/promote"],
-    ]);
   });
 
   it("overlaps names who pushed, and needs a ref or a path", async () => {
@@ -7580,7 +7094,7 @@ describe("a connected chat's record", () => {
 });
 
 describe("the project view", () => {
-  it("show_project reads the page, plan, board and marker; Mark seen moves the marker to the newest change shown", async () => {
+  it("show_project reads the page, plan and marker; Mark seen moves the marker to the newest change shown", async () => {
     const w = fakeWorld({
       repo: repoAnswer,
       reads: answerFor,
@@ -7605,7 +7119,6 @@ describe("the project view", () => {
     const out = at(shown.body, "result", "structuredContent");
     expect(at(out, "status", "opening")).toBe("Shipping the app.");
     expect(at(out, "plan", "outline")).toEqual(["First", "Second"]);
-    expect(at(out, "board", "doing_more")).toBe(2);
     expect(arrayAt(at(out, "changed")).map((c) => at(c, "subject"))).toEqual([
       "New",
     ]);

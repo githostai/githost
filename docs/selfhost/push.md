@@ -36,7 +36,7 @@ What isn't there yet:
 - **Your own contact address.** `pnpm selfhost` always sets `VAPID_SUBJECT` to the instance's
   origin. The `push.subject` setting in `githost.config.jsonc` was the old command's, and isn't read
   now. Neither is a `VAPID_SUBJECT` under `vars`.
-- **Replacing the key.** `--rotate-key` takes signing keys only, and there's no command that makes a
+- **Replacing the key.** `--new-signing-keys` leaves this one as it is, and there's no command that makes a
   new VAPID pair. Don't change it unless its private half leaked: every device subscribed with the
   old public key stops receiving pushes and has to subscribe again from Settings › Notifications.
 

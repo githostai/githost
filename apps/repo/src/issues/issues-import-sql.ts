@@ -187,6 +187,9 @@ function insertCredit(
     .toArray();
 }
 
+/** The credit row that's no part's: it keeps where an import stood (`insertPast`). */
+const PAST = "past/";
+
 /** An imported issue's parts, as credited. */
 function selectCredits(
   sql: SqlStorage,
@@ -204,7 +207,7 @@ function selectCredits(
       source: string;
       credit: ImportCredit;
     }>(
-      "SELECT part, sha, source, credit FROM issue_import_credits WHERE number = ? ORDER BY part",
+      "SELECT part, sha, source, credit FROM issue_import_credits WHERE number = ? AND part NOT LIKE 'past/%' ORDER BY part",
       number,
     )
     .toArray();
@@ -249,7 +252,7 @@ function selectStoredCredits(sql: SqlStorage, number: number): StoredCredit[] {
         "END AS accountId, " +
         "CASE WHEN c.part LIKE 'comment/%' THEN (SELECT created_at FROM issue_comments WHERE number = c.number AND comment_id = CAST(substr(c.part, 9) AS INTEGER)) END AS at, " +
         "CASE WHEN c.part LIKE 'event/%' THEN (SELECT event FROM issue_events WHERE number = c.number AND event_id = CAST(substr(c.part, 7) AS INTEGER)) END AS event " +
-        "FROM issue_import_credits c WHERE c.number = ? ORDER BY c.part",
+        "FROM issue_import_credits c WHERE c.number = ? AND c.part NOT LIKE 'past/%' ORDER BY c.part",
       number,
     )
     .toArray();
@@ -456,6 +459,111 @@ function turnedSince(sql: SqlStorage, number: number): boolean {
   );
 }
 
+/** Whether what an issue's file says from before its import has been read (`insertPast`). */
+function hasPast(sql: SqlStorage, number: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM issue_import_credits WHERE part = ?",
+        PAST + String(number),
+      )
+      .toArray().length > 0
+  );
+}
+
+/** What the file says from before the import is read, up to `sha`, where the import stood: once. */
+function insertPast(sql: SqlStorage, number: number, sha: string): void {
+  insertCredit(sql, PAST + String(number), number, {
+    sha,
+    source: "",
+    credit: "ghost",
+    mappedIn: null,
+  });
+}
+
+/** The kinds of event an import brought to an issue. */
+function selectImportedEvents(
+  sql: SqlStorage,
+  number: number,
+): ReadonlySet<string> {
+  return new Set(
+    sql
+      .exec<{ event: string }>(
+        "SELECT DISTINCT e.event FROM issue_import_credits c JOIN issue_events e " +
+          "ON e.number = c.number AND e.event_id = CAST(substr(c.part, 7) AS INTEGER) " +
+          "WHERE c.number = ? AND c.part LIKE 'event/%'",
+        number,
+      )
+      .toArray()
+      .map((r) => r.event),
+  );
+}
+
+/** Imported comments the import found no commit for, with no author and their issue's own time. */
+function selectLost(
+  sql: SqlStorage,
+  number: number,
+): { readonly id: number; readonly body: string }[] {
+  return sql
+    .exec<{ id: number; body: string }>(
+      "SELECT m.comment_id AS id, m.body FROM issue_import_credits c JOIN issue_comments m " +
+        "ON m.comment_id = CAST(substr(c.part, 9) AS INTEGER) " +
+        "WHERE c.number = ? AND c.part LIKE 'comment/%' AND c.sha IS NULL ORDER BY m.comment_id",
+      number,
+    )
+    .toArray();
+}
+
+/**
+ * Whether an imported issue may lack what its file's history says from before the import, not read
+ * yet: it has no event of the import's, it closed the moment it opened, or a comment of it has no
+ * commit.
+ */
+function lacksPast(sql: SqlStorage, number: number): boolean {
+  if (hasPast(sql, number)) return false;
+  return (
+    selectImportedEvents(sql, number).size === 0 ||
+    selectLost(sql, number).length > 0 ||
+    sql
+      .exec(
+        "SELECT 1 FROM issues i WHERE i.number = ?1 AND i.state = 'closed' AND i.closed_at = i.created_at " +
+          "AND NOT EXISTS (SELECT 1 FROM issue_events e WHERE e.number = ?1 AND e.event = 'closed')",
+        number,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** When an imported issue closed and who closed it: not an act of now, so it isn't newer for it. */
+function updateClosing(
+  sql: SqlStorage,
+  number: number,
+  at: number,
+  by: Repo.Actor,
+): void {
+  sql
+    .exec(
+      "UPDATE issues SET closed_at = ?, closed_by_id = ?, closed_by_owner_id = ?, version = version + 1 " +
+        "WHERE number = ? AND state = 'closed' RETURNING number",
+      at,
+      by.accountId,
+      by.ownerId,
+      number,
+    )
+    .toArray();
+}
+
+/** When an imported comment was written. */
+function updateCommentTime(sql: SqlStorage, id: number, at: number): void {
+  sql
+    .exec(
+      "UPDATE issue_comments SET created_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      at,
+      id,
+    )
+    .toArray();
+}
+
 /** An issue's live comments whose text names a Markdown file. */
 function selectLinking(
   sql: SqlStorage,
@@ -481,16 +589,6 @@ function updateCommentBody(sql: SqlStorage, id: number, body: string): void {
     .toArray();
 }
 
-/** The issue file an imported issue came from; undefined for an issue that never was one. */
-function selectPath(sql: SqlStorage, number: number): string | undefined {
-  return sql
-    .exec<{ path: string }>(
-      "SELECT path FROM issue_imports WHERE number = ?",
-      number,
-    )
-    .toArray()[0]?.path;
-}
-
 export type {
   ImportCredit as Credit,
   ImportedIssue,
@@ -498,9 +596,12 @@ export type {
   StoredCredit,
 };
 export {
+  lacksPast,
   allocateImported,
   claimNumber,
+  hasPast,
   insertAssignee,
+  insertPast,
   insertComment,
   insertCredit,
   insertImport,
@@ -510,13 +611,16 @@ export {
   recredit,
   selectCredits,
   selectStoredCredits,
+  selectImportedEvents,
   selectLinking,
-  selectPath,
+  selectLost,
   selectPathNumber,
   selectWalk,
   setClosedBy,
   turnedSince,
   updateBody,
+  updateClosing,
+  updateCommentTime,
   updateCommentBody,
   updateTip,
   updateWalk,
