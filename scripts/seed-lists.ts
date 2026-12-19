@@ -87,118 +87,132 @@ const ATLAS = "/api/v3/repos/geo/atlas";
 
 // These are over a thousand writes by one person, and an account may make 80 a minute and 500 an hour
 // (docs/api/rate-limits.md). The seed's person is the site's administrator: they lift their own caps for this, and
-// put the defaults back at the end.
+// put the defaults back at the end, whatever happened.
 const caps = (rate_limit: Readonly<Record<string, number>> | null) =>
   api("PATCH", `/api/v3/admin/users/${seed.human}/rate_limit`, { rate_limit });
+
+async function makeLists(): Promise<void> {
+  // ---- the org: members, teams, a big team
+  if (want("org")) {
+    await each(130, 8, async (i) => {
+      await api("POST", "/api/v3/orgs/routing/agents", {
+        name: `crew-${pad(i)}`,
+        display_name: `Crew ${i}`,
+      });
+      await api("PUT", `/api/v3/orgs/routing/memberships/${crew(i)}`, {
+        role: "member",
+      });
+    });
+    await each(60, 8, (i) =>
+      api("POST", "/api/v3/orgs/routing/teams", { name: `squad-${pad(i)}` }),
+    );
+    await each(120, 8, (i) =>
+      api(
+        "PUT",
+        `/api/v3/orgs/routing/teams/squad-000/memberships/${crew(i)}`,
+        {},
+      ),
+    );
+  }
+
+  // ---- atlas: labels and a long conversation
+  if (want("labels"))
+    await each(130, 8, (i) =>
+      api("POST", `${ATLAS}/labels`, {
+        name: `area-${pad(i)}`,
+        color: ["d73a4a", "0e8a16", "1d76db", "fbca04", "5319e7"][i % 5],
+      }),
+    );
+  if (want("comments"))
+    await each(250, 4, (i) =>
+      api("POST", `${ATLAS}/issues/${seed.issues.diacritics}/comments`, {
+        body: `Note ${i + 1} on the long conversation.`,
+      }),
+    );
+  // ---- crowd: a repository with 120 direct collaborators (the org's agents, made above)
+  if (want("collaborators")) {
+    await api("POST", "/api/v3/orgs/routing/repos", {
+      name: "crowd",
+      private: true,
+    });
+    await each(120, 8, (i) =>
+      api("PUT", `/api/v3/repos/routing/crowd/collaborators/${crew(i)}`, {
+        permission: "push",
+      }),
+    );
+  }
+
+  // ---- atlas: a pull request of 230 commits
+  if (want("commits")) {
+    const dir = mkdtempSync(join(tmpdir(), "seed-lists-"));
+    const remote = `${BASE.replace("://", `://${seed.human}:${seed.token}@`)}/geo/atlas.git`;
+    const git = (...a: string[]) =>
+      execFileSync("git", ["-C", dir, ...a], {
+        stdio: ["ignore", "pipe", "inherit"],
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: seed.human,
+          GIT_AUTHOR_EMAIL: `${seed.human}@example.com`,
+          GIT_COMMITTER_NAME: seed.human,
+          GIT_COMMITTER_EMAIL: `${seed.human}@example.com`,
+        },
+      });
+    execFileSync("git", ["clone", "-q", remote, dir]);
+    git("checkout", "-q", "-b", "lists/long");
+    for (let i = 1; i <= 230; i++)
+      git(
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        `Step ${i} of the long branch`,
+      );
+    git("push", "-q", "origin", "lists/long");
+    await api("POST", `${ATLAS}/pulls`, {
+      title: "A long branch: 230 commits",
+      head: "lists/long",
+      base: "main",
+      body: "To see a long Commits tab.",
+    });
+  }
+  // ---- atlas: 130 check runs on the long branch's head, a few failing and running
+  if (want("checks")) {
+    const branch = (await api("GET", `${ATLAS}/branches/lists%2Flong`))
+      .json as {
+      commit?: { sha: string };
+    } | null;
+    const sha = branch?.commit?.sha;
+    if (sha === undefined)
+      console.warn("checks: no branch lists/long; seed commits first");
+    else
+      await each(130, 10, (i) =>
+        api("POST", `${ATLAS}/check-runs`, {
+          name: `suite-${pad(i)}`,
+          head_sha: sha,
+          status: i % 41 === 7 ? "in_progress" : "completed",
+          ...(i % 41 === 7
+            ? {}
+            : { conclusion: i % 50 === 3 ? "failure" : "success" }),
+          output: {
+            title: i % 50 === 3 ? "2 tests failed" : "All passed",
+            summary: "",
+          },
+        }),
+      );
+  }
+}
+
 await caps({
   core: 100_000,
   graphql: 100_000,
   writes_per_minute: 100_000,
   writes_per_hour: 100_000,
 });
-
-// ---- the org: members, teams, a big team
-if (want("org")) {
-  await each(130, 8, async (i) => {
-    await api("POST", "/api/v3/orgs/routing/agents", {
-      name: `crew-${pad(i)}`,
-      display_name: `Crew ${i}`,
-    });
-    await api("PUT", `/api/v3/orgs/routing/memberships/${crew(i)}`, {
-      role: "member",
-    });
-  });
-  await each(60, 8, (i) =>
-    api("POST", "/api/v3/orgs/routing/teams", { name: `squad-${pad(i)}` }),
-  );
-  await each(120, 8, (i) =>
-    api(
-      "PUT",
-      `/api/v3/orgs/routing/teams/squad-000/memberships/${crew(i)}`,
-      {},
-    ),
-  );
+try {
+  await makeLists();
+} finally {
+  await caps(null);
 }
-
-// ---- atlas: labels and a long conversation
-if (want("labels"))
-  await each(130, 8, (i) =>
-    api("POST", `${ATLAS}/labels`, {
-      name: `area-${pad(i)}`,
-      color: ["d73a4a", "0e8a16", "1d76db", "fbca04", "5319e7"][i % 5],
-    }),
-  );
-if (want("comments"))
-  await each(250, 4, (i) =>
-    api("POST", `${ATLAS}/issues/${seed.issues.diacritics}/comments`, {
-      body: `Note ${i + 1} on the long conversation.`,
-    }),
-  );
-// ---- crowd: a repository with 120 direct collaborators (the org's agents, made above)
-if (want("collaborators")) {
-  await api("POST", "/api/v3/orgs/routing/repos", {
-    name: "crowd",
-    private: true,
-  });
-  await each(120, 8, (i) =>
-    api("PUT", `/api/v3/repos/routing/crowd/collaborators/${crew(i)}`, {
-      permission: "push",
-    }),
-  );
-}
-
-// ---- atlas: a pull request of 230 commits
-if (want("commits")) {
-  const dir = mkdtempSync(join(tmpdir(), "seed-lists-"));
-  const remote = `${BASE.replace("://", `://${seed.human}:${seed.token}@`)}/geo/atlas.git`;
-  const git = (...a: string[]) =>
-    execFileSync("git", ["-C", dir, ...a], {
-      stdio: ["ignore", "pipe", "inherit"],
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: seed.human,
-        GIT_AUTHOR_EMAIL: `${seed.human}@example.com`,
-        GIT_COMMITTER_NAME: seed.human,
-        GIT_COMMITTER_EMAIL: `${seed.human}@example.com`,
-      },
-    });
-  execFileSync("git", ["clone", "-q", remote, dir]);
-  git("checkout", "-q", "-b", "lists/long");
-  for (let i = 1; i <= 230; i++)
-    git("commit", "-q", "--allow-empty", "-m", `Step ${i} of the long branch`);
-  git("push", "-q", "origin", "lists/long");
-  await api("POST", `${ATLAS}/pulls`, {
-    title: "A long branch: 230 commits",
-    head: "lists/long",
-    base: "main",
-    body: "To see a long Commits tab.",
-  });
-}
-// ---- atlas: 130 check runs on the long branch's head, a few failing and running
-if (want("checks")) {
-  const branch = (await api("GET", `${ATLAS}/branches/lists%2Flong`)).json as {
-    commit?: { sha: string };
-  } | null;
-  const sha = branch?.commit?.sha;
-  if (sha === undefined)
-    console.warn("checks: no branch lists/long; seed commits first");
-  else
-    await each(130, 10, (i) =>
-      api("POST", `${ATLAS}/check-runs`, {
-        name: `suite-${pad(i)}`,
-        head_sha: sha,
-        status: i % 41 === 7 ? "in_progress" : "completed",
-        ...(i % 41 === 7
-          ? {}
-          : { conclusion: i % 50 === 3 ? "failure" : "success" }),
-        output: {
-          title: i % 50 === 3 ? "2 tests failed" : "All passed",
-          summary: "",
-        },
-      }),
-    );
-}
-await caps(null);
 if (refused > 0) {
   console.error(`${refused} calls were refused, so some lists are short`);
   process.exit(1);

@@ -82,6 +82,11 @@ interface SessionRest {
   readonly at: number;
   /** When it asked to be woken, at the earliest; null: it didn't. */
   readonly wakeAt: number | null;
+  /**
+   * When what it waits on stops counting, so it's asked to look at its goal again: an hour after its
+   * last word to an agent, where that's all it waits on. null: something else will move it.
+   */
+  readonly lookAt: number | null;
 }
 
 /**
@@ -460,6 +465,14 @@ type SessionLine =
       /** `role@commit` now ("" for none), and the role before ("" for none). */
       readonly now: string;
       readonly was: string;
+      readonly by: number;
+      readonly at: number;
+    }
+  | {
+      /** Nobody answered what it rested on: look at the goal again (goal/look). `by`: who set it. */
+      readonly kind: "look";
+      readonly session: string;
+      readonly goal: string;
       readonly by: number;
       readonly at: number;
     };
