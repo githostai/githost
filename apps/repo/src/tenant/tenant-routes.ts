@@ -702,7 +702,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "usage")],
     subrequests: 0,
     summary:
-      "Settle a reservation, or apply a counter change (repack, create, delete), idempotent by id.",
+      "Settle a reservation, or apply a counter change (repack, create, delete), once: by its reservation, else by its id.",
     rows: { read: 20, written: 11 },
   },
   {

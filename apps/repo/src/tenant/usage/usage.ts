@@ -74,8 +74,9 @@ interface ReserveAnswer {
 /** A change to the counters, idempotent by `id`: a reservation settled, a repack, a create, a delete (uncount). */
 interface SettleBody {
   readonly repoId: number;
-  /** The reservation or the event that makes a repeat a no-op. */
+  /** The change's own name: a repeat of it is a no-op. */
   readonly id: string;
+  /** The reservation it settles, which no other settle names: gone already, this is a repeat. */
   readonly reservationId?: string | undefined;
   /** The repository's size change (negative: an uncount). */
   readonly bytes: number;
