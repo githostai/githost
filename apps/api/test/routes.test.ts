@@ -1847,19 +1847,19 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     [
       "GET",
       "/api/admin/orgs/:org/members",
-      "/api/admin/orgs/acceptance/members?after=hubot",
+      "/api/admin/orgs/acceptance/members?after=1",
       undefined,
     ],
     [
       "GET",
       "/api/admin/orgs/:org/teams",
-      "/api/admin/orgs/acceptance/teams?after=core",
+      "/api/admin/orgs/acceptance/teams?after=1",
       undefined,
     ],
     [
       "GET",
       "/api/admin/orgs/:org/teams/:slug/members",
-      "/api/admin/orgs/acceptance/teams/core/members?after=mona",
+      "/api/admin/orgs/acceptance/teams/core/members?after=1",
       undefined,
     ],
     [
@@ -5605,7 +5605,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/accounts/:login/grant": 8,
       "POST /api/orgs": 7,
       "POST /api/principals": 6,
-      "POST /api/admin/pitr": 7,
+      "POST /api/admin/pitr": 9,
       "GET /api/admin/backup": 5,
       "GET /api/admin/projects": 5,
       "POST /api/admin/projects/:id/export": 6,

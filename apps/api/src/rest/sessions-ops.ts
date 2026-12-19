@@ -75,7 +75,6 @@ const PAGE = 30;
 const MAX_PAGE = 100;
 /** A session's id, as auth mints them. */
 const SESSION_ID = /^[0-9a-f]{20}$/;
-/** A runner's id, or `githost` for a container of githost's. */
 /** A runner's id, "githost", or one of the owner's computers by name (auth's MAX_RUNNER_NAME). */
 const MAX_RUNNER = 100;
 /** A repository, `owner/name`. */
@@ -280,6 +279,8 @@ function sessionOut(
     goal_version: s.goalVersion,
     ended_by: login(s.endedBy),
     kept: s.kept,
+    // On githost because its agent's computer was "offline" or "full".
+    overflowed: s.overflowed ?? null,
     ...(s.state === "asleep" && s.wakeRefused !== null
       ? { wake_refused: s.wakeRefused.replace(/^failed: /, "") }
       : {}),
@@ -645,7 +646,12 @@ async function startedOut(
 ): Promise<Response> {
   const name = await namesOf(call, [s]);
   return json(
-    { ...sessionOut(r.agent, s, name), pending: s.pending },
+    {
+      ...sessionOut(r.agent, s, name),
+      pending: s.pending,
+      // Its computer is "offline" or "full": it starts there when it isn't.
+      waits: s.waits ?? null,
+    },
     s.again ? 200 : 202,
   );
 }

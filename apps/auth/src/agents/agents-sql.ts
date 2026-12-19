@@ -20,6 +20,7 @@ import migration0013 from "../../migrations/agents/0013-tell-home.sql";
 import migration0014 from "../../migrations/agents/0014-ask-retired.sql";
 import migration0015 from "../../migrations/agents/0015-ask-stopped.sql";
 import migration0016 from "../../migrations/agents/0016-ask-goals.sql";
+import migration0017 from "../../migrations/agents/0017-unread.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import machine0001 from "../../migrations/agents-machine/0001-ask-machine.sql";
 import * as Agents from "./agents.ts";
@@ -49,6 +50,7 @@ const agentsMigrations: readonly Migration[] = [
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
   { aspect: "agents", version: 16, name: "ask-goals", sql: migration0016 },
+  { aspect: "agents", version: 17, name: "unread", sql: migration0017 },
   // An aspect of its own, after the table it fills.
   {
     aspect: "agents-machine",

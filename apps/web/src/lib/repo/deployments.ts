@@ -25,6 +25,7 @@ export type ShownState = Deployments.State | "destroyed" | "none";
 export interface DeploymentRow {
   readonly id: number;
   readonly sha: string;
+  /** The branch or tag it was asked for by; "" when that was the commit's own id, which `sha` shows. */
   readonly ref: string;
   readonly task: string;
   readonly environment: string;
@@ -71,7 +72,7 @@ function rowOf(d: Deployments.Val, who: People): DeploymentRow {
   return {
     id: d.deploymentId,
     sha: d.sha,
-    ref: d.ref,
+    ref: d.ref === d.sha ? "" : d.ref,
     task: d.task,
     environment: d.environment,
     description: d.description,
