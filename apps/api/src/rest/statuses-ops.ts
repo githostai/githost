@@ -289,6 +289,28 @@ async function getStatuses(call: RestCall, login: string): Promise<Response> {
   });
 }
 
+/** Tenant objects on api's claim on the caller, for SaidClient.newest alone. */
+async function newestStatusAccess(call: RestCall, caller: RestCaller) {
+  const { seal } = caller;
+  return {
+    TenantDomain: call.env.TenantDomain,
+    token: await serviceClaim(
+      call.env.SERVICE_KEYS,
+      {
+        callee: "repo",
+        purpose: "newest-status",
+        // A job's seal is for Repo objects alone (rest-ops.ts depsFor): its home hears a stranger.
+        acting:
+          seal === undefined || caller.job !== undefined
+            ? { kind: "anonymous" }
+            : { kind: "on", seal },
+        rid: caller.rid,
+      },
+      caller.now,
+    ),
+  };
+}
+
 /**
  * @route GET /api/v3/users/:agent/statuses/newest
  *
@@ -302,27 +324,8 @@ async function getNewestStatus(
 ): Promise<Response> {
   const caller = await callerOf(call, READ_METER);
   const who = await find(call, login);
-  if (!who.agent) throw fail(404, "Not Found");
-  const { seal } = caller;
-  // A job's seal is for Repo objects alone (rest-ops.ts depsFor): its home hears a stranger.
-  const home = {
-    TenantDomain: call.env.TenantDomain,
-    token: await serviceClaim(
-      call.env.SERVICE_KEYS,
-      {
-        callee: "repo",
-        purpose: "newest-status",
-        acting:
-          seal === undefined || caller.job !== undefined
-            ? { kind: "anonymous" }
-            : { kind: "on", seal },
-        rid: caller.rid,
-      },
-      caller.now,
-    ),
-  };
   const found = await SaidClient.newest(
-    home,
+    await newestStatusAccess(call, caller),
     { tenantId: who.tenantId },
     collab(call, caller),
     who.id,
@@ -527,5 +530,6 @@ export {
   getNewestStatus,
   getRepoStatuses,
   getStatuses,
+  newestStatusAccess,
   postStatus,
 };

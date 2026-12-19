@@ -162,9 +162,10 @@ const sessionById = {
     guide: null,
     usage: null,
     renewedBy: null,
+    transcriptDeleted: null,
   },
-  match: ["id", "startedBy", "usage", "renewedBy"],
-} satisfies Fixture<null, Session.Detail>;
+  match: ["id", "startedBy", "usage", "renewedBy", "transcriptDeleted"],
+} satisfies Fixture<null, Session.ById>;
 
 const startStranger = {
   name: "a stranger can't start someone's agent",
@@ -781,12 +782,20 @@ const belowSpend = {
     agentId: ACCOUNTS.agent,
     chain: [ACCOUNTS.person],
     letGo: true,
-    entries: [
+    runs: [
       {
-        ...entryOf({ id: "call:1", kind: "spend", microUsd: -440 }),
-        agentId: ACCOUNTS.agent,
+        id: "5d0f2a3e-7f0b-4c58-9d0f-1c8c1d6a2b11",
+        budgetId: ACCOUNTS.agent,
+        letGo: true,
+        at: 1,
+        lastAt: 2,
+        session: null,
+        goal: null,
+        rule: null,
         model: "claude-opus-5-5",
+        microUsd: 440,
         uncached: 10,
+        cached: 0,
         output: 20,
       },
     ],
@@ -798,7 +807,7 @@ const belowSpend = {
     used: { microUsd: 440, uncached: 10, cached: 0, output: 20 },
   },
   match: ["budgetId", "state", "spentAt", "used", "lowered"],
-} satisfies Fixture<Budget.BelowSpendBody, Budget.BelowAnswer>;
+} satisfies Fixture<Budget.BelowSpendBody, Budget.BelowSpendAnswer>;
 
 const usedFrom = {
   name: "an agent's pages read what it used from a budget",
