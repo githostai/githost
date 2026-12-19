@@ -1455,7 +1455,9 @@ describe("an administrator's rescan of an agent's stored transcripts (/api/admin
   const rescanning = () =>
     fakeWorld({
       account: (s) =>
-        s.path === "/transcripts/rescan" ? { status: 200, body: STATE } : undefined,
+        s.path === "/transcripts/rescan"
+          ? { status: 200, body: STATE }
+          : undefined,
     });
 
   it("finds the agent, then its Account's POST /transcripts/rescan with S(api, transcript-rescan) for the caller: its answer", async () => {
@@ -1497,7 +1499,7 @@ describe("an administrator's rescan of an agent's stored transcripts (/api/admin
     expect(
       (await call(w, "POST", RESCAN, { auth, body: { again: "yes" } })).status,
     ).toBe(400);
-    expect(w.sent.some((s) => s.to === "account")).toBe(false);
+    expect(w.sent.some((s) => s.path === "/transcripts/rescan")).toBe(false);
   });
 
   it("is for site administrators only: 403 for a person, an agent or a connector, 401 for none; 405 for PUT", async () => {
@@ -1516,7 +1518,7 @@ describe("an administrator's rescan of an agent's stored transcripts (/api/admin
         })
       ).status,
     ).toBe(405);
-    expect(w.sent.some((s) => s.to === "account")).toBe(false);
+    expect(w.sent.some((s) => s.path === "/transcripts/rescan")).toBe(false);
   });
 
   it("reads where it stands with GET, starting nothing", async () => {

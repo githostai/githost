@@ -195,7 +195,10 @@ async function startRescan(
     },
     body: JSON.stringify(body),
   });
-  return { status: r.status, state: await r.json<Session.TranscriptRescanState>() };
+  return {
+    status: r.status,
+    state: await r.json<Session.TranscriptRescanState>(),
+  };
 }
 
 /** GET /transcripts/rescan at `as`'s object, as api for the site administrator. */
@@ -211,7 +214,10 @@ async function readRescan(
         })),
     },
   });
-  return { status: r.status, state: await r.json<Session.TranscriptRescanState | null>() };
+  return {
+    status: r.status,
+    state: await r.json<Session.TranscriptRescanState | null>(),
+  };
 }
 
 /** Run the agent's alarm until its rescan is done. */
@@ -325,7 +331,8 @@ describe("a rescan of transcripts stored before they were scanned", () => {
     const expected = joined.split("");
     for (const token of [person, stranger, own]) {
       const at = joined.indexOf(token);
-      const from = token === own ? (texts[0]?.length ?? 0) + (texts[1]?.length ?? 0) : 0;
+      const from =
+        token === own ? (texts[0]?.length ?? 0) + (texts[1]?.length ?? 0) : 0;
       for (let i = Math.max(at + 4, from); i < at + 47; i++) expected[i] = "*";
     }
     const now = await partsNow();
@@ -345,7 +352,9 @@ describe("a rescan of transcripts stored before they were scanned", () => {
       await inAgent((c) => TranscriptSql.selectWhole(c.sql, ref)),
     ).toBeUndefined();
     // The live scanner's tail is as stored now.
-    const tail = await inAgent((c) => TranscriptSql.selectTail(c.sql, ref, total));
+    const tail = await inAgent((c) =>
+      TranscriptSql.selectTail(c.sql, ref, total),
+    );
     expect(new TextDecoder().decode(tail)).toBe(expected.join("").slice(-70));
 
     expect(await verifies("admin", stranger)).toBe(401);
@@ -354,7 +363,12 @@ describe("a rescan of transcripts stored before they were scanned", () => {
 
     const done = await inAgent((c) => TranscriptRescanSql.select(c.sql, AGENT));
     expect(done?.doneAt).not.toBeNull();
-    expect(done).toMatchObject({ session: "s1", at: total, redacted: 1, ended: 2 });
+    expect(done).toMatchObject({
+      session: "s1",
+      at: total,
+      redacted: 1,
+      ended: 2,
+    });
 
     // Asked again without `again`: where it stands, not started over.
     const again = await startRescan("agent", {});

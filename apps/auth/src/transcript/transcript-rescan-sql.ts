@@ -8,7 +8,12 @@ import type * as Transcript from "./transcript.ts";
 
 /** The transcript-rescan aspect's migrations, spread into the Domain's list. Append only. */
 const rescanMigrations: readonly Migration[] = [
-  { aspect: "transcript-rescan", version: 1, name: "initial", sql: migration0001 },
+  {
+    aspect: "transcript-rescan",
+    version: 1,
+    name: "initial",
+    sql: migration0001,
+  },
 ];
 
 const COLUMNS =

@@ -462,7 +462,9 @@ async function putAccountGrant(
 }
 
 /** `{again?}`; an empty body is `{}`. 400 for anything else. */
-async function rescanBodyOf(request: Request): Promise<Session.TranscriptRescanBody> {
+async function rescanBodyOf(
+  request: Request,
+): Promise<Session.TranscriptRescanBody> {
   const text = await request.text();
   if (text.trim() === "") return {};
   let v: unknown;
@@ -474,7 +476,8 @@ async function rescanBodyOf(request: Request): Promise<Session.TranscriptRescanB
   if (!isRecord(v)) return badRequest("body must be a JSON object");
   const again = v["again"];
   if (again === undefined) return {};
-  if (typeof again !== "boolean") return badRequest("again must be true or false");
+  if (typeof again !== "boolean")
+    return badRequest("again must be true or false");
   return { again };
 }
 
@@ -484,7 +487,10 @@ async function rescanAccess(
   who: Awaited<ReturnType<typeof siteAdmin>>,
   login: string,
 ): Promise<{
-  readonly access: { AccountDomain: AdminCall["env"]["AccountDomain"]; token: string };
+  readonly access: {
+    AccountDomain: AdminCall["env"]["AccountDomain"];
+    token: string;
+  };
   readonly accountId: number;
 }> {
   const slash = login.indexOf("/");

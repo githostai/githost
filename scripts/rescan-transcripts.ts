@@ -33,7 +33,9 @@ const AT_ONCE = 8;
 function env(name: string): string {
   const v = process.env[name];
   if (v === undefined || v === "") {
-    console.error("set GITHOST (the instance's URL) and GITHOST_TOKEN (a site administrator's token)");
+    console.error(
+      "set GITHOST (the instance's URL) and GITHOST_TOKEN (a site administrator's token)",
+    );
     process.exit(2);
   }
   return v;
@@ -63,7 +65,8 @@ async function agents(base: string, token: string): Promise<string[]> {
   let path: string | undefined = "/api/admin/export/accounts?limit=500";
   while (path !== undefined) {
     const r = await call(base, token, "GET", path);
-    if (!r.ok) throw new Error("the accounts export answered " + String(r.status));
+    if (!r.ok)
+      throw new Error("the accounts export answered " + String(r.status));
     const page = (await r.json()) as ExportedAccount[];
     for (const a of page) if (a.type === "Bot") logins.push(a.name);
     path = /<([^>]+)>;\s*rel="next"/.exec(r.headers.get("link") ?? "")?.[1];
@@ -101,7 +104,15 @@ async function main(): Promise<void> {
   const base = env("GITHOST");
   const token = env("GITHOST_TOKEN");
   const logins = await agents(base, token);
-  const totals = { agents: logins.length, none: 0, running: 0, done: 0, failed: 0, redacted: 0, ended: 0 };
+  const totals = {
+    agents: logins.length,
+    none: 0,
+    running: 0,
+    done: 0,
+    failed: 0,
+    redacted: 0,
+    ended: 0,
+  };
   let next = 0;
   const worker = async (): Promise<void> => {
     for (;;) {

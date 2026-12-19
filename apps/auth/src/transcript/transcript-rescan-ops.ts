@@ -132,7 +132,10 @@ interface Place {
  * no tail), else the next session's first part (from its keptFrom, no tail). Undefined when no
  * session is left.
  */
-function placeOf(context: Account.Context, r: Transcript.Rescan): Place | undefined {
+function placeOf(
+  context: Account.Context,
+  r: Transcript.Rescan,
+): Place | undefined {
   const { sql } = context;
   const ref = { accountId: r.accountId, session: r.session };
   const here =

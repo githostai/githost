@@ -78,7 +78,11 @@ async function scanAppend(
   await answerLeaks(
     context,
     access.rid,
-    { session: ref.session, offset: start - before.length, stored: before.length },
+    {
+      session: ref.session,
+      offset: start - before.length,
+      stored: before.length,
+    },
     found,
     now,
   );
