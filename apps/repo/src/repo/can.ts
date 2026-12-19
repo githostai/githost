@@ -1245,7 +1245,7 @@ function checkRef(
       refuse(
         403,
         "forbidden",
-        `protected: new branches named ${p.pattern} aren't allowed here`,
+        `protected: new branches named ${p.pattern.replace(/^refs\/heads\//, "")} aren't allowed here`,
         "use another name, or ask an administrator",
         "branch_protected",
       );
