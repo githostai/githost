@@ -1133,7 +1133,7 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
     throw fail(422, "amount_usd is the US dollars to add, more than 0");
   const amount = Math.round(dollars * 1_000_000);
   if (amount < 1) throw fail(422, "amount_usd is too small to add");
-  // A retry with the same Idempotency-Key applies once and answers as the first did.
+  // A retry with the same Idempotency-Key applies once, then answers with the budget as it stands.
   const key = call.request.headers.get("idempotency-key") ?? undefined;
   if (key !== undefined && !Budget.IDEMPOTENCY_KEY.test(key))
     throw fail(422, "Idempotency-Key is 1 to 255 printable ASCII characters");

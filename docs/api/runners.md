@@ -939,8 +939,8 @@ or narrow its grant.
   isn't woken for it. The answer comes as soon as the funding is recorded; the agent is
   told from its queue just after. Send an `Idempotency-Key` header (1 to 255 printable ASCII characters,
   any text you choose) and asking again, after a timeout say, adds it once: the same key, agent and
-  amount from you answers what the first did, with `Idempotent-Replayed: true`, and moves
-  nothing; the same key for another amount or agent is 422. MCP's `fund` takes it as `key` and says
+  amount from you moves nothing and answers with the budget as it stands now, with `resumed: false` and
+  `Idempotent-Replayed: true`; the same key for another amount or agent is 422. MCP's `fund` takes it as `key` and says
   `already: true`.
 - **Set to a number, up or down.** `PUT /api/v3/users/<agent>/budget {"budget_usd", "was_usd"}`, or the
   MCP tool `set_budget`, by whoever may fund it. `was_usd` is its `budget_usd` as you last read it
