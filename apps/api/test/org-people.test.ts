@@ -415,7 +415,7 @@ describe("an organization backed up and restored (/api/admin/orgs, admin/admin-o
     expect([base.name, base.path, base.body]).toEqual([
       "t" + String(MADE_ACCOUNT_ID),
       "/reach/restore/base",
-      { base: "read" },
+      { base: "read", why: "restored" },
     ]);
     expect(await claimAt(base, "repo")).toEqual(AS_ADMIN);
     const none = await call(w, "POST", "/api/admin/orgs", {
@@ -423,7 +423,10 @@ describe("an organization backed up and restored (/api/admin/orgs, admin/admin-o
       body: { login: "quiet", baseRole: "none" },
     });
     expect(none.body).toMatchObject({ baseRole: "none" });
-    expect(w.sent.at(-1)?.body).toEqual({ base: null });
+    expect(w.sent.at(-1)?.body).toEqual({
+      base: null,
+      why: "restored",
+    });
     for (const [body, status] of [
       [{}, 400],
       [{ login: "not a login" }, 400],

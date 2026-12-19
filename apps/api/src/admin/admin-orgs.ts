@@ -121,7 +121,7 @@ async function postOrg(call: RestCall): Promise<Response> {
   await TenantClient.restoreBase(
     tenant,
     { tenantId: made.accountId },
-    { base },
+    { base, why: "restored" },
   );
   return Response.json(
     {
