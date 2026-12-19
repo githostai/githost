@@ -157,12 +157,12 @@ async function listSessions(
   return response.json<Session.List>();
 }
 
-/** `GET /session/:id`: one of the agent's sessions, with its usage and what renewed it. */
+/** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
 async function getSessionById(
   access: Client.AccountAccess,
   ref: Account.Ref,
   id: string,
-): Promise<Session.Detail> {
+): Promise<Session.ById> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -170,7 +170,7 @@ async function getSessionById(
     "/session/" + encodeURIComponent(id),
     null,
   );
-  return response.json<Session.Detail>();
+  return response.json<Session.ById>();
 }
 
 /** `GET /session/token`: the live session's token, for its runner. */

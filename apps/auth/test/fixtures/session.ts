@@ -162,9 +162,10 @@ const sessionById = {
     guide: null,
     usage: null,
     renewedBy: null,
+    transcriptDeleted: null,
   },
-  match: ["id", "startedBy", "usage", "renewedBy"],
-} satisfies Fixture<null, Session.Detail>;
+  match: ["id", "startedBy", "usage", "renewedBy", "transcriptDeleted"],
+} satisfies Fixture<null, Session.ById>;
 
 const startStranger = {
   name: "a stranger can't start someone's agent",
