@@ -582,6 +582,11 @@ interface LimitedBy {
  */
 type Affiliation = "all" | "direct" | "outside";
 
+/** `GET /reach/approvers`: the people who administer a repository, by id; at most MAX_APPROVERS. */
+interface ApproversAnswer {
+  readonly ids: readonly number[];
+}
+
 /** `GET /reach/assignable`: who an issue or pull request may be assigned to, by id. */
 interface AssignableAnswer {
   /** By id; at most 500. */
@@ -935,6 +940,7 @@ export type {
   LimitedBy,
   Person,
   PeopleAnswer,
+  ApproversAnswer,
   AssignableAnswer,
   Refusal,
 };

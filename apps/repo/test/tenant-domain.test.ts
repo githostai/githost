@@ -4414,6 +4414,83 @@ describe("team maintainers", () => {
   });
 });
 
+describe("whom a run held for approval tells", () => {
+  beforeEach(buildWorld);
+
+  const approvers = (o: string, query: string): Promise<unknown> =>
+    ok(o, "GET", "/reach/approvers?" + query, repoSvc("authorize"));
+  /** A role here as an accepted invitation leaves it. */
+  const give = (
+    accountId: number,
+    role: Reach.Role,
+    paths: readonly string[] | null,
+  ) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          ReachSql.putAccess(state.storage.sql, REPOS.orgRepo, accountId, {
+            role,
+            refs: null,
+            paths,
+          });
+        });
+      },
+    );
+
+  it("a person's repository: its owner", async () => {
+    const repo = "repoId=" + String(REPOS.personRepo);
+    expect(await approvers(tenantName("person"), repo)).toEqual({
+      ids: [A.person],
+    });
+    expect(
+      await approvers(
+        tenantName("person"),
+        repo + "&except=" + String(A.person),
+      ),
+    ).toEqual({ ids: [] });
+  });
+
+  it("an organization's: its owners and the people with admin, directly or by a team, never the organization, an agent, a writer or an admin held to some paths", async () => {
+    const o = tenantName("org");
+    const repo = "repoId=" + String(REPOS.orgRepo);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person] });
+    await give(A.orgAgent, "admin", null);
+    await give(A.stranger, "write", null);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person] });
+    await give(A.stranger, "admin", ["docs/"]);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person] });
+    await give(A.stranger, "admin", null);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person, A.stranger] });
+    const core = await ok(o, "POST", "/reach/teams", as("person"), {
+      slug: "core",
+      name: "Core",
+    });
+    const teamId = String(Reflect.get(Object(core), "teamId"));
+    await ok(
+      o,
+      "PUT",
+      "/reach/teams/" + teamId + "/members/" + String(A.member),
+      as("person"),
+    );
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          state.storage.sql.exec(
+            "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, ?, 'admin')",
+            REPOS.orgRepo,
+            Number(teamId),
+          );
+        });
+      },
+    );
+    expect(await approvers(o, repo + "&except=" + String(A.stranger))).toEqual({
+      ids: [A.person, A.member],
+    });
+  });
+});
+
 describe("roles for an Inbox's settle", () => {
   beforeEach(buildWorld);
 
@@ -6450,7 +6527,52 @@ describe("an organization whose owners can't all act", () => {
     ]);
   });
 
-  it("names nobody who couldn't act either, and takes no caller but api's administrator", async () => {
+  it("takes web's administrator as api's, on their own seal, for naming an owner and telling the directory, and nothing else", async () => {
+    const web: Caller = {
+      kind: "service",
+      iss: "web",
+      purpose: "admin",
+      for: null,
+      on: "stranger",
+    };
+    expect((await call(t(), "PUT", owner(A.stranger), web)).status).toBe(409);
+    await revoke(A.person);
+    for (const [method, path] of [
+      ["PUT", member(A.stranger) + "/restore"],
+      ["DELETE", member(A.member)],
+      ["GET", "/audit"],
+    ] as const)
+      expect(
+        (
+          await call(
+            t(),
+            method,
+            path,
+            web,
+            method === "PUT" ? { role: "member" } : null,
+          )
+        ).status,
+        path,
+      ).toBe(401);
+    await ok(t(), "POST", "/reach/owners/tell", web);
+    expect(await ownersTold()).toEqual([A.person]);
+    expect(await ok(t(), "PUT", owner(A.stranger), web)).toMatchObject({
+      accountId: A.stranger,
+      role: "owner",
+    });
+    // The log names them, and says they did it as an administrator.
+    const log = (await ok(
+      t(),
+      "GET",
+      "/audit?why=no-owner",
+      as("stranger"),
+    )) as Audit.Page;
+    // Naming them owner also took back their open invitation, in the same act.
+    expect(log.entries).toHaveLength(2);
+    expect(log.entries.every((e) => e.entry.admin)).toBe(true);
+  });
+
+  it("names nobody who couldn't act either, and takes no caller but an administrator's", async () => {
     await revoke(A.person);
     await revoke(A.member);
     for (const id of [A.member, A.orgAgent, A.org, 987_654])
@@ -10474,6 +10596,80 @@ describe("the feed and reviews, as a reader sees them", () => {
         ),
       ).reviews.map((r) => r.number),
     ).toEqual([2]);
+  });
+
+  it("keeps each wiki page its repository streams, its words replaced by a rewrite and gone with the page or the repository", async () => {
+    const t = tenantName("org");
+    const page = (
+      seq: number,
+      path: string,
+      title: string,
+      text: string,
+    ): Ingest.WikiPageEvent => ({
+      type: "wiki/page",
+      seq,
+      at: T0 + seq,
+      repoId: REPOS.orgRepo,
+      path,
+      title,
+      text,
+      updatedAt: null,
+      updatedBy: null,
+    });
+    const found = (q: string): Promise<string[]> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ path: string }>(
+              "SELECT w.path FROM wiki_text_fts f JOIN wiki_text w ON w.id = f.rowid " +
+                "WHERE wiki_text_fts MATCH ? ORDER BY w.path",
+              q,
+            )
+            .toArray()
+            .map((r) => r.path),
+      );
+    await deliver(t, orgStream, [
+      page(2, "Home.md", "Home", "Deploying the site"),
+      page(3, "Ops/Backups.md", "Backups", "Restore a backup by hand"),
+    ]);
+    expect(await found("backup")).toEqual(["Ops/Backups.md"]);
+    // Words as typed: one wiki's own search finds forms, this doesn't.
+    expect(await found("deploy")).toEqual([]);
+    expect(await found("deploying")).toEqual(["Home.md"]);
+    // A rewrite replaces the page's words; a removal takes them.
+    await deliver(t, orgStream, [
+      page(4, "Home.md", "Home", "Releasing the site"),
+      {
+        type: "wiki/page-removed",
+        seq: 5,
+        at: T0 + 5,
+        repoId: REPOS.orgRepo,
+        path: "Ops/Backups.md",
+      },
+    ]);
+    expect(await found("deploying")).toEqual([]);
+    expect(await found("releasing")).toEqual(["Home.md"]);
+    expect(await found("backup")).toEqual([]);
+    // The repository leaving takes its wiki's pages.
+    await deliver(t, orgStream, [
+      {
+        type: "repo/removed",
+        seq: 6,
+        at: T0 + 6,
+        repoId: REPOS.orgRepo,
+        why: "repository-purged",
+        cause: null,
+      },
+    ]);
+    expect(await found("releasing")).toEqual([]);
+    expect(
+      await runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql.exec("SELECT 1 FROM wiki_text").toArray().length,
+      ),
+    ).toBe(0);
   });
 
   it("lists open pull requests the longest waiting first; a wait restarts only when whom it waits on changes", async () => {
