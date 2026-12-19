@@ -6249,6 +6249,49 @@ describe("what an agent's line says changed", () => {
     expect(await hear(name)).toEqual([]);
   });
 
+  it("hears nothing of a later delivery when an older one of the same line is acknowledged late", async () => {
+    const name = await fresh("agent");
+    const [assigned, one, two] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+      comment(access, n, "Two", at + 3);
+    });
+    if (assigned === undefined || one === undefined || two === undefined)
+      throw new Error("three deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    await hear(name);
+    await deliver(name, one);
+    await settle(name);
+    const take = (): Promise<Inbox.Taken | null> =>
+      call(name, "POST", "/deliveries/take", as("agent")).then(takenIn);
+    const older = await take();
+    expect(older?.threads[0]?.change?.text).toBe("1 comment");
+    // Never acknowledged in time; another comes, and the next delivery says both.
+    await settle(name, 5 * 60_000);
+    await deliver(name, two);
+    await settle(name);
+    const newer = await take();
+    expect(newer?.threads[0]?.change?.text).toBe("2 comments");
+    const ack = (d: Inbox.Taken | null): Promise<unknown> =>
+      ok(
+        name,
+        "POST",
+        "/deliveries/" + String(d?.deliveryId) + "/ack",
+        as("agent"),
+      );
+    await ack(older);
+    // The newer one is still out, then offered again, whole.
+    expect(await take()).toBeNull();
+    await settle(name, 5 * 60_000);
+    const again = await take();
+    expect(again?.deliveryId).toBe(newer?.deliveryId);
+    await ack(again);
+    await settle(name, 5 * 60_000);
+    expect(await take()).toBeNull();
+  });
+
   it("says a comment that was still settling when the delivery was taken, after its acknowledgment", async () => {
     const name = await fresh("agent");
     const [assigned, one] = await told((access) => {

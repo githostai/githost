@@ -16,8 +16,13 @@ interface HandedLine {
   readonly fired: string;
   /** Offered again from then on. */
   readonly until: number;
-  /** What it said; undefined once only an attachment remembers. An edit of its words changes it here. */
-  readonly said: SlotsSql.Held | undefined;
+  /**
+   * What it said; undefined once only an attachment remembers. `id` is its hash as the delivery's id has
+   * it (slots-ops.ts saidId), which stays when an edit of its words changes the facets here.
+   */
+  readonly said:
+    | { readonly id: string; readonly facets: SlotsSql.Held }
+    | undefined;
 }
 
 /** The most lines remembered: one past its time can still be acknowledged by what it said. */
@@ -103,7 +108,7 @@ const names = (context: Ctx.Context, t: number): readonly string[] =>
 /** What a delivery still held said of `key`, for an edit to change in place. */
 const saidOf = (context: Ctx.Context, key: string): readonly SlotsSql.Held[] =>
   lines(context).flatMap((l) =>
-    l.key === key && l.said !== undefined ? [l.said] : [],
+    l.key === key && l.said !== undefined ? [l.said.facets] : [],
   );
 
 export type { HandedLine as Line };

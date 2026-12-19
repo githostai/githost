@@ -1622,9 +1622,10 @@ function hand(
     const chain = ChainSql.select(sql);
     const count = countReady(context, t, scope);
     const more = count.all - (all ? 0 : count.waits) - rows.length;
-    const deliveryId = deliveryIdOf(rows);
     const leaseUntil = t + LEASE_MS;
     const threads: Inbox.Thread[] = [];
+    // The id names only what's said: an acknowledgment of it hears nothing else.
+    const told: SlotsSql.ReadyRow[] = [];
     for (const r of rows) {
       const held = ThreadsSql.getByKey(sql, r.key);
       if (held === undefined) continue;
@@ -1633,11 +1634,13 @@ function hand(
         access === undefined ? held : ThreadsNamed.hide(held, access);
       // Its repository can't be read now: clear() has dropped what it found so; this is what it didn't.
       if (thread === null) continue;
+      told.push(r);
+      const facets = SlotsSql.heldOf(r.said);
       lines.push({
         key: r.key,
         fired: r.fired,
         until: leaseUntil,
-        said: SlotsSql.heldOf(r.said),
+        said: { id: saidId(facets), facets },
       });
       // A message may have settled before the agent ever called, when nobody had said who its person
       // is. Its own credential has by now, and a message's sender needs no repository to place.
@@ -1656,7 +1659,8 @@ function hand(
           : thread,
       );
     }
-    return { deliveryId, threads, more, leaseUntil };
+    if (threads.length === 0) return null;
+    return { deliveryId: deliveryIdOf(told), threads, more, leaseUntil };
   });
   if (lines.length > 0) Handed.add(context, lines);
   return taken;
@@ -1699,14 +1703,17 @@ function waiting(
     (r) => askedOf(context, r, t).length === 0,
   );
   const threads: Inbox.Thread[] = [];
+  const told: SlotsSql.ReadyRow[] = [];
   for (const r of rows) {
     const held = ThreadsSql.getByKey(sql, r.key);
-    if (held !== undefined) threads.push(held);
+    if (held === undefined) continue;
+    told.push(r);
+    threads.push(held);
   }
   if (threads.length === 0) return null;
   const count = countReady(context, t, scope);
   return {
-    deliveryId: deliveryIdOf(rows),
+    deliveryId: deliveryIdOf(told),
     threads,
     more: Math.max(0, count.all - threads.length),
     leaseUntil: t,
@@ -1813,7 +1820,6 @@ function ack(
       const { key } = line;
       const r = SlotsSql.selectHeard(sql, key, scope);
       if (r === undefined) continue;
-      done.add(key);
       // It rang again since: offered again.
       if (
         r.fired === null ||
@@ -1823,10 +1829,16 @@ function ack(
       // What the delivery said: remembered, or what the line still says. One changed since, with only
       // its hash to go by, is offered again rather than heard unsaid.
       const now = SlotsSql.heldOf(r.said);
+      // A delivery since may have said more of the same ring: that one's words aren't this one's.
+      const id = named.get(ringId(line));
       const said =
-        line.said ??
-        (saidId(now) === named.get(ringId(line)) ? now : undefined);
+        line.said?.id === id
+          ? line.said?.facets
+          : saidId(now) === id
+            ? now
+            : undefined;
       if (said === undefined) continue;
+      done.add(key);
       taken++;
       if (r.due === null && tokenOf(said) === tokenOf(SlotsSql.heldOf(r.now)))
         AsksSql.forget(sql, key);
