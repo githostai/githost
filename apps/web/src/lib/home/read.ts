@@ -18,7 +18,7 @@
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
-import { orderRepos, readOrders, type Order } from "./order";
+import { orderRepos, readOrders, type Orders } from "./order";
 import { agentsOwned, issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
 import { homeRow, type HomeRow } from "./row";
@@ -84,10 +84,8 @@ export interface Home {
   readonly agentsUnread: boolean;
   /** Agents may have spoken before this that Home didn't read (./agents.ts readBackTo); null where every one was read. */
   readonly readBackTo: number | null;
-  /** The top of the order the work is in (./order.ts); UNREAD where it failed. */
-  readonly orders: readonly Order[] | Unread;
-  /** Whether any agent's words name an issue: without one, Home can't tell which order the work is in. */
-  readonly named: boolean;
+  /** The top of the order the work is in, or why there's none (./order.ts); UNREAD where it failed. */
+  readonly orders: Orders | Unread;
   /** The repositories the work is in whose default branch is failing (./failing.ts); UNREAD where it failed. */
   readonly failing: readonly Failing[] | Unread;
   /** Names the agents' ids (and the rest Home read). */
@@ -222,7 +220,6 @@ export async function readHome(s: Services): Promise<Home> {
     agentsUnread: saying.unread,
     readBackTo: saying.readBackTo,
     orders,
-    named: named.length > 0,
     failing: readable === UNREAD ? UNREAD : readable.failing,
     who,
   };

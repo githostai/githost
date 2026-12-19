@@ -58,12 +58,14 @@ pub(crate) fn read(cfg: &Cfg, repo: &str, action: &str, o: &Value, keys: &[Strin
         }
     };
     let judge = match Readable::of(o)? {
-        Some(r) => Some((Judge::of_packs(cfg, repo, &packs, &r)?, r.ids)),
+        Some(r) => Some((Judge::of_packs(cfg, repo, &packs, &r)?, r)),
         None => None,
     };
-    if let Some((j, ids)) = &judge
-        && let Some(id) = j.refused(ids)
+    if let Some((j, r)) = &judge
+        && let Some(id) = j.refused(&r.ids)
     {
+        let stored = ObjectId::from_hex(id.as_bytes()).is_ok_and(|id| packs.iter().any(|p| p.idx.lookup(id).is_some()));
+        eprintln!("code {action} {repo}: {id} refused, {}", r.says(stored));
         return Ok(Some(Out::Json(404, json!({"error": readable::absent(id)}))));
     }
     let opened = started.elapsed();

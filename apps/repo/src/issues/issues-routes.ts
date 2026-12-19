@@ -186,10 +186,34 @@ const ISSUES_ROUTES: readonly Route[] = [
     // can() 1, the file's history 1, its comments' 1, its text when added 1, the people it names 2,
     // the identity mapping 4 (its history, its text, its committer's ownership, the agents it names).
     // The owner's imported identities 1. A walk's step: can() 1, the history 1, the mapping 4, the
-    // next text 1, the imported identity 1.
-    subrequests: 11,
+    // text it stood at and the next 2, the imported identity 1. Either way the owner's agents its
+    // commits name 2, and whether at most 3 pushers own the organization 3. A file changed since:
+    // can() 1, its histories 3, its comments' 1, its text 1, the mapping 4, those 6, the people 2.
+    subrequests: 18,
     summary:
-      "{path}: the issue file at `path` made a numbered issue (a repository admin), keeping its number, then walked one commit of its file per call (issues-import.ts): its text when added, its comments and its front matter's history as events, then each later commit's body change as the opener's version, another's comment or another's version. Each part is credited by its commit's verified pusher, else by the owner's identity mapping (.githost/imported-identities.yml, its last commit a person's own who owns the repository: 409 otherwise, and only commits pushed before it), else to the owner's imported identity (placeholder agent) of a legacy `<name>@agents.invalid` for commits pushed before the import began, else to ghost, and each write is in the audit log. 201 with Issues.Val when made, 202 when walked one more commit, 200 when the walk is done. 413 past 100 commits, comments or mapped identities.",
+      "{path}: the issue file at `path` made a numbered issue (a repository admin), keeping its number, then walked one commit of its file per call (issues-import.ts): its text when added, its comments and its front matter's history as events, then each later commit's body change as the opener's version, another's comment or another's version. Each part is credited by its commit's verified pusher, or to the owner's agent it names when the owner's side pushed it, else by the owner's identity mapping (.githost/imported-identities.yml, its last commit pushed by a person who owns the repository: 409 otherwise, and only commits pushed before it), else to the owner's imported identity (placeholder agent) of a legacy `<name>@agents.invalid` for commits pushed before the import began, else to ghost, and each write is in the audit log. 201 with Issues.Val when made, 202 when walked one more commit, 200 when the walk is done. 413 past 100 commits, comments or mapped identities.",
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/import/links",
+    accepts: [principal, COLLAB],
+    // can() 1, the owner's login 1, the statuses' home 1.
+    subrequests: 3,
+    summary:
+      "Once the issue files are issues, the paths to them in descriptions, comments, reviews and statuses become references, a page a call (a repository admin): {part, after}, the last answer's `next`, or {} to begin. 200 {changed, next}, `next` null when all are done.",
+    rows: { read: 2000, written: 1000 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/import/links",
+    accepts: [principal, COLLAB],
+    // can() 1, the owner's login 1, the statuses' home 1.
+    subrequests: 3,
+    summary:
+      "Once the issue files are issues, the paths to them in descriptions, comments, reviews and statuses become references, a page a call (a repository admin): {part, after}, the last answer's `next`, or {} to begin. 200 {changed, next}, `next` null when all are done.",
+    rows: { read: 2000, written: 1000 },
   },
   {
     aspect: "issues",

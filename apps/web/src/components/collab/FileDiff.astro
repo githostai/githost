@@ -171,7 +171,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
                       {pending !== null && <input type="hidden" name="pending" value={String(pending)} />}
                       <label for={`lc-${index}`}>Comment on {r.form.side === "LEFT" ? "old" : "new"} line {r.form.num}</label>
                       <textarea id={`lc-${index}`} name="body" data-keep={`line:${f.filename}:${r.form.side}${r.form.num}`} rows={r.form.side === "RIGHT" ? Math.max(4, r.form.text.split("\n").length + 3) : 4} class:list={[{ suggest: r.form.side === "RIGHT" }]} required aria-describedby={`lc-${index}-hint`} data-focus-on-load>{r.form.side === "RIGHT" ? "```suggestion\n" + r.form.text + "\n```\n" : ""}</textarea>
-                      <p class="hint" id={`lc-${index}-hint`}>{r.form.side === "RIGHT" ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>
+                      <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={r.form.side === "RIGHT"}>{r.form.side === "RIGHT" ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>
                       {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
                       <div class="btn-group">
                         {/* Into your pending review (seen by you alone until you finish it), or posted now on its own. */}
@@ -190,6 +190,21 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     )}
   </div>
 </section>
+<script>
+  // How a suggestion works is said while the box holds one: not over a comment written in its place.
+  for (const hint of document.querySelectorAll<HTMLElement>("[data-suggest-hint]")) {
+    const box = hint.closest("form")?.querySelector("textarea");
+    if (!box) continue;
+    const says = (): void => {
+      const on = /^ {0,3}```suggestion/m.test(box.value);
+      hint.hidden = !on;
+      if (on) box.setAttribute("aria-describedby", hint.id);
+      else box.removeAttribute("aria-describedby");
+    };
+    box.addEventListener("input", says);
+    says();
+  }
+</script>
 <style>
   /* The path: the directory quiet, the file's own name in ink, so a long path still reads at a glance.
      The header stays in view while its diff scrolls past. */

@@ -62,7 +62,6 @@ import * as ProjectsOps from "./rest/projects-ops.ts";
 import * as RepoTeamGrantOps from "./rest/repo-team-grant-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
 import * as ReposOps from "./rest/repos-ops.ts";
-import * as ClaudeKeyOps from "./rest/claude-key-ops.ts";
 import * as CodespacesSecretsOps from "./rest/codespaces-secrets-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
@@ -762,11 +761,6 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       s.slice(4),
       "actions",
     );
-  // The Claude key its agents run on in githost's containers (claude-key-ops.ts).
-  if (a === "user" && b === "claude-key" && s.length === 2)
-    return await ClaudeKeyOps.claudeKeyRoute(call, { kind: "user" });
-  if (a === "orgs" && b !== undefined && c === "claude-key" && s.length === 3)
-    return await ClaudeKeyOps.claudeKeyRoute(call, { kind: "org", login: b });
   // An account's sessions (sessions-ops.ts), tokens (tokens-ops.ts) and retirement, an agent's
   // `owner/name` one segment (%2F) or two.
   const under = underUser(s);
@@ -2207,6 +2201,10 @@ async function routeIssues(
   if (a !== "issues" || b === undefined) return notFound();
   if (s.length === 2 && b === "import")
     return await only("POST", () => IssuesOps.importRoute(call, owner, name));
+  if (s.length === 3 && b === "import" && s[2] === "links")
+    return await only("POST", () =>
+      IssuesOps.importLinksRoute(call, owner, name),
+    );
   // /issues/comments…: the repository's comments, one by id, and its reactions.
   if (b === "comments") {
     if (s.length === 2)
