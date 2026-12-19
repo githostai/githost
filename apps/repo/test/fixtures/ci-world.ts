@@ -284,6 +284,7 @@ async function world(): Promise<World> {
         owns: () => Promise.resolve(false),
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),
+        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
       },
       directory: {

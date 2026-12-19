@@ -453,7 +453,7 @@ export async function run(t: Helpers): Promise<void> {
         );
         assert.ok(
           said.includes(
-            `- Message from ${ada.name} (your person):\n  > And thank you.`,
+            `- Message from ${ada.name} via signed in by link (a program, for your person):\n  > And thank you.`,
           ),
           said,
         );
@@ -705,9 +705,13 @@ export async function run(t: Helpers): Promise<void> {
       // listening, one asleep on its person's runner.
       const pat = await t.mk("pl-tm", "user");
       const org = `pl-tm-org-${R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(pat),
-        body: { login: org, baseRole: "write" },
+        body: { login: org },
+      });
+      await ok("PATCH", `/api/v3/orgs/${org}`, {
+        auth: bearer(pat),
+        body: { default_repository_permission: "write" },
       });
       const agent = async (bare: string) => {
         const made = await ok<{ login?: string; token: string }>(

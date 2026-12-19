@@ -115,6 +115,10 @@ export const resources: ResourcesOf = (mode) => ({
     ENGINE_CLASS_OBJECTS: "",
     ENGINE_CLASS_BYTES: "",
     RUNNER_URL: "",
+    // Local development's agent container host and its secret (agent-container-stand-in.ts): serve:system
+    // sets both with GITHOST_AGENT_CONTAINERS=1, and nothing deployed has either.
+    AGENT_CONTAINER_HOST: "",
+    AGENT_CONTAINER_SECRET: "",
     // The origin serving /api/runner: an instance sets its own public origin, as api's PUBLIC_ORIGIN.
     RUNNER_GATEWAY: LOCAL_ORIGIN,
     // KEYS_PRIVATE_KEYS's public half, as repo's: the engine seals a refreshed Remote Control login back into its

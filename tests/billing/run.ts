@@ -730,7 +730,7 @@ const org = `org-${R}`;
 await check(
   "an org: its owner starts Checkout (success returns to the org's Billing page); a member can't",
   async () => {
-    const made = await http("POST", "/api/orgs", {
+    const made = await http("POST", "/api/v3/admin/organizations", {
       auth: bearer(carol.token),
       body: { login: org },
     });

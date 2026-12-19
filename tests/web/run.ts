@@ -334,14 +334,13 @@ interface Page {
 
 /** How many browsers this run has made: each is a visitor at an address of its own. */
 let visitors = 0;
-/** A browser-ish client for the UI: keeps the session and bookmark cookies (and sends `also`, a
+/** A browser-ish client for the UI: keeps the session and flash cookies (and sends `also`, a
  * cookie of the caller's), posts forms with an Origin. Each is its own visitor, at an address of its
  * own (a /64 of the documentation range, as Cloudflare would name it): one machine runs the whole suite,
  * so one shared address would spend a stranger's 60 page views a minute for all of them. */
 function browser(session = "", also = "") {
   const address = `2001:db8:${(0xa000 + ++visitors).toString(16)}::1`;
   let cookie = session !== "" ? `githost_session=${session}` : "";
-  let bookmark = ""; // githost_bookmark: read-your-writes across a form post's redirect (apps/web lib/bookmark.ts)
   let flash = ""; // githost_flash: a form's outcome, stamped by its redirect (apps/web lib/flash.ts)
   const store = (res: Response) => {
     const c = res.headers.get("set-cookie") ?? "";
@@ -350,19 +349,13 @@ function browser(session = "", also = "") {
       const v = m[1] ?? "";
       cookie = v !== "" ? `githost_session=${v}` : "";
     }
-    const bm = /githost_bookmark=([^;]*)/.exec(c);
-    if (bm !== null) {
-      const v = bm[1] ?? "";
-      bookmark = v !== "" ? `githost_bookmark=${v}` : "";
-    }
     const fl = /githost_flash=([^;]*)/.exec(c);
     if (fl !== null) {
       const v = fl[1] ?? "";
       flash = v !== "" ? `githost_flash=${v}` : "";
     }
   };
-  const jar = () =>
-    [cookie, bookmark, flash, also].filter((c) => c !== "").join("; ");
+  const jar = () => [cookie, flash, also].filter((c) => c !== "").join("; ");
   return {
     get cookie() {
       return cookie;
@@ -370,9 +363,6 @@ function browser(session = "", also = "") {
     /** Become `session`'s browser: a session its person signed in to, not one a token opened. */
     adopt(session: string) {
       cookie = `githost_session=${session}`;
-    },
-    get bookmark() {
-      return bookmark;
     },
     async get(path: string): Promise<Page> {
       const res = await fetch(BASE + path, {
@@ -2561,9 +2551,9 @@ jobs:
           `still offered: ${JSON.stringify(left.structuredContent)}`,
         );
         // An organization's agent hears the organization's owner, and may write back.
-        await api("POST", "/api/orgs", {
+        await api("POST", "/api/v3/admin/organizations", {
           auth: `Bearer ${ada.token}`,
-          body: { login: "heard-org", owners: ["ada"] },
+          body: { login: "heard-org" },
         });
         const bot = await api<{ login: string; token: string }>(
           "POST",
@@ -4606,8 +4596,8 @@ jobs:
   // of them that runs. An administrator names only themselves an organization's owner; only people
   // are members.
   const guild = once(async () => {
-    await api("POST", "/api/orgs", {
-      body: { login: "guild", owners: ["ada"] },
+    await api("POST", "/api/v3/admin/organizations", {
+      body: { login: "guild" },
     });
   });
   await check(
@@ -4770,7 +4760,10 @@ jobs:
         `answered, the page still offers it (${gone.status})`,
       );
       // An org's owner-to-be is invited by its owner, and accepts from the page, which names who invited.
-      await api("POST", "/api/orgs", { ...asRhea, body: { login: "embassy" } });
+      await api("POST", "/api/v3/admin/organizations", {
+        ...asRhea,
+        body: { login: "embassy" },
+      });
       await api("PUT", "/api/v3/orgs/embassy/memberships/ada", {
         ...asRhea,
         body: { role: "admin" },
@@ -10005,7 +9998,7 @@ jobs:
         done.status === 303 && done.location!.startsWith("/repos?done="),
         `delete: ${done.status} ${done.location}`,
       );
-      const gone = await fetch(`${BASE}/api/repos/ada%2Fscratch`, {
+      const gone = await fetch(`${BASE}/api/v3/repos/ada/scratch`, {
         headers: { authorization: `Bearer ${TOKEN}` },
       });
       expect(gone.status === 404, `still there: ${gone.status}`);
@@ -10310,10 +10303,8 @@ jobs:
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
-      const org = await as(adaClaimed.token, "/api/orgs", {
+      const org = await as(adaClaimed.token, "/api/v3/admin/organizations", {
         login: "e2e-full",
-        // An administrator's organization has the owners it names.
-        owners: ["ada"],
       });
       expect(org.status === 201, `the org: ${org.status}`);
       const made = await me.post(page, {
@@ -10450,7 +10441,7 @@ jobs:
       const { token: full, session } = adaClaimed;
       is(
         "the org",
-        await as(full, "POST", "/api/orgs", { login: org, owners: ["ada"] }),
+        await as(full, "POST", "/api/v3/admin/organizations", { login: org }),
         201,
       );
       for (const name of ["plans", "other"])
@@ -12968,8 +12959,8 @@ jobs:
       await api("POST", "/acceptance/repos", {
         body: { name: "ledger", writers: [], readers: [] },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "tally", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "tally" },
       });
       const issue = await api<Issue>("POST", `/api/v3/repos/${repo}/issues`, {
         body: { title: "Reconcile the ledger" },
@@ -13117,8 +13108,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pj-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pj-org" },
       });
       for (const name of ["plans", "site"])
         await api("POST", "/api/v3/orgs/pj-org/repos", {
@@ -14253,8 +14244,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-tools", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-tools" },
       });
       await api("POST", "/api/v3/orgs/pt-tools/repos", {
         body: { name: "work", private: true },
@@ -15062,8 +15053,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-org" },
       });
       for (const name of ["tab", "bare"])
         await api("POST", "/api/v3/orgs/pt-org/repos", {
@@ -15385,11 +15376,11 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-org" },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-empty", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-empty" },
       });
       const { organization, viewer } = await gql<{
         organization: { id: string };

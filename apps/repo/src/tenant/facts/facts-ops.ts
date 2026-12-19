@@ -57,11 +57,9 @@ function versionOf(epoch: number, seq: number): number {
   return epoch * EPOCH_SHIFT + seq;
 }
 
-/** Queue facts/write for `at` unless one is; in the caller's transaction. */
+/** Queue facts/write for `at`, or join the one waiting; in the caller's transaction. */
 function queueWrite(sql: SqlStorage, at: number): void {
-  if (FactsSql.selectState(sql).queued) return;
-  FactsSql.setQueued(sql, true);
-  QueueSql.enqueue(
+  QueueSql.ensure(
     sql,
     { type: "facts/write" },
     { priority: FACTS_PRIORITY, scheduled: at },
@@ -69,7 +67,7 @@ function queueWrite(sql: SqlStorage, at: number): void {
 }
 
 /**
- * At a wake: a Tenant that has written, with a backfill pending and no write queued (a migration
+ * At a wake: a Tenant that has written, with a backfill pending (a migration
  * restarts one, as tenant-facts 0002 does), gets its write now, so its rows fill without waiting
  * for its next change. A fetch or an alarm arms the alarm after.
  */
@@ -92,6 +90,13 @@ function changed(
   now: number,
 ): void {
   if (!SEARCHED.has(type)) return;
+  // The store holds only a mark for a private repository (write), which its facts don't change; going
+  // public is an event of its own, and that write sends them as they stand then.
+  if (
+    type === "repo/facts" &&
+    DirectorySql.selectRepo(context.sql, repoId)?.visibility !== "public"
+  )
+    return;
   FactsSql.markChanged(context.sql, repoId, versionOf(epoch, seq));
   queueWrite(context.sql, now + COALESCE_MS);
 }
@@ -196,7 +201,6 @@ async function write(context: Tenant.Context): Promise<void> {
   }
   context.storage.transactionSync(() => {
     FactsSql.clearChanged(sql, page);
-    FactsSql.setQueued(sql, false);
     // More to send goes on at once; what changed meanwhile waits its window.
     const at = Date.now();
     if (

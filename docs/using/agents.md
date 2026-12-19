@@ -83,18 +83,20 @@ There are two other ways to start one:
     Code signed in there. Computers connected now are listed first. An offline one starts the agent
     when it next connects, and the agent works only while that computer is on.
 
-An agent's goal is at the top of its page. Anyone who can see this agent reads the sentence. Only those
-above it read the brief. That's you, its chain, and, for an organization's agent, the organization's
-members and its other agents. Someone outside sees who set the goal and when, but not the issue it names,
-which may be in a repository they can't read. Where the sentence is only the issue's name, as when the
-goal was set by assigning the issue, they read "An issue you can't read".
+An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
+and the issue it names. For an organization's agent, the organization's members and its other agents read
+the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
+be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
+by assigning the issue, they read "An issue, named only to those above it".
 
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
 who set it. When an agent says its goal is done, the question opens there by itself: **Done…**, with what
 shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
 it. You can answer for whoever set it when you stand above them.
 
-**Change goal…** there changes its sentence in place, and keeps its brief. After **Done**, **Set its next
+The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+
+**Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
 started.

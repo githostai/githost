@@ -277,11 +277,11 @@ const TENANT_ROUTES: readonly Route[] = [
     whileStopped: true,
     accepts: [service(["auth"], "role-compare")],
     subrequests: 0,
-    // A page is at most 25 pairs of an agent and a repository and 25 agents; role-compare.test.ts
-    // holds a pair under 100 rows read and a page under 2,500. Writes none.
-    rows: { read: 2500, written: 0 },
+    // A page is at most 500 pairs of an agent and a repository (one agent's are never split) and 50
+    // agents, about 100 rows read a pair, and the conversion of the whole Tenant, put back.
+    rows: { read: 100_000, written: 20_000 },
     summary:
-      "A page of every agent here against every repository here, its role by today's rule beside the one its own rows would give (?agentId=&repoId=, where the last page got to): Reach.RoleComparison, counts alone. It changes nothing, and goes when the new rule decides.",
+      "A page of every agent here against every repository here, its role by today's rule beside the one its own rows would give (?agentId=&repoId=, where the last page got to): Reach.RoleComparison, the counts and the agents to look at first, named only where the name is everyone's to see or githost's own. It runs the conversion in a transaction it puts back, so it changes nothing, and goes when the new rule decides.",
   },
   {
     aspect: "reach",
@@ -1075,6 +1075,16 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "An agent says what it's on, at its home: {text, issue, copies}, its own words with the issue they're for (or null) and the other repositories they name that are to have a copy (ids, at most 4), with who, when and (on a session's own token) the session added. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
     rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "status",
+    method: "POST",
+    path: "/statuses/links",
+    accepts: [service(["repo"], "status")],
+    subrequests: 0,
+    summary:
+      "A repository's issue files became issues: {repoId, repo, ids, numbers}, at most 100 statuses it has copies of, and the number of each path they name. {statuses: [{id, text, issue}]}, each as it stands after.",
+    rows: { read: 400, written: 300 },
   },
   {
     aspect: "status",

@@ -291,6 +291,34 @@ void describe("an agent's container", () => {
       JSON.stringify(w.reports),
       /"cut":"its container stopped \(.*137/,
     );
+    assert.equal(Reflect.get(Object(w.reports.at(-1)), "failed"), true);
+    // That was the last one's: the next, gone while this object was away, isn't said to have failed.
+    w.running = false;
+    await w.restart().resume();
+    await w.tick();
+    assert.deepEqual(w.reports.at(-1), { cut: "its container stopped" });
+  });
+
+  void it("doesn't say it failed when githostd went idle and exited", async () => {
+    const w = new World();
+    await w.life.boot(OF);
+    w.exit();
+    await settle();
+    assert.deepEqual(w.reports, [{ cut: "its container stopped" }]);
+  });
+
+  void it("still says it failed when githost hears only the second time", async () => {
+    const w = new World();
+    await w.life.boot(OF);
+    w.away.add("/api/runner/ended");
+    w.exit(new Error("exited with code 137"));
+    await settle();
+    w.away.clear();
+    await w.tick();
+    assert.deepEqual(w.reports.at(-1), {
+      cut: "its container stopped",
+      failed: true,
+    });
   });
 
   void it("tells the end again until githost hears, and before another starts", async () => {
@@ -450,6 +478,7 @@ void describe("an agent's container", () => {
     assert.equal(w.destroyed, 1);
     assert.deepEqual(w.reports.at(-1), {
       cut: "githostd stopped reporting, and its container was ended",
+      failed: true,
     });
     assert.equal(w.alarm, null);
   });
