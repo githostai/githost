@@ -1581,6 +1581,15 @@ void describe("server rendering", () => {
     );
     assert.match(page, /Quoted fields with commas split in two\./);
     assert.match(page, /href="\/notifications\/44"/);
+    // A run waiting for approval says who has it, and its button opens the pull request.
+    assert.match(
+      page,
+      /has a run waiting for your approval on <a class="n-title"[^>]*href="\/notifications\/46"[^>]*>Stream large files/,
+    );
+    assert.match(
+      page,
+      /aria-label="Open #4: Stream large files"[^>]*>[\s\S]*?Open #4/,
+    );
     // An offer, not a backlog: no count beside Ready for you.
     assert.doesNotMatch(
       page,

@@ -5762,6 +5762,20 @@ const threads = [
     ago: 30,
     actor: null,
   }),
+  // A fork's pull request whose run waits for ada's approval.
+  thread(46, {
+    repo: true,
+    subject: {
+      type: "PullRequest",
+      number: 4,
+      title: "Stream large files",
+      url: "/repos/7/pulls/4",
+    },
+    reason: "approval_requested",
+    unread: false,
+    ago: 31,
+    actor: 102,
+  }),
 ];
 
 export class InboxDomain {
