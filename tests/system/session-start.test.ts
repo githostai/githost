@@ -342,7 +342,7 @@ void describe("a session's start on serve:system", () => {
       ".githost/config": "status: MARK.md\ntranscripts: off\n",
     });
     const { id, job } = await started("q1", {
-      goal: { repo: "ines/quiet", path: "issues/a.md" },
+      goal: { repo: "ines/quiet", number: 1 },
     });
     strictEqual(field(job, "transcripts"), false);
     const refused = await upload(id);
@@ -392,7 +392,7 @@ void describe("a session's start on serve:system", () => {
       "transcripts_days is a known key",
     );
     const { id } = await started("w1", {
-      goal: { repo: "ines/week", path: "issues/a.md" },
+      goal: { repo: "ines/week", number: 1 },
     });
     strictEqual((await upload(id)).status, 200);
   });
@@ -400,7 +400,7 @@ void describe("a session's start on serve:system", () => {
   void it("keeps one when it says nothing", async () => {
     await repository("plain", { ".githost/config": "status: MARK.md\n" });
     const { id, job } = await started("p1", {
-      goal: { repo: "ines/plain", path: "issues/a.md" },
+      goal: { repo: "ines/plain", number: 1 },
     });
     strictEqual(field(job, "transcripts"), undefined);
     strictEqual((await upload(id)).status, 200);

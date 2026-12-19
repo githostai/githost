@@ -168,10 +168,22 @@ export function tokenOf(authorization: string | null): string | null {
   return token === "" ? null : token;
 }
 
-export function pageMeter(method: string): Rate.Meter {
+/**
+ * Where a page's script sends a file's bytes. Were each file's requests counted as writes, an upload of
+ * 100 files would pass the 80 a minute. The commit that names them is a write of its own.
+ */
+export const FILE_TRANSFERS: ReadonlySet<string> = new Set([
+  "/[owner]/[repo]/upload/file",
+]);
+
+/** Whether a request carries a file up: charged to `core`, and no write. */
+export const sendsFile = (method: string, route: string): boolean =>
+  (method === "POST" || method === "PUT") && FILE_TRANSFERS.has(route);
+
+export function pageMeter(method: string, transfer = false): Rate.Meter {
   return method === "GET" || method === "HEAD"
     ? { resource: "web", cost: 1, write: false, conditional: false }
-    : { resource: "core", cost: 1, write: true, conditional: false };
+    : { resource: "core", cost: 1, write: !transfer, conditional: false };
 }
 
 function viewerOf(v: Credential.Verified): Viewer {
@@ -202,6 +214,8 @@ export async function identify(
     cookie: string | null;
     ip: string | null;
     method: string;
+    /** Part of a file on its way up (sendsFile): charged to `core`, and no write of its own. */
+    transfer: boolean;
     rid: string;
     /**
      * Whether `cookie` is a token from Authorization rather than the session cookie: a download's
@@ -241,7 +255,9 @@ export async function identify(
         {
           aud: ["repo", "auth"],
           rid: request.rid,
-          meter: token ? TOKEN_METER : pageMeter(request.method),
+          meter: token
+            ? TOKEN_METER
+            : pageMeter(request.method, request.transfer),
           // A page's cookie: the one verify an agent's browser session passes. A download's
           // Authorization isn't a page's, so never takes one.
           ...(token ? {} : { page: true as const }),

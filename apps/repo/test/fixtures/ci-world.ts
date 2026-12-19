@@ -21,6 +21,7 @@ import type * as Dispatch from "../../src/ci/ci-dispatch.ts";
 import * as CiPumpOps from "../../src/ci/ci-pump-ops.ts";
 import * as CiRunsSql from "../../src/ci/ci-runs-sql.ts";
 import * as CiStepOps from "../../src/ci/ci-step-ops.ts";
+import type * as Events from "../../src/events/events.ts";
 import * as RecordEvent from "../../src/events/record.ts";
 import * as ForksSql from "../../src/forks/forks-sql.ts";
 import * as IssuesSql from "../../src/issues/issues-sql.ts";
@@ -284,6 +285,7 @@ async function world(): Promise<World> {
         owns: () => Promise.resolve(false),
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),
+        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
       },
       directory: {
@@ -417,6 +419,8 @@ async function pushed(
   actor: Repo.Actor | null = person,
   /** What their credential let them do, when not everything. */
   credential?: Acts.Credential,
+  /** What the engine said of the push besides (git-receive.ts): its tip's workflow files. */
+  said: Events.Def["payload"] = {},
 ): Promise<void> {
   await runInDurableObject(
     w.stub,
@@ -438,7 +442,14 @@ async function pushed(
             type: "refs.pushed",
             actor,
             subject: { kind: "ref", id: ref },
-            payload: { ref, old, new: now, forced: false, session: null },
+            payload: {
+              ref,
+              old,
+              new: now,
+              forced: false,
+              session: null,
+              ...said,
+            },
           },
           Date.now(),
           { act },

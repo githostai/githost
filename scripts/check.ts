@@ -16,8 +16,9 @@
 //
 // What it can't see: a test that reaches a changed route over HTTP and doesn't import it, and the suites that
 // serve githost. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
-// --list says what would run. --no-tests leaves the tests to whoever asks (they chose their own), but not the
-// guards. --types checks the types and nothing else: what a merge of main into a checked change can break.
+// --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
+// main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
+// nothing else: what a merge of main into a checked change can break.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -128,22 +129,21 @@ else {
     );
 }
 
-const tests = args.includes("--no-tests")
-  ? { run: [], shared: [] }
-  : bearing(root, files);
+const noTests = args.includes("--no-tests");
+const tests = noTests ? { run: [], shared: [] } : bearing(root, files);
 const chosen = new Set(tests.run);
 const repo = changed.some((f) =>
   /^apps\/repo\/(?:src|migrations)\/.*\.(?:ts|sql)$/.test(f),
 );
-if (repo)
+if (repo && !noTests)
   for (const t of ["alarms", "export", "retired-aspects"])
     chosen.add(`apps/repo/test/${t}.test.ts`);
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
 // or api dropping one the docs name (157f1d3365 did, and main went red past every check). The web's docs suite
 // takes a few seconds, so it runs whatever changed; mcp's, which reads the tool list against the docs, runs when
 // the docs change (bearing finds it for mcp's own changes).
-chosen.add("apps/web/test/docs.test.ts");
-if (changed.some((f) => f.startsWith("docs/")))
+if (!noTests) chosen.add("apps/web/test/docs.test.ts");
+if (!noTests && changed.some((f) => f.startsWith("docs/")))
   chosen.add("apps/mcp/test/docs.test.ts");
 
 /** Whether a package's test file runs in the Workers runtime (vitest), or under node --test. */
@@ -188,7 +188,7 @@ for (const [name, { dir, workerd, at }] of byRunner)
     ...(workerd ? ["vitest", "run"] : ["node", "--test"]),
     ...at,
   );
-if (changed.some((f) => f.endsWith(".sql")))
+if (!noTests && changed.some((f) => f.endsWith(".sql")))
   step(
     "rest on the real schema",
     "pnpm",
@@ -206,12 +206,13 @@ const readsDirectory = changed.some(
     ),
 );
 if (
-  readsDirectory ||
-  changed.some((f) =>
-    /^(?:config\/|apps\/[^/]+\/(?:resources|cloudflare\.config|wrangler\.config|src\/(?:.*[/-])?routes)\.ts$)/.test(
-      f,
-    ),
-  )
+  !noTests &&
+  (readsDirectory ||
+    changed.some((f) =>
+      /^(?:config\/|apps\/[^/]+\/(?:resources|cloudflare\.config|wrangler\.config|src\/(?:.*[/-])?routes)\.ts$)/.test(
+        f,
+      ),
+    ))
 )
   step("config", "node", "--test", "config/check.ts");
 if (
@@ -239,7 +240,7 @@ if (
       return name === undefined ? [] : [name];
     }),
   );
-  if (crates.size > 0)
+  if (crates.size > 0 && !noTests)
     step(
       "cargo",
       "cargo",
@@ -255,6 +256,10 @@ const wanted = args.includes("--types")
 console.log(
   `check: ${String(changed.length)} changed file(s), ${String(chosen.size)} test file(s) bear on them`,
 );
+if (noTests && changed.some((f) => /^apps\/repo\/migrations\//.test(f)))
+  console.log(
+    "check: this changes the repo's migrations, and no test runs here: run apps/repo's alarms, export and retired-aspects tests yourself before it lands",
+  );
 for (const { file, reached } of tests.shared)
   console.log(
     `check: ${file} is shared by ${String(reached)} test files: its types are checked, and main's full run has the rest`,

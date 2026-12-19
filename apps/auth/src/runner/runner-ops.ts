@@ -36,7 +36,6 @@ import * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Claude from "../claude/claude.ts";
-import * as ClaudeSql from "../claude/claude-sql.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
@@ -620,8 +619,7 @@ function pickContainer(
 /**
  * Whether the agent's model calls would have a credential, decided as api decides each one (runner-protocol.ts
  * claude()), so a start never says yes to an agent whose first call is refused: the owner's Codespaces secret that's
- * for this agent; a secret that isn't for it is a no, whatever else there is; then the old key, or the operator's
- * token. One call, to the owner's keys object. It not answering is said as that, never as there being none.
+ * for this agent. One call, to the owner's keys object. It not answering is said as that, never as there being none.
  */
 async function credentialFor(
   access: Account.ContextAccess,
@@ -655,14 +653,7 @@ async function credentialFor(
         "githost couldn't check for a Claude credential for this agent, so it didn't start. Try again shortly",
     });
   }
-  if (secret.kept) return { has: true };
-  if (secret.notChosen !== undefined)
-    return { has: false, notChosen: secret.notChosen };
-  return {
-    has:
-      ClaudeSql.selectKey(context.sql, accountId) !== undefined ||
-      Claude.runsOnToken(context.env.CLAUDE_TOKEN_ACCOUNT, accountId),
-  };
+  return { has: secret.kept, notChosen: secret.notChosen };
 }
 
 /**
@@ -754,11 +745,43 @@ async function pickRunner(
       ? notAllowed(context, first.runner)
       : Runner.choose(allowed, now);
   }
-  const named = loads.find((load) => load.runner.id === body.runner);
-  if (named === undefined) return { picked: false, why: "none" };
-  return may(named)
-    ? Runner.pickedOf(named, now)
-    : notAllowed(context, named.runner);
+  const matches = namedIn(loads, body.runner);
+  const [named, ...more] = matches.filter(may);
+  const [other] = matches;
+  // Only others' by that name: refused as any computer they aren't allowed on.
+  if (named === undefined && other !== undefined)
+    return notAllowed(context, other.runner);
+  if (named === undefined)
+    return {
+      picked: false,
+      why: "unknown",
+      runners: loads
+        .filter(may)
+        .map((l) => ({ id: l.runner.id, name: l.runner.name })),
+    };
+  if (more.length > 0)
+    return {
+      picked: false,
+      why: "ambiguous",
+      name: body.runner.trim(),
+      ids: [named, ...more].map((l) => l.runner.id).toSorted(),
+    };
+  return Runner.pickedOf(named, now);
+}
+
+/**
+ * The runners a start's name matches: the one with that id, else those with that name (trimmed, any
+ * case). Of those, only the ones the asker may start on count: two or more are refused, saying which
+ * ids to choose from.
+ */
+function namedIn(
+  loads: readonly Runner.Load[],
+  runner: string,
+): readonly Runner.Load[] {
+  const byId = loads.find((load) => load.runner.id === runner);
+  if (byId !== undefined) return [byId];
+  const name = runner.trim().toLowerCase();
+  return loads.filter((load) => load.runner.name.trim().toLowerCase() === name);
 }
 
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */

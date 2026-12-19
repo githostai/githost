@@ -13,13 +13,8 @@ import { after, describe, it } from "node:test";
 import {
   branchProblem,
   childArgs,
-  cantGoBack,
   codeMigrationsIn,
-  oneWayMigrations,
-  onlyAdds,
-  floorProblem,
   gitIn,
-  liveFloorProblems,
   parseOnly,
   recordVersion,
   resolveRef,
@@ -110,8 +105,7 @@ void describe("behind, watching one side", () => {
   });
 });
 
-// A clone and its origin, with history: base → floor (a destructive migration) → fix, and an old branch
-// from before the floor.
+// A clone and its origin, with history: base → a migration → fix, and an old branch at base.
 const dir = mkdtempSync(join(tmpdir(), "githost-ref-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const origin = join(dir, "origin");
@@ -150,13 +144,12 @@ put(
   "apps/repo/migrations/feed/0002-gone.sql",
   "DELETE FROM feed WHERE id < 0;\n",
 );
-const floor = commit(origin, "floor");
+commit(origin, "a migration");
 put(origin, "apps/repo/src/fix.ts", "export {};\n");
 const fix = commit(origin, "fix");
 sh(origin, "branch", "fix/108", fix);
 sh(origin, "branch", "old", base);
-// A migration in a package every Worker shares, as the actor queue's are: one that a rollback couldn't go past
-// was missed when only apps/ was read.
+// A migration in a package every Worker shares, as the actor queue's are.
 sh(origin, "checkout", "-q", "-b", "shared", fix);
 put(
   origin,
@@ -187,11 +180,6 @@ const coded = commit(origin, "coded");
 sh(origin, "checkout", "-q", "main");
 sh(dir, "clone", "-q", origin, clone);
 const git = gitIn(clone);
-const FLOOR = {
-  commit: floor,
-  migrations: ["apps/repo/migrations/feed/0002-gone.sql"],
-  readable: [],
-};
 
 void describe("resolveRef", () => {
   void it("fetches a branch from origin, and finds a commit by its prefix", () => {
@@ -217,49 +205,6 @@ void describe("resolveRef", () => {
     assert.ok("error" in resolveRef(git, "deadbeefdeadbeef"));
     assert.ok("error" in resolveRef(git, "--only"));
   });
-});
-
-void describe("onlyAdds", () => {
-  const adds = [
-    "CREATE TABLE a (id INTEGER); CREATE UNIQUE INDEX a_id ON a (id); INSERT INTO a VALUES (1);",
-    "ALTER TABLE a ADD COLUMN b TEXT;\nCREATE INDEX a_b ON a (b);",
-    "CREATE TABLE a (id INTEGER);\nCREATE TRIGGER a_i AFTER INSERT ON b BEGIN\n  UPDATE a SET id = 1;\n  DELETE FROM a;\nEND;",
-    "-- UPDATE nothing; it's said here only\nCREATE TABLE a (note TEXT DEFAULT 'DROP TABLE -- b');",
-    "SELECT 1;",
-    "ALTER TABLE Runner ADD COLUMN revokedBy TEXT;\nUPDATE Runner SET revokedBy = 'owner' WHERE revokedAt IS NOT NULL;",
-    "ALTER TABLE p ADD COLUMN number INTEGER;\nUPDATE p SET number = (SELECT COUNT(*) FROM p q WHERE q.rowid <= p.rowid);\nCREATE UNIQUE INDEX p_n ON p (number);",
-    "ALTER TABLE a ADD COLUMN b TEXT;\nALTER TABLE a ADD c INTEGER;\nUPDATE a SET b = coalesce(x, 'y'), c = 1;",
-    "INSERT INTO wiki_fts(wiki_fts, rank) VALUES ('pgsz', 64000);",
-  ];
-  const more = [
-    "UPDATE a SET b = json_remove(b, '$.c');",
-    "-- What's kept isn't much\nUPDATE a SET b = 1;",
-    "DROP TABLE a;",
-    "ALTER TABLE a RENAME TO b;",
-    "ALTER TABLE a DROP COLUMN b;",
-    "DELETE FROM a;",
-    "INSERT INTO there (id) VALUES (1);",
-    "CREATE UNIQUE INDEX there_id ON there (id);",
-    "CREATE TRIGGER t BEFORE INSERT ON a BEGIN SELECT RAISE(ABORT, 'no'); END;",
-    "CREATE TABLE a (id INTEGER);\nCREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END;\nUPDATE b SET c = 1;",
-    "SOMETHING NEW;",
-    "ALTER TABLE a ADD COLUMN b TEXT;\nUPDATE a SET b = 1, d = 2;",
-    "ALTER TABLE a ADD COLUMN b TEXT;\nUPDATE other SET b = 1;",
-    "ALTER TABLE a ADD COLUMN b TEXT;\nCREATE UNIQUE INDEX a_bc ON a (b, c);",
-    "ALTER TABLE a ADD COLUMN b TEXT;\nCREATE UNIQUE INDEX a_b ON a (lower(b));",
-    "ALTER TABLE a ADD COLUMN b INTEGER NOT NULL DEFAULT 0;\nCREATE UNIQUE INDEX a_b ON a (b);",
-    "ALTER TABLE a ADD COLUMN b TEXT;\nUPDATE a SET d = (SELECT b FROM a), b = 1 WHERE d > 0;",
-    "INSERT INTO wiki_fts(wiki_fts) VALUES ('delete-all');",
-    "INSERT INTO wiki_fts(other, rank) VALUES ('pgsz', 64000);",
-  ];
-  for (const sql of adds)
-    void it(`passes ${JSON.stringify(sql.slice(0, 60))}`, () => {
-      assert.equal(onlyAdds(sql), true);
-    });
-  for (const sql of more)
-    void it(`stops at ${JSON.stringify(sql.slice(0, 60))}`, () => {
-      assert.equal(onlyAdds(sql), false);
-    });
 });
 
 void describe("off the branch", () => {
@@ -317,154 +262,12 @@ void describe("off the branch", () => {
   });
 });
 
-void describe("the floor", () => {
-  void it("holds for a commit that contains it, and refuses one below", () => {
-    assert.equal(floorProblem(git, fix, FLOOR), undefined);
-    assert.match(
-      floorProblem(git, base, FLOOR) ?? "",
-      /below the rollback floor/,
-    );
-  });
-  void it("finds the migrations a commit adds that code before it can't follow", () => {
-    assert.deepEqual(oneWayMigrations(git, fix, base), [
-      "apps/repo/migrations/feed/0002-gone.sql",
-    ]);
-    assert.deepEqual(oneWayMigrations(git, fix, floor), []);
-    assert.deepEqual(
-      oneWayMigrations(git, fix, base, [
-        { path: "apps/repo/migrations/feed/0002-gone.sql", why: "tried" },
-      ]),
-      [],
-    );
-  });
-  void it("keeps on a deploy the Workers whose own migrations are one-way, and any it can't read", () => {
-    const folders = new Map([
-      ["gh-repo", "apps/repo"],
-      ["gh-web", "apps/web"],
-      ["gh-api", "apps/api"],
-    ]);
-    const stays = cantGoBack(
-      git,
-      fix,
-      [
-        { worker: "gh-repo", tag: base.slice(0, 12) },
-        { worker: "gh-web", tag: base.slice(0, 12) },
-        { worker: "gh-api", tag: null },
-      ],
-      folders,
-    );
-    assert.deepEqual(
-      [...stays],
-      [
-        ["gh-repo", ["apps/repo/migrations/feed/0002-gone.sql"]],
-        ["gh-api", []],
-      ],
-    );
-    assert.equal(
-      cantGoBack(git, fix, [{ worker: "gh-repo", tag: floor }], folders).size,
-      0,
-    );
-  });
-  void it("sees a shared package's one-way migration, and keeps every Worker for it", () => {
-    assert.deepEqual(oneWayMigrations(git, shared, fix), [
-      "packages/lib/migrations/actor/0002-rebuilt.sql",
-    ]);
-    const stays = cantGoBack(
-      git,
-      shared,
-      [
-        { worker: "gh-repo", tag: fix.slice(0, 12) },
-        { worker: "gh-web", tag: fix.slice(0, 12) },
-      ],
-      new Map([
-        ["gh-repo", "apps/repo"],
-        ["gh-web", "apps/web"],
-      ]),
-    );
-    assert.deepEqual([...stays.keys()], ["gh-repo", "gh-web"]);
-  });
-  void it("counts a code migration as one-way, wrapped or not, until someone has judged it", () => {
+void describe("codeMigrationsIn", () => {
+  void it("reads the entries with a run, wrapped or not", () => {
     assert.deepEqual(codeMigrationsIn(git, coded), [
       "apps/repo/src/q/q-sql.ts#q/2-moved",
       "apps/repo/src/q/q-sql.ts#q/3-carried",
     ]);
-    assert.deepEqual(oneWayMigrations(git, coded, shared), [
-      "apps/repo/src/q/q-sql.ts#q/2-moved",
-      "apps/repo/src/q/q-sql.ts#q/3-carried",
-    ]);
-    assert.deepEqual(
-      oneWayMigrations(git, coded, shared, [
-        { path: "apps/repo/src/q/q-sql.ts#q/2-moved", why: "tried" },
-      ]),
-      ["apps/repo/src/q/q-sql.ts#q/3-carried"],
-    );
-    assert.deepEqual(codeMigrationsIn(git, shared), []);
-  });
-  void it("refuses going below what a live Worker's commit applied, and passes a descendant", () => {
-    const notes: string[] = [];
-    const live = [
-      { worker: "gh-repo", tag: fix.slice(0, 12) },
-      { worker: "gh-web", tag: null },
-    ];
-    const below = liveFloorProblems(git, base, live, (l) => notes.push(l));
-    assert.equal(below.length, 1);
-    assert.match(below[0]!, /gh-repo runs .*0002-gone\.sql/);
-    assert.deepEqual(notes, [
-      "gh-web: its version has no commit tag, so its floor is unread",
-    ]);
-    assert.deepEqual(
-      liveFloorProblems(git, fix, live, () => {}),
-      [],
-    );
-    // A sibling of what's live that has its migrations passes: a fix beside main, say.
-    sh(clone, "checkout", "-q", "-b", "beside", floor);
-    put(clone, "other.txt", "x\n");
-    const beside = commit(clone, "beside");
-    assert.deepEqual(
-      liveFloorProblems(git, beside, live, () => {}),
-      [],
-    );
-  });
-  void it("refuses main while live runs a cherry-pick whose migration main lacks, unless it's judged readable", () => {
-    // githost.ai on 2026-12-17: #108's timeline rebuild went live as a cherry-pick onto what was live,
-    // before it landed on main. Ancestry can't see it; the path can.
-    sh(clone, "checkout", "-q", "-b", "picked", fix);
-    put(
-      clone,
-      "apps/repo/migrations/timeline/0005-rebuild.sql",
-      "CREATE TABLE t2 (id INTEGER);\nDROP TABLE t;\nALTER TABLE t2 RENAME TO t;\n",
-    );
-    const picked = commit(clone, "#108, picked onto live");
-    sh(clone, "checkout", "-q", "-b", "main-ahead", fix);
-    put(clone, "apps/repo/src/more.ts", "export {};\n");
-    const mainAhead = commit(clone, "main moves on without #108");
-    const live = [{ worker: "gh-repo", tag: picked.slice(0, 12) }];
-    const refused = liveFloorProblems(git, mainAhead, live, () => {});
-    assert.equal(refused.length, 1);
-    assert.match(refused[0]!, /timeline\/0005-rebuild\.sql/);
-    assert.deepEqual(
-      liveFloorProblems(git, mainAhead, live, () => {}, [
-        {
-          path: "apps/repo/migrations/timeline/0005-rebuild.sql",
-          why: "same columns",
-        },
-      ]),
-      [],
-    );
-  });
-  void it("says loudly what it can't read, without refusing", () => {
-    const notes: string[] = [];
-    const r = liveFloorProblems(
-      git,
-      fix,
-      [{ worker: "gh-api", tag: "0123456789ab-dirty" }],
-      (l) => notes.push(l),
-    );
-    assert.deepEqual(r, []);
-    assert.match(
-      notes[0] ?? "",
-      /^!! gh-api runs 0123456789ab, which neither this clone nor origin has/,
-    );
   });
 });
 

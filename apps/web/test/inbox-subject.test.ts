@@ -41,7 +41,8 @@ void test("an issue file, an issue and a file with no path are not files", () =>
 
 void test("a notice about an agent offers the act its link opens", () => {
   const at = (html_url: string) => askOf({ type: "AccountNotice", html_url });
-  assert.equal(at("/settings/runners#claude"), "Sign it in again");
+  assert.equal(at("/settings/runners"), "Sign it in again");
+  assert.equal(at("/settings/codespaces"), "Set it again");
   assert.equal(at("/agents/mona/scout?tab=sessions&fund=1#fund"), "Fund");
   assert.equal(at("/agents/mona/scout?tab=sessions&start=1"), "Start it again");
   assert.equal(at("/agents/mona/scout"), undefined);

@@ -57,7 +57,7 @@ void test("a spent budget is funded, anything else started again, and one that g
   assert.equal(actOf("budget", null), "fund");
   assert.equal(actOf("budget-spent", null), "fund");
   assert.equal(actOf("runner-lost", null), "start");
-  assert.equal(actOf("claude-limit", 99), "wait");
+  assert.equal(actOf("limit", 99), "wait");
   assert.equal(causeWords("budget-spent"), causeWords("budget"));
 });
 

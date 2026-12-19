@@ -10,6 +10,7 @@ const VIEW: Session.View = {
   runner: "0123456789abcdef",
   runnerOwnerId: 101,
   harness: "claude-code",
+  place: null,
   state: "asleep",
   since: 2000,
   startedAt: 1000,

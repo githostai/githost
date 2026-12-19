@@ -18,6 +18,7 @@ import * as AdminCaps from "./admin/admin-caps.ts";
 import * as AdminRefused from "./admin/admin-refused.ts";
 import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
 import * as AdminOwners from "./admin/admin-owners.ts";
+import * as AdminOrgs from "./admin/admin-orgs.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
@@ -61,7 +62,6 @@ import * as ProjectsOps from "./rest/projects-ops.ts";
 import * as RepoTeamGrantOps from "./rest/repo-team-grant-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
 import * as ReposOps from "./rest/repos-ops.ts";
-import * as ClaudeKeyOps from "./rest/claude-key-ops.ts";
 import * as CodespacesSecretsOps from "./rest/codespaces-secrets-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
@@ -219,6 +219,51 @@ async function routeSignIn(routing: ApiRouting): Promise<Response> {
 }
 
 /**
+ * @route /api/admin/orgs
+ * An organization as a backup carries it and a restore puts it back (admin/admin-orgs.ts).
+ */
+async function routeAdminOrgs(
+  routing: ApiRouting,
+  s: readonly string[],
+): Promise<Response> {
+  const call: RestOps.RestCall = {
+    env: routing.env,
+    request: routing.request,
+    url: routing.url,
+  };
+  const method = routing.request.method;
+  const get = method === "GET" || method === "HEAD";
+  if (s.length === 0)
+    return method === "POST" ? await AdminOrgs.postOrg(call) : notAllowed();
+  const [org, area, name, under, item] = s;
+  if (org === undefined) return notFound();
+  if (s.length === 2 && area === "members")
+    return get ? await AdminOrgs.getMembers(call, org) : notAllowed();
+  if (s.length === 3 && area === "members" && name !== undefined)
+    return method === "PUT"
+      ? await OrgPeopleOps.putRestoredMember(call, org, name)
+      : notAllowed();
+  if (s.length === 2 && area === "teams")
+    return get
+      ? await AdminOrgs.getTeams(call, org)
+      : method === "POST"
+        ? await AdminOrgs.postTeam(call, org)
+        : notAllowed();
+  if (area !== "teams" || name === undefined) return notFound();
+  if (s.length === 4 && under === "members")
+    return get ? await AdminOrgs.getTeamMembers(call, org, name) : notAllowed();
+  if (s.length === 5 && under === "members" && item !== undefined)
+    return method === "PUT"
+      ? await AdminOrgs.putTeamMember(call, org, name, item)
+      : notAllowed();
+  if (s.length === 5 && under === "repos" && item !== undefined)
+    return method === "PUT"
+      ? await AdminOrgs.putTeamRepo(call, org, name, item)
+      : notAllowed();
+  return notFound();
+}
+
+/**
  * @route /api/admin
  * An administrator's instance-wide routes (admin/): each refuses all but a site administrator.
  */
@@ -291,21 +336,11 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await AdminRepos.postKeptExpire(call, repo)
       : notAllowed();
-  const [, org, members, member] = s;
-  if (s.length === 2 && area === "orgs" && org === "without-owner")
+  if (s.length === 2 && area === "orgs" && s[1] === "without-owner")
     return routing.request.method === "GET"
       ? await AdminOwners.getOrgsWithoutOwner(call)
       : notAllowed();
-  if (
-    s.length === 4 &&
-    area === "orgs" &&
-    org !== undefined &&
-    members === "members" &&
-    member !== undefined
-  )
-    return routing.request.method === "PUT"
-      ? await OrgPeopleOps.putRestoredMember(call, org, member)
-      : notAllowed();
+  if (area === "orgs") return await routeAdminOrgs(routing, s.slice(1));
   // An account by login (backup.ts's restore of its pieces).
   const [, account, piece] = s;
   if (
@@ -726,11 +761,6 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       s.slice(4),
       "actions",
     );
-  // The Claude key its agents run on in githost's containers (claude-key-ops.ts).
-  if (a === "user" && b === "claude-key" && s.length === 2)
-    return await ClaudeKeyOps.claudeKeyRoute(call, { kind: "user" });
-  if (a === "orgs" && b !== undefined && c === "claude-key" && s.length === 3)
-    return await ClaudeKeyOps.claudeKeyRoute(call, { kind: "org", login: b });
   // An account's sessions (sessions-ops.ts), tokens (tokens-ops.ts) and retirement, an agent's
   // `owner/name` one segment (%2F) or two.
   const under = underUser(s);
@@ -2171,6 +2201,10 @@ async function routeIssues(
   if (a !== "issues" || b === undefined) return notFound();
   if (s.length === 2 && b === "import")
     return await only("POST", () => IssuesOps.importRoute(call, owner, name));
+  if (s.length === 3 && b === "import" && s[2] === "links")
+    return await only("POST", () =>
+      IssuesOps.importLinksRoute(call, owner, name),
+    );
   // /issues/comments…: the repository's comments, one by id, and its reactions.
   if (b === "comments") {
     if (s.length === 2)
