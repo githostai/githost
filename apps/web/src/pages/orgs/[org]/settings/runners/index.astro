@@ -13,7 +13,7 @@ import { claudeHere, claudeKeyPath } from "../../../../../lib/account/start";
 import type { Runner } from "../../../../../lib/sessions";
 
 const org = Astro.params.org!;
-const { services, me } = Astro.locals;
+const { services } = Astro.locals;
 const o = await readOrg(services, org);
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = runnersPath(o.login);
