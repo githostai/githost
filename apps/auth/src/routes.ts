@@ -1366,8 +1366,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "transcript-rescan")],
     subrequests: 0,
     summary:
-      "Where the agent's rescan of its stored transcripts stands (a site administrator, through api), starting nothing: 200 {startedAt, doneAt, session, at, redacted, ended}, or null when it has had none; 404 for an account that isn't an agent.",
-    rows: { read: 2, written: 0 },
+      "Where the agent's rescan of its stored transcripts stands (a site administrator, through api), starting nothing: 200 {startedAt, doneAt, session, at, redacted, ended, holders: [{id, kind}], holders_more}, or null when it has had none. `holders` are the accounts and kind letters of credentials it found outside the agent's chain, ended or already written over, at most 1000 (a page), `holders_more` when there may be others. 404 for an account that isn't an agent.",
+    rows: { read: 1004, written: 0 },
   },
   {
     aspect: "transcript",
