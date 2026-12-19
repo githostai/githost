@@ -76,8 +76,6 @@ export const BOUNDS = {
   addBlockedBy: 5,
   removeBlockedBy: 3,
   reprioritizeSubIssue: 3,
-  importIssue: 3,
-  linkImported: 2,
   lockIssue: 2,
   listEvents: 3 + 5,
   listTimeline: 3 + 5,
@@ -526,7 +524,6 @@ export async function listIssues(
     sort,
     direction,
     pulls: true,
-    files: true,
   });
   const s = await shaping(deps, repo, list.items.flatMap(issueIds));
   return {
@@ -1074,49 +1071,6 @@ export async function addSubIssue(
     throw error;
   }
   return shapedIssue(deps, repo, after);
-}
-
-/**
- * `POST /repos/:owner/:repo/issues/import {path}` (githost's): the issue file at `path` made a
- * numbered issue, by a repository admin; the issue, and whether this call made it. 3 calls.
- */
-export async function importIssue(
-  deps: Deps,
-  owner: string,
-  name: string,
-  b: Body,
-) {
-  const path = text(b, "path");
-  if (path === undefined || path === "") throw invalid("path is required");
-  const repo = await repoByName(deps.directory, owner, name);
-  if (repo === undefined) throw notFound();
-  const { issue, conflicts, status } = await IssuesClient.importIssue(
-    collab(deps),
-    repo.id,
-    path,
-  );
-  return {
-    issue: {
-      ...(await shapedIssue(deps, repo, issue)),
-      ...(conflicts.length === 0 ? {} : { import_conflicts: conflicts }),
-    },
-    status,
-  };
-}
-
-/**
- * `POST /repos/:owner/:repo/issues/import/links {part, after}` (githost's): a page of paths to issue
- * files made references, by a repository admin. 2 calls.
- */
-export async function linkImported(
-  deps: Deps,
-  owner: string,
-  name: string,
-  b: Body,
-) {
-  const repo = await repoByName(deps.directory, owner, name);
-  if (repo === undefined) throw notFound();
-  return await IssuesClient.linkImported(collab(deps), repo.id, b);
 }
 
 /**

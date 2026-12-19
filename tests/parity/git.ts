@@ -1244,7 +1244,7 @@ const FORKS: readonly Row[] = [
     main: "apps/gateway/src/forks/routes.ts:115",
     check:
       "You can fork into your own account or an org you own; a site admin can fork anywhere.",
-    system: "apps/repo/src/tenant/tenant-domain.ts:2051",
+    system: "apps/repo/src/tenant/tenant-domain.ts:2045",
     anchor: 'case "GET /feed/agents":',
     status: "different",
     how: "[G-fork-5] Stricter: the Tenant's mayCreate has no site-administrator path, so a site admin can't fork into someone else's namespace (403) where main allowed it. No one gains access.",
@@ -1803,7 +1803,7 @@ const RELEASES: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/releases/store.ts:196",
     check: "releases/latest never returns a draft or a prerelease.",
-    system: "apps/repo/src/releases/releases-sql.ts:200",
+    system: "apps/repo/src/releases/releases-sql.ts:204",
     anchor:
       '" FROM releases WHERE draft = 0 AND prerelease = 0 AND latest_at IS NOT -1 " +',
     status: "same",
@@ -3021,7 +3021,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:272",
     check:
       "a session token goes only to the runner the session is on, for a Bot whose session hasn't ended; a revoked agent gets one only for its stopping session, in the last hour.",
-    system: "apps/auth/src/session/session-ops.ts:4515",
+    system: "apps/auth/src/session/session-ops.ts:4531",
     anchor:
       "* GET /session/token?session=: a token for the session, for the runner that holds it (its runner",
     status: "same",
