@@ -172,6 +172,13 @@ interface IssueImportedFrom {
   readonly mappedIn: string | null;
 }
 
+/** A field an issue's file and the issue each changed since its import, differently: the issue's stands. */
+interface IssueImportConflict {
+  readonly field: "state" | "title" | "body" | "parent";
+  /** The file's commit that changed it. */
+  readonly sha: string;
+}
+
 interface IssueVal extends IssueDef, Repo.Versioned {
   /** Absent for an issue that isn't a file (record/record-numbers.ts reads one by its number). */
   readonly file?: IssueFile | undefined;
@@ -1108,6 +1115,7 @@ export type {
   IssueDef as Def,
   IssueFile as File,
   IssueImportedFrom as ImportedFrom,
+  IssueImportConflict as ImportConflict,
   IssueVal as Val,
   IssueSubIssues as SubIssues,
   IssueDependencyCounts as DependencyCounts,
