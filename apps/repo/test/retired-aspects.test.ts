@@ -45,6 +45,7 @@ const EVER = [
   "pulls",
   "pushhooks",
   "record",
+  "record-credit",
   "refs",
   "releases",
   "replication",
