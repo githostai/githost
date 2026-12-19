@@ -1513,7 +1513,7 @@ const FORKS: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/pulls/routes.ts:1161",
     check: "Opening a pull from a fork needs `pulls:write` on the base.",
-    system: "apps/repo/src/pulls/pulls-http.ts:286",
+    system: "apps/repo/src/pulls/pulls-http.ts:270",
     anchor: "const parsed = PullsParse.parsePullOpen(await readBody(request));",
     status: "same",
     how: "[G-fork-27] ",
@@ -1538,7 +1538,7 @@ const FORKS: readonly Row[] = [
     main: "apps/gateway/src/pulls/routes.ts:125",
     check:
       "The head branch must exist in the fork; its tip comes from the fork itself.",
-    system: "apps/repo/src/pulls/pulls-http.ts:129",
+    system: "apps/repo/src/pulls/pulls-http.ts:114",
     anchor:
       "/** A fork's branch as the head lent it: 422 when it has none, 409 when it moved off the oid given. */",
     status: "same",
@@ -4039,7 +4039,7 @@ const REST: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/api/v3-repos.ts:165",
     check: "Create: description string <= 350 chars.",
-    system: "apps/repo/src/repo/repo-messages.ts:244",
+    system: "apps/repo/src/repo/repo-messages.ts:239",
     anchor: "characters(d, MAX_DESCRIPTION + 1) > MAX_DESCRIPTION",
     status: "same",
     how: "[G-rest-60] SYSTEM counts code points, MAIN UTF-16 units; immaterial.",
@@ -4459,7 +4459,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/v3-repos.ts:869",
     check:
       "GET /repos/:o/:r/events: metadata:read, at most REPO_EVENTS_MAX newest, <=90 days.",
-    system: "packages/rest/src/events.ts:637",
+    system: "packages/rest/src/events.ts:627",
     anchor: "const since = now - EVENTS_WINDOW_MS;",
     status: "different",
     how: "[G-rest-96] Served from repo's merged reads of the owner's feed, newest first, a page of at most 100 with Link's next, none older than 90 days (the first older event ends the list). Who reads it is Repo's GET / (its not-found for a repository the caller can't see), as metadata:read was. Not capped at main's 300 newest: the list is keyset-paged with an opaque cursor, so it can't count across pages, and the 90 days bound it instead. Payloads are what the feed keeps (an action, a number and title, a push's ref and tips, a review's state), where main's were whole; a feed kind GitHub has no event for isn't listed.",
@@ -4630,7 +4630,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api.ts:1978",
     check:
       "Legacy POST /api/repos (H6): initial grants may name only agents the creator or owner owns (422 otherwise)",
-    system: "apps/repo/src/repo/repo-messages.ts:405",
+    system: "apps/repo/src/repo/repo-messages.ts:400",
     anchor: 'description: description(body["description"]) ?? null,',
     status: "different",
     how: "[G-rest-110] Creation takes no initial grants (parseCreate reads owner, name, visibility and description only, as A-288 found), so there's nothing to name an agent in; every grant goes through PUT …/collaborators/:username, where H6 holds for everyone. The legacy route itself is 404.",
