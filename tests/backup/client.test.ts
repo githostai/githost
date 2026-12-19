@@ -299,7 +299,7 @@ void test("a backup stopped mid-export drops its export before it exits", async 
     child.kill("SIGTERM");
     assert.equal(await exited, 143, "exits as SIGTERM would");
     assert.ok(
-      seen.includes("DELETE /api/repos/o%2Fn/export/x"),
+      seen.includes("DELETE /api/repos/o/n/export/x"),
       `the export was dropped: ${seen.join(", ")}`,
     );
   } finally {
@@ -342,10 +342,7 @@ void test("a pack that keeps coming short fails its export, and the export is dr
       ),
       /packs\/p\.pack: 4 bytes came, the export lists 10/,
     );
-    assert.ok(
-      seen.includes("DELETE /api/repos/o%2Fn/export/x"),
-      seen.join(", "),
-    );
+    assert.ok(seen.includes("DELETE /api/repos/o/n/export/x"), seen.join(", "));
     assert.equal(seen.filter((x) => x.includes("/object?")).length, 4);
   } finally {
     server.closeAllConnections();
@@ -486,7 +483,7 @@ void test("an export dropped mid-run (a deploy's upgrade) is tried once more on 
     // Both exports are let go; the dropped one's DELETE answers 404, which is fine.
     for (const id of ["first", "second"])
       assert.ok(
-        seen.includes(`DELETE /api/repos/o%2Fn/export/${id}`),
+        seen.includes(`DELETE /api/repos/o/n/export/${id}`),
         seen.join(", "),
       );
   } finally {
@@ -506,11 +503,11 @@ void test("a body that isn't JSON says which call answered it, and how", async (
   });
   try {
     await assert.rejects(
-      client(s.base, "t").json("POST", "/api/repos/o%2Fn/export"),
+      client(s.base, "t").json("POST", "/api/repos/o/n/export"),
       (e: Error) => {
         assert.match(
           e.message,
-          /^POST \/api\/repos\/o%2Fn\/export → 201, 38 bytes/,
+          /^POST \/api\/repos\/o\/n\/export → 201, 38 bytes/,
         );
         assert.match(e.message, /content-length (38|unset)/);
         assert.match(e.message, /: SyntaxError$/);
@@ -549,10 +546,7 @@ void test("a page that doesn't match its digest is fetched once more, and the se
   });
   try {
     assert.deepEqual(
-      await client(s.base, "t").json(
-        "GET",
-        "/api/repos/o%2Fn/export/x/tables/t",
-      ),
+      await client(s.base, "t").json("GET", "/api/repos/o/n/export/x/tables/t"),
       JSON.parse(good),
     );
   } finally {
@@ -588,12 +582,12 @@ void test("a page that misses its digest twice fails, and a start that misses it
   const write = mock.method(process.stderr, "write", () => true);
   try {
     await assert.rejects(
-      client(s.base, "t").json("GET", "/api/repos/o%2Fn/export/x"),
+      client(s.base, "t").json("GET", "/api/repos/o/n/export/x"),
       /digest .{12}… sent, (.{12})… arrived; parses, first NUL none, first invalid UTF-8 none; the egress got \1…, so it changed before the egress$/,
     );
     assert.equal(s.seen.length, 2);
     await assert.rejects(
-      client(s.base, "t").json("POST", "/api/repos/o%2Fn/export"),
+      client(s.base, "t").json("POST", "/api/repos/o/n/export"),
       /digest .* sent, .* arrived; parses, first NUL none, first invalid UTF-8 none; the egress stated none$/,
     );
     assert.equal(s.seen.length, 3);
@@ -622,7 +616,7 @@ void test("an answer that comes in pieces, a pause between, is read whole from i
   try {
     const got = await client(s.base, "t").json<{ id: string; pad: string }>(
       "POST",
-      "/api/repos/o%2Fn/export",
+      "/api/repos/o/n/export",
     );
     assert.equal(got.id, "x");
     assert.equal(got.pad.length, 200_000);
@@ -709,7 +703,7 @@ void test("an export whose start arrived changed drops what it started and start
     );
     assert.equal(posts, 2);
     assert.ok(
-      seen.includes("DELETE /api/repos/o%2Fn/export/e1"),
+      seen.includes("DELETE /api/repos/o/n/export/e1"),
       seen.join(", "),
     );
     assert.ok(

@@ -438,11 +438,7 @@ function rebuildDerived(access: Repo.ContextAccess, now: number): void {
   PullsSql.rebuildVerdicts(sql);
   WatchesSql.rebuildGlobs(sql);
   // Its schedule hooks, from the registration, with their tick: the queue isn't restored.
-  PushHooksSchedule.plan(
-    sql,
-    PushHooksSql.selectRegistration(sql)?.registration ?? null,
-    now,
-  );
+  PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
   for (const base of MergeSql.rebuildOpen(sql))
     MergeOps.baseMoved(access, base, now);
   // The other branches' overlap rows, a page per step.

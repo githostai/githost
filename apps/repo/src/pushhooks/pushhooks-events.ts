@@ -359,9 +359,9 @@ async function receiveEvent(
   const { context } = access;
   const { sql } = context;
   const e = eventAt(context, m);
-  const stored = PushHooksSql.selectRegistration(sql);
-  if (e === null || stored === null || stored.code === null) return;
-  const { registration: reg, code } = stored;
+  const reg = PushHooksSql.selectRegistration(sql);
+  const code = PushHooksSql.selectCode(sql);
+  if (e === null || reg === null || code === null) return;
   const { bundle } = reg;
   if (bundle === null) return;
   const name = nameOf(e.w);
@@ -374,10 +374,13 @@ async function receiveEvent(
   );
   const hookOf = (i: number): string => reg.hooks[i]?.name ?? `#${String(i)}`;
   // Said once, not at each thing a stranger does: it would push every other run out.
-  const skip = (is: readonly number[], why: string): CheckedReaction[] =>
-    is
-      .filter((i) => PushHooksSql.lastOutcome(sql, hookOf(i)) !== "skipped")
+  const skip = (is: readonly number[], why: string): CheckedReaction[] => {
+    if (is.length === 0) return [];
+    const last = PushHooksSql.selectLastOutcomes(sql);
+    return is
+      .filter((i) => last.get(hookOf(i)) !== "skipped")
       .map((i) => nothing(hookOf(i), "skipped", `${why} (said once)`));
+  };
   const standing = EventsSql.standingOf(sql, m);
   const hooks =
     standing === "writer" || standing === "limited"
