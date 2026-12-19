@@ -12704,10 +12704,27 @@ jobs:
         back: paneAt,
         repo: "pt-tools/work",
       });
-      landed = await b.get(
-        must(bad.location ?? undefined, "a second convert's redirect"),
+      expect(
+        bad.status === 422 && shows(bad.html, "Not done."),
+        `an issue converted again: ${bad.status}`,
       );
-      expect(shows(landed.html, "Not done."), "an issue converted again");
+      inBudget(itemAt, bad);
+      // Someone typing in the draft as it was converted: their words come back beside the issue.
+      const late = await b.post(itemAt, {
+        op: "draft",
+        back: paneAt,
+        title: "Sketch the item panel",
+        body: "Typed as it was converted.",
+        was: "0",
+        expect: "1",
+      });
+      expect(
+        late.status === 409 &&
+          shows(late.html, "converted this draft to an issue") &&
+          shows(late.html, "Typed as it was converted."),
+        `typing in a draft that's an issue now: ${late.status}`,
+      );
+      inBudget(itemAt, late);
       const away = await b.get(itemAt);
       expect(away.status === 302, `GET ${itemAt}: ${away.status}`);
       inBudget(itemAt, away);
