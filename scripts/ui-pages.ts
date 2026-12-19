@@ -144,12 +144,6 @@ export function shots(s: Seed): Shot[] {
       title: "Projects: what's linked to orbit, then its project folders",
       path: "/geo/orbit/projects",
     },
-    {
-      id: "issue-file",
-      title:
-        "An issue file's page: orbit's reverse geocoding GA, its children by state, its text and who it's for",
-      path: "/geo/orbit/issues/issues/reverse-ga.md",
-    },
     { id: "branches", title: "Branches", path: "/geo/atlas/branches" },
     { id: "tags", title: "Tags", path: "/geo/atlas/tags" },
     { id: "releases", title: "Releases", path: "/geo/atlas/releases" },
