@@ -1161,6 +1161,55 @@ describe("ingest", () => {
     await other.text();
   });
 
+  it("stalls at an unreadable event, acking the readable prefix but never past it", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+    const renamed = (seq: number, name: string): Ingest.StreamEvent => ({
+      type: "repo/renamed",
+      seq,
+      at: 0,
+      repoId: REPOS.personRepo,
+      name,
+    });
+    // A type this deploy can't classify — a newer producer's event. parseEvent returns null for it.
+    // It might narrow someone's authority (an account/grant, revoke, retire or delete we can't read),
+    // so the stream stops here rather than acking past it and leaving the old, wider authority standing.
+    const unreadable = (seq: number): Ingest.StreamEvent =>
+      ({
+        type: "repo/from-a-newer-deploy",
+        seq,
+        at: 0,
+      }) as unknown as Ingest.StreamEvent;
+    // seq 2 applies and is acked; seq 3 is unreadable, so seq 4 is never reached.
+    expect(
+      await deliver(t, stream, [
+        renamed(2, "kiosk-2"),
+        unreadable(3),
+        renamed(4, "kiosk-4"),
+      ]),
+    ).toEqual({ acked: 2, refused: [] });
+    // seq 4 didn't apply: the name is still what seq 2 set.
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-2" }] });
+    // The unreadable seq is held, not rejected: nothing lands in the refused list.
+    expect(await ok(t, "GET", "/ingest/refused", ADMIN)).toEqual({
+      refused: [],
+      next: null,
+    });
+    // A resend resumes at the readable prefix and stalls at the same seq again: never acked past it.
+    expect(
+      await deliver(t, stream, [
+        renamed(2, "kiosk-2"),
+        unreadable(3),
+        renamed(4, "kiosk-4"),
+      ]),
+    ).toEqual({ acked: 2, refused: [] });
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-2" }] });
+  });
+
   it("replays what it refused once its code changes: only what can't widen reach, and never over a newer one", async () => {
     const t = tenantName("person");
     const stream = { kind: "repo" as const, id: REPOS.personRepo };

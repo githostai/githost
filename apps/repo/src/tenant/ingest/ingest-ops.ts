@@ -1348,10 +1348,27 @@ function applyBatch(
     const now = Date.now();
     for (const { seq, event, raw } of batch.events) {
       if (seq <= acked) continue;
-      const why =
-        event === null
-          ? "unreadable"
-          : refusal(context, batch.stream, epoch, event, now);
+      if (event === null) {
+        // Unreadable: we can't tell whether it narrows someone's authority (an account/grant,
+        // revoke, retire or delete), so acking past it could leave the old, wider authority
+        // standing, silently — the fail-open that AUTHORITY exists to prevent, for an event we
+        // can't even classify. Stop here instead: the readable prefix is acked, this seq stays
+        // unacked, its sender resends it, and a deploy that can read it (or a corrected producer)
+        // carries the stream on. Never skipped.
+        console.error(
+          "tenant t" +
+            String(context.entity.tenantId) +
+            ": stalled at " +
+            batch.stream.kind +
+            " " +
+            String(batch.stream.id) +
+            " seq " +
+            String(seq) +
+            " (unreadable; not acked past)",
+        );
+        break;
+      }
+      const why = refusal(context, batch.stream, epoch, event, now);
       if (why !== undefined) {
         IngestSql.insertRejected(context.sql, batch.stream, seq, now, raw);
         RetentionOps.written(context, now);
@@ -1365,7 +1382,8 @@ function applyBatch(
             " seq " +
             String(seq) +
             " (" +
-            (event === null ? "" : event.type + ": ") +
+            event.type +
+            ": " +
             why +
             ")",
         );
