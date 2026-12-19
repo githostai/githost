@@ -3844,22 +3844,69 @@ describe("the agents' channel and the wake", () => {
     const d = ready.delivery;
     expect(d.threads).toHaveLength(1);
     expect(d.threads[0]).toMatchObject({ reason: "mention", unread: true });
-    // Unacked past its lease, it's offered again, with the same id.
+    // Not said twice on one channel; unacked for two minutes, the next is offered it, with the same id.
     await settle(name, 5 * 60_000);
-    await until(() => frames.length >= 3);
-    const again = frames[2];
+    expect(frames).toHaveLength(2);
+    const next = await openChannel(name);
+    await until(() => next.frames.length >= 2);
+    const again = next.frames[1];
     expect(again?.kind === "ready" ? again.delivery.deliveryId : null).toBe(
       d.deliveryId,
     );
     await ok(name, "POST", "/deliveries/" + d.deliveryId + "/ack", as("agent"));
     await ok(name, "POST", "/deliveries/" + d.deliveryId + "/ack", as("agent"));
     await settle(name, 5 * 60_000);
-    expect(frames).toHaveLength(3);
+    expect(next.frames).toHaveLength(2);
     expect(await statsOf(name, "agent")).toMatchObject({
       delivered: 1,
       taken: 1,
       takes: 1,
     });
+    ws.close(1000, "done");
+    next.ws.close(1000, "done");
+  });
+
+  it("remembers what it handed over past a hibernation, and offers it again under the same id when that's lost", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    /** Its memory goes, as at a hibernation or an eviction; a channel's attachment stays. */
+    const forget = (): Promise<void> =>
+      runInDurableObject(stubOf(name), (d: InboxDomain) => {
+        if (d.context !== undefined) delete d.context.handed;
+      });
+    const take = async (): Promise<string | undefined> => {
+      const taken = (await ok(
+        name,
+        "POST",
+        "/deliveries/take",
+        as("agent"),
+      )) as Inbox.TakeAnswer;
+      return taken.delivery?.deliveryId;
+    };
+    const ack = (id: string | undefined): Promise<unknown> =>
+      ok(name, "POST", "/deliveries/" + String(id) + "/ack", as("agent"));
+    await deliver(name, delivery(1, { event: "m1" }));
+    await settle(name);
+    const first = await take();
+    expect(first).toBeDefined();
+    // Nothing remembers it: offered again, the same.
+    await forget();
+    expect(await take()).toBe(first);
+    // The next poll's channel does, past the hibernation: not offered twice, and its ack is heard.
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    expect(frames[0]).toEqual({ kind: "hello", pending: 0 });
+    await forget();
+    expect(await take()).toBeUndefined();
+    await ack(first);
+    expect(await statsOf(name, "agent")).toMatchObject({ taken: 1, takes: 1 });
+    await forget();
+    await settle(name, 5 * 60_000);
+    expect(await take()).toBeUndefined();
+    expect(frames).toHaveLength(1);
     ws.close(1000, "done");
   });
 
