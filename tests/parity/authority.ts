@@ -2278,7 +2278,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1275",
       check:
         "POST /api/principals and /api/users (make an agent under any owner, or a person) are for site administrators only, never on a fine-grained token (api.ts:1169).",
-      system: "apps/api/src/rest/legacy-accounts-ops.ts:322",
+      system: "apps/api/src/rest/legacy-accounts-ops.ts:333",
       anchor: "const { caller, req } = await siteAdmin(call);",
       status: "same",
       how: "postPrincipal runs siteAdmin before it reads the body: a person on their own full credential (403 for an agent, a connector or a fine-grained token), whom auth says is a site administrator. A person gets no token at all, only a sign-in link, where main answered a full one. There's no POST /api/users: /api/principals with kind user is the one path.",
