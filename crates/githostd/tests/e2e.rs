@@ -139,7 +139,12 @@ fn start_program(
     } else {
         format!("{}:{all}", bin.display())
     };
-    let child = Command::new(exe)
+    let mut run = Command::new(exe);
+    // `"person"` among the knobs is the person's own home folder, with a Claude Code of theirs.
+    if let Some(person) = knobs["person"].as_str() {
+        run.env("HOME", person);
+    }
+    let child = run
         .args(["run", "--home"])
         .arg(&home)
         .env("PATH", path)
@@ -1384,6 +1389,106 @@ fn a_lost_answer_is_given_again_before_any_more_work_is_asked_for() {
     }
 }
 
+/// A person's computer stops with two agents running, githostd and Claude Code with it: one in the
+/// middle of its turn, one at rest after answering. The githostd that starts next tells githost the
+/// first was cut off by its machine (`machine-stopped`), so githost wakes it to carry on, and the
+/// second only that it's asleep, so nothing wakes it for a turn it had finished.
+#[test]
+fn a_turn_its_computer_stopped_under_is_told_apart_from_an_agent_at_rest() {
+    let fake = Fake::start();
+    fake.agent("erin", "x");
+    fake.agent("fern", "y");
+    let mut r = start_runner(&fake, json!({}), json!({}));
+    for (login, script) in [
+        ("erin", json!({ "busyMs": 600_000 })),
+        ("fern", json!({ "stayAlive": true })),
+    ] {
+        std::fs::create_dir_all(r.home.join("agents").join(login)).unwrap();
+        std::fs::write(
+            r.home.join("agents").join(login).join(".fake-claude.json"),
+            script.to_string(),
+        )
+        .unwrap();
+    }
+    fake.push_job(
+        json!({ "id": "e1", "kind": "start", "agent": { "login": "erin" }, "session": "s-erin" }),
+    );
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": { "login": "fern" }, "session": "s-fern" }),
+    );
+    assert_eq!(ack_of(&fake, "e1", 60)["ok"], true);
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let roster = |home: &Path| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(home.join("claude/fake/roster.json")).unwrap())
+            .unwrap()
+    };
+    // fern has answered and waits, its process still up; erin is still at work.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let rows = roster(&r.home);
+        let idle = rows.as_array().unwrap().iter().any(|x| {
+            x["cwd"].as_str().is_some_and(|c| c.ends_with("/fern")) && x["status"] == "idle"
+        });
+        if idle {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "fern never answered: {rows}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+
+    // The computer stops: githostd and both sessions' processes go at once.
+    unsafe { libc::kill(r.child.id() as i32, libc::SIGKILL) };
+    let _ = r.child.wait();
+    for x in roster(&r.home).as_array().unwrap() {
+        if let Some(pid) = x["pid"].as_i64() {
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        }
+    }
+    let home = std::mem::replace(
+        &mut r.home,
+        PathBuf::from("/nonexistent-kept-for-the-restart"),
+    );
+    let r2 = start_runner_in(home, &fake, json!({}), json!({}));
+    // Its asleep: a running one may have been said before the stop.
+    let told = |session: &str| {
+        fake.wait_call(60, |c| {
+            c.0 == "POST"
+                && c.1 == format!("/api/runner/sessions/{session}/state")
+                && c.2["state"] == "asleep"
+        })
+        .2
+    };
+    let erin = told("s-erin");
+    assert_eq!(
+        (&erin["state"], &erin["status"], &erin["cause"]),
+        (
+            &json!("asleep"),
+            &json!("waiting"),
+            &json!("machine-stopped")
+        ),
+        "{erin}"
+    );
+    assert!(erin.get("why").is_none(), "{erin}");
+    let fern = told("s-fern");
+    assert_eq!(fern["state"], "asleep", "{fern}");
+    assert!(
+        fern.get("cause").is_none() && fern.get("why").is_none(),
+        "{fern}"
+    );
+    let st: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(r2.home.join("state.json")).unwrap()).unwrap();
+    assert_eq!(
+        (
+            &st["sessions"]["s-erin"]["cut"],
+            &st["sessions"]["s-fern"]["cut"]
+        ),
+        (&json!(true), &json!(false)),
+    );
+}
+
 /// On a socket, githost hands what it holds unanswered the moment it's accepted. A job done here whose
 /// answer was lost is answered then, before anything else handed runs, and isn't run again: at
 /// githostd's start, and when the socket comes back.
@@ -1709,7 +1814,7 @@ fn a_turn_the_gateway_refused_at_the_budget_says_so_as_it_sleeps() {
     let (_, _, said) = fake.wait_call(60, |c| {
         c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
     });
-    assert_eq!(said["cause"], "budget-spent", "{said}");
+    assert_eq!(said["cause"], "budget", "{said}");
     let why = said["why"].as_str().unwrap_or_default();
     assert!(why.contains("budget is spent"), "{said}");
     assert!(!why.contains("API Error"), "the harness's words: {said}");
@@ -2359,6 +2464,88 @@ fn a_session_under_remote_control_says_so_at_each_launch_and_needs_the_plugin() 
         "{}",
         roster(&r)
     );
+}
+
+/// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote
+/// Control, githostd stops a daemon that has ambient capabilities, since no sandbox starts under one:
+/// its own Claude Code's, never the person's, whose sessions would all end with it.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_claude_codes_daemon_is_left_alone() {
+    let person = home();
+    std::fs::create_dir_all(person.join(".claude")).unwrap();
+    let said = person.join("pid");
+    // A process with an ambient capability, as a container's all have. Only root can make one.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let mut other = Command::new("sudo")
+        .args(["-n", "setpriv", "--clear-groups"])
+        .args([format!("--reuid={uid}"), format!("--regid={gid}")])
+        .args(["--inh-caps=+net_raw", "--ambient-caps=+net_raw"])
+        .args(["sh", "-c", "echo $$ > \"$1\"; exec sleep 600", "sh"])
+        .arg(&said)
+        .stdin(Stdio::null())
+        .spawn()
+        .ok();
+    let pid = (0..100).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::read_to_string(&said)
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
+    });
+    let Some(pid) = pid else {
+        if let Some(c) = other.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        let _ = std::fs::remove_dir_all(&person);
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI can sudo, and no daemon was made"
+        );
+        eprintln!("not run: a process with ambient capabilities takes sudo and setpriv");
+        return;
+    };
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let caps = status
+        .lines()
+        .find_map(|l| l.strip_prefix("CapAmb:"))
+        .unwrap();
+    assert!(caps.trim().contains(|c| c != '0'), "it has none: {caps}");
+    let lock = json!({ "pid": pid }).to_string();
+    std::fs::write(person.join(".claude/daemon.lock"), &lock).unwrap();
+
+    let fake = Fake::start();
+    fake.agent("rhea", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "wake_check_secs": 15 }),
+        json!({ "person": person }),
+    );
+    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
+    std::fs::write(
+        r.home.join("agents/rhea/.fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" });
+    fake.push_job(job("d1", "start"));
+    let a = ack_of(&fake, "d1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(alive(pid), "githostd stopped the person's own daemon");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-rhea-1/state" && c.2["state"] == "asleep"
+    });
+
+    // The same process as its own Claude Code's daemon: stopped, so the lock is what tells them apart.
+    std::fs::write(r.home.join("claude/daemon.lock"), &lock).unwrap();
+    fake.push_job(job("d2", "wake"));
+    let a = ack_of(&fake, "d2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(!alive(pid), "its own daemon kept its capabilities");
+    let _ = other.unwrap().wait();
+    let _ = std::fs::remove_dir_all(&person);
 }
 
 /// An agent's container: the real binary as the container runs it, its whole home a folder the test

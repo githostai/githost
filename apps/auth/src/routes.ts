@@ -809,6 +809,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/runner/link",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 0,
+    rows: { read: 10, written: 1 },
     summary:
       "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
   },
