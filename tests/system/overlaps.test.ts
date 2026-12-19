@@ -23,7 +23,7 @@ const OPEN = 500;
 const PER_PUSH = 20;
 /** Rows a read of the branches' rows may read: the page of 100, one more to know of older ones, its own. */
 const PAGE_ROWS = 103;
-/** Rows one step of a check or a sweep may read on average, its queue message's own included. */
+/** Rows one step of a sweep may read on average, its queue message's own included. */
 const STEP_ROWS = 160;
 
 const tmp = mkdtempSync(join(tmpdir(), "overlaps-"));
@@ -455,21 +455,21 @@ void describe("overlaps, used", () => {
     }
     const part = (got: readonly Use[], type: string) =>
       got.flatMap((u) => u.parts[`message ${type}`] ?? []);
-    // One check in pages of 100: no step reads more with more open. And of 500 branches, the push to
-    // main measures the one whose file it changed.
-    const checks = part(opened, "overlaps/check");
+    // The check is made with the merge/compute, from the one page: no step of its own follows.
+    ok(opened.some((u) => u.parts["message merge/compute"] !== undefined));
+    equal(part(opened, "overlaps/check").length, 0);
+    const compared = inBranches(opened).read;
+    ok(compared <= 2 * PAGE_ROWS, `the check read ${String(compared)}`);
+    // Of 500 branches, the push to main measures the one whose file it changed, and walks none.
     const touched = part(swept, "overlaps/touched");
+    console.log(`measured again ${JSON.stringify(touched)}`);
     equal(part(swept, "overlaps/sweep").length, 0);
     equal(
       touched.reduce((n, p) => n + p.runs, 0),
       1,
     );
-    console.log(
-      `check steps ${JSON.stringify(checks)}\nmeasured again ${JSON.stringify(touched)}`,
-    );
-    ok(checks.length > 0);
     // An alarm that ran several steps reports them together, so each is held to its steps' mean.
-    for (const p of [...checks, ...touched])
+    for (const p of touched)
       ok(
         p.runs > 0 && p.read <= p.runs * STEP_ROWS,
         `${String(p.runs)} steps read ${String(p.read)}`,

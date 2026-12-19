@@ -487,9 +487,14 @@ describe("overlaps: the words (pure)", () => {
   it("names at most five in the title and counts the rest", () => {
     const me = row({ paths: ["f.ts"] });
     const others = Array.from({ length: 30 }, (_, i) =>
-      row({ ref: "refs/heads/o" + String(i), pull: 100 + i, paths: ["f.ts"] }),
+      row({
+        ref: "refs/heads/o" + String(i).padStart(2, "0"),
+        pull: 100 + i,
+        paths: ["f.ts"],
+      }),
     );
-    const t = OverlapsOps.tallied(me, others);
+    // Named by ref, whatever order they were pushed in.
+    const t = OverlapsOps.tallied(me, others.toReversed());
     expect(t.found).toHaveLength(Overlaps.LISTED);
     expect(t.more).toBe(30 - Overlaps.LISTED);
     expect(OverlapsOps.outputOf(me, t, false, () => null).title).toBe(
