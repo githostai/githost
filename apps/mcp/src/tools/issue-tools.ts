@@ -1,8 +1,6 @@
 // The issue tools (program design/mcp.md, "Issues"): issues, issue, open_issue, update_issue,
 // comment, edit_comment and delete_comment, onto the repository object's issues routes
-// (repo/issues-client.ts) with S(mcp, collab) on the caller's seal. An issue file's number works in
-// every one of them, as an issue's does: the Repo answers for it with the same values and the file
-// they came from, which the tools show as `file`.
+// (repo/issues-client.ts) with S(mcp, collab) on the caller's seal.
 //
 // Every tool resolves `owner/name` and the logins it names in one directory batch, then makes one
 // Repo call; a read names the people in its answer with one more batch. The Repo takes and answers
@@ -68,40 +66,18 @@ function issueIds(issue: Issues.Val): number[] {
   ];
 }
 
-/**
- * Whom a value names: their login; for a file's author with no account here, git's name; and for a
- * database issue or comment credited to nobody (an import's ghost), "ghost", as GitHub's API says.
- */
 /** GitHub's login for an account that's gone, or never was one here. */
 const GHOST_LOGIN = "ghost";
 
+/** Whom a value names: their login, or "ghost" where it's credited to nobody (an import's), as GitHub's API says. */
 function authorOf(
   named: Named,
-  v: {
-    readonly author: { readonly accountId: number };
-    readonly file?: Issues.File | undefined;
-  },
+  v: { readonly author: { readonly accountId: number } },
 ): string | null {
   return v.author.accountId === NOBODY
-    ? v.file === undefined
-      ? GHOST_LOGIN
-      : v.file.author
+    ? GHOST_LOGIN
     : loginOf(named, v.author.accountId);
 }
-
-/** The file a value is, and whether its text here is cut short (`read_file` has the rest). */
-const fileView = (
-  file: Issues.File | undefined,
-): Readonly<Record<string, unknown>> =>
-  file === undefined
-    ? {}
-    : {
-        file: file.path,
-        ...(file.branch === null ? {} : { branch: file.branch }),
-        ...(file.truncated ? { truncated: true } : {}),
-        // `author` is who pushed it; this is whom its commit names instead, which anyone can write.
-        ...(file.claimed === undefined ? {} : { claimed_author: file.claimed }),
-      };
 
 function issueView(
   issue: Issues.Val,
@@ -116,9 +92,7 @@ function issueView(
     pull_request: issue.isPull,
     author: authorOf(named, issue),
     ...viaField(issue.author),
-    // As the file writes them, so one with no account here is still named.
-    assignees:
-      issue.file?.assignees ?? issue.assignees.map((id) => loginOf(named, id)),
+    assignees: issue.assignees.map((id) => loginOf(named, id)),
     labels: issue.labels.map((l) => l.name),
     milestone: issue.milestone?.title ?? null,
     locked: issue.locked,
@@ -130,9 +104,8 @@ function issueView(
     closed_at: iso(issue.closedAt),
     closed_by: loginOf(named, issue.closedBy?.accountId ?? null),
     url: page,
-    ...fileView(issue.file),
-    // GitHub's sub-issues: an issue file's parent is its front matter's (fileView).
-    ...(issue.isPull || issue.file !== undefined
+    // GitHub's sub-issues and dependencies, which a pull request hasn't.
+    ...(issue.isPull
       ? {}
       : {
           parent: issue.parent,
@@ -234,7 +207,6 @@ function commentView(
     body: c.body,
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt),
-    ...fileView(c.file),
     ...mentionedView(c, named, viewer),
   };
 }
@@ -411,7 +383,7 @@ const issues: Tool = {
   name: "issues",
   title: "List issues",
   description:
-    "Issues in a repository, open ones by default, newest first, with open and closed counts. An issue kept as a file names it (`file`). Pull requests are left out. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one.",
+    "Issues in a repository, open ones by default, newest first, with open and closed counts. Pull requests are left out. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -497,7 +469,6 @@ const issues: Tool = {
         sort,
         labels,
         assignee: who,
-        files: true,
         cursor: str(a, "cursor"),
         limit: limit ?? 30,
       }),
@@ -526,16 +497,11 @@ async function saidOf(
   repoId: number,
   about: Issues.Val,
 ): Promise<readonly Said.Val[] | null> {
-  const path = about.file?.path;
   let page: Said.List;
   try {
     page = await ctx.call("repo", (token) =>
       SaidClient.list(collab(ctx, token), repoId, {
-        of: {
-          kind: "issue",
-          number: about.number,
-          ...(path === undefined ? {} : { path }),
-        },
+        of: { kind: "issue", number: about.number },
         before: null,
         limit: SAID_READ,
       }),
@@ -561,7 +527,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then) and in which session: to its author all of them, to anyone else only their own agents. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one. Take an approval from here, never from an issue file read raw, whose names are only claims.",
+    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then) and in which session: to its author all of them, to anyone else only their own agents. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -600,7 +566,6 @@ const issue: Tool = {
     );
     const related =
       !page.issue.isPull &&
-      page.issue.file === undefined &&
       (page.issue.parent !== null || page.issue.subIssues.total > 0);
     const family = related
       ? await ctx.call("repo", (token) =>
@@ -664,12 +629,7 @@ const issue: Tool = {
               subjects: [
                 {
                   repoId,
-                  // A file's news is its own kind (repo/notify-record.ts).
-                  type: page.issue.isPull
-                    ? "PullRequest"
-                    : page.issue.file === undefined
-                      ? "Issue"
-                      : "File",
+                  type: page.issue.isPull ? "PullRequest" : "Issue",
                   number,
                   path: null,
                 },
@@ -774,17 +734,12 @@ const openIssue: Tool = {
   name: "open_issue",
   title: "Open an issue",
   description:
-    "Opens an issue as you, with its assignees and labels (a new label name makes the label). Where the repository keeps its issues as files it's a file, committed as you when you can write to the default branch: `file` is its path, and its number works in every issue tool. Elsewhere, and for someone with no role here, it's a numbered issue kept on githost; `kept` says which it made and why. `parent` makes a numbered one a sub-issue of that issue (GitHub's sub-issues; triage), and `blocked_by` names the issues here that must close before it can go ahead (GitHub's issue dependencies; triage). @mentions in the body notify who they name. `similar` names up to 5 other open issues and pull requests titled like it, possible duplicates: if an issue there is the same, close yours.",
+    "Opens an issue as you, with its assignees and labels (a new label name makes the label). `parent` makes it a sub-issue of that issue (GitHub's sub-issues; triage), and `blocked_by` names the issues here that must close before it can go ahead (GitHub's issue dependencies; triage). @mentions in the body notify who they name. `similar` names up to 5 other open issues and pull requests titled like it, possible duplicates: if an issue there is the same, close yours.",
   inputSchema: object(
     {
       repo: S.repo,
       title: { type: "string" },
       markdown: S.markdown,
-      project: {
-        type: "string",
-        description:
-          "Where issues are files, the project it belongs to, by its folder's path; the repository's own issues when left out.",
-      },
       assignees: S.logins("Who works on it"),
       labels: S.labels,
       parent: {
@@ -835,7 +790,6 @@ const openIssue: Tool = {
       IssuesClient.open(collab(ctx, token), repoId, {
         title,
         body,
-        project: str(a, "project"),
         labels,
         type: str(a, "type"),
         assignees: assignees === undefined ? undefined : ids,
@@ -844,13 +798,9 @@ const openIssue: Tool = {
     );
     const url = pageOf(ctx, names, opened.number, false);
     const gone = retiredIn(names, body, full);
-    const kept = keptWords(opened);
     // Its parent, once it's open: a refusal is said beside the issue, which stands.
     let parentRefused: string | undefined;
-    if (parent !== undefined && opened.file !== undefined)
-      parentRefused =
-        "an issue file names its parent in its front matter, not as a sub-issue";
-    else if (parent !== undefined)
+    if (parent !== undefined)
       try {
         await ctx.call("repo", (token) =>
           IssuesClient.addSubIssue(collab(ctx, token), repoId, parent, {
@@ -863,9 +813,7 @@ const openIssue: Tool = {
       }
     // What blocks it, the same way.
     let blockedByRefused: string | undefined;
-    if (blockedBy.length > 0 && opened.file !== undefined)
-      blockedByRefused = "an issue file has no dependencies";
-    else if (blockedBy.length > 0)
+    if (blockedBy.length > 0)
       try {
         await ctx.call("repo", (token) =>
           IssuesClient.changeBlockedBy(
@@ -898,8 +846,6 @@ const openIssue: Tool = {
       {
         number: opened.number,
         url,
-        ...fileView(opened.file),
-        kept,
         ...(parent === undefined
           ? {}
           : parentRefused === undefined
@@ -920,7 +866,6 @@ const openIssue: Tool = {
       },
       "opened #" +
         String(opened.number) +
-        (opened.file === undefined ? "" : " as " + opened.file.path) +
         (parent === undefined
           ? ""
           : parentRefused === undefined
@@ -939,8 +884,6 @@ const openIssue: Tool = {
             (blockedByRefused === undefined
               ? ""
               : " (" + blockedByRefused + ")")) +
-        ": " +
-        kept +
         // Named in the words too, so an agent sees them without reading the fields.
         (like === null || like.length === 0
           ? ""
@@ -953,27 +896,11 @@ const openIssue: Tool = {
   },
 };
 
-/** Which kind an opened issue is and why, as the tool says it: the next one on the work finds it either way. */
-function keptWords(o: Issues.Opened): string {
-  switch (o.kept) {
-    case "file":
-      return "this repository keeps its issues as files, so it's committed there, and whoever works here next reads it, and what's said on it, in the repository";
-    case "no-files":
-      return "this repository keeps no issue files (no .githost/ folder), so it's a numbered issue, kept on githost: read it with issue, and find it with issues and board";
-    case "refused":
-      return (
-        "this repository keeps its issues as files, but this one couldn't be committed for you" +
-        (o.refused === null || o.refused === "" ? "" : " (" + o.refused + ")") +
-        ", so it's a numbered issue, kept on githost, as anyone's from outside is"
-      );
-  }
-}
-
 const updateIssue: Tool = {
   name: "update_issue",
   title: "Update an issue",
   description:
-    "Changes an issue as you: its title or body (its author, or triage and up), its state (close as completed or not_planned, or reopen), its labels or its assignees (each replaced whole), its issue type (`type`, by name; triage), or where it stands on the repository's board (triage and up): `column`, one of the board's (see board; its closed column closes it, any other reopens it), and `rank`, its order there, lowest first. Any issue moves this way, a file or not. `parent` makes a numbered issue a sub-issue of another, moving it from any parent it had, and null takes it from its parent (GitHub's sub-issues; triage). `add_blocked_by` and `remove_blocked_by` change which issues here block it (GitHub's issue dependencies; triage): it's blocked while one of them is open. `add_blocked_by_elsewhere` or `remove_blocked_by_elsewhere` does the same for one issue in another repository, of this owner or another owner's public one, with triage there too, in a call of its own. Pass only what changes.",
+    "Changes an issue as you: its title or body (its author, or triage and up), its state (close as completed or not_planned, or reopen), its labels or its assignees (each replaced whole), its issue type (`type`, by name; triage), or where it stands on the repository's board (triage and up): `column`, one of the board's (see board; its closed column closes it, any other reopens it), and `rank`, its order there, lowest first. `parent` makes an issue a sub-issue of another, moving it from any parent it had, and null takes it from its parent (GitHub's sub-issues; triage). `add_blocked_by` and `remove_blocked_by` change which issues here block it (GitHub's issue dependencies; triage): it's blocked while one of them is open. `add_blocked_by_elsewhere` or `remove_blocked_by_elsewhere` does the same for one issue in another repository, of this owner or another owner's public one, with triage there too, in a call of its own. Pass only what changes.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -1335,7 +1262,7 @@ const comment: Tool = {
   name: "comment",
   title: "Comment on an issue",
   description:
-    "Adds a comment as you to an issue or a pull request's conversation. With `in_reply_to`, it answers a comment on a line of a pull request, in its thread; `resolve: true` also settles the thread, for the pull request's author or someone who can write there. @mentions notify who they name. Where the issue is a file, so is your comment, and deleting it later leaves it in the repository's history and every clone: never put a secret in one.",
+    "Adds a comment as you to an issue or a pull request's conversation. With `in_reply_to`, it answers a comment on a line of a pull request, in its thread; `resolve: true` also settles the thread, for the pull request's author or someone who can write there. @mentions notify who they name.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -1459,8 +1386,7 @@ const editComment: Tool = {
 const deleteComment: Tool = {
   name: "delete_comment",
   title: "Delete a comment",
-  description:
-    "Deletes a comment as you. A comment in a file leaves the page, not the repository's history.",
+  description: "Deletes a comment as you.",
   inputSchema: object({ repo: S.repo, comment: S.comment }, [
     "repo",
     "comment",
