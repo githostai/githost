@@ -900,8 +900,8 @@ const HL_WAITING: usize = 8 * 1024 * 1024;
 
 /// The blobs waiting to be highlighted, across the engine: the newest page's first, as it's the one
 /// somebody is looking at, and its smallest first, so as many files as can be have colors soonest.
-/// They're highlighted on at most one thread a core, since more finish nothing sooner, and at the
-/// priority of everything else: below it, a busy engine (a repack, a clone) hardly reached them.
+/// They're highlighted on at most one thread a core, since more finish nothing sooner, each a
+/// little below everything else (HL_NICE).
 struct HlLine {
     most: usize,
     state: std::sync::Mutex<HlWaiting>,
@@ -954,6 +954,8 @@ impl HlLine {
 
     /// Highlight what waits, in order, until nothing does.
     fn work(&self) {
+        #[cfg(target_os = "linux")]
+        super::search::nice_thread(HL_NICE);
         loop {
             let mut s = self.state();
             let Some(j) = s.jobs.pop_front() else {
@@ -980,6 +982,11 @@ impl HlLine {
     }
 }
 
+/// The nice value blobs are highlighted at: about a quarter of a core that one other thread keeps
+/// busy, so a clone or a repack loses little to it. At 19 such a thread left it next to nothing, and
+/// a busy engine's pages stayed plain.
+#[cfg(target_os = "linux")]
+const HL_NICE: i32 = 5;
 /// How long a response waits for its highlighting (`DiffHl::prewarm`).
 const HL_WAIT: std::time::Duration = std::time::Duration::from_millis(1_000);
 
