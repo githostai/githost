@@ -10,8 +10,7 @@ githost runs entirely on Cloudflare, on an account of yours: Workers, Durable Ob
 Queues and Containers. Containers need the Workers Paid plan. githost answers on a hostname of
 yours, so its domain has to be a zone on the same account.
 
-One command, `pnpm selfhost`, creates what an instance needs and deploys it, and
-`pnpm selfhost --plan` checks all of it first without creating anything.
+One command, `pnpm selfhost`, creates what an instance needs and deploys it.
 [Deploying](deploy.md) has the steps, from a fresh clone. In short, you need:
 
 - Node 24.15 or later, and pnpm 12.29.0 through corepack;

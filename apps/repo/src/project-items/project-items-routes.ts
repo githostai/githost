@@ -71,10 +71,10 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/project-items/:number(\\d+)/:projectId(\\d+)",
     accepts: [PROJECT_ITEMS],
-    // can() 2, only with `close`.
+    // can() 2, only with `close` or `reopen`.
     subrequests: 2,
     summary:
-      'A Project telling its item\'s Status {itemId, status: {optionId, name} | null, close}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its "Auto-close issue" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). Projects.StatusTold {autoClose}: closed, refused (the Status is kept and the issue stays open), or null for nothing to close.',
+      "A Project telling its item's Status {itemId, status: {optionId, name} | null, close, reopen}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its \"Auto-close issue\" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). With `reopen` (that close's closedAt: Undo), the issue is reopened by the person, under the same rule, while nothing about it has changed since. Projects.StatusTold {autoClose, reopened, issue}: closed or refused (the Status is kept either way), reopened, changed or refused, each null for nothing to do; and the issue's state after.",
   },
   {
     aspect: "project-items",
