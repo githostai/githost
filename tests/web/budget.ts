@@ -93,8 +93,10 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/queue/[...branch].astro": 6, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
   "[owner]/[repo]/releases/index.astro": 9, // GET …/releases as html+json (notes rendered in the same call), plus the shell's and page's fixed calls
   "[owner]/[repo]/releases/new.astro": 12, // the repository (2), a preview (3) or a save (1), then the branches and tags (2); plus the shell's fixed calls
-  "[owner]/[repo]/releases/edit/[...tag].astro": 12, // the repository (2), then the release, the latest, and the branches and tags (4), or a preview (3), or a save (1, 2 when someone changed it) and the branches and tags (2); plus the shell's fixed calls
+  "[owner]/[repo]/releases/edit/[...tag].astro": 12, // the repository (2), then the release, the latest, and the branches and tags (4), or a preview (3), or a save (1, 2 when someone changed it) and the branches and tags, and its files (3); plus the shell's fixed calls
   "[owner]/[repo]/releases/tag/[...tag].astro": 10, // the release by tag (html+json), the tag's commit (one commits call), plus the shell's and page's fixed calls
+  "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
+  "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2
   "[owner]/[repo]/people.astro": 6, // GET …/collaborators?affiliation=all (a page of 100 with sources, one call), plus the shell's and page's fixed calls
   "[owner]/[repo]/tags.astro": 7, // GET /api/repos/:repo/tags (tags, dates and releases in one call), plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 11, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
