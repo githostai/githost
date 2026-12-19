@@ -9,7 +9,7 @@ order: 5
 What githost keeps, for how long, and what happens to what you delete. One rule decides most of it:
 
 - **The work, and the record of who did it, are kept forever.** That covers commits, the ref log,
-  issues, pull requests, reviews, comments, decisions, releases, and each CI run's jobs and results.
+  issues, pull requests, reviews, comments, releases, and each CI run's jobs and results.
 - **What only notifies or helps debug expires.**
 
 ## What you delete or replace

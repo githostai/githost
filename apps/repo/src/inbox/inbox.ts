@@ -1,12 +1,13 @@
 // The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
-// watches, open decisions, involvement search, mutes and push devices. The shapes are the
+// watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
 // repository ids instead of logins. A front shows names by resolving the ids in one directory read.
 
 import type * as Shapes from "@githost/github-shapes/notifications";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
 import type { StandIn } from "@githost/directory/read";
+import type * as Inbound from "@githost/lib/inbound";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { Role } from "../repo/actions.ts";
 
@@ -466,30 +467,6 @@ interface Watch extends WatchCopy {
   readonly lastRangAt: number | null;
 }
 
-/** `POST /feed`: open decisions asked of the principal, from Repo's record (versioned per path). */
-interface DecisionEntry {
-  readonly repoId: number;
-  readonly path: string;
-  readonly v: number;
-  readonly open: boolean;
-  readonly askedAt: number;
-  readonly card: Readonly<Record<string, unknown>>;
-}
-
-interface FeedBody {
-  readonly decisions: readonly DecisionEntry[];
-}
-
-interface DecisionsAnswer extends Withheld {
-  readonly decisions: readonly DecisionEntry[];
-  readonly total: number;
-}
-
-interface DecisionReposAnswer {
-  readonly repoIds: readonly number[];
-  readonly more: boolean;
-}
-
 interface InvolvedQuery {
   readonly q: string;
   readonly cursor: string | null;
@@ -626,6 +603,10 @@ type WakeMessage =
       readonly agentId: number;
       /** ≤ 100 ids. */
       readonly authors: readonly number[];
+      /** What its first author wrote that waits (lib's Inbound.WakeMessage, as `asked` is). */
+      readonly from?: Inbound.WakeFrom | undefined;
+      /** The newest its owner, or someone in its chain, addressed to it. */
+      readonly asked?: Inbound.WakeAsked | undefined;
       readonly reasons: readonly string[];
       readonly at: number;
     }
@@ -652,11 +633,6 @@ interface PageQuery {
   readonly limit: number;
   /** Items to pass over first; 0 when absent. */
   readonly skip?: number | undefined;
-}
-
-interface DecisionsQuery extends PageQuery {
-  /** Only these repositories; empty: all. */
-  readonly repoIds: readonly number[];
 }
 
 /** A repository the principal watches, and since when: its copy of the Repo's row. */
@@ -779,7 +755,6 @@ export type {
   RetiredBody,
   InboxDomainAccess as DomainAccess,
   PageQuery,
-  DecisionsQuery,
   RepoSubscription,
   SubscriptionsAnswer,
   WatchesAnswer,
@@ -823,10 +798,6 @@ export type {
   DoneFacet,
   WatchCopyRef,
   Watch,
-  DecisionEntry,
-  FeedBody,
-  DecisionsAnswer,
-  DecisionReposAnswer,
   InvolvedQuery,
   InvolvedAnswer,
   MuteKind,

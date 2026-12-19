@@ -89,7 +89,6 @@ function withEngine(
   access: Repo.ContextAccess,
   engine: Engine.Port,
   codeOwners?: Repo.Context["ports"]["directory"]["codeOwners"],
-  ended?: Repo.Context["ports"]["directory"]["ended"],
 ): Repo.ContextAccess {
   const { context } = access;
   return {
@@ -102,7 +101,6 @@ function withEngine(
         directory: {
           ...context.ports.directory,
           ...(codeOwners === undefined ? {} : { codeOwners }),
-          ...(ended === undefined ? {} : { ended }),
         },
       },
     },

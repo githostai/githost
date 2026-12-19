@@ -1,18 +1,34 @@
-// Waking an agent whose session isn't listening (the gateway's events/wake.ts). The rule:
+// Waking an agent whose session isn't listening (the gateway's events/wake.ts; MECHANISMS.md §6,
+// "How delivery costs nothing while idle"). The rule:
 //
 //   while a settled line ready for the agent (a reason github-shapes' READY_FOR_YOU names, or a
-//   comment that asks it to look now) is unacked (ready, or leased to a delivery never acked), no
-//   channel is open and none closed within WAKE_AFTER_MS, the agent is woken, whoever caused the
-//   line: one message on the wake queue. Its own act alone is no news to it, unless it's its message
-//   to itself or the answer to its watch. If nothing listens after a wake, it's said again with
-//   backoff (REWAKE_MS doubling, at most WAKE_TRIES times), and sooner (WAKE_AFTER_MS) when something
-//   waits that the last one didn't name: a new author or reason, or a line settled since (a second
-//   message from the same person, after a wake its runner refused, wakes it again, however many tries
-//   the first had).
+//   comment that asks it to look now) is unacked (ready, or leased to a delivery never acked) and no
+//   channel is open, the agent is woken, whoever caused the line: one message on the wake queue. Its
+//   own act alone is no news to it, unless it's its message to itself or the answer to its watch. If
+//   nothing listens after a wake, it's said again with backoff (REWAKE_MS doubling, at most WAKE_TRIES
+//   times), and sooner (WAKE_AFTER_MS) when something waits that the last one didn't name: a new
+//   author or reason, or a line settled since (a second message from the same person, after a wake its
+//   runner refused, wakes it again, however many tries the first had).
 //
 // A line only others asked for (slots-ops.ts onlyOthers) is no cause until a budget is known to cover
 // the agent: auth is asked once (a "cover" message on the same queue), whether or not it listens, and
 // lets the lines in (letIn) when one does. Until then they wait for a turn something else starts.
+//
+// Listening is an open channel (ctx.getWebSockets()), never a row: a listen and its close write
+// nothing unless they change something (the first listen ever, the first after the session slept or
+// after a wake was said). So the judgment is armed by what can change its answer, one coalesced
+// message per Inbox: a line settling with no channel open, a line only others asked for, the last
+// channel closing with something waiting, the session sleeping, a listen that owes a "took". A client
+// that long-polls closes its channel between polls, so within LISTEN_GAP_MS of a close (held in
+// memory, never a row) the judgment waits for the next poll, except once the session is known asleep
+// (auth's /asleep).
+//
+// Waiting or not, once nothing has listened for GONE_AFTER_MS auth is told once ("gone"): a session on
+// a person's own machine has no runner to say it ended, so this is how githost knows the machine went
+// away. The listen after it owes a "took" too. A session its runner put to sleep tells nothing here.
+// The last close arms that judgment when none is armed, and a judgment that finds the agent still
+// listening (by the last close, in memory) arms it again GONE_STEPS_MS later: a long-poll that goes on
+// costs a few judgments an hour, never one a poll, and an Inbox evicted since counts as gone.
 //
 // It's judged on what waits, not on what just fired, and only an Inbox ever listened to says
 // anything: a person's, or an agent's that never opened a channel, has no session to wake. Whether
@@ -20,16 +36,12 @@
 // The first listen after a wake was said owes a "took" on the same queue, so the consumer can clear
 // the session's "unheard" mark; wake/judge sends it.
 //
-// Waiting or not, once nothing has listened for GONE_AFTER_MS auth is told once ("gone"): a session on
-// a person's own machine has no runner to say it ended, so this is how githost knows the machine went
-// away. The listen after it owes a "took" too. A session its runner put to sleep tells nothing here.
-//
 // Interleaving (judge): the one await is the send. The wake is marked said before it, and unmarked
 // if it fails (only this mark: a listen or a newer wake since leaves theirs).
 import type * as Queue from "@githost/lib/queue";
 import { isStrs } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import {
   actorOf,
   isIdList,
@@ -38,7 +50,7 @@ import {
   subjectOf,
   wroteOf,
 } from "../inbox-json.ts";
-import { SUCCESSOR, armMark, takeMark } from "../inbox-marks.ts";
+import { SUCCESSOR, armMark, markDue, takeMark } from "../inbox-marks.ts";
 import type * as Inbox from "../inbox.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
@@ -65,10 +77,22 @@ const judgePolicy: Queue.TypePolicy = {
   rows: { read: 120, written: 17 },
 };
 
-/** A listen within this long means the agent's session is listening. */
+/** A wake with new causes comes at least this long after the last. */
 const WAKE_AFTER_MS = 60_000;
+/**
+ * How long after a channel's close (or a take) the agent may still be between polls: what waits is
+ * judged once it has passed. A long-poll's next poll opens within a second or two, a take without a
+ * wait may come less often. A session known asleep (auth's /asleep) doesn't wait for it.
+ */
+const LISTEN_GAP_MS = 60_000;
 /** Nothing listening for this long: the agent's session is gone, or its machine is. */
 const GONE_AFTER_MS = 5 * 60_000;
+/**
+ * While the agent goes on listening, when "gone" is judged again: each step after the last, the last
+ * kept. A machine that dies is shown asleep at most GONE_AFTER_MS plus the longest step after its last
+ * listen (own-transcripts' cap: a person shouldn't be shown a wrong "running" for long).
+ */
+const GONE_STEPS_MS: readonly number[] = [5 * 60_000, 10 * 60_000, 15 * 60_000];
 /** The first re-wake waits this long; each next one twice the last. */
 const REWAKE_MS = 60_000;
 /** The most wakes said for the same causes before a listen. */
@@ -77,12 +101,12 @@ const WAKE_TRIES = 6;
 const WAKE_AUTHORS = 100;
 /** The most waiting lines one judgment reads for their causes. */
 const CAUSE_ROWS = 200;
-/** The class a cause (settle, asleep, a listen) arms the judgment under. */
+/** The class a cause (settle, a close, asleep, a listen) arms the judgment under. */
 const CAUSE_BIT = 1;
 /** A failed send tries again after this long. */
 const SEND_RETRY_MS = 60_000;
 
-/** Judge at `at` (settle's turn, the session asleep, a listen begun or ended). In a transaction. */
+/** Judge at `at` (a settle, the last close, the session asleep, a listen owing a took). In a transaction. */
 function armJudge(context: Ctx.Context, at: number): void {
   armMark(
     context.sql,
@@ -141,6 +165,9 @@ function writtenBy(
     : { by, repoId: r.repoId, number, what: last.what, id: last.id };
 }
 
+const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>
+  Inbound.isWakeAsked(v) ? v : undefined;
+
 /** What waits unacked, but for what was only sent: who caused it (≤ WAKE_AUTHORS), and its reasons. */
 function waiting(context: Ctx.Context): {
   readonly authors: number[];
@@ -149,6 +176,8 @@ function waiting(context: Ctx.Context): {
    * agent itself wrote there. That cause leads `authors`, so the session names who wrote it.
    */
   readonly from: Inbound.WakeFrom | undefined;
+  /** The newest of it that its owner or someone in its chain addressed to it. */
+  readonly asked: Inbound.WakeAsked | undefined;
   readonly reasons: string[];
   /** When the newest waiting line's event happened. */
   readonly newest: number;
@@ -164,6 +193,7 @@ function waiting(context: Ctx.Context): {
   // The newest line someone other than the agent caused: what set the wake off, not the oldest of
   // what was still unheard when it did.
   let latest: { row: SlotsSql.WaitingRow; by: number } | undefined;
+  let asked: Inbound.WakeAsked | undefined;
   let newest = 0;
   for (const r of rows) {
     const causes = causesOf(r);
@@ -175,6 +205,8 @@ function waiting(context: Ctx.Context): {
       (latest === undefined || r.newestAt > latest.row.newestAt)
     )
       latest = { row: r, by };
+    const a = stored(r.asked, askedIn);
+    if (a !== undefined && (asked === undefined || a.at > asked.at)) asked = a;
     reasons.add(r.reason);
     newest = Math.max(newest, r.newestAt);
   }
@@ -187,6 +219,7 @@ function waiting(context: Ctx.Context): {
   return {
     authors: led.slice(0, WAKE_AUTHORS),
     from,
+    asked,
     reasons: [...reasons].toSorted(),
     newest,
   };
@@ -219,6 +252,21 @@ const saidOf = (text: string | null): string[] => {
   return isStrs(v) ? [...v] : [];
 };
 
+/**
+ * When what waits is judged, from `at`: once a next poll has had time to open after a close
+ * (LISTEN_GAP_MS), or at once when the session is known asleep or gone, or no close is remembered.
+ */
+function judgedAt(
+  context: Ctx.Context,
+  row: WakeSql.WakeRow,
+  at: number,
+): number {
+  const closed = context.channelClosedAt;
+  return row.goneAt !== null || closed === undefined
+    ? at
+    : Math.max(at, closed + LISTEN_GAP_MS);
+}
+
 type Judgment =
   | { readonly kind: "took" | "gone"; readonly message: Inbox.WakeMessage }
   | { readonly kind: "cover"; readonly message: Inbox.WakeMessage }
@@ -242,36 +290,47 @@ function check(context: Ctx.Context, listening: boolean, at: number): Judgment {
   // Never listened to: no session to wake, and none to miss.
   if (row === undefined || row.tookAt === null)
     return { kind: "none", next: undefined };
-  const goneAt =
-    listening || row.goneAt !== null ? undefined : row.tookAt + GONE_AFTER_MS;
-  if (goneAt !== undefined && at >= goneAt) {
-    WakeSql.setGone(sql, at);
-    return { kind: "gone", message: { kind: "gone", agentId, at } };
+  // Not listening, and nobody has said it slept or is gone: whether it's gone, by the last close.
+  let goneNext: number | undefined;
+  if (!listening && row.goneAt === null) {
+    const closed = context.channelClosedAt;
+    if (closed === undefined || at >= closed + GONE_AFTER_MS) {
+      WakeSql.setGone(sql, at);
+      context.goneChecks = 0;
+      return { kind: "gone", message: { kind: "gone", agentId, at } };
+    }
+    const n = context.goneChecks ?? 0;
+    context.goneChecks = n + 1;
+    goneNext = at + (GONE_STEPS_MS[Math.min(n, GONE_STEPS_MS.length - 1)] ?? 0);
   }
-  if (SlotsSql.askOutside(sql, ChainSql.selectScope(sql)))
-    return { kind: "cover", message: { kind: "cover", agentId, at } };
-  const j = checkWake(context, row, row.tookAt, listening, at);
-  return goneAt === undefined
+  const j = checkWake(context, row, listening, at);
+  // A cover sent is judged again at once, which judges gone again too.
+  return goneNext === undefined || j.kind === "cover"
     ? j
-    : { ...j, next: Math.min(j.next ?? goneAt, goneAt) };
+    : { ...j, next: Math.min(j.next ?? goneNext, goneNext) };
 }
 
-/** Whether what waits wakes it. A wake to send is marked said here. */
+/** Whether what waits wakes it, or asks auth for a budget. A wake to send is marked said here. */
 function checkWake(
   context: Ctx.Context,
   row: WakeSql.WakeRow,
-  tookAt: number,
   listening: boolean,
   at: number,
-): Extract<Judgment, { kind: "wake" | "none" }> {
+): Exclude<Judgment, { kind: "took" | "gone" }> {
   const sql = context.sql;
   const agentId = context.entity.accountId;
+  if (
+    AsksSql.anyToAsk(sql) &&
+    SlotsSql.askOutside(sql, ChainSql.selectScope(sql))
+  )
+    return { kind: "cover", message: { kind: "cover", agentId, at } };
+  // A channel is open: the session is there to hear it, and the channel's close judges again.
+  if (listening) return { kind: "none", next: undefined };
   const w = waiting(context);
   if (w.reasons.length === 0) return { kind: "none", next: undefined };
-  // A channel is open: judged again in a while, in case it belongs to a session that's gone.
-  if (listening) return { kind: "none", next: at + WAKE_AFTER_MS };
-  const quiet = tookAt + WAKE_AFTER_MS;
-  if (at < quiet) return { kind: "none", next: quiet };
+  // Between polls: whatever armed this (a budget answered for, a took sent), the next may be opening.
+  const until = judgedAt(context, row, at);
+  if (until > at) return { kind: "none", next: until };
   const said = saidOf(row.said);
   if (row.sentAt !== null) {
     const known = new Set(said);
@@ -302,6 +361,7 @@ function checkWake(
       agentId,
       authors: w.authors,
       ...(w.from === undefined ? {} : { from: w.from }),
+      ...(w.asked === undefined ? {} : { asked: w.asked }),
       reasons: w.reasons,
       at,
     },
@@ -389,17 +449,60 @@ async function judge(
   }
 }
 
-/** A channel opened: the agent listens. A "took" may be owed; judged now. In a transaction. */
+/**
+ * The agent listens (a channel opened, or a take): writes only what changes (WakeSql.listenChanges),
+ * and a "took" owed is judged now. In a transaction.
+ */
 function listen(context: Ctx.Context, at: number): void {
-  WakeSql.listened(context.sql, at);
-  armJudge(context, at);
+  const row = WakeSql.select(context.sql);
+  if (!WakeSql.listenChanges(row)) return;
+  // Listening anew: gone is judged from its first step again.
+  context.goneChecks = 0;
+  if (WakeSql.listened(context.sql, at, row)) armJudge(context, at);
 }
 
-/** The last channel closed: judged once the quiet minute has passed, and for being gone after that. In a transaction. */
+/** Whether a line that may wake the agent waits unacked: one row of the partial index, at most. */
+function anyWaiting(context: Ctx.Context): boolean {
+  return (
+    SlotsSql.waiting(context.sql, 1, ChainSql.selectScope(context.sql)).length >
+    0
+  );
+}
+
+/**
+ * The last channel closed: if something that may wake the agent waits, it's judged once a next poll
+ * has had time to open. Whether it's gone is judged GONE_AFTER_MS on, unless a judgment is armed
+ * already, which judges that too: a long-poll's closes, one a poll, write nothing. In a transaction.
+ */
 function stopListening(context: Ctx.Context, at: number): void {
-  if (WakeSql.select(context.sql) === undefined) return;
-  WakeSql.stoppedListening(context.sql, at);
-  armJudge(context, at + WAKE_AFTER_MS);
+  context.channelClosedAt = at;
+  const row = WakeSql.select(context.sql);
+  if (row === undefined || row.tookAt === null) return;
+  if (anyWaiting(context)) armJudge(context, at + LISTEN_GAP_MS);
+  else if (
+    row.goneAt === null &&
+    markDue(context.sql, WakeSql.JUDGE_MARK) === null
+  )
+    armJudge(context, at + GONE_AFTER_MS);
+}
+
+/**
+ * A settle turn fired or folded lines (slots settle): with a channel open, it's offered there and
+ * the channel's close judges. With none, judged now, or, when one closed within LISTEN_GAP_MS (a
+ * long-poll between polls), once the next poll has had time to open. A session known asleep is
+ * judged now. In a transaction.
+ */
+function settled(context: Ctx.Context, at: number, listening: boolean): void {
+  const { sql } = context;
+  const row = WakeSql.select(sql);
+  if (row === undefined || row.tookAt === null) return;
+  // Asked whether or not it listens: an idle session hears them too once a budget covers it.
+  if (AsksSql.anyToAsk(sql)) {
+    armJudge(context, at);
+    return;
+  }
+  if (listening || !anyWaiting(context)) return;
+  armJudge(context, judgedAt(context, row, at));
 }
 
 /** A budget covers the agent: what only others asked for wakes it too, judged now. In a transaction. */
@@ -411,19 +514,20 @@ function letIn(context: Ctx.Context, at: number): void {
 /** The session slept: its leases are offered again, and what waits is judged now. In a transaction. */
 function asleep(context: Ctx.Context, at: number): void {
   SlotsSql.releaseLeases(context.sql);
-  WakeSql.slept(context.sql, at, WAKE_AFTER_MS);
+  WakeSql.slept(context.sql);
   armJudge(context, at);
 }
 
 export type { JudgeMessage };
 export {
   GONE_AFTER_MS,
+  LISTEN_GAP_MS,
   WAKE_AFTER_MS,
-  armJudge as arm,
   asleep,
   judge,
   judgePolicy,
   letIn,
   listen,
+  settled,
   stopListening,
 };

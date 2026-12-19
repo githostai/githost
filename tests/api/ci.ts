@@ -198,16 +198,6 @@ interface CommitAnnotations {
     check_run: { name: string };
   }[];
 }
-interface Decision {
-  id: number;
-  kind: string;
-  state: string;
-  asked_by: Login;
-  subject: { id: number };
-  holder: Login;
-  decided_by?: Login;
-  delegated_by: unknown[];
-}
 interface Caches {
   total_count: number;
   actions_caches: {
@@ -560,21 +550,6 @@ export async function ciChecks(t: Helpers) {
   });
 
   await check("ci: secrets are write-only", async () => {
-    await api(
-      "PUT",
-      "/actions/secrets/deploy_token",
-      alice,
-      { value: SECRET_VALUE },
-      201,
-    );
-    await api(
-      "PUT",
-      "/actions/secrets/DEPLOY_TOKEN",
-      alice,
-      { value: SECRET_VALUE },
-      204,
-    );
-    await api("PUT", "/actions/secrets/GITHUB_X", alice, { value: "x" }, 422);
     // GitHub's way: seal to the repository's public key (what `gh secret set` does).
     await api<PublicKey>(
       "GET",
@@ -597,6 +572,33 @@ export async function ciChecks(t: Helpers) {
         Buffer.from(pk.key, "base64").length === 32,
       `public key ${JSON.stringify(pk)}`,
     );
+    const sealed = async (value: string) => ({
+      encrypted_value: await seal(value, pk.key),
+      key_id: pk.key_id,
+    });
+    await api(
+      "PUT",
+      "/actions/secrets/deploy_token",
+      alice,
+      await sealed(SECRET_VALUE),
+      201,
+    );
+    await api(
+      "PUT",
+      "/actions/secrets/DEPLOY_TOKEN",
+      alice,
+      await sealed(SECRET_VALUE),
+      204,
+    );
+    await api(
+      "PUT",
+      "/actions/secrets/GITHUB_X",
+      alice,
+      await sealed("x"),
+      422,
+    );
+    // A value in clear is refused, as GitHub refuses it.
+    await api("PUT", "/actions/secrets/CLEAR", alice, { value: "x" }, 422);
     eq(
       (
         await api<PublicKey>(
@@ -614,7 +616,7 @@ export async function ciChecks(t: Helpers) {
       "PUT",
       "/actions/secrets/SEALED",
       alice,
-      { encrypted_value: await seal(SEALED_VALUE, pk.key), key_id: pk.key_id },
+      await sealed(SEALED_VALUE),
       201,
     );
     await api(
@@ -670,7 +672,7 @@ export async function ciChecks(t: Helpers) {
       "DEPLOY_TOKEN",
       "one",
     );
-    await api("PUT", "/actions/secrets/GONE", alice, { value: "x" }, 201);
+    await api("PUT", "/actions/secrets/GONE", alice, await sealed("x"), 201);
     await api("DELETE", "/actions/secrets/GONE", alice, undefined, 204);
     await api("DELETE", "/actions/secrets/GONE", alice, undefined, 404);
   });
@@ -2874,40 +2876,8 @@ export async function ciChecks(t: Helpers) {
         undefined,
         409,
       );
-      // The approval is a run_approval decision, asked of the repository's owner when that's a user
-      // (docs/api/decisions.md:146): here the acceptance account, whose credential the tests don't
-      // hold (the acceptance interface's token opens only /acceptance/ routes). So its delegation
-      // isn't exercised here (retired from this check; the decision rules are tests/parity A-246,
-      // A-247): approving through /decisions is 409, and a writer's approval of the run settles it.
-      const decs = (
-        await api<Decision[]>(
-          "GET",
-          `/decisions?kind=run_approval&subject=${held.id}`,
-          alice,
-          undefined,
-          200,
-        )
-      ).json;
-      eq(
-        decs.map((x) => [
-          x.kind,
-          x.state,
-          x.asked_by.login,
-          x.subject.id,
-          x.holder.login,
-        ]),
-        [["run_approval", "open", rita.name, held.id, "acceptance"]],
-        "a run_approval decision, asked of the owner",
-      );
-      const dec = must(decs[0], "the run_approval decision");
-      const delegate = dlg;
-      await api(
-        "POST",
-        `/decisions/${dec.id}`,
-        alice,
-        { action: "approve" },
-        409,
-      ); // the run's own endpoint approves
+      // A writer approves the run on its own endpoint (no decision is asked or settled).
+      const writer = dlg;
       // Only a writer approves: the author (a reader) and an outsider are refused, and nothing is sent.
       await api(
         "POST",
@@ -2927,7 +2897,7 @@ export async function ciChecks(t: Helpers) {
       await api(
         "POST",
         `/actions/runs/${held.id}/approve`,
-        delegate,
+        writer,
         undefined,
         201,
       );
@@ -2936,23 +2906,9 @@ export async function ciChecks(t: Helpers) {
       await api(
         "POST",
         `/actions/runs/${held.id}/approve`,
-        delegate,
+        writer,
         undefined,
         409,
-      );
-      const settled = (
-        await api<Decision>(
-          "GET",
-          `/decisions/${dec.id}`,
-          alice,
-          undefined,
-          200,
-        )
-      ).json;
-      eq(
-        [settled.state, settled.decided_by?.login],
-        ["approved", delegate.name],
-        "the decision settled by the writer's approval",
       );
       // The runner runs it, without secrets (a fork).
       const j = await jobWhere(
@@ -2976,7 +2932,7 @@ export async function ciChecks(t: Helpers) {
       ).json;
       eq(
         [approved.approved_by?.login, approved.status !== "completed"],
-        [delegate.name, true],
+        [writer.name, true],
         "approved, on record",
       );
       await run2(j);
@@ -4654,9 +4610,17 @@ async function realRunnerChecks(
         const sha = await git(w, "rev-parse", "HEAD");
         const A = `/api/v3/repos/acceptance/${E}`;
         const TOKEN_VALUE = "e2e-token-value-never-in-logs";
+        const pk = await ok<PublicKey>(
+          "GET",
+          `${A}/actions/secrets/public-key`,
+          { auth: bearer(alice) },
+        );
         await ok("PUT", `${A}/actions/secrets/E2E_TOKEN`, {
           auth: bearer(alice),
-          body: { value: TOKEN_VALUE },
+          body: {
+            encrypted_value: await seal(TOKEN_VALUE, pk.key),
+            key_id: pk.key_id,
+          },
         });
         const d = await call(
           "POST",

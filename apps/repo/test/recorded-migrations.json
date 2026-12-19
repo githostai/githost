@@ -11,6 +11,7 @@
     "wiki/1",
     "wiki-index/1",
     "wiki-index/2",
+    "wiki-index/3",
     "acts/1",
     "events/1",
     "events/2",
@@ -87,13 +88,14 @@
     "pulls/13",
     "pulls/14",
     "pulls/15",
+    "pulls-decisions/1",
     "merge/1",
     "merge/2",
     "merge/3",
+    "merge-decisions/1",
     "owners-asked/1",
     "merge-queue/1",
-    "decisions/1",
-    "decisions/2",
+    "decisions-gone/1",
     "answers/1",
     "answers/2",
     "overlap/1",
@@ -224,6 +226,7 @@
     "repo-retention/1",
     "mirror/1",
     "secret-scanning/1",
-    "review-via/1"
+    "review-via/1",
+    "approvers/1"
   ]
 }

@@ -124,7 +124,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   them may answer too, and overrule an answer already given.
 - **`renew_agent`** gives it a clean context in the same folder (GitHub's re-run).
   **`cancel_session`** cancels its session, as GitHub cancels a run, and keeps its work on an ended
-  branch: the agent stays reachable, and what's next addressed to it wakes it with its memory.
+  branch: the agent stays reachable, and the next thing its owner or someone above it addresses to
+  it wakes it with its memory ([Waking](runners.md#waking)).
   **`suspend_agent`** (pages say **Stop**) is GitHub's suspension: nothing acts for it anywhere (no
   turns, wakes, schedules, CI jobs or writes) and it isn't started, until **`unsuspend_agent`**
   (pages say **Start it again**), which only whoever outranks the suspender may do; `agent` says who
@@ -404,8 +405,7 @@ file's or a release's for `contents`, in a repository the token or the agent's g
 public repository a line shows without the permission, and an agent's grant needn't cover it; a
 token narrowed to some repositories shows only theirs. Lines with no repository, such as notices
 and messages, take a full credential: an agent's session and full token always get its messages and
-`goal` lines, whatever its grant, and a fine-grained token, a person's or an agent's, never does. Decisions ask for `issues` on public
-repositories too. This holds everywhere the inbox is read: lists, counts, one thread by id, a
+`goal` lines, whatever its grant, and a fine-grained token, a person's or an agent's, never does. This holds everywhere the inbox is read: lists, counts, one thread by id, a
 delivery and its acknowledgment. A delivery carries what you can read as it's taken; a line githost can't check just then comes in a later one. `withheld` on `take_delivery` and `notifications` names what was
 kept back, such as `["issues", "account"]` (`account`: the lines with no repository), so a quiet
 inbox isn't taken for an empty one; it's absent when nothing is. It names what the credential
