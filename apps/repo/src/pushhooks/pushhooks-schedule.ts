@@ -62,33 +62,9 @@ interface ScheduleMessage {
 
 const TICK: TickMessage = { type: "pushhooks/tick" };
 
-/** One schedule hook's row. */
-interface Planned {
-  readonly hook: string;
-  readonly every: Schedule["every"];
-  readonly at: string;
-  readonly due: number;
-  readonly last_due: number | null;
-  readonly last_run: number | null;
-  readonly last_at: number | null;
-  readonly last_outcome: string | null;
-}
-
-/** Every schedule hook, earliest due first: a whole table of at most MAX_MATCHERS rows. */
-function selectPlanned(sql: SqlStorage): Planned[] {
-  return sql
-    .exec<Planned & Record<string, string | number | null>>(
-      "SELECT hook, every, at, due, last_due, last_run, last_at, last_outcome FROM push_hook_schedules",
-    )
-    .toArray()
-    .toSorted((a, b) =>
-      a.due === b.due ? (a.hook < b.hook ? -1 : 1) : a.due - b.due,
-    );
-}
-
 /** Wait for the earliest due hook, in the caller's transaction: one tick waits, never more. */
 function waitForEarliest(sql: SqlStorage): void {
-  const next = selectPlanned(sql)[0]?.due;
+  const next = PushHooksSql.selectSchedules(sql)[0]?.due;
   if (next === undefined) return;
   QueueSql.replace<TickMessage>(sql, TICK, {
     priority: Queue.PRIORITY_BACKGROUND,
@@ -107,20 +83,14 @@ function plan(sql: SqlStorage, reg: Registration | null, now: number): void {
     for (const h of reg.hooks)
       if (h.event === "schedule" && h.schedule !== undefined)
         want.set(h.name, h.schedule);
-  for (const p of selectPlanned(sql)) {
+  for (const p of PushHooksSql.selectSchedules(sql)) {
     const s = want.get(p.hook);
     if (s !== undefined && s.every === p.every && s.at === p.at)
       want.delete(p.hook);
-    else sql.exec("DELETE FROM push_hook_schedules WHERE hook = ?", p.hook);
+    else PushHooksSql.deleteSchedule(sql, p.hook);
   }
   for (const [hook, s] of want)
-    sql.exec(
-      "INSERT INTO push_hook_schedules (hook, every, at, due) VALUES (?, ?, ?, ?)",
-      hook,
-      s.every,
-      s.at,
-      nextDue(s, now),
-    );
+    PushHooksSql.insertSchedule(sql, hook, s, nextDue(s, now));
   waitForEarliest(sql);
 }
 
@@ -131,12 +101,12 @@ function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
   const now = Date.now();
   context.storage.transactionSync(() => {
     const bundle = PushHooksSql.selectRegistration(sql)?.bundle ?? null;
-    const due = selectPlanned(sql).filter((p) => p.due <= now);
+    const due = PushHooksSql.selectSchedules(sql).filter((p) => p.due <= now);
     for (const p of due)
-      sql.exec(
-        "UPDATE push_hook_schedules SET due = ? WHERE hook = ?",
-        nextDue({ every: p.every, at: p.at }, now),
+      PushHooksSql.setScheduleDue(
+        sql,
         p.hook,
+        nextDue({ every: p.every, at: p.at }, now),
       );
     if (bundle !== null && due.length > 0)
       QueueSql.enqueue<ScheduleMessage>(
@@ -315,15 +285,12 @@ function record(
       };
       const [run] = PushHooksSql.insertRuns(sql, who.sender, [of], now);
       if (run === undefined) continue;
-      sql.exec(
-        `UPDATE push_hook_schedules SET last_due = ?, last_run = ?, last_at = ?, last_outcome = ?
-         WHERE hook = ?`,
-        d.at,
+      PushHooksSql.setScheduleRun(sql, r.hook, {
+        due: d.at,
         run,
-        now,
-        r.outcome,
-        r.hook,
-      );
+        at: now,
+        outcome: r.outcome,
+      });
       const { hook } = r;
       for (const x of r.effects)
         if (x.kind === "start")
@@ -371,7 +338,7 @@ function record(
 }
 
 function scheduled(sql: SqlStorage): Scheduled[] {
-  return selectPlanned(sql).map((p) => ({
+  return PushHooksSql.selectSchedules(sql).map((p) => ({
     hook: p.hook,
     every: p.every,
     at: p.at,

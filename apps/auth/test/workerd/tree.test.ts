@@ -430,6 +430,7 @@ describe("revoking and restoring an agent", () => {
             renews: null,
             resumes,
             metered: false,
+            place: "computer",
           },
           Date.now(),
         );

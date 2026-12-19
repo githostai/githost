@@ -15,7 +15,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
 import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -23,6 +23,7 @@ import * as AuditActs from "../src/tenant/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueOps from "@githost/lib/queue-ops";
+import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
@@ -42,6 +43,7 @@ import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
 import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ReachAskersOps from "../src/tenant/reach/reach-askers-ops.ts";
+import * as ReachInvitedOps from "../src/tenant/reach/reach-invited-ops.ts";
 import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import MAKER_ONLY from "../migrations/reach/0019-maker-only.sql";
@@ -49,6 +51,7 @@ import CHAIN_ROLES from "../migrations/reach/0020-chain-roles.sql";
 import TEAM_MAINTAINERS from "../migrations/reach/0022-team-maintainers.sql";
 import FAILED_CAUSES from "../migrations/timeline-causes/0001-failed-causes.sql";
 import * as Reach from "../src/tenant/reach/reach.ts";
+import { within } from "../src/tenant/reach/within.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
@@ -428,7 +431,7 @@ async function buildWorld(): Promise<void> {
     env.TenantDomain.getByName(t104),
     async (_i: TenantDomain, state: DurableObjectState) => {
       state.storage.sql.exec(
-        "DELETE FROM actor_queue WHERE type = 'reach/invited'",
+        "DELETE FROM actor_queue WHERE type = 'told/invited'",
       );
     },
   );
@@ -3999,6 +4002,71 @@ describe("lists", () => {
       },
     );
     expect(await agentRow()).toMatchObject({ limitedBy: null });
+  });
+
+  it("sends an invitation's notice in a lane of its own, and one waiting under the older name too", async () => {
+    const o = tenantName("org");
+    const told = vi
+      .spyOn(ReachInvitedOps, "tell")
+      .mockRejectedValue(new Error("no answer"));
+    try {
+      await ok(o, "POST", "/reach/invitations", as("person"), {
+        kind: "repo",
+        repoId: REPOS.orgRepo,
+        inviteeId: A.agent,
+        role: "read",
+        refs: null,
+        paths: null,
+      });
+      await runInDurableObject(
+        env.TenantDomain.getByName(o),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const waiting = (type: string) =>
+            sql
+              .exec<{ heldUntil: number | null }>(
+                "SELECT heldUntil FROM actor_queue WHERE type = ?",
+                type,
+              )
+              .toArray();
+          const held = () =>
+            waiting("told/invited").some((r) => r.heldUntil !== null);
+          sql.exec("UPDATE actor_queue SET scheduled = 0");
+          for (let i = 0; i < 5 && !held(); i++) await instance.alarm();
+          expect(held()).toBe(true);
+          // It waits out its backoff, and other work still runs.
+          QueueSql.enqueue(
+            sql,
+            { type: "reach/forget" },
+            { priority: Queue.PRIORITY_FOREGROUND, scheduled: 0 },
+          );
+          await instance.alarm();
+          expect(waiting("reach/forget")).toEqual([]);
+          expect(held()).toBe(true);
+          told.mockClear();
+          told.mockResolvedValue(undefined);
+          const older = { type: "reach/invited", inviteId: 1, at: 0 } as const;
+          QueueSql.enqueue(sql, older, {
+            priority: Queue.PRIORITY_BACKGROUND,
+            scheduled: 0,
+          });
+          await instance.alarm();
+          expect(waiting("reach/invited")).toEqual([]);
+          expect(told.mock.calls.map(([, message]) => message)).toContainEqual(
+            older,
+          );
+        },
+      );
+    } finally {
+      told.mockRestore();
+    }
+  });
+
+  it("gives up on a queued call that doesn't answer, as a failure to try again", async () => {
+    await expect(within(new Promise(() => {}), 5)).rejects.toMatchObject({
+      status: 504,
+    });
+    await expect(within(Promise.resolve("told"), 5)).resolves.toBe("told");
   });
 
   it("keeps a limit a change leaves out, on a grant, a pending invitation and a grant replaced by one; null lifts it", async () => {

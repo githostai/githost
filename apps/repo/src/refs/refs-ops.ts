@@ -226,6 +226,7 @@ function applyRefs(
           c.old !== ZERO_OID &&
           c.new !== ZERO_OID,
       ),
+      commands.filter((_, i) => results[i]?.ok === true),
     );
   // HEAD's branch moved: code search's index follows it (SearchOps.noteTip, a build a little later).
   const head = RefsSql.selectHead(
