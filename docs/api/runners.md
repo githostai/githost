@@ -120,6 +120,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners \
   "owner": "maya",
   "created_at": "2026-12-13T23:10:00Z",
   "created_by": "maya",
+  "online": false,
   "last_used_at": null,
   "token": "ghn_…maya"
 }
@@ -130,6 +131,11 @@ authenticates as no account: it can only speak the runner protocol below. `capac
 default 4) is a hard limit on the sessions the runner runs at once; githost never hands it more. An
 owner registers at most 100 runners, unless a site administrator has raised its
 [limit](../using/limits.md).
+`online` says whether githost can reach it: its `githostd` is connected, or, where it can't hold a
+connection, called in the last 3 minutes. A computer that shuts `githostd` down is offline within
+seconds. One that drops has 5 minutes to come back first, and one that goes quiet without a word, as a
+laptop does when it's closed, can take up to 20 to be noticed. `GET …/runners/<id>` asks the computer's
+own queue, so it's right at once.
 `kind` is `local`. An agent's container is a runner of kind `container`, which githost makes when it
 first starts the agent; it isn't listed here, and isn't yours to size or remove.
 
@@ -211,6 +217,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya-scr
   "agent": "maya-scribe",
   "runner": "3f9c0a1b2c3d4e5f",
   "harness": "claude-code",
+  "place": "computer",
   "state": "starting",
   "since": "2026-12-14T09:00:00Z",
   "started_at": "2026-12-14T09:00:00Z",
@@ -268,14 +275,18 @@ triggering actor too. All three are null for a start by hand, an agent's lead's 
 as "Started by staleStatus, a rule in githost/program". GitHub has no session to borrow a shape from,
 but a rule's start is a run an event triggered, so it takes a run's names.
 
+`runner` is a runner's id, or one of the owner's computers by its name, in any case: two with that
+name are refused, 422 `ambiguous-runner`, with both ids to choose from, and a runner that's none of
+the owner's is 422 `no-runner`, listing the computers the starter may start agents on.
+
 `"runner": "githost"` runs it in [its own container](#run-agents-in-githosts-containers), or answers
 422 `no-container` saying why it can't: this githost runs no containers, its owner
 keeps no Claude credential (a Codespaces secret named `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`),
 or that secret isn't for this agent. If githost can't check, it answers 503 and
 starts nothing. `runner` left out, a helper started by an agent running on one of the owner's computers
 starts beside it while that computer has room; otherwise the agent runs in its own container when its
-owner keeps a Claude credential for it. Without one, githost picks one of the owner's machines: an online one (it called in the last
-3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
+owner keeps a Claude credential for it. Without one, githost picks one of the owner's machines: an online one (its githostd is
+connected, or called in the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
 not, since its queue holds the start until it has a place. The answer then has `picked`: `{"id",
 "name", "online", "seen_at", "sessions", "capacity"}`, so the starter knows whether the session
 starts now or waits (`sessions` counts the owner's live sessions on it, this one not yet). Only an
@@ -479,8 +490,8 @@ told at the first refusal since it last ran, and githost asks again on the same 
 owner's Claude limit, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.
 
-- `why` is a short sentence: "stopped by maya", "lost contact with its machine", "couldn't fetch its
-  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". It never
+- `why` is a short sentence: "ended by maya", "lost contact with its codespace", "couldn't fetch its
+  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". Where the session ran is named as its `place` says: "its codespace" in githost's own container (`codespace`), "its computer" on a person's (`computer`), "its machine" where `place` is `null`, as for a session from before githost kept it. It never
   carries runner ids, session ids or the runner's own text.
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,

@@ -20,6 +20,8 @@ import migration0014 from "../../migrations/projects/0014-archived-repos.sql";
 import migration0015 from "../../migrations/projects/0015-open-items.sql";
 import migration0016 from "../../migrations/projects/0016-archived-order.sql";
 import migration0017 from "../../migrations/projects/0017-open-values.sql";
+import migration0018 from "../../migrations/projects/0018-item-states.sql";
+import migration0019 from "../../migrations/projects/0019-auto-close.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -76,6 +78,8 @@ const projectsMigrations: readonly Migration[] = [
     name: "open-values",
     sql: migration0017,
   },
+  { aspect: "projects", version: 18, name: "item-states", sql: migration0018 },
+  { aspect: "projects", version: 19, name: "auto-close", sql: migration0019 },
 ];
 
 // ---- the Project ----
@@ -1608,6 +1612,12 @@ function insertItem(
     )
     .toArray();
   if (row === undefined) throw new Error("item insert returned no row");
+  sql.exec(
+    "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, ?, NULL)",
+    row.item_id,
+    at,
+    Projects.itemStateOf(c),
+  );
   const stored: ItemRow = {
     item_id: row.item_id,
     content_type: c.type,
@@ -1620,6 +1630,138 @@ function insertItem(
   };
   liveChanged(sql, row.item_id, () => ({ ...itemOfRow(stored), values: [] }));
   return row.item_id;
+}
+
+/**
+ * The item's state now, kept as a change when it differs from the last one kept: the item's newest
+ * row, read down its key. Two changes in one millisecond keep the later.
+ */
+function recordState(
+  sql: SqlStorage,
+  itemId: number,
+  state: Projects.ItemState,
+  at: number,
+): void {
+  sql.exec(
+    "INSERT INTO item_states (item_id, at, state, was) " +
+      "SELECT ?, ?, ?, s.was FROM (SELECT (SELECT state FROM item_states WHERE item_id = ? ORDER BY at DESC LIMIT 1) AS was) s " +
+      "WHERE s.was IS NOT ? " +
+      "ON CONFLICT (item_id, at) DO UPDATE SET state = excluded.state",
+    itemId,
+    at,
+    state,
+    itemId,
+    state,
+  );
+}
+
+/** The most items fillItemStates takes at a time. */
+const ITEM_STATES_PAGE = 500;
+
+/** How far the seeding of the items' past has got (migration 0018's states_after); null: done. */
+const statesAfter = (sql: SqlStorage): number | null =>
+  sql
+    .exec<{ after: number | null }>("SELECT states_after AS after FROM project")
+    .toArray()[0]?.after ?? null;
+
+/** Whether the items' past is still being seeded: one row read. */
+const itemStatesPending = (sql: SqlStorage): boolean =>
+  statesAfter(sql) !== null;
+
+/** An item's state from its row, as Projects.itemStateOf reads it. */
+const CLOSED_STATE =
+  "CASE WHEN facts ->> '$.isPull' THEN CASE WHEN facts ->> '$.merged' THEN 'completed' ELSE 'closed' END " +
+  "WHEN facts ->> '$.stateReason' IN ('not_planned', 'duplicate') THEN 'not_planned' ELSE 'completed' END";
+
+/**
+ * The past of the items after `after` and up to `last` that have none kept, from what each holds: its
+ * close at its closedAt, if that's after its add, then its add, in the state it had then.
+ */
+function seedStates(sql: SqlStorage, after: number, last: number): void {
+  const closedSince =
+    "content_type != 'DraftIssue' AND facts ->> '$.state' = 'closed' AND coalesce(facts ->> '$.closedAt', 0) > created_at";
+  sql.exec(
+    "INSERT INTO item_states (item_id, at, state, was) SELECT item_id, facts ->> '$.closedAt', " +
+      CLOSED_STATE +
+      ", 'open' FROM items WHERE item_id > ? AND item_id <= ? AND " +
+      closedSince +
+      " AND NOT EXISTS (SELECT 1 FROM item_states s WHERE s.item_id = items.item_id)",
+    after,
+    last,
+  );
+  sql.exec(
+    "INSERT INTO item_states (item_id, at, state, was) SELECT item_id, created_at, " +
+      "CASE WHEN content_type = 'DraftIssue' OR facts ->> '$.state' = 'open' OR " +
+      closedSince +
+      " THEN 'open' ELSE " +
+      CLOSED_STATE +
+      " END, NULL FROM items WHERE item_id > ? AND item_id <= ? " +
+      "AND NOT EXISTS (SELECT 1 FROM item_states s WHERE s.item_id = items.item_id AND s.was IS NULL)",
+    after,
+    last,
+  );
+}
+
+/** One page of the items' past, in the order of their ids: an alarm's. Nothing once it's done. */
+function fillItemStates(sql: SqlStorage): void {
+  const after = statesAfter(sql);
+  if (after === null) return;
+  const ids = sql
+    .exec<{ item_id: number }>(
+      "SELECT item_id FROM items WHERE item_id > ? ORDER BY item_id LIMIT ?",
+      after,
+      ITEM_STATES_PAGE,
+    )
+    .toArray();
+  const last = ids.at(-1)?.item_id ?? after;
+  seedStates(sql, after, last);
+  sql.exec(
+    "UPDATE project SET states_after = ?",
+    ids.length < ITEM_STATES_PAGE ? null : last,
+  );
+}
+
+/**
+ * Before an item's facts change while the past is being seeded: its own is seeded first, from the facts
+ * it has. Otherwise its first kept change would read as its add.
+ */
+function seedBefore(sql: SqlStorage, itemId: number): void {
+  if (itemStatesPending(sql)) seedStates(sql, itemId - 1, itemId);
+}
+
+/** A kept item's state change since the burn-up's start (selectStates). */
+type StateRow = {
+  item_id: number;
+  at: number;
+  state: Projects.ItemState;
+  was: Projects.ItemState | null;
+};
+
+/**
+ * The state changes after `since`, newest first, `limit` at most: down item_states_at, so the rows
+ * read are the ones answered.
+ */
+function selectStates(
+  sql: SqlStorage,
+  since: number,
+  limit: number,
+): StateRow[] {
+  return sql
+    .exec<StateRow>(
+      "SELECT item_id, at, state, was FROM item_states WHERE at > ? ORDER BY at DESC LIMIT ?",
+      since,
+      limit,
+    )
+    .toArray();
+}
+
+/** When the Project began keeping its items' changes (migration 0018); null: from its start. */
+function statesFrom(sql: SqlStorage): number | null {
+  return (
+    sql
+      .exec<{ at: number | null }>("SELECT states_from AS at FROM project")
+      .toArray()[0]?.at ?? null
+  );
 }
 
 /** A kept item as its row reads after an UPDATE of its type, facts and time: as itemOfRow would give it. */
@@ -1651,6 +1793,7 @@ function convertItem(
   f: Projects.ContentFacts,
   at: number,
 ): void {
+  seedBefore(sql, itemId);
   sql.exec(
     "UPDATE items SET content_type = 'Issue', repo_id = ?, number = ?, facts = ?, title = ?, updated_at = ? " +
       "WHERE item_id = ? AND content_type = 'DraftIssue'",
@@ -1660,6 +1803,12 @@ function convertItem(
     f.title,
     at,
     itemId,
+  );
+  recordState(
+    sql,
+    itemId,
+    Projects.itemStateOf({ type: "Issue", facts: f }),
+    at,
   );
   liveChanged(sql, itemId, (was) =>
     was?.content.type === "DraftIssue" ? restated(was, "Issue", f, at) : was,
@@ -1673,12 +1822,22 @@ function setFacts(
   f: Projects.ContentFacts,
   at: number,
 ): void {
+  seedBefore(sql, itemId);
   sql.exec(
     "UPDATE items SET facts = ?, title = ?, updated_at = ? WHERE item_id = ?",
     JSON.stringify(f),
     f.title,
     at,
     itemId,
+  );
+  recordState(
+    sql,
+    itemId,
+    Projects.itemStateOf({
+      type: f.isPull ? "PullRequest" : "Issue",
+      facts: f,
+    }),
+    at,
   );
   liveChanged(sql, itemId, (was) =>
     was === undefined || was.content.type === "Redacted"
@@ -2019,6 +2178,7 @@ function deleteItem(sql: SqlStorage, itemId: number): boolean {
       )
       .toArray().length > 0;
   sql.exec("DELETE FROM item_values WHERE item_id = ?", itemId);
+  sql.exec("DELETE FROM item_states WHERE item_id = ?", itemId);
   liveChanged(sql, itemId, () => undefined);
   return gone;
 }
@@ -2607,6 +2767,7 @@ function setCollaborators(
       );
 }
 
+export type { StateRow };
 export {
   selectCollaboratorRole,
   setBaseRole,
@@ -2637,6 +2798,10 @@ export {
   recountItems,
   deleteField,
   deleteItem,
+  fillItemStates,
+  itemStatesPending,
+  selectStates,
+  statesFrom,
   fieldNamed,
   insertField,
   insertItem,
