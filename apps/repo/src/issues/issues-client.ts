@@ -212,6 +212,17 @@ async function linkImported(
   ).json<IssuesImportLinksSql.Links>();
 }
 
+/** `POST /issues/import/links`: a page of paths to issue files made references (a repository admin). */
+async function linkImported(
+  access: CollabAccess,
+  repoId: number,
+  from: unknown,
+): Promise<IssuesImportLinksSql.Links> {
+  return (
+    await callRepo(access, repoId, "POST", "/issues/import/links", from)
+  ).json<IssuesImportLinksSql.Links>();
+}
+
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
 async function lockIssue(
   access: CollabAccess,
