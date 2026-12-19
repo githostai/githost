@@ -492,7 +492,10 @@ void describe("server rendering", () => {
       on,
       /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not heard yet/,
     );
-    assert.match(on, /Is the index still slow to load\?[\s\S]*?Heard <time/);
+    assert.match(
+      on,
+      /Is the index still slow to load\?[\s\S]*?>Heard<\/a> <time/,
+    );
     assert.match(
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
