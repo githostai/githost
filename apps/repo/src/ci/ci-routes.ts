@@ -335,6 +335,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. {total, artifacts: Ci.ArtifactVal[]}.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -344,6 +345,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One artifact, ready or expired (actions:read): Ci.ArtifactVal; 404 otherwise.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -380,6 +382,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One check suite (checks:read through allows()): its status, conclusion and check count from its checks, GitHub's precedence. 404 none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -389,6 +392,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A check suite's check runs, oldest first, by cursor (checks:read through allows()): the newest per name at the commit (filter=latest, the default) or every one (filter=all), with their count. 404 no such suite.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -406,6 +410,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "One check run (checks:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -415,6 +420,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A check run's stored annotations in the order they were made (checks:read): Ci.CheckAnnotations, a page by `cursor` and `limit` (at most 100) with the check run's commit, `total` stored and `dropped` (counted past the 1000 stored). 404 for no such check run.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -424,6 +430,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's annotations (checks:read), those of its newest check run per name, only one file's with `path`: Ci.CommitAnnotations, at most 500, by path and line, each with its check run's name, kind, run and conclusion; `total` what those check runs store (every path) and `dropped` what they counted past their cap.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -442,6 +449,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The newest check run per name at a commit (checks:read): by name, or with `order=state` failing first, then pending, then passing, each by name. Paged by `cursor` and `limit` (at most 100). `name`: only that name's newest run (GitHub's check_name), total 0 or 1.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -460,6 +468,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every status posted at a commit, newest first, paged by `cursor` (checks:read); GET /ci/commits/:oid/status answers the newest per context.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -478,6 +487,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The combined status at a commit (checks:read): its state over every context, and the first 100, failing first.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -487,6 +497,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's checks rolled up (checks:read, Ci.Rollup): counts by status and conclusion over its newest check run per name, and by state over its newest status per context, with a page of `limit` (at most 100) from `cursor`: check runs by name, then statuses by context. `next` is c:<name> or s:<context>; 400 for a cursor that isn't one.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -496,6 +507,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's workflows, by id, paged by `cursor`, with their count (actions:read): Ci.WorkflowVal, each registered by its first run.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -504,6 +516,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "One workflow (actions:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -523,6 +536,7 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "Workflow runs, newest first (actions:read), filtered by `workflow`, `branch`, `event`, `head`, `actor` (an account id) and `status` (a status or a conclusion), with `total` kept by triggers (null with two filters or more). " +
       "Paged by `cursor`: a page walks at most 1000 runs, so with two filters or more it may come back short with a `next`.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -531,6 +545,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "One workflow run, at its latest attempt (actions:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -540,6 +555,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at its latest attempt, in the order they were made (actions:read): Ci.CheckVal of kind job, paged by `cursor` (at most 100), with `total` (at most 256).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -549,6 +565,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at one attempt, as GET /ci/runs/:id/jobs (actions:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -558,6 +575,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One workflow job (actions:read): a Ci.CheckVal of kind job; an app's check run is 404 here.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -603,6 +621,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Where a job's step summary is, for RepoService's download (actions:read through allows()): {key, size}. 404 while it wrote none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -612,6 +631,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A stored log's download plan, for RepoService's download (actions:read through allows()): {grant, scope, key, size}, a `log` grant that reads only the job's log. 404 while there's none, 410 once expired.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -621,6 +641,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A running job's live log (actions:read through allows()): ?after=<part> (0), at most LIVE_PAGE (6) parts as one text, in one EngineService /logs/parts (none when there's nothing to read). {jobId, status, complete, parts, next, text}, main's live page: complete once the whole log is stored and every part was read. 410 once the log expired.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -640,6 +661,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Where the latest attempt's logs ZIP stands, for RepoService's download (actions:read through allows()): Ci.RunLogs, built {key, bytes}, building {retryAfter}, or build: this caller took the mark, with the jobs whose logs are stored, a `log` grant naming exactly their keys and the ZIP's, and the token that settles it. 404 until every job of the attempt finished, or with no logs; 410 once they expired. A building mark past BUILD_TIMEOUT_MS is taken over.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -649,6 +671,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "As /ci/runs/:id/logs/claim, for one attempt.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -741,6 +764,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "GitHub's actions/caches (actions:read): ?ref, ?key (a prefix), ?sort (created_at, last_accessed_at, size_in_bytes), ?direction, ?limit (at most MAX_PAGE), ?offset. Ci.Caches.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -768,6 +792,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The bytes and count the cache holds (actions:read). Ci.CacheUsage.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -777,6 +802,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's cache cap in bytes (actions:read; GitHub's usage-policy): MAX_CACHE_BYTES until set. Ci.CachePolicy.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -883,6 +909,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's CI log retention (members:admin, as GitHub's admin-only read): Ci.LogRetention {days, maxDays}, DEFAULT_RETENTION_DAYS until set.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",

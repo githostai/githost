@@ -1044,8 +1044,6 @@ function repoAnswer(s: Sent): Answer {
       status: 201,
       body: {
         number: 12,
-        path: null,
-        commit: null,
         parentRefused: null,
       } satisfies Issues.Promoted,
     };
@@ -1054,8 +1052,6 @@ function repoAnswer(s: Sent): Answer {
       status: 201,
       body: {
         number: 14,
-        path: null,
-        commit: null,
         parentRefused: "#9 has 100 sub-issues, the most an issue can have",
       } satisfies Issues.Promoted,
     };
@@ -1328,9 +1324,7 @@ function repoAnswer(s: Sent): Answer {
       body: {
         ...ISSUE,
         number: 8,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (s.path === "/issues/7") return { status: 200, body: ISSUE };
   if (s.path === "/issues/9" && s.method === "GET")
@@ -1524,7 +1518,7 @@ function tenantAnswer(s: Sent): Answer {
 }
 
 /** mona/kiosk, as the merged reads answer it to mona. */
-const KIOSK: Reads.ReposAnswer["repos"][number] = {
+const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   repoId: 501,
   name: "kiosk",
   ownerId: 101,
@@ -1539,6 +1533,7 @@ const KIOSK: Reads.ReposAnswer["repos"][number] = {
   lastPush: null,
   refs: 1,
   openPulls: 0,
+  archived: false,
   role: "admin",
 };
 
@@ -7719,7 +7714,7 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
     expect(two.next).toBeNull();
   });
 
-  it("refuses an older list's before, a Project's number, rather than answer another page", async () => {
+  it("refuses a Project's number as `before`, rather than answer another page", async () => {
     const w = outside();
     for (const before of [2, "2"]) {
       const r = await callTool(w, w.accounts.person.token, "projects", {
@@ -7728,7 +7723,7 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
       });
       expect(at(r.body, "result", "isError")).toBe(true);
       expect(String(at(r.body, "result", "content", 0, "text"))).toContain(
-        "older list of Projects",
+        "before must be the `next` of the page before",
       );
     }
   });

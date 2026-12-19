@@ -30,6 +30,7 @@ import * as Inbound from "@githost/lib/inbound";
 import { PRIORITY_FOREGROUND } from "@githost/lib/queue";
 import type * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { addressed } from "../inbox-addressed.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
@@ -49,7 +50,7 @@ import {
   watchMatchOf,
   wroteOf,
 } from "../inbox-json.ts";
-import { MAX_ROLE_CALLS } from "../inbox-routes.ts";
+import { DELIVERY_LINES, MAX_ROLE_CALLS } from "../inbox-routes.ts";
 import { NOTHING, narrower, parseScope, withheldBy } from "../inbox-scope.ts";
 import type * as Inbox from "../inbox.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
@@ -1403,8 +1404,6 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
 
 // ---- the agents' channel ----
 
-/** Threads one delivery carries at most; the rest come in the next. */
-const DELIVERY_LINES = 20;
 /** How long a session may hold a delivery (handed.ts) before it's offered again unacked. */
 const LEASE_MS = 120_000;
 
@@ -1618,6 +1617,7 @@ function hand(
         askedOf(context, r, t).length === 0
       );
     });
+    countItems(rows.length);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = countReady(context, t, scope);
@@ -1677,10 +1677,9 @@ async function take(
   turn: boolean,
 ): Promise<Inbox.TakeAnswer> {
   const cleared = await clear(context, t, [scope], turn, MAX_ROLE_CALLS);
-  return {
-    delivery: cleared === null ? null : hand(context, t, scope, turn, cleared),
-    ...withheldBy(scope),
-  };
+  const delivery =
+    cleared === null ? null : hand(context, t, scope, turn, cleared);
+  return { delivery, ...withheldBy(scope) };
 }
 
 /**
@@ -1958,7 +1957,6 @@ function messageState(
 }
 
 export {
-  DELIVERY_LINES,
   LEASE_MS,
   SETTLE_CEILING_MS,
   SETTLE_MS,

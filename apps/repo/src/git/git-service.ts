@@ -776,7 +776,7 @@ async function postReceive(
     });
   const call = async (
     path: string,
-    body: ReceiveStart | ReceiveCommit,
+    body: ReceiveStart | ReceiveStage | ReceiveCommit,
   ): Promise<Response> => {
     const res = await send(path, body);
     if (!res.ok) throw await fromHttpErrorResponse(res);
@@ -789,24 +789,15 @@ async function postReceive(
       atomic,
       declared: head.declared,
       hooksOption: hooksOption(head.options.pushOptions),
-      staged: false,
     })
   ).json<ReceiveStarted>();
   if ("refused" in started) return answer([line(started)]);
   if ("report" in started)
     return answer([line({ report: inOrder(head.commands, started.report) })]);
   const s = started.started;
-  // The pack's upload, asked for only once it's read past MAX_DIRECT: "unknown" from a RepoDomain
-  // before push-via-r2's stage (a deploy's minutes when objects still run the old code).
-  const stage = async (): Promise<
-    { readonly uploadId: string } | "unknown"
-  > => {
-    const res = await send("stage", { id: s.id });
-    if (res.status === 404) {
-      await res.body?.cancel();
-      return "unknown";
-    }
-    if (!res.ok) throw await fromHttpErrorResponse(res);
+  // The pack's upload, asked for only once it's read past MAX_DIRECT.
+  const stage = async (): Promise<{ readonly uploadId: string }> => {
+    const res = await call("stage", { id: s.id });
     const id: unknown = Reflect.get(Object(await res.json()), "uploadId");
     if (typeof id !== "string" || id === "")
       throw new Error("repo's stage answered no upload");
@@ -862,11 +853,11 @@ async function postReceive(
 /** Start's receive, open. */
 type Started = Extract<ReceiveStarted, { started: unknown }>["started"];
 
-export async function received(
+async function received(
   env: Pick<Env, "packs" | "EngineDomain">,
   engine: EnginePort,
   head: Started["engine"],
-  stage: () => Promise<{ readonly uploadId: string } | "unknown">,
+  stage: () => Promise<{ readonly uploadId: string }>,
   pack: ReadableStream<Uint8Array>,
 ): Promise<(ReceiveAnswer & { staged: boolean }) | typeof STALLED> {
   // Held to progress, not to a total time (main's push-deadline.ts): each chunk re-arms the watch.
@@ -883,21 +874,6 @@ export async function received(
   if (read.ended) held = read.head;
   else {
     const staging = await stage();
-    // A RepoDomain from before the stage: piped to the engine as it comes, once, as before
-    // push-via-r2, since nothing is held to try it again with.
-    if (staging === "unknown") {
-      const piped = await watched(
-        read.rest,
-        (body) =>
-          engine.domain.receivePack(
-            { EngineDomain: env.EngineDomain },
-            { ...head, stored: false },
-            body,
-          ),
-        ENGINE_STALL_MS,
-      );
-      return piped === STALLED ? STALLED : { ...piped, staged: false };
-    }
     const upload = env.packs.resumeMultipartUpload(
       // Where the engine's egress reads it: a pack's R2 key is `packs/<key>` (engine packstore.ts).
       `packs/${head.key}`,
