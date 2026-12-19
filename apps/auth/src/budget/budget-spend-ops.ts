@@ -279,8 +279,20 @@ function spendHere(
     else BudgetLowOps.noteLow(context, books, now);
     for (const e of written) {
       if (e.goal !== null)
-        UsageGoalOps.noteGoal(context, e.goal, e.agentId, chain);
-      if (e.rule !== null) UsageCauseOps.noteCause(context, e.rule, e.agentId);
+        UsageGoalOps.noteGoal(
+          context,
+          e.goal,
+          e.agentId,
+          chain,
+          isFirst(books, written, e, "goal"),
+        );
+      if (e.rule !== null)
+        UsageCauseOps.noteCause(
+          context,
+          e.rule,
+          e.agentId,
+          isFirst(books, written, e, "rule"),
+        );
     }
     if (books.openSince !== null && books.openSince < closesBefore(now))
       QueueSql.ensure<Budget.CloseMessage>(
@@ -291,6 +303,20 @@ function spendHere(
     if (wasSpent === (books.exhaustedAt !== null)) BudgetToldOps.spent(context);
     else BudgetToldOps.moved(context);
   });
+}
+
+/** Whether these `spends`, in `books` already, are the first its agent spent on `e`'s goal or rule. */
+function isFirst(
+  books: Ledger.Books,
+  spends: readonly Ledger.Entry[],
+  e: Ledger.Entry,
+  by: "goal" | "rule",
+): boolean {
+  const now = spends
+    .filter((s) => s.agentId === e.agentId && s[by] === e[by])
+    .reduce((sum, s) => sum - s.microUsd, 0);
+  const all = Ledger.usedBy(books, e.agentId, (u) => u[by] === e[by]);
+  return now > 0 && now === all.reduce((sum, u) => sum + u.microUsd, 0);
 }
 
 /** Whole days (UTC) of spends at least CLOSE_AFTER_MS old end here. */
