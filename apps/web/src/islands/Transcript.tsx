@@ -27,6 +27,7 @@ import {
   placeActs,
   type Row,
 } from "../lib/transcript";
+import { folds, heardRuns, heardWords, isLong, isPerson } from "../lib/heard";
 import { sessionActs } from "../lib/acts";
 import { agentPath, moment, profilePath, timeOfDay } from "../lib/format";
 
@@ -160,20 +161,52 @@ function Who({ login }: { login: string }) {
 }
 
 /** Words, as rendered on the server; as written where they weren't. */
-function Words({ text, html }: { text: string; html?: string | undefined }) {
-  return html !== undefined && html !== "" ? (
+function Words({
+  text,
+  html,
+  fold = false,
+}: {
+  text: string;
+  html?: string | undefined;
+  /** Show a long one's first lines, and the rest on asking: what it was told, beside what it said. */
+  fold?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const words =
+    html !== undefined && html !== "" ? (
+      <div
+        id={id}
+        className="markdown talk notes tx-md"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    ) : (
+      <div id={id} className="tx-md tx-plain">
+        {text}
+      </div>
+    );
+  if (!fold || !isLong(text)) return words;
+  return (
     <div
-      className="markdown talk notes tx-md"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  ) : (
-    <div className="tx-md tx-plain">{text}</div>
+      className={open ? "tx-fold" : "tx-fold tx-folded"}
+      // A link past the fold is still in the tab order: reaching it shows it.
+      onFocus={(e) => {
+        if (!(e.target instanceof HTMLButtonElement)) setOpen(true);
+      }}
+    >
+      {words}
+      <button
+        type="button"
+        className="tx-fold-btn"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Show less" : "Show all of it"}
+      </button>
+    </div>
   );
 }
-
-/** Whether a sender's kind (the plugin's words for it) is a person. */
-const isPerson = (who: string) =>
-  who === "your person" || who.startsWith("a person");
 
 function Message({
   r,
@@ -226,7 +259,7 @@ function Message({
             <Words text={r.goal} html={r.goalHtml} />
           </div>
         )}
-        {r.text !== "" && <Words text={r.text} html={r.html} />}
+        {r.text !== "" && <Words text={r.text} html={r.html} fold />}
       </li>
     );
   if (r.kind === "goal")
@@ -239,7 +272,7 @@ function Message({
           <span className="tx-by">Its goal changed</span>
           <When at={r.at} />
         </div>
-        <Words text={r.text} html={r.html} />
+        <Words text={r.text} html={r.html} fold />
       </li>
     );
   return (
@@ -251,7 +284,7 @@ function Message({
         <span className="tx-by">Said to it</span>
         <When at={r.at} />
       </div>
-      <Words text={r.text} html={r.html} />
+      <Words text={r.text} html={r.html} fold />
     </li>
   );
 }
@@ -280,7 +313,7 @@ function Delivery({ r }: { r: Extract<Row, { kind: "delivery" }> }) {
             </span>
             <When at={r.at} />
           </div>
-          <Words text={m.text} html={m.html} />
+          <Words text={m.text} html={m.html} fold />
         </li>
       ))}
       {subjects.length > 0 && (
@@ -303,7 +336,7 @@ function Delivery({ r }: { r: Extract<Row, { kind: "delivery" }> }) {
                   {p.href !== null ? <a href={p.href}>{p.text}</a> : p.text}
                   {p.quote !== undefined && (
                     <blockquote className="tx-quote">
-                      <Words text={p.quote} html={p.html} />
+                      <Words text={p.quote} html={p.html} fold />
                     </blockquote>
                   )}
                 </li>
@@ -313,6 +346,45 @@ function Delivery({ r }: { r: Extract<Row, { kind: "delivery" }> }) {
         </li>
       )}
     </>
+  );
+}
+
+// ---- what it heard, a run at a time ----
+
+/** One entry of the conversation; `heard` as lib/heard.ts folds it, with the delivery or steps it shows. */
+interface Entry {
+  readonly node: React.ReactNode;
+  readonly heard: boolean | null;
+  readonly delivery?: Extract<Row, { kind: "delivery" }>;
+  readonly steps?: readonly Step[];
+}
+
+/** A run of what it heard, in one line that opens onto all of it, the steps between included. */
+function Heard({ run }: { run: readonly Entry[] }) {
+  const steps = run.flatMap((e) => e.steps ?? []);
+  const first = run[0]?.delivery;
+  return (
+    <li className="tx-heard">
+      <details>
+        <summary>
+          <span className="tx-disc">
+            <Svg name="bell" size={14} />
+          </span>
+          <span className="tx-heard-words">
+            {heardWords(run.flatMap((e) => e.delivery?.parts ?? []))}
+            {steps.length > 0 && (
+              <span className="tx-heard-did">
+                {" "}
+                · Between them:{" "}
+                {stepsWords(steps).replace(/^./, (c) => c.toLowerCase())}
+              </span>
+            )}
+          </span>
+          <When at={first?.at ?? null} />
+        </summary>
+        <ol className="tx-list tx-heard-list">{run.map((e) => e.node)}</ol>
+      </details>
+    </li>
   );
 }
 
@@ -727,22 +799,26 @@ export default function Transcript(p: Props) {
 
   // The conversation: words and events as entries, runs of steps folded into one line, a day's
   // first entry headed by its day (in the reader's zone, once it's known).
-  const out: React.ReactNode[] = [];
+  const out: Entry[] = [];
+  const add = (node: React.ReactNode) => out.push({ node, heard: false });
   let run: Step[] = [];
   let runActs: ActRow[] = [];
   let day = "";
   const flush = () => {
     if (run.length > 0)
-      out.push(
-        <Steps key={`s${run[0]!.n}-${out.length}`} steps={run} live={live} />,
-      );
-    for (const a of runActs)
-      out.push(<ActView key={a.key} a={a} agent={p.agent} />);
+      out.push({
+        node: (
+          <Steps key={`s${run[0]!.n}-${out.length}`} steps={run} live={live} />
+        ),
+        heard: null,
+        steps: run,
+      });
+    for (const a of runActs) add(<ActView key={a.key} a={a} agent={p.agent} />);
     run = [];
     runActs = [];
   };
   for (const a of placed.first)
-    out.push(<ActView key={a.key} a={a} agent={p.agent} />);
+    add(<ActView key={a.key} a={a} agent={p.agent} />);
   for (const r of rows) {
     if (
       hydrated &&
@@ -754,7 +830,7 @@ export default function Transcript(p: Props) {
       if (d !== day) {
         flush();
         if (day !== "" || (p.end ?? Date.now()) - p.start > 20 * 3600_000)
-          out.push(
+          add(
             <li
               key={`d${r.n}-${out.length}`}
               className="tx-day"
@@ -774,11 +850,16 @@ export default function Transcript(p: Props) {
     }
     flush();
     const key = `${r.kind}${r.n}-${out.length}`;
-    if (r.kind === "delivery") out.push(<Delivery key={key} r={r} />);
-    else if (r.kind === "note") out.push(<Note key={key} r={r} />);
-    else out.push(<Message key={key} r={r} agent={p.agent} />);
+    if (r.kind === "delivery")
+      out.push({
+        node: <Delivery key={key} r={r} />,
+        heard: folds(r.parts),
+        delivery: r,
+      });
+    else if (r.kind === "note") add(<Note key={key} r={r} />);
+    else add(<Message key={key} r={r} agent={p.agent} />);
     for (const a of followed)
-      out.push(<ActView key={a.key} a={a} agent={p.agent} />);
+      add(<ActView key={a.key} a={a} agent={p.agent} />);
   }
   flush();
 
@@ -831,7 +912,13 @@ export default function Transcript(p: Props) {
         </p>
       ) : (
         <ol className="tx-list" aria-label="Conversation">
-          {out}
+          {heardRuns(out).map((e) =>
+            "node" in e ? (
+              e.node
+            ) : (
+              <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
+            ),
+          )}
         </ol>
       )}
       {next.current !== null && !hydrated && (
