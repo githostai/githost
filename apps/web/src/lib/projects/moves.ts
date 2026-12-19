@@ -6,7 +6,8 @@
 // A key is the Grid's (projects-grid.ts keysOf): an option's or iteration's id, `t:`/`n:`/`d:` and a
 // custom field's text, number or date, "none" for "No <field>". Assignees, labels, repositories,
 // milestones, types and parents (`u:`, `l:`, `r:`, `m:`, `y:`, `p:`) come from the issue itself, so
-// no Project write sets them: a lane by one of those takes no drop from another lane.
+// they aren't a field's value here. A drop in another person's lane assigns the issue in its
+// repository (Assign); a lane by any other of those takes no drop from another lane.
 
 import type {
   FieldVal,
@@ -27,6 +28,17 @@ const FROM_ISSUE = /^[ulrmyp]:/;
 /** Whether a write can set a field to the value its heading's key names. */
 export const settable = (key: string): boolean =>
   key !== "all" && !FROM_ISSUE.test(key);
+
+/** The person an assignee lane's key names; undefined for any other lane, and for "No Assignees". */
+export function personOf(key: string): number | undefined {
+  return key.startsWith("u:") ? id(key.slice(2)) : undefined;
+}
+
+/** People put on an item's issue and taken off it, by account id. */
+export interface Assign {
+  readonly add: readonly number[];
+  readonly remove: readonly number[];
+}
 
 /** A heading's key as the value a write sets; undefined for one no Project write sets. */
 export function valueOfKey(key: string): ValueSet["value"] | undefined {
@@ -134,6 +146,8 @@ export interface MoveForm {
   readonly place: Place | undefined;
   /** The values it sets: the column's and the lane's, or Undo's. */
   readonly values: readonly KeySet[];
+  /** A drop in another person's lane, or its Undo: who its issue is assigned to changes. */
+  readonly assign: Assign | undefined;
   /** The board's column field, which the outcome names the item's place by. */
   readonly field: number | undefined;
   readonly undo: boolean;
@@ -351,6 +365,8 @@ export const isViewForm = (f: WriteForm): f is ViewForm =>
 
 /** The most values one form sets: a column and a lane, or a roadmap bar's two ends. */
 const MAX_VALUES = 8;
+/** The most people an issue is assigned to. */
+const MAX_ASSIGNED = 10;
 /** The most items one write archives or brings back (projects.ts MAX_PAGE; this file imports types only). */
 const MAX_ARCHIVED = 100;
 /** The longest view name, the Project's own (projects.ts MAX_VIEW_NAME; this file imports types only). */
@@ -361,6 +377,26 @@ const MAX_FIELD_NAME = 100;
 const MAX_NEW_FIELDS = 2;
 /** GitHub's longest draft title. */
 const MAX_TITLE = 256;
+
+/**
+ * Who a move's form assigns: from one person's lane to another's, or to or from "No Assignees"
+ * (`laneWas`, `lane`); or Undo's `assign` and `unassign`, an account id each.
+ */
+function assignOf(
+  get: (k: string) => string,
+  all: (k: string) => string[],
+): Assign | undefined {
+  const ids = (k: string): number[] =>
+    all(k)
+      .slice(0, MAX_ASSIGNED)
+      .flatMap((x) => id(x) ?? []);
+  const lane = (k: string): number[] => [personOf(get(k)) ?? []].flat();
+  // The menu posts `laneWas` whatever it moves: only a lane chosen changes who it's assigned to.
+  const chosen = get("lane") !== "";
+  const add = chosen ? lane("lane") : ids("assign");
+  const remove = chosen ? lane("laneWas") : ids("unassign");
+  return add.length === 0 && remove.length === 0 ? undefined : { add, remove };
+}
 
 /** The pairs a form names: `v=<fieldId>:<key>`, `field`+`to` (the column), `laneField`+`lane`. */
 function keySetsOf(
@@ -379,6 +415,12 @@ function keySetsOf(
   ] as const) {
     const key = get(k);
     if (key === "") continue;
+    // A person's lane isn't a field's value (assignOf).
+    if (
+      k === "lane" &&
+      (personOf(key) ?? personOf(get("laneWas"))) !== undefined
+    )
+      continue;
     const fieldId = id(get(f));
     if (fieldId === undefined) return undefined;
     out.push({ fieldId, key });
@@ -596,7 +638,8 @@ export function writeFormOf(
   }
   if (place !== undefined && place.at !== "top" && place.after === item)
     place = undefined;
-  if (place === undefined && values.length === 0)
+  const assign = assignOf(get, all);
+  if (place === undefined && values.length === 0 && assign === undefined)
     return { bad: "the form doesn't say where to" };
   return {
     op,
@@ -604,6 +647,7 @@ export function writeFormOf(
     expect,
     place,
     values,
+    assign,
     field,
     undo: get("undo") === "1",
     again: get("again") === "1",
@@ -619,6 +663,8 @@ export interface UndoState {
   /** The item's updatedAt after the move: Undo's own `expect`. */
   readonly expect: number;
   readonly values: readonly KeySet[];
+  /** The people it puts back, and those it takes off again; undefined when the move assigned no one. */
+  readonly assign: Assign | undefined;
 }
 
 /**
@@ -677,6 +723,8 @@ export function outcomeParam(o: Outcome): string {
     p.set("ua", o.undo.after === null ? "" : String(o.undo.after));
     p.set("ue", String(o.undo.expect));
     for (const v of o.undo.values) p.append("uv", keySetText(v));
+    for (const a of o.undo.assign?.add ?? []) p.append("up", String(a));
+    for (const a of o.undo.assign?.remove ?? []) p.append("ur", String(a));
   }
   return p.toString();
 }
@@ -696,13 +744,17 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
   const after = ua === null ? undefined : ua === "" ? null : id(ua);
   const expect = id(q.get("ue") ?? "");
   const values = q.getAll("uv").map(keySetOf);
+  const add = q.getAll("up").flatMap((x) => id(x) ?? []);
+  const remove = q.getAll("ur").flatMap((x) => id(x) ?? []);
+  const assign =
+    add.length === 0 && remove.length === 0 ? undefined : { add, remove };
   const undo =
     kind === "moved" &&
     item !== undefined &&
     after !== undefined &&
     expect !== undefined &&
     values.every((v) => v !== undefined)
-      ? { after, expect, values }
+      ? { after, expect, values, assign }
       : undefined;
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
   return kind === "archived" && !("bad" in named)

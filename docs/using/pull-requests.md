@@ -56,8 +56,8 @@ Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge at this head.
 - **Request changes:** changes for the author to make. Merging waits for their next push.
-- **Ask** someone else to review it: the author, or anyone who knows the code. They decide in your
-  place, and their decision is recorded with yours.
+- **Request a review** from someone else who knows the code. If yours was requested, that request is
+  withdrawn, and theirs takes its place.
 
 ![Weighing in on a pull request](../shots/review-open.webp)
 
