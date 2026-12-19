@@ -23,7 +23,6 @@ const PAGES: Record<string, string> = {
   "/orgs": "your organizations",
   "/pulls": "your pull requests",
   "/repos": "your repositories",
-  "/reviews": "your reviews",
   "/search": "search",
 };
 

@@ -144,8 +144,6 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/pull/[n]/files.astro": 9, // +1 a later page of line comments (comments_page, only then); +1 the head's check-run annotations (…/commits/:sha/check-annotations, ci-runner, collab-lead ok); repo, …/pulls/:n/page (pull, reviews, review comments), …/pulls/:n/files?hl=1, plus the shell's and page's fixed calls (was 8: pull, reviews, review comments each a call)
   "[owner]/[repo]/pull/[n]/index.astro": 19, // at most, however much it holds: the shell's 2, the repository (2), the pull's page (1), its merge box, GET pull, the other work on its files (4), its head's checks (2, and 1 their roll-up past 100), the people all of it names (1), its bodies as HTML (3), which other repositories it names (1), who may be assigned (1), and what someone said to it (1, left out beside a roll-up unless the viewer just sent it). run.ts's "where the work stands" drives all of it at once
   "[owner]/[repo]/pulls/index.astro": 9, // repo, the page, open and closed counts, and for "Compare & pull request" refs, the ref log (30) and the open pulls (100), plus the shell's fixed calls
-  "[owner]/[repo]/reviews/[id].astro": 2,
-  "[owner]/[repo]/reviews/index.astro": 2,
   "[owner]/[repo]/runs/[id].astro": 11, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
   "[owner]/[repo]/invitations.astro": 5, // the caller's pending repository invitations (one call); answering is one more, then a redirect
   "[owner]/[repo]/search.astro": 9, // the repository (2), and a code or commit search (1 a repository it names, 5 at most) or an issue search (3) or a wiki's (2: its name, its index), plus the shell's fixed calls
@@ -273,7 +271,6 @@ export const CEILINGS: Record<string, number> = {
   "orgs/index.astro": 6, // the shell's 2, the viewer's organizations and their names (2), the invitations waiting for them and theirs (2)
   "pulls.astro": 5,
   "repos.astro": 7,
-  "reviews.astro": 2,
   // The search (one call), and, when a line links to your repositories, your repositories.
   "search/index.astro": 7, // an issue search that names a repository: the directory, whether you read it, the reviews, then their people and repositories
   "seen.ts": 3, // +1: moving the feed marker (PUT /user/marks)

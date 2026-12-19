@@ -1182,12 +1182,12 @@ jobs:
   if (!selected(signIn))
     await b.post("/signin", { name: "ada", token: ada.token });
   await check(signIn, async () => {
-    const r = await b.post("/signin?next=%2Freviews", {
+    const r = await b.post("/signin?next=%2Fpulls", {
       name: "ada",
       token: ada.token,
     });
     expect(
-      r.status === 303 && r.location === "/reviews",
+      r.status === 303 && r.location === "/pulls",
       `got ${r.status} ${r.location}`,
     );
     expect(
@@ -6485,46 +6485,6 @@ jobs:
       );
       const v = await audit(path, page.html);
       expect(v.length === 0, v.join("\n    "));
-    },
-  );
-
-  await check(
-    "old review URLs redirect to the pull request pages; old form posts still land",
-    async () => {
-      let r = await b.get(`/acceptance/atlas/reviews/${r2.number}`);
-      expect(
-        r.status === 301 &&
-          r.location?.endsWith(`/acceptance/atlas/pull/${r2.number}`) === true,
-        `got ${r.status} ${r.location}`,
-      );
-      r = await b.get("/reviews?state=all");
-      expect(
-        r.status === 301 && r.location?.endsWith("/pulls?state=all") === true,
-        `got ${r.status} ${r.location}`,
-      );
-      r = await b.get("/acceptance/atlas/reviews?state=merged");
-      expect(
-        r.status === 301 &&
-          r.location?.endsWith("/acceptance/atlas/pulls?state=closed") === true,
-        `got ${r.status} ${r.location}`,
-      );
-      const res = await fetch(`${BASE}/acceptance/atlas/reviews/${r2.number}`, {
-        method: "POST",
-        body: new URLSearchParams({ action: "comment", body: "x" }),
-        headers: {
-          origin: BASE,
-          "content-type": "application/x-www-form-urlencoded",
-          cookie: b.cookie,
-        },
-        redirect: "manual",
-      });
-      expect(
-        res.status === 308 &&
-          res.headers
-            .get("location")
-            ?.endsWith(`/acceptance/atlas/pull/${r2.number}`) === true,
-        `POST got ${res.status}`,
-      );
     },
   );
 

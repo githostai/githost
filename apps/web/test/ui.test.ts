@@ -1332,14 +1332,14 @@ void describe("server rendering", () => {
     });
     assert.equal(bad.status, 401);
     assert.match(await bad.text(), /don&#39;t match|don't match/);
-    const ok = await fetch(`${base}/signin?next=/reviews`, {
+    const ok = await fetch(`${base}/signin?next=/pulls`, {
       method: "POST",
       body: form(TOKEN),
       headers,
       redirect: "manual",
     });
     assert.equal(ok.status, 303);
-    assert.equal(ok.headers.get("location"), "/reviews");
+    assert.equal(ok.headers.get("location"), "/pulls");
     const cookie = ok.headers.get("set-cookie") ?? "";
     assert.ok(cookie.startsWith(`githost_session=${SESSION};`), cookie);
     assert.match(cookie, /HttpOnly/i);

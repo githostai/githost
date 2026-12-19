@@ -903,8 +903,6 @@ Each page's ceiling (the shell's 2 included), measured at the worst case:
 | `[owner]/[repo]/pull/[n]/files.astro`           | 8       |
 | `[owner]/[repo]/pull/[n]/index.astro`           | 11      |
 | `[owner]/[repo]/pulls/index.astro`              | 6       |
-| `[owner]/[repo]/reviews/[id].astro`             | 2       |
-| `[owner]/[repo]/reviews/index.astro`            | 2       |
 | `[owner]/[repo]/runs/[id].ts`                   | 3       |
 | `[owner]/[repo]/search.astro`                   | 5       |
 | `[owner]/[repo]/invitations.astro`              | 3       |
@@ -928,7 +926,6 @@ Each page's ceiling (the shell's 2 included), measured at the worst case:
 | `orgs/index.astro`                              | 3       |
 | `pulls.astro`                                   | 3       |
 | `repos.astro`                                   | 4       |
-| `reviews.astro`                                 | 2       |
 | `search/index.astro`                            | 4       |
 | `seen.ts`                                       | 2       |
 | `settings/agents.astro`                         | 3       |

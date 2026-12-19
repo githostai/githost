@@ -359,12 +359,6 @@
     "page /acceptance/atlas/releases/tag/v2.0.0 renders real data and is axe-clean",
     "releases: every release's html_url opens its page; notes are sanitized; downloads work"
   ],
-  "[owner]/[repo]/reviews/[id].astro": [
-    "old review URLs redirect to the pull request pages; old form posts still land"
-  ],
-  "[owner]/[repo]/reviews/index.astro": [
-    "old review URLs redirect to the pull request pages; old form posts still land"
-  ],
   "[owner]/[repo]/rules/[...id].astro": [
     "repository settings: a branch rule's page lists its required checks with their sources, and links from Branches"
   ],
@@ -700,9 +694,6 @@
     "page /repos renders real data and is axe-clean",
     "signed out, a private repository reads as missing and other pages redirect to sign-in",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
-  ],
-  "reviews.astro": [
-    "old review URLs redirect to the pull request pages; old form posts still land"
   ],
   "search/index.astro": [
     "search: Code results with highlighted matches once the default branch is indexed, axe-clean",

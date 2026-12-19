@@ -354,7 +354,6 @@ export const TOP_LEVEL = [
   "pricing",
   "pulls",
   "repos",
-  "reviews",
   "new",
   "search",
   "seen",
