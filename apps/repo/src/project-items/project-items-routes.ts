@@ -74,7 +74,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() 2, only with `close`.
     subrequests: 2,
     summary:
-      "A Project telling its item's Status {itemId, status: {optionId, name} | null, close}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its \"Auto-close issue\" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). Projects.StatusTold {autoClose}: closed, refused (the Status is kept and the issue stays open), or null for nothing to close.",
+      'A Project telling its item\'s Status {itemId, status: {optionId, name} | null, close}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its "Auto-close issue" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). Projects.StatusTold {autoClose}: closed, refused (the Status is kept and the issue stays open), or null for nothing to close.',
   },
   {
     aspect: "project-items",

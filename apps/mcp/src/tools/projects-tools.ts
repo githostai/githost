@@ -767,7 +767,9 @@ const projectSetItem: Tool = {
           : archived === false
             ? " is in the Project's views again."
             : " set.") +
-        ("changed" in wrote ? AUTO_CLOSE[wrote.changed.autoClose ?? "none"] : ""),
+        ("changed" in wrote
+          ? AUTO_CLOSE[wrote.changed.autoClose ?? "none"]
+          : ""),
     );
   },
 };

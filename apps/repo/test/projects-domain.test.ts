@@ -2143,13 +2143,10 @@ describe("its items follow their issues", () => {
     // Nor can they read this one: the answer says nothing of it, and it stays open.
     const hidden = await makeRepo(OWNER);
     const secret = await ok(
-      call<{ number: number }>(
-        repoOf(hidden.id),
-        owner,
-        "POST",
-        "/issues",
-        { title: "Not yours to see", body: "" },
-      ),
+      call<{ number: number }>(repoOf(hidden.id), owner, "POST", "/issues", {
+        title: "Not yours to see",
+        body: "",
+      }),
     );
     const { item: unseen } = await ok(
       call<Projects.FramedItem>(P, owner, "POST", "/items", {

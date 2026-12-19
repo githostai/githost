@@ -315,7 +315,8 @@ async function set(
     item: form.item,
     said: cleared
       ? `Cleared ${names} on “${itemTitle(now.item)}”.`
-      : `Set ${holds(now.item, fieldsOf(now.fields), ids, "to")} on “${itemTitle(now.item)}”.` + closeSaid(now),
+      : `Set ${holds(now.item, fieldsOf(now.fields), ids, "to")} on “${itemTitle(now.item)}”.` +
+        closeSaid(now),
     undo: undefined,
   };
 }
