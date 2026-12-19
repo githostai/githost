@@ -2401,7 +2401,7 @@ describe("forks", () => {
                     cursors.push(cursor);
                     return cursor;
                   }
-                : Reflect.get(target, name, target),
+                : (Reflect.get(target, name, target) as unknown),
           });
           await ForksOps.recountStep(
             { ...context, sql: metered },
