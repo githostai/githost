@@ -50,6 +50,7 @@ import {
   journaler,
   type Uncounted,
   resend,
+  spentIn,
   Nudge,
   ASK_EVERY_MS,
   PILE_MS,
@@ -1684,6 +1685,73 @@ void describe("metering", () => {
     // Sent again by another session: nothing left to send.
     assert.equal(await resend(store, report, "s9", () => at), 0);
     assert.equal(counted.length, 1);
+  });
+
+  void test("a turn is reported to the session it was used in, though the conversation has moved to another since", async () => {
+    const store = memoryStore();
+    let session: string | undefined = "s1";
+    let down = true;
+    let pruned = false;
+    const sent: string[] = [];
+    const m = new Meter(
+      async (to, turns) => {
+        if (down) throw new Error("githost is away");
+        if (pruned && to === "s2") throw new Refused("no such session");
+        for (const t of turns)
+          for (const u of t.usage) sent.push(`${to} ${String(u.input_tokens)}`);
+        return undefined;
+      },
+      () => session,
+      undefined,
+      undefined,
+      keeper({ store }),
+    );
+    const turn = async (input: number): Promise<void> => {
+      m.add(used("claude-opus-5-5", input), undefined);
+      await m.completed();
+    };
+    await turn(1);
+    // /clear: the next one's run isn't known yet, and then it is.
+    session = undefined;
+    await turn(2);
+    session = "s2";
+    await turn(3);
+    // Each waits on disk under its own.
+    assert.deepEqual([...store.held.keys()].sort(), ["unsent/s1", "unsent/s2"]);
+    down = false;
+    await turn(4);
+    assert.deepEqual(sent, ["s1 1", "s2 2", "s2 3", "s2 4"]);
+    assert.deepEqual([...store.held.keys()], []);
+
+    // githost won't take an earlier one's: it's left on disk, and doesn't hold up this one's.
+    down = true;
+    await turn(5);
+    session = "s3";
+    down = false;
+    pruned = true;
+    await turn(6);
+    assert.deepEqual(sent.slice(4), ["s3 6"]);
+    assert.deepEqual([...store.held.keys()], ["unsent/s2"]);
+    assert.equal(m.waiting.length, 0);
+  });
+
+  void test("use is reported to the conversation's own run, else to the agent's live session, and waits until githost has said which", () => {
+    const live = {
+      session: parseSession({ session: sessionAt(started) }),
+      forPerson: false,
+    };
+    // Its own, whatever the agent's live one is: that may be another window's.
+    assert.equal(spentIn("mine", live), "mine");
+    assert.equal(spentIn("mine", { session: null, forPerson: false }), "mine");
+    assert.equal(spentIn(undefined, live), undefined);
+    // A session a runner started begins no run of its own here.
+    assert.equal(spentIn(null, live), "s1");
+    assert.equal(
+      spentIn(null, { session: undefined, forPerson: false }),
+      undefined,
+    );
+    // A person's own session has none.
+    assert.equal(spentIn(undefined, { session: null, forPerson: true }), null);
   });
 
   void test("stopped from outside before it reported: the runner sends the journal, and every request counts once", async () => {
