@@ -7,12 +7,6 @@
       "light.390": "da47b6afed2c522c954aa66ba14d66f4",
       "dark.390": "feb47922c98391bfa3ab3f2a74260328"
     },
-    "board": {
-      "light.1440": "cc5c30ce8c4e6fe0328bbc0b3aedf6cc",
-      "dark.1440": "b89e50135a7e83761d19cdd2e1297b56",
-      "light.390": "d9c1e53e77e2904d0fc2399bd9b957f4",
-      "dark.390": "3955f00670e056dd79a1d83754e7b71e"
-    },
     "commit": {
       "light.1440": "2c11811e9ad3d6281ef315308c1c60f8",
       "dark.1440": "ae669e3da317a190773bec43a8b4e188",
@@ -60,6 +54,12 @@
       "dark.1440": "7e364446552a816b6ffdf308528c547b",
       "light.390": "4a212dc44995e3fee23faa91ae79f571",
       "dark.390": "f9ed391ec5cc9cd4e7fbc005dcd6b649"
+    },
+    "project-board": {
+      "light.1440": "df25362f15da177f925c3a1cd0dce1c4",
+      "dark.1440": "49c317766b1ea0be8ed65d0a89051866",
+      "light.390": "b6b4dc07a4c2d41f1e59317181cc1bac",
+      "dark.390": "3099ded46a66a4f33cc6a4f9b967f657"
     },
     "pull-branch": {
       "light.1440": "7ea34724af61377859f7e6fb867f931f",

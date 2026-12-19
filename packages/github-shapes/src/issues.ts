@@ -2,7 +2,6 @@
 // own values (apps/repo's Issues.Val, CommentVal, LabelVal, MilestoneVal). The Facts interfaces
 // name exactly the fields these shapes read, with Repo's names and types, so Repo's values pass.
 import { issueId, issueTypeNodeId, nodeId } from "./ids.ts";
-import { issueSlug } from "@githost/lib/record-page";
 import {
   actor,
   person,
@@ -69,15 +68,25 @@ export interface ImportedFromFacts {
   readonly mappedIn: string | null;
 }
 
+/** How an author stood to the repository when they wrote, in GitHub's words (author_association). */
+export const ASSOCIATION = {
+  owner: "OWNER",
+  member: "MEMBER",
+  collaborator: "COLLABORATOR",
+  contributor: "CONTRIBUTOR",
+  "first-time": "FIRST_TIME_CONTRIBUTOR",
+  none: "NONE",
+} as const;
+
 export interface IssueFacts {
-  /** The file it is, for an issue file (docs/api/issues.md, "Numbers for issue files"). */
-  readonly file?: FileFacts | undefined;
   /** Where it was imported from; absent when it wasn't. */
   readonly importedFrom?: ImportedFromFacts | undefined;
   readonly number: number;
   readonly title: string;
   readonly body: string;
   readonly author: ActorFacts;
+  /** How its author stood to the repository when they wrote it. */
+  readonly authorRelation: keyof typeof ASSOCIATION;
   readonly isPull: boolean;
   readonly state: "open" | "closed";
   readonly stateReason:
@@ -138,15 +147,6 @@ export function issueTypeShape(owner: string, t: IssueTypeFacts) {
   };
 }
 
-/** Issues.File, the parts shown. */
-export interface FileFacts {
-  readonly path: string;
-  readonly branch: string | null;
-  readonly truncated: boolean;
-  /** What its commit's author line names, where that isn't who pushed it. */
-  readonly claimed?: string | undefined;
-}
-
 /** Issues.MentionHeard: an agent a comment mentions, and when it heard it. */
 export interface MentionedFacts {
   readonly accountId: number;
@@ -183,11 +183,12 @@ export const mentionedShape = (
 
 /** Issues.CommentVal. */
 export interface CommentFacts {
-  readonly file?: FileFacts | undefined;
   readonly importedFrom?: ImportedFromFacts | undefined;
   readonly commentId: number;
   readonly issue: number;
   readonly author: ActorFacts;
+  /** How its author stood to the repository when they wrote it. */
+  readonly authorRelation: keyof typeof ASSOCIATION;
   readonly body: string;
   readonly reactions: ReactionCountsFacts;
   readonly createdAt: number;
@@ -250,20 +251,6 @@ export function milestoneShape(s: Shaping, m: MilestoneFacts) {
  * GitHub's issue. A pull request's issue part gets its `pull_request` block; `mergedAt` is the
  * pull's merge time (Repo keeps it on the pull, not its issue part), null when not merged.
  */
-/** Ours: the file an issue or a comment is; `truncated` only when its body here is cut short. */
-const githostFile = (f: FileFacts | undefined) =>
-  f === undefined
-    ? {}
-    : {
-        githost: {
-          path: f.path,
-          branch: f.branch,
-          ...(f.truncated ? { truncated: true } : {}),
-          // Words anyone can write in a commit: `user` is who githost saw push it.
-          ...(f.claimed === undefined ? {} : { claimed_author: f.claimed }),
-        },
-      };
-
 /**
  * githost's `imported_from` on an imported issue or comment (docs/api/issues.md, "Importing an issue
  * file"): the commit it came from, the identity that commit named, and how githost credited it.
@@ -321,10 +308,7 @@ export function issueShape(
     labels_url: `${url}/labels{/name}`,
     comments_url: `${url}/comments`,
     events_url: `${url}/events`,
-    html_url:
-      i.file === undefined
-        ? `${page}/${i.isPull ? "pull" : "issues"}/${i.number}`
-        : `${page}/issues/${issueSlug(i.file.path).split("/").map(encodeURIComponent).join("/")}`,
+    html_url: `${page}/${i.isPull ? "pull" : "issues"}/${i.number}`,
     number: i.number,
     state: i.state,
     state_reason: i.stateReason,
@@ -355,7 +339,7 @@ export function issueShape(
     created_at: iso(i.createdAt),
     updated_at: iso(i.updatedAt),
     closed_by: i.closedBy === null ? null : actor(s, i.closedBy),
-    author_association: "COLLABORATOR",
+    author_association: ASSOCIATION[i.authorRelation],
     reactions: reactionsShape(url, i.reactions),
     ...(i.isPull
       ? {}
@@ -366,7 +350,6 @@ export function issueShape(
           parent_issue_url:
             i.parent === null ? null : `${api}/issues/${i.parent}`,
         }),
-    ...githostFile(i.file),
     ...importedFromShape(i.importedFrom),
   };
 }
@@ -385,9 +368,8 @@ export function commentShape(s: Shaping, m: CommentFacts) {
     performed_via_github_app: performedVia(s, m.author),
     created_at: iso(m.createdAt),
     updated_at: iso(m.updatedAt ?? m.createdAt),
-    author_association: "COLLABORATOR",
+    author_association: ASSOCIATION[m.authorRelation],
     reactions: reactionsShape(url, m.reactions),
-    ...githostFile(m.file),
     ...importedFromShape(m.importedFrom),
     ...reachShape(s, m.reach),
     ...mentionedShape(s, m.mentioned),

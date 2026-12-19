@@ -652,6 +652,84 @@ describe("pulls: reviews", () => {
     expect(out.back).toEqual({ kind: "author", accounts: [AGENT] });
   });
 
+  it("says how an author stands when they rewrite their own words, and leaves it when someone else does", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      // The same agent, once its access is gone.
+      const left: Issues.Acting = {
+        ...agent,
+        role: "read",
+        relation: "none",
+      };
+      const n = open(access).number;
+      const commentId = IssuesOps.commentOn(
+        access,
+        agent,
+        { number: n, body: "Mine.", mentions: [] },
+        T0 + 1,
+      ).commentId;
+      const { reviewId } = PullsOps.submitReview(
+        access,
+        agent,
+        n,
+        { event: "COMMENT", body: "Read." },
+        T0 + 2,
+      );
+      const line = PullsOps.commentOnLine(
+        access,
+        agent,
+        n,
+        { body: "Here.", path: "a.ts", line: 1, side: "RIGHT" },
+        T0 + 3,
+      ).commentId;
+      const edit = (who: Issues.Acting, body: string, now: number) => {
+        IssuesOps.editIssue(
+          access,
+          who,
+          { number: n, patch: { body }, mentions: [] },
+          now,
+        );
+        IssuesOps.editComment(
+          access,
+          who,
+          { commentId, body, mentions: [] },
+          now,
+        );
+        PullsOps.editLineComment(access, who, line, body, now);
+      };
+      const stands = () => [
+        IssuesSql.select(sql, 1001, n)?.authorRelation,
+        IssuesSql.selectComment(sql, 1001, commentId)?.authorRelation,
+        PullsSql.selectReviewComment(sql, 1001, line)?.authorRelation,
+        PullsSql.selectReview(sql, 1001, n, reviewId)?.authorRelation,
+      ];
+      const wrote = stands();
+      edit(owner, "Tidied.", T0 + 4);
+      const byAnother = stands();
+      edit(left, "Rewritten.", T0 + 5);
+      PullsOps.editReview(access, left, n, reviewId, "Rewritten.", T0 + 5);
+      const byItself = stands();
+      // Its earlier words brought back, by itself, once it has access again.
+      IssuesOps.restoreVersion(
+        access,
+        agent,
+        { thingId: "comment/" + String(commentId), version: 1 },
+        T0 + 6,
+      );
+      return {
+        wrote,
+        byAnother,
+        byItself,
+        restored: IssuesSql.selectComment(sql, 1001, commentId)?.authorRelation,
+      };
+    });
+    const collaborator = Array.from({ length: 4 }, () => agent.relation);
+    expect(out.wrote).toEqual(collaborator);
+    expect(out.byAnother).toEqual(collaborator);
+    expect(out.byItself).toEqual(["none", "none", "none", "none"]);
+    expect(out.restored).toBe(agent.relation);
+  });
+
   it("keeps a pending review to its author and keeps its ids when submitted", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;

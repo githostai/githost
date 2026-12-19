@@ -27,8 +27,8 @@ type MachineSession = {
   readonly machineId: string;
   readonly name: string;
   readonly transcripts: MachineAnswer;
-  /** Whose machine it is, so who answers for it (askedOf); null on a session from before that was kept. */
-  readonly askedId: number | null;
+  /** Whose machine it is, so who answers for it (askedOf). */
+  readonly askedId: number;
 };
 
 /** POST /session/machine: the agent itself, from the plugin, as a session starts on a machine. */
