@@ -1858,7 +1858,10 @@ describe("restore", () => {
     expect(got).toEqual({
       pulls: [{ number: 1, base_oid: B, later: "since" }],
       index: 1,
-      applied: [last.version, next.version],
+      applied: [
+        ...MIGRATIONS.filter((x) => x.aspect === "pulls").map((x) => x.version),
+        next.version,
+      ],
     });
   });
 
