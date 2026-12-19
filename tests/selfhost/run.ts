@@ -5,7 +5,7 @@
 //
 // 1. Its refusals before the account: a missing or malformed flag, a secrets folder inside the
 //    checkout, no sign-in provider, one key of a provider's pair, OIDC without its issuer, one of
-//    Stripe's two secrets without the other, a --ref below the rollback floor. Each exits 1, names what
+//    Stripe's two secrets without the other, --ref with --remove. Each exits 1, names what
 //    to fix, prints no secret's value, and never reaches `cf`.
 // 2. A setup it accepts gets as far as the account and no further: `cf` here points at a port
 //    nothing answers on, so it fails there, having written nothing to the secrets folder.
@@ -36,7 +36,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { RESOURCES } from "../../config/all-resources.ts";
-import { ROLLBACK_FLOOR } from "../../config/rollback-floor.ts";
 import { WORKERS } from "../../config/workers.ts";
 import {
   dockerfileInputs,
@@ -75,12 +74,6 @@ interface Run {
   code: number | null;
   stdout: string;
   stderr: string;
-}
-
-/** What git says in this checkout, or "" when it fails. */
-function git(...args: string[]): string {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
 }
 
 /**
@@ -297,35 +290,10 @@ await check(
   },
 );
 
-await check(
-  "--ref: a commit below the rollback floor is refused before cf runs, and so is --ref with --remove",
-  () => {
-    const s = secretsFolder("ref", { "githost-auth.prod.env": GITHUB });
-    // The floor's first parent is below it, wherever the floor stands.
-    const below = `${ROLLBACK_FLOOR.commit}^1`;
-    if (git("rev-parse", "--verify", "--quiet", `${below}^{commit}`) === "") {
-      // A shallow clone, as GitHub's checkout makes, has neither: fetch the two.
-      const shallow = git("rev-parse", "--is-shallow-repository") === "true";
-      git(
-        "fetch",
-        "--quiet",
-        ...(shallow ? ["--depth=2"] : []),
-        "origin",
-        ROLLBACK_FLOOR.commit,
-      );
-    }
-    const sha = git("rev-parse", "--verify", "--quiet", `${below}^{commit}`);
-    assert(
-      sha !== "",
-      `the floor's parent ${below} isn't in this clone, and origin didn't give it`,
-    );
-    refused(
-      selfhost([...base(s), "--ref", sha]),
-      /is below the rollback floor/,
-    );
-    refused(selfhost([...base(s), "--ref", sha, "--remove"]), /no --ref/);
-  },
-);
+await check("--ref with --remove is refused before cf runs", () => {
+  const s = secretsFolder("ref", { "githost-auth.prod.env": GITHUB });
+  refused(selfhost([...base(s), "--ref", "main", "--remove"]), /no --ref/);
+});
 
 // 2. A setup it accepts.
 
