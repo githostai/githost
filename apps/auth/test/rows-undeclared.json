@@ -104,7 +104,6 @@
   "AccountDomain POST /session/disk",
   "AccountDomain POST /session/machine",
   "AccountDomain POST /session/machine/end",
-  "AccountDomain POST /session/mod",
   "AccountDomain POST /session/removed",
   "AccountDomain POST /session/retell",
   "AccountDomain POST /session/undo",

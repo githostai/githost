@@ -545,7 +545,6 @@
   "RepoDomain message provenance/pull-sessions",
   "RepoDomain message pulls/outdate",
   "RepoDomain message pulls/sweep",
-  "RepoDomain message pushhooks/comment-file",
   "RepoDomain message record/close",
   "RepoDomain message record/events",
   "RepoDomain message refs/expire-kept",

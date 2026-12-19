@@ -27,6 +27,7 @@
     "RepoDomain scan: SELECT 1 FROM pack_jobs WHERE state IN ('running', 'reported') LIMIT 1": "to sweep",
     "RepoDomain scan: SELECT 1 FROM packs p WHERE p.bytes > ? AND p.duplicates > 0 AND NOT EXISTS (SELECT 1 FROM pack_live l WHERE l.key = p.key) LIMIT 1": "to sweep",
     "RepoDomain scan: SELECT COUNT(*) AS n, SUM(visible) AS v FROM pack_job_roots": "to sweep",
+    "RepoDomain scan: SELECT hook, every, at, due, last_due, last_run, last_at, last_outcome FROM push_hook_schedules": "the whole table: at most 64 rows, a register.ts's schedule hooks",
     "RepoDomain scan: SELECT id, act, started FROM issue_closing ORDER BY id DESC LIMIT 1": "reads one row: the first, in key order",
     "RepoDomain scan: SELECT key, merged FROM packs WHERE hidden = 0": "to sweep",
     "RepoDomain scan: SELECT key, objects, bytes, duplicates, bottom, heads, merged, stray, hidden FROM packs ORDER BY seq": "to sweep",

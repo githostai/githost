@@ -486,6 +486,7 @@ const effectsPolicies: Queue.Policies<EffectsMessage | CommentFileMessage> = {
     why: "A hook's comment on an issue file: a commit as the mods bot, too costly to share another message's alarm. Queued once; a refusal marks the hook's run. Never throws.",
     // Its Reach-Now trailers' logins 1, then the commit.
     cost: 1 + CommitsOps.COMMIT_CALLS,
+    rows: { read: 200, written: 76 },
   },
 };
 
