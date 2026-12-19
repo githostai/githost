@@ -14,7 +14,7 @@ import Time from "../Time.astro";
 import Who from "../Who.astro";
 import { sessionPath } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
-import { bytesWords, online } from "../../lib/sessions";
+import { bytesWords } from "../../lib/sessions";
 
 interface Props {
   r: RunnerPage;
@@ -24,7 +24,7 @@ interface Props {
   confirm: string | null;
 }
 const { r, here, confirm } = Astro.props;
-const on = online(r, Date.now());
+const on = r.online;
 const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
 /** How many of its newest jobs the runner's queue answers: at that many, there may be older ones. */

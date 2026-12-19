@@ -312,8 +312,9 @@ an issue, `"issues.labeled"` that one.
 - **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
   is asked to look now, as anyone's @-mention asks. A working one hears it after the step it's on, and an
   asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
-  - it set the hook off itself, so an agent and a hook can't set each other going;
-  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs;
+  - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
+  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs.
+    The run still passes, and says `didn't wake acme/fixer: a hook wakes agents at most 10 times an hour`;
   - no budget covers it and only mods, or others from outside, are asking: then it waits for a turn something
     else starts. A mod starts and wakes only agents with a budget. The hook's run doesn't say so, since
     whether an agent wakes is worked out later, from everything waiting for it.
