@@ -889,6 +889,18 @@ async function react(
   };
 }
 
+/** `POST /issues/:number/picked-up`: 👀 as the agent auth's claim acts for, whose owner is `ownerId`. */
+async function pickedUp(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  ownerId: number,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", issuePath(number) + "/picked-up", {
+    ownerId,
+  });
+}
+
 /** `DELETE …/reactions/:content`: the caller's own. */
 async function unreact(
   access: CollabAccess,
@@ -1193,6 +1205,7 @@ export {
   deleteComment,
   listReactions,
   react,
+  pickedUp,
   unreact,
   listLabels,
   pickLabels,

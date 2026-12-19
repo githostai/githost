@@ -16,7 +16,7 @@ import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
-import { allows, can } from "../repo/can.ts";
+import { allows, can, canNow } from "../repo/can.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RecordNumbers from "../record/record-numbers.ts";
@@ -1106,6 +1106,27 @@ async function routeIssues(
     case "POST /mentions/heard": {
       const heard = Parse.parseMentionsHeard(await readBody(request));
       return json({ kept: IssuesSql.insertMentionsHeard(sql, heard) });
+    }
+    case "POST /issues/:number(\\d+)/picked-up": {
+      const { claims } = access;
+      // The route takes only auth's claim; one acting for no account has no agent to react as.
+      if (claims?.kind !== "service" || claims.acting.kind !== "for")
+        throw new HttpError({
+          status: 403,
+          type: "forbidden",
+          message: "Only for an agent githost started",
+        });
+      const agent = {
+        accountId: claims.acting.id,
+        ownerId: Parse.parsePickedUp(await readBody(request)),
+      };
+      IssuesOps.react(
+        access,
+        actingOf(access, await canNow(access, agent, "issues:write")),
+        { subject: "issue", subjectId: number(), content: "eyes" },
+        now,
+      );
+      return noContent();
     }
     case "GET /issues/comments": {
       const page = await RecordNumbers.repoComments(access, {
