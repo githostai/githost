@@ -14092,12 +14092,20 @@ jobs:
       );
       inBudget(home, to);
       const empty = await b.get(`${home}/views/1`);
-      // Empty, its owner still sees the table, to add to.
+      // Empty, its owner still sees the table, to add to, with no count of nothing beside it.
       expect(
-        empty.status === 200 && shows(empty.html, "Add item"),
+        empty.status === 200 &&
+          shows(empty.html, "Add item") &&
+          !/>\s*0 items\s*</.test(empty.html) &&
+          !/class="pj-none/.test(empty.html),
         `${home}/views/1: ${empty.status}`,
       );
       inBudget(`${home}/views/1`, empty);
+      const unmatched = await b.get(`${home}/views/1?filter=nothing-like-it`);
+      expect(
+        shows(unmatched.html, "No items match this filter"),
+        "a filter that matches nothing doesn't say so",
+      );
       v = await audit(`${home}/views/1`, empty.html);
       expect(v.length === 0, v.join("\n    "));
       // With no repository named, the page offers the viewer's recent ones.
