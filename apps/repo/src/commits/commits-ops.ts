@@ -661,12 +661,7 @@ async function commitFiles(
           };
         }
         const write: Refs.Write = {
-          // githost commits an issue's file for someone who can't push here, as what they are here.
-          act: {
-            ...answer.act,
-            login,
-            ...(req.role === undefined ? {} : { role: req.role }),
-          },
+          act: { ...answer.act, login },
           reason: "push",
           session: null,
           choosesDefault: RefsOps.mayChoose(answer),

@@ -1044,8 +1044,6 @@ function repoAnswer(s: Sent): Answer {
       status: 201,
       body: {
         number: 12,
-        path: null,
-        commit: null,
         parentRefused: null,
       } satisfies Issues.Promoted,
     };
@@ -1054,8 +1052,6 @@ function repoAnswer(s: Sent): Answer {
       status: 201,
       body: {
         number: 14,
-        path: null,
-        commit: null,
         parentRefused: "#9 has 100 sub-issues, the most an issue can have",
       } satisfies Issues.Promoted,
     };
@@ -1328,9 +1324,7 @@ function repoAnswer(s: Sent): Answer {
       body: {
         ...ISSUE,
         number: 8,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (s.path === "/issues/7") return { status: 200, body: ISSUE };
   if (s.path === "/issues/9" && s.method === "GET")

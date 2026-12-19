@@ -25,7 +25,6 @@ import * as Issues from "./issues.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as Path from "../merge-queue/merge-queue-path.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
-import * as IssuesImport from "./issues-import.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as Parse from "./issues-parse.ts";
 import { ISSUES_ROUTES } from "./issues-routes.ts";
@@ -322,16 +321,7 @@ async function routeIssues(
         acting.actor.accountId,
       );
       return json(
-        {
-          ...IssuesOps.openIssue(
-            access,
-            acting,
-            { ...open, teamMentions },
-            now,
-          ),
-          kept: "no-files",
-          refused: null,
-        } satisfies Issues.Opened,
+        IssuesOps.openIssue(access, acting, { ...open, teamMentions }, now),
         201,
       );
     }
@@ -489,22 +479,6 @@ async function routeIssues(
         subscriptions: page,
         next: page.length === limit && last !== undefined ? last.number : null,
       });
-    }
-    case "POST /issues/import": {
-      const { path } = Parse.parseImport(await readBody(request));
-      const acting = await writer(access, "members:admin");
-      const { issue, outcome, conflicts } = await IssuesImport.importIssue(
-        access,
-        acting,
-        path,
-        now,
-      );
-      // 201 made it, 202 brought more of its file in (call again), 200 it has all of it.
-      const more = outcome === "walked" || outcome === "updated";
-      return json(
-        { issue, conflicts: conflicts ?? [] },
-        outcome === "made" ? 201 : more ? 202 : 200,
-      );
     }
     case "PUT /issues/:number(\\d+)/lock": {
       const lock = Parse.parseLock(await readBody(request));
