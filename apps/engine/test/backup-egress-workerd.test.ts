@@ -97,7 +97,7 @@ before(async () => {
                 // The Container's call, as backup.ts's client makes the export's start.
                 contents: `export default {
                   async fetch(req, env) {
-                    const res = await env.Egress.fetch("http://githost.internal/api/repos/acceptance%2Fx/export", {
+                    const res = await env.Egress.fetch("http://githost.internal/api/repos/acceptance/x/export", {
                       method: "POST",
                       headers: { "content-length": "0", "accept-encoding": req.headers.get("accept-encoding") ?? "" },
                     });

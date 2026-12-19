@@ -476,6 +476,145 @@ export async function run(t: Helpers): Promise<void> {
   );
 
   await check(
+    "plugin: assigning an issue to an agent with no session starts it on that issue, as the assigner; a running one isn't started twice; a suspended one stays so, and the assigner is told why; one whose session was canceled starts again on the new issue (#8)",
+    async () => {
+      const pat = await t.mk("pl-as", "user");
+      const runner = await ok<{ id: string; token: string }>(
+        "POST",
+        "/api/v3/user/runners",
+        { auth: bearer(pat), body: { name: `pl-as-${R}`, capacity: 2 } },
+      );
+      const agent = async (bare: string) =>
+        (
+          await ok<{ login: string }>("POST", "/api/v3/user/agents", {
+            auth: bearer(pat),
+            body: { name: bare },
+          })
+        ).login;
+      const cold = await agent(`pl-cold-${R}`);
+      const held = await agent(`pl-held-${R}`);
+      const repo = await t.mkRepo(`pl-as-${R}`, {
+        writers: [pat.name, cold, held],
+      });
+      const assign = async (title: string, to: string) =>
+        (
+          await ok<{ number: number }>("POST", `/api/v3/repos/${repo}/issues`, {
+            auth: bearer(pat),
+            body: { title, assignees: [to] },
+          })
+        ).number;
+      const take = async (wait: number) =>
+        (
+          await ok<{ job: { id: string; kind: string } | null }>(
+            "POST",
+            "/api/runner/jobs/take",
+            { auth: bearer(runner), body: { wait } },
+          )
+        ).job;
+
+      // Never started: assigning it an issue is handing it the work.
+      const n = await assign("Tidy the field notes", cold);
+      const start = await take(30);
+      assert.equal(start?.kind, "start", JSON.stringify(start));
+      await ok("POST", `/api/runner/jobs/${start.id}/ack`, {
+        auth: bearer(runner),
+        body: { ok: true },
+      });
+      const sessionsOf = async () =>
+        (
+          await ok<{
+            sessions: {
+              id: string;
+              started_by: string;
+              event: string | null;
+              triggering_actor: string | null;
+              goal: { repo: string; number: number } | null;
+            }[];
+          }>("GET", `/api/v3/users/${encodeURIComponent(cold)}/sessions`, {
+            auth: bearer(pat),
+          })
+        ).sessions;
+      const [first] = await sessionsOf();
+      assert.deepEqual(
+        [
+          first?.started_by,
+          first?.event,
+          first?.triggering_actor,
+          first?.goal?.repo,
+          first?.goal?.number,
+        ],
+        [pat.name, "issues", pat.name, repo, n],
+      );
+      // The agent's 👀 on the issue, as a coding agent assigned on GitHub leaves one.
+      let seen: { content: string; user: { login: string } }[] = [];
+      for (let i = 0; i < 15 && seen.length === 0; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 1_000));
+        seen = await ok("GET", `/api/v3/repos/${repo}/issues/${n}/reactions`, {
+          auth: bearer(pat),
+        });
+      }
+      assert.deepEqual(
+        seen.map((x) => [x.content, x.user.login]),
+        [["eyes", cold]],
+      );
+
+      // Suspended by its person: an assignment doesn't lift that, and whoever assigned it hears why.
+      await ok("PUT", `/api/v3/users/${encodeURIComponent(held)}/suspended`, {
+        auth: bearer(pat),
+        body: { reason: "enough for today" },
+      });
+      const again = await assign("And the index", cold);
+      const refused = await assign("And the captions", held);
+      const told = `${held} wasn't started on ${repo}#${refused}`;
+      let notices: { subject: { title: string; html_url: string } }[] = [];
+      const notice = () =>
+        notices.find((x) => x.subject.title.startsWith(told));
+      for (let i = 0; i < 30 && notice() === undefined; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 1_000));
+        notices = await ok("GET", "/api/v3/user/notices?all=true", {
+          auth: bearer(pat),
+        });
+      }
+      const seenNotices = JSON.stringify(notices);
+      assert.match(notice()?.subject.title ?? seenNotices, /stopped by|suspended/);
+      assert.ok(
+        notice()?.subject.html_url.endsWith(`/${repo}/issues/${refused}`),
+        seenNotices,
+      );
+      // By then the running one's second assignment, made first, has been answered too.
+      assert.ok(!seenNotices.includes(`${repo}#${again}`), seenNotices);
+      assert.equal(await take(0), null, "nothing more was started");
+      const before = await sessionsOf();
+      assert.equal(before.length, 1);
+
+      // Its session canceled, it isn't suspended: the next issue starts it again, on that issue.
+      const live = before[0]?.id ?? "";
+      await ok(
+        "POST",
+        `/api/v3/users/${encodeURIComponent(cold)}/sessions/${live}/cancel`,
+        { auth: bearer(pat) },
+      );
+      const stop = await take(30);
+      assert.equal(stop?.kind, "stop", JSON.stringify(stop));
+      await ok("POST", `/api/runner/jobs/${stop.id}/ack`, {
+        auth: bearer(runner),
+        body: { ok: true },
+      });
+      const last = await assign("And the glossary", cold);
+      const restart = await take(30);
+      assert.ok(
+        restart?.kind === "start" || restart?.kind === "resume",
+        JSON.stringify(restart),
+      );
+      const newest = (await sessionsOf()).find((x) => x.id !== live);
+      assert.deepEqual(
+        [newest?.started_by, newest?.event, newest?.goal?.number],
+        [pat.name, "issues", last],
+      );
+    },
+  );
+
+  await check(
     "plugin: a session put to sleep mid-long-poll is woken by the next thing assigned to it",
     async () => {
       // The owner's second runner run, check 8: githostd stopped an idle session while its
