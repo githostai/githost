@@ -130,6 +130,8 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
     texts: async (repoId, numbers) =>
       (await IssuesClient.texts(repo, repoId, numbers)).texts,
     open: (repoId, issue) => IssuesClient.open(repo, repoId, issue),
+    assign: (repoId, number, people, mode) =>
+      IssuesClient.assign(repo, repoId, number, people, mode),
     makeProject: (ownerId, make) =>
       TenantClient.createProject(
         { TenantDomain: env.TenantDomain, token: seal },
@@ -535,7 +537,7 @@ class ProjectDomain extends DurableObject<Env> {
       case "POST /export":
         requireAdministrator(opened);
         return json(
-          await ProjectsExport.start(this.env, this.ctx.storage),
+          await ProjectsExport.start(this.env, this.ctx.storage, MIGRATIONS),
           201,
         );
       case "GET /export/:export":

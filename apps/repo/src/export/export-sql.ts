@@ -12,9 +12,10 @@
 // `_x_c_<table>` at the start; those are the small link tables (labels on issues, reviewers, …).
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import {
-  appliedMigrations,
   hasTable,
   type Migration,
+  migrationKeys,
+  type MigrationRef,
 } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/export/0001-exports.sql";
 import { EMPTIED, EXPORTED, NOT_EXPORTED } from "./export-tables.ts";
@@ -414,9 +415,9 @@ function isTops(v: unknown): v is Record<string, Top> {
   );
 }
 
-/** Whether the migrations applied now are still those the snapshot was taken under. */
-function sameMigrations(sql: SqlStorage, m: Snapshot): boolean {
-  return [...appliedMigrations(sql)].sort().join() === m.migrations.join();
+/** Whether this githost's migrations are still those the snapshot was taken under. */
+function sameMigrations(m: Snapshot, list: readonly MigrationRef[]): boolean {
+  return migrationKeys(list).join() === m.migrations.join();
 }
 
 const SNAPSHOT_TRIGGERS =
@@ -461,7 +462,10 @@ function dropBeforeMigrating(sql: SqlStorage): boolean {
  * for, and a trigger a rebuilt table lost comes back only if its table is still whole. Triggers
  * with no export row are a snapshot whose row is gone: dropped too.
  */
-function keepAfterMigrating(sql: SqlStorage): "unchanged" | "kept" | "dropped" {
+function keepAfterMigrating(
+  sql: SqlStorage,
+  list: readonly MigrationRef[],
+): "unchanged" | "kept" | "dropped" {
   if (!hasTable(sql, "exports")) return "unchanged";
   const rows = sql
     .exec<{ export_id: string }>("SELECT export_id FROM exports")
@@ -473,7 +477,7 @@ function keepAfterMigrating(sql: SqlStorage): "unchanged" | "kept" | "dropped" {
     drop(sql);
     return "dropped";
   }
-  if (sameMigrations(sql, open.manifest) && !hasTriggers(sql, true))
+  if (sameMigrations(open.manifest, list) && !hasTriggers(sql, true))
     return "unchanged";
   // A table rebuilt (SQLite's recipe for what ALTER can't do: copy into a new table, drop, rename)
   // may have renumbered its rowids, so the moment's top and saved rows name other rows (rev-wire).
@@ -604,7 +608,6 @@ export {
   keepAfterMigrating,
   holdExport as hold,
   insertExport as insert,
-  sameMigrations,
   selectExport as select,
   selectPage,
   selectPeople,

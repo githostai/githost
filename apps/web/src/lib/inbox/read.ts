@@ -320,6 +320,12 @@ export interface Waiting {
   readonly href: string;
 }
 
+/** What waitingOnYou read: its lines, and whether the read stopped at its size (so there may be more). */
+export interface WaitingRead {
+  readonly items: readonly Waiting[];
+  readonly full: boolean;
+}
+
 /** The open pull requests read for those your agents have waiting on you, longest waiting first. */
 const WAITING_READ = 30;
 
@@ -332,9 +338,9 @@ const WAITING_READ = 30;
 export async function waitingOnYou(
   s: Services,
   owners: ReadonlySet<string>,
-): Promise<readonly Waiting[] | null> {
+): Promise<WaitingRead | null> {
   const viewer = s.viewerId;
-  if (viewer === null) return [];
+  if (viewer === null) return { items: [], full: false };
   const open = await readReviews(s, {
     filter: "all",
     state: "open",
@@ -359,7 +365,7 @@ export async function waitingOnYou(
       .map((e) => e.authorId)
       .filter((id) => isYours(who(id).agent_owner?.login, owners)),
   );
-  return entries.flatMap((e): Waiting[] => {
+  const items = entries.flatMap((e): Waiting[] => {
     const kind = readyFor(e, viewer, answersFor);
     const name = repo(e.repoId);
     if (kind === null || name === undefined) return [];
@@ -382,6 +388,10 @@ export async function waitingOnYou(
       },
     ];
   });
+  return {
+    items,
+    full: open.reviews.length >= WAITING_READ || open.cursor !== null,
+  };
 }
 
 /** One reply of the viewer's to an agent: what they wrote, and when. */
@@ -491,104 +501,4 @@ export async function markSeen(
     InboxClient.mark(a, { accountId }, thing, { at }),
   );
   return answer.previous;
-}
-
-/** The decisions asked of the viewer that Home lists, oldest asked first. */
-export const DECISIONS_LISTED = 10;
-
-/** An open decision as the Inbox holds it: where it is, and its card (the record's, opaque here). */
-export type DecisionEntry = InboxClient.DecisionsAnswer["decisions"][number];
-
-/**
- * The decisions asked of the viewer, oldest asked first, and how many are open: one call; none for
- * a stranger.
- */
-export async function decisionsAsked(
-  s: Services,
-): Promise<InboxClient.DecisionsAnswer> {
-  const accountId = s.viewerId;
-  if (accountId === null) return { decisions: [], total: 0 };
-  const e = await s.env();
-  return s.withSeal((on) => {
-    s.budget.spend("inbox decisions");
-    return InboxClient.decisions(
-      { InboxDomain: e.InboxDomain, token: on ?? undefined },
-      { accountId },
-      { repoIds: [], cursor: null, limit: DECISIONS_LISTED },
-    );
-  });
-}
-
-/**
- * A decision's card: one the Decisions aspect holds for the viewer (a review, a merge or a run
- * approval), which names its subject and its asker by id (collab-watches-port's
- * decisions-feed). The Inbox may still hold a decision file's (kind "file"): it isn't shown.
- */
-export interface DecisionCard {
-  readonly kind: "review" | "merge" | "run";
-  readonly title: string;
-  /** What's asked, beside the title (a held decision's question); null when it says none. */
-  readonly question: string | null;
-  /** Who asked: an account (by id; its login from the directory) or a name. */
-  readonly askedBy: {
-    readonly accountId: number | null;
-    readonly login: string | null;
-    readonly name: string | null;
-  } | null;
-  /** Where it's decided. */
-  readonly subject: {
-    readonly kind: "pull" | "issue" | "run";
-    readonly number: number;
-  };
-  readonly updatedAt: number | null;
-}
-
-const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const KINDS: ReadonlySet<unknown> = new Set(["review", "merge", "run"]);
-const isKind = (v: unknown): v is DecisionCard["kind"] => KINDS.has(v);
-
-function subjectOf(v: unknown): DecisionCard["subject"] | null {
-  if (typeof v !== "object" || v === null) return null;
-  const kind: unknown = Reflect.get(v, "kind");
-  const number: unknown = Reflect.get(v, "number");
-  if (kind !== "pull" && kind !== "issue" && kind !== "run") return null;
-  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1)
-    return null;
-  return { kind, number };
-}
-
-function askedByOf(v: unknown): DecisionCard["askedBy"] {
-  if (typeof v !== "object" || v === null) return null;
-  const raw: unknown = Reflect.get(v, "accountId");
-  const accountId = typeof raw === "number" ? raw : null;
-  const name = text(Reflect.get(v, "name"));
-  if (accountId === null && (name === null || name === "")) return null;
-  return {
-    accountId,
-    // A held decision names its asker by id; a name given with the id is their login.
-    login: accountId !== null && name !== null && name !== "" ? name : null,
-    name: name === "" ? null : name,
-  };
-}
-
-/** The card an entry carries, read defensively: null when it isn't one Home can show. */
-export function cardOf(entry: DecisionEntry): DecisionCard | null {
-  const c = entry.card;
-  const kind: unknown = c.kind;
-  if (!isKind(kind)) return null;
-  const title = text(c.title);
-  if (title === null || title === "") return null;
-  const subject = subjectOf(c.subject);
-  // A held decision is decided where its subject is: without one, there's nowhere to send you. A
-  // decision file's card (kind "file") isn't one Home shows.
-  if (subject === null) return null;
-  const question = text(c.question);
-  return {
-    kind,
-    title,
-    question: question === "" ? null : question,
-    askedBy: askedByOf(c.askedBy),
-    subject,
-    updatedAt: typeof c.updatedAt === "number" ? c.updatedAt : null,
-  };
 }

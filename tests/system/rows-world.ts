@@ -6,6 +6,7 @@
 //   person made do (messages between agents, usage reports, the runner's polls, reports and
 //   transcript appends) is in the round too;
 // - a database Project of the person's (rows-projects.ts);
+// - a repository with mods (rows-mods.ts), and the rest without any;
 // - an agent in githost's own container and two held-back secrets it may use (rows-held.ts).
 // `actions` lists what an agent and its runner do, by name, each one use. SYSTEM_LOG=1 shows the
 // serve's log.
@@ -22,6 +23,7 @@ import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field } from "./rows.ts";
 import { heldActions } from "./rows-held.ts";
+import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -67,6 +69,8 @@ export interface World {
   /** Add `items` drafts with values to the person's Project, so its open items grow. */
   readonly growProject: (items: number) => Promise<void>;
   readonly tool: (who: Agent, name: string, args: unknown) => Promise<unknown>;
+  /** A new acceptance agent, with nothing addressed to it. */
+  readonly agent: (name: string) => Promise<Agent>;
   /** Each action, with the receiver's long-poll waiting `longPollS` seconds for nothing. */
   readonly actions: (longPollS: number) => readonly Action[];
   readonly stop: () => Promise<void>;
@@ -387,6 +391,12 @@ export async function startWorld(): Promise<World> {
     };
     const lead = await started("lead");
     const worker = await started("worker");
+    // The lead has a goal, for what a turn's end costs: it never takes deliveries, so the goal's own waits.
+    await tool({ name: PERSON, token: person }, "set_goal", {
+      agent: lead.name,
+      goal: { text: "Open the shop" },
+    });
+    let rested = 0;
     let turn = 0;
     let filesBranch = false;
     let transcriptAt = 0;
@@ -405,6 +415,24 @@ export async function startWorld(): Promise<World> {
       tool,
       takenUp,
       log: () => tail,
+    });
+
+    const mods = await modsActions({
+      writer,
+      reader,
+      dir: tmp,
+      makeRepo: async (name) =>
+        String(
+          field(
+            await admin("repos", {
+              name,
+              writers: [writer.name, reader.name],
+            }),
+            "url",
+          ),
+        ),
+      git,
+      rest,
     });
 
     const actions = (longPollS: number): readonly Action[] => [
@@ -538,6 +566,19 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
+        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time.
+        name: "a turn's end, the agent resting with its goal unmet",
+        rows: { read: 50, written: 1 },
+        act: async () => {
+          const end = await tool(lead, "turn_end", {});
+          await tool(lead, "turn_rest", {
+            version: field(end, "goal", "version"),
+            as: "waiting",
+            on: [rested++ % 2 === 0 ? "review" : "check"],
+          });
+        },
+      },
+      {
         name: "report_usage, one turn",
         act: async () => {
           turn++;
@@ -610,6 +651,7 @@ export async function startWorld(): Promise<World> {
       },
       ...projects.actions,
       ...held,
+      ...mods,
     ];
     return {
       base,
@@ -621,6 +663,7 @@ export async function startWorld(): Promise<World> {
       saveWiki,
       growProject: projects.grow,
       tool,
+      agent,
       actions,
       stop,
     };

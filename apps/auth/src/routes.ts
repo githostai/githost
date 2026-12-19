@@ -953,7 +953,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{nudged?: {usedTool}}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. A nudge is counted on its live session, and a goal it was idle on is worked on again.",
+      "{nudged?: {usedTool}}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. A nudge is counted on its live session. A goal it's idle on stays so.",
+    rows: { read: 10, written: 1 },
   },
   {
     aspect: "goal",
@@ -962,7 +963,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, personOnly?, wakeAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested). Idle or stalled, whoever set the goal hears so once (goal/message). 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, personOnly?, wakeAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "goal",
@@ -1194,6 +1196,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 9,
     summary:
       "A repository's mod asked to start this agent (githost-mod-start): started as whoever put its register.ts in place, if they could start it by hand, or refused in a sentence. Answered once per key: {key, session, why}.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/assign",
+    accepts: [service(["auth"], "assign-start")],
+    // Whether the organization's people may (1), the assigner's grant (1), the budget above it (≤ 7),
+    // the goal's repository's keeping (2), the owner's runner pick (1), the runner's queue (1) and the
+    // 👀 on the issue as the agent (1); or, refused, the assigner told (1). A resumed role's guide is
+    // read from the session's own queue.
+    subrequests: 14,
+    // Measured at 111 and 29 for a start that goes through (assign-start.test.ts).
+    rows: { read: 180, written: 50 },
+    summary:
+      "Someone assigned this agent an issue or a pull request (githost-mod-start's assign-start, program#393 J4): started as the assigner with it as its goal, if they could start it by hand and it isn't suspended or out of budget; left as it is while it runs or sleeps; else the assigner is told why. Answered once per key: {key, session, why}.",
   },
   {
     aspect: "session",

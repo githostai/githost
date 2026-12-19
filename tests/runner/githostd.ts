@@ -24,6 +24,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -400,8 +401,6 @@ async function main(): Promise<void> {
     report_secs: 5,
     min_free_bytes: 0,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
-    // githost's plugin, as the person's config names it: the fake takes deliveries as it does.
-    plugin_dir: join(root, "plugins", "githost"),
     // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
     permission_mode: "auto",
   });
@@ -510,6 +509,28 @@ async function main(): Promise<void> {
       await until("running", 120, async () =>
         (await state()).sessions[0]?.state === "running" ? true : undefined,
       );
+    },
+  );
+
+  await check(
+    "the session runs with the plugin githostd carries, with nothing set for it",
+    () => {
+      const rows = JSON.parse(
+        readFileSync(join(home, "claude", "fake", "roster.json"), "utf8"),
+      ) as { flags: { pluginDir?: string } }[];
+      const given = rows[0]?.flags.pluginDir ?? "";
+      must(
+        given.startsWith(join(realpathSync(home), "plugin")) ||
+          given.startsWith(join(home, "plugin")),
+        `the session's plugin folder is ${given}`,
+      );
+      for (const f of [".claude-plugin/plugin.json", "hooks/register.ts"])
+        must(
+          readFileSync(join(given, f), "utf8") ===
+            readFileSync(join(root, "plugins", "githost", f), "utf8"),
+          `${f} isn't githost's plugin's`,
+        );
+      return Promise.resolve();
     },
   );
 

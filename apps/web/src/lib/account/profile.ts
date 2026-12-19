@@ -68,7 +68,7 @@ import { goalOfKey } from "../sessions";
 import type { WriteTo } from "./write-to";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
-import type { StartsOn } from "../runs-on";
+import { mayDo, mayDoRepos, type MayDo } from "./may-do";
 
 const accountAccess = async (s: Services, on: string | null) => ({
   AccountDomain: (await s.env()).AccountDomain,
@@ -473,13 +473,14 @@ export interface AgentProfile {
     readonly issue: AgentGoal.Issue | null;
     readonly setBy: string;
     readonly setAt: number;
+    /** Where it stands: working on it, says it's done, or nothing pending. */
+    readonly state: "working" | "says_done" | "idle";
+    /** Which setting of it this is: an answer names it. */
+    readonly version: number;
+    /** The viewer may answer it (Done…, Not yet…) now. */
+    readonly mayCall: boolean;
   } | null;
   readonly stopped: { readonly org: string } | null;
-  /**
-   * What its grant lets it start agents on (#236), where the viewer may read its grant; null where
-   * they may not, or its grant has none.
-   */
-  readonly startsOn: StartsOn | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
   readonly halt: AgentHalt | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
@@ -541,6 +542,8 @@ export interface AgentProfile {
   readonly started: readonly StartedAgent[];
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
+  /** What it may do, in sentences (may-do.ts); null off the overview, or where auth refuses the viewer. */
+  readonly mayDo: MayDo;
 }
 
 /** How many of its stream's newest entries the overview reads, and how many it shows. */
@@ -1019,11 +1022,13 @@ export async function agentProfile(
   const tokens = partOrNull(page.tokens);
   // A null sentence is one whose issue the viewer isn't told and which said only that issue: GoalLine
   // reads an empty sentence with no issue as an issue they can't read.
-  const shown = partOrNull(page.goal)?.goal ?? null;
+  const goalView = partOrNull(page.goal);
+  const shown = goalView?.goal ?? null;
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
-  const held = partOrNull(page.grant)?.grant ?? null;
+  // What it may do: its repositories' names join the batch below.
+  const mayDoRead = tab === "overview" ? partOrNull(page.grant) : null;
   const pullEntries = pullsRead?.reviews ?? [];
   const chain = [...tree.chain];
   const kept =
@@ -1092,6 +1097,7 @@ export async function agentProfile(
     repoNames(s, [
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
+      ...mayDoRepos(mayDoRead),
       ...(repos?.repos ?? []).map((r) => r.repoId),
       ...(left?.pulls ?? []).map((p) => p.repoId),
       ...(left?.runs ?? []).map((r) => r.repoId),
@@ -1158,6 +1164,7 @@ export async function agentProfile(
     tab === "overview" && saidWhere !== null && halted === null
       ? readSaidTo(s, agent.id, saidWhere)
       : Promise.resolve([]);
+  const mayDoNames = mayDoRepos(mayDoRead).flatMap((id) => repo(id) ?? []);
   // What its statuses and its goal name, each with its title and state: 1. Which of them the viewer sees is that
   // read's own to say.
   const linksRead = readStatusLinks(s, [
@@ -1176,6 +1183,7 @@ export async function agentProfile(
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
+    ...mayDoNames,
     ...rows.map((r) => r.repo),
     ...repoRows.map((r) => r.name),
     ...narrowedNames,
@@ -1250,13 +1258,11 @@ export async function agentProfile(
             issue: goal.issue,
             setBy: loginOf(goal.setBy),
             setAt: goal.setAt,
+            state: goal.state,
+            version: goal.version,
+            mayCall: goalView?.mayCall ?? false,
           },
     stopped: creatorLeft === null ? null : { org: loginOf(creatorLeft.orgId) },
-    startsOn:
-      held === null ||
-      ((held.models ?? null) === null && (held.effort ?? null) === null)
-        ? null
-        : { models: held.models ?? null, effortMax: held.effort ?? null },
     imported: account.placeholder,
     retired:
       tree.retired === null
@@ -1315,6 +1321,15 @@ export async function agentProfile(
                 : { goal: ended.goal },
           },
     cascade: tree.cascade,
+    mayDo: mayDo(
+      mayDoRead,
+      (id) => {
+        const name = repo(id);
+        return name !== undefined && reads(name) ? name : undefined;
+      },
+      agent.ownerType === "Organization",
+      Date.now(),
+    ),
     narrowed: narrowed.map((n) => {
       const name = repo(n.repoId);
       return {

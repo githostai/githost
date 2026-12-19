@@ -17,7 +17,6 @@ import type { Principal } from "@githost/lib/claims";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import type * as Merge from "../src/merge/merge.ts";
-import type * as Decisions from "../src/decisions/decisions.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -75,10 +74,8 @@ function fakes(
   teams: ReadonlyMap<string, readonly number[]> = new Map(),
   /** An account's collaborator grant's ref patterns, when it has one. */
   scoped: ReadonlyMap<number, readonly string[]> = new Map(),
-  /** Those the Tenant says can't be assigned or asked here (everyone else can). */
+  /** Those the Tenant says can't be assigned here (everyone else can). */
   unassignable: ReadonlySet<number> = new Set(),
-  /** Those the directory says are revoked or retired. */
-  ended: ReadonlySet<number> = new Set(),
 ): Fakes {
   const calls: string[] = [];
   const told: string[] = [];
@@ -96,7 +93,7 @@ function fakes(
       jobs: NO_JOBS,
       planner: NO_PLANNER,
       tenant: {
-        // Only repo's check of whom a write names asks it (assignable, or people for a decision).
+        // Only repo's check of whom a write names asks it (assignable, or people with a role for a review).
         roles: async (_t, body) => {
           if (body.assignable !== true && body.people !== true)
             throw new Error("no roles batch here");
@@ -223,10 +220,6 @@ function fakes(
         codeOwners: async () => ({ owner: null, ids: new Map() }),
         logins: async () => new Map(),
         move: async () => "moved" as const,
-        ended: async (ids) => {
-          calls.push(`ended ${ids.join(",")}`);
-          return new Set(ids.filter((id) => ended.has(id)));
-        },
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -764,25 +757,6 @@ describe("team mentions over HTTP", () => {
         mentionedTeams: ["core"],
       }),
     ).toEqual({ status: 200, ...once });
-
-    // A review asked for, answered through its decision: the note is the review's body.
-    await call(stub, OWNER, "POST", "/pulls/2/requested_reviewers", {
-      reviewers: [MEMBER],
-    });
-    const asked = await call(stub, MEMBER, "GET", "/decisions?state=open");
-    const [d] = (asked.body as { items: { id: number }[] }).items;
-    expect(
-      await tells(MEMBER, "POST", "/decisions/" + String(d?.id), {
-        action: "feedback",
-        // Only a delegate's `to` is read, and checked.
-        to: OTHER,
-        note: named.body,
-        mentionedTeams: ["core"],
-      }),
-    ).toEqual({ status: 200, ...once });
-    expect(
-      f.calls.filter((c) => c.startsWith("people") || c.startsWith("ended")),
-    ).toEqual([]);
   });
 
   it("tells everyone on a big team, the write's own call the first page and the rest from the queue", async () => {
@@ -1304,6 +1278,116 @@ describe("an API client's reads over HTTP", () => {
       (await call(stub, OWNER, "PATCH", "/", { visibility: "private" })).status,
     ).toBe(200);
     expect((await scoped()).rollup).toBeNull();
+  });
+});
+
+describe("assigning an agent over HTTP", () => {
+  it("starts it only for a credential that could start it by hand: never a person's fine-grained token, however wide", async () => {
+    const { stub } = await repo("private", fakes());
+    const agent = AGENT_IDS + 7;
+    const starts = (): Promise<number> =>
+      runInDurableObject(
+        stub,
+        (_instance: RepoDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT count(*) AS n FROM actor_queue WHERE type = 'issues/assign-start'",
+            )
+            .one().n,
+      );
+    const opened = async (): Promise<string> => {
+      const made = await call(stub, OWNER, "POST", "/issues", {
+        title: "Do it",
+      });
+      expect(made.status).toBe(201);
+      return String((made.body as { number: number }).number);
+    };
+    // The owner's own token, scoped to write contents and issues: it may assign, and starts nothing.
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...user(OWNER),
+        credential: { kind: "token", id: "t1", expiresAt: null },
+        token: {
+          id: "t1",
+          scopes: { contents: "write", issues: "write" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+    });
+    const byToken = await stub.fetch(
+      "https://repo/issues/" + (await opened()),
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ assignees: [agent] }),
+      },
+    );
+    expect(byToken.status).toBe(200);
+    expect(await starts()).toBe(0);
+    // Signed in, the same person's assignment starts it.
+    expect(
+      (
+        await call(stub, OWNER, "PATCH", "/issues/" + (await opened()), {
+          assignees: [agent],
+        })
+      ).status,
+    ).toBe(200);
+    expect(await starts()).toBe(1);
+  });
+});
+
+describe("an agent's start puts its 👀 on the issue", () => {
+  it("as the agent auth acts for, where that agent may react itself; nobody else can ask", async () => {
+    const AGENT = AGENT_IDS + 7;
+    const OUTSIDE = AGENT_IDS + 8;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [AGENT, "write"],
+          [OUTSIDE, null],
+        ]),
+      ),
+    );
+    const made = await call(stub, OWNER, "POST", "/issues", { title: "Do it" });
+    expect(made.status).toBe(201);
+    const path = "/issues/" + String((made.body as { number: number }).number);
+    const pickedUp = async (agent: number): Promise<number> =>
+      (
+        await stub.fetch("https://repo" + path + "/picked-up", {
+          method: "POST",
+          headers: {
+            Authorization:
+              "Bearer " +
+              (await testSeal({
+                iss: "auth",
+                key: TEST_KEYS.authPrivate,
+                sub: { kind: "service", purpose: "session", for: agent },
+              })),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ownerId: OWNER }),
+        })
+      ).status;
+    expect(await pickedUp(AGENT)).toBe(204);
+    expect(await pickedUp(OUTSIDE)).toBe(404);
+    expect(
+      (await call(stub, OWNER, "POST", path + "/picked-up", { ownerId: OWNER }))
+        .status,
+    ).toBeGreaterThanOrEqual(401);
+    const { body } = await call(stub, OWNER, "GET", path + "/reactions");
+    expect((body as { items: unknown[] }).items).toMatchObject([
+      { content: "eyes", account: AGENT },
+    ]);
   });
 });
 
@@ -1833,48 +1917,7 @@ describe("requested reviewers' bound", () => {
   });
 });
 
-describe("decisions over HTTP", () => {
-  it("asks and hands on only to a person or agent who reads here, as main did", async () => {
-    const f = fakes(
-      new Map([[MEMBER, "write"]]),
-      new Map(),
-      new Map(),
-      new Set([OTHER]),
-    );
-    const { stub, repoId } = await repo("public", f);
-    const opened = await call(stub, OWNER, "POST", "/pulls", {
-      title: "Wrap the header",
-      head: { ref: "wrap", oid: B, repoId },
-      base: { ref: "main", oid: A, repoId },
-    });
-    const subject = (opened.body as Pulls.Stored).issue.number;
-    const ask = (askedOf: number) =>
-      call(stub, OWNER, "POST", "/decisions", {
-        kind: "merge",
-        subject,
-        askedOf,
-        question: "Ship it?",
-      });
-    const refused = await ask(OTHER);
-    expect(refused.status).toBe(422);
-    expect(JSON.stringify(refused.body)).toContain(
-      "askedOf: account 22 isn't a person or agent who reads this repository",
-    );
-    const asked = await ask(MEMBER);
-    expect(asked.status).toBe(201);
-    const id = String((asked.body as { id: number }).id);
-    const handed = await call(stub, MEMBER, "POST", "/decisions/" + id, {
-      action: "delegate",
-      to: OTHER,
-    });
-    expect(handed.status).toBe(422);
-    expect(f.calls.filter((c) => c.startsWith("people"))).toEqual([
-      "people 22",
-      "people 33",
-      "people 22",
-    ]);
-  });
-
+describe("collab caps", () => {
   it("caps every collab string and name list as main did, before anything is stored", async () => {
     const { stub, repoId } = await repo("public", fakes());
     const opened = await call(stub, OWNER, "POST", "/pulls", {
@@ -1965,172 +2008,6 @@ describe("decisions over HTTP", () => {
     expect(out).toEqual(
       tries.map(([method, path]) => `${method} ${path.slice(0, 40)} 422 true`),
     );
-  });
-
-  it("never asks or hands on to a revoked or retired account, as main did", async () => {
-    const f = fakes(
-      new Map([[MEMBER, "write"]]),
-      new Map(),
-      new Map(),
-      new Set(),
-      new Set([OTHER]),
-    );
-    const { stub, repoId } = await repo("public", f);
-    const opened = await call(stub, OWNER, "POST", "/pulls", {
-      title: "Wrap the header",
-      head: { ref: "wrap", oid: B, repoId },
-      base: { ref: "main", oid: A, repoId },
-    });
-    const subject = (opened.body as Pulls.Stored).issue.number;
-    const ask = (askedOf: number) =>
-      call(stub, OWNER, "POST", "/decisions", {
-        kind: "merge",
-        subject,
-        askedOf,
-        question: "Ship it?",
-      });
-    const refused = await ask(OTHER);
-    const asked = await ask(MEMBER);
-    const id = String((asked.body as { id: number }).id);
-    const handed = await call(stub, MEMBER, "POST", "/decisions/" + id, {
-      action: "delegate",
-      to: OTHER,
-    });
-    expect([refused.status, asked.status, handed.status]).toEqual([
-      422, 201, 422,
-    ]);
-    expect(JSON.stringify(refused.body)).toContain(
-      "askedOf: account 22 is revoked or retired",
-    );
-    expect(JSON.stringify(handed.body)).toContain(
-      "to: account 22 is revoked or retired",
-    );
-    expect(f.calls.filter((c) => c.startsWith("ended"))).toEqual([
-      "ended 22",
-      "ended 33",
-      "ended 22",
-    ]);
-  });
-
-  it("takes a review decision only from a credential that may write pull requests, as a review is", async () => {
-    const { stub, repoId } = await repo(
-      "public",
-      fakes(new Map([[MEMBER, "write"]])),
-    );
-    await call(stub, OWNER, "POST", "/pulls", {
-      title: "Wrap the header",
-      head: { ref: "wrap", oid: B, repoId },
-      base: { ref: "main", oid: A, repoId },
-    });
-    const requested = await call(
-      stub,
-      OWNER,
-      "POST",
-      "/pulls/1/requested_reviewers",
-      { reviewers: [MEMBER] },
-    );
-    expect(requested.status).toBe(200);
-    const mine = await call(stub, MEMBER, "GET", "/decisions?for=me");
-    const id = String(
-      (mine.body as { items: readonly { id: number }[] }).items[0]?.id,
-    );
-    const act = async (
-      scopes: Readonly<Record<string, "read" | "write">>,
-      body: unknown,
-    ): Promise<number> => {
-      const seal = await testSeal({
-        iss: "auth",
-        key: TEST_KEYS.authPrivate,
-        sub: {
-          ...user(MEMBER),
-          token: {
-            id: "t",
-            scopes,
-            repos: "all",
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            agentsOrg: null,
-          },
-        },
-      });
-      const res = await stub.fetch("https://repo/decisions/" + id, {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + seal,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-      await res.text();
-      return res.status;
-    };
-    const issues = { issues: "write" } as const;
-    expect(await act(issues, { action: "approve" })).toBe(403);
-    expect(await act(issues, { action: "feedback", note: "Split it." })).toBe(
-      403,
-    );
-    const pulls = { pull_requests: "write" } as const;
-    expect(await act(pulls, { action: "approve" })).toBe(200);
-  });
-
-  it("asks a requested reviewer, lists it for them, takes their approval as the review, and reads it anonymously", async () => {
-    const { stub, repoId } = await repo(
-      "public",
-      fakes(new Map([[MEMBER, "write"]])),
-    );
-    const opened = await call(stub, OWNER, "POST", "/pulls", {
-      title: "Wrap the header",
-      head: { ref: "wrap", oid: B, repoId },
-      base: { ref: "main", oid: A, repoId },
-    });
-    const n = (opened.body as Pulls.Stored).issue.number;
-    const requested = await call(
-      stub,
-      OWNER,
-      "POST",
-      "/pulls/" + String(n) + "/requested_reviewers",
-      { reviewers: [MEMBER] },
-    );
-    expect(requested.status).toBe(200);
-    const mine = await call(stub, MEMBER, "GET", "/decisions?for=me");
-    expect(mine.status).toBe(200);
-    const page = mine.body as Decisions.Page;
-    expect(page.total).toBe(1);
-    const d = page.items[0];
-    expect(d).toMatchObject({ kind: "review", subject: n, holder: MEMBER });
-    expect(d?.viewer?.approve).toEqual({ allowed: true, counts: true });
-    const id = String(d?.id);
-    const bad = await call(stub, MEMBER, "POST", "/decisions/" + id, {
-      action: "decide",
-    });
-    expect(bad.status).toBe(400);
-    const approved = await call(stub, MEMBER, "POST", "/decisions/" + id, {
-      action: "approve",
-      note: "Reads well.",
-    });
-    expect(approved.status).toBe(200);
-    expect(approved.body).toMatchObject({ state: "approved", counts: true });
-    const reviews = await call(
-      stub,
-      null,
-      "GET",
-      "/pulls/" + String(n) + "/reviews",
-    );
-    expect(reviews.body).toMatchObject({
-      items: [{ state: "APPROVED", body: "Reads well.", delegatedBy: [] }],
-    });
-    const anon = await call(stub, null, "GET", "/decisions/" + id);
-    expect(anon.status).toBe(200);
-    expect(anon.body).toMatchObject({ state: "approved", viewer: null });
-    const asked = await call(stub, OWNER, "POST", "/decisions", {
-      kind: "merge",
-      subject: n,
-      askedOf: MEMBER,
-      question: "Ship before the freeze?",
-    });
-    expect(asked.status).toBe(201);
-    expect(asked.body).toMatchObject({ kind: "merge", holder: MEMBER });
   });
 });
 
@@ -3409,6 +3286,7 @@ describe("a pull's new base", () => {
     const held = await stack({ scope: ["feature/*"] });
     await landOne(held);
     expect((await held.rebase("main")).review).toBe("DISMISSED");
+    // They can't give another here by a review.
     const again = await call(held.stub, MEMBER, "POST", "/pulls/2/reviews", {
       event: "APPROVE",
     });

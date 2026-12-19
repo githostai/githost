@@ -406,7 +406,6 @@ const SENT_BACK: Pulls.ReviewVal = {
   commitOid: BASE,
   revision: 1,
   submittedAt: Date.UTC(2026, 11, 3),
-  delegatedBy: [],
   version: "v1",
 };
 const lineComment = (
@@ -1519,7 +1518,6 @@ function repoAnswer(s: Sent): Answer {
         commitOid: HEAD,
         revision: 1,
         submittedAt: Date.UTC(2026, 11, 3),
-        delegatedBy: [],
         version: "v1",
       } satisfies Pulls.ReviewVal,
     };
@@ -1956,6 +1954,11 @@ function answerFor(s: Sent): Answer {
         ],
         cursor: null,
       } satisfies Reads.ReviewsAnswer,
+    };
+  if (s.path === "/watches/waiting")
+    return {
+      status: 200,
+      body: { waiting: false } satisfies Inbox.WatchesWaiting,
     };
   if (s.path.startsWith("/watches"))
     return {
@@ -4263,7 +4266,6 @@ describe("comments on a pull request's lines", () => {
       commitOid: HEAD,
       revision: null,
       submittedAt: null,
-      delegatedBy: [],
       version: "v1",
     };
     const w = fakeWorld({
@@ -6400,6 +6402,10 @@ describe("turn_end and turn_rest", () => {
         : { status: 204, body: null },
     tenant: (s: { path: string }) =>
       s.path === "/waiting" ? waiting : NO_CONTENT,
+    inbox: (s: { path: string }) =>
+      s.path === "/watches/waiting"
+        ? { status: 200, body: { waiting: true } }
+        : NO_CONTENT,
   });
 
   it("gives the goal with its page and what the agent waits on, and counts a nudge", async () => {
@@ -6418,12 +6424,13 @@ describe("turn_end and turn_rest", () => {
         version: 3,
         state: "working",
       },
-      waiting: facts,
+      waiting: [...facts, { on: "watch", person: false }],
     });
     const sent = w.repoCalls().filter((s) => s.to !== "directory");
     expect(sent.map((s) => [s.to, s.method, s.path])).toEqual([
       ["account", "POST", "/goal/turn"],
       ["tenant", "GET", "/waiting"],
+      ["inbox", "GET", "/watches/waiting"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
   });
