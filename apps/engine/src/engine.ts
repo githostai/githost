@@ -449,6 +449,7 @@ export type CodeAction =
   | "tags"
   | "mergeability"
   | "overlap-paths"
+  | "base-moved"
   | "hunks"
   | "suggest"
   | "dirs"
@@ -1374,6 +1375,27 @@ export interface CodeActions {
         | { error: string }
         | null
       )[];
+    };
+  };
+  /**
+   * A branch went from `from` to `to`, and what that can change for the pull requests into it
+   * (crates/engine/src/overlap.rs base_moved). `paths`: every file that differs between the two, ≤ the
+   * `paths` asked for. `forward`: `to` holds `from`; when it doesn't, or `from` is gone, nothing else is
+   * told. `bases`: each of ≤ 100 `heads`' merge base with `to`, null when there's none, it isn't known, or
+   * a rename could change how it merges at either tip, so files that aren't its own decide it.
+   */
+  "base-moved": {
+    params: {
+      from: string;
+      to: string;
+      heads: string[];
+      paths: number;
+    };
+    answer: {
+      forward: boolean;
+      paths: string[];
+      truncated: boolean;
+      bases: (string | null)[];
     };
   };
   /**
