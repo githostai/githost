@@ -7,7 +7,7 @@ import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { appliedMigrations, type Migration } from "@githost/lib/migrate";
+import { type Migration, migrationKeys } from "@githost/lib/migrate";
 import { opened } from "../git/git.ts";
 import * as CollectOps from "../packs/collect-ops.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
@@ -15,6 +15,7 @@ import { can, subjectOf, type Subject } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as ExportActor from "./export-actor.ts";
 import { migrateUnderExport } from "./export-migrate.ts";
+import { MIGRATIONS } from "../repo/repo-domain.ts";
 import * as ExportSql from "./export-sql.ts";
 import { NOT_EXPORTED } from "./export-tables.ts";
 import {
@@ -97,7 +98,7 @@ async function start(access: Repo.ContextAccess): Promise<Manifest> {
         default_branch: context.entity.defaultBranch,
       },
       exported_at: new Date(now).toISOString(),
-      migrations: [...appliedMigrations(context.sql)].sort(),
+      migrations: migrationKeys(MIGRATIONS),
       tables,
       packs: PacksSql.select(context.sql).map((p) => ({
         key: packPath(p.key),

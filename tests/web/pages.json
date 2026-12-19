@@ -169,6 +169,13 @@
   "[owner]/[repo]/compare/[...spec].ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "[owner]/[repo]/deployments/activity_log.astro": [
+    "page /acceptance/atlas/deployments/activity_log renders real data and is axe-clean",
+    "page /acceptance/atlas/deployments/activity_log?environments_filter=production renders real data and is axe-clean"
+  ],
+  "[owner]/[repo]/deployments/index.astro": [
+    "page /acceptance/atlas/deployments renders real data and is axe-clean"
+  ],
   "[owner]/[repo]/edit.astro": [
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
     "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits"
@@ -441,7 +448,7 @@
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
     "Upload files: one commit into the folder shown; a file someone changed since the page opened isn't replaced unseen",
     "Watch: a toggle on a folder, file and project page whose glob comes from the page; Settings › Watching lists it with Unwatch",
-    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with a tree API link for the ref",
+    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with how the API lists the rest",
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home",
     "an empty repository's pages show empty states, not errors, and are axe-clean",
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing",

@@ -561,6 +561,8 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
   const line = SlotsSql.selectLine(sql, key);
+  const lineSays =
+    (line?.said ?? null) === null ? null : SlotsSql.heldOf(line?.said ?? "{}");
   const leased =
     (line?.leased ?? null) === null
       ? null
@@ -588,6 +590,11 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
       if (value === "" || heard) delete at[k];
       else at[k] = [value, st.v, h[2]];
     }
+    // The line says neither the old words nor, until it settles again, the new.
+    if (lineSays?.[k] !== undefined) {
+      held = true;
+      delete lineSays[k];
+    }
     if (now[k] === undefined) delete seen[k];
     else renewed = true;
   }
@@ -598,6 +605,7 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   SlotsSql.rewrite(sql, key, {
     seen,
     now,
+    said: lineSays,
     leased,
     change:
       was === undefined
@@ -1389,8 +1397,16 @@ async function settle(
       PushSql.count(sql, "delivered", fired.length, t);
       PushOps.queue(context, fired, t);
     }
-    // What waits may wake the agent: judged after every turn, fired or folded.
-    if (due.length > 0) WakeOps.arm(context, t);
+    // What waits may wake the agent: judged after every turn, fired or folded, unless a channel is
+    // open to hear it (its close judges).
+    if (due.length > 0)
+      WakeOps.settled(
+        context,
+        t,
+        context.state
+          .getWebSockets()
+          .some((s) => s.readyState === WebSocket.OPEN),
+      );
   });
   await offer(context, t, SETTLE_ROLE_CALLS);
   storage.transactionSync(() => {
@@ -1430,7 +1446,7 @@ function deliveryIdOf(rows: readonly SlotsSql.ReadyRow[]): string {
   const text = JSON.stringify(
     rows
       .map(
-        (r) => r.key + "\t" + r.fired + "\t" + tokenOf(SlotsSql.heldOf(r.now)),
+        (r) => r.key + "\t" + r.fired + "\t" + tokenOf(SlotsSql.heldOf(r.said)),
       )
       .toSorted(),
   );
@@ -1772,9 +1788,10 @@ function ack(
         SlotsSql.heardSoFar(sql, r.key, seen, more ? t : null);
         again ||= more && r.due === null;
       }
-      // The comments that mentioned it on this line are heard: their repositories are told.
+      // The comments that mentioned it, and that the delivery said, are heard: their repositories
+      // are told. One still settling when it was taken waits for the next.
       if (agent && r.repoId !== null)
-        MentionsOps.hear(context, r.key, t, session);
+        MentionsOps.hear(context, r.key, t, session, newestOf(r.leased));
       if (r.repoId === null || isAnswer(r.reason)) {
         SlotsSql.heard(sql, r.key);
         // A person's stays unread until they open it on githost: their session was shown it, or
@@ -1807,6 +1824,15 @@ function ack(
       PushSql.count(sql, "taken", taken, t);
     }
   });
+}
+
+/** The newest event a delivery said of a subject, by its repository's log; what it said isn't kept: all of it. */
+function newestOf(leased: string | null): number {
+  if (leased === null) return Number.MAX_SAFE_INTEGER;
+  return Math.max(
+    0,
+    ...Object.values(SlotsSql.heldOf(leased)).map((h) => h[1]),
+  );
 }
 
 /** The subjects were read (a thread, a page): `seen` moves to `now`, nothing is pending. */
