@@ -91,7 +91,9 @@ export default async function walk(w: Walk): Promise<void> {
   for (const [name, token] of Object.entries({ ...hers, keeper }))
     check(`${name} works before`, (await works(token)) === 200);
 
-  await open("/agents/ines?confirm=revoke-person");
+  await open("/ines");
+  await page.getByRole("link", { name: "Revoke ines…" }).click();
+  await page.waitForLoadState();
   await says("counts them", "3 agents are revoked with them");
   await says("harbor's apart", "2 of harbor’s agents");
   await says("names quarry", "It leaves quarry with no owner who can act");
