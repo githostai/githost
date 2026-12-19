@@ -50,6 +50,7 @@ import * as Session from "../../src/session/session.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { mintTunnelToken } from "../../src/session/tunnel-token.ts";
 import type * as Stop from "../../src/stop/stop.ts";
@@ -6531,6 +6532,43 @@ describe("how a session's transcript is kept", () => {
     expect(await keptOf(next)).toBe(0);
   });
 
+  for (const [how, runner] of [
+    ["by its owner's choice", null],
+    ["by name", "githost"],
+  ] as const)
+    it(`an agent moved off its computer ${how} keeps none still, and its role, in a new conversation`, async () => {
+      await world();
+      const repo = await site({ days: 0 });
+      const role = { program: "mona/program", role: "scout" };
+      const id = await started({ goal: { repo, number: 7 }, role });
+      await move(moveOf(id, 1, "running"));
+      await move(moveOf(id, 2, "ended", { why: "stopped" }));
+      await runInDurableObject(
+        env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+        async (_i, state) => {
+          await state.storage.put("kept", { kept: true });
+        },
+      );
+      if (runner === null)
+        await inAccount(ACCOUNTS.person, (c) => {
+          PlaceSql.set(
+            c.sql,
+            AGENT,
+            { place: "githost", runner: null },
+            { id: ACCOUNTS.person, at: Date.now() },
+          );
+        });
+      const next = await started({ resume: true, goal: null, runner });
+      const session = await newest();
+      expect(session).toMatchObject({
+        id: next,
+        resumes: null,
+        guide: { role: "scout" },
+      });
+      expect(field(session, "runner")).not.toBe("r1");
+      expect(await keptOf(next)).toBe(0);
+    });
+
   it("only the agent's owner's repository decides: another's that says off changes nothing", async () => {
     await world();
     const repo = await site({ days: 0, owner: ACCOUNTS.admin });
@@ -6649,9 +6687,11 @@ describe("each route's calls, within its row", () => {
       // Not made here: the directory's (D1), an agent with no budget of its own asking its chain
       // again for the budget above (at most 7, counted in spend.test.ts), and an agent recasting
       // reading its own grant (1, #236): a deputy agent's worst is its check (2), that, and the guide's.
+      // Nor one that runs on githost when its computer is off or full, asking that computer's queue and
+      // its owner for the container (2, place.test.ts).
       const d1 =
         {
-          "POST /session": 2 + 7,
+          "POST /session": 2 + 7 + 2,
           "POST /session/wake": 7,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;

@@ -283,14 +283,19 @@ the owner's is 422 `no-runner`, listing the computers the starter may start agen
 422 `no-container` saying why it can't: this githost runs no containers, its owner
 keeps no Claude credential (a Codespaces secret named `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`),
 or that secret isn't for this agent. If githost can't check, it answers 503 and
-starts nothing. `runner` left out, a helper started by an agent running on one of the owner's computers
-starts beside it while that computer has room; otherwise the agent runs in its own container when its
-owner keeps a Claude credential for it. Without one, githost picks one of the owner's machines: an online one (its githost-runner is
-connected, or called in the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
-not, since its queue holds the start until it has a place. The answer then has `picked`: `{"id",
-"name", "online", "seen_at", "sessions", "capacity"}`, so the starter knows whether the session
-starts now or waits (`sessions` counts the owner's live sessions on it, this one not yet). Only an
+starts nothing.
+
+`runner` left out, the agent starts where [its owner chose](#choose-where-an-agent-runs). Where nobody
+chose, a helper started by an agent running on one of the owner's computers starts beside it while that
+computer has room; otherwise the agent runs in its own container when its owner keeps a Claude
+credential for it. Without one, githost picks one of the owner's machines: an online one (its githost-runner is
+connected, or called in the last 3 minutes) with room, the most room first, else the one seen most
+recently, online or not, full or not, since its queue holds the start until it has a place. Only an
 owner with neither a credential nor a machine is refused, with both ways to fix it.
+
+The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
+when its computer can't run it yet, else null. A session on githost because its computer couldn't take
+it has `overflowed`, `offline` or `full`.
 
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
@@ -298,8 +303,10 @@ repository's own name, so two with one name are a 422. The job says who asked fo
 session hears whose words its first message is.
 
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
-continues the stopped conversation (its `native_id`) on the runner that held it, with its memory,
-and the new session says which it resumes in `resumes`. Naming another runner starts fresh. The runner answers whether it could:
+continues the stopped conversation (its `native_id`) on the runner that held it, with its memory, unless
+the agent runs elsewhere since,
+and the new session says which it resumes in `resumes`. A start on another runner, named or chosen, begins a
+new conversation, and keeps the agent's role, its goal and whether its transcript is kept. The runner answers whether it could:
 `resumed` is true, or false with `fresh_why` saying why it started fresh in the same folder
 instead (its folder reclaimed, the conversation gone, the harness refusing it). `"fresh": true`
 starts fresh from the agent's record on purpose, on any runner. A session that ended any other way
@@ -328,6 +335,30 @@ the session ends. The session's page shows it.
 | `POST …/sessions/<id>/usage` `{"turns"}` (also `/api/v3/user/sessions/<id>/usage`)                                       | The agent's own report of what its harness used, [below](#usage). Only the agent itself, and with a session token only that session's. → `{"recorded", "exhausted", "budget"}`: the session's reports so far, whether the budget is spent, and how it stands (null without one)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/v3/user/sessions/<id>/web-session` `{"next"?}`                                                                | A one-time URL that signs the session's container browser in as the agent, for pages only, [below](#a-sessions-browser). Only that session's own token. → `201 {"url", "expires_at"}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST /api/v3/user/web-session` `{"next"?}`                                                                              | A one-time URL that signs a browser in as the person whose full personal token asks, [below](#a-persons-browser), or as the agent whose own token asks, [below](#an-agents-own-browser). → `201 {"url", "expires_at"}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+### Choose where an agent runs
+
+`PATCH /api/v3/user/agents/<agent>` with `{"runs_on": {"place": "computer-or-githost"}}` says where one
+of your agents runs, from its next start. An organization's owners use
+`PATCH /api/v3/orgs/<org>/agents/<name>`.
+
+- `place` is `computer`, `githost`, or `computer-or-githost`: a computer, and githost when that's
+  offline or full, decided at each start.
+- `runner` is one computer's id. Left out, it's any of the owner's. Once that computer is removed, it's
+  any of them again.
+- `"runs_on": null` takes the choice back.
+
+The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and what a start goes by
+once the agents above it are counted. An agent runs only where the one that made it may, so a choice
+holds for every agent below. Only a person makes it, with a session or a full-access token.
+
+A person may still name another `runner` for one start. An agent that names one outside the choice is
+refused: 422 `not-there`. An agent a person makes for themselves runs on `computer` from the start if
+they have one. An organization's has no choice until an owner makes one.
+
+Only a computer that's offline or full, or none at all, sends a `computer-or-githost` start to githost. Where
+the computer doesn't take agents from whoever starts it, the start is refused, 422 `not-allowed`, saying whom to
+ask.
 
 ### Model and effort
 

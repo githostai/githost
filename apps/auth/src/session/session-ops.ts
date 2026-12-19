@@ -76,6 +76,7 @@ import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
+import type * as Place from "../place/place.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService, type Acting } from "../sign.ts";
@@ -1169,16 +1170,17 @@ function writeGuide(
 }
 
 /**
- * The last session that ran, if a start asking to resume goes on from it: stopped, and resumed only
- * where the runner the owner picks is the one it ran on (startAs; a runner named by its name is known
- * only then). Starts since that never ran (refused, or given up before their container came) have no
+ * The last session that ran, if a start asking to resume goes on from it: stopped. Wherever the start
+ * runs, it keeps that one's role, goal and whether it keeps transcripts; the conversation only where the
+ * runner the owner picks is the one it ran on (startAs; a runner named by its name is known only
+ * then). Starts since that never ran (refused, or given up before their container came) have no
  * conversation of their own, so they don't stand between the agent and the one it had; nor does one
  * on a person's own machine, which no runner can go on from.
  */
 function resumable(
   sql: SqlStorage,
   accountId: number,
-  body: Pick<Session.StartBody, "runner" | "resume">,
+  body: Pick<Session.StartBody, "resume">,
 ): Session.Val | undefined {
   const last = body.resume
     ? SessionSql.selectLastRan(sql, accountId)
@@ -1380,19 +1382,26 @@ async function startAs(
   // Asked of the owner whether a runner is named or not: a computer takes only those its list allows,
   // a resumed or renewed session's included. One named, by its id or its name, is asked for as named:
   // the id it is decides whether the renewal stays put and whether the stopped session resumes.
-  const { id: runner, container } = await pickRunner(
-    access,
-    agent,
-    by,
-    body.runner ?? renewed?.runner ?? resumes?.runner ?? null,
-  );
+  const {
+    id: runner,
+    container,
+    overflowed,
+    waits,
+  } = await pickRunner(access, agent, by, {
+    runner: body.runner ?? renewed?.runner ?? null,
+    renews: renewed !== undefined,
+    resumes: resumes?.runner ?? null,
+  });
   if (renewed !== undefined && runner !== renewed.runner)
     throw new HttpError({
       status: 422,
       type: "wrong-runner",
       message: "A renewed session stays on its runner",
     });
-  if (resumes !== undefined && runner !== resumes.runner) resumes = undefined;
+  // Its last session, whose role and goal it goes on with. Its conversation is on the machine it ran on,
+  // so a start anywhere else begins a new one.
+  const last = resumes;
+  if (resumes?.runner !== runner) resumes = undefined;
   if (body.size !== undefined && container === null)
     throw new HttpError({
       status: 422,
@@ -1418,7 +1427,7 @@ async function startAs(
   const ref = { accountId, id: newSessionId() };
   // The role it runs with, as the record holds it now: a role set anew on the renewed session while
   // this waited is the one read, its guide still to read there or read already.
-  const current = renewed ?? resumes;
+  const current = renewed ?? last;
   const renewedNow =
     renewed === undefined ? undefined : SessionSql.select(sql, renewed);
   const recast =
@@ -1440,13 +1449,13 @@ async function startAs(
         ? Goal.toSession(agentGoal)
         : null
       : (renewed?.goal ??
-        resumes?.goal ??
+        last?.goal ??
         SessionSql.selectLastGoal(sql, accountId) ??
         null));
   // A goal's repository says how long the transcript is kept; without one, a renewed or resumed
   // session's setting carries over. A resumed conversation's log holds what was said before, so
   // one that kept none still keeps none.
-  const before = renewed ?? resumes;
+  const before = renewed ?? last;
   const carried =
     before === undefined
       ? null
@@ -1534,6 +1543,7 @@ async function startAs(
         message: body.message,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
+        overflowed,
         cause,
         place: container === null ? "computer" : "codespace",
         // On a person's own sign-in, its calls don't pass githost's door.
@@ -1595,6 +1605,7 @@ async function startAs(
     ...viewFor(access, started),
     pending: pendingOf(context, ref),
     again: false,
+    ...(waits === undefined ? {} : { waits }),
   };
 }
 
@@ -2615,17 +2626,27 @@ const busy = (): HttpError =>
 /**
  * The owner's pick of a runner for this agent's start (1 call): the one named, its container, or one
  * of the owner's computers that `by` may start agents on; 422, with what to do about it, when there's
- * none, or the one named won't take `by`.
+ * none, or the one named won't take `by`. An agent that runs on a computer or else on githost goes there
+ * when the computer is off or full, as the computer's own queue says (2 calls more).
  */
 async function pickRunner(
   access: Account.ContextAccess,
   agent: Account.BotDef,
   by: { readonly id: number; readonly login: string },
-  runner: string | null,
+  ask: {
+    readonly runner: string | null;
+    readonly renews: boolean;
+    readonly resumes: string | null;
+  },
 ): Promise<{
   readonly id: string;
   readonly container: Runner.Container | null;
+  /** Why it's on githost rather than on the computer it runs on first. */
+  readonly overflowed?: Session.Short;
+  /** Why the computer can't run it yet. */
+  readonly waits?: Session.Short;
 }> {
+  const { runner } = ask;
   const { context } = access;
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -2634,11 +2655,20 @@ async function pickRunner(
     acting: { for: agent.accountId },
     rid: access.rid,
   });
+  const owner = { AccountDomain: context.env.AccountDomain, token };
   const picked = await RunnerClient.pickRunner(
-    { AccountDomain: context.env.AccountDomain, token },
+    owner,
     { accountId: agent.ownerId },
-    { agentId: agent.accountId, by: by.id, runner },
+    { agentId: agent.accountId, by: by.id, ...ask },
   );
+  if (!picked.picked && picked.why === "not-there")
+    throw new HttpError({
+      status: 422,
+      type: "not-there",
+      message:
+        `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
+        "can't start it anywhere else. Leave the runner out, and it starts there",
+    });
   if (!picked.picked && picked.why === "not-allowed") {
     // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
     const { name, owner } = picked;
@@ -2693,7 +2723,45 @@ async function pickRunner(
       message:
         "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or register a computer to run it on (githost-runner register)",
     });
-  return { id: picked.id, container: picked.container };
+  const { id, container } = picked;
+  if (container !== null) return { id, container };
+  if (picked.overflows === true) {
+    const short = await shortOf(access, id);
+    if (short === undefined) return { id, container };
+    const there = await RunnerClient.pickRunner(
+      owner,
+      { accountId: agent.ownerId },
+      { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
+    );
+    // Its credential gone meanwhile: it waits for the computer.
+    return there.picked
+      ? { id: there.id, container: there.container, overflowed: short }
+      : { id, container, waits: short };
+  }
+  if (!picked.online) return { id, container, waits: "offline" };
+  return picked.live >= picked.capacity
+    ? { id, container, waits: "full" }
+    : { id, container };
+}
+
+/** Where a person chose an agent runs, after "runs on". */
+function placeWords(place: Place.Place, computer: string | null): string {
+  const on = computer ?? "its owner's computers";
+  if (place === "githost") return "githost";
+  return place === "computer"
+    ? on
+    : `${on}, or on githost when that's off or full`;
+}
+
+/** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
+async function shortOf(
+  access: Account.ContextAccess,
+  runnerId: string,
+): Promise<Session.Short | undefined> {
+  const queue = await runnerQueueAccess(access, "session");
+  const now = await RunnerQueueClient.placement(queue, { runnerId });
+  if (!now.online) return "offline";
+  return now.room === 0 ? "full" : undefined;
 }
 
 /**
@@ -3411,6 +3479,27 @@ function lineDelivery(
         v: line.version,
         now: { goal: line.now },
         was: { goal: line.was },
+      },
+    };
+  // A thread of its own, versioned by its time: the goal's counts from 0. What it says holds that
+  // time, or a second look at the same goal would be no news.
+  if (line.kind === "look")
+    return {
+      ...common,
+      event: "look:" + line.session + ":" + String(line.at),
+      subject: {
+        type: "Session",
+        id: "look:" + line.session,
+        title: "Goal: " + line.goal,
+        url: page,
+      },
+      state: {
+        v: line.at,
+        now: {
+          goal:
+            "not met yet, and no answer by " + new Date(line.at).toISOString(),
+        },
+        was: { goal: "" },
       },
     };
   return {
@@ -5245,7 +5334,7 @@ function keepRest(
   const { sql } = context;
   const before = GoalSql.selectRest(sql, live);
   const same = (of: Session.Rest): string =>
-    JSON.stringify([of.as, of.on, of.personOnly, of.wakeAt]);
+    JSON.stringify([of.as, of.on, of.personOnly, of.wakeAt, of.lookAt]);
   if (before !== null && same(before) === same(rest)) return;
   const wake = (wakeAt: number) =>
     ({ type: "session/rested", session: live.id, wakeAt }) as const;
@@ -5256,7 +5345,30 @@ function keepRest(
       priority: Queue.PRIORITY_FOREGROUND,
       scheduled: rest.wakeAt,
     });
+  const look = (at: number) =>
+    ({ type: "goal/look", session: live.id, at }) as const;
+  const looked = before?.lookAt ?? null;
+  if (looked !== null && looked !== rest.lookAt)
+    QueueSql.delete(sql, look(looked));
+  if (rest.lookAt !== null && rest.lookAt !== looked)
+    QueueSql.enqueue(sql, look(rest.lookAt), {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: rest.lookAt,
+    });
   GoalSql.setRest(sql, live, rest);
+}
+
+/** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
+function enqueueRestedWake(
+  context: Account.Context,
+  live: Session.Ref,
+  at: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/rested", session: live.id, wakeAt: at },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
 }
 
 /**
@@ -5275,6 +5387,7 @@ async function tellRested(
   const { sql, entity } = context;
   const live = SessionSql.selectLive(sql, entity.accountId);
   const now = Date.now();
+  const rest = live === undefined ? null : GoalSql.selectRest(sql, live);
   if (
     entity.type !== "Bot" ||
     live === undefined ||
@@ -5282,7 +5395,7 @@ async function tellRested(
     live.state !== "asleep" ||
     (live.waitsUntil !== null && live.waitsUntil > now) ||
     StopOps.markOf(context) !== undefined ||
-    GoalSql.selectRest(sql, live)?.wakeAt !== message.wakeAt
+    (rest?.wakeAt !== message.wakeAt && rest?.lookAt !== message.wakeAt)
   )
     return;
   if ((await wakeFromQueue(context, live, "session/rested")) !== "later")
@@ -5732,7 +5845,7 @@ function goesOnAfter(
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
   if (asked.by !== entity.ownerId && !chain.includes(asked.by))
     return undefined;
-  const last = resumable(sql, entity.accountId, { runner: null, resume: true });
+  const last = resumable(sql, entity.accountId, { resume: true });
   if (last === undefined || last.endedBy === null) return undefined;
   const newest = SessionSql.selectNewest(sql, entity.accountId);
   // One that ran since, as on a person's own machine, is what it would go on from, and can't be.
@@ -6345,6 +6458,8 @@ function endOnMachine(
 }
 
 export {
+  enqueueLine,
+  enqueueRestedWake,
   chosen,
   beginOnMachine,
   endOnMachine,
