@@ -540,8 +540,8 @@ describe("open_values: each open item's column in each field", () => {
     const [cell] = more.grid.groups[0]?.cells ?? [];
     expect(cell?.rows.length).toBe(25);
     expect(more.grid.columns.length).toBe(151);
-    expect(more.rows).toBeLessThanOrEqual(40 + 3 * 151 + 10 * 25);
-    console.log("ITERATIONS", rows, more.rows);
+    // A column's count and its iteration's choice, and two to read an older iteration's title.
+    expect(more.rows).toBeLessThanOrEqual(40 + 4 * 151 + 10 * 25);
     const last = await read({
       page: {
         cell: { group: "all", column: "w-140", after: cell?.after ?? "" },
