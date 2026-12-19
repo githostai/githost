@@ -14,7 +14,6 @@ import {
 } from "../client-url.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as IssuesImportLinksSql from "./issues-import-links-sql.ts";
-import type * as IssuesImport from "./issues-import.ts";
 import type * as Issues from "./issues.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -184,22 +183,12 @@ async function importIssue(
   access: CollabAccess,
   repoId: number,
   path: string,
-): Promise<{
-  readonly issue: Issues.Val;
-  readonly conflicts: readonly IssuesImport.Conflict[];
-  readonly status: 200 | 201 | 202;
-}> {
+): Promise<{ readonly issue: Issues.Val; readonly status: 200 | 201 | 202 }> {
   const r = await callRepo(access, repoId, "POST", "/issues/import", {
     path,
   });
   const status = r.status === 201 ? 201 : r.status === 202 ? 202 : 200;
-  return {
-    ...(await r.json<{
-      issue: Issues.Val;
-      conflicts: readonly IssuesImport.Conflict[];
-    }>()),
-    status,
-  };
+  return { issue: await r.json<Issues.Val>(), status };
 }
 
 /** `POST /issues/import/links`: a page of paths to issue files made references (a repository admin). */
@@ -759,8 +748,8 @@ async function listTimeline(
 }
 
 /**
- * `GET /issues/comments`: a page of the repository's comments, oldest
- * first; with `since` (epoch ms), only those changed at or after it.
+ * `GET /issues/comments`: a page of the repository's comments, numbered issues' then issue files',
+ * each oldest first; with `since` (epoch ms), only those changed at or after it.
  */
 async function listRepoComments(
   access: CollabAccess,
@@ -887,6 +876,18 @@ async function react(
     ...(await res.json<Issues.ReactionVal>()),
     created: res.status === 201,
   };
+}
+
+/** `POST /issues/:number/picked-up`: 👀 as the agent auth's claim acts for, whose owner is `ownerId`. */
+async function pickedUp(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  ownerId: number,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", issuePath(number) + "/picked-up", {
+    ownerId,
+  });
 }
 
 /** `DELETE …/reactions/:content`: the caller's own. */
@@ -1193,6 +1194,7 @@ export {
   deleteComment,
   listReactions,
   react,
+  pickedUp,
   unreact,
   listLabels,
   pickLabels,

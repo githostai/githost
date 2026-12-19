@@ -35,6 +35,8 @@ const SUB_ISSUE_LINK = service(["repo"], "sub-issue-link");
 const DEPENDENCY_LINK = service(["repo"], "dependency-link");
 /** An agent's Inbox telling this one it heard the comments that mentioned it: S(repo, mention-heard). */
 const MENTION_HEARD = service(["repo"], "mention-heard");
+/** An agent's Account, acting for the agent it started (session-ops.ts): S(auth, session). */
+const STARTED = service(["auth"], "session");
 
 const read = [anonymous, principal, job, COLLAB];
 const write = [principal, job, COLLAB];
@@ -124,6 +126,17 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "From an agent's Inbox, {heard: [{seq, accountId, at, session}]}: the agent heard the comments whose events (seq) mentioned it, its session having acknowledged the delivery (program#379). Kept the first time only; an event that isn't a comment mentioning it keeps nothing. 200 {kept}.",
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/:number(\\d+)/picked-up",
+    accepts: [STARTED],
+    // can() (1), and its agent's grant at its home (1).
+    subrequests: 2,
+    rows: { read: 40, written: 20 },
+    summary:
+      "auth, once an assignment started the agent it acts for, {ownerId}, the agent's owner: 👀 on the issue or pull request as that agent, which must be able to react here itself now (issues:write, judged by its account as no seal of its own is there). Nothing else can be said this way. 204.",
   },
   {
     aspect: "issues",

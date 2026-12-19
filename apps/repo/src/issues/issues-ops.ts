@@ -35,6 +35,7 @@ import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
+import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -191,18 +192,25 @@ function emit(
         : undefined;
   if (issue !== undefined)
     ProjectItemsGate.mayWriteIssue(access.context.sql, acting?.paths, issue);
-  RecordEvent.event(
-    access.context,
-    {
-      type,
-      actor: acting?.actor ?? null,
-      subject,
-      payload,
-      mentions,
-      teamMentions,
-    },
+  const event: Events.Def = {
+    type,
+    actor: acting?.actor ?? null,
+    subject,
+    payload,
+    mentions,
+    teamMentions,
+  };
+  const seq = RecordEvent.event(access.context, event, now, {
+    act: actIdOf(access.context.sql, acting),
+  });
+  // Assigning is handing over: an agent assigned by a writer on a credential that could start it by
+  // hand is started, as them (program#393 J4).
+  IssuesAssignStart.recorded(
+    access.context.sql,
+    seq,
+    event,
+    acting?.full === true && Acts.standingOf(acting.act) === "writer",
     now,
-    { act: actIdOf(access.context.sql, acting) },
   );
 }
 

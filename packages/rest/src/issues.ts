@@ -1120,6 +1120,21 @@ export async function linkImported(
 }
 
 /**
+ * `POST /repos/:owner/:repo/issues/import/links {part, after}` (githost's): a page of paths to issue
+ * files made references, by a repository admin. 2 calls.
+ */
+export async function linkImported(
+  deps: Deps,
+  owner: string,
+  name: string,
+  b: Body,
+) {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  return await IssuesClient.linkImported(collab(deps), repo.id, b);
+}
+
+/**
  * `DELETE /repos/:owner/:repo/issues/:number/sub_issue {sub_issue_id}`: the parent after. 3 calls. One
  * in another repository is dropped at the parent's end, which tells the sub-issue's.
  */
@@ -1449,11 +1464,7 @@ async function linkedElsewhere(
   const ids = [
     ...new Set(
       events.flatMap((e) =>
-        "repoId" in e.data &&
-        e.data.repoId !== undefined &&
-        e.data.repoId !== repo.id
-          ? [e.data.repoId]
-          : [],
+        "repoId" in e.data && e.data.repoId !== repo.id ? [e.data.repoId] : [],
       ),
     ),
   ].slice(0, MAX_OTHER_REPOS);
