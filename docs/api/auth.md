@@ -86,8 +86,12 @@ scanned: those of the agent, its owner or its chain are written over with `*` in
 and anyone else's, or one split across two stored pieces, are revoked. It starts when the agent has
 had none, or its last is done and `again` is true, and runs in the background, a stored piece at a
 time; `doneAt` is null until it's through, and `session` and `at` say where it is. `GET` reads where
-it stands without starting one (`null` when there's none). `404` for no such agent.
-`node scripts/rescan-transcripts.ts` asks it of every agent (`--status` to read them all).
+it stands without starting one (`null` when there's none), with `holders`: `[{"id", "kind"}]`, the
+accounts outside the agent's chain whose credentials it found, ended or already written over, and
+each one's kind letter (at most 1000; `holders_more` is true when there may be others). `404` for no
+such agent. `node scripts/rescan-transcripts.ts` asks it of every agent (`--status` to read them all,
+`--holders` to list the holders across all of them, with their logins and how many agents' transcripts
+held each).
 
 ### `PUT /api/admin/orgs/:org/members/:login` (admin)
 

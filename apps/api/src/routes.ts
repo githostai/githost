@@ -279,7 +279,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Where an agent's rescan of its stored transcripts stands, starting nothing (an agent as `owner%2Fname`, a retired one too; scripts/rescan-transcripts.ts --status). After the caller and auth's site-admin (1): the agent on the directory's primary (1), its Account's GET /transcripts/rescan with S(api, transcript-rescan) for the caller (1). 200 {startedAt, doneAt, session, at, redacted, ended}, or null when it has had none; 404 for no such agent.",
+      "Where an agent's rescan of its stored transcripts stands, starting nothing (an agent as `owner%2Fname`, a retired one too; scripts/rescan-transcripts.ts --status). After the caller and auth's site-admin (1): the agent on the directory's primary (1), its Account's GET /transcripts/rescan with S(api, transcript-rescan) for the caller (1). 200 {startedAt, doneAt, session, at, redacted, ended, holders: [{id, kind}], holders_more}, or null when it has had none: `holders` the accounts and kind letters of credentials it found outside the agent's chain (at most 1000; scripts/rescan-transcripts.ts --holders); 404 for no such agent.",
   },
   {
     aspect: "admin",
