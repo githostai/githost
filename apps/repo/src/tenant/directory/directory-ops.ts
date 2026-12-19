@@ -381,7 +381,7 @@ function byName(
   const rows = rankedWhere(
     context,
     reader,
-    // One parameter: the reader's rank binds up to 69 of the 100 a statement takes.
+    // One parameter, however many: a statement takes 100.
     "r.name IN (SELECT value FROM json_each(?))",
     [JSON.stringify(names)],
     MAX_SCAN,
@@ -394,6 +394,7 @@ function byName(
       .filter((r) => listable(r, granted, open))
       .map((r) => ({
         ...entryWithin(reader, r, granted),
+        archived: r.archived === 1,
         // Its check, and the issue or pull request that's on it, title and all.
         // A public repository shows any credential what it shows a visitor.
         ...(seesChecks || r.visibility === "public"

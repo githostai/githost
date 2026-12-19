@@ -246,15 +246,6 @@ function markBuilding(
   );
 }
 
-/** The entry merges this head from now on; its group, if any, is the caller's to rebuild. */
-function setHead(sql: SqlStorage, number: number, head: Repo.Oid): void {
-  sql.exec(
-    "UPDATE merge_queue_entries SET head = ? WHERE number = ?",
-    head,
-    number,
-  );
-}
-
 /** building → awaiting_checks with its group. Whether it was still building at `gen`. */
 function markBuilt(
   sql: SqlStorage,
@@ -428,7 +419,6 @@ export {
   deleteEntry,
   markBuilding,
   markBuilt,
-  setHead,
   markBuildFailed,
   setState,
   retryStep,

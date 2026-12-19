@@ -253,7 +253,7 @@ One a repository's rule started has the event that set it off, who did that, and
 Assigning an issue or a pull request to an agent that isn't running starts it: `started_by` is the
 assigner and `goal` the issue, if the assigner could start it by hand on the credential they assigned
 with (a person signed in or with a full-access token, or an agent in its own session; never a
-fine-grained token, and never an issue file's `assignees:`). A canceled or ended session's conversation
+fine-grained token). A canceled or ended session's conversation
 is gone on with. The agent puts 👀 on the issue, and is asked to open a draft pull request that says
 `Fixes` it when it first pushes. Where the assigner couldn't start it, or it's stopped or out of budget,
 the issue stays assigned and they're told why in Notifications: an assignment never lifts a stop. An
@@ -883,7 +883,7 @@ the same, as "What it was set on".
  "others_usd": 0, "not_said_usd": 0.3, "total_usd": 1.55}
 ```
 
-A goal is `owner/name#12`, `owner/name:path` for an issue file, or `"words"` for a goal in words (its first 200 characters). What it says, and what thin:
+A goal is `owner/name#12`, or `"words"` for a goal in words (its first 200 characters). What it says, and what thin:
 
 - A report's turns count for the goal the session has when they're reported. A goal changed during a
   turn counts that turn for the new one.
@@ -976,8 +976,8 @@ or narrow its grant.
   isn't woken for it. The answer comes as soon as the funding is recorded; the agent is
   told from its queue just after. Send an `Idempotency-Key` header (1 to 255 printable ASCII characters,
   any text you choose) and asking again, after a timeout say, adds it once: the same key, agent and
-  amount from you answers what the first did, with `Idempotent-Replayed: true`, and moves
-  nothing; the same key for another amount or agent is 422. MCP's `fund` takes it as `key` and says
+  amount from you moves nothing and answers with the budget as it stands now, with `resumed: false` and
+  `Idempotent-Replayed: true`; the same key for another amount or agent is 422. MCP's `fund` takes it as `key` and says
   `already: true`.
 - **Set to a number, up or down.** `PUT /api/v3/users/<agent>/budget {"budget_usd", "was_usd"}`, or the
   MCP tool `set_budget`, by whoever may fund it. `was_usd` is its `budget_usd` as you last read it
