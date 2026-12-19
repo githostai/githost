@@ -396,7 +396,10 @@ try {
     await phone.page.locator("#up-files").setInputFiles([bin("depths.bin", 6 * 2 ** 20)]);
     await shot(phone, "upload-9-phone-chosen");
     await phone.page.locator("[data-commit-go]").click();
-    await phone.page.locator("[data-up-sending]:visible").waitFor({ timeout: 20_000 }).catch(() => undefined);
+    const phoneSent = phone.page.locator(".up-sent:visible");
+    await phoneSent.waitFor({ timeout: 20_000 }).catch(() => undefined);
+    const phoneSays = await phoneSent.innerText().catch(() => "");
+    check("on a phone the row being sent says how much has gone", / of 6\.0 MiB$/.test(phoneSays), phoneSays);
     await shot(phone, "upload-10-phone-sending");
     await phone.page.waitForURL(/\/tree\?/, { timeout: 120_000 });
     await shot(phone, "upload-11-phone-committed");
