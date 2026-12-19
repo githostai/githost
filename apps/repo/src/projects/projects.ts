@@ -358,6 +358,17 @@ interface ItemPatch {
   readonly position: { readonly after: number | null } | null;
   /** githost's web alone: the item's `updatedAt` as the caller last read it; another is a 409. */
   readonly expect: number | null;
+  /**
+   * githost's web alone (a drop in another person's lane): who its issue or pull request is
+   * assigned to, changed there as the caller, so its Repo decides whether they may.
+   */
+  readonly assignees?: AssigneesChange | undefined;
+}
+
+/** People put on an issue and taken off it, by account id. */
+interface AssigneesChange {
+  readonly add: readonly number[];
+  readonly remove: readonly number[];
 }
 
 /** POST /archive: items archived, or brought back, in one write (at most MAX_PAGE). */
@@ -389,6 +400,8 @@ interface ItemMove {
 interface ItemBefore {
   readonly values: readonly ValueSet[];
   readonly after: number | null;
+  /** Who it was assigned to, when the write changed that. */
+  readonly assignees?: readonly ProjectPerson[] | undefined;
 }
 
 /** POST /items: an issue or pull request, by its repository and number, as the front resolved them. */
@@ -1534,6 +1547,7 @@ export type {
   ItemContent,
   StandingAnswer,
   StoredContent,
+  AssigneesChange,
   ItemBefore,
   ItemMove,
   NamedSet,
