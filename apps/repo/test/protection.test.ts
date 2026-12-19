@@ -202,16 +202,40 @@ describe("a protection rule's writes", () => {
       store("set/*", { ...write, blockCreations: false });
       store("broken/*", write);
       const BROKEN = "refs/heads/broken/*";
+      const trigger = () =>
+        sql
+          .exec<{ sql: string }>(
+            "SELECT sql FROM sqlite_master WHERE name = 'audit_protection_au'",
+          )
+          .one().sql;
+      const audit = trigger();
+      sql.exec("DROP TRIGGER audit_protection_au");
       sql.exec(
         "UPDATE protection SET rule = '{oops' WHERE pattern = ?",
         BROKEN,
       );
+      sql.exec(audit);
+      const entries = () =>
+        sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log").one().n;
+      const before = entries();
+      // A migration runs with no act in force, when a change to a rule is refused.
+      sql.exec("DELETE FROM audit_act");
+      expect(() =>
+        sql.exec(
+          "UPDATE protection SET rule = NULL WHERE pattern = 'refs/heads/asks/*'",
+        ),
+      ).toThrow();
       sql.exec(migration0004);
+      expect(entries()).toBe(before);
+      expect(trigger()).toBe(audit);
       // One that can't be read is left as it is, and stops nothing.
       expect(
-        sql.exec("SELECT rule FROM protection WHERE pattern = ?", BROKEN).one()[
-          "rule"
-        ],
+        sql
+          .exec<{ rule: string }>(
+            "SELECT rule FROM protection WHERE pattern = ?",
+            BROKEN,
+          )
+          .one().rule,
       ).toBe("{oops");
       const blocks = (pattern: string) =>
         ProtectionSql.select(sql, pattern)?.rule.blockCreations;
