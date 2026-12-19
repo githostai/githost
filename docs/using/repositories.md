@@ -182,6 +182,7 @@ own. Anyone who can read the repository can see them.
 
 githost doesn't deploy for you. Whatever does, a script or a workflow, records each deployment and
 how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
+[Report a deployment](ci.md#report-a-deployment) has an example for a workflow.
 
 ## Settings
 
