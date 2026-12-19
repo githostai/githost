@@ -14,7 +14,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
  * build.rs. Change both together.
  */
 export function sourceHash(name: string): string {
-  const crate = name.replace(/^githost-/, "");
+  // The job runner's crate kept its folder when its program was renamed (crates/runner).
+  const crate =
+    name === "githost-job-runner" ? "runner" : name.replace(/^githost-/, "");
   const inputs = [
     "Cargo.toml",
     "Cargo.lock",

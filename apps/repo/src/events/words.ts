@@ -185,14 +185,8 @@ const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
  */
 function withoutWords(payload: unknown): unknown {
   if (!isObject(payload)) return payload;
-  const {
-    excerpt: _,
-    note: __,
-    sentence: ___,
-    sourceSentence: ____,
-    ...rest
-  } = payload;
-  const { changes, chain } = rest;
+  const { excerpt: _, sentence: __, sourceSentence: ___, ...rest } = payload;
+  const { changes } = rest;
   return {
     ...rest,
     ...(isObject(changes) && isObject(changes.body)
@@ -204,13 +198,6 @@ function withoutWords(payload: unknown): unknown {
                 ? { version: changes.body.version }
                 : {},
           },
-        }
-      : {}),
-    ...(Array.isArray(chain)
-      ? {
-          chain: chain.map((hop: unknown) =>
-            isObject(hop) ? { from: hop.from, to: hop.to } : hop,
-          ),
         }
       : {}),
   };

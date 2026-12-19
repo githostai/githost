@@ -1,6 +1,5 @@
 // Migrations of aspects that are gone. A shipped migration is never edited or removed
-// (@githost/lib/migrate): an object that applied it records it for good, and so does every export of
-// that object. So an aspect whose code is deleted keeps its list here, ending in an entry that drops
+// (@githost/lib/migrate): an object that applied it records it for good. So an aspect whose code is deleted keeps its list here, ending in an entry that drops
 // what the rest made, and each Domain spreads its list where the aspect's used to be. Nothing reads
 // these tables. A restore of an export from before the drop builds them, takes their rows, and then
 // drops them with the rest of the list (export/restore-sql.ts). test/retired-aspects.test.ts fails on
