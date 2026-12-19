@@ -62,8 +62,14 @@ fn start_runner_in(
     extra: serde_json::Value,
     knobs: serde_json::Value,
 ) -> Runner {
-    let exe = Path::new(env!("CARGO_BIN_EXE_githost-runner"));
-    start_program(exe, home, fake, extra, knobs)
+    start_program(&program(), home, fake, extra, knobs)
+}
+
+/// The program these tests try: the one built with them, or an installed one that `$GITHOSTD` names.
+fn program() -> PathBuf {
+    std::env::var_os("GITHOSTD")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_githost-runner").into())
+        .into()
 }
 
 fn start_program(
@@ -101,7 +107,8 @@ fn start_program(
         trust(&home);
     }
     // Stand-ins for what Claude Code's sandbox runs on Linux, which a CI machine may not have or
-    // let run. `"bwrap": "refuses"` among the knobs is a computer where it's installed and can't start.
+    // let run. `"bwrap": "refuses"` among the knobs is a computer where it's installed and can't start, and
+    // `"missing"` one that has neither program.
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let bwrap = if knobs["bwrap"] == "refuses" {
@@ -115,11 +122,23 @@ fn start_program(
         std::fs::write(&f, format!("#!/bin/sh\n{does}\n")).unwrap();
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let path = format!(
-        "{}:{}",
-        bin.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
+    let all = std::env::var("PATH").unwrap_or_default();
+    let path = if knobs["bwrap"] == "missing" {
+        // Nothing of the system's, which may have them: what githostd and the fake run, alone.
+        std::fs::remove_file(bin.join("bwrap")).unwrap();
+        std::fs::remove_file(bin.join("socat")).unwrap();
+        for tool in ["node", "git", "sh", "ps"] {
+            if let Some(at) = std::env::split_paths(&all)
+                .map(|d| d.join(tool))
+                .find(|p| p.is_file())
+            {
+                std::os::unix::fs::symlink(at, bin.join(tool)).unwrap();
+            }
+        }
+        bin.display().to_string()
+    } else {
+        format!("{}:{all}", bin.display())
+    };
     let child = Command::new(exe)
         .args(["run", "--home"])
         .arg(&home)
@@ -138,7 +157,7 @@ fn start_program(
 
 /// `githostd trust`, as register and join run it.
 fn trust(home: &Path) {
-    let t = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+    let t = Command::new(program())
         .args(["trust", "--home"])
         .arg(home)
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
@@ -565,11 +584,16 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
 
     // Every request it made as the runner said which githostd made it, so githost can tell a copy
     // that's out of date. `--version` says the same.
-    // Built for a test, it's no release.
-    let me = format!("githost-runner/{}-dev", env!("CARGO_PKG_VERSION"));
+    // Built for a test, it's no release; an installed one is.
+    let dev = if std::env::var_os("GITHOSTD").is_some() {
+        ""
+    } else {
+        "-dev"
+    };
+    let me = format!("githost-runner/{}{dev}", env!("CARGO_PKG_VERSION"));
     let said = fake.state.0.lock().unwrap().user_agents.clone();
     assert_eq!(said, [me.clone()].into(), "{said:?}");
-    let v = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+    let v = Command::new(program())
         .arg("--version")
         .output()
         .unwrap();
@@ -588,7 +612,7 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
     let version = |v: &str| {
         let at = brew.join("Cellar/githostd").join(v).join("bin/githostd");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_githost-runner"), &at).unwrap();
+        std::fs::copy(program(), &at).unwrap();
         at
     };
     let link = brew.join("githostd");
@@ -1062,8 +1086,21 @@ fn refuses_to_start_on_a_full_disk_or_past_capacity() {
 #[cfg(target_os = "linux")]
 #[test]
 fn no_agent_starts_where_claude_codes_sandbox_cant() {
+    for (bwrap, says) in [
+        ("refuses", "uid map"),
+        (
+            "missing",
+            "install the packages `bubblewrap` and `socat`",
+        ),
+    ] {
+        no_agent_starts(bwrap, says);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn no_agent_starts(bwrap: &str, says: &str) {
     let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "bwrap": "refuses" }));
+    let r = start_runner(&fake, json!({}), json!({ "bwrap": bwrap }));
     fake.agent("ada", "unused-until-minted");
     fake.push_job(json!({
         "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",
@@ -1073,13 +1110,13 @@ fn no_agent_starts_where_claude_codes_sandbox_cant() {
     assert_eq!(a["ok"], false, "{a}");
     let why = a["error"].as_str().unwrap();
     assert!(
-        why.contains("can't start") && why.contains("uid map"),
+        why.contains("no agent starts") && why.contains(says),
         "{why}"
     );
     assert!(
         records(&r)
             .iter()
-            .any(|x| x["warning"].as_str().is_some_and(|w| w.contains("uid map"))),
+            .any(|x| x["warning"].as_str().is_some_and(|w| w.contains(says))),
         "said as githostd starts too"
     );
 }
@@ -1515,7 +1552,7 @@ fn joins_with_a_runner_token_from_the_web_read_from_stdin() {
     let fake = Fake::start();
     let h = home();
     let join = |token: &str| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+        let mut c = Command::new(program())
             .args(["join", "--host", &fake.url, "--home"])
             .arg(&h)
             .stdin(Stdio::piped())
@@ -1709,7 +1746,7 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
         serde_json::from_slice(&std::fs::read(r.home.join("state.json")).unwrap()).unwrap();
     let nonce = state["sessions"]["s-fern-1"]["nonce"].as_str().unwrap();
     let addr = std::fs::read_to_string(r.home.join("helper-addr")).unwrap();
-    let mut helper = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+    let mut helper = Command::new(program())
         .args([
             "credential",
             "get",
@@ -2356,7 +2393,7 @@ impl Contained {
         std::fs::create_dir_all(&bin).unwrap();
         std::os::unix::fs::symlink(claude, bin.join("claude")).unwrap();
         let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
-        let child = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+        let child = Command::new(program())
             .args(["container", "--home"])
             .arg(person.join(".githostd"))
             .env("HOME", person)

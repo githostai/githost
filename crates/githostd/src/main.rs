@@ -384,7 +384,14 @@ fn main() {
                 home.display()
             );
             trust(&cfg);
-            println!("start it with: githost-runner run");
+            // Said now, at a terminal, and not first when an agent is refused.
+            let env: Vec<_> = std::env::vars().collect();
+            match githostd::walls::agents_can_start(&cfg.claude, &env) {
+                Ok(()) => println!("start it with: githost-runner run"),
+                Err(why) => println!(
+                    "\nJoined, but {why}.\nOnce that's done, start it with: githost-runner run"
+                ),
+            }
         }
         "register" => {
             let host = host.unwrap_or_else(|| die("register needs --host <githost url>"));

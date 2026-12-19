@@ -216,7 +216,9 @@ impl Walls {
             return None;
         }
         if within(&self.hidden) {
-            return Some("githost-runner's own files, and other agents', aren't this session's to read");
+            return Some(
+                "githost-runner's own files, and other agents', aren't this session's to read",
+            );
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
             return Some("this folder holds githost-runner's own files: name one inside it");
@@ -350,8 +352,27 @@ pub fn hooks(exe: &str, rules: &str) -> Value {
 /// they rest on passes over it without a word, and there'd be no wall.
 const OLDEST: [u32; 3] = [2, 1, 348];
 
+/// Whether agents can start on a person's computer: `claude` is there, new enough, and its sandbox runs
+/// in `env`. If not, why, and what to do about it. Asked before every start, and as a computer joins.
+pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
+    let version = std::process::Command::new(claude)
+        .arg("--version")
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| {
+            format!(
+                "no agent starts on this computer, as Claude Code isn't here (`{claude}`: {e}): install it \
+                 and sign in, as https://code.claude.com/docs/en/setup says"
+            )
+        })?;
+    new_enough(&String::from_utf8_lossy(&version.stdout))?;
+    sandbox_works(env)
+}
+
 /// Whether this Claude Code (`claude --version`) is one the walls are known to hold in.
-pub fn new_enough(version: &str) -> Result<(), String> {
+fn new_enough(version: &str) -> Result<(), String> {
     let said = version.split_whitespace().next().unwrap_or("");
     let have: Vec<u32> = said.split('.').map_while(|n| n.parse().ok()).collect();
     if have.len() == 3 && have[..] >= OLDEST[..] {
@@ -374,7 +395,7 @@ pub fn new_enough(version: &str) -> Result<(), String> {
 /// (Ubuntu's AppArmor rules on user namespaces, WSL 1, a container without the privileges). So it's
 /// tried, the way Claude Code starts it, in the session's own environment.
 #[cfg(target_os = "linux")]
-pub fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
+fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
     const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and \
                       nothing else would keep agents to their own files";
     let run = |program: &str, args: &[&str]| {
@@ -425,7 +446,7 @@ pub fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
 
 /// On a Mac the sandbox is the system's own, always there.
 #[cfg(not(target_os = "linux"))]
-pub fn sandbox_works(_env: &[(String, String)]) -> Result<(), String> {
+fn sandbox_works(_env: &[(String, String)]) -> Result<(), String> {
     Ok(())
 }
 

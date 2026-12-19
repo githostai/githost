@@ -2997,16 +2997,7 @@ impl Runner {
         if self.cfg.container.is_some() {
             return Ok(());
         }
-        let env = self.base_env();
-        let version = std::process::Command::new(&self.cfg.claude)
-            .arg("--version")
-            .env_clear()
-            .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|e| format!("{}: {e}", self.cfg.claude))?;
-        crate::walls::new_enough(&String::from_utf8_lossy(&version.stdout))?;
-        crate::walls::sandbox_works(&env)
+        crate::walls::agents_can_start(&self.cfg.claude, &self.base_env())
     }
 
     // ---- jobs ----
