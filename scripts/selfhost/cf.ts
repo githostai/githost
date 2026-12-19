@@ -3,18 +3,13 @@
 // the API's `result` as JSON on stdout; a failure exits non-zero with the API's error code on
 // stderr ("[10007] This Worker does not exist on your account."). The project commands, `cf build`
 // and `cf deploy`, read each Worker's cloudflare.config.ts.
-//
-// The dry run runs this same `cf` against a stand-in for Cloudflare's API on loopback
-// (scripts/selfhost/dry-api.ts, through CLOUDFLARE_API_BASE_URL), so every command is parsed,
-// sent and printed by `cf` itself; only the account is pretend.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
-import { startDryApi, type DryState, type LogEntry } from "./dry-api.ts";
+import { dirname, join } from "node:path";
 import { root } from "./images.ts";
 import { COMMIT_VAR } from "../../config/workers.ts";
-import { INSTANCE_ENV, type Instance } from "./instance.ts";
+import { INSTANCE_ENV } from "./instance.ts";
 
 /** What a `cf` command did. */
 export interface CfResult {
@@ -46,18 +41,15 @@ export interface Deploy {
   prebuilt?: boolean | undefined;
   /** Secrets to upload with it (JSON): what this run makes or rotates, never what it keeps. */
   secretsFile?: string | undefined;
-  /** The custom domain it answers on (the gateway's). */
-  domain?: string | undefined;
   /** The commit it's uploaded from, kept on the version as its tag (scripts/selfhost/serving.ts). */
   tag?: string | undefined;
 }
 
-/** What `pnpm selfhost` needs of `cf`: the operator's account, or the dry run's pretend one. */
+/** What `pnpm selfhost` needs of `cf`. */
 export interface Cf {
-  dryRun: boolean;
   setAccount(id: string): void;
   run(args: string[], opts?: RunOptions): Promise<CfResult>;
-  /** `cf deploy --mode production`; the dry run's builds and checks, and uploads nothing. */
+  /** `cf deploy --mode production`. */
   deploy(d: Deploy): Promise<CfResult>;
 }
 
@@ -159,7 +151,6 @@ export function realCf({
       },
     });
   return {
-    dryRun: false,
     setAccount(id: string) {
       accountId = id;
     },
@@ -169,106 +160,6 @@ export function realCf({
       return run(args, { ...opts, show: true });
     },
   };
-}
-
-/**
- * The dry run's `cf`: the real one, against the API stand-in (scripts/selfhost/dry-api.ts) and
- * its pretend account. A deploy is `cf deploy --dry-run`, which builds and checks the Worker and
- * sends nothing; the stand-in then records what a deploy would leave behind (the Worker, its
- * secrets, its custom domain's DNS record), and refuses as Cloudflare would a declared secret the
- * Worker neither has nor is given.
- *
- * With `check` false (the selfhost suite's quick runs), a deploy runs no `cf`: it's recorded as
- * if checked, with the secrets the instance file declares for the gateway.
- */
-export async function dryCf({
-  stateFile,
-  accountId,
-  check = true,
-}: {
-  stateFile?: string | undefined;
-  accountId?: string | undefined;
-  check?: boolean;
-}): Promise<
-  Cf & { log: LogEntry[]; state: DryState; close: () => Promise<void> }
-> {
-  const api = await startDryApi({ stateFile, accountId });
-  const env = {
-    CLOUDFLARE_API_BASE_URL: api.base,
-    CLOUDFLARE_API_TOKEN: "dry-run",
-    CLOUDFLARE_ACCOUNT_ID: api.state.account.id,
-  };
-  const run = (args: string[], opts: RunOptions = {}) =>
-    spawnCf(args, { ...opts, env: { ...env, ...opts.env } });
-  return {
-    dryRun: true,
-    log: api.log,
-    state: api.state,
-    close: api.close,
-    setAccount() {},
-    run,
-    async deploy(d) {
-      const { args, opts } = deployArgs(d);
-      api.log.push({
-        args: ["cf", ...args, "--dry-run"],
-        effect: "deploy",
-        worker: d.worker,
-        instance: basename(d.instance),
-      });
-      const r = check
-        ? await run([...args, "--dry-run"], opts)
-        : { code: 0, stdout: "", stderr: "" };
-      if (r.code !== 0) return r;
-      const declared = check
-        ? declaredSecrets(r.stdout)
-        : instanceSecrets(d.instance, d.worker);
-      const given =
-        d.secretsFile !== undefined
-          ? Object.keys(
-              JSON.parse(readFileSync(d.secretsFile, "utf8")) as object,
-            )
-          : [];
-      const w = api.state.workers[d.worker];
-      const missing = declared.filter(
-        (s) => !given.includes(s) && !(w?.secrets ?? []).includes(s),
-      );
-      if (missing.length > 0)
-        return {
-          code: 1,
-          stdout: r.stdout,
-          stderr: `The following required secrets have not been set: ${missing.join(", ")}\n${w === undefined ? "This Worker does not exist yet, so secrets cannot be set in advance.\n" : ""}`,
-        };
-      const worker = (api.state.workers[d.worker] ??= { secrets: [] });
-      for (const s of given)
-        if (!worker.secrets.includes(s)) worker.secrets.push(s);
-      worker.deploys = (worker.deploys ?? 0) + 1;
-      if (d.domain !== undefined)
-        ((api.state.dns ??= {}).records ??= {})[d.domain] = [
-          "AAAA 100:: (a Workers custom domain)",
-        ];
-      api.save();
-      return r;
-    },
-  };
-}
-
-/** The secrets an instance file declares for a Worker, by its name. */
-function instanceSecrets(instanceFile: string, worker: string): string[] {
-  const i = JSON.parse(readFileSync(instanceFile, "utf8")) as Instance;
-  const w = Object.values(i.workers ?? {}).find((x) => x.name === worker);
-  return [...(w?.resources.secrets ?? [])];
-}
-
-/**
- * The secrets a `cf deploy` declares, from the bindings table it prints
- * (`env.INTERNAL_SECRET ("(hidden)")   Secret`).
- */
-export function declaredSecrets(deployOutput: string): string[] {
-  return [
-    ...deployOutput.matchAll(
-      /env\.([A-Za-z_][A-Za-z0-9_]*) \("\(hidden\)"\)\s+Secret\b/g,
-    ),
-  ].map((m) => m[1] ?? "");
 }
 
 /** The API error codes a failed command printed ("[10007] …"). */

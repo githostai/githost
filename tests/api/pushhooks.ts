@@ -179,13 +179,7 @@ export async function pushHooks(t: Helpers) {
       );
       eq(
         got.registration?.hooks.map((h) => h.name),
-        [
-          "noteDated",
-          "echo",
-          "thrower",
-          "keepReleases",
-          "keepRunbooks",
-        ],
+        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
         "registered hooks",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -199,7 +193,9 @@ export async function pushHooks(t: Helpers) {
       const r = await push(wd, "delete a runbook");
       expect(!r.ok, "refused");
       expect(
-        /register\.ts's hook keepRunbooks refused refs\/heads\/main/.test(r.err),
+        /register\.ts's hook keepRunbooks refused refs\/heads\/main/.test(
+          r.err,
+        ),
         r.err,
       );
       expect(
@@ -402,7 +398,7 @@ export async function pushHooks(t: Helpers) {
     },
   );
   await check(
-    "push hooks judge write routes: MCP commit_files can't delete an issue either",
+    "push hooks judge write routes: MCP commit_files can't delete a runbook either",
     async () => {
       const r = await call<{
         result?: { isError?: boolean; content?: { text: string }[] };
@@ -457,13 +453,7 @@ export async function pushHooks(t: Helpers) {
       });
       eq(
         got.registration?.hooks.map((h) => h.name),
-        [
-          "noteDated",
-          "echo",
-          "thrower",
-          "keepReleases",
-          "keepRunbooks",
-        ],
+        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
         "registered from the API commit",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -542,13 +532,7 @@ export async function pushHooks(t: Helpers) {
       });
       eq(
         got.registration?.hooks.map((h) => h.name),
-        [
-          "noteDated",
-          "echo",
-          "thrower",
-          "keepReleases",
-          "keepRunbooks",
-        ],
+        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
         "registered from the granted merge",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -989,5 +973,4 @@ export async function pushHooks(t: Helpers) {
       // serve's log; the system logs none, and tests/system/subrequests.ts counts them.
     },
   );
-
 }

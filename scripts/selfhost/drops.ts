@@ -2,7 +2,7 @@
 // classes a release adds or drops? The Workers upload one at a time, so for a while some run the
 // new release and some the old, and Cloudflare checks each upload against what is live at that
 // moment. A refusal there leaves the instance on two releases. Our suites never deploy over an old
-// release, so they can't catch this. Instead the plan and the deploy read what is live and walk the
+// release, so they can't catch this. Instead the deploy reads what is live and walk the
 // upload order before anything is uploaded.
 //
 // What Cloudflare refuses, Worker by Worker as each one uploads:
