@@ -227,10 +227,10 @@ pnpm exec cf containers images delete githost-<key>:<tag> --force
 
 Before it uploads anything over a live instance, the deploy looks for a whole backup taken in the last
 24 hours. It doesn't require one: with none, or one that won't do, it warns at the start and again
-under "Done", and goes on. Taking one first is your call. Putting the earlier version back needs no
-backup, but without one a deploy that damages or drops stored data has no way back.
+under "Done", and goes on. Taking one first is your call, but without
+one a deploy that damages or drops stored data has no way back.
 
-The way back from that is to deploy the version the backup was taken on and
+The way back is to deploy the version the backup was taken on and
 [restore it](backup.md#restore-a-whole-instance), so a backup of an earlier version still counts,
 only an older one. The deploy prints the backup it found, with its version and age, at the start and
 again under "Done". An instance with no Worker live yet has nothing to back up.
@@ -269,52 +269,33 @@ githost sees the request. githost is an API and git host and limits each address
 so every deploy turns the zone's Browser Integrity Check off, and its end checks that a request with
 urllib's User-Agent reaches `/api/instance`. Turning it back on in the dashboard lasts until the next deploy.
 
-## Sign-in, guarded
+## Sign-in, checked
 
 A deploy run where git holds a credential for the instance (the deploying agent's own) asks
-`GET /api/v3/user` with that token after each Worker's upload, and then three sealed calls, each through a Worker that checks
-seals: MCP `whoami`, MCP `read_file` of githost/program and `git ls-remote` of it. A Worker given another key set refuses seals
-("The seal's signature doesn't verify") while `/api/v3/user` still answers, as one deploy did on 2026-12-17. githost/program
-is public, so these calls test seal checking where the caller's requests carry a seal (an agent on githost.ai, whose
-container attaches one to every request: a seal that's present is checked, even on a public repository). Deploying from
-a laptop, they check the token instead, which is still worth asking. Then it asks every 15 seconds for
-six minutes, the time Durable Objects take to adopt new code. A 429 (the instance limiting requests) says
-nothing about sign-in, so it counts neither way. After eight in a row, the guard stops, says sign-in is unchecked,
-and leaves it to you. Any other answer than 200 counts as a failure, so the fault of 2026-12-17, when every
-token answered 404, still rolls back. The token has to work before anything is uploaded. If it's already refused
-(an account in trouble), the deploy says so and goes on unguarded, rather than blaming the deploy for it. One account in trouble (suspended, its
-token revoked) answers just as every account did on December 17. To tell them apart, give the deploy a second
-account's token as a witness, in `GITHOST_GUARD_WITNESS`. When the deploying account fails but the witness signs in,
-the failure counts neither way, and the deploy goes on. **Without a witness, one account's fault during the deploy
-rolls back a deploy that broke nothing.** The deploy says which it has. If two
-asks in a row fail, the Workers
-it uploaded go back to the version they served before, the last uploaded first, with their
-objects reset at once. The deploy then stops and says why.
+`GET /api/v3/user` with that token before it uploads anything and after each Worker's upload, and then three sealed
+calls, each through a Worker that checks seals: MCP `whoami`, MCP `read_file` of githost/program and `git ls-remote`
+of it. A Worker given another key set refuses seals ("The seal's signature doesn't verify") while `/api/v3/user` still
+answers, as one deploy did on 2026-12-17. githost/program is public, so these calls test seal checking where the
+caller's requests carry a seal (an agent on githost.ai, whose container attaches one to every request: a seal that's
+present is checked, even on a public repository). Deploying from a laptop, they check the token instead, which is still
+worth asking. After the last upload it asks every 15 seconds for six minutes, the time Durable Objects take to adopt
+new code.
 
-**A Worker stays on the new version when the one before couldn't follow its data.** A Durable Object
-migrates as soon as it wakes on the new code, and nothing undoes that, so going back would run the
-earlier code on data it doesn't expect. A Worker stays when its release has a migration that does more than
-[add](#the-way-back-stops-at-the-newest-one-way-migration), or when the commit it served before can't be
-read. One in a package the Workers share keeps them all. The deploy names those Workers before it uploads
-anything, and again when it leaves them.
+Two failures in a row mean sign-in is broken. A 429 (the instance limiting requests) says nothing about sign-in, so it
+doesn't count; after eight in a row, the deploy says sign-in is unchecked and leaves it to you. If the token is already
+refused before anything is uploaded (an account in trouble), the deploy says so and goes on without the check, rather
+than blame itself for it.
 
-With some Workers back and some not, the deploy asks for sign-in once more. If it works, deploy a fix soon so
-every Worker is on one version. If it doesn't, the output says `SIGN-IN IS STILL BROKEN` and the deploy fails:
-**nobody may be able to sign in until you deploy a commit that mends it.** The deploy can't tell anyone
-else, because the instance it would tell them through is the one that's broken. So whoever runs a deploy
-should read how it ended, and have a way to reach whoever can help that doesn't need the instance.
+**Nothing goes back by itself.** Objects migrate as soon as they wake on new code, and older code may not read what they
+then hold, so a deploy is mended by the next one:
 
-Each Worker goes back to the version it served just before the deploy, so after a deploy that went out Worker by
-Worker from different commits, each goes back to its own. Code that goes back may show what newer code keeps
-private, and may store again what a newer migration cleared out. A migration never runs twice, so the next deploy
-won't clear it again. Tell whoever answers for the instance as soon as anything has gone back.
+- **After an upload,** a failure is said at once and the other Workers still go up, so the instance ends on one version.
+- **After the last,** if sign-in still fails, the output says `SIGN-IN IS BROKEN` and the deploy fails. The instance is
+  live on the new commit, and **nobody may be able to sign in until you deploy a commit that mends it.**
 
-The check reads each migration's SQL. A migration written as code, an entry in an aspect's `*-sql.ts` list
-with a `run` in place of `sql`, can do anything and nothing reads it. So every new one counts as one-way,
-named `<file>#<aspect>/<version>-<name>`, until someone has judged it and listed it in
-`config/rollback-floor.ts`'s `readable`.
-
-Whether going back on the engine Worker also returns its Containers to their earlier images is unverified: a version carries its images, but no rollback has run yet to show it. After one, compare the engine's image digests.
+The deploy can't tell anyone else, because the instance it would tell them through is the one that's broken. So whoever
+runs a deploy should read how it ended, and have a way to reach whoever can help that doesn't need the instance. The
+failure may also be the deploying account's alone (suspended, its token revoked): sign in as another to tell.
 
 ### Pushes, checked
 
@@ -332,34 +313,27 @@ branches there, and name it in `githost.config.jsonc`:
 2. pushes every 10 seconds through the changeover, small and large, and says which failed;
 3. at the end, pushes, asks MCP's `whoami` and writes a commit through MCP, until all three pass.
 
-If they don't pass within 10 minutes, the deploy fails. **It's live by then, and nothing is rolled
-back**: a fault in the scratch repository alone would look the same. The message says what to do next:
+If they don't pass within 10 minutes, the deploy fails. **It's live by then, and stays**: a fault in the
+scratch repository alone would look the same. The message says what to do next:
 
-- **The push worked before the upload:** this deploy most likely broke it. Go back with the commands
-  it prints, then look for the cause. It names any Worker they don't cover, one that served two versions
-  when the deploy began or wasn't live, and how to see what it served before: settle those first, or
-  the instance is left on two versions.
+- **The push worked before the upload:** this deploy most likely broke it. Find the cause in the git and repo
+  Workers' logs, and deploy a fix.
 - **The push already failed before the upload:** it may not be this deploy. Push to another repository by hand
   before changing anything.
-- **Nothing was tried before the upload** (`--resume`, or only MCP fails): try it by hand on another
-  repository. Go back only if it fails there too.
+- **Nothing was tried before the upload** (or only MCP fails): try it by hand on another
+  repository. If it fails there too, find the cause and deploy a fix.
 
-Going back runs the earlier code on the tables this deploy made. Don't when one of its migrations
-dropped or rewrote what the earlier code reads: fix forward instead.
-
-`--resume` runs the last step again without deploying. With no check repository, the deploy says that
+With no check repository, the deploy says that
 nothing checked that a push works. The check pushes as an agent, so it can't see a fault that only
 people's pushes meet.
 
 ### The deploy's record
 
 At its end a deploy tells the instance what it did, `POST /api/admin/instance/deploy`, which site
-administrators see on Home: held, or rolled back and why. A deploy that stopped partway, on two
-versions, is recorded as rolled back with "Stopped partway: …", since that's the case an
+administrators see on Home: held, or failed and why. A deploy that stopped partway, on two
+versions, is recorded as failed with "Stopped partway: …", since that's the case an
 administrator most needs to hear about. The deploying agent's token must be a site administrator's;
-any other is told so in one line, and the deploy goes on. Recording never fails a deploy. A
-rollback to code from before the route existed (githost main 4b926f8e5) answers 404, and the line
-says so: the record is lost, and the deploy's own output is what remains.
+any other is told so in one line, and the deploy goes on. Recording never fails a deploy.
 
 ### The deploy on a repository
 
@@ -377,8 +351,7 @@ deploy changes anything live, so a plan, or a deploy refused before that, leaves
 - **`success`:** live, and sign-in held. The description says whether a push was checked too
   ([above](#pushes-checked)). The deployment before it becomes `inactive`. A deploy of one Worker
   (`--only`) leaves that one active beside it, since the other Workers are still on it.
-- **`failure`:** rolled back, naming any Worker that stayed on the new commit; or stopped partway; or live,
-  with a check after it that didn't pass. The description says which. The deployment before it stays active, even
+- **`failure`:** stopped partway; or live, with sign-in broken or another check after it that didn't pass. The description says which. The deployment before it stays active, even
   when the new commit is the one that's live.
 - **`error`:** stopped before any Worker was uploaded.
 
@@ -386,59 +359,14 @@ It's made with git's own credential for the instance, which needs write access t
 with chosen permissions, or an agent, `deployments: write`. Whoever answers for the agent can add that
 to its grant. What can't be recorded is a line of output, and never
 fails the deploy. If the start can't be recorded, because the commit hasn't reached the repository yet, say, the
-whole is recorded at the end. A deploy that's killed stays `in_progress` until `--resume` ends it.
+whole is recorded at the end. A deploy that's killed stays `in_progress`; running it again makes a new one.
 If the repository is public, so is all of this: the commit, the Workers' names and how it ended.
 
 ### When the deploying machine is cut
 
-The guard runs in the deploy, so a deploy run where its own uploads can stop it (an agent's
-container, as on 2026-12-17 at 07:30) loses the guard in the window it exists for. From a checkout of
-the same commit, `--resume` finishes it:
-
-```sh
-pnpm selfhost --resume --host git.example.com --prefix gh [--account ID --zone-id ID]
-```
-
-It keeps no record of its own: a record written just before the upload can be lost in the same cut.
-It reads Cloudflare's instead. Each Worker's deployments say which version serves now, which commit it
-carries, when it went live and what served before. If every Worker is on the commit, `--resume` guards
-sign-in for the rest of the six minutes after the last upload, at least one ask, and rolls every
-Worker back to its earlier version if sign-in fails. If some aren't, it asks once. On a failure it rolls
-back what was uploaded; otherwise it says which Workers to finish by running the deploy again, which
-uploads every Worker and guards from the start. Once sign-in has held, it runs the push check above.
-
-### The way back stops at the newest one-way migration
-
-A migration only adds when all it does is make tables, views, indexes, columns, or triggers that refuse nothing,
-put rows in tables it made itself, fill columns it added itself, or index them uniquely when they have no default (earlier code
-never reads them, and leaves them at their default or NULL, which never collides), or only reads (a bare `SELECT`) or sets a full-text index's option
-(`INSERT INTO t(t, rank) VALUES ('pgsz', …)`). Code from before it runs on as it did. What it doesn't do is keep those new columns up to date, so a
-value such as a count can be stale once the Workers come forward again. Any other is one-way: it drops or
-renames something, or changes, deletes or adds rows in a table that was there. Once a release has applied
-one, Workers older than that release read data they don't expect. Going back is then only to
-versions at or after it; the way past is a restore from a backup taken before it. On 2026-12-17, main
-d89f05bf2 dropped tables older code read, which made 549d5b5ae unusable as a way back even though it was the
-documented target.
-
-So every deploy, `--ref` included, refuses a commit below the floor, before it uploads
-anything:
-
-- **What's live shows most of it.** Each live Worker's version carries the commit it came from. The
-  commit being deployed must contain every one-way migration that any of those commits has. A live commit that neither the
-  checkout nor origin has is said loudly and left unchecked. A fix cherry-picked onto what's live counts
-  by path, so main is refused until the change that carries its migration lands there too. A migration
-  that does more than add but that earlier code reads as before (a rebuild with the same columns) can be listed in
-  `config/rollback-floor.ts`'s `readable`, with why.
-- **The rest is declared,** in `config/rollback-floor.ts`: a commit every deploy must contain. It covers
-  what no live Worker shows: a one-way migration that was applied and then rolled back. Whoever
-  deploys a one-way migration to githost.ai moves the floor to that commit once it has held, in a
-  commit of its own on main. Another instance's floor is its own: one that deploys only main never goes
-  below it.
-
-deploy-guard's own rollback goes back only to what was live just before, which is never below either.
-Before rolling back by hand, find the newest one-way migration between the target and what's live,
-and don't go behind it. Going back by hand, take each Worker to what it served just before, which may not be one
-commit for all of them, and move them together.
+A deploy run where its own uploads can stop it (an agent's container, as on 2026-12-17 at 07:30) can end partway, or
+before its checks. Run the same command again: every Worker goes up again, what's already up unchanged, and every
+check runs.
 
 ### An urgent fix from its own branch
 
@@ -451,9 +379,9 @@ pnpm selfhost --host githost.ai --prefix gh --keep-live --keep-images \
   --ref proposal/you/fix-on-live --only repo [--account ID --zone-id ID]
 ```
 
-- **`--ref`** fetches the branch from origin (or takes a commit), checks it holds the rollback floor,
+- **`--ref`** fetches the branch from origin (or takes a commit),
   then runs the same command from a worktree of it,
-  `.cloudflare/selfhost-ref/<commit>`, kept so the same command again (or `--resume`) reuses it. The
+  `.cloudflare/selfhost-ref/<commit>`, kept so the same command again reuses it. The
   commit's own script, Workers and resources deploy it, as from a checkout of it. The deploy record's
   version names the ref: `<commit>_only-repo_ref-proposal-you-fix-on-live`.
 - **Stopping one:** Ctrl-C, or `kill` the `pnpm selfhost` you started. A `--ref` run passes the signal on to
@@ -461,10 +389,10 @@ pnpm selfhost --host githost.ai --prefix gh --keep-live --keep-images \
   the worktree's run ends itself once the step it's on ends, which for an image build can be minutes.
   Ctrl-Z pauses only the run you started, and the deploy carries on. A deploy stopped
   partway through an upload may leave its Workers on two versions. Run the same command again to
-  finish, or `--resume` to finish the guard.
+  finish.
 - **`--only`** deploys that Worker and nothing else: its resources, its databases' migrations, its
-  images (`--new-images` only names its own, so only the engine has any), its upload, the guard and its
-  rollback, the serving check, and the wait for busy objects (web's for `web`, the Tenants' for `repo`,
+  images (`--new-images` only names its own, so only the engine has any), its upload, the sign-in check,
+  the serving check, and the wait for busy objects (web's for `web`, the Tenants' for `repo`,
   none for the rest). The upload is still checked against every live Worker's Durable Object classes.
   It needs `--keep-live`: the Worker's config comes from what's live, never from a plan.
 - **Afterwards the Workers are on different commits,** which they must be able to read across, as in any
