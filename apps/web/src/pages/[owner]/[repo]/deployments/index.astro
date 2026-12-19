@@ -34,7 +34,7 @@ const [broken] = failed;
     <>
     <PageHeader title="Deployments" named />
     <Blankslate level={2} icon="rocket" title="No deployments yet">
-      What's running where shows here once whatever deploys this repository, a script or a workflow, says so through the <a href="/docs/api/deployments">Deployments API</a>.
+      When a script or a workflow deploys this repository and reports it through the <a href="/docs/api/deployments">Deployments API</a>, you'll see here what's running where.
     </Blankslate>
     </>
   ) : (
@@ -54,7 +54,7 @@ const [broken] = failed;
                   <StateLabel kind="deployment" state={e.newest.state} size="sm" />
                   {e.newest.statusDescription !== "" && <span class="muted status-text">{e.newest.statusDescription}</span>}
                 </td>
-                <td data-label="Commit" class="small nowrap"><Oid oid={e.newest.sha} href={commitPath(name, e.newest.sha)} /> <span class="ref"><span class="ref-t">{e.newest.ref}</span></span></td>
+                <td data-label="Commit" class="small nowrap"><Oid oid={e.newest.sha} href={commitPath(name, e.newest.sha)} /> {e.newest.ref !== "" && <span class="ref"><span class="ref-t">{e.newest.ref}</span></span>}</td>
                 <td data-label="Deployed" class="small nowrap"><Who name={e.newest.creator.login} kind={e.newest.creator.kind} size={16} /> <Time at={e.newest.createdAt} /></td>
                 <td data-label="Links" class="small nowrap">
                   {servedAt(e.newest) !== undefined && <a href={servedAt(e.newest)} rel="nofollow noopener">View deployment<span class="sr-only"> of {e.name}</span></a>}

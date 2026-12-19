@@ -78,8 +78,9 @@ function ruleFor(
 function whoOf(
   acting: Issues.Acting | null,
   answer: CanAnswer | null,
+  reviewers: Merge.Who["reviewers"],
 ): Merge.Who {
-  return { acting, bypass: answer?.bypass != null };
+  return { acting, bypass: answer?.bypass != null, reviewers };
 }
 
 /** The gate for pull `number`: rows only, no subrequests. */
@@ -147,19 +148,21 @@ function verdictsOf(sql: Repo.Context["sql"], number: number): GateVerdicts {
 
 // ---- mergeability ----
 
-/** Queue merge/compute for `number` unless one is queued already. */
+/**
+ * Queue merge/compute for `number` unless one is queued already. `fresh`: something besides its head
+ * and its base's tip changed (the rule, the base itself), so it computes whatever is stored.
+ */
 function requestCompute(
   access: Repo.ContextAccess,
   number: number,
   now: number,
+  fresh = false,
 ): void {
-  const { sql } = access.context;
-  if (MergeSql.markCompute(sql, number, now))
-    QueueSql.enqueue(
-      sql,
-      { type: "merge/compute", number },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
+  QueueSql.ensure(
+    access.context.sql,
+    { type: "merge/compute", number, ...(fresh ? { fresh } : {}) },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
 }
 
 /**
@@ -212,6 +215,25 @@ function baseStep(
   });
 }
 
+/**
+ * Whether pull `number`'s stored check is for its head and its base's tip, and the pull shows it: of
+ * several computes queued by several pushes, all but the first find nothing to do. A head that moved
+ * and came back lost its size (PullsSql.update), so it's computed again.
+ */
+function isComputed(access: Repo.ContextAccess, number: number): boolean {
+  const { sql } = access.context;
+  const check = MergeSql.selectCheck(sql, number);
+  const pull = PullsSql.selectRow(sql, number);
+  return (
+    check !== undefined &&
+    pull !== undefined &&
+    check.head === pull.headOid &&
+    check.tip === RefsSql.select(sql, fullRef(pull.baseRef))?.oid &&
+    pull.mergeable !== "unknown" &&
+    pull.changedFiles !== null
+  );
+}
+
 /** What merge/compute asks the engine for pull `number`, or null when it's closed or merged. */
 function computeParams(
   access: Repo.ContextAccess,
@@ -224,7 +246,6 @@ function computeParams(
   readonly carry: boolean;
 } | null {
   const { sql } = access.context;
-  MergeSql.clearCompute(sql, number);
   const pull = PullsSql.selectRow(sql, number);
   const issue = IssuesSql.selectRow(sql, number);
   if (pull === undefined || issue === undefined || issue.state !== "open")
@@ -374,7 +395,7 @@ function opened(
   now: number,
 ): void {
   MergeSql.putOpen(access.context.sql, number, baseRef);
-  requestCompute(access, number, now);
+  requestCompute(access, number, now, true);
 }
 
 /** A pull closed: its auto-merge is turned off (githost's, so actor null) and it leaves the list. */
@@ -739,12 +760,13 @@ function autoMergeRefused(
 function attemptDue(
   access: Repo.ContextAccess,
   number: number,
+  reviewers: Merge.Reviewers,
 ): { readonly auto: Pulls.AutoMerge; readonly gate: Merge.Gate } | null {
   const { sql } = access.context;
   MergeSql.clearAttempt(sql, number);
   const auto = MergeSql.selectAutoMerge(sql, number);
   if (auto === null) return null;
-  const g = gate(access, { acting: null, bypass: false }, number);
+  const g = gate(access, { acting: null, bypass: false, reviewers }, number);
   return g.mergeableState === "clean" || g.mergeableState === "unstable"
     ? { auto, gate: g }
     : null;
@@ -782,16 +804,18 @@ function pullVal(access: Repo.ContextAccess, pull: Pulls.Stored): Pulls.Val {
  * How pull `number` stands against its base's rule, the same for every reader (no bypass applied, as
  * GitHub's mergeStateStatus): the gate's state, and what its reviews come to where it requires some.
  */
-function standing(access: Repo.ContextAccess, number: number): Pulls.Standing {
-  const { sql } = access.context;
-  const g = gate(access, { acting: null, bypass: false }, number);
-  const row = PullsSql.selectRow(sql, number);
+function standing(
+  access: Repo.ContextAccess,
+  number: number,
+  reviewers: Merge.Who["reviewers"],
+): Pulls.Standing {
+  const g = gate(access, { acting: null, bypass: false, reviewers }, number);
   return {
     mergeableState: g.mergeableState,
     decision:
       g.required === 0
         ? null
-        : row?.decision === "changes_requested"
+        : g.blockers.some((b) => b.reason === "changes requested")
           ? "changes_requested"
           : g.approvals.length >= g.required
             ? "approved"
@@ -809,10 +833,11 @@ function listedStatus(
   access: Repo.ContextAccess,
   pulls: readonly Pulls.Stored[],
   checks: boolean,
+  reviewers: Merge.Who["reviewers"],
 ): Pulls.ListedStatus[] {
   const { sql, entity } = access.context;
   return pulls.map((p) => ({
-    ...standing(access, p.number),
+    ...standing(access, p.number, reviewers),
     autoMerge: MergeSql.selectAutoMerge(sql, p.number),
     rollup: checks
       ? CiSql.selectRollup(sql, entity.repoId, p.head.oid, null, 0)
@@ -903,6 +928,7 @@ export {
   requestCompute,
   baseMoved,
   baseStep,
+  isComputed,
   computeParams,
   recordCheck,
   requestAttempt,

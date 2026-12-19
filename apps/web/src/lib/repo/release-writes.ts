@@ -4,6 +4,10 @@
 // Two people editing one: the form carries what each field held when it was opened, only what the
 // person changed is sent, and repo refuses a field that someone else changed meanwhile.
 //
+// Files are attached by the form's script (release-files.ts), to a release that's saved already: it
+// saves the form first with `then=edit`, which answers with the editor again, sends them, and
+// publishes last, so no one is told of a release whose files aren't there yet.
+//
 // Bounds, in subrequests: a preview renders (3); a save is 1, and one refused because someone changed
 // the release reads it again (1).
 import { HttpError } from "@githost/lib/http-error";
@@ -30,6 +34,15 @@ export interface OpenedRelease {
   readonly id: number;
   readonly draft: boolean;
   readonly was: ReleaseFields;
+}
+
+/** A file on the release, as the form lists it. */
+export interface ReleaseFile {
+  readonly id: number;
+  readonly name: string;
+  readonly bytes: number;
+  /** Its upload hasn't ended: someone is sending it, or it stopped partway. */
+  readonly uploading: boolean;
 }
 
 export type Saved =
@@ -81,6 +94,41 @@ export function fieldsOf(r: Releases.Val, latest: boolean): ReleaseFields {
   };
 }
 
+export const filesOf = (r: Releases.Val): ReleaseFile[] =>
+  r.assets.map((a) => ({
+    id: a.assetId,
+    name: a.name,
+    bytes: a.bytes,
+    uploading: a.state !== "uploaded",
+  }));
+
+/** The files of the release a refused form is of, for the form to list again: one call. */
+export async function filesNow(
+  s: Services,
+  repoId: number,
+  opened: OpenedRelease | undefined,
+): Promise<ReleaseFile[]> {
+  if (opened === undefined) return [];
+  try {
+    return filesOf(
+      await onRepo(s, "repo release files", (a) =>
+        ReleasesClient.getRelease(a, repoId, {
+          kind: "id",
+          releaseId: opened.id,
+        }),
+      ),
+    );
+  } catch (e) {
+    // What was typed matters more than the list: the form comes back without it.
+    console.error("release: its files weren't read", e);
+    return [];
+  }
+}
+
+/** The files ticked to go when the form is saved. */
+const removed = (form: FormData): number[] =>
+  form.getAll("remove").map(Number).filter(Number.isSafeInteger);
+
 export const openedOf = (r: Releases.Val, latest: boolean): OpenedRelease => ({
   id: r.releaseId,
   draft: r.draft,
@@ -110,6 +158,7 @@ async function saveRelease(
   f: ReleaseFields,
   draft: boolean,
   opened: OpenedRelease | undefined,
+  removeAssets: readonly number[],
 ): Promise<Saved> {
   if (f.tag === "")
     return { kind: "refused", why: "Choose a tag, or name a new one." };
@@ -149,6 +198,7 @@ async function saveRelease(
       ...(latest !== was.latest ? { makeLatest } : {}),
       // Publishing is the one thing here that says whether it's a draft.
       ...(opened.draft && !draft ? { draft: false } : {}),
+      ...(removeAssets.length > 0 ? { removeAssets } : {}),
     };
     try {
       const release = await onRepo(s, "repo update release", (a) =>
@@ -215,13 +265,34 @@ export interface ReleaseState {
   readonly gone?: boolean;
   readonly theirs?: ReleaseFields;
   readonly preview?: string;
+  /** The files ticked to be removed. */
+  readonly removing?: readonly number[];
 }
 
-/** The form's post: the release it saved and what to say of it, or the form again with its text. */
+/**
+ * The form's post: the release it saved, what to say of it and whether its editor opens again
+ * (`then=edit`), or the form again with its text.
+ */
 export async function answerRelease(
   s: Services,
   found: FoundRepo,
   form: FormData,
+): Promise<
+  | { readonly tag: string; readonly done: string; readonly again: boolean }
+  | ReleaseState
+> {
+  const removing = removed(form);
+  const answer = await answered(s, found, form, removing);
+  return "done" in answer
+    ? { ...answer, again: text(form, "then") === "edit" }
+    : { ...answer, removing };
+}
+
+async function answered(
+  s: Services,
+  found: FoundRepo,
+  form: FormData,
+  removing: readonly number[],
 ): Promise<{ readonly tag: string; readonly done: string } | ReleaseState> {
   const fields = posted(form);
   const opened = postedOpened(form);
@@ -236,7 +307,14 @@ export async function answerRelease(
   }
   const draft = text(form, "do") === "draft";
   try {
-    const r = await saveRelease(s, found.repoId, fields, draft, opened);
+    const r = await saveRelease(
+      s,
+      found.repoId,
+      fields,
+      draft,
+      opened,
+      removing,
+    );
     switch (r.kind) {
       case "saved":
         return {

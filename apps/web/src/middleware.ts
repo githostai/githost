@@ -805,6 +805,10 @@ async function keepingWords(
   // What the save's own answer set still goes to the browser.
   for (const c of res?.headers.getSetCookie() ?? [])
     page.headers.append("set-cookie", c);
+  // A refusal for coming too soon still says when to come back.
+  const again = res?.headers.get("retry-after");
+  if (again !== null && again !== undefined)
+    page.headers.set("retry-after", again);
   page.headers.set(
     "x-githost-web-subrequests",
     String(ctx.locals.services.budget.used),

@@ -33,6 +33,16 @@ function parseCreate(body: unknown): Releases.Create {
   };
 }
 
+function parseIds(v: unknown, name: string): readonly number[] | undefined {
+  if (v === undefined) return undefined;
+  if (
+    !Array.isArray(v) ||
+    !v.every((id): id is number => Number.isSafeInteger(id))
+  )
+    return Parse.contract(name + " must be a list of ids");
+  return v;
+}
+
 function parsePatch(body: unknown): Releases.Patch {
   const b = Parse.record(body);
   return {
@@ -47,6 +57,7 @@ function parsePatch(body: unknown): Releases.Patch {
     targetWas: Parse.optStr(b["targetWas"], "targetWas"),
     nameWas: Parse.nullableStr(b["nameWas"], "nameWas"),
     bodyWas: Parse.nullableStr(b["bodyWas"], "bodyWas"),
+    removeAssets: parseIds(b["removeAssets"], "removeAssets"),
   };
 }
 
