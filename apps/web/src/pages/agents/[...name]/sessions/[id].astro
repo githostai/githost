@@ -51,7 +51,7 @@ if (Astro.request.method === "POST") {
     const back = new URLSearchParams();
     try {
       await deleteTranscript(services, name, id);
-      back.set("done", "Its transcript is deleted for good. What githost keeps of the session is above.");
+      back.set("done", "Its transcript is deleted for good.");
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       back.set("failed", "Only a person who answers for this agent can delete its transcripts.");
