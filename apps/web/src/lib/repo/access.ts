@@ -249,17 +249,8 @@ export async function accessView(
   };
 }
 
-/**
- * The agent `login`, to be given access. Not one of the organization's own in its own repository: its
- * grant alone decides what it does there, so a role or a limit stored here would do nothing while the
- * page said it did (422 `own-agent`). One shut out is let back in by giving it a role (`readmit`).
- */
-async function agentToAdd(
-  s: Services,
-  r: FoundRepo,
-  login: string,
-  readmit: boolean,
-): Promise<number> {
+/** The agent `login`, to be given access. Whether its grant allows the role is the Tenant's to say. */
+async function agentToAdd(s: Services, login: string): Promise<number> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
   const agent = (await agentsByLogins(dir, [login])).get(login.toLowerCase());
@@ -268,16 +259,6 @@ async function agentToAdd(
       status: 422,
       type: "validation",
       message: `there's no user or agent ${login}`,
-    });
-  if (
-    !readmit &&
-    agent.ownerType === "Organization" &&
-    agent.ownerId === r.view.repo.ownerId
-  )
-    throw new HttpError({
-      status: 422,
-      type: "own-agent",
-      message: `${agent.login} is the organization's own agent: its grant decides what it does here`,
     });
   return agent.id;
 }
@@ -308,9 +289,8 @@ export async function grantAccess(
   change: boolean,
   was: GrantSeen | null,
 ): Promise<"granted" | "invited"> {
-  const readmit = change && was === null;
   const id = login.includes("/")
-    ? await agentToAdd(s, r, login, readmit)
+    ? await agentToAdd(s, login)
     : await accountIdOf(s, login);
   const role = ROLE[permission];
   return onTenant(s, async (t) => {

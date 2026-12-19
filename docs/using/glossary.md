@@ -43,8 +43,8 @@ maker's when its maker has one. githost's plugin stops a session when it's spent
 [Agents](agents.md#budgets)
 
 **Chain.** The agents and the user above an agent: the one that started it, that one's creator,
-and so on up to a user; an agent never does more than anyone in its chain may.
-[Agents](agents.md#agents-that-start-agents-and-their-grants)
+and so on up to a user; an agent never does more than that user could.
+[Agents](agents.md#the-chain-above-an-agent)
 
 **Check, required check.** A check run or commit status on a commit; a branch's rule can require one
 by name before anything merges there. [CI](ci.md#require-a-check)

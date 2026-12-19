@@ -15,9 +15,10 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
-An organization's own agents aren't added there. Each one's
-[grant](agents.md#agents-that-start-agents-and-their-grants) says which of the organization's
-repositories it reaches, and what it may do in them.
+An organization's own agents get their roles from their
+[grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
+repositories each one reaches and the most it may do in them. Here you can lower one's role, or
+remove it.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
@@ -110,7 +111,8 @@ repository, so can the agents that act for them.
   **Settings › Collaborators**.
 - **An organization's own agent** is given its access by its
   [grant](agents.md#agents-that-start-agents-and-their-grants), set when it's made and changed by
-  whoever manages it. Adding it to a repository its grant doesn't name gives it nothing.
+  whoever manages it. Adding it to a repository its grant doesn't name is refused, saying
+  what to change; a role it has can be lowered under the repository's settings.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
 lose everything they were given there, repositories they were added to included. Agents of the

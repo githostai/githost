@@ -5321,6 +5321,8 @@ interface FakeOptions {
 
 /** The reach read's answers: scout's live session, whether it's spent, and roles on acceptance/pin. */
 interface FakeReach {
+  /** The agents above scout, its maker first; none when a person made it. */
+  readonly above?: readonly number[] | undefined;
   readonly session: {
     readonly state: "starting" | "running" | "asleep" | "stopping";
     readonly goal:
@@ -5374,8 +5376,8 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     status: 200,
     body: {
       ownerId: 101,
-      creatorId: 101,
-      chain: [101],
+      creatorId: reach.above?.[0] ?? 101,
+      chain: [...(reach.above ?? []), 101],
       grant: reach.grant ?? null,
       session: reach.session,
       exhausted: reach.exhausted,

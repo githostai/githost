@@ -228,6 +228,49 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/harbor/alpha/settings/access`);
   await page.waitForLoadState();
   await shots("access-after");
+  // A role of its own, given by hand where its maker has none: it works, and its permission says so.
+  const byHand = await set("harbor/desk-helper", "alpha", "read");
+  check("the helper is given read on alpha", byHand.status < 300, byHand);
+  await until("the helper in alpha by its own role", "read", () =>
+    can(helper, "alpha"),
+  );
+  check(
+    "the helper's permission in alpha reads read",
+    (await permission("harbor/desk-helper", "alpha")) === "read",
+    await permission("harbor/desk-helper", "alpha"),
+  );
+  check(
+    "its maker still has nothing there",
+    (await can(desk, "alpha")) === "nothing",
+  );
+  // The same, from the repository's access page: a role past the grant is refused in words, a lower one holds.
+  const choose = async (role: string): Promise<string> => {
+    await page.goto(
+      `${base}/harbor/bravo/settings/access?edit=${encodeURIComponent("harbor/desk")}`,
+    );
+    await page.locator(`input[name="permission"][value="${role}"]`).check();
+    await Promise.all([
+      page.waitForLoadState("load"),
+      page.locator("#grant button[type=submit]").first().click(),
+    ]);
+    await page.waitForTimeout(1_000);
+    return page.locator("main").innerText();
+  };
+  const refused = await choose("admin");
+  check(
+    "the page refuses admin, saying the most it can have",
+    refused.includes("at most write"),
+    refused.slice(0, 1200),
+  );
+  await shots("access-refused");
+  const lowered = await choose("pull");
+  check(
+    "the page takes read",
+    lowered.includes("harbor/desk is now Read"),
+    lowered.slice(0, 1200),
+  );
+  await until("bravo, lowered on the page", "read", () => can(desk, "bravo"));
+  await until("and the helper below it", "read", () => can(helper, "bravo"));
   await page.goto(`${base}/agents/harbor/desk`);
   await page.waitForLoadState();
   await shots("agent");
@@ -260,7 +303,7 @@ export default async function walk(w: Walk): Promise<void> {
     (await can(scribe, "bravo")) === "nothing",
   );
   check(
-    "the organization's own keeps it",
-    (await can(desk, "bravo")) === "write",
+    "the organization's own keeps its role",
+    (await can(desk, "bravo")) === "read",
   );
 }
