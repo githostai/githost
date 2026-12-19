@@ -68,8 +68,6 @@ interface EffectsMessage {
   readonly run: number;
   readonly hook: string;
   readonly effects: readonly OwnEffect[];
-  /** What the limits on it are counted over: the event, or the commit whose builds it's one of. */
-  readonly cause: string;
   /** What its notices link to. */
   readonly url: string;
   /** What set it off, said after the hook's name: `on ines's push`. */
@@ -183,30 +181,71 @@ interface FileComment {
   readonly wakes: readonly number[];
 }
 
-/** Why this hook has done all it may about `m`'s cause; null: it may do this too, and it's counted. */
-function spend(
+/** What one hook's effects are counted with: the hooks that ran on the same event. */
+interface EffectsTally {
+  /**
+   * What sets a hook off many times over (one commit's builds, one push's issue files), counted in rows
+   * across its events; null: this event alone, counted here.
+   */
+  readonly cause: string | null;
+  /** Commits asked for so far by the hooks of this event. */
+  commits: number;
+}
+
+/** The tally of one event's hooks, or of those of every event `cause` is shared by. */
+const tallyOf = (cause: string | null): EffectsTally => ({ cause, commits: 0 });
+
+/**
+ * Queue what a hook asked for, in the transaction that records its run, and count it; a hook past a
+ * limit has its run say so and does none of it. One event's hooks ask at most a few things each
+ * (EFFECT_CAPS), so only a cause many events share keeps rows.
+ */
+function askEffects(
   sql: Repo.Context["sql"],
-  m: EffectsMessage,
-  commits: number,
+  ask: Omit<EffectsMessage, "type" | "attempt">,
+  tally: EffectsTally,
   now: number,
-): string | null {
-  const spent = PushHooksSql.selectSpent(sql, m.cause, m.hook);
-  const about = m.cause.startsWith("build:") ? "one commit's builds" : "it";
-  if (spent.effects + m.effects.length > EFFECTS_PER_CAUSE)
-    return `did nothing: a hook can notify and comment at most ${String(EFFECTS_PER_CAUSE)} times about ${about}`;
+): void {
+  if (ask.effects.length === 0) return;
+  const { cause } = tally;
+  const commits = ask.effects.filter(
+    (e) =>
+      e.kind === "comment" &&
+      "issue" in e.on &&
+      IssuesSql.selectFilePath(sql, e.on.issue) !== undefined,
+  ).length;
+  const spent =
+    cause === null
+      ? { effects: 0, everyCommit: tally.commits }
+      : PushHooksSql.selectSpent(sql, cause, ask.hook, now);
+  const about =
+    cause?.startsWith("build:") === true ? "one commit's builds" : "it";
+  if (spent.effects + ask.effects.length > EFFECTS_PER_CAUSE)
+    return PushHooksSql.failRun(
+      sql,
+      ask.run,
+      `did nothing: a hook can notify and comment at most ${String(EFFECTS_PER_CAUSE)} times about ${about}`,
+    );
   if (spent.everyCommit + commits > COMMITS_PER_CAUSE)
-    return `did nothing: hooks can comment on issue files at most ${String(COMMITS_PER_CAUSE)} times about ${about}`;
-  PushHooksSql.putSpent(
+    return PushHooksSql.failRun(
+      sql,
+      ask.run,
+      `did nothing: hooks can comment on issue files at most ${String(COMMITS_PER_CAUSE)} times about ${about}`,
+    );
+  tally.commits += commits;
+  if (cause !== null)
+    PushHooksSql.addSpent(
+      sql,
+      cause,
+      ask.hook,
+      { effects: ask.effects.length, commits },
+      now,
+    );
+  QueueSql.enqueue<EffectsMessage>(
     sql,
-    m.cause,
-    m.hook,
-    {
-      effects: spent.effects + m.effects.length,
-      commits: spent.commits + commits,
-    },
-    now,
+    { type: "pushhooks/effects", ...ask, attempt: 1 },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
   );
-  return null;
 }
 
 /** pushhooks/effects: never lets a throw out. */
@@ -243,24 +282,12 @@ async function receiveEffects(
           m.run,
           `did nothing: failed after ${String(TRIES)} tries: ${messageOf(error)}`,
         );
+      QueueSql.finish(sql);
     });
     return;
   }
   const now = Date.now();
   context.storage.transactionSync(() => {
-    if (!PushHooksSql.takePushed(sql, `run:${String(m.run)}`, m.hook, now))
-      return;
-    const commits = m.effects.filter(
-      (e) =>
-        e.kind === "comment" &&
-        "issue" in e.on &&
-        IssuesSql.selectFilePath(sql, e.on.issue) !== undefined,
-    ).length;
-    const over = spend(sql, m, commits, now);
-    if (over !== null) {
-      PushHooksSql.failRun(sql, m.run, over);
-      return;
-    }
     const wakes = wakesOf(sql, m, readers, mentions, now);
     const repo = RepoSql.select(sql);
     const outbox =
@@ -291,6 +318,7 @@ async function receiveEffects(
           { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
         );
     }
+    QueueSql.finish(sql);
   });
 }
 
@@ -459,5 +487,11 @@ const effectsPolicies: Queue.Policies<EffectsMessage | CommentFileMessage> = {
   },
 };
 
-export type { CommentFileMessage, EffectsMessage, OwnEffect };
-export { effectsPolicies as policies, receiveCommentFile, receiveEffects };
+export type { CommentFileMessage, EffectsMessage, EffectsTally, OwnEffect };
+export {
+  askEffects,
+  tallyOf,
+  effectsPolicies as policies,
+  receiveCommentFile,
+  receiveEffects,
+};

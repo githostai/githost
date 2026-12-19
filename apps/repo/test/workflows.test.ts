@@ -41,6 +41,7 @@ import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
 import * as PushHooks from "../src/pushhooks/pushhooks.ts";
 import { routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
+import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
 import * as Inbound from "@githost/lib/inbound";
@@ -506,16 +507,33 @@ describe("a hook on an issue", () => {
     const got = await inWorld(onBug, async (w) => {
       await land(w, onBug);
       bug(w, WRITER);
-      const [m] = queued(w, "pushhooks/event");
-      await react(w);
-      const calls = w.log.splice(0);
-      if (m === undefined) throw new Error("nothing queued");
-      await PushHooksEvents.receiveEvent(w.access, m);
+      const { sql } = w.access.context;
+      sql.exec("DELETE FROM actor_queue WHERE type NOT LIKE 'pushhooks/%'");
+      // Each message as a drain runs it, in an invocation that dies before the drain takes it off.
+      const types: string[] = [];
+      for (;;) {
+        const { claimed } = QueueSql.claim(sql, Date.now());
+        if (claimed === undefined || types.length > 5) break;
+        types.push(claimed.type);
+        if (claimed.type === "pushhooks/event")
+          await PushHooksEvents.receiveEvent(
+            w.access,
+            claimed.payload as PushHooksEvents.EventMessage,
+          );
+        else
+          await PushHooksEffects.receiveEffects(
+            w.access,
+            claimed.payload as PushHooksEffects.EffectsMessage,
+          );
+        QueueSql.unclaim(sql);
+        sql.exec("DELETE FROM actor_queue WHERE type NOT LIKE 'pushhooks/%'");
+      }
+      const calls = w.log;
       const by = w.access.context.sql
         .exec<{ id: number }>("SELECT id FROM acts WHERE hook = 'triage'")
         .toArray()
         .map((r) => ActsSql.select(w.access.context.sql, r.id));
-      return { comments: comments(w), runs: runs(w), calls, again: w.log, by };
+      return { comments: comments(w), runs: runs(w), calls, types, by };
     });
     expect(got.comments).toEqual([
       {
@@ -552,7 +570,7 @@ describe("a hook on an issue", () => {
         cause: expect.any(Number) as unknown,
       },
     ]);
-    expect(got.again).toEqual([]);
+    expect(got.types).toEqual(["pushhooks/event", "pushhooks/effects"]);
   });
 
   it("after a push names whoever landed register.ts, never whoever pushed, as who answers", async () => {
@@ -1535,8 +1553,11 @@ describe("an event no hook would run on", () => {
   });
 
   it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
-    const got = await inWorld(onBug, async (w) => {
-      await land(w, onBug);
+    const onOpened: Register = (on) => {
+      on("issues.opened", function greet() {});
+    };
+    const got = await inWorld(onOpened, async (w) => {
+      await land(w, onOpened);
       const tried: number[] = [];
       for (let i = 0; i < 3; i++) {
         bug(w, STRANGER);
