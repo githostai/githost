@@ -156,6 +156,22 @@ if (step === "land") {
     }
     const ack = await R("POST", `/jobs/${j.id}/ack`, { ok: true });
     console.log("ack", ack.status);
+    // A wake for AGENT: its session hears what waits, acks it, and sleeps again, as a turn does.
+    if (j.kind === "wake" && JSON.stringify(j).includes(AGENT)) {
+      const t = (await R("POST", `/sessions/${j.session}/token`)).json
+        .token as string;
+      for (let k = 0; k < 4; k++) {
+        const took = await call("GET", "/api/v3/notifications?wait=1", undefined, t);
+        const d = took.json?.delivery ?? took.json;
+        const id = d?.deliveryId ?? d?.delivery_id ?? d?.id;
+        console.log("heard", took.status, JSON.stringify(took.json).slice(0, 200));
+        if (typeof id !== "string") break;
+        const acked = await call("POST", `/api/v3/notifications/deliveries/${id}/ack`, {}, t);
+        console.log("acked", acked.status);
+      }
+      const slept = await R("POST", `/sessions/${j.session}/state`, { state: "asleep" });
+      console.log("asleep again", slept.status);
+    }
   }
   if (job !== null) {
     const ack = await R("POST", `/jobs/${job.id}/ack`, {
