@@ -41,7 +41,7 @@ const RANGES: readonly [BurnupRange, string][] = [
 ];
 const rangeName = RANGES.find(([r]) => r === read.range)?.[1] ?? "";
 const status = fields.find((f) => f.name === "Status" && f.dataType === "SINGLE_SELECT");
-const empty = read.total === 0 && points.every((p) => p.open + p.completed + p.notPlanned + p.closed === 0);
+const empty = !read.reading && read.total === 0 && points.every((p) => p.open + p.completed + p.notPlanned + p.closed === 0);
 const subtitle = `Items by state, ${read.range === "max" ? "since the first was added" : `over ${rangeName}`}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
 // Where the kept history starts inside the range: before it, a reopen and close isn't seen.
 const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
@@ -78,7 +78,11 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
         )}
 
         <div class="pjb-sheet">
-          {empty ? (
+          {read.reading ? (
+            <Blankslate icon="pulse" title="Reading this Project's history" bare>
+              The burn-up needs to know when each item was added and closed, and that's being read now. Reload in a minute to see it.
+            </Blankslate>
+          ) : empty ? (
             <Blankslate icon="pulse" title="Nothing to chart" bare>
               {filter === "" ? (read.unread > 0 ? "None of this Project's items are in repositories you can read." : "This Project has no items yet. Add some and they're counted here from the day they're added.") : "No item matches the filter."}
             </Blankslate>
@@ -86,12 +90,12 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
             <BurnupChart points={points} labelledby="bu-title" since={seededInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
           {read.cut !== null && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(read.cut)}.</p>}
-          {seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">This Project has kept every change since {dayOf(read.historyFrom)}. What's before then comes from when each item was added and when it last closed, so one that was closed and reopened in that time counts as open throughout.</p>}
+          {!read.reading && seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">This Project has kept every change since {dayOf(read.historyFrom)}. What's before then comes from when each item was added and when it last closed, so one that was closed and reopened in that time counts as open throughout.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
           <p class="small muted pjb-note">Archived and deleted items aren't counted, on any day.</p>
         </div>
 
-        {!empty && (
+        {!empty && !read.reading && (
           <details class="pjb-table">
             <summary>Show the data as a table</summary>
             <div class="table-wrap pjb-scroll">
