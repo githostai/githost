@@ -417,7 +417,7 @@ value such as a count can be stale once the Workers come forward again. Any othe
 renames something, or changes, deletes or adds rows in a table that was there. Once a release has applied
 one, Workers older than that release read data they don't expect. Going back is then only to
 versions at or after it; the way past is a restore from a backup taken before it. On 2026-12-17, main
-d89f05bf2 dropped the decisions tables, which made 549d5b5ae unusable as a way back even though it was the
+d89f05bf2 dropped tables older code read, which made 549d5b5ae unusable as a way back even though it was the
 documented target.
 
 So every deploy, `--ref` included, refuses a commit below the floor, before it uploads
