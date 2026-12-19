@@ -67,6 +67,7 @@ async function tokenAt(
         openedBy: null,
         madeBy: null,
         madeWith: null,
+        ownHands: false,
         createdAt,
       });
     });
