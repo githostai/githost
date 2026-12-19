@@ -551,7 +551,7 @@ The old path still finds the issue in search, and its page names the file first 
 A file that changed after its issue was imported can be imported again, to bring in what it gained:
 comment files added since become comments, changes to its state, title, labels, assignees and parent
 become their events, and its text is walked on. It answers 202 while there is more to bring in. The
-issue stands wherever people changed it too: a title, a body or a parent that both changed is left
+issue stands wherever people changed it too: a state, a title, a body or a parent that both changed is left
 as the issue has it, and the answer lists it in `import_conflicts`, `{field, sha}` each.
 
 An import announces nothing: no notification, subscription, webhook or feed entry. A file whose

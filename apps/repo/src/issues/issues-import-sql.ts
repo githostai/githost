@@ -443,8 +443,18 @@ function updateBody(
     .toArray();
 }
 
-/** The most of an issue's comments one call rewrites links in; the rest go in the next. */
-const LINKING_PAGE = 200;
+/** Whether an imported issue was closed or reopened on githost, beyond what the import brought. */
+function turnedSince(sql: SqlStorage, number: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM issue_events e WHERE e.number = ?1 AND e.event IN ('closed', 'reopened') " +
+          "AND NOT EXISTS (SELECT 1 FROM issue_import_credits c WHERE c.number = ?1 AND c.part = 'event/' || e.event_id) LIMIT 1",
+        number,
+      )
+      .toArray().length > 0
+  );
+}
 
 /** An issue's live comments whose text names a Markdown file. */
 function selectLinking(
@@ -454,9 +464,8 @@ function selectLinking(
   return sql
     .exec<{ id: number; body: string }>(
       "SELECT comment_id AS id, body FROM issue_comments WHERE number = ? " +
-        "AND deleted_at IS NULL AND instr(body, '.md') > 0 ORDER BY comment_id LIMIT ?",
+        "AND deleted_at IS NULL AND instr(body, '.md') > 0 ORDER BY comment_id",
       number,
-      LINKING_PAGE,
     )
     .toArray();
 }
@@ -506,6 +515,7 @@ export {
   selectPathNumber,
   selectWalk,
   setClosedBy,
+  turnedSince,
   updateBody,
   updateCommentBody,
   updateTip,

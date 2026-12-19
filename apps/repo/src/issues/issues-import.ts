@@ -109,6 +109,40 @@ interface Read {
   readonly text: string;
 }
 
+/** Rewrites followed to a commit's original: a rebase of a rebase, and one more. */
+const MAX_ORIGINS = 3;
+
+/**
+ * The push that brought each commit's words, by its id. A rebase merge's commits are recorded under
+ * whoever merged, and keep their author lines: each is followed to the original, so merging a
+ * stranger's commit never vouches for the name on it. One whose original githost never saw pushed
+ * here, as a fork's, has no push. One statement, and one more for each level of rewrite.
+ */
+function broughtBy(
+  sql: Repo.Context["sql"],
+  shas: readonly string[],
+): ReadonlyMap<string, ProvenanceSql.CommitPush> {
+  const rows = new Map(ProvenanceSql.selectCommitPushes(sql, shas));
+  for (let i = 0; i < MAX_ORIGINS; i++) {
+    const more = [...rows.values()].flatMap((r) =>
+      r.origin === null || rows.has(r.origin) ? [] : [r.origin],
+    );
+    if (more.length === 0) break;
+    for (const [oid, row] of ProvenanceSql.selectCommitPushes(sql, more))
+      rows.set(oid, row);
+  }
+  return new Map(
+    shas.flatMap((sha) => {
+      let row = rows.get(sha);
+      for (let i = 0; i < MAX_ORIGINS && row !== undefined; i++) {
+        if (row.origin === null) break;
+        row = rows.get(row.origin);
+      }
+      return row === undefined || row.origin !== null ? [] : [[sha, row]];
+    }),
+  );
+}
+
 /**
  * Credit each commit: a real account only where its verified pusher is the account its author email
  * names by id. One read of commit_pushes for them all.
@@ -119,7 +153,7 @@ function creditor(
   mapping: Mapping | undefined,
   placeholders: Placeholders,
 ): (sha: string | null, fallback: string) => Credited {
-  const pushes = ProvenanceSql.selectCommitPushes(sql, [...commits.keys()]);
+  const pushes = broughtBy(sql, [...commits.keys()]);
   return (sha, fallback) => {
     const c = sha === null ? undefined : commits.get(sha);
     if (c === undefined)
@@ -264,7 +298,7 @@ async function ownAgents(
 ): Promise<Pick<Placeholders, "host" | "agents" | "named" | "owners">> {
   const { ownerId } = context.entity;
   const host = noreplyHost(context.env.PUBLIC_ORIGIN);
-  const pushes = ProvenanceSql.selectCommitPushes(
+  const pushes = broughtBy(
     context.sql,
     commits.map((c) => c.oid),
   );
@@ -414,7 +448,7 @@ async function mappingOf(
   if (last === undefined) return undefined;
   const refuse = (why: string): never =>
     fail(409, "conflict", MAPPING_PATH + " at " + last.oid + " " + why);
-  const push = ProvenanceSql.selectCommitPushes(sql, [last.oid]).get(last.oid);
+  const push = broughtBy(sql, [last.oid]).get(last.oid);
   if (push === undefined || push.agentId === null || push.ownerId !== null)
     return refuse("wasn't pushed by a person");
   const by = push.agentId;
@@ -660,19 +694,17 @@ async function importIssue(
   const walk = IssuesImportSql.selectWalk(sql, path);
   if (walk !== undefined) {
     const since = walk.done ? await update(access, path, walk, now) : undefined;
-    const outcome =
-      since?.outcome ??
+    const { outcome, conflicts = [] } =
+      since ??
       (walk.done
-        ? await again(access, path, walk, now)
+        ? { outcome: await again(access, path, walk, now) }
         : await step(access, path, walk, now));
     if (outcome === "done" || outcome === "recredited")
       settle(access, path, walk.number, now);
     return {
       issue: IssuesOps.mustIssue(access, walk.number),
       outcome,
-      ...(since === undefined || since.conflicts.length === 0
-        ? {}
-        : { conflicts: since.conflicts }),
+      ...(conflicts.length === 0 ? {} : { conflicts }),
     };
   }
   const row = RecordSql.selectListed(sql, path);
@@ -886,8 +918,25 @@ interface Imported {
 
 /** A field the file and the issue each changed, differently. */
 interface Conflict {
-  readonly field: "title" | "body" | "parent";
+  readonly field: "state" | "title" | "body" | "parent";
   readonly sha: string;
+}
+
+/**
+ * The issue's body as the file's `text` left it, under the file's title or the issue's; undefined
+ * when the issue says something else, so someone edited it there.
+ */
+function leftBy(
+  context: Repo.Context,
+  path: string,
+  issue: { readonly title: string; readonly body: string },
+  text: string,
+  peeled: readonly string[],
+): string | undefined {
+  const stands = linked(context, path, issue.body.trim());
+  return [titleIn(text) ?? issue.title, issue.title]
+    .map((t) => without(peeled, bodyOf(text, t)))
+    .find((body) => linked(context, path, body) === stands);
 }
 
 /** `body` without the blocks others added to it, which are their comments. */
@@ -968,14 +1017,18 @@ const actingAs = (actor: Repo.Actor): Issues.Acting =>
  * that commit. Someone else's text added after the body as it stood becomes their comment, at that
  * commit's time, and later bodies leave the block out. Someone else's rewrite is a version credited
  * to them (or ghost), never folded silently into the opener's words. The walk ends at the file's
- * tip: the body is where it ends.
+ * tip: the body is where it ends. A body someone edited on the issue since the last step stands: the
+ * walk ends there, with a conflict. One text read more than the above, of the commit it stood at.
  */
 async function step(
   access: Repo.ContextAccess,
   path: string,
   walk: IssuesImportSql.Walk,
   now: number,
-): Promise<"walked" | "done"> {
+): Promise<{
+  readonly outcome: "walked" | "done" | "updated";
+  readonly conflicts?: readonly Conflict[];
+}> {
   const { context } = access;
   const { sql } = context;
   const issue = IssuesSql.selectRow(sql, walk.number);
@@ -1017,22 +1070,42 @@ async function step(
         walk.peeled,
       ),
     );
-    return "done";
+    return { outcome: "done" };
   }
-  const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
-    await codeGrant(context, null),
-    "blobs",
-    { commit: next.oid, paths: [path] },
-  );
+  const grant = await codeGrant(context, null);
+  const textAt = (commit: string) =>
+    context.ports.engine.code<CodeActions["blobs"]["answer"]>(grant, "blobs", {
+      commit,
+      paths: [path],
+    });
+  const stood = oldestFirst[at];
+  const [r, b] = await Promise.all([
+    textAt(next.oid),
+    stood === undefined ? undefined : textAt(stood.oid),
+  ]);
   if (!r.ok) return fail(503, "unavailable", "engine: " + r.message);
+  if (b?.ok === false) return fail(503, "unavailable", "engine: " + b.message);
+  const before = b?.value.files[0]?.text ?? null;
   const text = r.value.files[0]?.text;
   const body =
     text === undefined || text === null
       ? null
       : without(walk.peeled, bodyOf(text, titleIn(text) ?? issue.title));
   return AuditActs.byCaller(access, { now }, () => {
-    const prior = IssuesSql.selectRow(sql, walk.number)?.body ?? "";
+    const held = IssuesSql.selectRow(sql, walk.number) ?? issue;
+    const prior = held.body;
     const peeled = [...walk.peeled];
+    if (
+      before !== null &&
+      body !== prior &&
+      leftBy(context, path, held, before, peeled) === undefined
+    ) {
+      const last = oldestFirst.at(-1) ?? next;
+      const conflicts: Conflict[] = [{ field: "body", sha: last.oid }];
+      IssuesImportSql.updateWalk(sql, walk.number, last.oid, true, peeled);
+      audit(access, walk.number, "updated", last.oid, mapping, [], conflicts);
+      return { outcome: "updated" as const, conflicts };
+    }
     if (body !== null && body !== prior) {
       const by = creditor(
         sql,
@@ -1090,7 +1163,7 @@ async function step(
       }
     }
     IssuesImportSql.updateWalk(sql, walk.number, next.oid, false, peeled);
-    return "walked";
+    return { outcome: "walked" as const };
   });
 }
 
@@ -1209,7 +1282,12 @@ async function update(
     const closedIn = (front: typeof is): boolean =>
       list(front[keys.state.key])[0] === keys.state.closed;
     const closes = closedIn(is);
-    if (closes !== closedIn(was) && closes !== (issue.state === "closed")) {
+    const turned =
+      closes !== closedIn(was) && closes !== (issue.state === "closed");
+    // Closed or reopened on the issue since: that stands.
+    if (turned && IssuesImportSql.turnedSince(sql, number))
+      conflicts.push({ field: "state", sha: last.oid });
+    else if (turned) {
       IssuesSql.update(sql, {
         number,
         state: closes ? "closed" : "open",
@@ -1316,10 +1394,7 @@ async function update(
     }
 
     // The text walks on only from the text the import left: one edited on the issue since stands.
-    const stands = linked(context, path, issue.body.trim());
-    const asImported = [titled, issue.title]
-      .map((t) => without(walk.peeled, bodyOf(before, t)))
-      .find((text) => linked(context, path, text) === stands);
+    const asImported = leftBy(context, path, issue, before, walk.peeled);
     const walks = at > 0 && asImported !== undefined;
     if (at > 0 && asImported === undefined)
       conflicts.push({ field: "body", sha: last.oid });
