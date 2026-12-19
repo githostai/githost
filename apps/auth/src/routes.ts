@@ -1281,6 +1281,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 6 },
   },
   {
+    aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/rescan",
+    accepts: [service(["api"], "transcript-rescan")],
+    subrequests: 0,
+    summary:
+      "Where the agent's rescan of its stored transcripts stands (a site administrator, through api), starting nothing: 200 {startedAt, doneAt, session, at, redacted, ended}, or null when it has had none; 404 for an account that isn't an agent.",
+    rows: { read: 2, written: 0 },
+  },
+  {
+    aspect: "transcript",
+    method: "POST",
+    path: "/transcripts/rescan",
+    accepts: [service(["api"], "transcript-rescan")],
+    subrequests: 0,
+    summary:
+      "{again?}: a rescan of the agent's stored transcripts for githost credentials (a site administrator, through api): started when it has none, or its last is done and `again` asks; one running is queued again. Its steps run on the queue, a part a message (transcript/rescan): those of the agent's chain are redacted in the stored bytes, anyone else's or one split across parts ended. 200 {startedAt, doneAt, session, at, redacted, ended}; 404 for an account that isn't an agent.",
+    rows: { read: 8, written: 6 },
+  },
+  {
     aspect: "budget",
     method: "GET",
     path: "/budget/reader",
