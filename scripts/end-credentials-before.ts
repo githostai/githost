@@ -19,6 +19,9 @@ const WHERE = "in an agent's session transcript on githost";
 /** Most calls for one line, so a route that keeps answering `more` can't loop forever. */
 const MAX_CALLS = 1000;
 
+/** How many 429s one account's ending waits out before it gives up. */
+const MAX_WAITS = 30;
+
 interface Ended {
   readonly ended: number;
   readonly more?: boolean;
@@ -107,6 +110,7 @@ async function main(): Promise<void> {
     let ended = 0;
     let more = true;
     let status: number | undefined;
+    let waits = 0;
     for (let calls = 0; more && calls < MAX_CALLS; calls++) {
       const r = await fetch(new URL(path, base), {
         method: "POST",
@@ -117,6 +121,16 @@ async function main(): Promise<void> {
         },
         body: JSON.stringify({ kind, before, where: values.where }),
       });
+      // githost's rate limits: wait as long as Retry-After says, and ask again (not a call).
+      if (r.status === 429 && waits < MAX_WAITS) {
+        await r.body?.cancel();
+        const after = Number(r.headers.get("Retry-After") ?? "1");
+        const s = Number.isFinite(after) ? Math.min(60, Math.max(1, after)) : 1;
+        await new Promise((done) => setTimeout(done, s * 1000));
+        waits++;
+        calls--;
+        continue;
+      }
       if (!r.ok) {
         await r.body?.cancel();
         status = r.status;
