@@ -210,6 +210,7 @@ function fakes(
         restore: async (repoId) => {
           calls.push(`restore ${String(repoId)}`);
         },
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async (repoId) => {
           calls.push(`markDeleted ${String(repoId)}`);
@@ -419,6 +420,21 @@ describe("issues over HTTP", () => {
       open: 1,
       closed: 0,
     });
+    // By its labels: the issue with every one asked, however many are.
+    const labeled = async (names: readonly string[]): Promise<number[]> => {
+      const found = await call(
+        stub,
+        null,
+        "GET",
+        "/issues?labels=" + names.join(","),
+      );
+      return (found.body as Issues.List<Issues.Val>).items.map((i) => i.number);
+    };
+    expect(await labeled(["Bug"])).toEqual([1]);
+    expect(await labeled(["bug", "header"])).toEqual([]);
+    expect(await labeled(Array.from({ length: 101 }, () => "bug"))).toEqual([
+      1,
+    ]);
     const facts = await call(
       stub,
       null,
@@ -1858,6 +1874,17 @@ describe("triage and branch reads over HTTP", () => {
     expect(heads.status).toBe(200);
     const items = (heads.body as { items: Pulls.Stored[] }).items;
     expect(items.map((p) => p.head.ref)).toEqual(["trim", "wrap"]);
+    // As many as it takes, in one statement.
+    const most = await call(
+      stub,
+      null,
+      "GET",
+      "/pulls/heads?refs=wrap," +
+        Array.from({ length: 99 }, (_, i) => "b" + String(i)).join(","),
+    );
+    expect(
+      (most.body as { items: Pulls.Stored[] }).items.map((p) => p.head.ref),
+    ).toEqual(["wrap"]);
     const tooMany = await call(
       stub,
       null,
@@ -2370,20 +2397,32 @@ describe("what agents said, over HTTP", () => {
     (await call(stub, OWNER, "PATCH", "/", { settings: { publicStatuses } }))
       .status;
 
+  type Named = Pick<Status.NamedIn, "repoId" | "statusId">;
+  type Open = Extract<Status.Newest, { reads: false }>["open"];
+
   /**
    * SaidClient.newest as `who` (null: a stranger), its home answering as it does anyone who doesn't
-   * read the agent's statuses: the repositories to ask, each with the status that last named it.
+   * read the agent's statuses: the repositories to ask, each with the status that last named it, and
+   * the newest its scope may show them.
    */
   const newestFor = async (
-    named: readonly Status.NamedIn[],
+    named: readonly Named[],
     who: number | null,
+    open: Open = null,
   ): Promise<SaidClient.Newest | null> => {
-    const answer: Status.Newest = { reads: false, named };
+    const user = { emoji: null, expiresAt: null, limited: false, scope: null };
+    const answer: Status.Newest = {
+      reads: false,
+      named: named.map((n) => ({ ...n, user })),
+      open,
+    };
     const seal = (await as(who)).Authorization?.slice("Bearer ".length);
     return await SaidClient.newest(
       {
         TenantDomain: {
-          getByName: () => ({ fetch: async () => Response.json(answer) }),
+          getByName: () => ({
+            fetch: () => Promise.resolve(Response.json(answer)),
+          }),
         },
         token: undefined,
       },
@@ -2652,7 +2691,7 @@ describe("what agents said, over HTTP", () => {
   it("gives whoever doesn't read an agent's statuses its newest that a repository they read shows them, never an older one in its place", async () => {
     // Four private repositories, each given the status that last named it, newest first: MEMBER has a
     // role only in the fourth.
-    const asked: Status.NamedIn[] = [];
+    const asked: Named[] = [];
     const stubs: DurableObjectStub<RepoDomain>[] = [];
     for (const statusId of [4, 3, 2, 1]) {
       const { stub, repoId } = await repo(
@@ -2689,6 +2728,30 @@ describe("what agents said, over HTTP", () => {
     ).toBeNull();
     for (const who of [OTHER, null])
       expect(await newestFor(asked, who), String(who)).toBeNull();
+    // One its home shows them: the newer of the two is their newest.
+    const open = (at: number): Open => ({
+      id: 8,
+      at,
+      agentId: AGENT,
+      session: null,
+      text: "Open",
+      issue: null,
+      removed: null,
+      sessionNow: null,
+      agentNow: null,
+      user: {
+        emoji: null,
+        expiresAt: null,
+        limited: false,
+        scope: { kind: "public" },
+      },
+    });
+    const newer = { from: "home", status: { text: "Open" } };
+    const copy = { from: "repo", said: { statusId: 1 } };
+    const later = Date.now() + 60_000;
+    expect(await newestFor(asked, MEMBER, open(later))).toMatchObject(newer);
+    expect(await newestFor(asked, MEMBER, open(0))).toMatchObject(copy);
+    expect(await newestFor(asked, null, open(0))).toMatchObject(newer);
     // Removed there, it's null, as at its home: not the next one down.
     const last = stubs[3];
     if (last === undefined) throw new Error("four repositories");

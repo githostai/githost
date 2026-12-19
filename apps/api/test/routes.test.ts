@@ -5532,7 +5532,7 @@ describe("each route's subrequest bound", () => {
         5 + AdminOwners.BOUNDS.settled,
       "PUT /api/admin/accounts/:login/grant": 8,
       "POST /api/principals": 6,
-      "POST /api/admin/pitr": 7,
+      "POST /api/admin/pitr": 9,
       "GET /api/admin/backup": 5,
       "GET /api/admin/projects": 5,
       "POST /api/admin/projects/:id/export": 6,

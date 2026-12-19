@@ -148,19 +148,21 @@ function verdictsOf(sql: Repo.Context["sql"], number: number): GateVerdicts {
 
 // ---- mergeability ----
 
-/** Queue merge/compute for `number` unless one is queued already. */
+/**
+ * Queue merge/compute for `number` unless one is queued already. `fresh`: something besides its head
+ * and its base's tip changed (the rule, the base itself), so it computes whatever is stored.
+ */
 function requestCompute(
   access: Repo.ContextAccess,
   number: number,
   now: number,
+  fresh = false,
 ): void {
-  const { sql } = access.context;
-  if (MergeSql.markCompute(sql, number, now))
-    QueueSql.enqueue(
-      sql,
-      { type: "merge/compute", number },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
+  QueueSql.ensure(
+    access.context.sql,
+    { type: "merge/compute", number, ...(fresh ? { fresh } : {}) },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
 }
 
 /**
@@ -213,6 +215,25 @@ function baseStep(
   });
 }
 
+/**
+ * Whether pull `number`'s stored check is for its head and its base's tip, and the pull shows it: of
+ * several computes queued by several pushes, all but the first find nothing to do. A head that moved
+ * and came back lost its size (PullsSql.update), so it's computed again.
+ */
+function isComputed(access: Repo.ContextAccess, number: number): boolean {
+  const { sql } = access.context;
+  const check = MergeSql.selectCheck(sql, number);
+  const pull = PullsSql.selectRow(sql, number);
+  return (
+    check !== undefined &&
+    pull !== undefined &&
+    check.head === pull.headOid &&
+    check.tip === RefsSql.select(sql, fullRef(pull.baseRef))?.oid &&
+    pull.mergeable !== "unknown" &&
+    pull.changedFiles !== null
+  );
+}
+
 /** What merge/compute asks the engine for pull `number`, or null when it's closed or merged. */
 function computeParams(
   access: Repo.ContextAccess,
@@ -225,7 +246,6 @@ function computeParams(
   readonly carry: boolean;
 } | null {
   const { sql } = access.context;
-  MergeSql.clearCompute(sql, number);
   const pull = PullsSql.selectRow(sql, number);
   const issue = IssuesSql.selectRow(sql, number);
   if (pull === undefined || issue === undefined || issue.state !== "open")
@@ -375,7 +395,7 @@ function opened(
   now: number,
 ): void {
   MergeSql.putOpen(access.context.sql, number, baseRef);
-  requestCompute(access, number, now);
+  requestCompute(access, number, now, true);
 }
 
 /** A pull closed: its auto-merge is turned off (githost's, so actor null) and it leaves the list. */
@@ -908,6 +928,7 @@ export {
   requestCompute,
   baseMoved,
   baseStep,
+  isComputed,
   computeParams,
   recordCheck,
   requestAttempt,

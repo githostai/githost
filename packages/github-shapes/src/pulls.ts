@@ -4,6 +4,7 @@
 import { issueId, nodeId } from "./ids.ts";
 import { teamShape, type Team } from "./orgs.ts";
 import {
+  ASSOCIATION,
   labelShape,
   milestoneShape,
   reactionsShape,
@@ -184,6 +185,8 @@ export interface ReviewFacts {
   readonly reviewId: number;
   readonly pull: number;
   readonly author: ActorFacts;
+  /** How its author stood to the repository when they wrote it. */
+  readonly authorRelation: keyof typeof ASSOCIATION;
   readonly state:
     | "PENDING"
     | "COMMENTED"
@@ -237,15 +240,6 @@ export interface ReviewThreadFacts {
 }
 
 const short = (ref: string) => ref.replace(/^refs\/heads\//, "");
-
-const ASSOCIATION = {
-  owner: "OWNER",
-  member: "MEMBER",
-  collaborator: "COLLABORATOR",
-  contributor: "CONTRIBUTOR",
-  "first-time": "FIRST_TIME_CONTRIBUTOR",
-  none: "NONE",
-} as const;
 
 /** GitHub's short repository object on a pull's head and base. */
 function branchRepo(
@@ -627,7 +621,7 @@ export function reviewShape(s: Shaping, v: ReviewFacts) {
     html_url: html,
     pull_request_url: `${api}/pulls/${v.pull}`,
     _links: links({ html, pull_request: `${api}/pulls/${v.pull}` }),
-    author_association: "COLLABORATOR",
+    author_association: ASSOCIATION[v.authorRelation],
     // A pending review hasn't been submitted (GitHub leaves submitted_at out).
     ...(v.state === "PENDING" ? {} : { submitted_at: iso(v.submittedAt) }),
     commit_id: v.commitOid,
