@@ -3,12 +3,13 @@
 // in repo; its record is here, at the agent.
 
 import type { AgentImage } from "@githost/lib/agent-image";
-import type { ModelChoice, RunsOnFrom } from "@githost/lib/agent-model";
+import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -189,6 +190,11 @@ interface SessionView {
   readonly modelFrom: RunsOnFrom | null;
   readonly effortFrom: RunsOnFrom | null;
   /**
+   * What its newest answer really ran on, which can differ: a harness may run a level it doesn't know
+   * as another, and another model may answer. Null until its runner has said.
+   */
+  readonly ran: RanOn | null;
+  /**
    * What it can't get past by itself, while that lasts: its last turn failed for good (`turn`), its
    * runner refused to wake it (`wake-refused`), or it never got going (`start`), with the runner's own
    * words and when. Null otherwise.
@@ -203,6 +209,11 @@ interface SessionView {
   /** Who last woke it, and when ("Woken by …"); null until something does. */
   readonly wokenBy: number | null;
   readonly wokenAt: number | null;
+  /**
+   * What they wrote that woke it; null when it wasn't a comment or review. Its repository may be one
+   * the reader can't see: show it only to someone who reads that repository.
+   */
+  readonly wokenFrom: Inbound.WakeFrom | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
 }
@@ -504,6 +515,8 @@ type SessionMovedBody = Inbound.SessionMovedMessage;
 interface SessionWakeCheckBody {
   /** Who caused what waits, oldest first; empty when no one did. */
   readonly authors: readonly number[];
+  /** What the first of them wrote, when it was a comment or review. */
+  readonly from?: Inbound.WakeFrom | undefined;
   readonly at: number;
 }
 
@@ -548,6 +561,8 @@ interface SessionCovered {
 /** POST /session/heard. */
 interface SessionHeardBody {
   readonly at: number;
+  /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
+  readonly gone?: true | undefined;
 }
 
 /**
@@ -562,6 +577,54 @@ interface SessionListedBody {
   readonly compact: SessionCompact;
   /** The runner its live session (starting, running, asleep) is on; null when none is live. */
   readonly runner: string | null;
+}
+
+/**
+ * An agent's machine as its owner's list keeps it (program#394: a codespace, in GitHub's terms): the
+ * container githost runs it in, which only an agent that has run in githost's own container has.
+ */
+interface SessionMachineListed {
+  /** Its container's size, as its last start left it. */
+  readonly size: AgentSize;
+  /** Whose Claude login it runs on (Remote Control's setBy): then only they may open it. Null: nobody's. */
+  readonly loginOf: number | null;
+  /** The repository its last start in a container was for; null: a goal in words. */
+  readonly repoId: number | null;
+  /** Its state as last told (a transition's, never asked for); null before any was. */
+  readonly state: MachineState | null;
+  /** When that state began, ms. */
+  readonly since: number | null;
+  /** The idle timeout githostd runs it with, in minutes: 0 never shuts for idleness; null: not said. */
+  readonly idleMinutes: number | null;
+}
+
+/** An agent's machine as its own Account keeps it. */
+interface SessionMachine {
+  /** Null: it has no machine (never ran in githost's container, or its last start was on a computer). */
+  readonly size: AgentSize | null;
+  readonly state: MachineState | null;
+  readonly since: number | null;
+  readonly idleMinutes: number | null;
+  readonly repoId: number | null;
+}
+
+/** GET /codespace, at the agent, for one who may open its machine: the machine as last told. */
+interface SessionCodespace {
+  readonly agentId: number;
+  readonly ownerId: number;
+  readonly displayName: string;
+  readonly createdAt: number;
+  readonly session: SessionCompact;
+  readonly machine: SessionMachineListed;
+  /** Its tunnel tokens, asked for (`?internal=1`, gh's connect) by one who may open it; else null. */
+  readonly tunnel?: SessionCodespaceTunnel | null;
+}
+
+/** A codespace's tunnel tokens (tunnel-token.ts): for the relay, and for the management routes. */
+interface SessionCodespaceTunnel {
+  readonly connect: string;
+  readonly ports: string;
+  readonly expiresAt: number;
 }
 
 /** A stop as the owner's list shows it (its home Tenant's listing): when, whose login, why in their words. */
@@ -686,6 +749,38 @@ type TranscriptAppended =
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
+/** POST /transcripts/rescan's body: `again` starts a rescan over once the last one is done. */
+interface TranscriptRescanBody {
+  readonly again?: boolean | undefined;
+}
+
+/**
+ * POST /transcripts/rescan: where the agent's rescan of its stored transcripts stands. Its cursor
+ * (the next byte, `at` of `session`), when it started and finished (null while it runs), the chain's
+ * credentials it redacted and the others it ended.
+ */
+interface TranscriptRescanState {
+  readonly startedAt: number;
+  readonly doneAt: number | null;
+  readonly session: string;
+  readonly at: number;
+  readonly redacted: number;
+  readonly ended: number;
+}
+
+/**
+ * GET /transcripts/rescan: where it stands, and whose credentials (account id, kind letter) it found
+ * outside the agent's chain, ended or already written over: at most 1000, by id and kind;
+ * `holders_more` when there may be others.
+ */
+interface TranscriptRescanRead extends TranscriptRescanState {
+  readonly holders: readonly {
+    readonly id: number;
+    readonly kind: string;
+  }[];
+  readonly holders_more: boolean;
+}
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -766,6 +861,7 @@ type SessionRow = {
   readonly endedBy: number | null;
   readonly wokenBy: number | null;
   readonly wokenAt: number | null;
+  readonly wokenFrom: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
   readonly wakeRefused: string | null;
@@ -780,6 +876,8 @@ type SessionRow = {
   readonly effort: string | null;
   readonly modelFrom: string | null;
   readonly effortFrom: string | null;
+  readonly ranModel: string | null;
+  readonly ranEffort: string | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1006,12 +1104,17 @@ function fromSessionRow(row: SessionRow): SessionVal {
     // The table's CHECK keeps these to RunsOnFrom.
     modelFrom: row.modelFrom as RunsOnFrom | null,
     effortFrom: row.effortFrom as RunsOnFrom | null,
+    ran:
+      row.ranModel === null
+        ? null
+        : { model: row.ranModel, effort: row.ranEffort },
     goalSetAt: row.goalSetAt,
     goalSetBy: row.goalSetBy,
     goalVersion: row.goalVersion,
     endedBy: row.endedBy,
     wokenBy: row.wokenBy,
     wokenAt: row.wokenAt,
+    wokenFrom: wokenFromOf(row.wokenFrom),
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
@@ -1029,6 +1132,12 @@ function fromSessionRow(row: SessionRow): SessionVal {
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
     failed: failedOf({ ...row, state: row.state }),
   };
+}
+
+/** The comment or review a row says woke it; null for none, or for one that doesn't read. */
+function wokenFromOf(text: string | null): Inbound.WakeFrom | null {
+  const v: unknown = text === null ? null : JSON.parse(text);
+  return Inbound.isWakeFrom(v) ? v : null;
 }
 
 /** The wire view of a kept session: never its row's bookkeeping. */
@@ -1061,6 +1170,7 @@ function viewOfSession(session: SessionVal): SessionView {
     effort: session.effort,
     modelFrom: session.modelFrom,
     effortFrom: session.effortFrom,
+    ran: session.ran,
     failed: session.failed,
     goalSetAt: session.goalSetAt,
     goalSetBy: session.goalSetBy,
@@ -1068,6 +1178,7 @@ function viewOfSession(session: SessionVal): SessionView {
     endedBy: session.endedBy,
     wokenBy: session.wokenBy,
     wokenAt: session.wokenAt,
+    wokenFrom: session.wokenFrom,
     kept: session.kept,
     guide: session.guide,
     cause: session.cause,
@@ -1159,6 +1270,12 @@ function mayBrowse(
   );
 }
 
+/**
+ * How long a running session goes untaking its deliveries before whoever answers for it hears: a guess
+ * until "session/unheard: cleared" (session-sql.ts logUnheard) has measured how long these last.
+ */
+const UNHEARD_TOLD_MS = 10 * 60_000;
+
 /** The wait before a session/listed push's next try, after `attempt` failures before this one. */
 function listedRetryMs(attempt: number): number {
   return Math.min(
@@ -1232,6 +1349,10 @@ export type {
   SessionHeardBody as HeardBody,
   SessionListedBody as ListedBody,
   SessionListedStop as ListedStop,
+  SessionMachine as Machine,
+  SessionMachineListed as MachineListed,
+  SessionCodespace as Codespace,
+  SessionCodespaceTunnel as CodespaceTunnel,
   SessionJobAgent as JobAgent,
   UsageActivity as Activity,
   UsageTokens as Tokens,
@@ -1250,6 +1371,9 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   TranscriptPage,
+  TranscriptRescanBody,
+  TranscriptRescanRead,
+  TranscriptRescanState,
   TranscriptWholeState,
 };
 
@@ -1274,6 +1398,7 @@ export {
   mayHoldToken,
   isSessionState as isState,
   listedRetryMs,
+  UNHEARD_TOLD_MS,
   readGoal,
   viewOfSession as viewOf,
   GOALS_TOP,
