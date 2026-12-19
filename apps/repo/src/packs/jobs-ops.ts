@@ -18,6 +18,7 @@
 // While a job runs the live list is unchanged and the output isn't listed, so reads and pushes see
 // the old packs; a push checked against them stays valid after the swap, since a repack drops only
 // duplicates.
+import { countItems } from "@githost/lib/row-meter-part";
 import type {
   CoverTimes,
   PackJobReport,
@@ -449,6 +450,9 @@ async function swap(
     const now = Date.now();
     const job = PacksSql.selectJob(sql, message.jobId);
     if (job === undefined) return;
+    // Its items are the packs it may retire, each a row out of packs and pack_live and one into
+    // pack_garbage, which deletes it after its keep (packs-actor.ts's rows for packs/swap).
+    countItems(job.inputs.length);
     if (job.state === "running") {
       if (now >= job.deadline) {
         refuse(context, job.jobId, "no report by its deadline", now);
@@ -1015,4 +1019,11 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export { noteInsert, parseResult, recordReport, repack, swap };
+export {
+  MAX_HIDDEN_MERGE,
+  noteInsert,
+  parseResult,
+  recordReport,
+  repack,
+  swap,
+};
