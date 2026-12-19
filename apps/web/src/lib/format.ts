@@ -12,15 +12,15 @@ export const shortRef = (ref: string) =>
 export function refName(ref: string): string {
   if (ref.startsWith("refs/heads/")) return ref.slice(11);
   if (ref.startsWith("refs/tags/")) return `tag ${ref.slice(10)}`;
-  // A pull request's head: refs/pull/<n>/head as clients see it, refs/reviews/<n> in older rows.
-  const pr = /^refs\/(?:pull\/(\d+)\/head|reviews\/(\d+))$/.exec(ref);
-  if (pr !== null) return `pull request #${pr[1] ?? pr[2]}`;
+  // A pull request's head.
+  const pr = /^refs\/pull\/(\d+)\/head$/.exec(ref);
+  if (pr !== null) return `pull request #${pr[1]}`;
   return ref;
 }
 
-/** A ref log reason as a label says it ("by pull request"): `review` is the old name for `pull_request`. */
+/** A ref log reason as a label says it ("by pull request"). */
 export const reasonLabel = (reason: string) =>
-  reason === "review" || reason === "pull_request" ? "pull request" : reason;
+  reason === "pull_request" ? "pull request" : reason;
 
 export const subject = (message: string) => message.split("\n", 1)[0] ?? "";
 export const bodyOf = (message: string) =>
