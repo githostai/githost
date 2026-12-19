@@ -2784,15 +2784,6 @@ export class RepoDomain {
       at,
       author: { accountId: ADA, name: "Ada" },
     });
-    // csv's status is Ada's push of a commit naming someone else: the page says both.
-    const relayed = (at: number) => ({
-      ...recordCommit(at),
-      author: {
-        accountId: ADA,
-        name: "ada",
-        claimed: { accountId: null, name: "Lin Q." },
-      },
-    });
     const csvProject = {
       path: "csv",
       name: "csv",
@@ -3065,7 +3056,7 @@ export class RepoDomain {
               html: "<h1>CSV</h1>\n<p>Quoting is next.</p>\n",
               truncated: false,
               tooLarge: null,
-              last: relayed(now - 2 * H),
+              last: recordCommit(now - 2 * H),
             }
           : null,
         plan: null,
@@ -3089,10 +3080,7 @@ export class RepoDomain {
         projectActivity: csv
           ? [
               {
-                // A change reads as its commit names its author, with whoever else pushed it.
                 ...recordCommit(now - 2 * H),
-                author: { accountId: null, name: "Lin Q." },
-                pushedBy: { accountId: ADA, name: "ada" },
                 branch: "refs/heads/main",
                 project: "csv",
               },
