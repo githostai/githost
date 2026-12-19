@@ -269,7 +269,7 @@ const ADMIN: readonly Row[] = [
     main: "apps/gateway/src/api.ts:1820",
     check:
       "Point-in-time recovery of a repository's or account's object is for administrators only (403), on a full credential.",
-    system: "apps/api/src/admin/admin-pitr.ts:115",
+    system: "apps/api/src/admin/admin-pitr.ts:124",
     anchor: "const { caller, req } = await siteAdmin(call);",
     status: "different",
     how: "Stronger: a person on their own full credential (agents, connectors and tokens 403 first), whom auth's GET /service/site-admin says is one (403); and only api's S(api, admin) opens RepoDomain's and AccountDomain's POST /pitr and /pitr/restart (packages/lib/src/pitr.ts), served before either reads its own state. apps/api/test/admin.test.ts, apps/repo/test/repo-domain.test.ts, apps/auth/test/fixtures/account.ts",
@@ -281,7 +281,7 @@ const ADMIN: readonly Row[] = [
     main: "apps/gateway/src/api.ts:1822",
     check:
       "Recovery's object is repo or account (400); the old registry is refused with a pointer to D1 time travel.",
-    system: "apps/api/src/admin/admin-pitr.ts:69",
+    system: "apps/api/src/admin/admin-pitr.ts:75",
     anchor: 'return badRequest("object must be repo or account");',
     status: "same",
     how: "",
@@ -293,7 +293,7 @@ const ADMIN: readonly Row[] = [
     main: "apps/gateway/src/api.ts:1831",
     check:
       "Recovery names a non-empty bookmark or a parseable ISO 8601 time (400).",
-    system: "apps/api/src/admin/admin-pitr.ts:72",
+    system: "apps/api/src/admin/admin-pitr.ts:78",
     anchor: "const to: PitrTarget =",
     status: "same",
     how: "",
@@ -305,7 +305,7 @@ const ADMIN: readonly Row[] = [
     main: "apps/gateway/src/api.ts:1847",
     check:
       "Recovery's repository is owner/name within 200 characters, its account within 100 (400).",
-    system: "apps/api/src/admin/admin-pitr.ts:81",
+    system: "apps/api/src/admin/admin-pitr.ts:87",
     anchor: 'const max = object === "repo" ? MAX_REPO_NAME : MAX_ACCOUNT_NAME;',
     status: "different",
     how: "Within 200 and 100 characters (400) as main's; the repository must be owner/name (400). Then the name must be on the directory's primary (404), where main addressed an object by name whether or not one existed. An account may be an agent's owner/name. apps/api/test/admin.test.ts",
