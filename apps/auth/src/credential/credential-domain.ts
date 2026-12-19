@@ -668,31 +668,52 @@ async function postTokenRotate(
   return AccountOps.json(rotated, 201);
 }
 
+/**
+ * POST /credentials/end-before `{kind, before, where}`: this account's live credentials of that kind
+ * made before then end, a page at a time, each with its notice (leaked-ops.ts). S(api,
+ * end-before), for a site administrator. `{ended, more?}`; an agent's narrowed grant reaches its home.
+ */
+async function postEndBefore(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = LeakedOps.parseEndBeforeBody(await AccountOps.readJson(request));
+  const { grantChanged, ...ended } = LeakedOps.endBefore(
+    access.context,
+    body,
+    Date.now(),
+  );
+  if (grantChanged)
+    await AgentsOps.deliverGrantChange(access, "The tokens are revoked");
+  return AccountOps.json(ended);
+}
+
 export {
-  postLeaked,
-  postBrowserCode,
-  postBrowserSessions,
   deleteCredentials,
   deleteSessionCurrent,
   deleteToken,
+  deleteTokensEnding,
   getApp,
   getTokenAgents,
   getTokenRunners,
   getTokens,
-  postTokenAgent,
-  postTokenRunner,
+  getTokensEnding,
+  postBrowserCode,
+  postBrowserSessions,
+  postEndBefore,
+  postLeaked,
   postSessions,
   postSessionsOidc,
+  postTokenAgent,
   postTokenExported,
   postTokenRotate,
+  postTokenRunner,
   postTokens,
-  deleteTokensEnding,
-  getTokensEnding,
   postTokensEnding,
-  putTokensEnd,
-  putTokensEnding,
   postTokensFull,
   postTokensMadeBy,
   postVerify,
   postVerifyFront,
+  putTokensEnd,
+  putTokensEnding,
 };
