@@ -59,6 +59,12 @@ describe("a path standing alone", () => {
     );
   });
 
+  it("in text that's in no file, as a status is, is from the root", () => {
+    expect(link("On projects/maps/issues/tiles.md, not tiles.md", "")).toBe(
+      "On #12, not tiles.md",
+    );
+  });
+
   it("in another repository is its owner/name#n", () => {
     expect(link("Needs acme/tools/issues/release.md first")).toBe(
       "Needs acme/tools#7 first",
