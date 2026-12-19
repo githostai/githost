@@ -152,6 +152,8 @@ This puts a whole backup onto an instance, usually a new one. First the accounts
 
 Nobody has a working credential after a restore, and some of what agents need isn't backed up yet. **Agents' budgets and spending, their sessions, goals and transcripts, runners, and inboxes don't come back.** So after a restore no agent runs until its owner gives it a new token. Give it a budget again too: an agent without one has no limit on what it spends.
 
+Some of what people made isn't backed up yet either. **Projects (their fields, items and views), an organization's own issue types, and invitations nobody has answered don't come back.** Neither do an organization's audit log, or the statuses no issue was named in.
+
 Account by account:
 
 - **Users sign in again** through their provider. Their linked identities came back, so the same Google or GitHub account lands on the same login.
