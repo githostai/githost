@@ -675,11 +675,6 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             return;
         }
     };
-    // Prewarm (gateway prewarm.ts): reaching here started the container; nothing more to do.
-    if action == "warm" {
-        answer(req, tiny_http::Response::empty(204));
-        return;
-    }
     // Counted so index runs can report whether they overlapped git work.
     let _git_op = search::GitOp::start();
     if action == "receive-pack" {
@@ -5801,7 +5796,7 @@ mod drop_merged_tests {
         assert!(serves("/repos/r1/upload-pack"));
         assert!(serves("/repos/r1/forget"));
         assert!(serves(&format!("/repos/r1/flight/{}?follow&from=0", "a".repeat(64))));
-        for url in ["/repos/r1/receive-pack", "/repos/r1/repack", "/repos/r1/search/index", "/engine/code/merge", "/repos/r1/warm", "/repos/r1/import"] {
+        for url in ["/repos/r1/receive-pack", "/repos/r1/repack", "/repos/r1/search/index", "/engine/code/merge", "/repos/r1/import"] {
             assert!(!serves(url), "{url}");
         }
     }

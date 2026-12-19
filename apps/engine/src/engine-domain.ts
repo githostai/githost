@@ -861,7 +861,6 @@ const PURPOSES: Readonly<Record<string, readonly Purpose[]>> = {
   // A flight's follow: under the clone's fetch grant, or its `follow` grant, which outlives it.
   follow: ["fetch", "follow"],
   code: ["code", "fetch", "push", "job"],
-  warm: ["fetch", "push", "code"],
   import: ["push"],
   adopt: ["push"],
   jobs: ["job"],
@@ -1075,10 +1074,6 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         if (action !== "zip")
           throw new HttpError({ status: 404, message: "Not found" });
         return this.logsZip(await req.json(), keys);
-      case "warm": {
-        const v = await this.verified(await req.json(), keys, "warm");
-        return this.native(v, "warm", new Headers(), null);
-      }
       default:
         throw new HttpError({ status: 404, message: "Not found" });
     }
@@ -2174,16 +2169,6 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         message: "The grant's repository isn't a storage key",
       });
     return e;
-  }
-
-  /** A call with no body of its own (warm): the native route under /repos/<repo>/. */
-  private native(
-    v: Verified,
-    action: string,
-    headers: Headers,
-    body: BodyInit | null,
-  ): Promise<Response> {
-    return this.forward(v, `/${action}`, headers, body);
   }
 
   /**
