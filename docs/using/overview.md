@@ -1,6 +1,6 @@
 ---
 title: Overview
-description: Every repository's first tab, and the projects, statuses, plans and issues githost reads from plain files, with nothing to set up.
+description: Every repository's first tab, and the projects, statuses and plans githost reads from plain files, with nothing to set up.
 order: 10
 ---
 
@@ -8,7 +8,7 @@ order: 10
 
 Every repository opens on its **Overview** tab: its README, how to clone and push, who has access
 and what happened lately. Where the repository keeps a record of its work, the tab shows
-that too: a status, a plan, projects and issues, each an ordinary file. githost reads
+that too: a status, a plan and projects, each an ordinary file. githost reads
 them because they're there, with nothing to turn on. For every commit, githost also keeps who
 pushed it, for whom, and from which session: that's [Provenance](provenance.md).
 
@@ -19,9 +19,6 @@ githost reads a few names, the way GitHub reads `.github/`:
 - **A folder holding a `STATUS.md` or a `PLAN.md` is a project,** at any depth. The repository's
   root is always a project. Projects nest the way the folders do: a project inside another is its
   sub-project. To start a project, write its status.
-- **`issues/` in a project holds its issues,** one Markdown file each ([Issue files](../program/issues.md)).
-  A folder holding only `issues/` isn't a project, so code with an `issues` module doesn't sprout
-  one.
 - **A project's own branch is `project/<name>`,** named after its folder, when that branch exists.
 
 Any other Markdown file is a note, and the Overview tab lists the ones changed lately. Everything
@@ -40,11 +37,10 @@ convention; a key you leave out keeps it:
 ```yaml
 status: [STATUS.md, README-STATUS.md]   # a project's status file (a list is tried in order)
 plan: PLAN.md                           # its plan file, the same way
-issues: tickets                         # each project's issue folder
 branch: work/{name}                     # a project's branch; {name} is its folder's name
 ```
 
-An empty list (`issues: []`) turns that part off, and `branch: none` turns project branches off. If the file doesn't parse, githost reads none of these
+An empty list (`plan: []`) turns that part off, and `branch: none` turns project branches off. If the file doesn't parse, githost reads none of these
 parts until it's fixed, and the Overview tab says which line. The same file holds githost's other settings
 (roles, transcripts), which change nothing here.
 
@@ -64,8 +60,6 @@ projects:
   `archive/**` covers `archive` itself and everything below it.
 - The root is always a project, whatever the globs say.
 - Folders whose names start with `.` are always skipped.
-- The older list form, `projects: [projects/]`, is ignored, and the Overview tab shows a warning
-  saying so.
 
 ## Read where it stands
 
@@ -75,7 +69,7 @@ projects:
 - **Assigned to you:** the open issues that name you as an assignee.
 - **Projects:** each project directly below this one, with the first paragraph of its status, its plan,
   who works on it, and its own branch if it has one, and how much of that branch isn't on the default branch yet. Open a
-  project for its own page: its status, its plan, its board and its sub-projects.
+  project for its own page: its status, its plan and its sub-projects.
   A project's status is read from its branch when there is one, since that's where it's fresh.
 - **Latest changes** and **Recent notes:** what changed lately across branches, and the Markdown
   files changed lately, each with who wrote it.

@@ -99,9 +99,8 @@ without a state takes the first of `state.values`.
 
 ### The board
 
-A board is a view over issue files: nothing is stored but the files. [Issues and the
-board](../program/issues.md) is the practice behind it. It's a page of the web and MCP's `board`
-tool; the API has its schema and its columns' changes, not the board itself. Every repository has
+A board is a view over issue files: nothing is stored but the files. It's a page of
+the web and MCP's `board` tool; the API has its schema and its columns' changes, not the board itself. Every repository has
 one, empty until it has issue files; its columns are the page's schema's state values (Issue
 schemas, above).
 

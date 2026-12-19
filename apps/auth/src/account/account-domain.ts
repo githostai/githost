@@ -57,6 +57,8 @@ import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as PlaceDomain from "../place/place-domain.ts";
+import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
@@ -70,6 +72,7 @@ import * as TreeDomain from "../tree/tree-domain.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
 import * as BudgetMoneyOps from "../budget/budget-money-ops.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
+import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StreamSql from "../stream/stream-sql.ts";
 import * as UsageDomain from "../usage/usage-domain.ts";
@@ -108,6 +111,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...NoticeSql.migrations,
   ...ClaudeSql.migrations,
   ...CapsSql.migrations,
+  ...PlaceSql.migrations,
 ];
 
 /**
@@ -126,6 +130,8 @@ const OWN_PRESS = {
     "Adding a computer takes you, signed in to githost: do it at Settings → Runners.",
   allow:
     "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
+  place:
+    "Choosing where an agent runs takes you, signed in to githost: do it on the agent's page.",
 } as const;
 
 const notFound = (): HttpError =>
@@ -249,6 +255,9 @@ class AccountDomain extends DurableObject<Env> {
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
     switch (key) {
+      case "POST /pitr/ended":
+        BudgetSpendOps.endRuns(context);
+        return new Response(null, { status: 204 });
       case "GET /":
         return await this.getAccount(access);
       case "PATCH /":
@@ -437,10 +446,17 @@ class AccountDomain extends DurableObject<Env> {
           params["accountId"] ?? "",
           "removed",
         );
+      case "GET /places/:agentId":
+        return await PlaceDomain.get(access, params["agentId"] ?? "");
+      case "PUT /places/:agentId":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
+        return await PlaceDomain.put(access, params["agentId"] ?? "", request);
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":
         return await RunnerDomain.postLeave(access);
+      case "POST /runner/link":
+        return await RunnerDomain.postLink(access, request);
       case "POST /runner/container":
         return await RunnerDomain.postContainer(access);
       case "POST /codespaces/claim":
@@ -564,6 +580,11 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /transcripts/:session/whole":
         return await TranscriptDomain.getWhole(access, params["session"] ?? "");
+      case "DELETE /transcripts/:session":
+        return await TranscriptDomain.deleteTranscript(
+          access,
+          params["session"] ?? "",
+        );
       case "PUT /transcripts/:session":
         return await TranscriptDomain.putTranscript(
           access,
@@ -585,6 +606,14 @@ class AccountDomain extends DurableObject<Env> {
         return await MachineDomain.postAsk(access, request);
       case "GET /machines":
         return MachineDomain.getMachines(access);
+      case "GET /machine-choices":
+        return await MachineDomain.getChoices(access);
+      case "PUT /machine-choices/:id":
+        return await MachineDomain.putChoice(
+          access,
+          params["id"] ?? "",
+          request,
+        );
       case "PUT /machines/:id":
         return await MachineDomain.putAnswer(
           access,

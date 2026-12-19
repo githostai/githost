@@ -86,6 +86,30 @@ invites anyone who isn't the org's or the inviter's own agent (organization invi
 The `member_added` event carries `"restore": true`. An agent is restored
 as `member` only, and a person's agent after its person (422). `404` for an unknown org or account.
 
+### An organization, backed up and restored (admin)
+
+What `pnpm backup` reads of an organization and puts back, for a site administrator. The
+organization's own people use [`/api/v3/orgs`](v3.md), which tells an administrator outside it nothing.
+Lists are at most 100 a page (`?limit=`), in the order of their ids, `?after=` the last row's `id`, with the next page
+in `Link`.
+
+- `GET /api/admin/orgs/:org/members` → `[{"id", "login", "role": "member"|"owner", "retired"}]`
+- `GET /api/admin/orgs/:org/teams` → `[{"id", "slug", "name", "members"}]`, `members` how many
+- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"id", "login", "role": "member"|"maintainer", "retired"}]`
+
+A retired account keeps its membership and is listed with `"retired": true`: its login may be someone else's by
+now, so go by `id`. `login` is `null` for an account the directory has no name for, as while it's being deleted.
+
+- `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin"}` →
+  `201 {"login", "id", "type", "baseRole"}`. The organization has no owner until its members are restored;
+  `POST /api/v3/admin/organizations` makes one that's yours. `baseRole` is `read` unless given. `409` for
+  a login taken.
+- `POST /api/admin/orgs/:org/teams` `{"name", "slug"}` → `201 {"slug", "name"}`. `409` for a slug taken.
+- `PUT /api/admin/orgs/:org/teams/:slug/members/:login` `{"role"?}` → `{"slug", "login", "role"}`. With no
+  `role`, adds a member or leaves the role they have. `422` for someone who isn't the organization's.
+- `PUT /api/admin/orgs/:org/teams/:slug/repos/:repo` `{"role": "read"|"triage"|"write"|"maintain"|"admin"}` →
+  `{"slug", "role"}`: the team's role on one of the organization's repositories, `:repo` its name alone.
+
 ### `POST /api/admin/repos` (admin)
 
 `{"owner", "name"}` → `201 {"name", "full_name", "id"}`. Makes an empty private repository under any
@@ -104,7 +128,8 @@ them; the `member` event carries `"restore": true`. `pnpm backup restore-all` us
 `{"object": "repo"|"account", "name", "at"?: ISO 8601 | "bookmark"?}` → `{"object",
 "name", "bookmark", "undo"}`, plus `"packs"` and `"missing_packs"` for a repository. Point-in-time
 recovery of one Durable Object to a moment in the last 30 days, or to a bookmark (an earlier
-answer's `undo` reverses it). `"registry"` is a `400`: the directory is D1, which
+answer's `undo` reverses it). An account's answer has a `warning` when the account is recovered but
+couldn't be told to start new totals of what it spends: run the same recovery again. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. [On a bad day](../selfhost/backup.md#on-a-bad-day).
 

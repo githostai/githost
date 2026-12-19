@@ -44,6 +44,11 @@ interface ReserveBody {
    */
   readonly deletes?: boolean | undefined;
   /**
+   * What's stored will reach the Tenant in the repository's count of pushed bytes, so there's
+   * nothing to settle: room is held only when this takes the payer past 80% of its storage.
+   */
+  readonly counted?: boolean | undefined;
+  /**
    * A create by someone other than the owner (an org's member making a repository in it): the
    * Tenant refuses, 403 `forbidden`, unless they may create here. Absent: the owner's own create.
    */
@@ -65,6 +70,7 @@ interface MakingAgent {
 
 /** 403 `over-limit` refuses, with the readable text (it names the largest repositories). */
 interface ReserveAnswer {
+  /** Empty: nothing is held, and nothing is to be settled (only with ReserveBody.counted). */
   readonly reservationId: string;
   readonly warnings: readonly Warning[];
   /** What a push says while the payer's stored bytes are past 80% of its plan, whole. */
@@ -74,8 +80,9 @@ interface ReserveAnswer {
 /** A change to the counters, idempotent by `id`: a reservation settled, a repack, a create, a delete (uncount). */
 interface SettleBody {
   readonly repoId: number;
-  /** The reservation or the event that makes a repeat a no-op. */
+  /** The change's own name: a repeat of it is a no-op. */
   readonly id: string;
+  /** The reservation it settles, which no other settle names: gone already, this is a repeat. */
   readonly reservationId?: string | undefined;
   /** The repository's size change (negative: an uncount). */
   readonly bytes: number;

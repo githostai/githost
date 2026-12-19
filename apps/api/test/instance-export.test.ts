@@ -51,6 +51,18 @@ describe("the scheduled backup's reads", () => {
         "/api/v3/admin/accounts/:login/plan",
       ],
       [
+        "/api/admin/orgs/acceptance/members?limit=100&after=",
+        "/api/admin/orgs/:org/members",
+      ],
+      [
+        "/api/admin/orgs/acceptance/teams?limit=100&after=",
+        "/api/admin/orgs/:org/teams",
+      ],
+      [
+        "/api/admin/orgs/acceptance/teams/core/members?limit=100&after=",
+        "/api/admin/orgs/:org/teams/:slug/members",
+      ],
+      [
         "/api/orgs/acceptance/members?limit=100&after=",
         "/api/orgs/:org/members",
       ],
@@ -205,6 +217,10 @@ describe("the scheduled backup's reads", () => {
       ["GET", "/api/admin/projects/7%2F8/export/x"],
       ["PUT", "/api/admin/signin"],
       ["POST", "/api/orgs/acceptance/teams"],
+      ["POST", "/api/admin/orgs"],
+      ["POST", "/api/admin/orgs/acceptance/teams"],
+      ["PUT", "/api/admin/orgs/acceptance/teams/core/members/mona"],
+      ["PUT", "/api/admin/orgs/acceptance/teams/core/repos/pin"],
       ["GET", "/api/repos?limit=500"],
       // A `..` for an id.
       ["GET", "/api/repos/acme/pin/export/../keys"],

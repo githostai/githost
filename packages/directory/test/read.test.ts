@@ -19,6 +19,7 @@ import {
   agentsPage,
   MAX_NAMED,
   namedByIds,
+  namedByIdsAndMentions,
   namedByIdsWithRepos,
   ownerRepos,
   ownersOfAgents,
@@ -309,6 +310,29 @@ void describe("the directory's reads", () => {
       [...named.repos].map(([id, x]) => [id, x.owner, x.ownerType, x.name]),
       [[900, "geo", "Organization", "Atlas"]],
     );
+  });
+
+  void it("names by id, and says which agents mentioned are there, retired ones too, in one batch", async () => {
+    const { d1, r } = fresh();
+    d1.db.exec(
+      "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (101, 'Geo', 'geo', 'Organization', 1)",
+    );
+    d1.db.exec(
+      "INSERT INTO agents (id, owner_id, name, name_lc, retired_at) VALUES " +
+        `(${String(AGENT_IDS + 1)}, 101, 'Scout', 'scout', NULL), (${String(AGENT_IDS + 2)}, 101, 'old', 'old', 5);`,
+    );
+    const before = d1.withSession().getBookmark();
+    const named = await namedByIdsAndMentions(
+      r,
+      [AGENT_IDS + 1],
+      ["geo/scout", "geo/old", "geo/nobody"],
+    );
+    assert.equal(Number(d1.withSession().getBookmark()) - Number(before), 1);
+    assert.equal(named.agents.get(AGENT_IDS + 1)?.login, "Geo/Scout");
+    assert.deepEqual([...named.mentioned].sort(), ["geo/old", "geo/scout"]);
+    const none = await namedByIdsAndMentions(r, [AGENT_IDS + 1], []);
+    assert.equal(none.agents.size, 1);
+    assert.equal(none.mentioned.size, 0);
   });
 
   void it("refuses more than 100 at once, never cutting", async () => {
