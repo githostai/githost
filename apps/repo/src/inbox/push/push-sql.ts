@@ -442,28 +442,29 @@ type Counter =
   | "nil"
   | "fold";
 
-/** Add `n` to this hour's counter; forget hours past the week. `what` is a constant. */
-function countStat(
+/** Add to this hour's counters, in one write; forget hours past the week. Their names are constants. */
+function countStats(
   sql: SqlStorage,
-  what: Counter,
-  n: number,
+  add: Readonly<Partial<Record<Counter, number>>>,
   now: number,
 ): void {
-  if (n <= 0) return;
+  const added = Object.entries(add).filter(([, n]) => n > 0);
+  if (added.length === 0) return;
   const hour = Math.floor(now / HOUR_MS);
+  const names = added.map(([what]) => what);
   sql
     .exec(
       "INSERT INTO stats (hour, " +
-        what +
-        ") VALUES (?, ?) ON CONFLICT (hour) DO UPDATE SET " +
-        what +
-        " = " +
-        what +
-        " + excluded." +
-        what +
+        names.join(", ") +
+        ") VALUES (?" +
+        ", ?".repeat(names.length) +
+        ") ON CONFLICT (hour) DO UPDATE SET " +
+        names
+          .map((what) => what + " = " + what + " + excluded." + what)
+          .join(", ") +
         " RETURNING hour",
       hour,
-      n,
+      ...added.map(([, n]) => n),
     )
     .toArray();
   sql
@@ -510,7 +511,7 @@ export {
   DRAIN_MARK,
   clearViewing,
   countDevices,
-  countStat as count,
+  countStats as count,
   deleteDevice,
   deletePushes,
   dropKey,
