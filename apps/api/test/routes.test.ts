@@ -31,6 +31,7 @@ import * as Repos from "@githost/rest/repos";
 import * as Search from "@githost/rest/search";
 import * as Users from "@githost/rest/users";
 import * as Overlaps from "@githost/rest/overlaps";
+import * as SecretScanning from "@githost/rest/secret-scanning";
 import * as Watches from "@githost/rest/watches";
 import * as NotificationsRest from "@githost/rest/notifications";
 import * as Push from "@githost/rest/push";
@@ -652,6 +653,12 @@ const NOTIFICATION_CALLS: readonly (readonly [
   ["GET", N_ + "/threads/:thread_id", N_ + "/threads/1", undefined],
   ["PATCH", N_ + "/threads/:thread_id", N_ + "/threads/1", undefined],
   ["DELETE", N_ + "/threads/:thread_id", N_ + "/threads/1", undefined],
+  [
+    "GET",
+    N_ + "/threads/:thread_id/subscription",
+    N_ + "/threads/1/subscription",
+    undefined,
+  ],
   [
     "PUT",
     N_ + "/threads/:thread_id/subscription",
@@ -2921,6 +2928,42 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/admin/accounts/:login/transcripts/rescan",
+    name: "a site administrator not yet verified starts an agent's rescan",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "POST",
+        "/api/admin/accounts/" +
+          encodeURIComponent("acceptance-agents/w") +
+          "/transcripts/rescan",
+        { auth: "Bearer " + w.accounts.admin.token, body: { again: true } },
+      );
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/accounts/:login/transcripts/rescan",
+    name: "a site administrator not yet verified reads an agent's rescan",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "GET",
+        "/api/admin/accounts/" +
+          encodeURIComponent("acceptance-agents/w") +
+          "/transcripts/rescan",
+        { auth: "Bearer " + w.accounts.admin.token },
+      );
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/admin/accounts/:login/grant",
     name: "a site administrator's grant naming a repository, with a choice whose chooser's chain is read",
@@ -3411,6 +3454,30 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
+  {
+    method: "POST",
+    route:
+      "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses",
+    name: "push protection's bypass, the Repo's to decide for the pusher",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "POST",
+        PIN_ + "/secret-scanning/push-protection-bypasses",
+        {
+          auth: "Bearer " + w.accounts.person.token,
+          body: { reason: "used_in_tests", placeholder_id: "p".repeat(27) },
+        },
+      );
+      // Answered by the Repo, not by the API's own 404 for a path nothing takes.
+      expect(w.sent.map((x) => x.path)).toContain(
+        "/secret-scanning/push-protection-bypasses",
+      );
+      return w;
+    },
+  },
   {
     method: "GET",
     route: "/api/v3/repos/:owner/:repo/overlaps",
@@ -4136,6 +4203,7 @@ const CASES: readonly Case[] = [
       ).toEqual({
         text: "Moving the carriers (acceptance/pin#7). One server runs it; I haven't checked.",
         issue: { repoId: 501, repo: "acceptance/pin", number: 7 },
+        copies: [],
       });
       return w;
     },
@@ -4296,7 +4364,7 @@ const CASES: readonly Case[] = [
           at: "2026-12-03T00:00:00.000Z",
           agent: "mona/scout",
           text: "",
-          issue: { number: 7 },
+          issue: { repository_id: 501, repo: "acceptance/pin", number: 7 },
           removed: { by: "mona", at: "2026-12-04T00:00:00.000Z" },
         },
       ]);
@@ -4336,7 +4404,7 @@ const CASES: readonly Case[] = [
           at: "2026-12-03T00:00:00.000Z",
           agent: { id: 2 ** 40 + 1025, login: "mona/scout" },
           text: "On the carriers",
-          issue: { number: 7 },
+          issue: { repository_id: 501, repo: "acceptance/pin", number: 7 },
         },
       ]);
       const reads = () => w.sent.filter((s) => s.path === "/agents/now").length;
@@ -4573,6 +4641,12 @@ const CASES: readonly Case[] = [
         undefined,
       ],
       [
+        "GET",
+        "/api/v3/users/:agent/model",
+        "/api/v3/users/mona/scout/model",
+        undefined,
+      ],
+      [
         "PUT",
         "/api/v3/users/:agent/model",
         "/api/v3/users/mona/scout/model",
@@ -4716,6 +4790,8 @@ describe("each route's subrequest bound", () => {
       ["GET " + N_ + "/threads/:thread_id"]: 3 + B.getThread,
       ["PATCH " + N_ + "/threads/:thread_id"]: 3 + B.markThreadRead,
       ["DELETE " + N_ + "/threads/:thread_id"]: 3 + B.markThreadDone,
+      ["GET " + N_ + "/threads/:thread_id/subscription"]:
+        3 + B.getThreadSubscription,
       ["PUT " + N_ + "/threads/:thread_id/subscription"]:
         3 + B.setThreadSubscription,
       ["DELETE " + N_ + "/threads/:thread_id/subscription"]:
@@ -4858,6 +4934,8 @@ describe("each route's subrequest bound", () => {
       "/api/v3/repos/:owner/:repo/subscribers":
         3 + Watches.BOUNDS.listSubscribers,
       "/api/v3/repos/:owner/:repo/overlaps": 3 + Overlaps.BOUNDS.listOverlaps,
+      "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
+        3 + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": 3 + Watches.BOUNDS.repoWatches,
       "/api/v3/repos/:owner/:repo/watches/:id": 3 + Watches.BOUNDS.putRepoWatch,
       "/api/v3/repos/:owner/:repo/decisions":
@@ -5376,6 +5454,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/accounts/:login/identities": 4,
       "DELETE /api/principals/:name/token": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
+      "GET /api/admin/accounts/:login/transcripts/rescan": 6,
+      "POST /api/admin/accounts/:login/transcripts/rescan": 6,
       "POST /api/orgs": 7,
       "POST /api/principals": 6,
       "POST /api/admin/pitr": 7,
