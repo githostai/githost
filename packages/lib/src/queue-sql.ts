@@ -544,13 +544,15 @@ function stepsOf(payload: string): QueueStep[] {
  * `due`: at most so many, and only those due, as one put off covers no trigger for now.
  */
 function selectGroups(sql: SqlStorage, due?: number): QueueGroup[] {
-  const begun = new Set(queueMemory(sql).groups.flatMap((g) => g.keys));
+  // Each has one row, whichever of its payloads that has.
+  const { groups } = queueMemory(sql);
+  const begun = new Set(groups.flatMap((g) => g.keys));
   return sql
     .exec<{ payload: string; scheduled: number }>(
       "SELECT payload, scheduled FROM actor_queue WHERE type = ?1 AND (?2 IS NULL OR scheduled <= ?2) LIMIT ?3",
       GROUP,
       due === undefined ? null : Date.now(),
-      due === undefined ? -1 : due + begun.size,
+      due === undefined ? -1 : due + groups.length,
     )
     .toArray()
     .filter((r) => !begun.has(r.payload))
@@ -755,14 +757,16 @@ function selectQueueHead(
   priority: number,
 ): QueueRow | undefined {
   // The rows of groups the drain has begun are passed over: their steps are in memory.
-  const begun = new Set(queueMemory(sql).groups.flatMap((g) => g.keys));
+  // Each has one row, whichever of its payloads that has.
+  const { groups } = queueMemory(sql);
+  const begun = new Set(groups.flatMap((g) => g.keys));
   return sql
     .exec<QueueRowRecord>(
       "SELECT " +
         COLUMNS +
         " FROM actor_queue WHERE priority = ? ORDER BY scheduled, messageId LIMIT ?",
       priority,
-      begun.size + 1,
+      groups.length + 1,
     )
     .toArray()
     .find((r) => r.type !== GROUP || !begun.has(r.payload));
@@ -971,7 +975,8 @@ function rerunOf(
  * messages were applied, which costs two rows each and grows with them. One asked for again as it ran
  * keeps its row, and runs again as any does. One that waited with a later time of its own too
  * (enqueued twice, for two times) loses that later run: not for such a message. Called last, with
- * nothing that may throw after it. Outside a drain (a test that calls a receiver itself) it does nothing.
+ * nothing that may throw after it: a group's step whose receiver throws once this has committed runs
+ * again, as one rolled back does, since the throw doesn't say which it was. Outside a drain (a test that calls a receiver itself) it does nothing.
  */
 function finishQueueMessage(sql: SqlStorage): void {
   const running = queueMemory(sql).running;
