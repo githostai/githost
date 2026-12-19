@@ -4559,7 +4559,7 @@ const REST: readonly Row[] = [
     system: "apps/repo/src/export/restore-service.ts:108",
     anchor: 'await bounded(request, MANIFEST_BYTES, "a manifest"),',
     status: "same",
-    how: "[G-rest-104] Served at /api/repos/:owner/:repo/export… and /restore… (apps/api/src/rest/export-ops.ts): each asks members:admin in Repo (export-ops, restore-ops), and bodies are capped as main's were: the manifest 4 MiB, a table's rows 2×PAGE_BYTES, a parts list 1 MiB.",
+    how: "[G-rest-104] Served at main's own paths (/api/repos/:repo/export… and /restore…, apps/api/src/rest/export-ops.ts): each asks members:admin in Repo (export-ops, restore-ops), and bodies are capped as main's were: the manifest 4 MiB, a table's rows 2×PAGE_BYTES, a parts list 1 MiB.",
     owner: "plat-fetch",
   },
   {
@@ -5690,7 +5690,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pulls/protection.ts:928",
     check:
       "Branch/pattern path parameter: `*rest` captures slashes, so `branches/release/*/protection` names pattern release/*.",
-    system: "apps/api/src/service.ts:1806",
+    system: "apps/api/src/service.ts:1793",
     anchor:
       "// A branch may hold slashes, plain or encoded: …/branches/<b…>/protection, …/branches/<b…>.",
     status: "same",
