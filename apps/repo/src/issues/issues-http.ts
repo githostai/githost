@@ -592,7 +592,7 @@ async function routeIssues(
         acting.actor.accountId,
       );
       return json(
-        IssuesOps.promoteItem(
+        IssuesSubs.promoteItem(
           access,
           acting,
           { number: number(), promotion, mentions, teamMentions },
