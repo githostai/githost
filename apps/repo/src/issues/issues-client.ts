@@ -14,7 +14,6 @@ import {
 } from "../client-url.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as IssuesImportLinksSql from "./issues-import-links-sql.ts";
-import type * as IssuesImport from "./issues-import.ts";
 import type * as Issues from "./issues.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -186,7 +185,7 @@ async function importIssue(
   path: string,
 ): Promise<{
   readonly issue: Issues.Val;
-  readonly conflicts: readonly IssuesImport.Conflict[];
+  readonly conflicts: readonly Issues.ImportConflict[];
   readonly status: 200 | 201 | 202;
 }> {
   const r = await callRepo(access, repoId, "POST", "/issues/import", {
@@ -196,7 +195,7 @@ async function importIssue(
   return {
     ...(await r.json<{
       issue: Issues.Val;
-      conflicts: readonly IssuesImport.Conflict[];
+      conflicts: readonly Issues.ImportConflict[];
     }>()),
     status,
   };

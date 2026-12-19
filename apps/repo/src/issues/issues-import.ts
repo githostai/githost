@@ -913,13 +913,7 @@ interface Imported {
   readonly issue: Issues.Val;
   readonly outcome: "made" | "walked" | "done" | "recredited" | "updated";
   /** What the file and the issue both changed since the import: the issue's stands. */
-  readonly conflicts?: readonly Conflict[] | undefined;
-}
-
-/** A field the file and the issue each changed, differently. */
-interface Conflict {
-  readonly field: "state" | "title" | "body" | "parent";
-  readonly sha: string;
+  readonly conflicts?: readonly Issues.ImportConflict[] | undefined;
 }
 
 /**
@@ -1027,7 +1021,7 @@ async function step(
   now: number,
 ): Promise<{
   readonly outcome: "walked" | "done" | "updated";
-  readonly conflicts?: readonly Conflict[];
+  readonly conflicts?: readonly Issues.ImportConflict[];
 }> {
   const { context } = access;
   const { sql } = context;
@@ -1101,7 +1095,9 @@ async function step(
       leftBy(context, path, held, before, peeled) === undefined
     ) {
       const last = oldestFirst.at(-1) ?? next;
-      const conflicts: Conflict[] = [{ field: "body", sha: last.oid }];
+      const conflicts: Issues.ImportConflict[] = [
+        { field: "body", sha: last.oid },
+      ];
       IssuesImportSql.updateWalk(sql, walk.number, last.oid, true, peeled);
       audit(access, walk.number, "updated", last.oid, mapping, [], conflicts);
       return { outcome: "updated" as const, conflicts };
@@ -1187,7 +1183,7 @@ async function update(
 ): Promise<
   | {
       readonly outcome: "updated" | "walked";
-      readonly conflicts: readonly Conflict[];
+      readonly conflicts: readonly Issues.ImportConflict[];
     }
   | undefined
 > {
@@ -1273,7 +1269,7 @@ async function update(
       IssuesImportSql.insertCredit(sql, part, number, c);
       credited.push(c);
     };
-    const conflicts: Conflict[] = [];
+    const conflicts: Issues.ImportConflict[] = [];
     // The front matter's net change, by the last commit to touch the file.
     const by = credit(last.oid, "");
     const when = last.author.at;
@@ -1582,7 +1578,7 @@ function audit(
   sha: string,
   mapping: Mapping | undefined,
   credited: readonly Credited[],
-  conflicts: readonly Conflict[] = [],
+  conflicts: readonly Issues.ImportConflict[] = [],
 ): void {
   const count = (k: IssuesImportSql.Credit) =>
     credited.filter((c) => c.credit === k).length;
@@ -1611,5 +1607,5 @@ function audit(
   });
 }
 
-export type { Conflict, Imported };
+export type { Imported };
 export { MAX_IMPORT_COMMITS, MAX_IMPORT_COMMENTS, bodyOf, importIssue };
