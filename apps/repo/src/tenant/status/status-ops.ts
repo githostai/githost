@@ -119,6 +119,9 @@ function parseBody(body: Json): Status.Saying {
   return { text, issue, copies: parseCopies(body.copies, issue) };
 }
 
+/** One line of what was written: runs of white space are one space. */
+const line = (text: string): string => text.replace(/\s+/g, " ").trim();
+
 /** One emoji, or one `:shortcode:`: nothing that could be words. */
 const EMOJI = /^(?::[a-z0-9_+\-]+:|\p{RGI_Emoji}|\p{Extended_Pictographic})$/v;
 
