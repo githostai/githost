@@ -192,9 +192,9 @@ const open = issue.state === "open";
             <input type="hidden" name="action" value="edit" />
             <input type="hidden" name="title_was" value={issue.title} />
             <input type="hidden" name="body_was" value={issue.body ?? ""} />
-            <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" type="text" required value={issue.title} maxlength="1024" /></div>
-            <div class="field"><label for="edit-body">Description</label><textarea id="edit-body" name="body" rows="8">{issue.body ?? ""}</textarea></div>
-            <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={here}>Cancel</Button></div>
+            <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" data-keep="edit-title" type="text" required value={issue.title} maxlength="1024" /></div>
+            <div class="field"><label for="edit-body">Description</label><textarea id="edit-body" name="body" data-keep="edit-body" rows="8">{issue.body ?? ""}</textarea></div>
+            <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={here} data-keep-cancel="">Cancel</Button></div>
           </form>
         </Box>
       ) : (

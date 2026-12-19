@@ -553,71 +553,66 @@ function leaseSlot(
     .toArray();
 }
 
-type AckedRow = {
+type LeasedRow = {
   readonly key: string;
   readonly reason: string;
   readonly repoId: number | null;
-  readonly acked: number;
+  readonly fired: string | null;
+  readonly delivered: string | null;
+  /** The token the delivery carried. */
+  readonly token: string;
   /** What the delivery said (leased_facets), and what the slot holds. */
   readonly leased: string | null;
   readonly seen: string;
   readonly now: string;
+  readonly by: string;
+  readonly reach: string | null;
   readonly due: number | null;
+  readonly firstAt: number | null;
 };
 
-/**
- * The delivery `deliveryId` reached the agent: each of its slots within the scope, still at the
- * token it carried, is delivered, and its lease ends. Whether it was delivered at that token, per
- * slot.
- */
-function ackSlots(
+/** The slots the delivery `deliveryId` holds, within the scope. Its id is hex (slots-ops.ts): no tab in it. */
+function leasedSlots(
   sql: SqlStorage,
   deliveryId: string,
   scope: Inbox.Scope | null,
-): AckedRow[] {
+): LeasedRow[] {
   const prefix = deliveryId + "\t";
   const scoped = scopeTerm(scope);
+  // A range of the leases' index: "\n" is the character after "\t".
   return sql
-    .exec<AckedRow>(
-      "UPDATE slots SET delivered = CASE WHEN fired = substr(lease, ?) THEN fired ELSE delivered END, " +
-        "lease = NULL, lease_until = NULL WHERE substr(lease, 1, ?) = ? AND " +
-        scoped.sql +
-        " RETURNING key, reason, repo_id AS repoId, CASE WHEN delivered = fired THEN 1 ELSE 0 END AS acked, " +
-        "leased_facets AS leased, seen_facets AS seen, now_facets AS now, due",
+    .exec<LeasedRow>(
+      "SELECT key, reason, repo_id AS repoId, fired, delivered, substr(lease, ?) AS token, leased_facets AS leased, " +
+        "seen_facets AS seen, now_facets AS now, by, reach, due, first_at AS firstAt " +
+        "FROM slots WHERE lease >= ? AND lease < ? AND " +
+        scoped.sql,
       prefix.length + 1,
-      prefix.length,
       prefix,
+      deliveryId + "\n",
       ...scoped.args,
     )
     .toArray();
 }
 
-/** An agent heard a delivery: what it saw moves to what it said; due again when more came since. */
-function heardSoFar(
+/** A slot's lease ends, with all that the acknowledgment changes of it: one write a slot. */
+function endLease(
   sql: SqlStorage,
   key: string,
-  seen: Held,
-  due: number | null,
+  to: Pick<
+    LeasedRow,
+    "delivered" | "seen" | "by" | "reach" | "due" | "firstAt"
+  >,
 ): void {
   sql
     .exec(
-      "UPDATE slots SET seen_facets = ?, by = CASE WHEN ? IS NULL THEN '[]' ELSE by END, reach = CASE WHEN ? IS NULL THEN NULL ELSE reach END, " +
-        "due = COALESCE(due, ?), first_at = COALESCE(first_at, ?) WHERE key = ? RETURNING key",
-      JSON.stringify(seen),
-      due,
-      due,
-      due,
-      due,
-      key,
-    )
-    .toArray();
-}
-
-/** A goal or message heard is read: the next change counts from it (only when nothing newer waits). */
-function heardSlot(sql: SqlStorage, key: string): void {
-  sql
-    .exec(
-      "UPDATE slots SET seen_facets = now_facets, by = '[]' WHERE key = ? AND due IS NULL RETURNING key",
+      "UPDATE slots SET lease = NULL, lease_until = NULL, delivered = ?, seen_facets = ?, by = ?, reach = ?, " +
+        "due = ?, first_at = ? WHERE key = ? RETURNING key",
+      to.delivered,
+      to.seen,
+      to.by,
+      to.reach,
+      to.due,
+      to.firstAt,
       key,
     )
     .toArray();
@@ -718,7 +713,7 @@ function oldestIdle(sql: SqlStorage): number | null {
 }
 
 export type {
-  AckedRow,
+  LeasedRow,
   DueRow,
   Held,
   ReadyRow,
@@ -731,16 +726,15 @@ export {
   askOutside,
   oldestIdle,
   pruneSlots as prune,
-  ackSlots as ack,
   countHeld,
   countReady,
   dropRepoSlots as dropRepo,
   dropSlot as drop,
   dueSlots as due,
-  heardSlot as heard,
   holdSlot as hold,
-  heardSoFar,
+  endLease,
   heldOf,
+  leasedSlots as leased,
   leaseSlot as lease,
   lookSlot as look,
   nextDue,

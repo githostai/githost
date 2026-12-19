@@ -208,7 +208,7 @@ function promoteItem(
 ): Issues.Promoted {
   return access.context.storage.transactionSync(() => {
     const made = IssuesOps.promoteItem(access, acting, promote, now);
-    const answer = { number: made, path: null, commit: null };
+    const answer = { number: made };
     try {
       addSubIssue(
         access,
