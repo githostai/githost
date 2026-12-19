@@ -237,6 +237,10 @@ even by YAML 1.1 tools that make it `true`.
   [Schedules and issues](#schedules-and-issues).
 - **issues** and **issue_comment**: `types` (every one by default). `issue_comment` covers pull
   requests' conversations too, as on GitHub. `github.event` is the body GitHub's webhook has.
+  **To run only for people you trust, check the sender's permission, not `author_association`:** that
+  says how the author stood when they wrote the words, and the sender may be someone else.
+  `GET /repos/{owner}/{repo}/collaborators/{login}/permission` answers for `github.event.sender.login`
+  as of now.
 - **release**: `types` (every one by default): `created`, `published`, `released`,
   `prereleased`, `edited`, `unpublished`, `deleted`. The run is at the commit the release's tag
   names, with the workflow files of that commit, as on GitHub: `GITHUB_REF` is `refs/tags/<tag>`.
