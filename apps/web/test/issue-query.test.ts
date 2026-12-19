@@ -72,6 +72,15 @@ void test("author:, assignee: and repo: name whom and where; draft: and is:draft
     ["Grace", "@me", "acme/kiosk", true, "involved"],
   );
   assert.equal(issueQuery("author:acme/scout", involved).author, "acme/scout");
+  // An agent as gh prints it, an app's login: `app/owner/name`.
+  const app = issueQuery(
+    "author:app/acme/scout assignee:APP/acme/w mentions:app/acme/r",
+    involved,
+  );
+  assert.deepEqual(
+    [app.author, app.assignee, app.mentions, app.ignored],
+    ["acme/scout", "acme/w", "acme/r", []],
+  );
   assert.equal(issueQuery("draft:false", involved).draft, false);
 });
 

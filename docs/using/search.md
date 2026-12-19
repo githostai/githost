@@ -23,7 +23,7 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
 - **Issues** and **pull requests** search titles, descriptions and comments. Narrow them with
   `is:open`, `is:merged`, `label:`, `no:assignee`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
-  login or `@me`.
+  login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`.
 - **Wiki** searches the pages of the repository's [wiki](wikis.md), best match first. A word finds its
   other forms too: "deploying" finds "deploy". Narrow with `"exact phrases"`, `NOT` and `OR`, and end a
   word with `*` to find words that start with it, such as `deploy*`.
