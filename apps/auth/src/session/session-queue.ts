@@ -194,7 +194,24 @@ async function consumeWakes(
   env: Env,
   batch: MessageBatch<unknown>,
 ): Promise<void> {
-  await consume(env, batch, Inbound.isWakeQueueMessage, wakeOne);
+  await consume(
+    env,
+    batch,
+    Inbound.isWakeQueueMessage,
+    async (e, m: Inbound.WakeQueueMessage) => {
+      const out = await wakeOne(e, m);
+      console.log(
+        "try-wake",
+        JSON.stringify({
+          kind: m.kind,
+          agent: m.agentId,
+          authors: (m as { authors?: unknown }).authors,
+          out,
+        }),
+      );
+      return out;
+    },
+  );
 }
 
 /** githost-session-moved's batch. */

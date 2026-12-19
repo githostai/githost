@@ -55,7 +55,7 @@ const REGISTER = `export function register(on) {
   });
   // No file named forbidden.txt on any branch.
   on("pre-receive", { name: "noForbidden", paths: ["**/forbidden.txt", "forbidden.txt"] }, function noForbidden($, e, next) {
-    if (e.changes.some((c) => c.new !== undefined || c.binary)) return { refuse: "forbidden.txt isn't allowed here: rename it." };
+    if (e.changes.some((c) => c.status !== "D")) return { refuse: "forbidden.txt isn't allowed here: rename it." };
     return next(e);
   });
 }

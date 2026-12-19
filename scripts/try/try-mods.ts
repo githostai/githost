@@ -2,12 +2,21 @@
 // demo (scripts/demo-team.ts), then roll back to ROLLBACK_TO and forward again over the same state.
 // Prints what each step answered, and exits 1 so its log is kept.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "../..");
 const work = mkdtempSync(join(tmpdir(), "try-mods-"));
+// Outside the checkout, so a rollback past it keeps it.
+const USE = join(work, "use-mods.ts");
+copyFileSync(join(import.meta.dirname, "use-mods.ts"), USE);
 const PORT = "8851";
 const BASE = `http://127.0.0.1:${PORT}`;
 const env = {
@@ -41,7 +50,7 @@ async function down(): Promise<void> {
 }
 const use = (...a: string[]): void => {
   console.log(`\n### ${a.join(" ")} (AGENT=${env.AGENT ?? ""})`);
-  const r = spawnSync(process.execPath, ["scripts/try/use-mods.ts", ...a], {
+  const r = spawnSync(process.execPath, [USE, ...a], {
     cwd: root,
     env: { ...env, BASE, SEED: join(work, "seed.json") },
     encoding: "utf8",
@@ -113,7 +122,7 @@ const newest = (): string => {
   const r = spawnSync(
     process.execPath,
     [
-      "scripts/try/use-mods.ts",
+      USE,
       "get",
       "/api/v3/repos/harbor/host/issues?state=all&sort=created&direction=desc&per_page=1",
     ],
@@ -149,6 +158,7 @@ try {
   use("issue", "job");
   await sleep(90);
   use("look", "1");
+  use("get", "/api/v3/repos/harbor/host/actions/runs?per_page=3");
   use("run", "0");
   use("mod-mention");
   use("issue", "mod");
