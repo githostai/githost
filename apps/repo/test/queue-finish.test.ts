@@ -79,6 +79,17 @@ describe("a message its receiver finishes", () => {
     });
   });
 
+  it("runs again when it was asked for again before it finished", async () => {
+    await claimed("queue-finish-asked", ({ storage }, message) => {
+      QueueSql.enqueue(storage.sql, MESSAGE, { priority: 1 });
+      storage.transactionSync(() => {
+        QueueSql.finish(storage.sql);
+      });
+      QueueSql.ack(storage.sql, message);
+      expect(waiting(storage.sql)).toBe(1);
+    });
+  });
+
   it("leaves one like it, queued since, to run", async () => {
     await claimed("queue-finish-anew", ({ storage }, message) => {
       storage.transactionSync(() => {

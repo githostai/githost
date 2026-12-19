@@ -482,13 +482,14 @@ function rerunOf(
  * The running message's work is done: its row goes in the caller's transaction, with what it did. So
  * an invocation that dies after that transaction never runs it again, and one that dies before runs it
  * whole: for a receiver whose effects must happen once, in place of a table that remembers which
- * messages were applied, which costs two rows each and grows with them. Only for a message nothing
- * asks for again while it waits, and called last, with nothing that may throw after it. Outside a drain
- * (a test that calls a receiver itself) it does nothing.
+ * messages were applied, which costs two rows each and grows with them. One asked for again as it ran
+ * keeps its row, and runs again as any does. One that waited with a later time of its own too
+ * (enqueued twice, for two times) loses that later run: not for such a message. Called last, with
+ * nothing that may throw after it. Outside a drain (a test that calls a receiver itself) it does nothing.
  */
 function finishQueueMessage(sql: SqlStorage): void {
   const running = queueMemory(sql).running;
-  if (running === undefined) return;
+  if (running === undefined || running.rerun !== undefined) return;
   sql.exec(
     "DELETE FROM actor_queue WHERE type = ? AND payload = ?",
     running.type,
