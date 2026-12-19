@@ -397,14 +397,15 @@ function fieldsOf(
 }
 
 /**
- * `fields` (selectFields') with the iterations `items` name that aren't in their field's kept
- * window, read in one statement on the primary key, each put in its field in startDate order. No
+ * `fields` (selectFields') with the iterations `items` name, and those of `also`, that aren't in
+ * their field's kept window, read in one statement on the primary key, each put in its field in startDate order. No
  * read when every one named is kept.
  */
 function fieldsNaming(
   sql: SqlStorage,
   fields: readonly Projects.FieldVal[],
   items: readonly Projects.ItemVal[],
+  also?: { readonly fieldId: number; readonly ids: readonly string[] },
 ): Projects.FieldVal[] {
   const keptIds = new Map(
     fields.flatMap((f): [number, Set<string>][] =>
@@ -414,16 +415,14 @@ function fieldsNaming(
     ),
   );
   const missing = new Map<string, readonly [number, string]>();
+  const name = (fieldId: number, id: string): void => {
+    if (keptIds.get(fieldId)?.has(id) === false)
+      missing.set(String(fieldId) + ":" + id, [fieldId, id]);
+  };
   for (const item of items)
-    for (const v of item.values) {
-      if (v.kind !== "iteration") continue;
-      const ids = keptIds.get(v.fieldId);
-      if (ids === undefined || ids.has(v.iterationId)) continue;
-      missing.set(String(v.fieldId) + ":" + v.iterationId, [
-        v.fieldId,
-        v.iterationId,
-      ]);
-    }
+    for (const v of item.values)
+      if (v.kind === "iteration") name(v.fieldId, v.iterationId);
+  for (const id of also?.ids ?? []) name(also?.fieldId ?? 0, id);
   if (missing.size === 0) return [...fields];
   const found = sql
     .exec<IterationRow>(
@@ -1114,29 +1113,21 @@ const openValuesFilled = (sql: SqlStorage, fieldId: number): boolean =>
     )
     .toArray().length > 0;
 
-/** A column of open items: how many it holds, and a page of them in the Project's order. */
+/** A column holding open items: how many, and the stored values its items are under. */
 interface OpenColumn {
   readonly count: number;
-  readonly items: readonly Projects.ItemVal[];
-  readonly more: boolean;
+  readonly held: readonly string[];
 }
 
 /**
- * Pages of a filled field's columns, by option or iteration id, "" for the items with none: each a
- * seek down open_values, `first(id)` items after `after(id)`. Only columns holding an item are
- * here. A removed option's or iteration's items are in "", where they're going (fillOpenValues): its
- * own rows are one more seek until then. Rows: the pages', their items' and values', and a count a
- * column, whatever the Project's size.
+ * A filled field's columns that hold an open item, by option or iteration id, "" for the items with
+ * none: a count read for each. A removed option's or iteration's items are in "", where they're
+ * going (fillOpenValues): until then, its value is one more of that column's `held`.
  */
-function selectOpenColumns(
+function openColumns(
   sql: SqlStorage,
   fieldId: number,
-  first: (value: string) => number,
-  after: (
-    value: string,
-  ) => { readonly position: number; readonly itemId: number } | undefined,
 ): Map<string, OpenColumn> {
-  type Place = { position: number; item_id: number };
   const choices = choicesOf(sql, fieldId);
   const held = sql
     .exec<{ value: string; n: number }>(
@@ -1145,30 +1136,48 @@ function selectOpenColumns(
     )
     .toArray()
     .filter((c) => c.n > 0);
-  const columns = Map.groupBy(held, (c) =>
-    choices.has(c.value) ? c.value : "",
+  return new Map(
+    [...Map.groupBy(held, (c) => (choices.has(c.value) ? c.value : ""))].map(
+      ([value, parts]) => [
+        value,
+        {
+          count: parts.reduce((n, c) => n + c.n, 0),
+          held: parts.map((c) => c.value),
+        },
+      ],
+    ),
   );
-  const pages = [...columns].map(([value, parts]) => {
-    const limit = first(value);
-    const from = after(value);
-    const places = parts
-      .flatMap((c) =>
-        (from === undefined
-          ? sql.exec<Place>(
-              "SELECT position, item_id FROM open_values WHERE field_id = ? AND value = ? ORDER BY position, item_id LIMIT ?",
-              fieldId,
-              c.value,
-              limit + 1,
-            )
-          : sql.exec<Place>(
-              "SELECT position, item_id FROM open_values WHERE field_id = ? AND value = ? AND (position, item_id) > (?, ?) ORDER BY position, item_id LIMIT ?",
-              fieldId,
-              c.value,
-              from.position,
-              from.itemId,
-              limit + 1,
-            )
-        ).toArray(),
+}
+
+/**
+ * A page of each of `columns` in the Project's order, `first` items past `after`: a seek down
+ * open_values for each value it holds. Rows: the pages', and their items' and values', whatever the
+ * Project's size.
+ */
+function selectOpenPages(
+  sql: SqlStorage,
+  fieldId: number,
+  columns: ReadonlyMap<string, OpenColumn>,
+  first: number,
+  after?: { readonly position: number; readonly itemId: number },
+): Map<
+  string,
+  { readonly items: readonly Projects.ItemVal[]; readonly more: boolean }
+> {
+  const pages = [...columns].map(([value, c]) => {
+    const places = c.held
+      .flatMap((v) =>
+        sql
+          .exec<{ position: number; item_id: number }>(
+            "SELECT position, item_id FROM open_values WHERE field_id = ? AND value = ?" +
+              (after === undefined ? "" : " AND (position, item_id) > (?, ?)") +
+              " ORDER BY position, item_id LIMIT ?",
+            fieldId,
+            v,
+            ...(after === undefined ? [] : [after.position, after.itemId]),
+            first + 1,
+          )
+          .toArray(),
       )
       .sort((a, b) =>
         a.position === b.position
@@ -1177,9 +1186,8 @@ function selectOpenColumns(
       );
     return {
       value,
-      count: parts.reduce((n, c) => n + c.n, 0),
-      ids: places.slice(0, limit).map((x) => x.item_id),
-      more: places.length > limit,
+      ids: places.slice(0, first).map((x) => x.item_id),
+      more: places.length > first,
     };
   });
   const items = new Map(
@@ -1196,13 +1204,9 @@ function selectOpenColumns(
     ).map((i) => [i.itemId, i]),
   );
   return new Map(
-    pages.map(({ value, count, ids, more }) => [
+    pages.map(({ value, ids, more }) => [
       value,
-      {
-        count,
-        items: ids.flatMap((id) => items.get(id) ?? []),
-        more,
-      },
+      { items: ids.flatMap((id) => items.get(id) ?? []), more },
     ]),
   );
 }
@@ -2627,7 +2631,8 @@ export {
   fillOpenValues,
   openValuesFilled,
   openValuesPending,
-  selectOpenColumns,
+  openColumns,
+  selectOpenPages,
   selectRepos,
   recountItems,
   deleteField,

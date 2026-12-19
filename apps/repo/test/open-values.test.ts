@@ -5,6 +5,8 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
+import * as ProjectsOps from "../src/projects/projects-ops.ts";
+import type * as Projects from "../src/projects/projects.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { rowsOf } from "./rows-of.ts";
 
@@ -323,5 +325,229 @@ describe("open_values: each open item's column in each field", () => {
     expect(archive.written).toBeLessThanOrEqual(6);
     expect(restore.written).toBeLessThanOrEqual(5);
     expect(Math.max(set.read, move.read, archive.read)).toBeLessThanOrEqual(10);
+  });
+
+  // ---- a board read from them (projects-ops.ts boardInOrder) ----
+
+  const ASK: Projects.GridQuery = {
+    layout: "board",
+    filter: null,
+    sortBy: null,
+    groupBy: null,
+    verticalGroupBy: null,
+    perCell: 25,
+    page: { groups: { after: null } },
+    slice: null,
+    sliceBy: null,
+    fieldSums: null,
+    visibleFields: null,
+  };
+
+  /** View 1's board by `field`, for someone in the Project whose Tenant answers with `readable`. */
+  const board = (
+    sql: SqlStorage,
+    field: number,
+    readable: () => number[],
+    ask: Partial<Projects.GridQuery> = {},
+  ): Promise<Projects.Grid> => {
+    const ports = {
+      standing: () =>
+        Promise.resolve({
+          standing: "owner",
+          readable: readable(),
+          cap: null,
+        } as const),
+    } as ProjectsOps.ProjectPorts;
+    return ProjectsOps.grid(
+      {
+        sql,
+        ports,
+        caller: undefined,
+        now: Date.parse("2026-12-19T12:00:00Z"),
+      } as ProjectsOps.ProjectContext,
+      1,
+      { ...ASK, verticalGroupBy: [field], ...ask },
+    );
+  };
+
+  const firstView = (sql: SqlStorage): void => {
+    ProjectsSql.insertView(
+      sql,
+      {
+        name: "View 1",
+        layout: "board",
+        filter: null,
+        visibleFields: [],
+        sortBy: [],
+        groupBy: [],
+        verticalGroupBy: [],
+        sliceBy: null,
+        fieldSums: { fields: [], count: false },
+        roadmap: {
+          startField: null,
+          targetField: null,
+          zoom: "month",
+          markers: [],
+        },
+        columns: { limits: {}, hidden: [] },
+        creator: CREATOR,
+      },
+      1,
+    );
+  };
+
+  /** An issue of repository `repoId` on the Project. */
+  function issueOf(sql: SqlStorage, repoId: number, number: number): number {
+    const facts: Projects.ContentFacts = {
+      repoId,
+      owner: "p1",
+      repo: "r" + String(repoId),
+      number,
+      isPull: false,
+      title: "Issue " + String(number),
+      state: "open",
+      stateReason: null,
+      merged: false,
+      type: null,
+      author: null,
+      assignees: [],
+      labels: [],
+      milestone: null,
+      parent: null,
+      subIssues: { total: 0, completed: 0 },
+      createdAt: 1,
+      updatedAt: 1,
+      closedAt: null,
+    };
+    return ProjectsSql.insertItem(
+      sql,
+      ProjectsSql.takeItemId(sql),
+      { type: "Issue", facts },
+      CREATOR,
+      1,
+    );
+  }
+
+  it("never counts an item its caller can't read in its column, though it's added while the caller's reach is asked", async () => {
+    await inProject("open-values-race", async (sql) => {
+      firstView(sql);
+      const phase = select(sql, "Phase", ["a", "b"]);
+      const put = (repoId: number, number: number) =>
+        ProjectsSql.setValue(
+          sql,
+          issueOf(sql, repoId, number),
+          phase,
+          { kind: "option", text: "a" },
+          1,
+        );
+      put(1, 1);
+      put(1, 2);
+      fillAll(sql);
+      const counts = (g: Projects.Grid) =>
+        Object.fromEntries(g.columns.map((c) => [c.key, c.count]));
+      // Past the page: the card drawn is the first, so only the count could tell.
+      const added = await board(
+        sql,
+        phase,
+        () => {
+          put(2, 1);
+          return [1];
+        },
+        { perCell: 1 },
+      );
+      expect(counts(added)).toEqual({ none: 1, a: 2, b: 0 });
+      // Someone who reads both sees it where it is.
+      expect(counts(await board(sql, phase, () => [1, 2]))).toEqual({
+        none: 0,
+        a: 3,
+        b: 0,
+      });
+    });
+  });
+
+  it("draws cards in at most 51 of an iteration field's columns, and only the asked one's when more are loaded", async () => {
+    const name = "open-values-iterations";
+    const DAY = 86_400_000;
+    const day = (week: number): string =>
+      new Date(Date.parse("2026-12-14T00:00:00Z") + week * 7 * DAY)
+        .toISOString()
+        .slice(0, 10);
+    // 140 weeks over, the one running, and 9 to come, each with 30 items; 30 more with none.
+    const weeks = Array.from({ length: 150 }, (_, i) => i - 140);
+    let sprint = 0;
+    await inProject(name, (sql) => {
+      firstView(sql);
+      sprint = ProjectsSql.insertField(
+        sql,
+        {
+          name: "Sprint",
+          dataType: "ITERATION",
+          options: [],
+          iteration: {
+            startDay: 1,
+            duration: 7,
+            iterations: weeks.map((w) => iteration("w" + String(w), day(w))),
+          },
+        },
+        1,
+      );
+      for (let n = 0; n < 30; n++) {
+        draft(sql, "None");
+        for (const w of weeks)
+          ProjectsSql.setValue(
+            sql,
+            draft(sql, "Week " + String(w)),
+            sprint,
+            { kind: "iteration", text: "w" + String(w) },
+            1,
+          );
+      }
+      fillAll(sql);
+    });
+    const read = async (ask: Partial<Projects.GridQuery>) => {
+      const got: Projects.Grid[] = [];
+      const { read: rows } = await rowsOf(
+        env.ProjectDomain.getByName(name),
+        () =>
+          inProject(name, async (sql) => {
+            ProjectsSql.forget(sql);
+            got.push(await board(sql, sprint, () => [], ask));
+          }),
+      );
+      const [grid] = got;
+      if (grid === undefined) throw new Error("no board");
+      return { grid, rows };
+    };
+    const { grid, rows } = await read({});
+    const cells = grid.groups[0]?.cells ?? [];
+    expect(grid.total).toBe(151 * 30);
+    expect(cells.map((c) => c.count)).toEqual(weeks.map(() => 30).concat(30));
+    const drawn = cells.filter((c) => c.rows.length > 0).map((c) => c.column);
+    expect(new Set(drawn)).toEqual(
+      new Set(["none", ...weeks.filter((w) => w >= -40).map((w) => "w" + w)]),
+    );
+    expect(drawn.length).toBe(51);
+    expect(rows).toBeLessThanOrEqual(40 + 3 * 151 + 10 * 51 * 25);
+
+    // A column counted and not drawn gives its cards when asked, from its first.
+    const oldest = cells.find((c) => c.column === "w-140");
+    expect(oldest?.rows).toEqual([]);
+    const more = await read({
+      page: {
+        cell: { group: "all", column: "w-140", after: oldest?.after ?? "" },
+      },
+    });
+    const [cell] = more.grid.groups[0]?.cells ?? [];
+    expect(cell?.rows.length).toBe(25);
+    expect(more.grid.columns.length).toBe(151);
+    expect(more.rows).toBeLessThanOrEqual(40 + 3 * 151 + 10 * 25);
+    console.log("ITERATIONS", rows, more.rows);
+    const last = await read({
+      page: {
+        cell: { group: "all", column: "w-140", after: cell?.after ?? "" },
+      },
+    });
+    const [rest] = last.grid.groups[0]?.cells ?? [];
+    expect([rest?.rows.length, rest?.after]).toEqual([5, null]);
   });
 });

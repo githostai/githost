@@ -3078,51 +3078,101 @@ function pagedColumns(
 }
 
 /**
+ * The columns a board draws cards in, at most MAX_DRAWN_COLUMNS of `columns`: "No <field>", then
+ * the options in order, or the iterations running or to come, the soonest first, then those over,
+ * the latest first. `by` names every one of them (fieldsNaming).
+ */
+function drawnFirst(
+  by: Projects.FieldVal,
+  columns: readonly string[],
+  now: number,
+): string[] {
+  const its = by.iteration?.iterations ?? [];
+  const over = (it: Projects.FieldIteration): boolean =>
+    Date.parse(it.startDate + "T00:00:00Z") + it.duration * 86_400_000 <= now;
+  const held = new Set(columns);
+  return [
+    "",
+    ...by.options.map((o) => o.id),
+    ...its.filter((it) => !over(it)).map((it) => it.id),
+    ...its
+      .filter(over)
+      .reverse()
+      .map((it) => it.id),
+  ]
+    .filter((value) => held.has(value))
+    .slice(0, Projects.MAX_DRAWN_COLUMNS);
+}
+
+/**
  * A board in the Project's order: a page of each column (or of the one asked for) read down
  * open_values, drawn by the grid as it draws any board, with the counts kept beside them. Undefined
- * when the caller can't read one of the items: redacted, it shows under "No <field>" (seen), so
- * neither these columns nor their counts are what the caller may know.
+ * when the Project holds an item the caller can't read: redacted, it shows under "No <field>"
+ * (seen), so neither these columns nor their counts are what the caller may know. Nothing here
+ * awaits, so what the caller reads is checked on the very items counted and drawn.
  */
 function boardInOrder(
   ctx: ProjectContext,
   { project, role, readable }: Access,
-  repos: readonly number[],
   number: number,
   query: Projects.GridQuery,
 ): Projects.Grid | undefined {
-  if (!repos.every((id) => readable.has(id))) return undefined;
+  // Asked again: an item may have come from another repository since the caller's reach was asked.
+  if (!ProjectsSql.selectRepos(ctx.sql).every((id) => readable.has(id)))
+    return undefined;
   const views = ProjectsSql.selectViews(ctx.sql);
   const view = views.find((v) => v.number === number) ?? notFound();
   const by = pagedColumns(ctx, view, query);
   if (by === undefined) return undefined;
   const cell = "cell" in query.page ? query.page.cell : null;
   const hidden = new Set(view.columns.hidden);
-  const perCell = Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell));
   const keyOf = (value: string) => (value === "" ? ProjectsGrid.NONE : value);
-  const asked = (value: string): boolean =>
-    cell === null ? !hidden.has(keyOf(value)) : cell.column === keyOf(value);
-  const columns = new Map(
+  const columns = ProjectsSql.openColumns(ctx.sql, by.fieldId);
+  // An older iteration is a column because an item has it, whether or not its cards are drawn.
+  const named = ProjectsSql.fieldsNaming(
+    ctx.sql,
+    ProjectsSql.selectFields(ctx.sql),
+    [],
+    {
+      fieldId: by.fieldId,
+      ids: [...columns.keys()].filter((value) => value !== ""),
+    },
+  );
+  const shown = [...columns.keys()].filter((value) =>
+    cell === null ? !hidden.has(keyOf(value)) : keyOf(value) === cell.column,
+  );
+  const drawnColumns = new Map(
+    drawnFirst(
+      named.find((f) => f.fieldId === by.fieldId) ?? by,
+      shown,
+      ctx.now,
+    ).flatMap((value) => {
+      const c = columns.get(value);
+      return c === undefined ? [] : [[value, c] as const];
+    }),
+  );
+  const pages = new Map(
     [
-      ...ProjectsSql.selectOpenColumns(
+      ...ProjectsSql.selectOpenPages(
         ctx.sql,
         by.fieldId,
-        // One of a column not asked for: an older iteration is a column because an item names it.
-        (value) => (asked(value) ? perCell : 1),
-        (value) =>
-          cell !== null && asked(value)
-            ? (Projects.parseItemCursor(cell.after) ?? undefined)
-            : undefined,
+        drawnColumns,
+        Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell)),
+        cell === null
+          ? undefined
+          : (Projects.parseItemCursor(cell.after) ?? undefined),
       ),
-    ].map(([value, c]) => [keyOf(value), c]),
+    ].map(([value, page]) => [keyOf(value), page]),
   );
-  const items = [...columns.values()]
+  const counts = new Map(
+    [...columns].map(([value, c]) => [keyOf(value), c.count]),
+  );
+  const items = [...pages.values()]
     .flatMap((c) => c.items)
     .sort((a, b) =>
       a.position === b.position ? a.itemId - b.itemId : a.position - b.position,
     );
-  // One added from another repository since the caller's reach was asked.
-  if (!reposOf(items).every((id) => readable.has(id))) return undefined;
-  const fields = fieldsWith(ctx.sql, items);
+  const fields = ProjectsSql.fieldsNaming(ctx.sql, named, items);
   checkView(fields, {
     ...view,
     verticalGroupBy: query.verticalGroupBy ?? view.verticalGroupBy,
@@ -3140,26 +3190,29 @@ function boardInOrder(
     views,
   });
   const total = ProjectsSql.countOpenItems(ctx.sql);
+  const afterOf = (key: string): string | null => {
+    const page = pages.get(key);
+    const last = page?.items.at(-1);
+    // Counted, its cards not drawn: they're all after this.
+    if (page === undefined)
+      return counts.has(key) ? Projects.START_CURSOR : null;
+    return page.more && last !== undefined ? cursorOf(last) : null;
+  };
   const groups = drawn.groups.map((g) => ({
     ...g,
     count: total,
-    cells: g.cells.map((c) => {
-      const column = columns.get(c.column);
-      const last = column?.items.at(-1);
-      return {
-        ...c,
-        count: column?.count ?? 0,
-        after:
-          column?.more === true && last !== undefined ? cursorOf(last) : null,
-      };
-    }),
+    cells: g.cells.map((c) => ({
+      ...c,
+      count: counts.get(c.column) ?? 0,
+      after: afterOf(c.column),
+    })),
   }));
   return {
     ...drawn,
     total,
     columns: drawn.columns.map((c) => ({
       ...c,
-      count: columns.get(c.key)?.count ?? 0,
+      count: counts.get(c.key) ?? 0,
     })),
     // "Load more": the one cell asked for, or no group when there's none, as the grid answers it.
     groups:
@@ -3194,7 +3247,7 @@ async function grid(
       const repos = ProjectsSql.selectRepos(ctx.sql);
       if (repos.length <= Projects.MAX_STANDING_REPOS) {
         access = await allowed(ctx, "read", repos);
-        const board = boardInOrder(ctx, access, repos, number, query);
+        const board = boardInOrder(ctx, access, number, query);
         if (board !== undefined) return board;
       }
     }

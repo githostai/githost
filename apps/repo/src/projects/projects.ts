@@ -1347,6 +1347,12 @@ function itemCursor(item: ItemVal): string {
     .replace(/=+$/, "");
 }
 
+/** The cursor before every item: a cell's whose cards a read counted and didn't draw. */
+const START_CURSOR = btoa(String(-Number.MAX_VALUE) + ":0")
+  .replace(/\+/g, "-")
+  .replace(/\//g, "_")
+  .replace(/=+$/, "");
+
 /** The place an itemCursor names; null for anything else. */
 function parseItemCursor(
   raw: string,
@@ -1418,6 +1424,12 @@ const MAX_PAGE = 100;
 const MAX_FIELDS = 50;
 /** The most options a single select has. */
 const MAX_OPTIONS = 50;
+/**
+ * The most columns a board read from open_values draws cards in: every option and "No <field>". An
+ * iteration field can have more columns, its old ones, which show their count and load their cards
+ * when asked.
+ */
+const MAX_DRAWN_COLUMNS = MAX_OPTIONS + 1;
 /** The most items a Project holds, archived included (GitHub's 50,000). */
 const MAX_ITEMS = 50_000;
 /**
@@ -1602,6 +1614,8 @@ export {
   ZOOMS,
   itemCursor,
   parseItemCursor,
+  START_CURSOR,
+  MAX_DRAWN_COLUMNS,
   COLORS,
   CUSTOM_TYPES,
   MAX_BODY,
