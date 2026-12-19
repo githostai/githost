@@ -77,6 +77,7 @@ export const BOUNDS = {
   removeBlockedBy: 3,
   reprioritizeSubIssue: 3,
   importIssue: 3,
+  linkImported: 2,
   lockIssue: 2,
   listEvents: 3 + 5,
   listTimeline: 3 + 5,
@@ -1089,12 +1090,33 @@ export async function importIssue(
   if (path === undefined || path === "") throw invalid("path is required");
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
-  const { issue, status } = await IssuesClient.importIssue(
+  const { issue, conflicts, status } = await IssuesClient.importIssue(
     collab(deps),
     repo.id,
     path,
   );
-  return { issue: await shapedIssue(deps, repo, issue), status };
+  return {
+    issue: {
+      ...(await shapedIssue(deps, repo, issue)),
+      ...(conflicts.length === 0 ? {} : { import_conflicts: conflicts }),
+    },
+    status,
+  };
+}
+
+/**
+ * `POST /repos/:owner/:repo/issues/import/links {part, after}` (githost's): a page of paths to issue
+ * files made references, by a repository admin. 2 calls.
+ */
+export async function linkImported(
+  deps: Deps,
+  owner: string,
+  name: string,
+  b: Body,
+) {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  return await IssuesClient.linkImported(collab(deps), repo.id, b);
 }
 
 /**
@@ -1427,11 +1449,7 @@ async function linkedElsewhere(
   const ids = [
     ...new Set(
       events.flatMap((e) =>
-        "repoId" in e.data &&
-        e.data.repoId !== undefined &&
-        e.data.repoId !== repo.id
-          ? [e.data.repoId]
-          : [],
+        "repoId" in e.data && e.data.repoId !== repo.id ? [e.data.repoId] : [],
       ),
     ),
   ].slice(0, MAX_OTHER_REPOS);

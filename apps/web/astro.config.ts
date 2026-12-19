@@ -144,7 +144,7 @@ const serviceWorker = (): AstroIntegration => {
 export default defineConfig({
   output: "server",
   // Prerender in Node: /docs pages are built from files, and workerd's prerender server can't
-  // start in agents' sandboxes. lib/api.ts loads cloudflare:workers only when it calls the API.
+  // start in agents' sandboxes.
   adapter: cloudflare({
     imageService: "passthrough",
     prerenderEnvironment: "node",
