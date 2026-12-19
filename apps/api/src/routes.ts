@@ -259,9 +259,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/admin/pitr",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2). 200 {object, name, bookmark, undo}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment.",
+      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2), and an account's /pitr/ended (at most 2). 200 {object, name, bookmark, undo, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment.",
   },
   {
     aspect: "admin",

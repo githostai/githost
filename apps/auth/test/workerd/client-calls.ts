@@ -97,6 +97,11 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.restartAccount(access, ref);
   },
+  "POST /pitr/ended": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AccountClient.endPitr(access, ref);
+  },
   "POST /verify": (
     f: Fixture<Credential.VerifyBody, unknown>,
     sent: Sent[],
@@ -948,7 +953,7 @@ const CALLS = {
     sent: Sent[],
   ) => BudgetClient.askBelow(account(f, sent), refOf(f), f.body),
   "POST /budget/below/spend": (
-    f: Fixture<Budget.BelowSpendBody, Budget.BelowAnswer>,
+    f: Fixture<Budget.BelowSpendBody, Budget.BelowSpendAnswer>,
     sent: Sent[],
   ) => BudgetClient.spendBelow(account(f, sent), refOf(f), f.body),
   "GET /budget/used": (f: AnyFixture, sent: Sent[]) => {
