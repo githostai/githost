@@ -1,7 +1,7 @@
 // A session's transcript, read as a conversation (the session page; docs/api/runners.md,
 // "Transcripts"). Who spoke leads each entry: whoever started the session and what they asked, the
-// messages githost delivered to it, and the agent's own words, each rendered as the Markdown it is
-// by the renderer issues use (the server renders it: lib/account/transcript-view.ts). What the
+// messages githost delivered to it, and the agent's own words, each drawn as the Markdown it is
+// (on the server: lib/account/transcript-view.ts). What the
 // agent did between its words (its tools, its thinking) is one quiet, folded line, opened when
 // someone wants it; what came of it on githost (a push, a comment, a review) sits after the words
 // it followed, by githost's clock, and links to what it made.
@@ -14,6 +14,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ICONS } from "../components/icons";
 import { lookOf } from "../components/states";
+import { agentWord } from "../lib/account/agent-state";
 import type { SessionTick } from "../lib/account/sessions";
 import type { TranscriptRows } from "../lib/account/transcript-view";
 import { critter } from "../lib/critters";
@@ -47,6 +48,8 @@ interface Props {
   /** A wake was asked for and not yet taken: stored as asleep until its runner starts it, it's said as
    *  starting (lib/account/woken-from.ts wokenWhen), and a poll's "asleep" doesn't undo that. */
   waking?: boolean;
+  /** Opened for its latest words (`?latest=1`): it goes to its end. */
+  latest?: boolean;
   /** The first chunk, read and rendered on the server. */
   first: TranscriptRows;
   /** It starts past the conversation's start. */
@@ -315,7 +318,7 @@ function Delivery({ r }: { r: Extract<Row, { kind: "delivery" }> }) {
 
 // ---- what it did between its words ----
 
-/** "Ran 4 commands, read 3 files, and used issue and send": a run of steps in a line. */
+/** "Ran 4 commands, read 3 files, sent a message, used issue": a run of steps in a line. */
 function stepsWords(steps: readonly Step[]): string {
   const tools = steps.filter((s): s is Tool => s.kind === "tool");
   const count = (names: string[]) =>
@@ -329,7 +332,11 @@ function stepsWords(steps: readonly Step[]): string {
   if (read > 0) said.push(`read ${n(read, "file", "files")}`);
   const edited = count(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
   if (edited > 0) said.push(`edited ${n(edited, "file", "files")}`);
+  const sent = count(["send"]);
+  if (sent > 0)
+    said.push(sent === 1 ? "sent a message" : `sent ${sent} messages`);
   const known = new Set([
+    "send",
     "Bash",
     "Read",
     "Grep",
@@ -506,8 +513,10 @@ export default function Transcript(p: Props) {
   useEffect(() => {
     setHydrated(true);
     target.current = location.hash.slice(1);
-    // A live session opened at its start is read from the top; the tail follows once they reach the end.
-    following.current = false;
+    // A live session opened at its start is read from the top; the tail follows once they reach the
+    // end. Opened for its latest words, it goes to them.
+    following.current = p.latest === true;
+    toEnd.current = p.latest === true;
     const onScroll = () => {
       following.current = atBottom();
       if (!following.current) toEnd.current = false;
@@ -664,16 +673,25 @@ export default function Transcript(p: Props) {
     // One loop for the page's life: it reads the session's first state, and stops itself once the session has ended.
   }, []);
 
-  // The page's header names the state too (server-rendered StateLabel #ss-state): keep it true.
+  // The page names the state too, server-rendered: the agent's header for its current session
+  // (#ah-state, in the agent's own words), the session's head for any other (#ss-state). Keep it true.
   const firstState = useRef(p.state);
   useEffect(() => {
     if (state === firstState.current) return;
     firstState.current = state;
-    const label = document.getElementById("ss-state");
+    const own = document.getElementById("ss-state");
+    const label = own ?? document.getElementById("ah-state");
     if (label === null) return;
-    const l = lookOf(state, "session");
+    const said = own !== null ? { state } : agentWord(state);
+    const l = lookOf(said.state, "session");
     label.className = label.className.replace(/label-\w+/, `label-${l.v}`);
-    label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${l.word ?? state}`;
+    label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${said.label ?? l.word ?? state}`;
+    if (own !== null) return;
+    // What the header said beside the old state (since when, on what, Wake) was that state's.
+    for (const x of label.closest(".ah-state")?.children ?? [])
+      if (!x.contains(label)) (x as HTMLElement).hidden = true;
+    const wake = document.querySelector<HTMLElement>(".ah-wake");
+    if (wake !== null) wake.hidden = state !== "asleep";
   }, [state]);
 
   // Where the page after this one starts, and when this one's last row was: an act between the two

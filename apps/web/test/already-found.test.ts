@@ -13,7 +13,7 @@ const thrownBy = (signedIn: boolean, e: Error) =>
     (x: unknown) => x,
   );
 
-test("a 404, and a stranger's 401, are the read's failure", async () => {
+void test("a 404, and a stranger's 401, are the read's failure", async () => {
   for (const [signedIn, e] of [
     [false, new ApiError(404, "repository not found")],
     [true, refused(404)],
@@ -27,7 +27,7 @@ test("a 404, and a stranger's 401, are the read's failure", async () => {
   }
 });
 
-test("anything else is thrown as it came", async () => {
+void test("anything else is thrown as it came", async () => {
   for (const [signedIn, e] of [
     [true, refused(401)],
     [false, refused(403)],

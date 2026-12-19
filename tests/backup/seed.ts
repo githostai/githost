@@ -370,7 +370,12 @@ export async function seed({
   // that makes one (POST /api/v3/users/:agent/tokens), so the snapshot reads with bot-b's own.
 
   // ---- An organization with a team ----
-  await api("POST", "/api/orgs", { login: "uporg" }, hal.token); // hal becomes its owner
+  await api(
+    "POST",
+    "/api/v3/admin/organizations",
+    { login: "uporg" },
+    hal.token,
+  ); // hal becomes its owner
   // An administrator adds a member directly (main's hal invited, and ada accepted). On the system
   // org membership is a person's: an agent reaches an org through its person, or is the org's own.
   for (const who of ["ada"])
@@ -379,14 +384,33 @@ export async function seed({
       `/api/admin/orgs/uporg/members/${encodeURIComponent(who)}`,
       { role: "member" },
     );
-  await api("POST", "/api/orgs/uporg/teams", { name: "core" }, hal.token);
+  await api("POST", "/api/v3/orgs/uporg/teams", { name: "core" }, hal.token);
   for (const who of ["ada"])
     await api(
       "PUT",
-      `/api/orgs/uporg/teams/core/members/${encodeURIComponent(who)}`,
-      {},
+      `/api/v3/orgs/uporg/teams/core/memberships/${encodeURIComponent(who)}`,
+      { role: "member" },
       hal.token,
     );
+  // uporg's own agent, retired while still a member and on the team: both lists go on naming it, and a
+  // backup has nobody to give its place back to.
+  const oldHand = "uporg%2Fold-hand";
+  await api(
+    "POST",
+    "/api/v3/orgs/uporg/agents",
+    { name: "old-hand" },
+    hal.token,
+  );
+  await api("PUT", `/api/admin/orgs/uporg/members/${oldHand}`, {
+    role: "member",
+  });
+  await api(
+    "PUT",
+    `/api/v3/orgs/uporg/teams/core/memberships/${oldHand}`,
+    { role: "member" },
+    hal.token,
+  );
+  await api("POST", `/api/v3/users/${oldHand}/retire`, {}, hal.token);
   m.org = {
     login: "uporg",
     owners: ["hal"],
@@ -431,12 +455,10 @@ export async function seed({
       );
   }
   await api("POST", "/api/v3/orgs/uporg/repos", { name: "svc" }, hal.token);
-  // GitHub's PUT /orgs/:org/teams/:t/repos/:o/:r 401s on the system today (plat-fetch has it); the
-  // team's grant goes through the path a restore uses.
   await api(
     "PUT",
-    `/api/repos/${encodeURIComponent("uporg/svc")}/teams/core`,
-    { role: "write" },
+    "/api/v3/orgs/uporg/teams/core/repos/uporg/svc",
+    { permission: "push" },
     hal.token,
   );
   const upa: SeedRepo = {

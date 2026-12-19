@@ -708,6 +708,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
 };
 
 const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
+  link: {
+    f: RunnerF.link,
+    call: (sent) => CALLS["POST /runner/link"](RunnerF.link, sent),
+  },
   register: {
     f: RunnerF.register,
     call: (sent) => CALLS["POST /runners"](RunnerF.register, sent),
@@ -799,6 +803,14 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
   pickNotOwned: {
     f: RunnerF.pickNotOwned,
     call: (sent) => CALLS["POST /runners/pick"](RunnerF.pickNotOwned, sent),
+  },
+  placeSet: {
+    f: RunnerF.placeSet,
+    call: (sent) => CALLS["PUT /places/:agentId"](RunnerF.placeSet, sent),
+  },
+  placeNotOwned: {
+    f: RunnerF.placeNotOwned,
+    call: (sent) => CALLS["GET /places/:agentId"](RunnerF.placeNotOwned, sent),
   },
 };
 

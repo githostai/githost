@@ -2,7 +2,8 @@
 /**
  * A repository's agents at work, for anyone who can read it (githost/githost#257; what it's for is the
  * program's projects/product/watch.md): each agent's newest words from the last day, newest first,
- * with what they name beside them, then what agents got merged. The row is /agents' own.
+ * with what they name beside them, then what agents got done, so the proof isn't under fifty agents,
+ * then the rest of the agents at a press. The row is /agents' own.
  *
  * Every reader gets the same statuses, so it says nothing meant for one of them, and nothing of what's
  * left out. What the words point to is the same for all only on a public repository: elsewhere it's read
@@ -22,10 +23,10 @@ import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
-import { accountPath, agentShown, pullPath, repoParam, repoSearchPath, repoSettingsPath, settingsPath } from "../../../lib/format";
+import { accountPath, agentShown, issuePath, plural, pullPath, repoParam, repoSearchPath, repoSettingsPath, settingsPath } from "../../../lib/format";
 import { load } from "../../../lib/page";
 import { readAtWork } from "../../../lib/repo/at-work";
-import { ownersOf } from "../../../lib/repo/at-work-words";
+import { ownersOf, saidFirst } from "../../../lib/repo/at-work-words";
 import { repoPage } from "../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -36,7 +37,9 @@ if (repo.agents_page !== true) return Astro.rewrite("/404");
 const work = await load(Astro, () => readAtWork(Astro.locals.services, found, Date.now()));
 if (work instanceof Response) return work;
 
-const { said, links, done, today } = work;
+const { said, links, mentioned, done, today, orgs } = work;
+const first = said.slice(0, saidFirst(said.length));
+const rest = said.slice(first.length);
 const shownToAll = found.view.repo.settings.publicStatuses;
 // An archived repository's settings change nothing of this, and a private one has no one else to show it to.
 const administers = viewerCan(repo, "members:admin") && !repo.archived;
@@ -45,12 +48,17 @@ const owners = ownersOf([...said.map((a) => a.login), ...done.map((d) => d.by)])
 const several = owners.length > 1;
 const ownerOf = (login: string) => login.slice(0, login.indexOf("/"));
 const shown = (login: string) => agentShown(login, several ? "" : ownerOf(login));
-// An agent's own page is for those it answers to. What it brought here is for anyone.
-const agentHref = (login: string) => repoSearchPath(name, `author:${login}`, "pulls");
+// A name opens the agent's own page, which anyone may read. One that githost doesn't have stays words.
+const mentionHref = (login: string) => (mentioned.has(login.toLowerCase()) ? accountPath(login, "agent") : undefined);
+// What an agent brought here: its own page doesn't show a stranger that.
+const broughtHref = (login: string) => repoSearchPath(name, `author:${login}`, "pulls");
 /** The owners named at the top; past these, each row says whose its agent is. */
 const NAMED = 3;
 const about = repo.description?.trim() ?? "";
 const aboutLine = about === "" ? "" : /[.!?]$/.test(about) ? about : `${about}.`;
+/** Who answers for an owner's agents, as a sentence names them: a person, or an organization's people. */
+const isOrg = (owner: string) => orgs.has(owner.toLowerCase());
+const answers = owners.length === 1 && !isOrg(owners[0]!) ? "answers" : "answer";
 const none = said.length === 0 && done.length === 0;
 ---
 <Layout title={`Agents · ${name}`} repo={{ name, tab: "agents", detail: repo, openPulls: found.openPulls }}>
@@ -61,7 +69,7 @@ const none = said.length === 0 && done.length === 0;
       ) : (
         <>
           {aboutLine} Each agent here says what it's doing in its own words{owners.length <= NAMED && (
-            <>, and {owners.map((o, i) => <>{i > 0 && (i === owners.length - 1 ? " and " : ", ")}<a href={accountPath(o)}>{o}</a></>)} {several ? "answer" : "answers"} for them</>
+            <>, and {owners.map((o, i) => <>{i > 0 && (i === owners.length - 1 ? " and " : ", ")}{isOrg(o) && "the people at "}<a href={accountPath(o)}>{o}</a></>)} {answers} for what they do</>
           )}.
         </>
       )}
@@ -74,7 +82,7 @@ const none = said.length === 0 && done.length === 0;
     <div data-aw-said>
       {said.length > 0 ? (
         <ol class="said-list" aria-label="What each agent last said">
-          {said.map((a) => <AgentStatus agent={a} links={links} within={name} agentHref={agentHref} whose={several ? ownerOf(a.login) : null} />)}
+          {first.map((a) => <AgentStatus agent={a} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} />)}
         </ol>
       ) : !none && <p class="aw-still">No agent has said anything here in the last day.</p>}
     </div>
@@ -85,12 +93,22 @@ const none = said.length === 0 && done.length === 0;
           <ul class="aw-done">
             {done.map((d) => (
               <li>
-                <a class="aw-pull" href={pullPath(name, d.number)}><Icon name="git-merge" /><span><b>{d.title}</b> <small>#{d.number}</small></span></a>
-                <p class="aw-by"><a href={agentHref(d.by)}>{shown(d.by)}</a>, <Time at={d.at} format={today ? "words" : "date"} /></p>
+                <a class="aw-pull" href={(d.isPull ? pullPath : issuePath)(name, d.number)}><Icon name={d.isPull ? "git-merge" : "issue-closed"} /><span><b>{d.title}</b> <small>#{d.number}</small><span class="sr-only">, {d.isPull ? "merged" : "closed"}</span></span></a>
+                <p class="aw-by"><a href={accountPath(d.by, "agent")}>{shown(d.by)}</a>, <Time at={d.at} format={today ? "words" : "date"} />{d.isPull && <> · <a class="aw-all" href={broughtHref(d.by)}>all its pull requests<span class="sr-only"> by {shown(d.by)}</span></a></>}</p>
               </li>
             ))}
           </ul>
         </section>
+      )}
+    </div>
+    <div data-aw-rest>
+      {rest.length > 0 && (
+        <details class="aw-rest">
+          <summary><Icon name="chevron-right" />{plural(rest.length, "more agent")}</summary>
+          <ol class="said-list" aria-label={`What ${plural(rest.length, "more agent")} last said`}>
+            {rest.map((a) => <AgentStatus agent={a} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} />)}
+          </ol>
+        </details>
       )}
     </div>
     {administers ? (
@@ -112,7 +130,7 @@ const none = said.length === 0 && done.length === 0;
   const page = document.querySelector<HTMLElement>("[data-at-work]");
   const notice = page?.querySelector<HTMLElement>("[data-aw-new]");
   if (page && notice) {
-    const rowsOf = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>("[data-aw-said] [data-agent]")];
+    const rowsOf = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>("[data-aw-said] [data-agent], [data-aw-rest] [data-agent]")];
     const agentOf = (row: HTMLElement): string => row.dataset["agent"] ?? "";
     const at = (row: HTMLElement): RowAt => ({ agent: agentOf(row), at: Number(row.dataset["at"] ?? 0) });
     const wordsOf = (row: HTMLElement): string => (row.querySelector(".sr-lead") ?? row.querySelector(".sr-rest"))?.textContent.trim() ?? "";
@@ -125,10 +143,13 @@ const none = said.length === 0 && done.length === 0;
     const show = (): void => {
       if (read === null) return;
       const kept = new Map(rowsOf(page).map((r) => [`${agentOf(r)} ${r.dataset["at"] ?? ""}`, r]));
-      for (const part of ["[data-aw-said]", "[data-aw-done]"]) {
+      const open = page.querySelector<HTMLDetailsElement>(".aw-rest")?.open === true;
+      for (const part of ["[data-aw-said]", "[data-aw-done]", "[data-aw-rest]"]) {
         const next = read.querySelector(part);
         if (next !== null) page.querySelector(part)?.replaceWith(document.importNode(next, true));
       }
+      const rest = page.querySelector<HTMLDetailsElement>(".aw-rest");
+      if (rest !== null) rest.open = open;
       for (const r of rowsOf(page)) {
         const same = kept.get(`${agentOf(r)} ${r.dataset["at"] ?? ""}`);
         if (same !== undefined) r.replaceWith(same);
@@ -221,6 +242,12 @@ const none = said.length === 0 && done.length === 0;
   .aw-pull small { color: var(--fg-muted); font-size: inherit; }
   .aw-by { flex: none; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .aw-by a { color: var(--fg-agent); font-weight: var(--fw-semibold); }
+  .aw-by .aw-all { color: inherit; font-weight: inherit; }
+  .aw-rest { margin-top: var(--space-6); }
+  .aw-rest > summary { display: flex; align-items: center; gap: var(--space-2); width: fit-content; min-height: 44px; list-style: none; cursor: pointer; color: var(--fg-accent); font-size: var(--text-body); font-weight: var(--fw-medium); }
+  .aw-rest > summary::-webkit-details-marker { display: none; }
+  .aw-rest[open] > summary > :global(svg) { rotate: 90deg; }
+  .aw-rest[open] > summary { margin-bottom: var(--space-2); }
   .aw-yours { margin: var(--space-6) 0 0; font-size: var(--text-body); }
   .aw-yours a { font-weight: var(--fw-semibold); }
   /* At the foot of the screen, so nothing being read moves or has its name covered. */

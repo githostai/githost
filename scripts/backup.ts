@@ -121,6 +121,26 @@ interface Member {
   login: string;
   role?: string;
 }
+/** A member as an organization's lists answer it: a retired account stays one, and `login` is null for an id the directory can't name. */
+interface ListedMember {
+  id: number;
+  login: string | null;
+  role: string;
+  retired: boolean;
+}
+/**
+ * Those who can come back. The accounts file holds only live accounts, and a retired one's login may be
+ * another's by now, which would take the retired one's role. One with no name may be live, so it's said.
+ */
+const restorable = (rows: readonly ListedMember[]): Member[] =>
+  rows.flatMap(({ id, login, role, retired }) => {
+    if (retired) return [];
+    if (login !== null) return [{ login, role }];
+    log(
+      `accounts: an organization's member (account ${String(id)}) has no name in the directory, so this backup leaves it out`,
+    );
+    return [];
+  });
 interface Team {
   slug: string;
   name: string;
@@ -1508,10 +1528,11 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
         else await r.arrayBuffer();
       }
       if (a.type === "Organization") {
-        const org = `/api/orgs/${encodeURIComponent(a.login)}`;
-        // Every page, `after` the last row's key, until one comes back empty: a page can be
-        // shorter than asked (100 at most) with more to come.
-        const all = async <T>(path: string, key: (t: T) => string) => {
+        const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
+        // Every page, `after` the last row's id, until one comes back empty: a page can be
+        // shorter than asked (100 at most) with more to come. An id stays one account's or team's
+        // whatever it's called, and whether or not it's retired.
+        const all = async <T extends { id: number }>(path: string) => {
           const rows: T[] = [];
           for (let after = ""; ;) {
             const page = await c.json<T[]>(
@@ -1521,18 +1542,18 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
             const last = page.at(-1);
             if (last === undefined) return rows;
             rows.push(...page);
-            after = key(last);
+            after = String(last.id);
           }
         };
-        a.members = await all<Member>(`${org}/members`, (m) => m.login);
+        a.members = restorable(await all<ListedMember>(`${org}/members`));
         a.teams = [];
-        for (const t of await all<{ slug: string; name: string }>(
+        for (const t of await all<{ id: number; slug: string; name: string }>(
           `${org}/teams`,
-          (t) => t.slug,
         )) {
-          const members = await all<{ login: string; role?: string }>(
-            `${org}/teams/${encodeURIComponent(t.slug)}/members`,
-            (m) => m.login,
+          const members = restorable(
+            await all<ListedMember>(
+              `${org}/teams/${encodeURIComponent(t.slug)}/members`,
+            ),
           );
           a.teams.push({
             slug: t.slug,
@@ -1658,14 +1679,12 @@ export async function restoreAccounts(
     await step(a, "create", async () => {
       const ok =
         a.type === "Organization"
-          ? await create(a, "/api/orgs", {
+          ? await create(a, "/api/admin/orgs", {
+              // With no owner yet: its members come back in a later step, its owners among them.
               login: a.login,
               fullName: a.name,
               bio: a.bio,
               baseRole: a.baseRole,
-              // None yet: its members come back in a later step, its owners among them.
-              owners: [],
-              restore: true,
             })
           : await create(a, "/api/principals", {
               name: a.login,
@@ -1706,7 +1725,7 @@ export async function restoreAccounts(
   );
   for (const a of all) {
     if (!fresh.has(a.login)) continue;
-    const org = `/api/orgs/${encodeURIComponent(a.login)}`;
+    const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
     // People first: a person's agent is a member only while they are. An agent owns no organization,
     // so one an older backup has as an owner comes back as a member, and the report says so.
     const isAgent = (login: string): boolean => agents.has(login.toLowerCase());
@@ -1715,11 +1734,9 @@ export async function restoreAccounts(
     )) {
       const demoted = m.role === "owner" && isAgent(m.login);
       await step(a, `member ${m.login}`, () =>
-        c.json(
-          "PUT",
-          `/api/admin/orgs/${encodeURIComponent(a.login)}/members/${encodeURIComponent(m.login)}`,
-          { body: { role: demoted ? "member" : m.role } },
-        ),
+        c.json("PUT", `${org}/members/${encodeURIComponent(m.login)}`, {
+          body: { role: demoted ? "member" : m.role },
+        }),
       );
       if (demoted)
         failed.push({
@@ -1741,7 +1758,7 @@ export async function restoreAccounts(
           c.json(
             "PUT",
             `${org}/teams/${encodeURIComponent(t.slug)}/members/${encodeURIComponent(l)}`,
-            maintainers.has(l) ? { body: { role: "maintainer" } } : undefined,
+            { body: maintainers.has(l) ? { role: "maintainer" } : {} },
           ),
         );
     }
@@ -1782,13 +1799,11 @@ export async function restoreAccounts(
   const ownOrg = read.find((a) => own(a) && a.type === "Organization");
   if (ownOrg !== undefined)
     await step(ownOrg, "create", async () => {
-      await create(ownOrg, "/api/orgs", {
+      await create(ownOrg, "/api/admin/orgs", {
         login: ownOrg.login,
         fullName: ownOrg.name,
         bio: ownOrg.bio,
         baseRole: ownOrg.baseRole,
-        owners: [],
-        restore: true,
       });
       leftOut.splice(leftOut.indexOf(ownOrg.login), 1);
     });
@@ -1947,10 +1962,8 @@ export async function regrant(
     await c
       .json(
         "PUT",
-        `/api/repos/${encodeURIComponent(at)}/teams/${encodeURIComponent(g.slug)}`,
-        {
-          body: { role: g.role },
-        },
+        `/api/admin/orgs/${encodeURIComponent(where.owner)}/teams/${encodeURIComponent(g.slug)}/repos/${encodeURIComponent(where.name)}`,
+        { body: { role: g.role } },
       )
       .catch((e: unknown) => failed.push({ team: g.slug, error: message(e) }));
   return failed;
@@ -2550,6 +2563,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         name: string;
         undo: string;
         missing_packs?: unknown[];
+        warning?: string;
       }>("POST", "/api/admin/pitr", {
         body: {
           object: a,
@@ -2562,6 +2576,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       log(
         `recovered ${r.object} ${r.name}. To undo: pnpm backup pitr ${a} ${b} --bookmark ${r.undo}`,
       );
+      if (r.warning !== undefined) log(`WARNING: ${r.warning}`);
       if (r.missing_packs !== undefined && r.missing_packs.length > 0)
         log(
           `WARNING: ${r.missing_packs.length} packs the recovered refs need are gone from R2; restore this repository from its export instead`,

@@ -191,8 +191,6 @@ describe("a backup's token on api", () => {
       ["DELETE", `/api/admin/projects/7/restore/${ID}`],
       ["POST", "/api/admin/projects/seven/export"],
       ["DELETE", "/api/admin/projects/7"],
-      // A repository is named `owner/name`, and no other way.
-      ["POST", "/api/repos/acme%2Fpin/export"],
     ] as const) {
       const w = fakeWorld();
       const r = await call(w, method, path, {
@@ -204,6 +202,18 @@ describe("a backup's token on api", () => {
         w.sent.filter((s) => s.to !== "directory" && s.to !== "auth"),
       ).toEqual([]);
     }
+  });
+
+  it("finds no export at a repository's name written as one segment", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "POST", "/api/repos/acme%2Fpin/export", {
+      auth: "Bearer " + w.accounts.backup.token,
+      body: {},
+    });
+    expect(r.status).toBe(404);
+    expect(
+      w.sent.filter((s) => s.to !== "directory" && s.to !== "auth"),
+    ).toEqual([]);
   });
 
   it("is refused by GraphQL, a read and a write alike", async () => {

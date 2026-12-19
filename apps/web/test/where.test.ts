@@ -1,0 +1,166 @@
+// Where an agent runs, as its forms offer it and its page says it (lib/where.ts).
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  choiceOf,
+  firstPick,
+  heldIn,
+  nextPlace,
+  overflowWords,
+  placeWords,
+  whereChoices,
+  whereOf,
+  type ClaudeHere,
+  type WhereRunner,
+} from "../src/lib/where.ts";
+
+const runner = (id: string, name: string, online: boolean): WhereRunner => ({
+  id,
+  name,
+  kind: "local",
+  capacity: 2,
+  online,
+});
+const studio = runner("r1", "studio", false);
+const laptop = runner("r2", "laptop", true);
+const claude = (
+  credential: NonNullable<ClaudeHere["credential"]>,
+): ClaudeHere => ({ containers: true, credential });
+const kept = claude({ state: "kept" });
+
+const offered = (
+  runners: readonly WhereRunner[],
+  here: ClaudeHere | null,
+  maySet = true,
+) =>
+  whereChoices({
+    runners,
+    claude: here,
+    maySet,
+    whose: "your",
+    starting: true,
+  });
+
+void describe("what a form offers", () => {
+  void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {
+    assert.deepEqual(
+      offered([studio, laptop], kept).map((c) => [c.value, c.label]),
+      [
+        ["computer", "On any of your computers"],
+        ["githost", "On githost"],
+        [
+          "computer-or-githost",
+          "On any of your computers, or on githost when they’re off or full",
+        ],
+        ["r2", "On laptop"],
+        ["r1", "On studio"],
+      ],
+    );
+    assert.deepEqual(
+      offered([studio], kept).map((c) => [c.value, c.label]),
+      [
+        ["githost", "On githost"],
+        [
+          "computer-or-githost:r1",
+          "On studio, or on githost when it’s off or full",
+        ],
+        ["r1", "On studio"],
+      ],
+    );
+  });
+
+  void it("leaves out what can't be had: githost with no credential to set, the both without a computer", () => {
+    const none = claude({ state: "none" });
+    assert.deepEqual(
+      offered([studio], none, false).map((c) => c.value),
+      ["r1"],
+    );
+    assert.deepEqual(
+      offered([], kept).map((c) => c.value),
+      ["githost"],
+    );
+    assert.deepEqual(offered([], null), []);
+    // Whoever may set the credential is told what's missing, on both lines that need it.
+    const [githost, both] = offered([studio], none);
+    assert.match(githost?.detail ?? "", /^Once your Claude API key is set/);
+    assert.match(both?.detail ?? "", /once your Claude API key is set/);
+    const [named] = offered(
+      [studio],
+      claude({ state: "not-chosen", secret: "ANTHROPIC_API_KEY" }),
+    );
+    assert.match(named?.detail ?? "", /^Once ANTHROPIC_API_KEY is for it/);
+  });
+});
+
+void describe("a choice", () => {
+  void it("goes through a form and back", () => {
+    for (const where of [
+      "githost",
+      "computer",
+      "r1",
+      "computer-or-githost",
+      "computer-or-githost:r1",
+    ]) {
+      const choice = choiceOf(where);
+      assert.ok(choice !== null);
+      assert.equal(whereOf(choice), where);
+    }
+    assert.equal(choiceOf(""), null);
+  });
+
+  void it("marks the line for a computer or else githost, whichever computer it named", () => {
+    const choices = offered([studio, laptop], kept);
+    const both = { place: "computer-or-githost", runner: "r1" } as const;
+    assert.equal(heldIn(choices, both), "computer-or-githost");
+    assert.equal(heldIn(choices, { place: "computer", runner: "r1" }), "r1");
+    // Any of them, or one that's gone: any of them. With one computer, it.
+    const any = { place: "computer", runner: null } as const;
+    const gone = { place: "computer", runner: "r9" } as const;
+    for (const held of [any, gone]) {
+      assert.equal(heldIn(choices, held), "computer");
+      assert.equal(heldIn(offered([studio], kept), held), "r1");
+      // No computer to be had: nothing is marked, githost least of all.
+      assert.equal(heldIn(offered([], kept), held), null);
+    }
+    assert.equal(heldIn(choices, null), null);
+  });
+
+  void it("starts, with nobody having chosen, as any of several computers, whichever the viewer last used", () => {
+    const two = offered([studio, laptop], kept);
+    assert.equal(firstPick(two, null), "computer");
+    assert.equal(firstPick(two, "r1"), "computer");
+    assert.equal(firstPick(two, "githost"), "githost");
+    assert.equal(firstPick(offered([studio], kept), null), "r1");
+    assert.equal(firstPick(offered([], kept), "r1"), "githost");
+    assert.equal(firstPick([], null), null);
+  });
+
+  void it("that nobody made goes back to its computer, else to githost with a credential, else to a computer", () => {
+    const two = offered([studio, laptop], kept);
+    assert.equal(nextPlace(two, kept, true), "computer");
+    assert.equal(nextPlace(two, kept, false), "githost");
+    const none = claude({ state: "none" });
+    assert.equal(nextPlace(offered([studio], none), none, false), "r1");
+    assert.equal(nextPlace(offered([], none), none, false), null);
+  });
+
+  void it("is said in words", () => {
+    const words = (where: string): string => {
+      const choice = choiceOf(where);
+      assert.ok(choice !== null);
+      return placeWords(choice, [studio], "your");
+    };
+    assert.equal(words("r1"), "on studio");
+    assert.equal(words("githost"), "on githost");
+    assert.equal(words("computer"), "on studio");
+    assert.equal(
+      placeWords({ place: "computer", runner: null }, [studio, laptop], "your"),
+      "on any of your computers",
+    );
+    assert.equal(
+      words("computer-or-githost:r1"),
+      "on studio, or on githost when it’s off or full",
+    );
+    assert.equal(overflowWords("full"), "because its computer was full");
+  });
+});
