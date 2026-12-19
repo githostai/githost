@@ -31,6 +31,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import * as Rules from "./fixtures/rules.ts";
 import {
+  ALL_WRITE,
   AGENT,
   OTHER,
   OWNER,
@@ -2764,7 +2765,7 @@ describe("pulls: a list by number, with each pull's status", () => {
       { numbers, state: "all", status: true },
       30,
     );
-    const status = MergeOps.listedStatus(on, page.items, true);
+    const status = MergeOps.listedStatus(on, page.items, true, ALL_WRITE);
     return { page, status, rows: meter.rows() };
   };
 
@@ -2802,7 +2803,7 @@ describe("pulls: a list by number, with each pull's status", () => {
     const out = await withCollab((access) => {
       const pull = open(access);
       Rules.put(access.context.sql, "main", Protection.MIGRATED, OWNER, T0);
-      const before = MergeOps.standing(access, pull.number);
+      const before = MergeOps.standing(access, pull.number, ALL_WRITE);
       PullsOps.submitReview(
         access,
         acting(OTHER, "write"),
@@ -2810,7 +2811,10 @@ describe("pulls: a list by number, with each pull's status", () => {
         { event: "APPROVE" },
         T0 + 1,
       );
-      return { before, after: MergeOps.standing(access, pull.number) };
+      return {
+        before,
+        after: MergeOps.standing(access, pull.number, ALL_WRITE),
+      };
     });
     expect(out.before).toMatchObject({
       decision: "review_required",
