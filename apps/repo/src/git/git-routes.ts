@@ -282,7 +282,11 @@ function waitLines(
   return new Response(readable, { headers: { "Content-Type": LINES } });
 }
 
-/** The advertisement: the refs a client sees, HEAD, and what repo adds to git's capabilities. */
+/**
+ * The advertisement: the refs a client sees, HEAD, and what repo adds to git's capabilities. A push
+ * isn't told of pull requests' heads, as GitHub hides them from one: it can't write them, and there's
+ * one for every pull request there has been.
+ */
 async function refs(
   access: Repo.ContextAccess,
   req: RefsRequest,
@@ -300,13 +304,17 @@ async function refs(
   const target = "refs/heads/" + entity.defaultBranch;
   return {
     head: { target, oid: RefsSql.select(sql, target)?.oid ?? null },
-    refs: GitSql.selectAdvertised(
-      sql,
-      entity.repoId,
-      req.refPrefixes,
-      req.peel,
-      !push,
-    ),
+    refs: push
+      ? RefsSql.selectForPush(sql).map(({ name, oid, peeled }) =>
+          req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
+        )
+      : GitSql.selectAdvertised(
+          sql,
+          entity.repoId,
+          req.refPrefixes,
+          req.peel,
+          true,
+        ),
     capabilities: push ? [...RECEIVE_CAPABILITIES] : [],
   };
 }

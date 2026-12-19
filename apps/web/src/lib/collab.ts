@@ -363,6 +363,8 @@ export interface IssueEvent {
       title: string;
       html_url: string;
       repository: { full_name: string };
+      /** Who opened it; absent for one in another repository. */
+      user?: User;
       pull_request?: { url: string; merged_at?: string | null };
       state?: "open" | "closed";
       state_reason?: string | null;

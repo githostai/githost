@@ -49,10 +49,12 @@ interface Props {
   required?: RequiredCheck[];
   /** The viewer may change it (its author, or triage): a draft offers "Ready for review". */
   canDraft?: boolean;
+  /** The repository is archived: nobody can merge. */
+  archived?: boolean;
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
   canUpdate?: boolean;
 }
-const { repo, pull, reviews, can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, canUpdate = false } = Astro.props;
+const { repo, pull, reviews, can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
 const REF = "\u0000";
@@ -131,6 +133,8 @@ const conflict = pull.mergeable === false;
 // What of the rule merging now would skip: the viewer may, so it's offered, as an act of its own.
 const skips = can.ok ? (pull.merge_bypass ?? []) : [];
 const met = can.ok && skips.length === 0;
+// Nothing about the pull request holds it: only this viewer can't merge. It's said as it is, never as blocked.
+const free = !can.ok && !archived && pull.merge_blockers?.length === 0 && !pull.draft && pull.mergeable === true;
 // "Other branches changing these files" (V3 overlap): at most 3 groups, then "and N more"; 3 paths each, then "+N".
 const alsoShown = overlaps.slice(0, 3);
 const alsoRest = overlaps.length - alsoShown.length;
@@ -163,10 +167,10 @@ const failing = !conflict && checksFailing(pull);
 // Mergeable, but not all well: a check that didn't succeed, or changes asked for, where no rule here
 // requires otherwise. GitHub says which, rather than "Ready to merge" in green over a red row.
 const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled" || c.conclusion === "action_required") || statuses.some((x) => x.state === "failure" || x.state === "error");
-const caveat = !met || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
-const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : "Merging is blocked";
-const tone = caveat !== null ? "wait" : met ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
+const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
+const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : "Merging is blocked";
+const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";
+const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind: a branch of this repository that merges cleanly.
 // A fork's head is updated in the fork, and one from refs/for has no branch. A conflict has its own
@@ -378,7 +382,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
       Astro.locals.me !== null && (pull.viewer?.reasons?.can_enqueue?.reason === "auto-merge off"
         ? <p class="mb-why ink-links"><Icon name="info" /> <span>Merge when ready needs auto-merge, which is off for this repository. Its admins turn it on in <a href={`${repoSettingsPath(repo)}#pulls-h`}>Settings › General</a>, under Pull requests.</span></p>
         : <p class="mb-why"><Icon name="info" /> <span>{named(qa.enqueue.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>)
-    ) : !can.ok && !repeats && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
+    ) : !can.ok && !repeats && !(free && caveat === null && q === null) && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
     {direct && (
       <form method="post" class="stack mb-form">
         <input type="hidden" name="action" value="merge" />

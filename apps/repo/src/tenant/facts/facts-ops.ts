@@ -17,6 +17,7 @@ import { factStoresOf } from "../../fact-stores.ts";
 import { FACTS_MIGRATIONS } from "@githost/directory/schema";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as IngestSql from "../ingest/ingest-sql.ts";
 import type * as Tenant from "../tenant.ts";
@@ -141,6 +142,7 @@ async function write(context: Tenant.Context): Promise<void> {
     const { backfillAfter } = FactsSql.selectState(sql);
     if (backfillAfter === null) return;
     const ids = FactsSql.repoIdsAfter(sql, backfillAfter, BACKFILL_PAGE);
+    countItems(ids.length);
     for (const repoId of ids) {
       const s = IngestSql.selectStream(sql, { kind: "repo", id: repoId });
       FactsSql.markRewrite(sql, repoId, versionOf(s.epoch, s.ackedSeq));
@@ -152,6 +154,7 @@ async function write(context: Tenant.Context): Promise<void> {
   });
   const { store } = FactsSql.selectState(sql);
   const page = FactsSql.pageChanged(sql, FACTS_PAGE);
+  countItems(page.length);
   const facts: FactsD1.RepoFacts[] = [];
   const gone: number[] = [];
   for (const change of page) {
@@ -213,4 +216,12 @@ async function write(context: Tenant.Context): Promise<void> {
   });
 }
 
-export { FACTS_PAGE, changed, ownerChanged, resume, versionOf, write };
+export {
+  BACKFILL_PAGE,
+  FACTS_PAGE,
+  changed,
+  ownerChanged,
+  resume,
+  versionOf,
+  write,
+};

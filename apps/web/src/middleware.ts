@@ -26,7 +26,7 @@ import {
 import { movedTo } from "./lib/docs/sections";
 import { TOP_LEVEL } from "./lib/nav";
 import { isChangeover } from "./lib/changeover";
-import { caughtPage } from "./lib/caught-page";
+import { caughtPage, pageAt } from "./lib/caught-page";
 import { imageProxy } from "./lib/image-proxy/serve";
 import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
 import {
@@ -658,7 +658,7 @@ const handle = async (
   }
   const rendered = await caughtPage(
     () => (front ? next("/-/front") : next()),
-    next,
+    (to) => next(pageAt(to, ctx.request, ctx.url)),
   );
   // Prerendered pages (the docs, the changelog) are built in Node, hold no rendered Markdown of
   // anyone's, and have no bindings to sign with.
