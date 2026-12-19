@@ -78,6 +78,32 @@ recorded it, with its times (milliseconds), so they sign in through their provid
 `404` if no user has that login; `409` if the identity signs in as another account, or the user
 already has as many identities as allowed.
 
+### `POST /api/admin/accounts/:agent/transcripts/rescan` (admin)
+
+`{"again"?: bool}` → `200 {"startedAt", "doneAt", "session", "at", "redacted", "ended"}`. Rescans an
+agent's stored transcripts (the agent as `owner%2Fname`) for githost credentials, as an append is
+scanned: those of the agent, its owner or its chain are written over with `*` in the stored bytes,
+and anyone else's, or one split across two stored pieces, are revoked. It starts when the agent has
+had none, or its last is done and `again` is true, and runs in the background, a stored piece at a
+time; `doneAt` is null until it's through, and `session` and `at` say where it is. `GET` reads where
+it stands without starting one (`null` when there's none), with `holders`: `[{"id", "kind"}]`, the
+accounts outside the agent's chain whose credentials it found, ended or already written over, and
+each one's kind letter (at most 1000; `holders_more` is true when there may be others). `404` for no
+such agent. `node scripts/rescan-transcripts.ts` asks it of every agent (`--status` to read them all,
+`--holders` to list the holders across all of them, with their logins and how many agents' transcripts
+held each).
+
+### `POST /api/admin/accounts/:login/credentials/end-before` (admin)
+
+`{"kind", "before", "where"}` → `200 {"ended", "more"?}`. Ends an account's live credentials of one
+kind made before `before` (milliseconds), the account a person's login or an agent as `owner%2Fname`.
+`kind` is a token's letter: `p` personal access tokens, `o` web sessions, `a` an agent's session
+tokens, `u` or `r` connections (each connection issued before then ends with all its access and
+refresh tokens). Each holder gets a notice naming what ended, worded "… was found `where`, so githost
+ended it". At most 200 end a call: `more` is true when others are left, so ask again. `400` for another
+body, `422` for another kind, `404` for no such live account. `node scripts/end-credentials-before.ts`
+asks it for each line of a file of `login kind` (`--before <ISO time>`, `--dry-run`).
+
 ### `PUT /api/admin/orgs/:org/members/:login` (admin)
 
 `{"role": "member"|"owner"}` → `{"login", "role", "restore": true}`. Restores an organization's
@@ -151,9 +177,14 @@ made, its roles and its grant stay. `409` for a revoked or retired agent: restor
 
 ### `DELETE /api/principals/:name/token` (admin)
 
-Revoke: `204`. No token works for `:name` and its sessions end; its name, grants and history
+Revoke: no token works for `:name` and its sessions end; its name, grants and history
 stay (the log still attributes its past updates). Its owner's `GET /api/v3/user/agents` shows it revoked.
 The agents it made, and theirs, are revoked too, as with `DELETE /api/v3/user/agents/:login`.
+
+`200` with `{"login", "organizations_without_owner": [{"id", "login"}], "more", "complete"}`: the
+organizations this leaves with no owner who can act (at most 100; `more` when there are others).
+It's never refused for that. `GET /api/admin/accounts/:login/owns-alone` says the same beforehand, and
+[Organizations with no owner](accounts.md#organizations-with-no-owner) what to do about them.
 
 ### Signing in with a provider ([Sign-in](../selfhost/signin.md))
 
@@ -208,7 +239,10 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
 - `POST /api/v3/user/tokens` `{"name", "permissions": {"contents": "write", "issues": "read",
   …}, "repositories": "all" | ["owner/name", …], "organization"?: {"login", "permissions": {"agents": "write"}}, "refs"?: [pattern], "paths"?: [path],
   "expires_at"?: ISO | null}` →
-  `201` the token, with `"token"` shown once. Permissions: `contents`, `issues`,
+  `201` the token, with `"token"` shown once. `name` is required, at most 100 characters, without a `/`, control characters or marks that change the text's direction: it says
+  what the token is for, and whoever can see what a person does with it sees that name after theirs
+  ("mona via agent-programs"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
+  flow is the person's own hands, and what's done with it shows as theirs alone. Permissions: `contents`, `issues`,
   `pull_requests`, `checks`, `actions`, `secrets`, `variables`, `repository_hooks`, `administration`, `metadata`,
   `workflows` (write only; [Workflows](#workflows)).
   `"expires_at": null` is never. Left out, a user's expires in 90 days and an agent's never does; a
@@ -389,7 +423,7 @@ offers its Move menu only there.
 
 **Merges and the merge queue** are judged on what the pull request changes: its merge base to its
 head, both sides of a rename. Merging (REST, GraphQL, the web, and auto-merge, as whoever turned
-it on) and entering the queue refuse with the same 403; an entry is judged again when it lands,
+it on) and entering the queue refuse with the same 403; an entry is judged again when it merges,
 on its enqueuer's grants then, and leaves the queue with the reason. Auto-merge refused this way
 turns itself off and says why. Past 10,000 changed paths, a path-limited merger is refused and
 asked for a smaller pull request. Only path-limited callers pay for the check: one engine call,
