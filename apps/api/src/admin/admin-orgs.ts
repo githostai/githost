@@ -2,9 +2,9 @@
 // half), for a site administrator alone (siteAdmin: 401, 403):
 //
 //   POST /api/admin/orgs {login, fullName?, bio?, baseRole?} → 201 {login, id, type, baseRole}
-//   GET  /api/admin/orgs/:org/members?after=<login>&limit=     → [{login, role}]
-//   GET  /api/admin/orgs/:org/teams?after=<slug>&limit=        → [{slug, name, members}]
-//   GET  /api/admin/orgs/:org/teams/:slug/members?after=&limit= → [{login, role}]
+//   GET  /api/admin/orgs/:org/members?after=<id>&limit=        → [{id, login, role}]
+//   GET  /api/admin/orgs/:org/teams?after=<id>&limit=          → [{id, slug, name, members}]
+//   GET  /api/admin/orgs/:org/teams/:slug/members?after=&limit= → [{id, login, role}]
 //   POST /api/admin/orgs/:org/teams {name, slug}               → 201 {slug, name}
 //   PUT  /api/admin/orgs/:org/teams/:slug/members/:login {role?} → {slug, login, role}
 //   PUT  /api/admin/orgs/:org/teams/:slug/repos/:repo {role}   → {slug, role}
@@ -17,7 +17,7 @@
 // (instance-export.ts); siteAdmin refuses it the rest.
 //
 // The Tenant is called on S(api, admin) for the administrator. A page is at most 100, by id; `after`
-// is the last row's login or slug (422 when it names nothing), and a page with more to come links the next.
+// is the last row's id, and a page with more to come links the next.
 import { registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
 import { primary, reads, repoByNameQuery } from "@githost/directory/read";
@@ -34,7 +34,6 @@ import {
 } from "../rest/legacy-accounts-ops.ts";
 import {
   adminTenant,
-  afterOf,
   limitOf,
   orgAnd,
   pageOf,
@@ -56,7 +55,7 @@ import { ownSeal } from "./instance-export.ts";
 const ROUTE_CALLS = {
   create: 3,
   members: 4,
-  teams: 4,
+  teams: 3,
   teamMembers: 5,
   createTeam: 3,
   addTeamMember: 4,
@@ -68,11 +67,17 @@ const fail = (status: number, type: string, message: string): never => {
 };
 
 /**
- * An `after` that names nothing, as a team deleted between two pages: refused, since an empty page
- * would read as the end of the list and the backup would be missing the rest without a word.
+ * `?after=`: the last row's id from the page before, 0 for the first. An id and never a name: a row
+ * may be gone by the next page, and a retired agent's name isn't found again, or is another's.
  */
-const noSuchAfter = (after: string): never =>
-  fail(422, "invalid", `after: nothing here is named ${after}; start again`);
+function idAfter(url: URL): number {
+  const raw = url.searchParams.get("after");
+  if (raw === null || raw === "") return 0;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id >= 0
+    ? id
+    : fail(400, "contract", "after must be the last row's id");
+}
 
 const noTeam = (): never => fail(404, "not-found", "no such team");
 
@@ -138,19 +143,19 @@ async function postOrg(call: RestCall): Promise<Response> {
 async function getMembers(call: RestCall, org: string): Promise<Response> {
   const { tenant } = await adminOf(call);
   const limit = limitOf(call.url);
-  const after = afterOf(call.url);
-  const o = await orgAnd(call, org, after === null ? [] : [after]);
-  const from =
-    after === null
-      ? 0
-      : (o.named.get(after.toLowerCase())?.id ?? noSuchAfter(after));
+  const after = idAfter(call.url);
+  const o = await orgAnd(call, org, []);
   const page = await TenantClient.members(
     tenant,
     { tenantId: o.org.id },
-    { after: from, limit, role: null },
+    { after, limit, role: null },
   );
   return await peoplePage(call, page.members, page.next !== null, limit);
 }
+
+/** A page's last id, as `Link` carries it to the next. */
+const lastId = (id: number | undefined): string | undefined =>
+  id === undefined ? undefined : String(id);
 
 /** A page of people with their roles, named from the directory. */
 async function peoplePage(
@@ -164,35 +169,42 @@ async function peoplePage(
     [],
     people.map((p) => p.accountId),
   );
-  const rows: { readonly login: string; readonly role: string }[] = [];
+  const rows: {
+    readonly id: number;
+    readonly login: string;
+    readonly role: string;
+  }[] = [];
   for (const { accountId, role } of people) {
     const a = accounts.get(accountId);
-    if (a !== undefined) rows.push({ login: a.login, role });
+    if (a !== undefined) rows.push({ id: accountId, login: a.login, role });
   }
-  return pageOf(call.url, rows, rows.at(-1)?.login, more, limit);
+  return pageOf(call.url, rows, lastId(people.at(-1)?.accountId), more, limit);
 }
 
 /** @route GET /api/admin/orgs/:org/teams */
 async function getTeams(call: RestCall, org: string): Promise<Response> {
   const { tenant } = await adminOf(call);
   const limit = limitOf(call.url);
-  const after = afterOf(call.url);
+  const after = idAfter(call.url);
   const o = await orgAnd(call, org, []);
-  const from =
-    after === null
-      ? 0
-      : ((await teamIdOf(tenant, o.org.id, after)) ?? noSuchAfter(after));
   const page = await TenantClient.teams(
     tenant,
     { tenantId: o.org.id },
-    { after: from, limit },
+    { after, limit },
   );
-  const rows = page.teams.map(({ slug, name, members }) => ({
+  const rows = page.teams.map(({ teamId, slug, name, members }) => ({
+    id: teamId,
     slug,
     name,
     members,
   }));
-  return pageOf(call.url, rows, rows.at(-1)?.slug, page.next !== null, limit);
+  return pageOf(
+    call.url,
+    rows,
+    lastId(rows.at(-1)?.id),
+    page.next !== null,
+    limit,
+  );
 }
 
 /** @route GET /api/admin/orgs/:org/teams/:slug/members */
@@ -203,18 +215,14 @@ async function getTeamMembers(
 ): Promise<Response> {
   const { tenant } = await adminOf(call);
   const limit = limitOf(call.url);
-  const after = afterOf(call.url);
-  const o = await orgAnd(call, org, after === null ? [] : [after]);
+  const after = idAfter(call.url);
+  const o = await orgAnd(call, org, []);
   const teamId = (await teamIdOf(tenant, o.org.id, slug)) ?? noTeam();
-  const from =
-    after === null
-      ? 0
-      : (o.named.get(after.toLowerCase())?.id ?? noSuchAfter(after));
   const page = await TenantClient.teamMembers(
     tenant,
     { tenantId: o.org.id },
     teamId,
-    { after: from, limit },
+    { after, limit },
   );
   return await peoplePage(call, page.members, page.next !== null, limit);
 }
