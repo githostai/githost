@@ -88,7 +88,16 @@ function answer(
       return json({ assignment: { plan: "free" } });
     case "/api/admin/orgs/acme/members":
     case "/api/admin/orgs/acme/teams/core/members":
-      return firstPage(url, [{ id: 1, login: "mona" }]);
+      // The first page has nobody who can come back, and the list goes on after it.
+      return json(
+        {
+          "": [
+            { id: 2, login: "acme/old", role: "maintainer", retired: true },
+            { id: 3, login: null, role: "member" },
+          ],
+          "3": [{ id: 4, login: "mona", role: "member" }],
+        }[url.searchParams.get("after") ?? ""] ?? [],
+      );
     case "/api/admin/orgs/acme/teams":
       return firstPage(url, [{ id: 1, slug: "core", name: "Core" }]);
     case "/api/admin/projects":
@@ -179,6 +188,23 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       readFileSync(join(dir, "backup.json"), "utf8"),
     ) as { version?: unknown };
     assert.equal(manifest.version, "v1");
+    // Who belongs to the organization: those who can come back, however the pages fall.
+    const acme = readFileSync(join(dir, "accounts.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (l) =>
+          JSON.parse(l) as {
+            login?: string;
+            members?: unknown;
+            teams?: unknown;
+          },
+      )
+      .find((x) => x.login === "acme");
+    assert.deepEqual(acme?.members, [{ login: "mona", role: "member" }]);
+    assert.deepEqual(acme?.teams, [
+      { slug: "core", name: "Core", members: ["mona"], maintainers: [] },
+    ]);
     // Each kind of read happened, so the check below held something to the list.
     for (const want of [
       "GET /api/instance",

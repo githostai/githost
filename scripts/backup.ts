@@ -121,6 +121,21 @@ interface Member {
   login: string;
   role?: string;
 }
+/** A member as an organization's lists answer it: a retired agent stays one, and `login` is null for an id with no name. */
+interface ListedMember {
+  id: number;
+  login: string | null;
+  role: string;
+  retired?: true;
+}
+/**
+ * Those who can come back. The accounts file holds only live accounts, and a retired agent's name may be
+ * another's by now, which would take the retired one's role.
+ */
+const restorable = (rows: readonly ListedMember[]): Member[] =>
+  rows.flatMap(({ login, role, retired }) =>
+    login === null || retired === true ? [] : [{ login, role }],
+  );
 interface Team {
   slug: string;
   name: string;
@@ -1525,18 +1540,16 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
             after = String(last.id);
           }
         };
-        a.members = (await all<Member & { id: number }>(`${org}/members`)).map(
-          ({ id: _, ...m }) => m,
-        );
+        a.members = restorable(await all<ListedMember>(`${org}/members`));
         a.teams = [];
         for (const t of await all<{ id: number; slug: string; name: string }>(
           `${org}/teams`,
         )) {
-          const members = await all<{
-            id: number;
-            login: string;
-            role?: string;
-          }>(`${org}/teams/${encodeURIComponent(t.slug)}/members`);
+          const members = restorable(
+            await all<ListedMember>(
+              `${org}/teams/${encodeURIComponent(t.slug)}/members`,
+            ),
+          );
           a.teams.push({
             slug: t.slug,
             name: t.name,
