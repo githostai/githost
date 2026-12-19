@@ -76,7 +76,8 @@ const MAX_PAGE = 100;
 /** A session's id, as auth mints them. */
 const SESSION_ID = /^[0-9a-f]{20}$/;
 /** A runner's id, or `githost` for a container of githost's. */
-const RUNNER_ID = /^(?:[0-9a-f]{16}|githost)$/;
+/** A runner's id, "githost", or one of the owner's computers by name (auth's MAX_RUNNER_NAME). */
+const MAX_RUNNER = 100;
 /** A repository, `owner/name`. */
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 /** A role: the file roles/<role>.md in its program. */
@@ -218,6 +219,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
+    place: s.place,
   });
   return e === null
     ? null
@@ -265,6 +267,7 @@ function sessionOut(
     agent,
     runner: s.runner,
     harness: s.harness,
+    place: s.place,
     state: s.state,
     since: iso(s.since),
     started_at: iso(s.startedAt),
@@ -401,10 +404,16 @@ function reasonOf(b: Record<string, unknown>): string | null {
 function runnerOf(b: Record<string, unknown>): string | null {
   const v = b["runner"];
   if (v === undefined || v === null) return null;
-  if (typeof v === "string" && RUNNER_ID.test(v)) return v;
+  if (
+    typeof v === "string" &&
+    v.trim() !== "" &&
+    v.length <= MAX_RUNNER &&
+    !/\p{Cc}/u.test(v)
+  )
+    return v;
   throw fail(
     422,
-    "runner is a runner's id, or \"githost\" for a container of githost's",
+    "runner is a runner's id or name, or \"githost\" for a container of githost's",
   );
 }
 
