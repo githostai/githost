@@ -331,7 +331,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
       method: "POST",
       body: {
         runner: String(field(runner, "id")),
-        goal: { repo: REPO, path: "issues/a.md" },
+        goal: { repo: REPO, number: 1 },
         message: `told ${MARK}-first`,
       },
     });
@@ -704,9 +704,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
     );
     const gone = await ask(asSam(), `${one}/transcript?offset=0`);
     strictEqual(gone.status, 404, "its maker, adopted away");
-    // The computer sam registered starts agents for whoever is on its list: sam puts rex there.
+    // The computer sam registered starts agents for whoever is on its list: sam puts rex there,
+    // signed in, as a token can't.
     await did(
-      asSam(),
+      { name: OWNER, token: sam.session, cookie: null },
       "PUT",
       `/api/v3/orgs/${org}/runners/${String(field(runner, "id"))}/allowed/${STRANGER}`,
     );

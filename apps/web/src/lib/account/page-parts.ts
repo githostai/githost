@@ -32,3 +32,12 @@ export function compactOf(live: Session.Detail | undefined): Compact {
     return { state: "unheard", since: live.unheardAt, session: live.id };
   return { state: live.state, since: live.since, session: live.id };
 }
+
+/** The ids a session names: who started it, set its goal, ended it, woke it, and renewed it. */
+export const sessionIds = (d: Session.Detail): number[] => [
+  d.startedBy,
+  d.goalSetBy,
+  ...(d.endedBy === null ? [] : [d.endedBy]),
+  ...(d.wokenBy === null ? [] : [d.wokenBy]),
+  ...(d.renewedBy === null ? [] : [d.renewedBy.startedBy]),
+];

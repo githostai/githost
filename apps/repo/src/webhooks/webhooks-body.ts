@@ -1117,6 +1117,7 @@ function eventRule(
   const lock = flag("lock");
   const conversationResolution = flag("conversationResolution");
   const mergeQueue = flag("mergeQueue");
+  const blockCreations = flag("blockCreations");
   if (
     reviews === undefined ||
     checks === undefined ||
@@ -1126,7 +1127,8 @@ function eventRule(
     deletions === undefined ||
     lock === undefined ||
     conversationResolution === undefined ||
-    mergeQueue === undefined
+    mergeQueue === undefined ||
+    blockCreations === undefined
   )
     return undefined;
   return {
@@ -1139,6 +1141,7 @@ function eventRule(
     lock,
     conversationResolution,
     mergeQueue,
+    blockCreations,
   };
 }
 
