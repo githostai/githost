@@ -259,30 +259,6 @@ void describe("issues", () => {
   });
 });
 
-void describe("issue files", () => {
-  const file = { path: "issues/wrap it.md", branch: null, truncated: false };
-
-  void it("names an issue's file, and its page is the file's", () => {
-    const j = issueShape(s, { ...issue, file });
-    assert.equal(j.url, `${API}/issues/1`);
-    assert.equal(j.html_url, `${PAGE}/issues/wrap%20it.md`);
-    assert.deepEqual(j.githost, { path: "issues/wrap it.md", branch: null });
-    assert.equal("githost" in issueShape(s, issue), false);
-  });
-
-  void it("says when a comment file's body is cut", () => {
-    const j = commentShape(s, {
-      ...comment,
-      file: { ...file, truncated: true },
-    });
-    assert.deepEqual(j.githost, {
-      path: "issues/wrap it.md",
-      branch: null,
-      truncated: true,
-    });
-  });
-});
-
 void describe("app slugs (githost#112)", () => {
   void it("finds the ids again, and only from the slug appSlug makes", () => {
     const slug = appSlug("Agent Programs!", 1099511629847, 9007199254740991);

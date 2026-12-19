@@ -334,7 +334,7 @@ describe("issues import", () => {
         number,
         kind: "issue",
       });
-      expect(IssuesSql.selectFileNumber(sql, PATH)).toBeUndefined();
+      expect(IssuesSql.selectFilePath(sql, number)).toBeUndefined();
       // Again: the walk takes the close, a front matter change whose event is made, and ends.
       const walk = () =>
         IssuesImport.importIssue(access, admin, PATH, T0 + HOUR);
@@ -926,7 +926,9 @@ describe("issues import", () => {
       );
       expect(e).toMatchObject({ status: 409 });
       // Nothing was made: the number is still the file's.
-      expect(IssuesSql.selectFileNumber(access.context.sql, PATH)).toBe(number);
+      expect(
+        IssuesImportSql.selectPathNumber(access.context.sql, PATH),
+      ).toEqual({ number, kind: "file" });
     });
   });
 

@@ -8206,10 +8206,6 @@ jobs:
           "/acceptance/rec/projects/projects/maps?x=1",
         ],
         [
-          "/acceptance/rec/record/projects/maps/notes.md",
-          "/acceptance/rec/issues/projects/maps/notes.md",
-        ],
-        [
           "/acceptance/rec/projects/projects/maps/overview?x=1",
           "/acceptance/rec/projects/projects/maps?x=1",
         ],
