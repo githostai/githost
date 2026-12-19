@@ -771,9 +771,7 @@ function namedIn(
   const byId = loads.find((load) => load.runner.id === runner);
   if (byId !== undefined) return [byId];
   const name = runner.trim().toLowerCase();
-  return loads.filter(
-    (load) => load.runner.name.trim().toLowerCase() === name,
-  );
+  return loads.filter((load) => load.runner.name.trim().toLowerCase() === name);
 }
 
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */

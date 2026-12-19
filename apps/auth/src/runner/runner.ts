@@ -308,7 +308,10 @@ type RunnerPick =
       readonly picked: false;
       readonly why: "unknown";
       /** The owner's computers the starter may start on, by name, to choose from. */
-      readonly runners: readonly { readonly id: string; readonly name: string }[];
+      readonly runners: readonly {
+        readonly id: string;
+        readonly name: string;
+      }[];
     }
   | {
       /** Two or more of the owner's computers have the name asked for. */
