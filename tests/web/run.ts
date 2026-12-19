@@ -2585,9 +2585,9 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              porter.transcript[0]!.includes(
-                // ada sends through her token, so the message names it (githost#112).
-                "Message from ada via first administrator (a program, for your person):\n  > Open the gates.",
+              // ada sends through her token, so the message names it (githost#112), and when she did.
+              /Message from ada via first administrator \(a program, for your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+                porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
           );
@@ -3046,11 +3046,14 @@ jobs:
         `status ${r.status}`,
       );
       // A queued run hasn't started: it says how long it's been in line, and nothing of running.
+      const facts = [...queuedRunPage.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map(
+        (m) => m[1],
+      );
       expect(
-        queuedRunPage.includes("<dt>Queued for</dt>") &&
-          !queuedRunPage.includes("<dt>Started</dt>") &&
-          !queuedRunPage.includes("Running for"),
-        "a queued run says it has started",
+        facts.includes("Queued for") &&
+          !facts.includes("Started") &&
+          !facts.includes("Running for"),
+        `a queued run's page has: ${facts.join(", ")}`,
       );
       expect(!r.html.includes("Re-run"), "re-run offered to a reader");
       // It's over, so the open page doesn't ask for itself: the attribute is gone, not "false".
