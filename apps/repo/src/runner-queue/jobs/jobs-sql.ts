@@ -202,6 +202,15 @@ function busy(sql: SqlStorage): number {
     .one().n;
 }
 
+/** Starts queued for a place, not taken yet. `state != 'done'` is said so the open jobs' index is read, not every job. */
+function countWaiting(sql: SqlStorage): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM jobs WHERE state != 'done' AND state = 'queued' AND kind IN ('start', 'resume')",
+    )
+    .one().n;
+}
+
 /**
  * The next job the runner may take at `now`: stops and retires first, so nothing new starts ahead
  * of one, then in seq order; one at a time per agent (a stop never overtakes its agent's start), queued or with its lease lapsed; one needing room only if `room`.
@@ -414,6 +423,7 @@ export {
   SILENT_MS,
   jobsMigrations as migrations,
   busy,
+  countWaiting,
   countOpen,
   countOpenFor,
   countQueued,

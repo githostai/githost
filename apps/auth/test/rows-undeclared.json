@@ -97,7 +97,6 @@
   "AccountDomain POST /runners",
   "AccountDomain POST /runners/pick",
   "AccountDomain POST /session",
-  "AccountDomain POST /session/covered",
   "AccountDomain POST /session/disk",
   "AccountDomain POST /session/machine",
   "AccountDomain POST /session/machine/end",

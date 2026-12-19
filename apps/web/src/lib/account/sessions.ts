@@ -238,6 +238,7 @@ export function sessionFrom(
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
     wokenFrom: null,
+    overflowed: d.overflowed ?? null,
     role:
       d.guide === null
         ? null

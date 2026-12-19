@@ -53,7 +53,10 @@ import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { flash, load } from "../../lib/page";
 import { atLeast, exactly, withParam, type Tally } from "../../lib/paging";
 import { expiresSoon } from "../../lib/tokens";
-import { ON_GITHOST, START_ON_COOKIE, claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
+import { START_ON_COOKIE, claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
+import { choosePlace, placeOf } from "../../lib/account/place";
+import { choiceOf, heldIn, nextPlace, placeWords, whereChoices } from "../../lib/where";
+import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
@@ -79,6 +82,7 @@ const tabPath = (t?: ProfileTabKey) => (t !== undefined && t !== "overview" ? `$
 
 const confirm = Astro.url.searchParams.get("confirm");
 /** "a", "a and b", "a, b and c". */
+const agentsWord = (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`;
 const inWords = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 // Sessions (docs/api/runners.md): start, change the goal, renew, stop and wake; fund it ("Budgets");
 // revoke it. auth decides who may (its person, its chain, an administrator; never the agent on
@@ -102,7 +106,7 @@ if (Astro.request.method === "POST") {
     if (act === "revoke-person") {
       try {
         const left = await revokePerson(s, name);
-        const done = `${name} is revoked, with every agent they made. They can't sign in again.`;
+        const done = `${name} is revoked${left.agents === 0 ? "" : `, with ${agentsWord(left.agents)}`}, and can't sign in again.`;
         if (left.organizations.length === 0 && left.complete) return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
         const n = left.organizations.length;
         const names = left.organizations.slice(0, 3).map((o) => o.login);
@@ -205,10 +209,22 @@ if (Astro.request.method === "POST") {
     const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null }, form);
     if (r.started) {
       Astro.cookies.set(START_ON_COOKIE, r.where, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", secure: Astro.url.protocol === "https:", httpOnly: true });
-      return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: r.where === ON_GITHOST ? `Started. ${name} starts on githost in a minute or so.` : `Started. ${name} starts when its computer next takes work.` })}`, 303);
+      return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: r.said })}`, 303);
     }
     startRefused = r;
     Astro.response.status = r.status;
+  }
+  // Where it runs (WhereFields), kept for its next starts: what runs now stays where it is.
+  if (action === "where") {
+    const back = (q: Record<string, string>) => Astro.redirect(sessionsPath(name, q), 303);
+    const choice = choiceOf(field("where"));
+    if (choice === null) return back({ where: "1", failed: "Choose where it runs." });
+    try {
+      return back(await choosePlace(s, name, choice) ? { done: "Saved. It starts there from now on." } : { failed: `Only ${name}'s owner chooses where it runs.` });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return back({ where: "1", failed: `That didn't work: ${e.message}.` });
+    }
   }
   if (action === "goal" || action === "renew" || action === "wake") {
     const back = (q: Record<string, string>) => Astro.redirect(sessionsPath(name, q), 303);
@@ -326,13 +342,19 @@ const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allo
 // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not; the
 // Sessions tab's form stays for a session whose goal auth hasn't told.
 const goalHere = head !== null && head.goalAt !== null;
-const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (startRefused !== null || Astro.url.searchParams.get("start") !== null ? "start" : Astro.url.searchParams.get("goal") !== null && live !== undefined ? "goal" : null) : null;
+const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (startRefused !== null || Astro.url.searchParams.get("start") !== null ? "start" : Astro.url.searchParams.get("goal") !== null && live !== undefined ? "goal" : Astro.url.searchParams.get("where") !== null ? "where" : null) : null;
 // The start form (StartForm): whether its owner keeps a Claude credential for it, read only when it's open (1), and for
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
 const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.owner, org: a.agent.ownerType === "Organization", mine: a.agent.ownerType !== "Organization" && a.agent.owner === me.name };
-const startClaude = sessionForm === "start" && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
+const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 const signedIn = me.kind === "user" && me.signedIn === true;
 const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
+// Where it runs, read on the Sessions tab for whoever may start it (1).
+const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
+const whose = startOwner?.mine === true ? "your" : `${owner}’s`;
+const whereShown = whereChoices({ runners, claude: startClaude, maySet, whose, starting: false });
+// Nobody having chosen: where its next start goes, marked and said.
+const whereNext = nextPlace(whereShown, startClaude, sessions[0]?.place === "computer" && sessions[0].endedWhy?.startsWith("stopped") === true);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOn = nextRunsOn(sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true);
@@ -373,7 +395,6 @@ const aloneNames = alone === null ? "" : inWords(alone.more ? [...alone.organiza
 // And how many agents stop with them, an organization's counted apart: others may rely on those.
 const stops = alone !== null && person !== null ? await agentsStopped(s, person.id) : null;
 const stopCount = (stops ?? []).reduce((n, o) => n + o.n, 0);
-const agentsWord = (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`;
 const orgStops = (stops ?? []).filter((o) => o.type === "Organization");
 const orgStopNames = inWords([...orgStops.slice(0, 5).map((o, i) => `${o.n} of ${o.owner}’s${i === 0 ? " agents" : ""}`), ...(orgStops.length > 5 ? [`${orgStops.slice(5).reduce((n, o) => n + o.n, 0)} of other organizations’`] : [])]);
 // The Revoke confirm names the agents it made, as many as MADE_NAMED, and counts the rest.
@@ -788,7 +809,32 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} remembered={Astro.cookies.get(START_ON_COOKIE)?.value ?? null} runsOn={runsOn} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
+        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place?.holds ?? null} remembered={Astro.cookies.get(START_ON_COOKIE)?.value ?? null} runsOn={runsOn} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
+      )}
+      {place !== null && sessionForm === null && confirm === null && (
+        <p class="pf-where">{place.holds === null ? "Nobody has chosen where it runs." : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}
+          {place.chosen === null && place.holds !== null && "Chosen for an agent above it. "}
+          {signedIn && (startOwner?.mine === true || startOwner?.org === true) && <a href={sessionsPath(name, { where: "1" })}>{place.holds === null ? "Choose" : "Change"}</a>}</p>
+      )}
+      {sessionForm === "where" && place !== null && (
+        <form method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="where-h">
+          <div class="set-body stack">
+            <h3 id="where-h" class="sess-form-h">Choose where {name} runs</h3>
+            {whereShown.length > 0 ? (
+              <>
+                {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, whose)}.</p>}
+                <WhereFields choices={whereShown} chosen={place.holds !== null ? heldIn(whereShown, place.holds) : whereNext} headed />
+                <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is" : ""}. The agents it starts run there too.</p>
+              </>
+            ) : (
+              <p>There’s nowhere to choose yet. <a href={startOwner?.org === true ? `/orgs/${encodeURIComponent(startOwner.login)}/settings/runners?new=1` : "/settings/runners?new=1"}>Connect a computer</a>{startClaude?.containers === true && startOwner !== null && <>, or <a href={claudeKeyPath(startOwner)}>set a Claude API key</a> to run it on githost</>}.</p>
+            )}
+          </div>
+          <div class="set-foot">
+            <Button href={sessionsPath(name)}>Cancel</Button>
+            {whereShown.length > 0 && <Button type="submit" variant="primary" name="action" value="where">Save</Button>}
+          </div>
+        </form>
       )}
       {sessionForm === "goal" && live && (
         <form method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="goal-h">
@@ -993,6 +1039,8 @@ const haltRunner = live === undefined ? null : (() => {
     .started-row { grid-template-columns: minmax(0, 1fr) auto; }
     .started-said { grid-column: 1 / -1; grid-row: 2; }
   }
+  .where-now { margin: 0; }
+  .pf-where { margin: 0 0 var(--space-3); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }
   .pf-more { font-size: var(--text-meta); color: var(--fg-muted); }
   /* What it did lately, counted: a strip of figures on one sheet, each with its words under it. */
