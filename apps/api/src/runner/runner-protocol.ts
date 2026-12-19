@@ -16,7 +16,7 @@
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
 //   POST /api/runner/claude/used {agent, call, at, usage} → what one of its calls used: its spend
-//   POST /api/runner/ended {cut?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
+//   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
 //
 // A container githost runs an agent in has no credential. The engine Worker stands between it and here
@@ -903,7 +903,11 @@ async function ended(call: ProtocolCall, who: Verified): Promise<Response> {
   await RunnerQueueClient.ended(
     queueAccess(call, who),
     { runnerId: who.runnerId },
-    { cut: str(b["cut"], 500), ...(ran === undefined ? {} : { ran }) },
+    {
+      cut: str(b["cut"], 500),
+      failed: b["failed"] === true,
+      ...(ran === undefined ? {} : { ran }),
+    },
   );
   return answer({});
 }

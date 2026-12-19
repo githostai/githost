@@ -83,12 +83,12 @@ const ACTS_SHOWN = 50;
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
-/** Transcript `session`'s page from byte `from`, on agent `id`'s Account. */
+/** Transcript `session`'s page from byte `from`, or its latest one, on agent `id`'s Account. */
 export async function transcriptPage(
   s: Services,
   id: number,
   session: string,
-  from: number,
+  from: number | "latest",
 ): Promise<TranscriptChunk> {
   const page: Session.TranscriptPage = await s.withSeal(async (on) => {
     s.budget.spend("auth transcript page");
@@ -96,7 +96,7 @@ export async function transcriptPage(
       await accountAccess(s, on),
       { accountId: id },
       session,
-      { from },
+      from === "latest" ? { latest: true } : { from },
     );
   });
   // auth cuts a page at a character; a chunk ends at a line, so its next one starts a whole line
@@ -300,7 +300,7 @@ export async function sessionPage(
   s: Services,
   login: string,
   id: string,
-  from: number,
+  from: number | "latest",
 ): Promise<SessionPage> {
   const agent = await agentNamed(s, login, "retired-too");
   const ref = { accountId: agent.id };

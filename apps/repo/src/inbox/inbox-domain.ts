@@ -61,11 +61,11 @@ import type { AgentGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
-import * as DecisionsSql from "./decisions/decisions-sql.ts";
+import decisionsGone0001 from "../../migrations/decisions-gone/0001-dropped.sql";
 import * as InboxActor from "./inbox-actor.ts";
 import type * as Ctx from "./inbox-context.ts";
 import { REASON_NAMES, isReason } from "@githost/github-shapes/notifications";
-import { decisionEntryOf, deliveryOf } from "./inbox-json.ts";
+import { deliveryOf } from "./inbox-json.ts";
 import { portsFromEnv } from "./inbox-ports.ts";
 import { INBOX_ROUTES, STATS_PURPOSE } from "./inbox-routes.ts";
 import * as InboxSql from "./inbox-sql.ts";
@@ -96,6 +96,10 @@ import * as WatchesSql from "./watches/watches-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 
+/** How long a watch that answers once counts as waiting, as an unanswered mention does (tenant/waiting). */
+const WAITS_MS = 24 * 3600_000;
+/** The newest such watches looked at. */
+const MAX_WAITS = 5;
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
   ...QueueSql.migrations,
@@ -106,7 +110,12 @@ const MIGRATIONS: readonly Migration[] = [
   ...WakeSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
-  ...DecisionsSql.migrations,
+  {
+    aspect: "decisions-gone",
+    version: 1,
+    name: "dropped",
+    sql: decisionsGone0001,
+  },
   ...InvolvedSql.migrations,
   ...MutesSql.migrations,
   ...PushSql.migrations,
@@ -178,11 +187,7 @@ const muteShown = (
   (scope === null || m.kind === "repo" || scope.lacks.length === 0);
 
 /** Lists of titles and text whose rows don't say what they'd ask for: nothing narrowed reads them. */
-const WHOLE: ReadonlySet<string> = new Set([
-  "GET /involved",
-  "GET /open-work",
-  "GET /decisions/repos",
-]);
+const WHOLE: ReadonlySet<string> = new Set(["GET /involved", "GET /open-work"]);
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -292,29 +297,6 @@ function threadsCursor(
   return { updatedAt: Number(m[1]), threadId: Number(m[2]) };
 }
 
-/** `?repoIds=1,2,3`: the ids, or empty. */
-function idsParam(url: URL, name: string): readonly number[] {
-  const raw = url.searchParams.get(name);
-  if (raw === null || raw === "") return [];
-  const ids = raw.split(",").map(Number);
-  return ids.length <= PAGE &&
-    ids.every((n) => Number.isSafeInteger(n) && n > 0)
-    ? ids
-    : contract(name + " must be at most 100 comma-separated ids");
-}
-
-function feedOf(body: Json): Inbox.FeedBody {
-  const list = body.decisions;
-  if (!Array.isArray(list) || list.length > PAGE)
-    return contract("decisions must be a list of at most 100");
-  return {
-    decisions: list.map((e: unknown): Inbox.DecisionEntry => {
-      const entry = decisionEntryOf(e);
-      return typeof entry === "string" ? contract(entry) : entry;
-    }),
-  };
-}
-
 function asleepOf(body: Json): Inbox.AsleepBody {
   if (!isStr(body.sessionId) || !isInt(body.at))
     return contract("asleep takes {sessionId, at}");
@@ -399,9 +381,9 @@ class InboxDomain extends DurableObject<Env> {
   }
 
   /**
-   * The last open channel closed: what waits is judged for a wake once the quiet minute passes. Not
-   * one closed because its session went asleep: nothing was listening on it until now, and a minute's
-   * wait would hold up whatever comes just after.
+   * The last open channel closed: if something that may wake the agent waits, it's judged once a next
+   * poll has had time to open (WakeOps.stopListening); with nothing waiting, nothing is written. Not
+   * one closed because its session went asleep: /asleep judged already.
    */
   async channelClosed(ws: WebSocket): Promise<void> {
     const context = this.initContext();
@@ -602,8 +584,6 @@ class InboxDomain extends DurableObject<Env> {
       case "held":
         HeldOps.take(context, context.ports.now());
         return noContent();
-      case "decisions":
-        return this.decisions(context, key, url, request, scope);
       case "channel":
         return this.channel(context, request, scope);
       case "slots": {
@@ -615,10 +595,15 @@ class InboxDomain extends DurableObject<Env> {
           });
         if (key === "POST /deliveries/take") {
           const turn = url.searchParams.get("turn") === "1";
-          // A take is a listen too: an agent that stops taking is woken for what waits. One beside a
-          // turn starting isn't: the plugin's own take listens.
+          // A take is a listen, ended at once: what it leaves unacked is judged after the gap, as a
+          // channel's close is (nothing waiting, nothing written). One beside a turn starting isn't:
+          // the plugin's own take listens.
           if (!turn)
-            context.storage.transactionSync(() => WakeOps.listen(context, now));
+            context.storage.transactionSync(() => {
+              WakeOps.listen(context, now);
+              if (this.ctx.getWebSockets().length === 0)
+                WakeOps.stopListening(context, now);
+            });
           return json(await SlotsOps.take(context, now, scope, turn));
         }
         const deliveryId = params.deliveryId ?? "";
@@ -961,63 +946,6 @@ class InboxDomain extends DurableObject<Env> {
     }
   }
 
-  async decisions(
-    context: Ctx.Context,
-    key: string,
-    url: URL,
-    request: Request,
-    scope: Inbox.Scope | null,
-  ): Promise<Response> {
-    const sql = context.sql;
-    switch (key) {
-      case "POST /feed": {
-        const body = feedOf(await readObject(request));
-        const now = context.ports.now();
-        context.storage.transactionSync(() =>
-          DecisionsSql.feed(sql, body.decisions, now),
-        );
-        return noContent();
-      }
-      case "GET /decisions": {
-        // A decision is its project's conversation, so it asks for `issues`, as its event does. Its row
-        // doesn't say the repository is public, so a credential without it is shown none.
-        const asked = idsParam(url, "repoIds");
-        const within = [scope?.repos, scope?.granted].flatMap((r) =>
-          r === null || r === undefined ? [] : [r],
-        );
-        const [first, ...rest] =
-          asked.length === 0 ? within : [asked, ...within];
-        const ids = (first ?? []).filter((id) =>
-          rest.every((r) => r.includes(id)),
-        );
-        if (
-          scope?.lacks.includes("issues") === true ||
-          (first !== undefined && ids.length === 0)
-        ) {
-          const none: Inbox.DecisionsAnswer = {
-            decisions: [],
-            total: 0,
-            ...withheldBy(scope),
-          };
-          return json(none);
-        }
-        return json({
-          ...DecisionsSql.list(
-            sql,
-            ids,
-            offsetCursor(url),
-            limitParam(url, PAGE),
-          ),
-          ...withheldBy(scope),
-        });
-      }
-      case "GET /decisions/repos":
-        return json(DecisionsSql.repos(sql, limitParam(url, PAGE)));
-      default:
-        return notFound();
-    }
-  }
-
   /**
    * `GET /channel`: the agents' take channel, a Hibernatable WebSocket. Accepted with
    * ctx.acceptWebSocket, so the Inbox hibernates while nothing is ready. It's sent a hello with what's
@@ -1095,6 +1023,15 @@ class InboxDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const sql = context.sql;
     switch (key) {
+      case "GET /watches/waiting": {
+        const now = context.ports.now();
+        const answer: Inbox.WatchesWaiting = {
+          waiting: WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS).some(
+            (repoId) => reaches(scope, repoId),
+          ),
+        };
+        return json(answer);
+      }
       case "GET /watches": {
         const limit = limitParam(url, PAGE);
         const raw = url.searchParams.get("cursor");

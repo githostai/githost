@@ -260,20 +260,6 @@ function deletionDone(context: Repo.Context): boolean {
   );
 }
 
-/** The transfer saga's job row, as the receiver reads it. */
-type TransferRow = {
-  readonly fromTenant: number;
-  readonly toId: number;
-  readonly toTenant: number;
-  readonly reservationId: string;
-  readonly bytes: number;
-  readonly uncounted: number;
-  readonly relisted: number;
-  readonly settled: number;
-  readonly failures: number;
-  readonly cause: string | null;
-};
-
 /**
  * repo/transfer: end what its keys' users were given, settle the old payer, list the directory row at the owner this object holds now
  * (POST /transfer moved it already; this converges a raced or interrupted move), settle the new
@@ -283,25 +269,15 @@ async function receiveRepoTransfer(
   context: Repo.Context,
   message: RepoTransferMessage,
 ): Promise<void> {
-  const job = context.sql
-    .exec<TransferRow>(
-      "SELECT from_tenant AS fromTenant, to_id AS toId, to_tenant AS toTenant, reservation_id AS reservationId, " +
-        "bytes, uncounted, relisted, settled, failures, cause FROM repo_transfer WHERE generation = ?",
-      message.generation,
-    )
-    .toArray()[0];
+  const job = RepoSql.selectTransfer(context.sql, message.generation);
   if (job === undefined) return;
   const repoId = context.entity.repoId;
-  const mark = (part: "uncounted" | "relisted" | "settled"): void => {
-    // The column name comes from the closed union above, never from input.
-    context.sql.exec(
-      `UPDATE repo_transfer SET ${part} = 1, last_error = NULL WHERE generation = ?`,
-      message.generation,
-    );
+  const mark = (part: RepoSql.TransferPart): void => {
+    RepoSql.markTransferPart(context.sql, message.generation, part);
   };
   try {
-    await KeysTold.tellMoved(context, RepoSql.causeOf(job.cause));
-    if (job.uncounted === 0) {
+    await KeysTold.tellMoved(context, job.cause);
+    if (!job.uncounted) {
       await context.ports.tenant.settle(job.fromTenant, {
         repoId,
         id: `transfer-out:${String(repoId)}:${String(message.generation)}`,
@@ -311,7 +287,7 @@ async function receiveRepoTransfer(
       });
       mark("uncounted");
     }
-    if (job.relisted === 0) {
+    if (!job.relisted) {
       const { ownerId, tenantId } = context.entity;
       const moved = await context.ports.directory.move(
         repoId,
@@ -330,7 +306,7 @@ async function receiveRepoTransfer(
         );
       mark("relisted");
     }
-    if (job.settled === 0) {
+    if (!job.settled) {
       await context.ports.tenant.settle(job.toTenant, {
         repoId,
         id: `transfer-in:${String(repoId)}:${String(message.generation)}`,
@@ -340,18 +316,13 @@ async function receiveRepoTransfer(
       });
       mark("settled");
     }
-    context.sql.exec(
-      "DELETE FROM repo_transfer WHERE generation = ?",
-      message.generation,
-    );
+    RepoSql.deleteTransfer(context.sql, message.generation);
   } catch (error) {
-    const failures = context.sql
-      .exec<{ failures: number }>(
-        "UPDATE repo_transfer SET failures = failures + 1, last_error = ? WHERE generation = ? RETURNING failures",
-        describe(error),
-        message.generation,
-      )
-      .one().failures;
+    const failures = RepoSql.failTransfer(
+      context.sql,
+      message.generation,
+      describe(error),
+    );
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + sagaBackoff(failures),
