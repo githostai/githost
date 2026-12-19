@@ -11,7 +11,7 @@ import {
 } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
-import * as Record_ from "@githost/repo/record";
+import type * as Record_ from "@githost/repo/record";
 import * as RecordClient from "@githost/repo/record-client";
 import type { Deps } from "./deps.ts";
 import { notFound, signedIn } from "./names.ts";

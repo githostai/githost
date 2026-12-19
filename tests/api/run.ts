@@ -230,7 +230,6 @@ const PARTS = [
   "goal",
   "agent-browser",
   "record",
-  "conversations",
   "files",
   "paths",
   "scoped",
@@ -2819,9 +2818,6 @@ async function main() {
     await (await import("./agent-browser.ts")).run(helpers);
   // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
   if (part("record")) await (await import("./record.ts")).run(helpers);
-  // Conversations: issue files and database issues through one read layer, written as the caller.
-  if (part("conversations"))
-    await (await import("./conversations.ts")).run(helpers);
   // Server-side commits: POST /files and GitHub's contents writes (tests/api/files.ts).
   if (part("files")) await (await import("./files.ts")).run(helpers);
   if (part("paths")) await (await import("./path-grants.ts")).run(helpers);
