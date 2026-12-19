@@ -157,7 +157,7 @@ if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 ```
 
 `viewerCan(repo, action)` answers **repository-level** abilities. It reads `repo.permissions`
-(`{admin, maintain, push, triage, pull}`, sent by `/api/repos/:repo` and `/api/v3/repos/:o/:r`)
+(`{admin, maintain, push, triage, pull}`, sent by `/api/v3/repos/:o/:r`)
 and falls back to `repo.role` while a server doesn't send them. Actions and the permission each
 needs are the `NEEDS` map in `can.ts`; add an action there rather than testing a role in a page.
 `viewerCanPushRef` uses the ref's `viewerCanPush` (v3: `viewer_can_push`) and falls back to
