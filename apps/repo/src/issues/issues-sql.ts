@@ -994,38 +994,54 @@ function setType(sql: SqlStorage, number: number, typeId: number | null): void {
 
 // ---- sub-issues ----
 
-/** `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them. */
+/**
+ * `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them; those
+ * in other repositories by their keys alone.
+ */
 function selectFamily(
   sql: SqlStorage,
   repoId: number,
   number: number,
 ): Issues.Family {
-  const rows = sql
+  const parents = sql
     .exec<{
       readonly number: number;
       readonly title: string;
       readonly state: string;
       readonly stateReason: string | null;
-      readonly isParent: number;
     }>(
-      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason, 1 AS isParent " +
-        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ? UNION ALL " +
-        "SELECT * FROM (SELECT number, title, state, state_reason AS stateReason, 0 AS isParent " +
-        "FROM issues WHERE parent = ? ORDER BY sub_position, number)",
-      number,
+      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason " +
+        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ?",
       number,
     )
     .toArray();
-  const head = (r: (typeof rows)[number]): Issues.Head => ({
+  const subs = sql
+    .exec<{
+      readonly repoId: number | null;
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly stateReason: string | null;
+    }>(
+      "SELECT NULL AS repoId, number, title, state, state_reason AS stateReason, sub_position AS position " +
+        "FROM issues WHERE parent = ?1 UNION ALL " +
+        "SELECT repo_id, number, '', '', NULL, position FROM sub_issues_elsewhere WHERE parent = ?1 " +
+        "ORDER BY position, repoId NULLS FIRST, number",
+      number,
+    )
+    .toArray();
+  const head = (r: (typeof parents)[number]): Issues.Head => ({
     number: r.number,
     title: r.title,
     state: oneOf(STATES, r.state, "open"),
     stateReason: orNull(STATE_REASONS, r.stateReason),
   });
-  const parent = rows.find((r) => r.isParent === 1);
+  const [parent] = parents;
   return {
     parent: parent === undefined ? null : head(parent),
-    subIssues: rows.filter((r) => r.isParent === 0).map(head),
+    parentElsewhere: selectParentElsewhere(sql, number) ?? null,
+    subIssues: subs.filter((r) => r.repoId === null).map(head),
+    subIssueOrder: subs.map((r) => ({ repoId: r.repoId, number: r.number })),
     ...selectDependencies(sql, repoId, number),
   };
 }
@@ -1451,10 +1467,11 @@ function selectDependencies(
         createdAt: r.createdAt,
         addedAt: r.addedAt,
       }));
-  const away = (s: "blocked_by" | "blocking"): Issues.Elsewhere[] =>
+  const away = (s: "blocked_by" | "blocking"): Issues.DependencyElsewhere[] =>
     selectDependenciesAway(sql, number, s).map((d) => ({
       repoId: d.repoId,
       number: d.other,
+      addedAt: d.addedAt,
     }));
   return {
     blockedBy: side("blocked", "blocking"),

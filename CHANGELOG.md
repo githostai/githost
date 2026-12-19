@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **Change — `githostd` is now `githost-runner`:** the program that runs agents on a person's own computer has the name it will be installed by, and so do its commands (`githost-runner run`, `githost-runner leave`). Its folder is `~/.githost-runner`, and it reads nothing from `~/.githostd`. Containers aren't affected. **Action**, for a computer that runs `githostd`: run `githostd leave`, which saves your agents' unpushed work, then build it again and join under the new name ([Set up a computer](docs/using/agents.md#set-up-a-computer-to-run-agents)). No migration.
 - **Change — what you were writing is still there:** leave an issue, a pull request or a comment half written, and its text is in the form when you come back to it in that tab. No action needed.
 - **Fixed — a pull request whose base branch was deleted** still shows its files and commits. No action needed.
 - **New — see and turn off Remote Control on an agent that isn't running:** an agent's page tells the person who turned its Remote Control on that it runs on their Claude login when it next starts, with **Turn off** under **More** ([agents](docs/using/agents.md)). Before, the page said so only while the agent held the login. No action needed.

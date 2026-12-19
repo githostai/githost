@@ -52,6 +52,7 @@ import {
   FREE_WITH,
   LEVEL_IMPLIES,
   LEVEL_WITHIN,
+  LINK_FIELDS,
   NEEDED_UNLESS,
   NEEDS,
   PAGE_CALLS,
@@ -533,6 +534,12 @@ function planOf(
       // (`first: 0` asks a count alone: there's no page to read.)
       if (paging !== undefined && w.have.has(paging.on) && w.mult > 0)
         chargeOnce(sourceOf(paging.source), "");
+      // An issue's links to other repositories: gathered for the whole request, so charged once.
+      if (LINK_FIELDS.has(key) && !sources.includes("linksElsewhere")) {
+        const links = sourceOf("linksElsewhere");
+        routeCost += links.cost;
+        sources.push(links.name);
+      }
       const after = CALLS_AFTER.get(key);
       if (after !== undefined && (call === undefined || free) && cursor)
         charge(sourceOf(after), argsKey);
