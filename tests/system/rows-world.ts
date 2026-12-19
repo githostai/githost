@@ -69,6 +69,8 @@ export interface World {
   /** Add `items` drafts with values to the person's Project, so its open items grow. */
   readonly growProject: (items: number) => Promise<void>;
   readonly tool: (who: Agent, name: string, args: unknown) => Promise<unknown>;
+  /** A new acceptance agent, with nothing addressed to it. */
+  readonly agent: (name: string) => Promise<Agent>;
   /** Each action, with the receiver's long-poll waiting `longPollS` seconds for nothing. */
   readonly actions: (longPollS: number) => readonly Action[];
   readonly stop: () => Promise<void>;
@@ -642,6 +644,7 @@ export async function startWorld(): Promise<World> {
       saveWiki,
       growProject: projects.grow,
       tool,
+      agent,
       actions,
       stop,
     };
