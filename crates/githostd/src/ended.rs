@@ -573,7 +573,7 @@ fn keep_inner(
         }
         let who = format!("{} <{}> {} +0000", ctx.name, ctx.email, ctx.now);
         data += &format!(
-            "author {who}\ncommitter githostd <githostd@localhost> {} +0000\n\n{msg}",
+            "author {who}\ncommitter githost-runner <githost-runner@localhost> {} +0000\n\n{msg}",
             ctx.now
         );
         let id = hash(Kind::Commit, data.as_bytes())?;

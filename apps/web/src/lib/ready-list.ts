@@ -90,6 +90,15 @@ export function threadKind(t: {
 }
 
 /**
+ * Whether a thread still asks anything where its repository is archived. An archived repository is
+ * read-only to everyone, so a review, a mention, an assignment, a run or a failed build there waits on
+ * no one; the review index leaves its pull requests and issues out for the same reason. An invitation
+ * or a key can still be answered: those are settings, which archiving leaves open.
+ */
+export const asksWhenArchived = (subject: { readonly type: string }): boolean =>
+  subject.type === "RepositoryInvitation" || subject.type === "KeyAsk";
+
+/**
  * Whether an agent is yours to answer for: its owner is you or one of your organizations. One
  * predicate for every page, so "yours" means the same everywhere.
  */

@@ -6412,7 +6412,7 @@ jobs:
         form(opened(page.html), { "big.bin": new Uint8Array(1 << 21) }),
       );
       expect(
-        r.status === 200 && r.html.includes("more than 1 MiB"),
+        r.status === 200 && r.html.includes("more than 1 MB"),
         `too large: ${r.status} ${r.location}`,
       );
       // Larger than that, as the page's script sends it (#286): the file streamed on its own first,
@@ -11941,12 +11941,12 @@ jobs:
         `register: ${made.status}, no credential shown`,
       );
       expect(
-        made.html.includes("githostd join --host"),
+        made.html.includes("githost-runner join --host"),
         "register: no command to start the runner",
       );
       expect(
-        !made.html.includes(`githostd join --host ${token}`) &&
-          !/githostd[^<]*ghn_/.test(made.html),
+        !made.html.includes(`githost-runner join --host ${token}`) &&
+          !/githost-runner[^<]*ghn_/.test(made.html),
         "the credential is in the command",
       );
       const id = new RegExp(`href="${list}/([0-9a-f]{16})"`).exec(
