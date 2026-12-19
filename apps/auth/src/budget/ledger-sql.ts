@@ -312,28 +312,6 @@ function append(context: Account.Context, e: Ledger.Entry): boolean {
   return true;
 }
 
-/** The ledger as it stood once `id` was written: its entries up to it, added up. */
-function booksAt(
-  context: Account.Context,
-  e: Ledger.Entry,
-  through: boolean,
-): Ledger.Books {
-  const books = Ledger.newBooks(context.entity.accountId);
-  for (const row of context.sql.exec<EntryRow>(
-    "SELECT " +
-      COLUMNS +
-      " FROM Ledger WHERE accountId = ? AND (at < ? OR (at = ? AND id " +
-      (through ? "<=" : "<") +
-      " ?)) ORDER BY at, id",
-    context.entity.accountId,
-    e.at,
-    e.at,
-    e.id,
-  ))
-    Ledger.add(books, fromRow(row));
-  return books;
-}
-
 /** Spends from before `until` that aren't closed into their days yet. */
 const OPEN =
   "accountId = ? AND kind = 'spend' AND at < ? AND id NOT LIKE '" +
@@ -439,7 +417,6 @@ export {
   setTold,
   setToldDue,
   append,
-  booksAt,
   booksOf,
   closeDays,
   from,
