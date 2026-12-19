@@ -187,8 +187,7 @@ async function keysAccess(
  * POST /api/runner/claude: the engine's ask for a container's agent, on its claim and nothing else: auth's spend at
  * the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the
  * owner's keys object (1), for the agent auth's answer names: asked on every call, so a rotation, or taking the agent
- * off the secret, applies at its next call. Until cs-2b, the old Claude key (or the operator's token) is the fallback
- * when the owner keeps neither. One that's kept but not for this agent is a refusal, never the fallback.
+ * off the secret, applies at its next call. None, or one that isn't for this agent, is a refusal saying which.
  */
 async function claude(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
@@ -215,15 +214,12 @@ async function claude(call: ProtocolCall): Promise<Response> {
         box: secret.runtime.box,
         name: secret.runtime.name,
       });
-    if (secret.notChosen !== undefined)
-      return answer({
-        may: false,
-        why: "no-key",
-        message: notForAgent(secret.notChosen),
-      });
-    if (noKey !== undefined)
-      return answer({ may: false, why: "no-key", message: noKey });
-    return answer(may);
+    return answer({
+      may: false,
+      why: "no-key",
+      message:
+        secret.notChosen === undefined ? noKey : notForAgent(secret.notChosen),
+    });
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);
     throw error;
@@ -265,15 +261,10 @@ function expiresAtIn(body: Record<string, unknown>): number {
  * hold its person's login, and who that person is) then one call to that person's keys object (1), where the login
  * is their REMOTE_CONTROL_CREDENTIALS_JSON and its lease is kept. An agent that may not hold it loses any lease it
  * had there instead. Every box is sealed to the engine; nothing here opens one.
- *
- * The one-time carry of the login auth's old store holds (lead's live session's): when the person keeps no login yet
- * and the old store does, the answer is `carry`, and the engine asks for the old box (`carry`), re-seals it to the
- * person's secret and sends it back (`carried`): auth's standing again (1), the keys object's carry (1), and the
- * old row forgotten (1).
  */
 async function claudeLogin(
   call: ProtocolCall,
-  action: "ask" | "put" | "renew" | "release" | "carry" | "carried",
+  action: "ask" | "put" | "renew" | "release",
 ): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
   if (container === undefined) throw refuse(404, "Not Found");
@@ -281,11 +272,7 @@ async function claudeLogin(
   const body = await bodyOf(call.request);
   const boot = bootIn(body);
   try {
-    const carrying = action === "carry" || action === "carried";
-    const stands = await ClaudeClient.loginStanding(access, ref, {
-      carry: carrying,
-      boot,
-    });
+    const stands = await ClaudeClient.loginStanding(access, ref);
     const keys = await keysAccess(call);
     if (!stands.may) {
       if (stands.agent !== null)
@@ -304,8 +291,7 @@ async function claudeLogin(
           agentId,
           boot,
         });
-        if (given.kind === "none")
-          return answer({ kind: stands.old ? "carry" : "refused" });
+        if (given.kind === "none") return answer({ kind: "refused" });
         return answer({ ...given, personId });
       }
       case "put":
@@ -327,43 +313,12 @@ async function claudeLogin(
               personId,
             }),
           );
-        if (held.kind === "gone" && stands.old)
-          return answer({ kind: "carry" });
         const { again: _, ...told } = held;
         return answer({ ...told, personId });
       }
       case "release":
         await CodespacesClaudeClient.release(keys, person, { agentId, boot });
         return new Response(null, { status: 204 });
-      case "carry":
-        if (stands.carry === null) return answer({ kind: "refused" });
-        return answer({
-          kind: "carry",
-          personId,
-          box: stands.carry.box,
-          expiresAt: stands.carry.expiresAt,
-        });
-      case "carried": {
-        if (stands.carry === null) return answer({ kind: "refused" });
-        const done = await CodespacesClaudeClient.carry(keys, person, {
-          box: boxIn(body),
-          expiresAt: stands.carry.expiresAt,
-          generation: stands.carry.generation,
-          by: personId,
-          holder: stands.carry.holder,
-        });
-        await ClaudeClient.forgetOldLogin(access, ref);
-        console.log(
-          JSON.stringify({
-            event: "claude-login-carry",
-            carried: done.carried,
-            agentId,
-            personId,
-            lease: stands.carry.holder !== null,
-          }),
-        );
-        return answer({ kind: "carried", carried: done.carried });
-      }
     }
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);
@@ -1069,14 +1024,6 @@ async function dispatch(
   if (parts.length === 1 && parts[0] === "claude-login") {
     if (m === "POST") return await claudeLogin(call, "ask");
     if (m === "PUT") return await claudeLogin(call, "put");
-  }
-  if (
-    parts.length === 2 &&
-    parts[0] === "claude-login" &&
-    parts[1] === "carry"
-  ) {
-    if (m === "POST") return await claudeLogin(call, "carry");
-    if (m === "PUT") return await claudeLogin(call, "carried");
   }
   if (
     parts.length === 2 &&
