@@ -28,7 +28,7 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
   if (size > MAX_FILE_BYTES)
     return said(
       413,
-      "A file from the page is at most 25 MiB. Push larger files with git.",
+      "A file from the page is at most 25 MB. Push larger files with git.",
     );
   try {
     const repo = await readRepo(s, repoParam(params));

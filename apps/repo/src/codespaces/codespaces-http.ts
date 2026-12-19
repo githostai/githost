@@ -232,10 +232,8 @@ function exportedOf(
     box,
     version,
     place: CodespacesOps.placeIn(row["place"]) ?? null,
-    shape:
-      shape === null || shape === undefined
-        ? null
-        : CodespacesSql.shapeOf(JSON.stringify(shape)),
+    // One that doesn't read is the plain shape, never a page refused.
+    shape: CodespacesSql.shapeOf(JSON.stringify(shape ?? null)),
     createdAt: timeOf(row["createdAt"], at + ".createdAt"),
     updatedAt: timeOf(row["updatedAt"], at + ".updatedAt"),
     updatedBy,
