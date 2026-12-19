@@ -1,6 +1,5 @@
 // Starting an agent from its page (program design picture start-agent.html): what it should do, where
-// it runs (githost's containers on its owner's Claude credential, a Codespaces secret or a Claude key given in Settings,
-// or a computer of the owner's),
+// it runs (githost's containers on its owner's Claude credential, a Codespaces secret, or a computer of the owner's),
 // and the most it may spend. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //

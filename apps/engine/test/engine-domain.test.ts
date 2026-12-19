@@ -423,7 +423,7 @@ void describe("EngineDomain", () => {
     const fetchGrant = await grant("fetch", scope);
     const tree = { action: "tree", params: { commit: tip }, lazy: [] };
     const wrongPurpose = await domain(
-      "/warm",
+      "/search/query",
       JSON.stringify({ grant: await grant("job", scope), scope }),
     );
     assert.equal(wrongPurpose.status, 403);
@@ -454,12 +454,13 @@ void describe("EngineDomain", () => {
   void it("refuses a grant for another repository", async () => {
     const scope: GrantScope = { read: ["r2"], keys: [], forget: [] };
     const res = await domain(
-      "/warm",
+      "/code/tree",
       JSON.stringify({
         grant: await grant("fetch", scope, null, "r2"),
         scope,
-        objects: 0,
-        bytes: 0,
+        action: "tree",
+        params: {},
+        lazy: [],
       }),
     );
     assert.equal(res.status, 403);

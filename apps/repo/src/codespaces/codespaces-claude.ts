@@ -7,7 +7,8 @@
 //   to one container start at a time under a lease, its refreshed pair written back by the holder. The lease's
 //   rules are login-seed-1's (claude-login.md), moved onto the secret's row: the generation is its `version`.
 //
-// Only api calls these, on its own `codespaces-claude` claim, with the agent auth vouched for. Every box here is
+// Only api calls these, on its own `codespaces-claude` claim, with the agent auth vouched for; auth, on its own for the
+// account, asks the two that answer no box (`kept`, `login/holder`). Every box here is
 // sealed to the engine's keys ring; nothing in this Worker opens one.
 import * as Codespaces from "./codespaces.ts";
 
@@ -69,23 +70,6 @@ interface LoginRefuse {
   readonly agentId: number;
 }
 
-/**
- * POST /codespaces/claude/login/carry: the login auth's old Claude store held, re-sealed by the engine to this
- * secret, kept only when the person hasn't set the secret already. Its generation carries over, and its lease
- * only when api found the holder may keep it.
- */
-interface LoginCarry {
-  readonly box: string;
-  readonly expiresAt: number;
-  readonly generation: number;
-  readonly by: number;
-  readonly holder: {
-    readonly boot: string;
-    readonly agentId: number;
-    readonly until: number;
-  } | null;
-}
-
 /** ask's answer. `held`: another start has it, until when (never who). `none`: no login is kept here. */
 type LoginGiven =
   | {
@@ -113,18 +97,21 @@ type LoginHeld =
   | { readonly kind: "lost" }
   | { readonly kind: "gone" };
 
-/** carry's answer: whether it was kept (false: the person's own secret was there already). */
-interface LoginCarried {
-  readonly carried: boolean;
+/**
+ * POST /codespaces/claude/login/holder: whether the person keeps a login here, and which of their agents holds its
+ * lease now, until when. Never anything of the login.
+ */
+interface LoginHolding {
+  readonly kept: boolean;
+  readonly holder: { readonly agentId: number; readonly until: number } | null;
 }
 
 export type {
   LoginAsk,
-  LoginCarried,
-  LoginCarry,
   LoginGiven,
   LoginHeld,
   LoginHold,
+  LoginHolding,
   LoginRefuse,
   LoginRelease,
   Runtime,

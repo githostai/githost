@@ -375,9 +375,9 @@ export async function v3Checks(t: Helpers) {
   await check(
     "v3: setup an org with members, a team and repositories",
     async () => {
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: `Bearer ${uma.token}`,
-        body: { login: org, baseRole: "read" },
+        body: { login: org },
       });
       await ok("PUT", `/api/v3/orgs/${org}/memberships/${mo.name}`, {
         auth: `Bearer ${uma.token}`,
@@ -1397,7 +1397,7 @@ export async function v3Checks(t: Helpers) {
     "v3: org invitations: pending until accepted; listed, declined, cancelled; an org's agent joins at once",
     async () => {
       const io = `v3-io-${stamp}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: `Bearer ${uma.token}`,
         body: { login: io },
       });
