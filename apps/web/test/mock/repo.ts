@@ -4858,6 +4858,19 @@ const TENANTS: Record<
     // A repository admin's direct grants and invitations; nothing is kept.
     if (/^\/reach\/access\/7\/\d+$/.test(url.pathname)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
+      // lookout, the organization's own agent: its grant gives it write at most.
+      if (
+        url.pathname.endsWith("/1099511627790") &&
+        Reflect.get(Object(body), "role") === "admin"
+      )
+        return json(
+          {
+            type: "above-grant",
+            message:
+              "This agent's grant gives it at most write on any repository, so admin wouldn't last. Give its grant more first, or choose a lower role",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({

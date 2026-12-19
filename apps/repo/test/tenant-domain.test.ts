@@ -14022,6 +14022,31 @@ describe("an agent an agent made", () => {
   const chainOf = (id: number): readonly number[] =>
     id === CHILD ? [WORKER, A.agent, A.person] : [A.agent, A.person];
 
+  it("reads its repositories at the longest chain an agent may have", async () => {
+    const makers = Array.from({ length: 6 }, (_, i) => WORKER + 1 + i);
+    const chain = [...makers, A.agent, A.person];
+    await desk();
+    await made(WORKER, chain);
+    await give(home, DESK, WORKER, "write");
+    const named = (answer: { readonly body: unknown }): unknown =>
+      Reflect.get(Object(answer.body), "repos");
+    const found = await asWorker(
+      home,
+      "/directory/search?q=desk&limit=10",
+      WORKER,
+      chain,
+    );
+    expect(found.status).toBe(200);
+    expect(named(found)).toMatchObject([{ name: "desk", role: "write" }]);
+    expect(
+      named(await asWorker(home, "/directory/repos?limit=100", WORKER, chain)),
+    ).toMatchObject([
+      { name: "desk", role: "write" },
+      // Public, so anyone's to read.
+      { name: "kiosk", role: "read", visibility: "public" },
+    ]);
+  });
+
   it("is given its maker's rows when it's made, and nothing its maker is given later", async () => {
     await desk();
     await give(home, DESK, A.agent, "maintain");
