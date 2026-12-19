@@ -647,7 +647,6 @@
   "TenantDomain GET /views/invitations",
   "TenantDomain GET /views/repos",
   "TenantDomain GET /views/sources",
-  "TenantDomain GET /waiting",
   "TenantDomain POST /",
   "TenantDomain POST /audit/copies",
   "TenantDomain POST /directory/accounts/which",
