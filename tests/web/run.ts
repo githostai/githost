@@ -4364,7 +4364,7 @@ jobs:
             repositories: ["acceptance/atlas"],
           },
           says: [
-            "Can read contents, and not change them.",
+            "Can read contents, but can't change them.",
             "Works only in acceptance/atlas.",
             "Can't make repositories.",
             "Can't make or start agents.",

@@ -59,7 +59,7 @@ void test("an organization's agent with no grant set reads as what it covers, no
     true,
   ).map((x) => x.words);
   assert.deepEqual(m, [
-    "Can read metadata and contents, and not change them",
+    "Can read metadata and contents, but can't change them",
     "Can't make repositories",
     "Can't make or start agents",
     "Never does more than the person it acts for could, in each of",

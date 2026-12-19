@@ -128,7 +128,7 @@ export function mayDo(
   if (writes.length > 0)
     out.push(said(`Can read and change ${listed(writes)}`));
   if (reads.length > 0)
-    out.push(said(`Can read ${listed(reads)}, and not change them`));
+    out.push(said(`Can read ${listed(reads)}, but can't change them`));
   if (g.repos !== "all") {
     const repos = g.repos.slice(0, MAY_REPOS).flatMap((id) => nameOf(id) ?? []);
     const more = g.repos.length - repos.length;
