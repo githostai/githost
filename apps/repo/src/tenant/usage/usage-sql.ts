@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/usage/0001-usage.sql";
 import migration0002 from "../../../migrations/usage/0002-limits-words.sql";
 import migration0003 from "../../../migrations/usage/0003-instance-caps.sql";
+import migration0004 from "../../../migrations/usage/0004-reservation-ids.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
@@ -12,6 +13,7 @@ const migrations: readonly Migration[] = [
   { aspect: "usage", version: 1, name: "usage", sql: migration0001 },
   { aspect: "usage", version: 2, name: "limits-words", sql: migration0002 },
   { aspect: "usage", version: 3, name: "instance-caps", sql: migration0003 },
+  { aspect: "usage", version: 4, name: "reservation-ids", sql: migration0004 },
 ];
 
 // ---- the instance's caps ----
@@ -279,6 +281,7 @@ function selectReserved(
 function insertReservation(
   sql: SqlStorage,
   r: {
+    readonly reservationId: number;
     readonly repoId: number;
     readonly bytes: number;
     readonly repo: boolean;
@@ -289,8 +292,9 @@ function insertReservation(
 ): ReservationRow {
   return sql
     .exec<ReservationRow>(
-      "INSERT INTO reservations (repo_id, bytes, repo, use_kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING " +
+      "INSERT INTO reservations (reservation_id, repo_id, bytes, repo, use_kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING " +
         RESERVATION_COLUMNS,
+      r.reservationId,
       r.repoId,
       r.bytes,
       r.repo ? 1 : 0,
@@ -301,7 +305,7 @@ function insertReservation(
     .one();
 }
 
-/** Release a reservation; what it held, or undefined when it's gone (settled, expired, unknown). */
+/** Release a reservation; what it held, or undefined when it's gone (settled, or long expired). */
 function deleteReservation(
   sql: SqlStorage,
   reservationId: number,
@@ -315,18 +319,18 @@ function deleteReservation(
     .toArray()[0];
 }
 
-/** Release up to `limit` expired reservations; returns how many. */
-function deleteExpiredReservations(
+/** Forget up to `limit` reservations that expired before `before`; returns how many. */
+function pruneReservations(
   sql: SqlStorage,
-  now: number,
+  before: number,
   limit: number,
 ): number {
   return sql
     .exec<{ reservationId: number }>(
       "DELETE FROM reservations WHERE reservation_id IN " +
-        "(SELECT reservation_id FROM reservations WHERE expires_at <= ? ORDER BY expires_at LIMIT ?) " +
+        "(SELECT reservation_id FROM reservations WHERE expires_at < ? ORDER BY expires_at LIMIT ?) " +
         "RETURNING reservation_id AS reservationId",
-      now,
+      before,
       limit,
     )
     .toArray().length;
@@ -441,7 +445,7 @@ export {
   selectReserved,
   insertReservation,
   deleteReservation,
-  deleteExpiredReservations,
+  pruneReservations,
   insertApplied,
   pruneApplied,
   insertCharge,

@@ -1141,6 +1141,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // the one it spends from (1, and 1 more when it's passed on). An agent that picked it
     // (start: {assignee}), its chain (1).
     subrequests: 9,
+    rows: { read: 10, written: 4 },
     summary:
       "A repository's mod asked to start this agent (githost-mod-start): started as whoever put its register.ts in place, if they could start it by hand, or refused in a sentence. Answered once per key: {key, session, why}.",
   },
@@ -1254,10 +1255,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/machine",
     accepts: [principal, service(FRONTS, "session")],
-    // The owner's POST /machines/ask (1).
-    subrequests: 1,
+    // The person asked is still in the organization that owns it (1), then their POST /machines/ask (1).
+    subrequests: 2,
     summary:
-      "The agent itself, from githost's plugin, as a Claude Code session starts on a person's own machine with no runner: its run, started by its person on that machine, idempotent on `nativeId` (a resumed conversation is the same run, woken if asleep); another conversation ends the one before, renewed. 409 busy while a runner's session is live. Answers whether its transcript may go up (`transcripts`: the owner's answer for the machine, asked each time, 1). 23 W at an agent's first start (measured, its queued messages included), none for a repeat that moves nothing.",
+      "The agent itself, from githost's plugin, as a Claude Code session starts on a person's own machine with no runner: its run, started by its person on that machine, idempotent on `nativeId` (a resumed conversation is the same run, woken if asleep); another conversation ends the one before, renewed. 409 busy while a runner's session is live. Answers whether its transcript may go up (`transcripts`: the answer of the person whose machine it is, asked each time, at most 2). 23 W at an agent's first start (measured, its queued messages included), none for a repeat that moves nothing.",
   },
   {
     aspect: "session",
@@ -1294,6 +1295,32 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed). The person themselves only (404 to anyone else).",
+  },
+  {
+    aspect: "machine",
+    method: "GET",
+    path: "/machine-choices",
+    accepts: [principal, service(FRONTS, "machines")],
+    // For an organization's agent, the caller still a member of it (1).
+    subrequests: 1,
+    // Read from the code, not measured: the agent's kept sessions' machine rows (KEEP_SESSIONS, 200), each
+    // with its MachineChoice looked up.
+    rows: { read: 420, written: 0 },
+    summary:
+      "At an agent's object: the machines its kept sessions ran on that the caller answers for (the person asked about them, with a full credential, and for an organization's agent still a member), each with their answer as its sessions last had it and their choice for this agent alone (null: none). 404 to anyone else.",
+  },
+  {
+    aspect: "machine",
+    method: "PUT",
+    path: "/machine-choices/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    // Still a member (1, an organization's agent); their machine's answer when it's taken back (1).
+    subrequests: 2,
+    // Read from the code, not measured: as GET /machine-choices to find the machine, then its sessions'
+    // answers changed (at most KEEP_SESSIONS, with their index) and the choice's one row.
+    rows: { read: 650, written: 410 },
+    summary:
+      "{answer: githost|machine|null}: at an agent's object, the caller's answer for this agent alone on one of their machines, in place of their answer for the machine (requirements §7); null takes it back. Its sessions there follow at once. Who may: as GET /machine-choices; 404 where none of its kept sessions ran there with them asked.",
   },
   {
     aspect: "usage",
@@ -1354,11 +1381,24 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "transcript",
+    method: "DELETE",
+    path: "/transcripts/:session",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 1,
+    // Read from the code, not measured: who reads it (its session, tree, machine row and chain's since:
+    // a few), its Transcript and whole marked, and retention rescheduled, which looks over the agent's
+    // transcripts (at most KEEP_SESSIONS, each with its session).
+    rows: { read: 450, written: 12 },
+    summary:
+      "Delete a session's transcript for good: a person with a full credential who reads it (the agent's person owner, the person asked about its computer, or a person of its chain whose standing covers the session; either of those while a member: 1). Its reads are 410 after, later appends are refused `deleted`, and its bytes leave R2 at the next retention pass. 204; 404 to anyone else.",
+  },
+  {
+    aspect: "transcript",
     method: "PUT",
     path: "/transcripts/:session",
     accepts: [runner, principal, service(FRONTS, "session")],
-    // A machine's session: its person's answer.
-    subrequests: 1,
+    // A machine's session: its person still in the organization (1), and their answer (1).
+    subrequests: 2,
     summary:
       "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`).",
   },
@@ -1369,8 +1409,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [runner, principal, service(FRONTS, "session")],
     // The put, then for githost credentials found in it (transcript-leaks.ts): the agent's grant
     // delivered once (1) when one of its own ended, and MAX_REVOKE_NOW other accounts' ends (4).
-    // A machine's session: its person's answer first (1).
-    subrequests: 7,
+    // A machine's session: its person still in the organization (1), and their answer (1), first.
+    subrequests: 8,
     summary:
       "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
     rows: { read: 20, written: 6 },

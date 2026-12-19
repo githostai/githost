@@ -4142,6 +4142,7 @@ function fakeCi(s: Sent): Answer | undefined {
           linearHistory: false,
           forcePushes: false,
           deletions: false,
+          blockCreations: false,
           lock: false,
           conversationResolution: false,
           bypass: [],
