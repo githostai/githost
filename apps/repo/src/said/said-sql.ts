@@ -289,14 +289,4 @@ function beforeOf(
 }
 
 export type { Kept };
-export {
-  beforeOf,
-  insert,
-  link,
-  list,
-  listAfter,
-  migrations,
-  newestSince,
-  remove,
-  select,
-};
+export { beforeOf, insert, list, migrations, newestSince, remove, select };
