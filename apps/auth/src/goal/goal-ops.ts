@@ -607,11 +607,7 @@ function requireSelf(access: Account.ContextAccess): void {
  * rows written), and a nudge counted (1). A goal it's idle on stays so: a turn that only answered a
  * message isn't work taken up again (`rest` says what is).
  */
-function turn(
-  access: Account.ContextAccess,
-  body: Goal.TurnBody,
-  now: number,
-): Goal.Turn {
+function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   requireSelf(access);
   const { context } = access;
   const { sql } = context;
