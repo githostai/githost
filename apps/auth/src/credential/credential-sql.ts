@@ -340,6 +340,55 @@ function pageTokenRunners(
     .toArray();
 }
 
+/**
+ * The account's live personal tokens (`p`) or web sessions (`s`) made before `before`, oldest first,
+ * at most `limit`: within the account's Token rows, which MAX_LIVE_TOKENS and retention bound.
+ */
+function selectLiveBefore(
+  sql: SqlStorage,
+  accountId: number,
+  kind: Credential.StoredKind,
+  before: number,
+  now: number,
+  limit: number,
+): Credential.Val[] {
+  return sql
+    .exec<Credential.Row>(
+      "SELECT " +
+        TOKEN_COLUMNS +
+        " FROM Token WHERE accountId = ? AND kind = ? AND createdAt < ? AND revokedAt IS NULL " +
+        "AND (expiresAt IS NULL OR expiresAt > ?) ORDER BY createdAt LIMIT ?",
+      accountId,
+      kind,
+      before,
+      now,
+      limit,
+    )
+    .toArray()
+    .map(Credential.fromRow);
+}
+
+/** The account's live agent session tokens' hashes made before `before`, oldest first, at most `limit`. */
+function selectSessionTokensBefore(
+  sql: SqlStorage,
+  accountId: number,
+  before: number,
+  now: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ hash: string }>(
+      "SELECT hash FROM SessionToken WHERE accountId = ? AND expiresAt > ? AND createdAt < ? " +
+        "ORDER BY createdAt LIMIT ?",
+      accountId,
+      now,
+      before,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.hash);
+}
+
 /** Delete the web session with this hash, if there is one. */
 function deleteTokenSession(
   sql: SqlStorage,
@@ -670,6 +719,8 @@ export {
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,
+  selectLiveBefore,
+  selectSessionTokensBefore,
   deleteExpiredTokenSessions as deleteExpiredSessions,
   pruneEndedTokens as pruneEnded,
   selectRetention,
