@@ -1660,12 +1660,7 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/issues/import",
     { path: "issues/fix-it.md" },
   ],
-  [
-    "POST",
-    R_ + "/issues/import/links",
-    PIN_ + "/issues/import/links",
-    {},
-  ],
+  ["POST", R_ + "/issues/import/links", PIN_ + "/issues/import/links", {}],
   [
     "PUT",
     R_ + "/issues/:number/lock",

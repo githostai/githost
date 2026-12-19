@@ -42,7 +42,8 @@ async function linkSaid(
   for (const kept of rows) {
     const { said } = kept;
     const first =
-      said.first ?? (said.issue === null ? null : { ...said.issue, repoId, repo });
+      said.first ??
+      (said.issue === null ? null : { ...said.issue, repoId, repo });
     const def = StatusLinks.link({ text: said.text, issue: first }, at);
     if (
       def.text !== said.text ||
@@ -50,7 +51,10 @@ async function linkSaid(
       // Another repository's, which its own call changes at the home.
       (said.first !== null && "path" in said.first)
     ) {
-      if (changing[0] !== undefined && changing[0].kept.said.homeId !== said.homeId) {
+      if (
+        changing[0] !== undefined &&
+        changing[0].kept.said.homeId !== said.homeId
+      ) {
         next = read;
         break;
       }
