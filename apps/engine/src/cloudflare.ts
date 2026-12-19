@@ -12,13 +12,10 @@ import type { BackupDomain } from "./backup-domain.ts";
 import type { ContainerDomain } from "./container-domain.ts";
 import type { EngineDomain } from "./engine-domain.ts";
 import type { JobDomain } from "./job-domain.ts";
-import type { RunnerDomain } from "./runner-domain.ts";
 
 interface EngineEnv {
   readonly EngineDomain: DurableObjectNamespace<EngineDomain>;
   readonly JobDomain: DurableObjectNamespace<JobDomain>;
-  /** Retired (runner-domain.ts); nothing here calls it. */
-  readonly RunnerDomain: DurableObjectNamespace<RunnerDomain>;
   readonly ContainerDomain: DurableObjectNamespace<ContainerDomain>;
   /** The instance's scheduled backup (backup-domain.ts). */
   readonly BackupDomain: DurableObjectNamespace<BackupDomain>;

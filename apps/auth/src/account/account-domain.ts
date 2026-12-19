@@ -70,6 +70,7 @@ import * as TreeDomain from "../tree/tree-domain.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
 import * as BudgetMoneyOps from "../budget/budget-money-ops.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
+import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StreamSql from "../stream/stream-sql.ts";
 import * as UsageDomain from "../usage/usage-domain.ts";
@@ -249,6 +250,9 @@ class AccountDomain extends DurableObject<Env> {
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
     switch (key) {
+      case "POST /pitr/ended":
+        BudgetSpendOps.endRuns(context);
+        return new Response(null, { status: 204 });
       case "GET /":
         return await this.getAccount(access);
       case "PATCH /":
@@ -441,6 +445,8 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":
         return await RunnerDomain.postLeave(access);
+      case "POST /runner/link":
+        return await RunnerDomain.postLink(access, request);
       case "POST /runner/container":
         return await RunnerDomain.postContainer(access);
       case "POST /codespaces/claim":
@@ -564,6 +570,11 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /transcripts/:session/whole":
         return await TranscriptDomain.getWhole(access, params["session"] ?? "");
+      case "DELETE /transcripts/:session":
+        return await TranscriptDomain.deleteTranscript(
+          access,
+          params["session"] ?? "",
+        );
       case "PUT /transcripts/:session":
         return await TranscriptDomain.putTranscript(
           access,
@@ -585,6 +596,14 @@ class AccountDomain extends DurableObject<Env> {
         return await MachineDomain.postAsk(access, request);
       case "GET /machines":
         return MachineDomain.getMachines(access);
+      case "GET /machine-choices":
+        return await MachineDomain.getChoices(access);
+      case "PUT /machine-choices/:id":
+        return await MachineDomain.putChoice(
+          access,
+          params["id"] ?? "",
+          request,
+        );
       case "PUT /machines/:id":
         return await MachineDomain.putAnswer(
           access,

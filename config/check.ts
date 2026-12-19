@@ -299,8 +299,20 @@ for (const c of CASES) {
         );
         deepStrictEqual(
           Object.keys(b.exports).sort(),
-          [...spec.defines, ...(spec.cached ?? [])].sort(),
+          [
+            ...spec.defines,
+            ...(spec.deletes ?? []),
+            ...(spec.cached ?? []),
+          ].sort(),
         );
+        for (const c of spec.deletes ?? []) {
+          deepStrictEqual(
+            b.exports[c],
+            { type: "durable-object", state: "deleted" },
+            `${spec.role} declares ${c} deleted`,
+          );
+          strictEqual(b.env[c], undefined, `${spec.role} still binds ${c}`);
+        }
         // Its cached entrypoints, and only those, have Workers Caching on (edge-cache.md).
         for (const e of spec.cached ?? [])
           deepStrictEqual(

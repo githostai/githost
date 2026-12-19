@@ -84,6 +84,11 @@ const src = e.source?.issue;
 const here = !!src && (src.repository.full_name === repo || src.repository.full_name.endsWith(`/${repo}`));
 const srcHref = !src ? "" : here ? (src.pull_request ? pullPath(repo, src.number) : issuePath(repo, src.number)) : (() => { try { return new URL(src.html_url).pathname; } catch { return src.html_url; } })();
 const srcRef = !src ? "" : here ? `#${src.number}` : `${src.repository.full_name}#${src.number}`;
+// A link's other issue (sub-issue, parent, blocker): here "#n"; in another repository the viewer
+// reads, "owner/name#n" on its own page.
+const rel = e.related;
+const relHref = rel ? issuePath(rel.repo ?? repo, rel.number) : "";
+const relRef = rel ? `${rel.repo !== undefined ? rel.repo : ""}#${rel.number}` : "";
 // The icon says the state as the label would: a merged pull request merges, closed as not planned skips.
 // Retiring an agent hands its open work back to its creator (docs/api/accounts.md): those events
 // carry `handed_from`, and say so rather than read as the retirer assigning themselves.
@@ -129,22 +134,14 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "cross-referenced" && src && <>{crossed ? "Mentioned" : "mentioned this"} in {src.pull_request ? "pull request" : "issue"} <a href={srcHref}><span class="ev-ref-title">{src.title}</span> <span class="muted">{srcRef}</span></a></>}
       {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{e.held_open && <>, which closes it; githost left it open<span class="ev-why">{e.held_open}</span></>}</>}
       {ev === "reopened" && <>reopened this</>}
-      {ev === "sub_issue_added" && e.related && <>added <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a> as a sub-issue</>}
-      {ev === "sub_issue_removed" && e.related && <>removed the sub-issue <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a></>}
-      {ev === "parent_issue_added" && e.related && <>made this a sub-issue of <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a></>}
-      {ev === "parent_issue_removed" && e.related && <>removed this as a sub-issue of <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a></>}
-      {ev === "blocked_by_added" && e.related && <>marked this as blocked by <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a></>}
-      {ev === "blocked_by_removed" && e.related && <>marked this as no longer blocked by <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a></>}
-      {ev === "blocking_added" && e.related && <>marked this as blocking <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a></>}
-      {ev === "blocking_removed" && e.related && <>marked this as no longer blocking <a href={issuePath(repo, e.related.number)}>#{e.related.number}</a></>}
-      {ev === "sub_issue_added" && e.elsewhere && <>added an issue in another repository as a sub-issue</>}
-      {ev === "sub_issue_removed" && e.elsewhere && <>removed a sub-issue in another repository</>}
-      {ev === "parent_issue_added" && e.elsewhere && <>made this a sub-issue of an issue in another repository</>}
-      {ev === "parent_issue_removed" && e.elsewhere && <>removed this as a sub-issue of an issue in another repository</>}
-      {ev === "blocked_by_added" && e.elsewhere && <>marked this as blocked by an issue in another repository</>}
-      {ev === "blocked_by_removed" && e.elsewhere && <>marked this as no longer blocked by an issue in another repository</>}
-      {ev === "blocking_added" && e.elsewhere && <>marked this as blocking an issue in another repository</>}
-      {ev === "blocking_removed" && e.elsewhere && <>marked this as no longer blocking an issue in another repository</>}
+      {ev === "sub_issue_added" && e.related && <>added <a href={relHref}>{relRef}</a> as a sub-issue</>}
+      {ev === "sub_issue_removed" && e.related && <>removed the sub-issue <a href={relHref}>{relRef}</a></>}
+      {ev === "parent_issue_added" && e.related && <>made this a sub-issue of <a href={relHref}>{relRef}</a></>}
+      {ev === "parent_issue_removed" && e.related && <>removed this as a sub-issue of <a href={relHref}>{relRef}</a></>}
+      {ev === "blocked_by_added" && e.related && <>marked this as blocked by <a href={relHref}>{relRef}</a></>}
+      {ev === "blocked_by_removed" && e.related && <>marked this as no longer blocked by <a href={relHref}>{relRef}</a></>}
+      {ev === "blocking_added" && e.related && <>marked this as blocking <a href={relHref}>{relRef}</a></>}
+      {ev === "blocking_removed" && e.related && <>marked this as no longer blocking <a href={relHref}>{relRef}</a></>}
       {ev === "issue_type_added" && e.issue_type && <>added the <strong>{e.issue_type.name}</strong> type</>}
       {ev === "issue_type_changed" && e.issue_type && <>changed the type from <strong>{e.issue_type.from}</strong> to <strong>{e.issue_type.name}</strong></>}
       {ev === "issue_type_removed" && e.issue_type && <>removed the <strong>{e.issue_type.from ?? "issue"}</strong> type</>}

@@ -2,6 +2,7 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type * as Inbound from "@githost/lib/inbound";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -139,6 +140,15 @@ async function leaveRunner(
   await Client.callAccount(access, ref, "POST", "/runner/leave", null);
 }
 
+/** `POST /runner/link`: a computer's socket opened or closed (auth `runner-queue/moved`). */
+async function linkRunner(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerLinkMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runner/link", { json: body });
+}
+
 /** `POST /runner/container`: the engine's claim for a container (`access.token`) to runner claims. */
 async function verifyContainer(
   access: Client.AccountAccess,
@@ -193,6 +203,7 @@ export {
   getRunner,
   setRunnerCapacity,
   removeRunner,
+  linkRunner,
   verifyRunner,
   leaveRunner,
   verifyContainer,

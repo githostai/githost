@@ -9,6 +9,8 @@ import type * as Ingest from "../ingest/ingest.ts";
 const MAX_TEXT = 3000;
 /** The most other repositories one is copied to. */
 const MAX_COPIES = 4;
+/** The most characters a status's emoji may be: GitHub's longest `:shortcode:`, with room. */
+const MAX_EMOJI = 64;
 /** The most one page answers. */
 const MAX_PAGE = 100;
 /** The most agents each group of `GET /statuses/around` answers, and the most it counts. */
@@ -37,6 +39,44 @@ interface StatusDef {
 interface StatusSaying extends StatusDef {
   /** The repositories its words name besides its issue's, by id (said/said-about.ts): at most MAX_COPIES. */
   readonly copies: readonly number[];
+}
+
+/**
+ * Who reads a status past whoever answers for its account (GitHub's user status scope): anyone, or an
+ * organization's people and agents. One with a scope is read at its home alone, the issue it names
+ * included: no repository is given a copy, which would have readers of its own.
+ */
+type StatusScope =
+  | { readonly kind: "public" }
+  | { readonly kind: "org"; readonly orgId: number };
+
+/** What GitHub's user status has beside its message. */
+interface StatusUser {
+  readonly emoji: string | null;
+  /** When it stops being the account's status; null for never. */
+  readonly expiresAt: number | null;
+  /** GitHub's indicatesLimitedAvailability: busy. */
+  readonly limited: boolean;
+  /** Null for nobody more than whoever answers for the account. */
+  readonly scope: StatusScope | null;
+}
+
+/** A status with its user status's own parts. */
+interface StatusUserVal extends StatusVal {
+  readonly user: StatusUser;
+}
+
+/** `PUT /user-status`'s body, GitHub's changeUserStatus: words, an emoji, or both. */
+interface StatusUserDef {
+  /** Empty for an emoji alone. */
+  readonly text: string;
+  readonly issue: StatusIssue | null;
+  readonly copies: readonly number[];
+  readonly emoji: string | null;
+  readonly expiresAt: number | null;
+  readonly limited: boolean;
+  /** GitHub's organizationId, as an account id; null for the default (StatusOps.changeUser). */
+  readonly orgId: number | null;
 }
 
 /** Who removed a status, and when. */
@@ -291,17 +331,23 @@ const NEWEST_REPOS = 4;
 interface StatusNamedIn {
   readonly repoId: number;
   readonly statusId: number;
+  readonly user: StatusUser;
 }
 
 /**
- * `GET /statuses/newest`, to a front only: for a caller who reads the agent's statuses, its newest
- * (null where it said nothing or removed it); for anyone else, the repositories its newest statuses
- * named, newest first, each with the status that last named it, ids only, never words, for the front
- * to ask as the caller.
+ * `GET /statuses/newest`, to a front only: for a caller who reads the account's statuses, its newest
+ * (null where it said nothing, or that one was removed, cleared or has expired). For anyone else, the
+ * repositories its newest statuses named, newest first, each with the status that last named it: its
+ * id, its emoji and when it ends, never its words, for the front to ask as the caller; and `open`, the newest that its scope shows them:
+ * no front is ever given words its caller may not read.
  */
 type StatusNewest =
-  | { readonly reads: true; readonly status: StatusVal | null }
-  | { readonly reads: false; readonly named: readonly StatusNamedIn[] };
+  | { readonly reads: true; readonly status: StatusUserVal | null }
+  | {
+      readonly reads: false;
+      readonly named: readonly StatusNamedIn[];
+      readonly open: StatusUserVal | null;
+    };
 
 /** An issue as it's written: `owner/name#12`, or an issue file's `owner/name:issues/x.md`. */
 function formatIssue(issue: StatusNamed): string {
@@ -321,6 +367,10 @@ export type {
   StatusRemoved as Removed,
   StatusRemovedFrom as RemovedFrom,
   StatusVal as Val,
+  StatusScope as Scope,
+  StatusUser as User,
+  StatusUserVal as UserVal,
+  StatusUserDef as UserDef,
   StatusOf as Of,
   StatusListQuery as ListQuery,
   StatusList as List,
@@ -339,6 +389,7 @@ export {
   MAX_AROUND,
   MAX_COPIES,
   MAX_COUNTED,
+  MAX_EMOJI,
   MAX_PAGE,
   MAX_SINCE,
   MAX_TEXT,
