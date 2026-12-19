@@ -277,9 +277,9 @@ const TENANT_ROUTES: readonly Route[] = [
     whileStopped: true,
     accepts: [service(["auth"], "role-compare")],
     subrequests: 0,
-    // A page is at most 200 pairs of an agent and a repository, under 80 rows read each (measured on
-    // made-up Tenants in role-compare.test.ts). Writes none.
-    rows: { read: 16000, written: 0 },
+    // A page is at most 25 pairs of an agent and a repository and 25 agents; role-compare.test.ts
+    // holds a pair under 100 rows read and a page under 2,500. Writes none.
+    rows: { read: 2500, written: 0 },
     summary:
       "A page of every agent here against every repository here, its role by today's rule beside the one its own rows would give (?agentId=&repoId=, where the last page got to): Reach.RoleComparison, counts alone. It changes nothing, and goes when the new rule decides.",
   },
@@ -390,7 +390,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "{repos ≤20, accounts ≤64} to each pair's role by the one rule, pairs without one left out: an Inbox settle turn's who's-asking and readability in one call, api's collaborator reads (only what their viewer may see). With assignable: true, only the pairs whose account may be assigned (repo's check of assignees and reviewers); with people: true, no organization's (repo's check of whom a decision asks). 422 too-many-pairs, never truncated.",
+      "{repos ≤20, accounts ≤64} to each pair's role by the one rule, pairs without one left out: an Inbox settle turn's who's-asking and readability in one call, api's collaborator reads (only what their viewer may see). With assignable: true, only the pairs whose account may be assigned (repo's check of assignees and reviewers); with people: true, no organization's (with granted: true, repo's check of whom a review is asked of). 422 too-many-pairs, never truncated.",
     rows: { read: 30, written: 0 },
   },
   {

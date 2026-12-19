@@ -233,7 +233,6 @@ function fakes(
             : "moved";
         },
         ids: async () => new Map<string, number>(),
-        ended: async () => new Set<number>(),
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -720,6 +719,7 @@ describe("Repo shell", () => {
               state: () => Promise.reject(new Error("unused")),
               sync: () => Promise.resolve(),
               purge: () => Promise.reject(new Error("unused")),
+              share: () => Promise.reject(new Error("unused")),
             },
           };
         },

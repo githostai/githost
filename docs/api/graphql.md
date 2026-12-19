@@ -47,7 +47,6 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 **githost's additions** (GitHub's clients don't ask for them, and nothing else changes):
 
 - `Bot.agentOwner: Actor`: who the agent acts for (REST's `agent_owner`), wherever a Bot appears (`author`, `mergedBy`, `enabledBy`, `enqueuer`, `viewer`).
-- `PullRequestReview.delegatedBy: [Actor!]!`: who delegated the decision the review answered, in order (REST's `delegated_by`).
 
 `PullRequest.mergedBy` is GitHub's, answered from the pull request (no extra call).
 

@@ -554,9 +554,9 @@ function planOf(
       // A list of pulls answers these with its own read; one pull loads its view.
       // Under a branch's list, checks asked by name are the one pull's (`gh pr checks <branch>`):
       // a list's pulls have their counts alone.
-      const named = w.head === true && asksContexts(f);
+      const checksNamed = w.head === true && asksContexts(f);
       const listed =
-        !named &&
+        !checksNamed &&
         STATUS_FIELDS.has(key) &&
         w.onList &&
         w.have.has("status") &&

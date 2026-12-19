@@ -183,10 +183,7 @@ const pullIds = (p: Pulls.Stored): number[] => [
 const listedIds = (p: Pulls.Listed): number[] => [
   ...pullIds(p),
   ...actorIds(p.status?.autoMerge?.enabledBy ?? null),
-  ...(p.status?.verdicts.items ?? []).flatMap((v) => [
-    ...actorIds(v.author),
-    ...v.delegatedBy,
-  ]),
+  ...(p.status?.verdicts.items ?? []).flatMap((v) => actorIds(v.author)),
 ];
 
 /** The repository a pull's head is in, when it's another (a fork's). */
@@ -798,10 +795,7 @@ class GraphqlData {
         return await this.named(v, forkIdsOf(r.dir.id, v.pull), [
           ...pullIds(v.pull),
           ...actorIds(v.pull.autoMerge?.enabledBy ?? null),
-          ...v.reviews.items.flatMap((x) => [
-            ...actorIds(x.author),
-            ...x.delegatedBy,
-          ]),
+          ...v.reviews.items.flatMap((x) => actorIds(x.author)),
           ...v.comments.items.flatMap((c) => actorIds(c.author)),
           ...v.commentsLast.flatMap((c) => actorIds(c.author)),
         ]);
@@ -827,7 +821,7 @@ class GraphqlData {
         return await this.named(
           p,
           [],
-          p.items.flatMap((x) => [...actorIds(x.author), ...x.delegatedBy]),
+          p.items.flatMap((x) => actorIds(x.author)),
         );
       },
     );
@@ -1266,9 +1260,7 @@ class GraphqlData {
         ...mentionsIn(review.body),
       }),
     );
-    return await failing(
-      this.named(v, [], [...actorIds(v.author), ...v.delegatedBy]),
-    );
+    return await failing(this.named(v, [], actorIds(v.author)));
   }
 
   /** `mergePullRequest`: the Repo's PUT /pulls/:n/merge (1). */

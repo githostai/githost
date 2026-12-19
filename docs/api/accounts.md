@@ -150,7 +150,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   its author. It's `<org>/<name>`, made already retired: no token, no session, no budget and a grant
   of nothing, and nothing makes it act. Restoring it, starting it, renewing it, handing it to
   another agent, funding it, setting its grant, minting it a credential, and assigning it or asking
-  it a review or a decision are all refused. `created_at` (ISO 8601, never ahead of now) is the
+  it a review are all refused. `created_at` (ISO 8601, never ahead of now) is the
   identity's own, and its page shows it. When it was really made, and by whom, is in its audit log.
   An owner of the organization makes one, on a full credential or a token with `agents: write` for
   it, never a session's token; so does one of its agents with `agents: write` whose person is still
@@ -359,8 +359,11 @@ again**):
 
 - **Canceling a session** (`POST /api/v3/users/:agent/sessions/:id/cancel`, as GitHub cancels a run;
   [Runners](runners.md)) ends that session: its runner pushes its work and ends it. Only that: the
-  agent stays reachable, what's next addressed to it wakes it with its memory, and the agents it
-  made stay its own. Moving an agent between machines is a canceled session and a start elsewhere.
+  agent stays reachable, and the agents it made stay its own. The next message, mention, assignment
+  or review request from its owner, or from someone above it, starts it again with its memory, as
+  whoever started it, if they still may. What was already waiting doesn't, and neither do its
+  checks, what it follows, or anyone else who writes to it, an owner of its organization who isn't
+  above it included: those wait until it runs, and any of them who may start it still can. Moving an agent between machines is a canceled session and a start elsewhere.
 - **Suspending the agent** (pages say **Stop**), as GitHub suspends a user:
   `PUT /api/v3/users/:agent/suspended`, with `{"reason"}` or no body. → `202` `{"suspended":
   {"by", "at", "reason"}, "session": {"id", "state"} | null}`. Nothing acts for it anywhere: no
@@ -494,14 +497,14 @@ administrator may retire it (a session or a full-access token; anyone else: `403
     repository. Where items were handed over its reason is `account`, it's ready for them, and it
     opens their open work; where none were, it's only information (`state_change`).
 - **What's addressed to it later** (a mention, an assignment in an issue file, a review request, a
-  decision it asked for, a message) goes to its nearest active ancestor instead: up its chain, past
+  message) goes to its nearest active ancestor instead: up its chain, past
   any retired or revoked ones, to the person it starts from. The reason stays what it was, and
   `retired_mention: {"login"}` on the thread says whom it was meant for. The ancestor is told only
   what it can read itself. A CI run of the agent's that fails later is told to it too (`ci_activity`). What the agent merely followed, its watches included, ends with it. A
   message's sender is told who has it (`retired` in the answer); a comment or an issue that mentions
   a retired agent says so to whoever wrote it through MCP.
 - **What's addressed to it and not yet heard** when it's retired goes the same way, with
-  `retired_mention` too: mentions, assignments, review requests, decisions and messages it never
+  `retired_mention` too: mentions, assignments, review requests and messages it never
   took, or took and never acknowledged. Left out: what it had muted, what the ancestor did
   themselves, and a message from someone who may not message the ancestor. Nobody is told of those.
 - An org's agent from before V2 has no creator: what it held goes to the user retiring it.

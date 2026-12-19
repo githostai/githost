@@ -2750,8 +2750,9 @@ describe("its items follow their issues", () => {
       }),
     );
     expect(count).toBe(open);
-    // Each item's row and the step past its last value, and each value: not the archived ones.
-    expect(read.read).toBeLessThanOrEqual(open * (2 + 2) + 1);
+    // Each item's row and the step past its last value, and each value: not the archived ones. And a
+    // look at which fields have values going (valueGone).
+    expect(read.read).toBeLessThanOrEqual(open * (2 + 2) + 5);
     const plan = await runInDurableObject(P, (_o, state: DurableObjectState) =>
       state.storage.sql
         .exec<{ detail: string }>(
@@ -2862,6 +2863,23 @@ describe("its items follow their issues", () => {
     const repo = await makeRepo(OWNER);
     const other = await makeRepo(OWNER);
     const R = repoOf(repo.id);
+    // An alarm's budget may go to the fan-out first, which leaves the Projects' news to the next one,
+    // due at once. Four is ample: news still waiting after them is lost, not late.
+    const told = async (): Promise<void> => {
+      const waiting = (): Promise<number> =>
+        runInDurableObject(
+          R,
+          (_o, state: DurableObjectState) =>
+            state.storage.sql
+              .exec<{ n: number }>(
+                "SELECT count(*) AS n FROM actor_queue WHERE type = 'project-items/facts'",
+              )
+              .one().n,
+        );
+      for (let i = 0; i < 4 && (await waiting()) > 0; i++)
+        await runDurableObjectAlarm(R);
+      expect(await waiting()).toBe(0);
+    };
     const invited = await ok(
       call(tenantOf(OWNER), owner, "POST", "/reach/invitations", {
         kind: "repo",
@@ -2932,7 +2950,7 @@ describe("its items follow their issues", () => {
       "For p4801/" + repo.name + "#" + String(issue),
     );
     await runDurableObjectAlarm(repoOf(other.id));
-    await runDurableObjectAlarm(R);
+    await told();
     const linked = { number: pull, title: "wrap", merged: false, draft: false };
     expect((await factsOf(issueItem)).linkedPulls).toEqual([
       { ...linked, state: "open" },
@@ -2942,7 +2960,7 @@ describe("its items follow their issues", () => {
     await ok(
       call(R, owner, "PATCH", "/pulls/" + String(pull), { state: "closed" }),
     );
-    await runDurableObjectAlarm(R);
+    await told();
     expect((await factsOf(issueItem)).linkedPulls).toEqual([
       { ...linked, state: "closed" },
     ]);
@@ -2958,7 +2976,7 @@ describe("its items follow their issues", () => {
         reviewers: [MEMBER],
       }),
     );
-    await runDurableObjectAlarm(R);
+    await told();
     expect((await factsOf(pullItem)).reviewers).toEqual([
       { person: member, word: "requested" },
     ]);
@@ -2967,7 +2985,7 @@ describe("its items follow their issues", () => {
         event: "APPROVE",
       }),
     );
-    await runDurableObjectAlarm(R);
+    await told();
     expect((await factsOf(pullItem)).reviewers).toEqual([
       { person: member, word: "approved" },
     ]);
@@ -2978,7 +2996,7 @@ describe("its items follow their issues", () => {
         body: "One question on the units",
       }),
     );
-    await runDurableObjectAlarm(R);
+    await told();
     expect((await factsOf(pullItem)).reviewers).toEqual([
       { person: member, word: "approved" },
       {
@@ -3004,7 +3022,7 @@ describe("its items follow their issues", () => {
       );
     });
     await ok(call(R, owner, "GET", "/issues/" + String(issue)));
-    await runDurableObjectAlarm(R);
+    await told();
     expect((await factsOf(issueItem)).linkedPulls).toHaveLength(1);
     expect((await factsOf(pullItem)).reviewers).toHaveLength(2);
   });
