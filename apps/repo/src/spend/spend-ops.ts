@@ -89,7 +89,7 @@ function agentOf(access: Repo.ContextAccess): number {
   return claims.acting.id;
 }
 
-/** The key an issue here is kept under, "#12"; undefined when no such issue is here. */
+/** The key an issue here is kept under ("#12"), or undefined when no such issue is here. */
 function issueKey(
   access: Repo.ContextAccess,
   { number }: Spend.Issue,

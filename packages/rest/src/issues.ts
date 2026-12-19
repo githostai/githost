@@ -1089,12 +1089,18 @@ export async function importIssue(
   if (path === undefined || path === "") throw invalid("path is required");
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
-  const { issue, status } = await IssuesClient.importIssue(
+  const { issue, conflicts, status } = await IssuesClient.importIssue(
     collab(deps),
     repo.id,
     path,
   );
-  return { issue: await shapedIssue(deps, repo, issue), status };
+  return {
+    issue: {
+      ...(await shapedIssue(deps, repo, issue)),
+      ...(conflicts.length === 0 ? {} : { import_conflicts: conflicts }),
+    },
+    status,
+  };
 }
 
 /**

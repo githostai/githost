@@ -210,6 +210,7 @@ function fakes(
         restore: async (repoId) => {
           calls.push(`restore ${String(repoId)}`);
         },
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async (repoId, deletedBy) => {
           calls.push(
@@ -448,7 +449,6 @@ describe("Repo shell", () => {
     expect(owner).toMatchObject({
       inside: true,
       record: false,
-      issueFiles: false,
     });
     expect(owner.usage?.warnings).toEqual([{ limit: "storage", level: 80 }]);
     // A reader by grant is inside; someone reading only because it's public isn't; neither sees usage.
@@ -1541,6 +1541,33 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       };
     });
 
+  /** GET /spend as api asks it for `who`. */
+  const readAs = async (
+    stub: DurableObjectStub<RepoDomain>,
+    query: string,
+    who: number,
+  ): Promise<{ status: number; body?: unknown }> => {
+    const seal = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: {
+        kind: "service",
+        purpose: "collab",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: user(who),
+        }),
+      },
+    });
+    const res = await stub.fetch("https://repo/spend" + query, {
+      headers: { Authorization: "Bearer " + seal },
+    });
+    return res.status === 200
+      ? { status: 200, body: await res.json() }
+      : { status: res.status };
+  };
+
   it("keeps what an agent has spent on an issue that's here, by the budget it came from, the larger each time", async () => {
     const f = fakes(new Map([[MINE, "admin"]]));
     const { stub } = await repo("private", f);
@@ -1895,31 +1922,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#2', 6, 5, 40, 20, 6)",
       );
     });
-    const read = async (
-      query: string,
-      who: number,
-    ): Promise<{ status: number; body?: unknown }> => {
-      const seal = await testSeal({
-        iss: "api",
-        key: TEST_KEYS.apiPrivate,
-        sub: {
-          kind: "service",
-          purpose: "collab",
-          on: await testSeal({
-            iss: "auth",
-            key: TEST_KEYS.authPrivate,
-            sub: user(who),
-          }),
-        },
-      });
-      const res = await stub.fetch("https://repo/spend" + query, {
-        headers: { Authorization: "Bearer " + seal },
-      });
-      return res.status === 200
-        ? { status: 200, body: await res.json() }
-        : { status: res.status };
-    };
-    expect(await read("?limit=2", OWNER)).toEqual({
+    expect(await readAs(stub, "?limit=2", OWNER)).toEqual({
       status: 200,
       body: {
         rows: [
@@ -1945,7 +1948,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         more: true,
       },
     });
-    expect((await read("", OWNER)).body).toMatchObject({
+    expect((await readAs(stub, "", OWNER)).body).toMatchObject({
       rows: [
         {},
         {},
@@ -1955,12 +1958,12 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       more: false,
     });
     // No issue numbered 7 here: nothing, rather than another issue's rows.
-    expect((await read("?number=7", OWNER)).body).toEqual({
+    expect((await readAs(stub, "?number=7", OWNER)).body).toEqual({
       rows: [],
       more: false,
     });
     // Someone who can't read this private repository learns nothing of it.
-    expect((await read("", 4242)).status).toBe(404);
+    expect((await readAs(stub, "", 4242)).status).toBe(404);
     // Only a front's page reads it: the rows are unfiltered, so never on the caller's own credential.
     const own = await testSeal({
       iss: "auth",

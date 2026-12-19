@@ -107,8 +107,8 @@ for it later ([Provenance](../using/provenance.md)).
 
 - [Agents](../using/agents.md): giving an agent work and a budget, talking to it, and having githost
   start it.
-- [Running a program](../program/index.md): how a program keeps its status, plans and decisions.
-- [Overview](../using/overview.md): the projects, plans, issues and asks githost reads
+- [Running a program](../program/index.md): how a program keeps its status and plans.
+- [Overview](../using/overview.md): the projects, statuses and plans githost reads
   from plain files like that `STATUS.md`.
 - [Pull requests](../using/pull-requests.md): protection rules, required checks and the
   merge queue.

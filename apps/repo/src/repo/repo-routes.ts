@@ -77,17 +77,6 @@ const REPO_ROUTES: readonly Route[] = [
   {
     aspect: "repo",
     method: "POST",
-    path: "/roles/changed",
-    accepts: [service(["repo"], "roles")],
-    subrequests: 0,
-    summary:
-      "The owner's Tenant, when a collaborator was added, changed or removed here ({accountId, from, to, by, at}): the event `members.added`, `.edited` or `.removed`, which the repository's webhooks and hooks hear and no feed shows. Once for each change, so a retry says nothing more. 204.",
-    // The newest 100 events, for one told before, then the event's own write and its queued sends.
-    rows: { read: 150, written: 8 },
-  },
-  {
-    aspect: "repo",
-    method: "POST",
     path: "/facts/backfill",
     accepts: [service(["repo"], "facts-backfill")],
     subrequests: 0,
@@ -123,8 +112,8 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 2,
     summary:
-      "The repository and the caller's permission, whether they're inside, whether it keeps a record, how many public forks it has (forks_count, one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
-    rows: { read: 11, written: 0 },
+      "The repository and the caller's permission, whether they're inside, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
+    rows: { read: 111, written: 0 },
   },
   {
     aspect: "repo",

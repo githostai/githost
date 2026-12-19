@@ -497,7 +497,7 @@ administrator may retire it (a session or a full-access token; anyone else: `403
     items in repositories you can't reach were left unassigned; K agents it made report to you now", naming no
     repository. Where items were handed over its reason is `account`, it's ready for them, and it
     opens their open work; where none were, it's only information (`state_change`).
-- **What's addressed to it later** (a mention, an assignment in an issue file, a review request, a
+- **What's addressed to it later** (a mention, an assignment, a review request, a
   message) goes to its nearest active ancestor instead: up its chain, past
   any retired or revoked ones, to the person it starts from. The reason stays what it was, and
   `retired_mention: {"login"}` on the thread says whom it was meant for. The ancestor is told only

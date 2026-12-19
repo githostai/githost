@@ -182,12 +182,22 @@ async function importIssue(
   access: CollabAccess,
   repoId: number,
   path: string,
-): Promise<{ readonly issue: Issues.Val; readonly status: 200 | 201 | 202 }> {
+): Promise<{
+  readonly issue: Issues.Val;
+  readonly conflicts: readonly Issues.ImportConflict[];
+  readonly status: 200 | 201 | 202;
+}> {
   const r = await callRepo(access, repoId, "POST", "/issues/import", {
     path,
   });
   const status = r.status === 201 ? 201 : r.status === 202 ? 202 : 200;
-  return { issue: await r.json<Issues.Val>(), status };
+  return {
+    ...(await r.json<{
+      issue: Issues.Val;
+      conflicts: readonly Issues.ImportConflict[];
+    }>()),
+    status,
+  };
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
@@ -736,8 +746,8 @@ async function listTimeline(
 }
 
 /**
- * `GET /issues/comments`: a page of the repository's comments, oldest
- * first; with `since` (epoch ms), only those changed at or after it.
+ * `GET /issues/comments`: a page of the repository's comments, numbered issues' then issue files',
+ * each oldest first; with `since` (epoch ms), only those changed at or after it.
  */
 async function listRepoComments(
   access: CollabAccess,

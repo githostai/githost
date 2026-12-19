@@ -386,6 +386,11 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly updatedAt: number;
   /** The last push to any ref; null before the first. */
   readonly pushedAt: number | null;
+  /**
+   * The bytes its pushes have stored and not settled, counted from 0 (usage-ops heard). Absent from
+   * an event recorded before Repo sent it.
+   */
+  readonly pushedBytes?: number;
   /** The latest push to a ref that isn't a review ref; null before the first. */
   readonly lastPush: Directory.LastPush | null;
   /** How many refs, leaving out review refs (refs/reviews/*). */

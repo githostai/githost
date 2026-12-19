@@ -103,16 +103,7 @@ export function sealKid(n: number, instance?: string): string {
   return `k${String(n)}_${name}_${randomBytes(4).toString("hex")}`;
 }
 
-/** A seal kid's number and instance, or undefined for a kid of neither form. */
-export function readSealKid(
-  kid: string,
-): { n: number; instance: string | undefined } | undefined {
-  const m = /^k(\d+)(?:_([A-Za-z0-9.-]+)_[0-9a-f]{8})?$/.exec(kid);
-  if (m === null) return undefined;
-  return { n: Number(m[1]), instance: m[2] };
-}
-
-/** The key set. `instance` names the instance a plan makes it for: its seal kids say so (sealKid). */
+/** The key set. `instance` names the instance it's for: its seal kids say so (sealKid). */
 export function makeKeys(instance?: string): KeySet {
   const service: Partial<Record<Role, string>> = {};
   const servicePublic: Partial<Record<Role, Record<string, PublicJwk>>> = {};
@@ -123,7 +114,6 @@ export function makeKeys(instance?: string): KeySet {
   }
   const principal = ed25519Ring(sealKid(1, instance));
   const vapid = vapidKeysSync();
-  const claude = x25519Ring();
   const saved = x25519Ring();
   return {
     service,
@@ -138,10 +128,6 @@ export function makeKeys(instance?: string): KeySet {
       DATA_KEYS: symmetricRing("c1"),
       // The CI runner's door: engine sends it, and its Container checks it (at least 32 characters).
       RUNNER_SECRET: randomBytes(32).toString("hex"),
-      // What opens the Claude keys people give githost, the engine's alone; auth seals to the public
-      // half (CLAUDE_PUBLIC_KEYS) and can't read what it keeps.
-      CLAUDE_KEYS: JSON.stringify(claude.ring),
-      CLAUDE_PUBLIC_KEYS: JSON.stringify(claude.public),
       // What opens the keys people save for their programs, the engine's alone; repo seals to the public
       // half and can't read what it keeps (apps/repo/src/keys).
       KEYS_PRIVATE_KEYS: JSON.stringify(saved.ring),
@@ -150,6 +136,16 @@ export function makeKeys(instance?: string): KeySet {
       VAPID_PUBLIC_KEY: vapid.publicKey,
     },
   };
+}
+
+/**
+ * `keys` with every key that signs calls between the Workers from `fresh` instead (principal and service
+ * rings, both halves). What they signed is refused once a Worker has the new public halves. The rest stays:
+ * new ones would lose what they opened.
+ */
+export function withNewSigningKeys(keys: KeySet, fresh: KeySet): KeySet {
+  const { service, servicePublic, principal, principalPublic } = fresh;
+  return { ...keys, service, servicePublic, principal, principalPublic };
 }
 
 /**

@@ -1,5 +1,6 @@
 // What /agents says of an agent beside its own words: why it isn't working, and which other agent
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
+import { statusWords } from "../status-html.ts";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -131,12 +132,14 @@ export function mentionOf(
     if (r.id === of.id || r.said === null || r.said.at < since) continue;
     if (r.login.slice(0, r.login.indexOf("/")) !== owner) continue;
     if (best !== null && best.at >= r.said.at) continue;
-    const m = named.exec(r.said.text);
+    if (!named.test(r.said.text)) continue;
+    const words = statusWords(r.said.text);
+    const m = named.exec(words);
     if (m === null) continue;
     best = {
       login: r.login,
       at: r.said.at,
-      words: sentenceAt(r.said.text, m.index),
+      words: sentenceAt(words, m.index),
     };
   }
   return best;

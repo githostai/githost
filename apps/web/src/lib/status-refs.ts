@@ -1,7 +1,7 @@
-// A status is just text (program#396): the issues, pull requests and people it names are linked as
-// a comment's are, and nothing else in it is Markdown. `owner/name#12` is that repository's issue or
-// pull request (an issue's page sends a pull request's on to it), and
-// `@login` or `@owner/agent` that account. `#12` alone is the repository the agent's goal is in.
+// What a status names (program#396): the issues, pull requests and people in its words are linked as a
+// comment's are (its Markdown is lib/status-html.ts's). `owner/name#12` is that repository's issue or
+// pull request (an issue's page sends a pull request's on to it), and `@login` or `@owner/agent` that
+// account. `#12` alone is the repository the agent's goal is in.
 // A status keeps that only as the repository of the issue it's indexed by, which is the first one its
 // words name: so it's known when the first one named is itself a `#12` alone, and otherwise the `#12`
 // stays words, since a link to the wrong repository is worse than none.
@@ -55,6 +55,9 @@ export interface StatusLink {
   readonly now: RefNow | null;
 }
 
+/** Where an agent the words mention leads; undefined leaves its name as words. */
+export type AgentHref = (login: string) => string | undefined;
+
 export const refKey = (r: StatusRef): string =>
   `${r.repo.toLowerCase()}#${String(r.number)}`;
 
@@ -67,21 +70,26 @@ const refHref = (r: StatusRef): string => issuePath(r.repo, r.number);
 const REF =
   /(?<![\w./#&@:-])(?:([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)#([1-9]\d{0,9})(?![\w#])|#([1-9]\d{0,9})(?![\w#])|@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\/[A-Za-z0-9._-]{1,100})?)(?![\w/]))/g;
 
-/** Each reference and mention in the words, in order, with where it is; `ref` null for a `#12` whose repository isn't known. */
+/**
+ * The repository a `#12` alone is in, null when it isn't known. The first one named is what the status
+ * is indexed by: only when that's itself a `#12` alone is it `home`.
+ */
+export const bareRepo = (text: string, home: string | null): string | null =>
+  [...text.matchAll(REF)].find((m) => m[4] === undefined)?.[3] === undefined
+    ? null
+    : home;
+
+/** Each reference and mention in the words, in order, with where it is; `ref` null for a `#12` whose repository (`bareIn`) isn't known. */
 function found(
   text: string,
-  home: string | null,
+  bareIn: string | null,
 ): {
   readonly at: number;
   readonly whole: string;
   readonly ref: StatusRef | null;
   readonly login?: string;
 }[] {
-  const matches = [...text.matchAll(REF)];
-  // The first one named is what the status is indexed by: only then is `home` where a `#12` alone is.
-  const first = matches.find((m) => m[4] === undefined);
-  const alone = first?.[3] === undefined ? null : home;
-  return matches.map((m) => {
+  return [...text.matchAll(REF)].map((m) => {
     const [whole, repo, number, bare, login] = m;
     const at = m.index;
     if (login !== undefined) return { at, whole, ref: null, login };
@@ -91,9 +99,9 @@ function found(
       at,
       whole,
       ref:
-        bare === undefined || alone === null
+        bare === undefined || bareIn === null
           ? null
-          : { repo: alone, number: Number(bare) },
+          : { repo: bareIn, number: Number(bare) },
     };
   });
 }
@@ -101,23 +109,32 @@ function found(
 /** What a status points to: each one its words name, once, then the issue it's indexed by when they don't. */
 export function statusRefs({ text, issue }: SaidStatus): StatusRef[] {
   const refs = new Map<string, StatusRef>();
-  for (const { ref } of found(text, issue?.repo ?? null))
+  for (const { ref } of found(text, bareRepo(text, issue?.repo ?? null)))
     if (ref !== null && !refs.has(refKey(ref))) refs.set(refKey(ref), ref);
   if (issue !== null && !refs.has(refKey(issue)))
     refs.set(refKey(issue), issue);
   return [...refs.values()];
 }
 
-/** The words in runs, each reference and mention its own run with where it goes. */
-export function statusParts(
+/** The agents the words mention (`@owner/name`), each once, as written. */
+export function agentsNamed(text: string): string[] {
+  const named = new Map<string, string>();
+  for (const { login } of found(text, null))
+    if (login?.includes("/") === true && !named.has(login.toLowerCase()))
+      named.set(login.toLowerCase(), login);
+  return [...named.values()];
+}
+
+/** Words in runs, each reference and mention its own run with where it goes; `bareIn` is bareRepo's of the whole status. */
+export function linkedParts(
   text: string,
-  home: string | null = null,
+  bareIn: string | null,
   now: RefsNow = new Map(),
-  agentHref: (login: string) => string = (login) => accountPath(login, "agent"),
+  agentHref: AgentHref = (login) => accountPath(login, "agent"),
 ): StatusPart[] {
   const parts: StatusPart[] = [];
   let at = 0;
-  for (const f of found(text, home)) {
+  for (const f of found(text, bareIn)) {
     const to = f.ref === null ? undefined : now.get(refKey(f.ref));
     const href =
       f.login !== undefined
@@ -136,6 +153,14 @@ export function statusParts(
   return parts;
 }
 
+/** A whole status's words in runs, as linkedParts has them. */
+export const statusParts = (
+  text: string,
+  home: string | null = null,
+  now?: RefsNow,
+  agentHref?: AgentHref,
+): StatusPart[] => linkedParts(text, bareRepo(text, home), now, agentHref);
+
 /**
  * A linked reference as a page that belongs to the repository `within` shows it: `#12` for its own
  * `owner/name#12`, as GitHub does; every other in full.
@@ -153,8 +178,8 @@ export function shortRef(text: string, within: string | undefined): string {
  */
 export function statusLinks(said: SaidStatus, now: RefsNow): StatusLink[] {
   const inWords = new Set(
-    found(said.text, said.issue?.repo ?? null).flatMap(({ ref }) =>
-      ref === null ? [] : [refKey(ref)],
+    found(said.text, bareRepo(said.text, said.issue?.repo ?? null)).flatMap(
+      ({ ref }) => (ref === null ? [] : [refKey(ref)]),
     ),
   );
   return statusRefs(said).flatMap((ref): StatusLink[] => {
@@ -171,23 +196,4 @@ export function statusLinks(said: SaidStatus, now: RefsNow): StatusLink[] {
       },
     ];
   });
-}
-
-/** The runs of `parts` between characters `from` and `to` of the words, a linked run never cut: it goes with where it starts. */
-export function partsBetween(
-  parts: readonly StatusPart[],
-  from: number,
-  to: number,
-): StatusPart[] {
-  const out: StatusPart[] = [];
-  let at = 0;
-  for (const p of parts) {
-    const end = at + p.text.length;
-    if (p.href !== undefined) {
-      if (at >= from && at < to) out.push(p);
-    } else if (end > from && at < to)
-      out.push({ text: p.text.slice(Math.max(0, from - at), to - at) });
-    at = end;
-  }
-  return out;
 }

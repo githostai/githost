@@ -50,7 +50,6 @@ import {
   issueCommentPayload,
   issuesPayload,
   labelPayload,
-  memberPayload,
   milestonePayload,
   pullRequestPayload,
   pullRequestReviewPayload,
@@ -59,7 +58,6 @@ import {
   type EventFacts,
   type WebhookEvent,
 } from "@githost/github-shapes/webhooks";
-import { isRole } from "@githost/github-shapes/permissions";
 import { HttpError } from "@githost/lib/http-error";
 import {
   protectionPayload,
@@ -972,16 +970,6 @@ function budgetSpent(ev: Events.Val): Shaped {
   };
 }
 
-/** Who was added, changed or removed, and the role that changed. */
-function member(ev: Events.Val, action: string): Shaped {
-  const { from, to } = ev.payload;
-  return (s) =>
-    memberPayload(action, person(s, Number(ev.subject.id)), {
-      from: isRole(from) ? from : null,
-      to: isRole(to) ? to : null,
-    });
-}
-
 function repository(
   access: Repo.ContextAccess,
   ev: Events.Val,
@@ -1126,6 +1114,7 @@ function eventRule(
   const lock = flag("lock");
   const conversationResolution = flag("conversationResolution");
   const mergeQueue = flag("mergeQueue");
+  const blockCreations = flag("blockCreations");
   if (
     reviews === undefined ||
     checks === undefined ||
@@ -1135,7 +1124,8 @@ function eventRule(
     deletions === undefined ||
     lock === undefined ||
     conversationResolution === undefined ||
-    mergeQueue === undefined
+    mergeQueue === undefined ||
+    blockCreations === undefined
   )
     return undefined;
   return {
@@ -1148,6 +1138,7 @@ function eventRule(
     lock,
     conversationResolution,
     mergeQueue,
+    blockCreations,
   };
 }
 
@@ -1225,8 +1216,6 @@ async function shapedOf(
       return milestone(access, ev, action);
     case "branch_protection_rule":
       return protection(access, ev, action);
-    case "member":
-      return member(ev, action);
     case "provenance":
       return () => provenanceAttached(ev);
     case "budget":

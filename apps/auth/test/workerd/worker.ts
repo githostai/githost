@@ -400,6 +400,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         },
       );
     }
+    // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
+    if (request.method === "GET" && url.pathname === "/placement")
+      return Response.json(
+        (await this.ctx.storage.get("placement")) ?? { online: true, room: 4 },
+      );
     // A codespace's stop, as a container's queue answers it: asked down, so it's going.
     if (request.method === "POST" && url.pathname === "/machine/down")
       return Response.json({ stopping: true });
@@ -415,8 +420,12 @@ class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
 /** An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`. */
 class FakeKeysDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname !== "/codespaces/claude/kept")
-      return super.fetch(request);
+    const { pathname } = new URL(request.url);
+    if (pathname === "/codespaces/claude/login/holder")
+      return Response.json(
+        (await this.ctx.storage.get("login")) ?? { kept: false, holder: null },
+      );
+    if (pathname !== "/codespaces/claude/kept") return super.fetch(request);
     if ((await this.ctx.storage.get<boolean>("down")) === true)
       return Response.json(
         { type: "unavailable", message: "The keys object is down" },

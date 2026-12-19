@@ -1,10 +1,8 @@
-// An agent's sessions and the runners they run on (docs/api/runners.md), read and written through
-// /api/v3. This adapter is the only place that knows the shapes. Each call is one subrequest.
+// An agent's sessions and the runners they run on (docs/api/runners.md) as the pages show them: their
+// shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type { RunsOnFrom } from "@githost/lib/agent-model";
-import { ApiError, type Api } from "./api";
-import type { LedgerEntry, LedgerState } from "./ledger.ts";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
@@ -13,8 +11,6 @@ import { issueFilePath } from "./record";
 
 export { usd, usdDown, usdExact, usdRow };
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
-
-type Json = Record<string, unknown>;
 
 export {
   GOAL_TEXT_MAX,
@@ -55,6 +51,8 @@ export interface AgentSession {
   agent: string;
   runner: string;
   harness: string;
+  /** Where it runs, githost's own container or a person's computer; null where that isn't known. */
+  place: Ending.Place | null;
   state: SessionState;
   since: number;
   startedAt: number;
@@ -84,6 +82,8 @@ export interface AgentSession {
   /** What they wrote that woke it, read by the viewer (lib/account/sessions.ts wokenFromOf); null when
    *  it wasn't a comment or review, or is where the viewer can't read. */
   wokenFrom: WokenFrom | null;
+  /** On githost because its agent's computer was offline or full; null otherwise. */
+  overflowed: "offline" | "full" | null;
   /** The role it was started in, and the guide githost read for it, pinned to a commit. */
   role: Role | null;
   /** What its harness says it used, turn by turn (docs/api/runners.md "Usage"); null before a report. */
@@ -103,13 +103,6 @@ export interface AgentSession {
   effortFrom: RunsOnFrom | null;
   /** Its claude.ai/code link, given only to the person whose Claude login it runs on; null otherwise. */
   remoteControlUrl: string | null;
-}
-
-/** Where a model or effort came from, off the API; null for anything else. */
-function runsOnFromOf(v: unknown): RunsOnFrom | null {
-  return v === "chosen" || v === "role" || v === "creator" || v === "default"
-    ? v
-    : null;
 }
 
 /** One repository's work at a session's end, as its runner kept it (or couldn't). */
@@ -211,71 +204,6 @@ export interface Budget {
   unpriced: string[];
 }
 
-function ledgerStateOf(v: unknown): LedgerState | null {
-  if (typeof v !== "object" || v === null) return null;
-  const b = v as Json;
-  return {
-    budget: dollars(b.budget_usd),
-    spent: dollars(b.spent_usd) ?? 0,
-    allotted: dollars(b.allotted_usd) ?? 0,
-  };
-}
-
-const dollars = (v: unknown): number | null =>
-  typeof v === "number" && Number.isFinite(v) ? v : null;
-
-export function budgetOf(v: unknown): Budget | null {
-  if (typeof v !== "object" || v === null) return null;
-  const b = v as Json;
-  return {
-    budget: dollars(b.budget_usd),
-    spent: dollars(b.spent_usd) ?? 0,
-    allotted: dollars(b.allotted_usd) ?? 0,
-    headroom: dollars(b.headroom_usd),
-    exhausted: b.exhausted === true,
-    exhaustedAt: time(b.exhausted_at),
-    unpriced: Array.isArray(b.unpriced_models)
-      ? b.unpriced_models.filter((m): m is string => typeof m === "string")
-      : [],
-  };
-}
-
-const KINDS = [
-  "set",
-  "spend",
-  "allot",
-  "release",
-  "fund",
-  "return",
-  "returned",
-] as const;
-function ledgerOf(v: unknown): LedgerEntry[] {
-  if (!Array.isArray(v)) return [];
-  return v
-    .filter((e): e is Json => typeof e === "object" && e !== null)
-    .map((e) => ({
-      id: txt(e.id),
-      at: time(e.at) ?? 0,
-      kind: KINDS.find((k) => k === e.kind) ?? "set",
-      amount: dollars(e.amount_usd) ?? 0,
-      by: str(e.by),
-      session: str(e.session),
-      agent: str(e.agent),
-      tokens:
-        e.kind === "spend"
-          ? {
-              uncached: num(e.uncached_input_tokens),
-              cached: num(e.cached_input_tokens),
-              output: num(e.output_tokens),
-            }
-          : null,
-      budget: dollars(e.budget_usd),
-      spent: dollars(e.spent_usd) ?? 0,
-      allotted: dollars(e.allotted_usd) ?? 0,
-      before: ledgerStateOf(e.before),
-    }));
-}
-
 /**
  * A budget in words, the same everywhere: "$12.40 spent of $50.00", then what's left ("$37.60
  * left") or, as turns overshoot, what's over ("$0.37 over"). Handed down counts as gone.
@@ -297,121 +225,8 @@ export function budgetWords(b: Budget): {
   };
 }
 
-const budgetBase = (agent: string) =>
-  `/users/${encodeURIComponent(agent)}/budget`;
-
-/** The agent's budget and its newest ledger rows; null when the viewer may not see it. */
-export async function loadBudget(
-  api: Api,
-  agent: string,
-  perPage = 10,
-): Promise<{ budget: Budget; ledger: LedgerEntry[] } | null> {
-  try {
-    const r = await api.v3<Json>(`${budgetBase(agent)}?per_page=${perPage}`);
-    const b = budgetOf(r);
-    return b === null ? null : { budget: b, ledger: ledgerOf(r.ledger) };
-  } catch (e) {
-    if (e instanceof ApiError && (e.status === 403 || e.status === 404))
-      return null;
-    throw e;
-  }
-}
-
-/** Fund the agent: its budget grows by `amount`. `resumed`: it had run out, and now goes on. */
-export async function fundAgent(
-  api: Api,
-  agent: string,
-  amount: number,
-): Promise<{ budget: Budget | null; resumed: boolean }> {
-  const r = await api.v3send<Json>("POST", budgetBase(agent), {
-    amount_usd: amount,
-  });
-  return { budget: budgetOf(r), resumed: r.resumed === true };
-}
-
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
-/** A string or number field as text; anything else as `or`. */
-const txt = (v: unknown, or = ""): string =>
-  typeof v === "string" ? v : typeof v === "number" ? String(v) : or;
-/** A form field as text ("" when absent or a file). */
-const field = (f: FormData, k: string): string => {
-  const v = f.get(k);
-  return typeof v === "string" ? v : "";
-};
-const time = (v: unknown): number | null =>
-  typeof v === "string" ? Date.parse(v) : null;
-
-/** What started a session, from the API's `rule` (docs/api/runners.md): null for a start by hand. */
-export function causeOf(s: Json): StartCause | null {
-  const r = s.rule;
-  if (typeof r !== "object" || r === null) {
-    // An assignment is GitHub's `issues` (or `pull_request`) event with no rule, its issue the goal.
-    const pull = s.event === "pull_request";
-    const goal = goalOf(s.goal);
-    return (s.event === "issues" || pull) && goal !== null && "number" in goal
-      ? { kind: "assignment", repo: goal.repo, number: goal.number, pull }
-      : null;
-  }
-  const o = r as Json;
-  return typeof o.repository === "string" && typeof o.name === "string"
-    ? { kind: "rule", repo: o.repository, hook: o.name }
-    : null;
-}
-
-export function goalOf(v: unknown): Goal | null {
-  if (typeof v !== "object" || v === null) return null;
-  const o = v as Json;
-  const words = typeof o.text === "string" ? { text: o.text } : {};
-  if (typeof o.repo !== "string")
-    return typeof o.text === "string" ? { text: o.text } : null;
-  if (typeof o.number === "number")
-    return { repo: o.repo, number: o.number, ...words };
-  if (typeof o.path === "string")
-    return { repo: o.repo, path: o.path, ...words };
-  return null;
-}
-
-export function sessionOf(s: Json): AgentSession {
-  return {
-    id: txt(s.id),
-    agent: txt(s.agent, ""),
-    runner: txt(s.runner, ""),
-    harness: txt(s.harness, ""),
-    state: (str(s.state) ?? "ended") as SessionState,
-    since: time(s.since) ?? 0,
-    startedAt: time(s.started_at) ?? 0,
-    startedBy: txt(s.started_by, ""),
-    cause: causeOf(s),
-    goal: goalOf(s.goal),
-    message: str(s.message),
-    goalSetAt: time(s.goal_set_at),
-    goalSetBy: str(s.goal_set_by),
-    renews: str(s.renews),
-    nativeId: str(s.native_id),
-    workdir: str(s.workdir),
-    endedAt: time(s.ended_at),
-    endedWhy: str(s.ended_why),
-    endedBy: str(s.ended_by),
-    unheardSince: time(s.unheard_since),
-    asleepWhy: s.state === "asleep" ? asleepWhyOf(s.ending) : null,
-    wokenBy: str(s.woken_by),
-    wokenAt: time(s.woken_at),
-    wokenFrom: null,
-    role: roleOf(s.guide),
-    usage: usageOf(s.reported_usage),
-    resumes: str(s.resumes),
-    resumed: typeof s.resumed === "boolean" ? s.resumed : null,
-    freshWhy: str(s.fresh_why),
-    kept: keptListOf(s.kept),
-    model: str(s.model),
-    effort: str(s.effort),
-    modelFrom: runsOnFromOf(s.model_from),
-    effortFrom: runsOnFromOf(s.effort_from),
-    remoteControl: s.remote_control === true,
-    remoteControlUrl: remoteControlUrlOf(s.remote_control_url),
-  };
-}
 
 /**
  * Asleep on a person's own machine, which it runs on through githost's plugin: Claude Code isn't open
@@ -421,65 +236,12 @@ export const closedThere = (
   s: Pick<AgentSession, "state" | "runner"> | undefined,
 ): boolean => s?.state === "asleep" && onMachine(s.runner);
 
-const NEXTS = ["restart", "fund", "wait", "none"] as const;
-
-/** An asleep session's `ending` as REST says it. */
-function asleepWhyOf(v: unknown): AsleepWhy | null {
-  if (typeof v !== "object" || v === null) return null;
-  const e = v as Json;
-  const why = str(e.why);
-  if (why === null) return null;
-  return {
-    why,
-    until: time(e.until),
-    next: NEXTS.find((n) => n === e.next) ?? "none",
-  };
-}
-
 /** A Remote Control link as Claude Code prints it, or null: nothing else becomes a link on the page. */
 export function remoteControlUrlOf(v: unknown): string | null {
   return typeof v === "string" &&
     /^https:\/\/claude\.ai\/code\/[A-Za-z0-9_-]{1,200}$/.test(v)
     ? v
     : null;
-}
-
-export function roleOf(v: unknown): Role | null {
-  if (typeof v !== "object" || v === null) return null;
-  const g = v as Json;
-  const role = str(g.role);
-  const program = str(g.program);
-  const commit = str(g.commit);
-  if (role === null || program === null || commit === null) return null;
-  const files = Array.isArray(g.files)
-    ? g.files.filter((f): f is string => typeof f === "string")
-    : [];
-  return { role, program, commit, files };
-}
-
-const num = (v: unknown): number =>
-  typeof v === "number" && Number.isFinite(v) ? v : 0;
-
-/** A session's reported usage, or the agent's (its sums by model, a bare list: no activity). */
-export function usageOf(v: unknown): Usage | null {
-  if (typeof v !== "object" || v === null) return null;
-  const u: Json = Array.isArray(v) ? { models: v } : (v as Json);
-  const models = Array.isArray(u.models) ? (u.models as unknown[]) : [];
-  if (Array.isArray(v) && models.length === 0) return null;
-  const a = str(u.activity);
-  return {
-    activity: a === "working" || a === "idle" ? a : null,
-    activitySince: time(u.activity_since),
-    reportedAt: time(u.reported_at),
-    models: models
-      .filter((m): m is Json => typeof m === "object" && m !== null)
-      .map((m) => ({
-        model: txt(m.model, "a model"),
-        uncached: num(m.uncached_input_tokens),
-        cached: num(m.cached_input_tokens),
-        output: num(m.output_tokens),
-      })),
-  };
 }
 
 /** "1.2 M", "50 k", "312": a token count as a person reads it. */
@@ -499,72 +261,6 @@ export function usageWords(
   return `${tokens(sum("uncached"))} tokens in, ${tokens(sum("cached"))} from the cache, ${tokens(sum("output"))} out`;
 }
 
-export function compactOf(v: unknown): Compact {
-  const o = (typeof v === "object" && v !== null ? v : {}) as Json;
-  return {
-    state: (str(o.state) ?? "none") as CompactState,
-    since: time(o.since),
-    session: str(o.session),
-  };
-}
-
-const agentBase = (agent: string) =>
-  `/users/${encodeURIComponent(agent)}/sessions`;
-
-/** The agent's compact state and its sessions, newest first; null when the viewer may not see them. */
-export async function loadSessions(
-  api: Api,
-  agent: string,
-): Promise<{
-  compact: Compact;
-  sessions: AgentSession[];
-  usage: Usage | null;
-  /** Null when it has no budget object at all (an older host); `budget.budget` null: no limit. */
-  budget: Budget | null;
-} | null> {
-  try {
-    const r = await api.v3<Json>(agentBase(agent));
-    const list = Array.isArray(r.sessions) ? (r.sessions as Json[]) : [];
-    return {
-      compact: compactOf(r),
-      sessions: list.map(sessionOf),
-      usage: usageOf(r.reported_usage),
-      budget: budgetOf(r.budget),
-    };
-  } catch (e) {
-    if (e instanceof ApiError && (e.status === 403 || e.status === 404))
-      return null;
-    throw e;
-  }
-}
-
-export const startSession = async (
-  api: Api,
-  agent: string,
-  b: { runner: string; goal: Goal | null; message: string | null },
-) =>
-  sessionOf(
-    await api.v3send<Json>("POST", agentBase(agent), {
-      runner: b.runner,
-      ...(b.goal !== null ? { goal: b.goal } : {}),
-      ...(b.message !== null && b.message !== "" ? { message: b.message } : {}),
-    }),
-  );
-export const setGoal = async (
-  api: Api,
-  agent: string,
-  id: string,
-  goal: Goal | null,
-  message: string | null,
-) =>
-  sessionOf(
-    await api.v3send<Json>(
-      "PATCH",
-      `${agentBase(agent)}/${encodeURIComponent(id)}`,
-      { goal, ...(message !== null && message !== "" ? { message } : {}) },
-    ),
-  );
-
 /** Runners (the owner's: a person's or an organization's). */
 export interface Runner {
   id: string;
@@ -575,6 +271,8 @@ export interface Runner {
   createdAt: number | null;
   createdBy: string | null;
   lastUsedAt: number | null;
+  /** Whether githost can reach it now. */
+  online: boolean;
   /** The detail's: when it last reported. */
   seenAt: number | null;
   diskFree: number | null;
@@ -600,104 +298,6 @@ export interface Runner {
     error: string | null;
   }[];
 }
-
-export function runnerOf(r: Json): Runner {
-  const arr = (v: unknown) => (Array.isArray(v) ? (v as Json[]) : []);
-  return {
-    id: txt(r.id),
-    name: txt(r.name, ""),
-    kind: txt(r.kind, "local"),
-    capacity: Number(r.capacity ?? 0),
-    owner: txt(r.owner, ""),
-    createdAt: time(r.created_at),
-    createdBy: str(r.created_by),
-    lastUsedAt: time(r.last_used_at),
-    seenAt: time(r.seen_at),
-    diskFree: typeof r.disk_free === "number" ? r.disk_free : null,
-    conditions: Array.isArray(r.conditions)
-      ? r.conditions.filter((c): c is string => typeof c === "string")
-      : [],
-    sessions: arr(r.sessions).map((s) => ({
-      id: txt(s.id),
-      agent: txt(s.agent),
-      state: txt(s.state),
-      since: time(s.since),
-      why: str(s.why),
-    })),
-    folders: arr(r.folders).map((f) => ({
-      agent: txt(f.agent),
-      bytes: Number(f.bytes ?? 0),
-      at: time(f.at),
-    })),
-    jobs: arr(r.jobs).map((j) => {
-      const result = (
-        typeof j.result === "object" && j.result !== null ? j.result : {}
-      ) as Json;
-      return {
-        id: txt(j.id),
-        kind: txt(j.kind),
-        agent: txt(j.agent, ""),
-        session: str(j.session),
-        state: txt(j.state, ""),
-        tries: Number(j.tries ?? 0),
-        createdAt: time(j.created_at),
-        doneAt: time(j.done_at),
-        error: str(result.error),
-      };
-    }),
-  };
-}
-
-/** Where an owner's runners are: a person's (`null`: the viewer) or an organization's. */
-const runnersBase = (org: string | null) =>
-  org === null ? "/user/runners" : `/orgs/${encodeURIComponent(org)}/runners`;
-
-export async function listRunners(
-  api: Api,
-  org: string | null,
-): Promise<Runner[]> {
-  const r = await api.v3<Json>(runnersBase(org));
-  return (Array.isArray(r.runners) ? (r.runners as Json[]) : []).map(runnerOf);
-}
-export const loadRunner = async (api: Api, org: string | null, id: string) =>
-  runnerOf(await api.v3<Json>(`${runnersBase(org)}/${encodeURIComponent(id)}`));
-export async function registerRunner(
-  api: Api,
-  org: string | null,
-  name: string,
-  capacity: number,
-): Promise<{ runner: Runner; token: string }> {
-  const r = await api.v3send<Json>("POST", runnersBase(org), {
-    name,
-    capacity,
-  });
-  return { runner: runnerOf(r), token: txt(r.token, "") };
-}
-export const setCapacity = async (
-  api: Api,
-  org: string | null,
-  id: string,
-  capacity: number,
-) =>
-  runnerOf(
-    await api.v3send<Json>(
-      "PATCH",
-      `${runnersBase(org)}/${encodeURIComponent(id)}`,
-      { capacity },
-    ),
-  );
-export const removeRunner = (api: Api, org: string | null, id: string) =>
-  api.v3send<void>("DELETE", `${runnersBase(org)}/${encodeURIComponent(id)}`);
-
-/** Reported within this long: online (the runner reports every few minutes). */
-export const ONLINE_MS = 10 * 60_000;
-export const online = (
-  r: Pick<Runner, "seenAt" | "lastUsedAt">,
-  now: number,
-) => {
-  const t = r.seenAt ?? r.lastUsedAt;
-  return t !== null && now - t < ONLINE_MS;
-};
 
 /** Where a goal's issue or file is; null for one in words alone, which has no page. */
 export const goalHref = (g: Goal): string | null =>
@@ -732,12 +332,24 @@ export function shownState(s: AgentSession, budget?: Budget | null): string {
 }
 
 /**
- * How it ended, in a person's words (@githost/auth/ending): "Stopped by ines", "Lost contact with
- * its machine", "Couldn't fetch its repository". Never the runner's text: that's `endedDetail`.
+ * Where it ran, after "on": githost, its computer by the name the viewer may read, or a computer; a session somebody
+ * runs in their own Claude Code is on no computer that's registered. Never an id.
+ */
+export function ranOn(s: AgentSession, runner: string | null): string {
+  if (s.place === "codespace") return "githost";
+  if (runner !== null) return runner;
+  if (onMachine(s.runner)) return "a person’s own computer";
+  return s.place === "computer" ? "a computer" : "its machine";
+}
+
+/**
+ * How it ended, in a person's words (@githost/auth/ending): "Ended by ines", "Lost contact with
+ * its codespace", "Couldn't fetch its repository". Never the runner's text: that's `endedDetail`.
  * `renewedBy`: who started the session that renewed it (its newer session's started_by).
  */
 export function endedWords(s: AgentSession, renewedBy: string | null): string {
-  const why = Ending.endedOf(s.endedWhy, s.endedBy, renewedBy)?.why ?? "ended";
+  const why =
+    Ending.endedOf(s.endedWhy, s.endedBy, renewedBy, s.place)?.why ?? "ended";
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 
@@ -755,71 +367,8 @@ export function bytesWords(n: number): string {
     : `${v >= 100 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, "")} ${u[i]}`;
 }
 
-/**
- * Settings → Runners' writes: register (`new`), capacity, remove. A redirect back with a flash, or,
- * for a new runner, its token to show once in this response (never in a URL).
- */
-export async function runnersPost(
-  api: Api,
-  org: string | null,
-  form: FormData,
-): Promise<
-  | { redirect: string }
-  | { created: Runner; token: string }
-  | { formError: string }
-> {
-  const action = field(form, "action");
-  const list =
-    org === null
-      ? "/settings/runners"
-      : `/orgs/${encodeURIComponent(org)}/settings/runners`;
-  const back = (path: string, q: Record<string, string>) => ({
-    redirect: `${path}?${new URLSearchParams(q)}`,
-  });
-  try {
-    if (action === "register") {
-      const name = field(form, "name").trim();
-      const capacity = Number(form.get("capacity") ?? 4);
-      if (name === "")
-        return {
-          formError:
-            "A runner needs a name: the machine's, so you know which one it is.",
-        };
-      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 64)
-        return { formError: "Capacity is a whole number from 1 to 64." };
-      const r = await registerRunner(api, org, name, capacity);
-      return { created: r.runner, token: r.token };
-    }
-    const id = field(form, "id");
-    if (action === "capacity") {
-      const capacity = Number(form.get("capacity"));
-      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 64)
-        return back(`${list}/${encodeURIComponent(id)}`, {
-          failed: "Capacity is a whole number from 1 to 64.",
-        });
-      const r = await setCapacity(api, org, id, capacity);
-      return back(`${list}/${encodeURIComponent(id)}`, {
-        done: `${r.name} runs up to ${capacity} ${capacity === 1 ? "session" : "sessions"} at once.`,
-      });
-    }
-    if (action === "remove") {
-      const name =
-        field(form, "name") !== "" ? field(form, "name") : "the runner";
-      await removeRunner(api, org, id);
-      return back(list, {
-        done: `${name} is removed. Its credential no longer works.`,
-      });
-    }
-    return { formError: "Nothing to do." };
-  } catch (e) {
-    if (!(e instanceof ApiError) || e.status >= 500) throw e;
-    if (action === "register") return { formError: e.message };
-    return back(list, { failed: `That didn't work: ${e.message}.` });
-  }
-}
-
 /** What its machine said of how it ended, for whoever asks; null when it said nothing more. */
 export function endedDetail(s: AgentSession): string | null {
   if (s.state !== "ended") return null;
-  return Ending.endedOf(s.endedWhy, s.endedBy, null)?.detail ?? null;
+  return Ending.endedOf(s.endedWhy, s.endedBy, null, s.place)?.detail ?? null;
 }

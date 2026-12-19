@@ -861,7 +861,6 @@ const PURPOSES: Readonly<Record<string, readonly Purpose[]>> = {
   // A flight's follow: under the clone's fetch grant, or its `follow` grant, which outlives it.
   follow: ["fetch", "follow"],
   code: ["code", "fetch", "push", "job"],
-  warm: ["fetch", "push", "code"],
   import: ["push"],
   adopt: ["push"],
   jobs: ["job"],
@@ -928,6 +927,14 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     try {
       return await this.route(req);
     } catch (e) {
+      // A grant only githost signs: refusing one is githost's fault, whoever was reading.
+      if (
+        e instanceof HttpError &&
+        (e.status === 401 || e.type?.startsWith("grant-") === true)
+      )
+        console.warn(
+          `engine: refused a grant at ${new URL(req.url).pathname}: ${e.type ?? ""} ${e.message}`,
+        );
       return toHttpErrorResponse(e);
     }
   }
@@ -1067,10 +1074,6 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         if (action !== "zip")
           throw new HttpError({ status: 404, message: "Not found" });
         return this.logsZip(await req.json(), keys);
-      case "warm": {
-        const v = await this.verified(await req.json(), keys, "warm");
-        return this.native(v, "warm", new Headers(), null);
-      }
       default:
         throw new HttpError({ status: 404, message: "Not found" });
     }
@@ -2035,6 +2038,15 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         message:
           "A tail is built beyond one or two of this repository's covers",
       });
+    const most = field("most");
+    if (
+      most !== undefined &&
+      (typeof most !== "number" || !Number.isSafeInteger(most) || most < 0)
+    )
+      throw new HttpError({
+        status: 400,
+        message: "A tail's most is a number of bytes",
+      });
     const egress = await this.egressFor(v, false);
     const headers = new Headers({
       "content-type": "application/json",
@@ -2051,6 +2063,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         wants,
         haves,
         exclude,
+        most,
         egress_grants: Object.fromEntries(egress.grants),
       }),
     );
@@ -2168,16 +2181,6 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     return e;
   }
 
-  /** A call with no body of its own (warm): the native route under /repos/<repo>/. */
-  private native(
-    v: Verified,
-    action: string,
-    headers: Headers,
-    body: BodyInit | null,
-  ): Promise<Response> {
-    return this.forward(v, `/${action}`, headers, body);
-  }
-
   /**
    * One call to the engine: the grant's forget list retired first, then the call itself, under
    * /repos/<repo> for repository actions and as is for /engine/… ones.
@@ -2292,7 +2295,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     // the platform refuses is a 503 with Retry-After.
     await readyOrRefused(this.starts, c, this.plan(c));
     // The secret the running Container was started with: derived from the key that was first in the
-    // ring then, which after a rotation's switch is still there, second (scripts/selfhost/rotate-key.ts).
+    // ring then, if the ring still has it.
     headers.set("x-githost-secret", await this.inbound());
     this.quiesce.begin();
     let res: Response;

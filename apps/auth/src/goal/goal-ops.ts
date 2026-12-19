@@ -18,6 +18,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as StopOps from "../stop/stop-ops.ts";
 import { signService } from "../sign.ts";
 import type * as GoalActor from "./goal-actor.ts";
 import * as Goal from "./goal.ts";
@@ -72,7 +73,7 @@ function parseIssue(value: unknown): Goal.Issue | null {
   if (value === null) return null;
   const { repository, ...at } = isRecord(value) ? value : {};
   // A session's goal names the same places, so one reader judges both.
-  const read = Session.readGoal({ repo: repository, ...at });
+  const read = Session.readNewGoal({ repo: repository, ...at });
   const issue = read === undefined ? null : Goal.ofSession(read, null).issue;
   if (issue === null)
     throw invalid('issue: {"repository": "owner/name", "number"}, or null');
@@ -146,7 +147,9 @@ function parseTurnBody(body: unknown): Goal.TurnBody {
 
 /** POST /goal/rest's body. */
 function parseRestBody(body: unknown): Goal.RestBody {
-  const { as, on, personOnly, wakeAt, version } = isRecord(body) ? body : {};
+  const { as, on, personOnly, wakeAt, lookAt, version } = isRecord(body)
+    ? body
+    : {};
   const of = parseVersion(version);
   if (of === null) throw invalid("version: the goal's version it rested on");
   if (as !== "waiting" && as !== "idle" && as !== "stalled")
@@ -166,19 +169,21 @@ function parseRestBody(body: unknown): Goal.RestBody {
         " kinds, such as review or check",
     );
   const kinds = [...new Set(items)];
-  const at = wakeAt ?? null;
-  if (
-    at !== null &&
-    (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0)
-  )
-    throw invalid("wakeAt: when to wake it, in ms");
   return {
     as,
     on: kinds,
     personOnly: personOnly === true,
-    wakeAt: at,
+    wakeAt: parseTime(wakeAt, "wakeAt: when to wake it, in ms"),
+    lookAt: parseTime(lookAt, "lookAt: when to ask it to look again, in ms"),
     version: of,
   };
+}
+
+function parseTime(at: unknown, says: string): number | null {
+  if (at === undefined || at === null) return null;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0)
+    throw invalid(says);
+  return at;
 }
 
 // ---- Who may call it
@@ -664,12 +669,16 @@ function rest(
       return;
     const live = SessionSql.selectLive(sql, agent.accountId);
     const { as, on, personOnly, wakeAt } = body;
+    // Idle already, it has had its nudge for this spell of work: there's nothing to look again for.
+    const lookAt =
+      as === "waiting" && goal.state === "working" ? body.lookAt : null;
     if (live !== undefined)
       SessionOps.keepRest(context, live, {
         as,
         on,
         personOnly,
         wakeAt,
+        lookAt,
         at: now,
       });
     if (as === "waiting" && goal.state === "idle" && on.some(isOwnWork)) {
@@ -691,6 +700,43 @@ function rest(
           : " stopped, and asking it to go on got nothing done. Its goal is unmet: ") +
         goal.sentence,
     });
+  });
+}
+
+/**
+ * goal/look: what the agent rested on has stopped counting. Still on that rest, its goal unmet, it's
+ * asked to look again: a line to its Inbox, as a changed goal is, which a listening session takes and
+ * an asleep one is woken for. Its plugin asks githost afresh and gives it the nudge it was due, or,
+ * with a turn under way, leaves it to that turn's end. Anything since that ended in a newer rest, a
+ * call or a stop makes this one say nothing.
+ */
+function lookAgain(
+  context: Account.Context,
+  message: GoalActor.GoalLook,
+): void {
+  const { sql, entity } = context;
+  const live = SessionSql.selectLive(sql, entity.accountId);
+  const goal = GoalSql.select(sql, entity.accountId);
+  if (
+    entity.type !== "Bot" ||
+    live === undefined ||
+    live.id !== message.session ||
+    goal?.state !== "working" ||
+    StopOps.markOf(context) !== undefined ||
+    GoalSql.selectRest(sql, live)?.lookAt !== message.at
+  )
+    return;
+  context.storage.transactionSync(() => {
+    SessionOps.enqueueLine(context, {
+      kind: "look",
+      session: live.id,
+      goal: goal.sentence,
+      by: goal.setBy,
+      at: message.at,
+    });
+    // Asleep, it's woken as for a wake-up of its own (session/rested), which has the checks and tries.
+    if (live.state === "asleep")
+      SessionOps.enqueueRestedWake(context, live, message.at);
   });
 }
 
@@ -782,6 +828,7 @@ async function tellMessage(
 }
 
 export {
+  lookAgain,
   call,
   claim,
   history,

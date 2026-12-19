@@ -27,6 +27,7 @@ import type * as Issues from "../src/issues/issues.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
+  ALL_WRITE,
   AGENT,
   OTHER,
   OWNER,
@@ -386,7 +387,11 @@ describe("a push to a pull's head", () => {
         T0,
       );
       const look = () => {
-        const gate = MergeOps.gate(access, { acting: null, bypass: false }, n);
+        const gate = MergeOps.gate(
+          access,
+          { acting: null, bypass: false, reviewers: ALL_WRITE },
+          n,
+        );
         return {
           head: gate.head,
           revision: PullsSql.selectRow(sql, n)?.revision,
@@ -492,7 +497,7 @@ describe("a push to a pull's head", () => {
       });
     const out = await withCollab(async (access) => {
       const { sql } = access.context;
-      const who = { acting: null, bypass: false };
+      const who = { acting: null, bypass: false, reviewers: ALL_WRITE };
       const rule = (lastPush: boolean) =>
         Rules.put(
           sql,

@@ -6,7 +6,8 @@
 //
 // - Only a goal that names an issue or issue file goes (goalKey `owner/name#12` or `owner/name:path`);
 //   words alone and "not said" stay here.
-// - The message is the goal and the agent, and runs Ledger.SPEND_EVERY_MS after the first spend it
+// - The message is the goal and the agent. An agent's first spend there is told at once, so the issue
+//   never says nothing was spent; after that it runs Ledger.SPEND_EVERY_MS after the first spend it
 //   covers: the spends while it waits join it and write nothing (QueueSql.ensure). It sends the sum as it
 //   stands when it runs, kept as the larger at the Repo, so a retry or a late one changes nothing, and
 //   the Repo is never further behind than that, the last spend of a session included.
@@ -56,12 +57,16 @@ function targetOf(
 /** Whether a goal is told to a repository: one naming an issue. */
 const isTold = (goal: string): boolean => targetOf(goal) !== undefined;
 
-/** `agentId` spent on `goal`: its repository is to hear, in the caller's transaction. */
+/**
+ * `agentId` spent on `goal`: its repository is to hear, at once when it's the `first` it spent on it. In
+ * the caller's transaction.
+ */
 function noteGoal(
   context: Account.Context,
   goal: string,
   agentId: number,
   chain: readonly number[],
+  first: boolean,
 ): void {
   if (!isTold(goal)) return;
   QueueSql.ensure<UsageGoalMessage>(
@@ -69,7 +74,7 @@ function noteGoal(
     { type: "usage/goal", goal, agentId, chain },
     {
       priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Date.now() + Ledger.SPEND_EVERY_MS,
+      scheduled: Date.now() + (first ? 0 : Ledger.SPEND_EVERY_MS),
     },
   );
 }

@@ -10,7 +10,6 @@
  * answers 404 (a person, or nobody), no line shows.
  */
 import { agentPath, issuePath, repoPath } from "./format.ts";
-import { issueSlug } from "@githost/lib/record-page";
 
 /** `uncertain` is all that someone outside is told, whatever is so. */
 export type ReachState =
@@ -22,12 +21,11 @@ export type ReachState =
   | "exhausted"
   | "elsewhere";
 
-/** What a session works toward: an issue (`number`) or an issue file (`path`). Never a pull request. */
+/** What a session works toward: an issue. Never a pull request. */
 export interface ReachGoal {
   repo: string;
-  number?: number | undefined;
-  path?: string | undefined;
-  /** Null when the issue file has no title. */
+  number: number;
+  /** Null when its title couldn't be read. */
   title: string | null;
 }
 
@@ -52,12 +50,11 @@ export interface ReachRead {
   manage: boolean;
 }
 
-/** The page the comment box is on: an issue, an issue file, or a pull request. */
+/** The page the comment box is on: an issue or a pull request. */
 export interface ReachHere {
-  kind: "issue" | "file" | "pull";
+  kind: "issue" | "pull";
   repo: string;
-  number?: number | undefined;
-  path?: string | undefined;
+  number: number;
 }
 
 /** Agents shown with a row; more are counted in one line. */
@@ -119,31 +116,18 @@ export function goalIsHere(goal: ReachGoal, here: ReachHere | null): boolean {
     fullName(goal.repo) !== fullName(here.repo)
   )
     return false;
-  return (
-    (goal.number !== undefined && goal.number === here.number) ||
-    (goal.path !== undefined && goal.path === here.path)
-  );
+  return goal.number === here.number;
 }
 
 /** Where the goal's link goes. */
-export const goalHref = (g: ReachGoal): string =>
-  g.number !== undefined
-    ? issuePath(g.repo, g.number)
-    : `${repoPath(g.repo)}/issues/${issueSlug(g.path ?? "")
-        .split("/")
-        .map(encodeURIComponent)
-        .join("/")}`;
+export const goalHref = (g: ReachGoal): string => issuePath(g.repo, g.number);
 
 /**
  * The goal's reference after its title, as GitHub writes one: "#6" in the repository being read,
- * "acme/atlas#6" from any other. An issue file has none.
+ * "acme/atlas#6" from any other.
  */
-export const goalRef = (g: ReachGoal, hereRepo?: string): string | null =>
-  g.number === undefined
-    ? null
-    : g.repo === hereRepo
-      ? `#${g.number}`
-      : `${g.repo}#${g.number}`;
+export const goalRef = (g: ReachGoal, hereRepo?: string): string =>
+  g.repo === hereRepo ? `#${g.number}` : `${g.repo}#${g.number}`;
 
 /** One piece of the state sentence: words, or a link. */
 export type Piece = {
@@ -169,20 +153,18 @@ export function statePieces(
   switch (r.state) {
     case "working":
       if (r.goal === null) p.push({ text: " is working." });
-      // Only an issue or an issue file can be "this": goalIsHere is never true on a pull request.
+      // Only an issue can be "this": goalIsHere is never true on a pull request.
       else if (goalIsHere(r.goal, here))
         p.push({ text: " is working on this issue." });
       else {
-        // Its title, then its reference; untitled, the reference or the file's name is the link.
+        // Its title, then its reference; untitled, the reference is the link.
         const ref = goalRef(r.goal, here?.repo);
-        const file =
-          (r.goal.path ?? "").split("/").at(-1)?.replace(/\.md$/, "") ?? "";
-        const label = r.goal.title ?? ref ?? file;
+        const label = r.goal.title ?? ref;
         p.push(
           { text: " is working on " },
           { text: label, href: goalHref(r.goal) },
         );
-        if (ref !== null && r.goal.title !== null)
+        if (r.goal.title !== null)
           p.push({ text: ` ${ref}`, cls: "reach-ref" });
         p.push({ text: "." });
       }

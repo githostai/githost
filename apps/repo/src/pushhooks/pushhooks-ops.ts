@@ -94,6 +94,7 @@ function register(
   now: number,
 ): void {
   PushHooksSql.writeRegistration(sql, write, landing, now);
+  PushHooksSql.dropStale(sql, now);
   // Its schedule hooks planned again: local SQL only, whatever register.ts says.
   PushHooksSchedule.plan(sql, write.registration, now);
 }
@@ -167,36 +168,6 @@ function messagesOf(v: Verdict | null): string[] {
   return v === null ? [] : v.lines.flatMap((l) => l.split("\n"));
 }
 
-/**
- * A push changed more issue files than githost compares at once, so it raised none of their events:
- * each hook that would have heard one has a run that says so, and over which commits.
- */
-function unread(
-  sql: SqlStorage,
-  moved: { readonly ref: string; readonly old: string; readonly new: string },
-  now: number,
-): void {
-  const reg = PushHooksSql.selectRegistration(sql);
-  if (reg === null) return;
-  const range = `${moved.old.slice(0, 10)}..${moved.new.slice(0, 10)}`;
-  PushHooksSql.insertRuns(
-    sql,
-    "githost",
-    reg.hooks
-      .filter((h) => /^issue(s|_comment)(\.|$)/.test(h.event))
-      .map((h) => ({
-        ...moved,
-        hook: h.name,
-        event: h.event,
-        outcome: "skipped" as const,
-        message: `githost read every issue file again instead of comparing them, so no hook heard what ${range} did to them: look at the issues it changed`,
-        ms: 0,
-        bundle: reg.bundle,
-      })),
-    now,
-  );
-}
-
 export {
   judgedByCurrent,
   messagesOf,
@@ -206,5 +177,4 @@ export {
   register,
   registerIfApplied,
   startOf,
-  unread,
 };

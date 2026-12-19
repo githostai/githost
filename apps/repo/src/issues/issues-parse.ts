@@ -45,7 +45,6 @@ function typeRefOf(v: unknown): Issues.TypeRef | null | undefined {
 const MAX_TEXT = 65_536;
 const MAX_PATH = 4096;
 const MAX_NAME = 100;
-const MAX_LIST = 100;
 
 function within<T extends string | null | undefined>(
   v: T,
@@ -58,19 +57,6 @@ function within<T extends string | null | undefined>(
       type: "validation",
       message: `${field} is at most ${String(max)} characters`,
     });
-  return v;
-}
-
-/** A list of short strings (assignees' logins, labels): at most MAX_LIST of at most MAX_NAME each. */
-function names(v: string[] | undefined, field: string): string[] | undefined {
-  if (v === undefined) return v;
-  if (v.length > MAX_LIST)
-    throw new HttpError({
-      status: 422,
-      type: "validation",
-      message: `${field} has at most ${String(MAX_LIST)} entries`,
-    });
-  v.forEach((x, i) => within(x, `${field}[${String(i)}]`, MAX_NAME));
   return v;
 }
 
@@ -733,7 +719,6 @@ export {
   MAX_PATH,
   MAX_NAME,
   within,
-  names,
   teamSlugs,
   contract,
   record,

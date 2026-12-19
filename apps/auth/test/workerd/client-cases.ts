@@ -708,6 +708,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
 };
 
 const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
+  link: {
+    f: RunnerF.link,
+    call: (sent) => CALLS["POST /runner/link"](RunnerF.link, sent),
+  },
   register: {
     f: RunnerF.register,
     call: (sent) => CALLS["POST /runners"](RunnerF.register, sent),
@@ -800,6 +804,14 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.pickNotOwned,
     call: (sent) => CALLS["POST /runners/pick"](RunnerF.pickNotOwned, sent),
   },
+  placeSet: {
+    f: RunnerF.placeSet,
+    call: (sent) => CALLS["PUT /places/:agentId"](RunnerF.placeSet, sent),
+  },
+  placeNotOwned: {
+    f: RunnerF.placeNotOwned,
+    call: (sent) => CALLS["GET /places/:agentId"](RunnerF.placeNotOwned, sent),
+  },
 };
 
 const CODESPACES_CASES: Readonly<Record<keyof typeof CodespacesF, Case>> = {
@@ -815,22 +827,6 @@ const CODESPACES_CASES: Readonly<Record<keyof typeof CodespacesF, Case>> = {
 };
 
 const CLAUDE_CASES: Readonly<Record<keyof typeof ClaudeF, Case>> = {
-  give: {
-    f: ClaudeF.give,
-    call: (sent) => CALLS["PUT /claude-key"](ClaudeF.give, sent),
-  },
-  giveElsewhere: {
-    f: ClaudeF.giveElsewhere,
-    call: (sent) => CALLS["PUT /claude-key"](ClaudeF.giveElsewhere, sent),
-  },
-  none: {
-    f: ClaudeF.none,
-    call: (sent) => CALLS["GET /claude-key"](ClaudeF.none, sent),
-  },
-  remove: {
-    f: ClaudeF.remove,
-    call: (sent) => CALLS["DELETE /claude-key"](ClaudeF.remove, sent),
-  },
   here: {
     f: ClaudeF.here,
     call: (sent) => CALLS["GET /claude"](ClaudeF.here, sent),
@@ -847,11 +843,6 @@ const CLAUDE_CASES: Readonly<Record<keyof typeof ClaudeF, Case>> = {
     f: ClaudeF.loginStanding,
     call: (sent) =>
       CALLS["POST /claude-login/standing"](ClaudeF.loginStanding, sent),
-  },
-  loginForgetOld: {
-    f: ClaudeF.loginForgetOld,
-    call: (sent) =>
-      CALLS["DELETE /claude-login/old"](ClaudeF.loginForgetOld, sent),
   },
   spend: {
     f: ClaudeF.spend,

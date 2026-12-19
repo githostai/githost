@@ -356,7 +356,7 @@ fn to_replay(g: &gix::Repository, ours: ObjectId, theirs: ObjectId) -> Res<Vec<O
 /// in the other trees. Without it, every step searched the whole of the target's moves since the
 /// branch began for renames: the program's 88-commit design branch, 5,006 commits behind main, took
 /// 25 s to check against 0.2 s (2026-12-17, program#401).
-fn renames_matter(g: &gix::Repository, base: ObjectId, ours: ObjectId, theirs: ObjectId) -> Res<bool> {
+pub(crate) fn renames_matter(g: &gix::Repository, base: ObjectId, ours: ObjectId, theirs: ObjectId) -> Res<bool> {
     use gix::bstr::ByteSlice;
     use gix::object::tree::diff::ChangeDetached as C;
     let (base, ours, theirs) = (g.find_tree(base)?, g.find_tree(ours)?, g.find_tree(theirs)?);

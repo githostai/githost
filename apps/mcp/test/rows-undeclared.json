@@ -1,4 +1,1 @@
-[
-  "SessionDomain POST /",
-  "SessionDomain POST /seen"
-]
+["SessionDomain POST /", "SessionDomain POST /seen"]

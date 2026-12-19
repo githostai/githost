@@ -4,11 +4,12 @@
 // (POST /code/:action) in the engine's shapes. A caller with no seal is refused the view as repo
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
 // imports nothing but the runtime and types.
-import { isAgentId } from "@githost/directory/read";
 import type * as Audit from "@githost/lib/audit";
 import type { Listing } from "@githost/repo/tenant";
 
 const H = 3600_000;
+/** An agent's id, as the directory tells one (its isAgentId): nothing can be imported here but types. */
+const isAgentId = (id: number): boolean => id >= 2 ** 30;
 const NO_REACTIONS = {
   "+1": 0,
   "-1": 0,
@@ -859,7 +860,6 @@ function legacyRepo(request: Request): Response {
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     });
   if (url.pathname === "/refs") {
@@ -1799,7 +1799,6 @@ async function notesRepo(request: Request): Promise<Response> {
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     });
   if (url.pathname === "/" && request.method === "PATCH") {
@@ -1860,7 +1859,6 @@ function emptyRepo(request: Request): Response {
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
@@ -2521,6 +2519,7 @@ export class RepoDomain {
             linearHistory: false,
             forcePushes: false,
             deletions: false,
+            blockCreations: false,
             lock: false,
             conversationResolution: false,
             bypass: [],
@@ -2602,7 +2601,6 @@ export class RepoDomain {
         inside: true,
         // atlas keeps a record: its issue files join the Issues list.
         record: true,
-        issueFiles: true,
         usage: null,
       });
     // #4's merge box: it conflicts in two of 102 paths kept and counted.
@@ -2838,134 +2836,6 @@ export class RepoDomain {
         },
         201,
       );
-    // A project's saved views: atlas has no views.yaml, so the page draws its built-in view.
-    if (request.method === "GET" && url.pathname === "/record/views")
-      return json({
-        project: url.searchParams.get("project") ?? "",
-        source: null,
-        own: "issues/views.yaml",
-        views: [],
-        warnings: [],
-      });
-    if (url.pathname === "/record/board/columns")
-      return json({
-        project: url.searchParams.get("project") ?? "",
-        schema: "issues/csv/.schema.json",
-        columns: ["todo", "doing", "review", "done"],
-        moved: request.method === "PATCH" ? 2 : 0,
-        commit: oid(0xe3),
-      });
-    if (request.method === "GET" && url.pathname === "/record/board") {
-      const asked = url.searchParams.get("project") ?? "";
-      // A reader (builder-1's seal) moves no card and changes no column, as repo works it out.
-      const writes =
-        request.headers.get("authorization") !== "Bearer v2.seal.builder-1";
-      if (asked !== "" && asked !== "csv")
-        return json(
-          { type: "not-found", message: `no project at ${asked}` },
-          404,
-        );
-      const card = (
-        path: string,
-        title: string,
-        column: string,
-        rank: string,
-        extra: object,
-      ) => ({
-        path,
-        project: "csv",
-        number: null,
-        title,
-        column,
-        state: column,
-        rank,
-        assignees: column === "todo" ? [] : ["builder-1"],
-        labels: [],
-        changedAt: now - H,
-        branch: null,
-        diverged: false,
-        comments: 0,
-        due: null,
-        pastDue: false,
-        start: null,
-        fields: {},
-        parent: null,
-        children: null,
-        movable: writes,
-        held: null,
-        schema: null,
-        ...extra,
-      });
-      const column = (value: string, cards: object[]) => ({
-        value,
-        count: cards.length,
-        cards,
-        unlisted: false,
-        color: null,
-        description: null,
-        limit: null,
-        sums: {},
-      });
-      return json({
-        project: url.searchParams.get("project") ?? "",
-        schema: {
-          source: "issues/csv/.schema.json",
-          warnings: [],
-          column: "state",
-          order: "rank",
-          due: "due",
-          start: "start",
-          sums: [],
-          states: ["todo", "doing", "review", "done"],
-          closed: "done",
-        },
-        due: null,
-        pending: false,
-        builtFrom: oid(0xd4),
-        columns: [
-          column("todo", [
-            card(
-              "issues/csv/quoting/escapes.md",
-              "Backslash escapes",
-              "todo",
-              "1",
-              {
-                parent: {
-                  path: "issues/csv/quoting.md",
-                  title: "Quote-aware fields",
-                },
-              },
-            ),
-          ]),
-          column("doing", [
-            card("issues/csv/quoting.md", "Quote-aware fields", "doing", "1", {
-              children: { total: 2, closed: 1, late: 0 },
-              due: "2026-12-20",
-            }),
-          ]),
-          // An empty column: nothing in review yet.
-          column("review", []),
-          column("done", [
-            card("issues/csv/quoting/bom.md", "Skip a BOM", "done", "1", {}),
-          ]),
-        ],
-        outside: [],
-        outsideMore: false,
-        truncated: false,
-        query: null,
-        // csv's board describes itself; the every-project board has no description.
-        description:
-          asked === ""
-            ? null
-            : {
-                path: "issues/csv/README.md",
-                markdown: "Work on the CSV parser.",
-                truncated: false,
-                branch: null,
-              },
-        columnsEditable: writes,
-      });
-    }
     // Open issues like a title: here, the board's files sharing a word of it (repo's matcher is stricter).
     if (request.method === "GET" && url.pathname === "/issues/similar") {
       const words = (url.searchParams.get("title") ?? "")
@@ -2980,55 +2850,6 @@ export class RepoDomain {
           : [];
       });
       return json({ items });
-    }
-    // The board's cards as issue files, by path, split by the closed state ("done") and counted.
-    if (request.method === "GET" && url.pathname === "/record/files") {
-      const is = url.searchParams.get("is");
-      const all = [...BOARD_CARDS].map(([path, card], i) => {
-        const title = /title: (.*)/.exec(card.text)?.[1] ?? path;
-        const state = /state: (.*)/.exec(card.text)?.[1] ?? null;
-        return {
-          path,
-          oid: card.oid,
-          project: "csv",
-          kind: "issue",
-          number: null,
-          id: null,
-          issue: null,
-          title,
-          front: state === null ? { title } : { title, state },
-          state,
-          branch: null,
-          diverged: false,
-          added: {
-            sha: oid(0xa0 + i),
-            at: now - (10 + i) * H,
-            author: { accountId: 101, name: "Ada" },
-          },
-          changed: null,
-          edited: false,
-        };
-      });
-      // The filters as repo matches them: no card carries a label or an assignee, and Ada (101)
-      // opened them all.
-      const label = url.searchParams.get("label");
-      const assignee = url.searchParams.get("assignee");
-      const author = url.searchParams.get("author");
-      const kept = all.filter(
-        (f) =>
-          label === null &&
-          (assignee === null || assignee === "none") &&
-          (author === null || author === String(f.added.author.accountId)),
-      );
-      const closed = kept.filter((f) => f.state === "done");
-      const open = kept.filter((f) => f.state !== "done");
-      return json({
-        items: [
-          ...(is === "closed" ? closed : is === "open" ? open : kept),
-        ].sort((a, b) => a.path.localeCompare(b.path)),
-        next: null,
-        counts: { open: open.length, closed: closed.length },
-      });
     }
     if (request.method === "GET" && url.pathname === "/record") {
       const project = url.searchParams.get("project") ?? "";
@@ -3168,8 +2989,6 @@ export class RepoDomain {
             201,
           );
     }
-    if (request.method === "PATCH" && url.pathname === "/record/cards")
-      return written("issues/csv/quoting/escapes.md");
     if (request.method === "POST" && url.pathname === "/record/promote")
       return written("issues/csv/escapes.md");
     if (

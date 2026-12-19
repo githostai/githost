@@ -11,7 +11,6 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import * as ClaudeSql from "../../src/claude/claude-sql.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -28,6 +27,7 @@ import {
 } from "../fixtures/fixture.ts";
 import {
   construct,
+  keeps,
   makeWorld,
   principalSeal,
   sentTo,
@@ -868,7 +868,44 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: a.id, live: 0 });
   });
 
-  it("answers a named runner as it stands, and none for one removed", async () => {
+  it("takes the computer whose socket is open over one that only called lately, whatever order it's told in", async () => {
+    await world();
+    const connected = await register("person", "person", "connected");
+    const called = await register("person", "person", "called");
+    await standing(connected.id, 24 * 60 * 60_000, 0);
+    await standing(called.id, 1000, 1);
+    const tell = async (online: boolean, at: number): Promise<number> =>
+      (
+        await call(
+          "person",
+          await serviceSeal("auth", "runner-queue/moved", {
+            for: ACCOUNTS.person,
+          }),
+          "POST",
+          "/runner/link",
+          {
+            kind: "runner/link",
+            ownerId: ACCOUNTS.person,
+            runner: connected.id,
+            online,
+            at,
+          },
+        )
+      ).status;
+    expect((await pick(null)).body).toMatchObject({ id: called.id });
+    expect(await tell(true, 20)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({
+      id: connected.id,
+      online: true,
+    });
+    // An older word, late: it changes nothing.
+    expect(await tell(false, 10)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id: connected.id });
+    expect(await tell(false, 30)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id: called.id });
+  });
+
+  it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {
     await world();
     const a = await register("person", "person", "a");
     const b = await register("person", "person", "b");
@@ -885,8 +922,33 @@ describe("pick", () => {
       "/runners/" + b.id,
       null,
     );
-    expect((await pick(b.id)).body).toEqual({ picked: false, why: "none" });
+    expect((await pick(b.id)).body).toEqual({
+      picked: false,
+      why: "unknown",
+      runners: [{ id: a.id, name: "a" }],
+    });
     expect((await pick(null)).body).toMatchObject({ id: a.id });
+  });
+
+  it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {
+    await world();
+    const studio = await register("person", "person", "Studio laptop");
+    expect((await pick("studio LAPTOP")).body).toMatchObject({
+      picked: true,
+      id: studio.id,
+      name: "Studio laptop",
+    });
+    // An id first: a computer named as another's id is asked for by that id.
+    const named = await register("person", "person", studio.id);
+    expect((await pick(studio.id)).body).toMatchObject({ id: studio.id });
+    expect(named.id).not.toBe(studio.id);
+    const twin = await register("person", "person", "studio laptop");
+    expect((await pick("Studio laptop")).body).toEqual({
+      picked: false,
+      why: "ambiguous",
+      name: "Studio laptop",
+      ids: [studio.id, twin.id].toSorted(),
+    });
   });
 
   /** The pick for the agent, started by `by`. */
@@ -975,6 +1037,31 @@ describe("pick", () => {
       },
     ]);
   });
+  it("counts only the computers the asker may start on when two share a name", async () => {
+    await world();
+    const a = await register("person", "person", "studio");
+    const b = await register("person", "person", "studio");
+    const other = ACCOUNTS.agent;
+    // Neither is theirs to use: refused as one computer would be, with no ids.
+    expect((await pickBy(other, "studio")).body).toEqual({
+      picked: false,
+      why: "not-allowed",
+      name: "studio",
+      owner: "mona",
+    });
+    // One is: nothing left to choose between.
+    await allowed("person", "PUT", b.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      picked: true,
+      id: b.id,
+    });
+    // Both are: which one is theirs to say.
+    await allowed("person", "PUT", a.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      why: "ambiguous",
+      ids: [a.id, b.id].toSorted(),
+    });
+  });
   it("takes githost's own container when it's asked for by name, or says why there's none", async () => {
     await world();
     const a = await register("person", "person", "a");
@@ -997,7 +1084,7 @@ describe("pick", () => {
         await state.storage.put("kept", value);
         await state.storage.put("down", down);
       });
-    // Kept for this agent: the container, named or not, with no Claude key given to githost.
+    // Kept for this agent: the container, named or not.
     await answers({ kept: true });
     for (const runner of ["githost", null])
       expect((await pickBy(ACCOUNTS.person, runner)).body).toMatchObject({
@@ -1028,22 +1115,6 @@ describe("pick", () => {
       picked: true,
       id: a.id,
       container: null,
-    });
-    // An old key doesn't change that: the model call decides in the same order.
-    const key = await stubOf("person").fetch("https://auth/claude-key", {
-      method: "PUT",
-      headers: {
-        Authorization: "Bearer " + (await principalSeal("person", "session")),
-      },
-      body: JSON.stringify({ key: "sk-ant-stand-in-a-for-tests" }),
-    });
-    expect(key.status).toBe(200);
-    expect((await pickBy(ACCOUNTS.person, "githost")).body).toMatchObject({
-      because: "not-chosen",
-    });
-    await answers({ kept: false });
-    expect((await pickBy(ACCOUNTS.person, "githost")).body).toMatchObject({
-      picked: true,
     });
     // Not answering isn't "there's no key"; a computer named doesn't ask.
     await answers({ kept: true }, true);
@@ -1097,7 +1168,7 @@ describe("pick", () => {
     });
   });
 
-  it("starts an agent's helper in its own container once there's a key, and beside it only by name", async () => {
+  it("starts an agent's helper in its own container once there's a credential, and beside it only by name", async () => {
     await world();
     const a = await register("person", "person", "a");
     await standing(a.id, 1000, 0);
@@ -1109,14 +1180,8 @@ describe("pick", () => {
         runnerId: a.id,
         since: Date.now(),
       });
-      ClaudeSql.upsertKey(context.sql, {
-        accountId: ACCOUNTS.person,
-        box: "sealed-stand-in",
-        kind: "key",
-        addedBy: ACCOUNTS.person,
-        addedAt: Date.now(),
-      });
     });
+    await keeps(ACCOUNTS.person);
     // a has room, and the lead runs on it; with no runner named the helper still gets a container.
     const unnamed = (await pickBy(lead, null)).body;
     expect(unnamed).toMatchObject({ picked: true });

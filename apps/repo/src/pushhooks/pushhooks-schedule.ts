@@ -35,7 +35,7 @@ import type * as Repo from "../repo/repo.ts";
 import { withNames } from "../webhooks/webhooks-body.ts";
 import type { CheckedReaction } from "./pushhooks-check.ts";
 import { modOf } from "./pushhooks-about.ts";
-import type * as PushHooksEffects from "./pushhooks-effects.ts";
+import * as PushHooksEffects from "./pushhooks-effects.ts";
 import {
   againAt,
   messageOf,
@@ -62,34 +62,10 @@ interface ScheduleMessage {
 
 const TICK: TickMessage = { type: "pushhooks/tick" };
 
-/** One schedule hook's row. */
-interface Planned {
-  readonly hook: string;
-  readonly every: Schedule["every"];
-  readonly at: string;
-  readonly due: number;
-  readonly last_due: number | null;
-  readonly last_run: number | null;
-  readonly last_at: number | null;
-  readonly last_outcome: string | null;
-}
-
-function selectPlanned(sql: SqlStorage): Planned[] {
-  return sql
-    .exec<Planned & Record<string, string | number | null>>(
-      "SELECT hook, every, at, due, last_due, last_run, last_at, last_outcome FROM push_hook_schedules ORDER BY due, hook",
-    )
-    .toArray();
-}
-
 /** Wait for the earliest due hook, in the caller's transaction: one tick waits, never more. */
 function waitForEarliest(sql: SqlStorage): void {
-  const next = sql
-    .exec<{ due: number | null }>(
-      "SELECT min(due) AS due FROM push_hook_schedules",
-    )
-    .one().due;
-  if (next === null) return;
+  const next = PushHooksSql.selectSchedules(sql)[0]?.due;
+  if (next === undefined) return;
   QueueSql.replace<TickMessage>(sql, TICK, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: next,
@@ -107,20 +83,14 @@ function plan(sql: SqlStorage, reg: Registration | null, now: number): void {
     for (const h of reg.hooks)
       if (h.event === "schedule" && h.schedule !== undefined)
         want.set(h.name, h.schedule);
-  for (const p of selectPlanned(sql)) {
+  for (const p of PushHooksSql.selectSchedules(sql)) {
     const s = want.get(p.hook);
     if (s !== undefined && s.every === p.every && s.at === p.at)
       want.delete(p.hook);
-    else sql.exec("DELETE FROM push_hook_schedules WHERE hook = ?", p.hook);
+    else PushHooksSql.deleteSchedule(sql, p.hook);
   }
   for (const [hook, s] of want)
-    sql.exec(
-      "INSERT INTO push_hook_schedules (hook, every, at, due) VALUES (?, ?, ?, ?)",
-      hook,
-      s.every,
-      s.at,
-      nextDue(s, now),
-    );
+    PushHooksSql.insertSchedule(sql, hook, s, nextDue(s, now));
   waitForEarliest(sql);
 }
 
@@ -131,12 +101,12 @@ function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
   const now = Date.now();
   context.storage.transactionSync(() => {
     const bundle = PushHooksSql.selectRegistration(sql)?.bundle ?? null;
-    const due = selectPlanned(sql).filter((p) => p.due <= now);
+    const due = PushHooksSql.selectSchedules(sql).filter((p) => p.due <= now);
     for (const p of due)
-      sql.exec(
-        "UPDATE push_hook_schedules SET due = ? WHERE hook = ?",
-        nextDue({ every: p.every, at: p.at }, now),
+      PushHooksSql.setScheduleDue(
+        sql,
         p.hook,
+        nextDue({ every: p.every, at: p.at }, now),
       );
     if (bundle !== null && due.length > 0)
       QueueSql.enqueue<ScheduleMessage>(
@@ -166,13 +136,11 @@ async function receiveSchedule(
   const code = PushHooksSql.selectCode(sql);
   if (reg === null || code === null || reg.bundle !== m.bundle) return;
   const bundle = reg.bundle;
-  // Each still registered, as the same schedule hook, and not yet run for this due time.
+  // Each still registered, as the same schedule hook.
   const due = m.due.flatMap((d) => {
     const i = reg.hooks.findIndex((h) => h.name === d.hook);
     const h = reg.hooks[i];
-    return h?.event === "schedule" &&
-      h.schedule !== undefined &&
-      !PushHooksSql.selectPushedApplied(sql, keyOf(d.at)).has(d.hook)
+    return h?.event === "schedule" && h.schedule !== undefined
       ? [{ i, hook: d.hook, at: d.at, schedule: h.schedule, start: h.start }]
       : [];
   });
@@ -247,7 +215,7 @@ async function receiveSchedule(
     // Tried again while it's still worth it: never past the hook's next due time.
     const next = Math.min(...due.map((d) => nextDue(d.schedule, d.at)));
     if (m.attempt < TRIES && againAt(m.attempt) < next) {
-      context.storage.transactionSync(() =>
+      context.storage.transactionSync(() => {
         QueueSql.enqueue<ScheduleMessage>(
           sql,
           { ...m, attempt: m.attempt + 1 },
@@ -255,8 +223,9 @@ async function receiveSchedule(
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: againAt(m.attempt),
           },
-        ),
-      );
+        );
+        QueueSql.finish(sql);
+      });
       return;
     }
     runs = due.map((d) =>
@@ -270,10 +239,7 @@ async function receiveSchedule(
   record(context, due, runs, { sender, landing, landed, bundle, body });
 }
 
-/** What a run of the hook due at `at` is taken under (push_hook_pushed's `event`). */
-const keyOf = (at: number): string => `schedule:${String(at)}`;
-
-/** Record each hook's run once, with its last run on its row, and queue what it asked for. */
+/** Record each hook's run, with its last run on its row, and queue what it asked for. */
 function record(
   context: Repo.Context,
   due: readonly {
@@ -300,11 +266,7 @@ function record(
     const { accountId } = ActsSql.select(sql, who.landing);
     for (const r of runs) {
       const d = due.find((x) => x.hook === r.hook);
-      if (
-        d === undefined ||
-        !PushHooksSql.takePushed(sql, keyOf(d.at), r.hook, now)
-      )
-        continue;
+      if (d === undefined) continue;
       const cause: RunCause = {
         event: "schedule",
         // "on schedule (due 2026-12-16T07:00:00.000Z) by ann", where a session says why it started.
@@ -322,15 +284,12 @@ function record(
       };
       const [run] = PushHooksSql.insertRuns(sql, who.sender, [of], now);
       if (run === undefined) continue;
-      sql.exec(
-        `UPDATE push_hook_schedules SET last_due = ?, last_run = ?, last_at = ?, last_outcome = ?
-         WHERE hook = ?`,
-        d.at,
+      PushHooksSql.setScheduleRun(sql, r.hook, {
+        due: d.at,
         run,
-        now,
-        r.outcome,
-        r.hook,
-      );
+        at: now,
+        outcome: r.outcome,
+      });
       const { hook } = r;
       for (const x of r.effects)
         if (x.kind === "start")
@@ -350,15 +309,12 @@ function record(
             now,
           );
       const effects = r.effects.flatMap((x) => (x.kind === "start" ? [] : [x]));
-      if (effects.length === 0) continue;
-      QueueSql.enqueue<PushHooksEffects.EffectsMessage>(
+      PushHooksEffects.askEffects(
         sql,
         {
-          type: "pushhooks/effects",
           run,
           hook,
           effects,
-          cause: `${keyOf(d.at)}:${hook}`,
           url: `/repos/${String(entity.repoId)}`,
           credit: `on its ${EVERY_WORD[d.schedule.every]} schedule`,
           mod: modOf(
@@ -371,16 +327,17 @@ function record(
           quiet: null,
           landing: who.landing,
           by: null,
-          attempt: 1,
         },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        null,
+        now,
       );
     }
+    QueueSql.finish(sql);
   });
 }
 
 function scheduled(sql: SqlStorage): Scheduled[] {
-  return selectPlanned(sql).map((p) => ({
+  return PushHooksSql.selectSchedules(sql).map((p) => ({
     hook: p.hook,
     every: p.every,
     at: p.at,
@@ -405,12 +362,16 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
     kind: "must-not-be-lost",
     why: "register.ts's schedule hooks' alarm: one waits for the earliest due, in place of any before it. Takes the hooks due, moves each to its next due time, and queues their run; local SQL only, never throws.",
     cost: 0,
+    // At most 64 schedules (MAX_MATCHERS) read, and as many moved on.
+    rows: { read: 250, written: 100 },
   },
   "pushhooks/schedule": {
     kind: "must-not-be-lost",
     why: "One run of the schedule hooks due together, off the tick: the names, then the leaf's /event; each hook's run, with what it asked for queued as its own message. Schedules its own retry while the hook isn't due again, and records a failure after; never throws.",
     // The names 1, the leaf 1.
     cost: 3,
+    // At most 64 hooks due together: each a run, its schedule's row, and what it asked for queued.
+    rows: { read: 600, written: 700 },
   },
 };
 

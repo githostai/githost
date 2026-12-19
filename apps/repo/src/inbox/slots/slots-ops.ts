@@ -27,7 +27,9 @@
 // each slot is fired from its row as re-read in the second transaction.
 import * as MentionsOps from "../mentions/mentions-ops.ts";
 import * as Inbound from "@githost/lib/inbound";
+import { PRIORITY_FOREGROUND } from "@githost/lib/queue";
 import type * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { addressed } from "../inbox-addressed.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
@@ -47,7 +49,6 @@ import {
   watchMatchOf,
   wroteOf,
 } from "../inbox-json.ts";
-import { SUCCESSOR, armMark, takeMark } from "../inbox-marks.ts";
 import { MAX_ROLE_CALLS } from "../inbox-routes.ts";
 import { NOTHING, narrower, parseScope, withheldBy } from "../inbox-scope.ts";
 import type * as Inbox from "../inbox.ts";
@@ -64,7 +65,7 @@ import {
   type SettleKind,
   wakes,
 } from "@githost/github-shapes/notifications";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, MODS_ID } from "@githost/directory/read";
 import type { Role } from "../../repo/actions.ts";
 import * as Reach from "../../tenant/reach/reach.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
@@ -85,14 +86,19 @@ const SETTLE_ROLE_CALLS = 6;
 /** slots/settle: fire what's due, and offer what's ready. Must not be lost; a Tenant call, and the offer's. */
 interface SettleMessage {
   readonly type: "slots/settle";
-  /** The delay class that enqueued it (inbox-marks.ts). */
-  readonly bit: number;
 }
 
-const settleMessage = (bit: number): SettleMessage => ({
-  type: "slots/settle",
-  bit,
-});
+/**
+ * Settle at `at`, or sooner if one already waits for an earlier time. The slots say when each is due,
+ * so one message waits for the earliest, and each run queues the next.
+ */
+function settleAt(sql: Ctx.Context["sql"], at: number): void {
+  QueueSql.ensure<SettleMessage>(
+    sql,
+    { type: "slots/settle" },
+    { priority: PRIORITY_FOREGROUND, scheduled: at },
+  );
+}
 
 const settlePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
@@ -105,22 +111,15 @@ const settlePolicy: Queue.TypePolicy = {
 };
 
 /**
- * How long each kind waits for more, and its class on the settle mark (never SUCCESSOR's). What's
- * asked of someone waits least: an agent with nothing else to do is waiting for it. Two seconds
- * still folds what one act does (an issue opened, assigned and commented on) into one line, and an
- * ask undone later than that is withdrawn while it's unread.
+ * How long each kind waits for more. What's asked of someone waits least: an agent with nothing else
+ * to do is waiting for it. Two seconds still folds what one act does (an issue opened, assigned and
+ * commented on) into one line, and an ask undone later than that is withdrawn while it's unread.
  */
 const SETTLE_MS: Readonly<Record<SettleKind, number>> = {
   ask: 2_000,
   comment: 5_000,
   file: 30_000,
   board: 60_000,
-};
-const SETTLE_BIT: Readonly<Record<SettleKind, number>> = {
-  comment: 1,
-  file: 2,
-  board: 4,
-  ask: 16,
 };
 /** The longest a slot waits after its first change, however often it keeps changing. */
 const SETTLE_CEILING_MS = 300_000;
@@ -303,10 +302,16 @@ const MAX_ASKS = 20;
  * one of the same owner, known here without asking anyone; anyone else by id, judged at settle
  * (onlyOthers).
  */
-function askOf(context: Ctx.Context, actor: Inbox.Delivery["actor"]): number {
+function askOf(
+  context: Ctx.Context,
+  actor: Inbox.Delivery["actor"],
+  reason: Inbox.Delivery["reason"],
+): number {
   const self = context.entity.accountId;
-  if (!isAgentId(self) || actor === null || actor.accountId === self)
-    return OWN;
+  if (!isAgentId(self)) return OWN;
+  // No one wrote a mod's notice, but it's no more the agent's own than a mod's comment is.
+  if (reason === "hook") return MODS_ID;
+  if (actor === null || actor.accountId === self) return OWN;
   const chain = ChainSql.select(context.sql);
   const id = actor.accountId;
   const own =
@@ -470,7 +475,12 @@ function deliverSlot(
     watch = old === undefined ? d.watch : widen(old, d.watch);
   }
   forgetWords(seen, now);
-  noteAsk(context, key, askOf(context, d.actor), (row?.due ?? null) !== null);
+  noteAsk(
+    context,
+    key,
+    askOf(context, d.actor, d.reason),
+    (row?.due ?? null) !== null,
+  );
   SlotsSql.upsert(sql, {
     key,
     repoId: d.repo?.repoId ?? null,
@@ -491,13 +501,7 @@ function deliverSlot(
     at: d.at,
     updatedAt: t,
   });
-  armMark(
-    sql,
-    SlotsSql.SETTLE_MARK,
-    due,
-    SETTLE_BIT[kind],
-    settleMessage(SETTLE_BIT[kind]),
-  );
+  settleAt(sql, due);
   return due;
 }
 
@@ -607,14 +611,7 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     repo: d.repo === null ? row.repo : JSON.stringify(d.repo),
     due: again ? t : null,
   });
-  if (again)
-    armMark(
-      sql,
-      SlotsSql.SETTLE_MARK,
-      t,
-      SETTLE_BIT.ask,
-      settleMessage(SETTLE_BIT.ask),
-    );
+  if (again) settleAt(sql, t);
   if (!said || !open) return;
   if (items.length > 0) {
     pushAsItStands(context, key);
@@ -1245,17 +1242,10 @@ function onlyOthers(
  * slots as its bounds hold; the rest wait for the successor, due at once. A failed call is recorded
  * on its slots with a backoff; it never throws.
  */
-async function settle(
-  access: Queue.ReceiveAccess<Ctx.Context>,
-  message: SettleMessage,
-): Promise<void> {
+async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const context = access.context;
   const { sql, storage } = context;
   const start = context.ports.now();
-  const go = storage.transactionSync(() =>
-    takeMark(sql, SlotsSql.SETTLE_MARK, message.bit, start, message),
-  );
-  if (go !== "run") return;
   const due = SlotsSql.due(sql, start, SETTLE_TURN);
   const self = context.entity.accountId;
   const chain = ChainSql.select(sql);
@@ -1408,14 +1398,7 @@ async function settle(
         ? SlotsSql.nextLeaseEnd(sql, t)
         : null;
     const at = Math.min(next ?? Infinity, lease ?? Infinity);
-    if (at !== Infinity)
-      armMark(
-        sql,
-        SlotsSql.SETTLE_MARK,
-        Math.max(at, t),
-        SUCCESSOR,
-        settleMessage(SUCCESSOR),
-      );
+    if (at !== Infinity) settleAt(sql, Math.max(at, t));
   });
 }
 
@@ -1471,14 +1454,31 @@ interface Cleared {
   readonly access: ReadonlyMap<number, Access>;
 }
 
-/** What of the ready lines goes now: one that waits for a turn goes only beside one that starts it. */
-const going = (
-  ready: readonly SlotsSql.ReadyRow[],
+/**
+ * What goes now of the ready lines `may` lets go, at most DELIVERY_LINES: one that waits for a turn
+ * goes last, and only beside one that starts it (or when one is starting anyway, `turn`), so those
+ * are read only then. `all`: they were.
+ */
+function going(
+  sql: Ctx.Context["sql"],
+  t: number,
+  scope: Inbox.Scope | null,
   turn: boolean,
-): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } => {
-  const all = turn || ready.some(startsTurn);
-  return { rows: all ? ready : ready.filter((r) => r.waits === 0), all };
-};
+  may: (r: SlotsSql.ReadyRow) => boolean = () => true,
+): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } {
+  const read = SlotsSql.ready(sql, t, DELIVERY_LINES, scope, false);
+  const first = read.filter(may);
+  const all = turn || first.some(startsTurn);
+  if (!all) return { rows: first, all };
+  const rest = SlotsSql.ready(
+    sql,
+    t,
+    DELIVERY_LINES - read.length,
+    scope,
+    true,
+  );
+  return { rows: [...first, ...rest.filter(may)], all };
+}
 
 /** The repositories to ask about before the line goes: none for a fresh one, or one about none. */
 function askedOf(
@@ -1500,7 +1500,8 @@ function askedOf(
  * Ask who reads the repositories of the lines about to go that settled a while ago, all in one round
  * of the directory's call and at most `most` Tenant calls, before the lease (which is one transaction). One in a repository
  * the agent has no role in is dropped, as settling drops it. One whose Tenant didn't answer waits
- * RETRY_MS and is asked about again. What the round didn't reach waits for the next.
+ * RETRY_MS and is asked about again. What the round didn't reach waits for the next. Null when no
+ * line goes, so there's nothing to lease.
  */
 async function clear(
   context: Ctx.Context,
@@ -1508,19 +1509,21 @@ async function clear(
   scopes: readonly (Inbox.Scope | null)[],
   turn: boolean,
   most: number,
-): Promise<ReadonlyMap<string, Cleared>> {
+): Promise<ReadonlyMap<string, Cleared> | null> {
   const { sql, storage } = context;
   const asking = new Map<
     string,
     { readonly row: SlotsSql.ReadyRow; readonly repos: readonly number[] }
   >();
+  let any = false;
   for (const scope of scopes)
-    for (const row of going(SlotsSql.ready(sql, t, DELIVERY_LINES, scope), turn)
-      .rows) {
+    for (const row of going(sql, t, scope, turn).rows) {
+      any = true;
       if (asking.has(row.key)) continue;
       const repos = askedOf(context, row, t);
       if (repos.length > 0) asking.set(row.key, { row, repos });
     }
+  if (!any) return null;
   const cleared = new Map<string, Cleared>();
   if (asking.size === 0) return cleared;
   const lines = [...asking.values()];
@@ -1559,14 +1562,7 @@ async function clear(
     // offered at once, and one kept back when its wait ends.
     if (context.state.getWebSockets().length === 0) return;
     const at = changed ? t : SlotsSql.nextLeaseEnd(sql, t);
-    if (at !== null)
-      armMark(
-        sql,
-        SlotsSql.SETTLE_MARK,
-        at,
-        SUCCESSOR,
-        settleMessage(SUCCESSOR),
-      );
+    if (at !== null) settleAt(sql, at);
   });
   return cleared;
 }
@@ -1586,14 +1582,13 @@ function lease(
   const sql = context.sql;
   return context.storage.transactionSync(() => {
     // Only what's fresh, or was asked about and hasn't changed since; the rest is the next one's.
-    const ready = SlotsSql.ready(sql, t, DELIVERY_LINES, scope).filter((r) => {
+    const { rows, all } = going(sql, t, scope, turn, (r) => {
       const c = cleared.get(r.key);
       return (
         (c?.fired === r.fired && c.now === r.now) ||
         askedOf(context, r, t).length === 0
       );
     });
-    const { rows, all } = going(ready, turn);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = SlotsSql.countReady(sql, t, scope);
@@ -1643,7 +1638,7 @@ async function take(
 ): Promise<Inbox.TakeAnswer> {
   const cleared = await clear(context, t, [scope], turn, MAX_ROLE_CALLS);
   return {
-    delivery: lease(context, t, scope, turn, cleared),
+    delivery: cleared === null ? null : lease(context, t, scope, turn, cleared),
     ...withheldBy(scope),
   };
 }
@@ -1660,10 +1655,13 @@ function waiting(
   scope: Inbox.Scope | null,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  const ready = SlotsSql.ready(sql, t, DELIVERY_LINES, scope).filter(
+  const { rows } = going(
+    sql,
+    t,
+    scope,
+    true,
     (r) => askedOf(context, r, t).length === 0,
   );
-  const { rows } = going(ready, true);
   const threads: Inbox.Thread[] = [];
   for (const r of rows) {
     const held = ThreadsSql.getByKey(sql, r.key);
@@ -1699,6 +1697,7 @@ async function offer(
     false,
     most,
   );
+  if (cleared === null) return 0;
   for (const ws of context.state.getWebSockets()) {
     const delivery = lease(context, t, scopeNow(ws), false, cleared);
     if (delivery === null) continue;
@@ -1803,14 +1802,7 @@ function ack(
           session,
         });
     }
-    if (again)
-      armMark(
-        sql,
-        SlotsSql.SETTLE_MARK,
-        t,
-        SETTLE_BIT.ask,
-        settleMessage(SETTLE_BIT.ask),
-      );
+    if (again) settleAt(sql, t);
     if (taken > 0) {
       PushSql.count(sql, "takes", 1, t);
       PushSql.count(sql, "taken", taken, t);

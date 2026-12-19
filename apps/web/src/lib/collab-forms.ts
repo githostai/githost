@@ -232,7 +232,7 @@ export async function issueAction(
       if (failed !== null) return failed;
       return { done: "Reopened." };
     }
-    // A comment's Edit and Delete (Comment's ⋯ menu): through the conversation, as on an issue file.
+    // A comment's Edit and Delete (Comment's ⋯ menu): through the conversation.
     case "edit-comment":
     case "delete-comment": {
       // A pull request's conversation comments are its issue's: the same database rows.
@@ -593,6 +593,8 @@ export async function pullAction(
       const side = formText(form, "side") === "LEFT" ? "LEFT" : "RIGHT";
       if (path === "" || !(line > 0))
         throw new ApiError(422, "Choose a line to comment on.");
+      // Its name is enough: the notice is on the page that shows where it is.
+      const file = path.slice(path.lastIndexOf("/") + 1);
       const one: LineComment = {
         body,
         path,
@@ -606,13 +608,13 @@ export async function pullAction(
         const draft = Number(form.get("pending"));
         await w.addPending(draft > 0 ? draft : 0, one);
         return {
-          done: `Added to your review: ${path}:${line}. Only you see it until you finish your review.`,
+          done: `Added to your review: ${file}:${line}. Only you see it until you finish your review.`,
           anchor: "review",
         };
       }
       const c = await w.lineComment(one);
       return {
-        done: `Commented on ${path}:${line}.`,
+        done: `Commented on ${file}:${line}.`,
         anchor: `discussion_r${c.id}`,
       };
     }

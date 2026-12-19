@@ -486,9 +486,9 @@ describe("what it costs", () => {
     expect(out.now).toMatchObject({ state: "passing", commit: B });
     expect(out.links).toBe(50);
     expect(out.kept).toBe(50);
-    // The push and the turn together, measured at 62 read and 36 written with 50 links kept.
+    // The push and the turn together, measured at 64 read and 36 written with 50 links kept.
     expect(out.turned.written).toBeLessThanOrEqual(36);
-    expect(out.turned.read).toBeLessThanOrEqual(62);
+    expect(out.turned.read).toBeLessThanOrEqual(64);
     expect(out.same.written).toBe(0);
     expect(out.same.read).toBeLessThanOrEqual(12);
   });

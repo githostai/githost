@@ -1,6 +1,6 @@
-// What agents said they're on about one issue, for its page
-// (issues/[n].astro): each agent's newest status that named it, newest first, never a removed one. One Said read
-// (repo's said aspect), the agents' names from the page's own directory batch.
+// What agents said they're on about one issue, for its page (issues/[n].astro): each agent's newest
+// status that named it, newest first, never a removed one. One Said read (repo's said aspect), the
+// agents' names from the page's own directory batch.
 import * as SaidClient from "@githost/repo/said-client";
 import { onRepo } from "./collab";
 import type { Services } from "../services/request";

@@ -234,7 +234,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running, deploy: {at, version, outcome: held | rolled_back, why} | null}, times in epoch ms; the newest backup that verified, in counts, never names.",
+      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running, deploy: {at, version, outcome: held | failed, why} | null}, times in epoch ms; the newest backup that verified, in counts, never names.",
   },
   {
     aspect: "admin",
@@ -243,16 +243,16 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{version, outcome: held | rolled_back, why}: a deploy, as the deploying tool records it at its end (why a sentence when it rolled back, null when it held). After the caller and auth's site-admin (1), the engine's POST /instance/deploy on S(api, backup) for them (1). 201 the record with its at; 400 another shape; 413 past 4 KB.",
+      "{version, outcome: held | failed, why}: a deploy, as the deploying tool records it at its end (why a sentence when it failed, null when it held). After the caller and auth's site-admin (1), the engine's POST /instance/deploy on S(api, backup) for them (1). 201 the record with its at; 400 another shape; 413 past 4 KB.",
   },
   {
     aspect: "admin",
     method: "POST",
     path: "/api/admin/pitr",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2). 200 {object, name, bookmark, undo}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment.",
+      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2), and an account's /pitr/ended (at most 2). 200 {object, name, bookmark, undo, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment.",
   },
   {
     aspect: "admin",
@@ -326,6 +326,70 @@ const ADMIN_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, permission, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
+  },
+  // An organization as a backup reads it and a restore puts it back (admin/admin-orgs.ts).
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/orgs",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{login, fullName?, bio?, baseRole?: none|read|write|admin, read by default}: a restored organization, made with no owner (its owners come back among its members). After the caller and auth's site-admin (1): auth's POST /service/accounts on the caller's seal (1), the Tenant's PUT /reach/restore/base (1). 201 {login, id, type, baseRole}; 400 a body, 409 a login taken, 422 a field it doesn't take.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/members",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "?after=<id>&limit=≤100: the org's members, [{id, login, role, retired}] by id, Link-paged. After the caller and auth's site-admin (1): the org from the directory's primary (1), the Tenant's page (1), its names (1).",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/teams",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=<id>&limit=≤100: the org's teams, [{id, slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), the Tenant's page (1).",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/teams/:slug/members",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "?after=<id>&limit=≤100: a team's members, [{id, login, role, retired}], Link-paged. After the caller and auth's site-admin (1): the org (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/orgs/:org/teams",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name, slug}: a team restored under the slug it had. After the caller and auth's site-admin (1): the org (1), the Tenant's POST /reach/teams (1). 201 {slug, name}; 400 for either, 409 for a slug taken.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/orgs/:org/teams/:slug/members/:login",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role?: member|maintainer}: a team's member restored; no role adds a member, or leaves the one they have. After the caller and auth's site-admin (1): the org and the person (1), the team by slug (1, 404 for none), the Tenant's PUT (1). {slug, login, role}; 422 for someone not the org's member.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/orgs/:org/teams/:slug/repos/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role: read|triage|write|maintain|admin}: a team's role on one of the org's repositories, by its bare name, restored. After the caller and auth's site-admin (1): the repository on the directory's primary (1), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). {slug, role}; 404 for no such repository or team.",
   },
   {
     aspect: "admin",
@@ -577,7 +641,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS,
     summary:
-      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, and githost's own githost_version (the commit deployed, VERSION's tag, no call), never GHES's installed_version, which clients parse as a release. GitHub.com's address ranges and SSH keys have no counterpart here.",
+      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, installed_version the GHES release clients may take it for (gh needs one), and githost's own githost_version (the commit deployed, VERSION's tag, no call). GitHub.com's address ranges and SSH keys have no counterpart here.",
   },
   {
     aspect: "rest",
@@ -730,7 +794,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}.",
+      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}. Or {runs_on: {place: computer | githost | computer-or-githost, runner?} | null}: where it runs from its next start, at its owner (auth's PUT /places/:agentId): {login, runs_on, runs_on_now}.",
   },
   {
     aspect: "rest",
@@ -1415,7 +1479,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal).",
+      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal). Or {runs_on}, as for a person's agent, at the organization's Account.",
   },
   {
     aspect: "rest",
@@ -3941,47 +4005,11 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
-    path: "/api/repos/:owner/:repo/conversations",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "The gateway's new conversation: {project?, title, markdown, assignees?, labels?, state?, parent?} opens one issue file, {project?, issues: [...]} 1 to 20 in one commit, by the caller on the default branch (Repo POST /record/issues): rest openConversations (≤2). 201 {subject, commit, similar} or {subjects, commit, similar}; 401 anonymous; 403 no push there; 404 no repository or project; 422 a blank title, past 20, or issue files off.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
     path: "/api/repos/:owner/:repo/projects",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
       '{name, parent?}: a new project, <parent>/<slug(name)>/STATUS.md (the status file\'s name) holding "# <name>", one commit by the caller on the default branch: rest createProject (≤2). 201 {path, commit}; 401 anonymous; 403 no push there; 409 no commits yet or a status file already there; 422 the name, the parent, or status files off.',
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:owner/:repo/board/columns",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value, before?}: a board column added before `before` (else before the closed one), one commit of the project's schema file by the caller: rest changeColumns (≤2), the Repo's POST /record/board/columns. 201 Record.ColumnsWritten; 401 anonymous; 403 no push there; 404 no project; 409 the record catching up; 422 a value taken or not a word. Also at /record/board/columns, main's older path.",
-  },
-  {
-    aspect: "rest",
-    method: "PATCH",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value?, color?, description? (≤200), limit? (1 to 10,000)}, null clearing a detail: the column renamed (its issues moved, ≤50) and its details set, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 invalid details, or issues of the column on other branches. Also at /record/board/columns/:value.",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: an empty column deleted, with its look, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 the last (closed) column, or an issue file in it on any branch. Also at /record/board/columns/:value.",
   },
   {
     aspect: "rest",
@@ -4048,24 +4076,6 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 5,
     summary:
       "{role} (read, triage, write, maintain, admin; pull and push too): a team's grant on an org's repository, as a restore's regrant puts it back (the repository as owner%2Fname): the directory's primary (1), the caller's standing (Tenant membersWhich 1, auth's site-admin 1 for someone not an owner), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). The org's owners and site administrators; a member 403, anyone else 404, a team that isn't one 404; 422 for a repository no org owns, to its owner. {slug, role}.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/schema",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: the schema a project's issues follow (its issue folder's schema file, the nearest above, or githost's default), its text, and write_to, where the project's own file goes; contents:read in the Repo object: rest getIssueSchema (≤2). 404 for an unknown project.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/counts",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: what a project's issues' front matter holds, counted (keys by use, their types, their most used values; main's readValueCounts); contents:read in the Repo object: rest getValueCounts (≤2). 404 for an unknown project, or issues turned off.",
   },
   {
     aspect: "rest",
@@ -4839,7 +4849,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "The newest thing an agent said that the caller may read, or null, for anyone, a stranger too, `private, no-store`: the login (1), its home Tenant's GET /statuses/newest on api's claim on the caller (1), which answers a reader of its statuses itself, and for anyone else names the repositories its newest 10 statuses named (at most 4), each with the newest status that named it, then asked as the caller for that status, by its own rules (≤4, at once), and that repository's name (≤1). The newest by its own time wins; one removed is null.",
+      "The newest thing an agent or a person said that the caller may read, or null, for anyone, a stranger too, `private, no-store`: the login (1), its home Tenant's GET /statuses/newest on api's claim on the caller (1), which answers a reader of its statuses itself, and for anyone else names the repositories its newest 10 statuses named (at most 4), each with the newest status that named it, then asked as the caller for that status, by its own rules (≤4, at once, one of them the organization its newest with no issue was said for), and that repository's name (≤1). The newest by its own time wins; one removed, cleared or expired is null.",
   },
   {
     aspect: "principals",
@@ -5215,60 +5225,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "Forget it (codespaces-secrets:admin, a person who chose to). 204: directory repoByName (1), the Repo (1).",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "Whether the person's agents have a Claude key to run on in githost's containers, who gave it and when, never the key: auth's GET /claude-key (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{key}: give it, or replace the one there. auth's PUT /claude-key (1), which checks who may and seals it, the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "DELETE",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "Forget it: those agents' next call to Claude is refused. auth's DELETE /claude-key (1). 204.",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "Whether the organization's agents have a Claude key to run on in githost's containers, who gave it and when, never the key: auth's GET /claude-key (1), the org's id from the directory (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{key}: give it, or replace the one there. auth's PUT /claude-key (1), which checks who may and seals it, the org's id from the directory (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "DELETE",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "Forget it: those agents' next call to Claude is refused. auth's DELETE /claude-key (1), the org's id from the directory (1). 204.",
   },
   {
     aspect: "principals",
@@ -5957,7 +5913,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 2,
     summary:
-      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call}; none to start a container): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. Until cs-2b the old Claude key is the fallback. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
+      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call}; none to start a container): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
   },
   {
     aspect: "runner",
@@ -5993,7 +5949,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 3,
     summary:
-      "The person's Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON, sealed to the engine) for a container start that hasn't had it, and the lease, on the engine's claim for that container alone: auth's standing at the owner (1), then the person's keys object (1). {kind: given, box, generation, until, personId}, held {until}, refused, or carry (the old store's login is to be moved first). Or the limiter (1) for a claim that doesn't verify.",
+      "The person's Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON, sealed to the engine) for a container start that hasn't had it, and the lease, on the engine's claim for that container alone: auth's standing at the owner (1), then the person's keys object (1). {kind: given, box, generation, until, personId}, held {until}, or refused. Or the limiter (1) for a claim that doesn't verify.",
   },
   {
     aspect: "runner",
@@ -6021,24 +5977,6 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "The login's holder lets its lease go ({boot}): auth's standing (1), then the person's keys object (1). Or the limiter (1).",
-  },
-  {
-    aspect: "runner",
-    method: "POST",
-    path: "/api/runner/claude-login/carry",
-    accepts: [raw],
-    subrequests: 2,
-    summary:
-      "The one-time carry, step one ({boot}): the login auth's old store holds, sealed under the Claude ring, for the engine to re-seal into the person's secret, with whose it is (personId). Only while that person is a site administrator: auth's standing with carry (1). Or the limiter (1).",
-  },
-  {
-    aspect: "runner",
-    method: "PUT",
-    path: "/api/runner/claude-login/carry",
-    accepts: [raw],
-    subrequests: 3,
-    summary:
-      "The one-time carry, step two ({boot, box}): the re-sealed login kept as the person's REMOTE_CONTROL_CREDENTIALS_JSON only when they keep none, at its old generation, with its lease when the caller's start holds it; then the old row forgotten. auth's standing with carry (1), the keys object's carry (1), auth's DELETE /claude-login/old (1). A refused claim stops at the first, with the limiter (1).",
   },
   {
     aspect: "runner",

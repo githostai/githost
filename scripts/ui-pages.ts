@@ -1,7 +1,7 @@
 // The pages of the web UI that scripts/ui-shots.ts shoots and tests/ui/run.ts checks, from the
-// seed's ids (scripts/seed-system.ts, seed-ci.ts). One list, so a page added here is shot for
+// seed's ids (scripts/seed-system.ts). One list, so a page added here is shot for
 // review and checked by the UI gate (it loads and fits its width).
-/** The ids a seed leaves for the shot list (scripts/seed-system.ts, seed-ci.ts, findCommits below). */
+/** The ids a seed leaves for the shot list (scripts/seed-system.ts, findCommits below). */
 export interface Seed {
   human: string;
   reviews: Record<string, string | number>;
@@ -9,15 +9,17 @@ export interface Seed {
   pulls?: Record<string, string | number>;
   commits: Record<string, string>;
   merged: { oid: string; method: string };
-  /** Kept tips (seed-demo): spike/tile-shapes's force-pushed tip, and deleted spike/hex-index's. */
+  /** Kept tips: spike/tile-shapes's force-pushed tip, and deleted spike/hex-index's. */
   kept?: { tip: string; deleted: string };
   ci?: {
     main: string;
     runs: Record<string, string | number | undefined>;
     jobs: Record<string, string | number | undefined>;
-    /** orbit's Links runs (seed-ci): the failing run, its job, and the run that passes. */
+    /** orbit's Links runs: the failing run, its job, and the run that passes. */
     links?: Record<string, string | number | undefined>;
   };
+  /** geo's Project, and its board view. */
+  project?: { number: number; view: number };
   /** Runners and sessions (seed-runners). */
   runners?: {
     runner: string | undefined;
@@ -125,42 +127,22 @@ export function shots(s: Seed): Shot[] {
       id: "project",
       title:
         "A project's overview: geocoding in orbit (status, plan, what's being worked)",
-      path: "/geo/orbit/projects/projects/geocoding/overview",
-    },
-    {
-      id: "board",
-      title:
-        "Projects: every project's board in orbit, the picker and Board | List above it",
-      path: "/geo/orbit/projects/board",
-    },
-    {
-      id: "board-project",
-      title:
-        "One project's board: geocoding in orbit, its status line under the picker",
       path: "/geo/orbit/projects/projects/geocoding",
     },
+    ...(s.project === undefined
+      ? []
+      : [
+          {
+            id: "project-board",
+            title:
+              "A Project's board: geo's launch, issues from orbit and atlas by Status",
+            path: `/orgs/geo/projects/${s.project.number}/views/${s.project.view}`,
+          },
+        ]),
     {
-      id: "board-list",
-      title: "The list: orbit's issues grouped by state, in priority order",
-      path: "/geo/orbit/projects/board?view=list",
-    },
-    {
-      id: "board-lanes",
-      title:
-        "The board in swimlanes by assignee: each person's open cards in orbit, as their queue",
-      path: "/geo/orbit/projects/board?lanes=assignee",
-    },
-    {
-      id: "board-due",
-      title:
-        "The board due by a date: only cards with one on or before it, and the way back to every issue",
-      path: "/geo/orbit/projects/board?due=2099-12-31",
-    },
-    {
-      id: "issue-file",
-      title:
-        "An issue file's page: orbit's reverse geocoding GA, its children by state, its text and who it's for",
-      path: "/geo/orbit/issues/issues/reverse-ga.md",
+      id: "projects-tab",
+      title: "Projects: what's linked to orbit, then its project folders",
+      path: "/geo/orbit/projects",
     },
     { id: "branches", title: "Branches", path: "/geo/atlas/branches" },
     { id: "tags", title: "Tags", path: "/geo/atlas/tags" },
@@ -1100,7 +1082,7 @@ export function shots(s: Seed): Shot[] {
       status: 404,
     },
   ].filter((x) => {
-    // A seed step that couldn't run (seed-ci warns) leaves its ids out: skip its shots, shoot the rest.
+    // A seed step that couldn't run leaves its ids out: skip its shots, shoot the rest.
     if (!/\/undefined(\b|$)/.test(x.path)) return true;
     console.warn(
       `ui-shots: warning: skipping ${x.id}: the seed has no ids for it`,

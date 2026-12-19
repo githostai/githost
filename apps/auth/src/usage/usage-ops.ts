@@ -293,7 +293,7 @@ function parseClaudeUsed(body: unknown): ClaudeUsedBody {
  * POST /usage/claude: the engine's count of one call its container's agent made to Claude, on its
  * claim for this agent alone. Recorded on the agent's newest session there, whatever its state now (a
  * call that ends as the session stops was still paid for), and spent from the budget that let it go.
- * One that can't be reached gets it from this agent's queue: the engine tells a call's cost once, and
+ * One that can't be reached gets it later (budget-spend-ops.ts): the engine tells a call's cost once, and
  * it was paid for whatever comes after.
  */
 async function claudeUsed(
@@ -326,12 +326,16 @@ async function claudeUsed(
   const entries = entriesOf(context, session, "call:" + body.call, body.at, [
     body.usage,
   ]);
-  try {
-    await BudgetSpendOps.spend(context, rid, entries, body.budgetId);
-  } catch (error) {
-    console.error("usage/claude: spending it", accountId, error);
-    BudgetSpendOps.queueSpend(context, entries, body.budgetId);
-  }
+  const { budgetId } = body;
+  if (!LedgerSql.isSetUp(context))
+    BudgetSpendOps.queueSpend(context, { entries, budgetId, uncounted: true });
+  else
+    try {
+      await BudgetSpendOps.spend(context, rid, entries, budgetId);
+    } catch (error) {
+      // It's counted here, and goes with the next or within minutes.
+      console.error("usage/claude: telling its budget", accountId, error);
+    }
   noteTurn(
     context,
     session,

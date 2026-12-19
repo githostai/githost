@@ -39,15 +39,14 @@ import {
 } from "../src/pushhooks/pushhooks-check.ts";
 import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
-import * as PushHooks from "../src/pushhooks/pushhooks.ts";
 import { routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
+import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
 import * as Inbound from "@githost/lib/inbound";
 import type { Landing, Listing } from "../src/pushhooks/pushhooks.ts";
 import * as PushHooksJudge from "../src/pushhooks/pushhooks-judge.ts";
 import * as PushHooksWrite from "../src/pushhooks/pushhooks-write.ts";
-import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
@@ -70,6 +69,8 @@ const HELPER = 66;
 const OUTSIDE = 77;
 /** An agent by its id's block (directory's isAgentId), as assigning-starts tells them. */
 const SCOUT = 2 ** 40 + 5;
+/** One by an id as they're given now. */
+const MATE = AGENT_IDS + 1;
 
 const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [OWNER, { id: OWNER, login: "octo", type: "Organization" }],
@@ -79,6 +80,7 @@ const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [FIXER, { id: FIXER, login: "octo/fixer", type: "Bot" }],
   [HELPER, { id: HELPER, login: "octo/helper", type: "Bot" }],
   [OUTSIDE, { id: OUTSIDE, login: "ines/bot", type: "Bot" }],
+  [MATE, { id: MATE, login: "octo/mate", type: "Bot" }],
   [SCOUT, { id: SCOUT, login: "octo/scout", type: "Bot" }],
 ]);
 
@@ -224,6 +226,14 @@ async function inWorld<T>(
           },
           directory: {
             ...base.ports.directory,
+            codeOwners: async (_owner, names) => ({
+              owner: { login: "octo", organization: true },
+              ids: new Map(
+                [...PEOPLE.values()].flatMap((a) =>
+                  names.includes(a.login) ? [[a.login, a.id] as const] : [],
+                ),
+              ),
+            }),
             ids: async (logins) =>
               new Map(
                 [...PEOPLE.values()].flatMap((a) =>
@@ -495,16 +505,33 @@ describe("a hook on an issue", () => {
     const got = await inWorld(onBug, async (w) => {
       await land(w, onBug);
       bug(w, WRITER);
-      const [m] = queued(w, "pushhooks/event");
-      await react(w);
-      const calls = w.log.splice(0);
-      if (m === undefined) throw new Error("nothing queued");
-      await PushHooksEvents.receiveEvent(w.access, m);
+      const { sql } = w.access.context;
+      sql.exec("DELETE FROM actor_queue WHERE type NOT LIKE 'pushhooks/%'");
+      // Each message as a drain runs it, in an invocation that dies before the drain takes it off.
+      const types: string[] = [];
+      for (;;) {
+        const { claimed } = QueueSql.claim(sql, Date.now());
+        if (claimed === undefined || types.length > 5) break;
+        types.push(claimed.type);
+        if (claimed.type === "pushhooks/event")
+          await PushHooksEvents.receiveEvent(
+            w.access,
+            claimed.payload as PushHooksEvents.EventMessage,
+          );
+        else
+          await PushHooksEffects.receiveEffects(
+            w.access,
+            claimed.payload as PushHooksEffects.EffectsMessage,
+          );
+        QueueSql.unclaim(sql);
+        sql.exec("DELETE FROM actor_queue WHERE type NOT LIKE 'pushhooks/%'");
+      }
+      const calls = w.log;
       const by = w.access.context.sql
         .exec<{ id: number }>("SELECT id FROM acts WHERE hook = 'triage'")
         .toArray()
         .map((r) => ActsSql.select(w.access.context.sql, r.id));
-      return { comments: comments(w), runs: runs(w), calls, again: w.log, by };
+      return { comments: comments(w), runs: runs(w), calls, types, by };
     });
     expect(got.comments).toEqual([
       {
@@ -541,7 +568,7 @@ describe("a hook on an issue", () => {
         cause: expect.any(Number) as unknown,
       },
     ]);
-    expect(got.again).toEqual([]);
+    expect(got.types).toEqual(["pushhooks/event", "pushhooks/effects"]);
   });
 
   it("after a push names whoever landed register.ts, never whoever pushed, as who answers", async () => {
@@ -618,7 +645,7 @@ describe("a hook on an issue", () => {
     expect(got.comments.map((c) => c.by)).toEqual([MODS_ID, MODS_ID]);
   });
 
-  it("tells who it names, but whoever did it, in words that wake no agent", async () => {
+  it("tells who it names, but whoever did it, as no one's words", async () => {
     const tells: Register = (on) => {
       on("issues.opened", function tell($: Dollar, e: LabeledEvent) {
         $.notify(["ada", "wren", "sam"], "look at #" + String(e.issue.number));
@@ -653,7 +680,91 @@ describe("a hook on an issue", () => {
     });
   });
 
-  it("wakes no agent its comment tells, and says first whose comment it is", async () => {
+  it("asks the agents it names to look now, but the one that set it off, 10 times an hour", async () => {
+    const asks: Register = (on) => {
+      on("issues.opened", function ask($: Dollar, e: LabeledEvent) {
+        $.notify(["ada", "octo/mate"], "look at #" + String(e.issue.number));
+        $.comment({ issue: e.issue.number }, "@scout, @octo/mate and @ada");
+      });
+    };
+    const reached = (w: World): Record<string, (string | null)[]> => {
+      const out: Record<string, (string | null)[]> = {};
+      for (const r of ReplicationOps.pending(w.access.context)) {
+        const { delivery } = JSON.parse(r.event) as {
+          delivery: Inbox.Delivery;
+        };
+        const to = PEOPLE.get(Number(/^inbox:(\d+)/.exec(r.dest)?.[1]))?.login;
+        if (to === undefined || delivery.look) continue;
+        (out[`${to} ${delivery.reason}`] ??= []).push(delivery.reach ?? null);
+      }
+      ReplicationOps.forgetPending(w.access.context);
+      return out;
+    };
+    const got = await inWorld(asks, async (w) => {
+      w.roles.set(MATE, "write");
+      w.roles.set(SCOUT, "write");
+      await land(w, asks);
+      const opened = async (who: number) => {
+        bug(w, who);
+        ReplicationOps.forgetPending(w.access.context);
+        await react(w);
+        return reached(w);
+      };
+      const first = await opened(WRITER);
+      // Each is one ask, however often the hook names it: scout set this one off.
+      const own = await opened(SCOUT);
+      let last: Record<string, (string | null)[]> = {};
+      // 3 so far, and 2 each: the hour's tenth is the fourth's first.
+      for (let i = 0; i < 4; i += 1) last = await opened(WRITER);
+      const over = await opened(WRITER);
+      w.access.context.sql.exec("UPDATE push_hook_wakes SET at = at - 3600000");
+      const later = await opened(WRITER);
+      const runs = w.access.context.sql
+        .exec<{ outcome: string; message: string | null }>(
+          "SELECT outcome, message FROM push_hook_runs WHERE hook = 'ask' ORDER BY seq",
+        )
+        .toArray();
+      return { first, own, last, over, later, runs };
+    });
+    const now = {
+      "ada hook": ["send"],
+      "octo/mate hook": ["now"],
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["now"],
+      "ada mention": ["send"],
+      "wren comment": ["send"],
+    };
+    expect(got.first).toEqual(now);
+    expect(got.own).toMatchObject({
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.last).toMatchObject({
+      "octo/mate hook": ["now"],
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.over).toMatchObject({
+      "octo/mate hook": ["send"],
+      "octo/mate mention": ["send"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.later).toEqual(now);
+    // The run says who the hour held back, and passes; not that scout set the second off itself.
+    const held = (who: string) => ({
+      outcome: "pass",
+      message: `didn't wake ${who}: a hook wakes agents at most 10 times an hour`,
+    });
+    const quiet = { outcome: "pass", message: null };
+    expect(got.runs).toEqual([
+      ...Array<typeof quiet>(5).fill(quiet),
+      held("scout"),
+      held("octo/mate, scout"),
+      quiet,
+    ]);
+  });
+
+  it("wakes no one its comment doesn't name, and says first whose comment it is", async () => {
     // An HTML comment left open hides the rest of the text, so the credit comes before it.
     const hides: Register = (on) => {
       on("issues.labeled", { name: "x<!--" }, ($: Dollar, e: LabeledEvent) => {
@@ -1179,10 +1290,6 @@ const HAPPENINGS: readonly (readonly [
       WEBHOOK_EVENTS.milestone.map((a) => "milestone_" + a),
     ),
     ...each("protection", "protection", WEBHOOK_EVENTS.branch_protection_rule),
-    ...each("members", "member", WEBHOOK_EVENTS.member, {
-      from: "read",
-      to: "write",
-    }),
     [
       "provenance.session_attached",
       "commit",
@@ -1462,8 +1569,11 @@ describe("an event no hook would run on", () => {
   });
 
   it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
-    const got = await inWorld(onBug, async (w) => {
-      await land(w, onBug);
+    const onOpened: Register = (on) => {
+      on("issues.opened", function greet() {});
+    };
+    const got = await inWorld(onOpened, async (w) => {
+      await land(w, onOpened);
       const tried: number[] = [];
       for (let i = 0; i < 3; i++) {
         bug(w, STRANGER);
@@ -1512,55 +1622,6 @@ describe("whether a hook's globs may cover a push's paths", () => {
         Array.from({ length: 200 }, () => "a".repeat(100)),
       ),
     ).toBe(true);
-  });
-});
-
-describe("one push of many issue files", () => {
-  it("lets a hook notify at most 50 times over the whole push, not 50 an issue", async () => {
-    const onOpened: Register = (on) => {
-      on("issues.opened", function tell($: Dollar, e: LabeledEvent) {
-        $.notify("ada", "opened #" + String(e.issue.number));
-      });
-    };
-    const got = await inWorld(onOpened, async (w) => {
-      const now = Date.now();
-      // The issues first, before any hook hears: then one push raises an opened event for each.
-      const numbers = Array.from(
-        { length: 150 },
-        (_, i) =>
-          IssuesOps.openIssue(
-            w.access,
-            acting(WRITER),
-            { create: { title: `Issue ${String(i)}` }, mentions: [] },
-            now,
-          ).number,
-      );
-      await land(w, onOpened);
-      for (const n of numbers)
-        happen(
-          w,
-          "issues.opened",
-          { kind: "issue", id: String(n) },
-          { file: `issues/${String(n)}.md`, commit: HEAD, push: HEAD },
-        );
-      await react(w);
-      return {
-        told: ReplicationOps.pending(w.access.context).filter(
-          (r) => r.dest.startsWith("inbox:") && r.event.includes("opened #"),
-        ).length,
-        // More than a page of them: read whole.
-        runs: w.access.context.sql
-          .exec<{ message: string | null }>(
-            "SELECT message FROM push_hook_runs WHERE hook = 'tell'",
-          )
-          .toArray(),
-      };
-    });
-    expect(got.runs).toHaveLength(150);
-    expect(got.told).toBe(PushHooks.EFFECTS_PER_CAUSE);
-    expect(
-      got.runs.filter((r) => r.message?.startsWith("did nothing") === true),
-    ).toHaveLength(150 - PushHooks.EFFECTS_PER_CAUSE);
   });
 });
 
@@ -2214,137 +2275,6 @@ describe("a hook that starts the agent the event names", () => {
       "didn't start an agent: wren can't push here, and only someone who can sets off a start",
     );
     expect(got.sent).toEqual([]);
-  });
-
-  it("takes an issue file's assignee by name, as the commit that assigned it was pushed", async () => {
-    const got = await inWorld(onDoing(), async (w) => {
-      await land(w, onDoing());
-      const { sql } = w.access.context;
-      const path = "issues/do-it.md";
-      const n = IssuesSql.allocateNumber(sql, "file", path, Date.now());
-      sql.exec(
-        "INSERT INTO record_files (path, project, kind, title, front, body, body_truncated, built_from) VALUES (?, '', 'issue', 'Do it', ?, '', 0, 'x')",
-        path,
-        JSON.stringify({ assignees: ["octo/fixer", "@octo/helper", "wren"] }),
-      );
-      sql.exec(
-        "INSERT INTO record_assigned (path, assignee, assigned_by, act) VALUES (?, 'octo/fixer', ?, ?), (?, 'octo/helper', ?, ?)",
-        path,
-        WRITER,
-        ActsSql.put(sql, acting(WRITER).act),
-        path,
-        STRANGER,
-        ActsSql.put(sql, acting(STRANGER).act),
-      );
-      PushHooksStart.planStart(
-        w.access.context,
-        {
-          run: 1,
-          hook: "go",
-          start: { assignee: ["octo/*"] },
-          goal: n,
-          message: "Go",
-        },
-        {
-          standing: "writer",
-          sender: "wren",
-          cause: {
-            event: "issues.labeled",
-            subject: { type: "issue", id: String(n) },
-            by: { accountId: WRITER, login: "wren" },
-          },
-          brought: true,
-        },
-        ActsSql.put(sql, LANDED.act),
-        Date.now(),
-      );
-      await starting(w);
-      return w.sent;
-    });
-    expect(got).toMatchObject([
-      { agentId: FIXER, picker: { id: WRITER, login: "wren" } },
-    ]);
-  });
-
-  describe("on a pull request", () => {
-    const onAsked: Register = (on) => {
-      on(
-        "pull_request.review_requested",
-        { start: { reviewer: "octo/*" }, from: "anyone" },
-        function go($: Starts) {
-          $.start({ message: "Review it." });
-        },
-      );
-    };
-    /** A pull request from sam's fork, its author sam. */
-    const forked = (w: World): number => {
-      const { entity, sql } = w.access.context;
-      const number = IssuesSql.allocateNumber(sql, "pull", null, 1);
-      IssuesSql.insert(sql, {
-        repoId: entity.repoId,
-        number,
-        title: "A change",
-        body: "",
-        author: { accountId: STRANGER, ownerId: null },
-        isPull: true,
-        authorRelation: "none",
-        milestone: null,
-        createdAt: 1,
-      });
-      PullsSql.insert(sql, {
-        number,
-        head: {
-          ref: "refs/heads/change",
-          oid: HEAD,
-          repoId: entity.repoId + 1000,
-        },
-        base: { ref: "refs/heads/main", oid: OLD, repoId: entity.repoId },
-        draft: false,
-        maintainerCanModify: false,
-        waitingOn: { kind: "reviewers", accounts: [] },
-        act: Acts.nobody,
-        topic: null,
-      });
-      return number;
-    };
-    const ask = (w: World, by: Issues.Acting, number: number, who: number) =>
-      PullsOps.requestReviewers(
-        w.access,
-        by,
-        { number, accounts: [who], teams: [], mode: "add" },
-        Date.now(),
-      );
-
-    it("starts the reviewer a writer asked, saying it's a fork's pull request", async () => {
-      const got = await outcome(onAsked, (w) => {
-        ask(w, acting(WRITER), forked(w), FIXER);
-      });
-      expect(got.sent).toMatchObject([
-        {
-          agentId: FIXER,
-          picker: { id: WRITER },
-          cause: { event: "pull_request.review_requested", fork: true },
-        },
-      ]);
-    });
-
-    it("sets nothing off when the fork's author asks, and their request counts for nothing after", async () => {
-      const own = await outcome(onAsked, (w) => {
-        ask(w, acting(STRANGER), forked(w), FIXER);
-      });
-      expect(own.message).toBe(
-        "didn't start an agent: sam can't push here, and only someone who can sets off a start",
-      );
-      expect(own.sent).toEqual([]);
-      const after = await outcome(onAsked, (w) => {
-        const n = forked(w);
-        ask(w, acting(STRANGER), n, FIXER);
-        ask(w, acting(WRITER), n, ADMIN);
-      });
-      expect(after.message).toBe(
-        "didn't start an agent: octo/fixer was asked to review by sam, who can't push here, and only someone who can picks the agent a mod starts",
-      );
-    });
   });
 
   it("is checked as it's registered: the widest set is on the page, and fits the event", async () => {

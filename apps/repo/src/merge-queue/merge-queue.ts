@@ -119,6 +119,8 @@ interface HeadPush {
   readonly before: Repo.Oid;
   readonly after: Repo.Oid;
   readonly forced: boolean;
+  /** False: the new head has no workflow file (Refs.Command.workflows). */
+  readonly workflows?: boolean | undefined;
   /** The push's act. */
   readonly act: Acts.Def;
 }

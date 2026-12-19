@@ -493,16 +493,17 @@ async function routeIssues(
     case "POST /issues/import": {
       const { path } = Parse.parseImport(await readBody(request));
       const acting = await writer(access, "members:admin");
-      const { issue, outcome } = await IssuesImport.importIssue(
+      const { issue, outcome, conflicts } = await IssuesImport.importIssue(
         access,
         acting,
         path,
         now,
       );
-      // 201 made it, 202 walked one more commit of its file (call again), 200 the walk is done.
+      // 201 made it, 202 brought more of its file in (call again), 200 it has all of it.
+      const more = outcome === "walked" || outcome === "updated";
       return json(
-        issue,
-        outcome === "made" ? 201 : outcome === "walked" ? 202 : 200,
+        { issue, conflicts: conflicts ?? [] },
+        outcome === "made" ? 201 : more ? 202 : 200,
       );
     }
     case "PUT /issues/:number(\\d+)/lock": {

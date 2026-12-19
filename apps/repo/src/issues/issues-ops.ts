@@ -95,6 +95,17 @@ function isAuthor(acting: Issues.Acting, author: Repo.AccountId): boolean {
   return acting.actor.accountId === author;
 }
 
+/**
+ * How the author stands now, when `acting` is the author rewriting their own words: what's kept is as
+ * of the words there are. Undefined for anyone else, whose edit leaves the author's as it was.
+ */
+function rewriting(
+  acting: Issues.Acting,
+  author: Repo.AccountId,
+): Issues.AuthorRelation | undefined {
+  return isAuthor(acting, author) ? acting.relation : undefined;
+}
+
 function checkTitle(title: string): string {
   if (title.trim() === "") invalid("title cannot be blank");
   if (title.length > Issues.MAX_TITLE)
@@ -974,6 +985,7 @@ function applyIssueEdit(
       IssuesSql.update(context.sql, {
         number: row.number,
         title,
+        authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
       DefaultChecksOps.itemChanged(context, row.number, now);
@@ -999,6 +1011,7 @@ function applyIssueEdit(
       IssuesSql.update(context.sql, {
         number: row.number,
         body,
+        authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
       named = IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
@@ -1208,8 +1221,8 @@ interface CommentPost {
   readonly number: number;
   readonly body: string;
   readonly mentions: readonly Repo.AccountId[];
-  /** Every agent it tells hears it at its next pause, and none wakes for it: a hook's. */
-  readonly waits?: boolean;
+  /** The only ones asked to look now, and everyone else hears it at their next pause: a mod's. */
+  readonly now?: readonly Repo.AccountId[];
   /** The members of the teams the comment mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
@@ -1228,7 +1241,7 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
-    const reach = IssuesReach.judgeReach(post.mentions);
+    const reach = IssuesReach.judgeReach(post.now ?? post.mentions);
     const comment = IssuesSql.insertComment(
       context.sql,
       context.entity.repoId,
@@ -1269,9 +1282,9 @@ function commentOn(
         issue: post.number,
         isPull: row.isPull !== 0,
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
-        // One "send" for everyone when it waits, whomever it mentions.
-        ...(post.waits === true
-          ? { reach: "send" }
+        // A mod's says how everyone else does too.
+        ...(post.now !== undefined
+          ? { reach: IssuesReach.waitingReach(reach) }
           : told === undefined
             ? {}
             : { reach: told }),
@@ -1331,6 +1344,7 @@ function editComment(
         context.sql,
         row.commentId,
         body,
+        rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
       IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
@@ -1931,6 +1945,7 @@ function restoreVersion(
         IssuesSql.update(sql, {
           number: id,
           ...(part === "title" ? { title: value } : { body: value }),
+          authorRelation: rewriting(acting, row.authorId),
           updatedAt: now,
         });
       } else if (part === "labels") {
@@ -2024,7 +2039,13 @@ function restoreVersion(
       keep(access, acting, restore.thingId, row.body, reason, now);
       if (row.deletedAt !== null)
         IssuesSql.markCommentDeleted(sql, id, null, null);
-      IssuesSql.updateCommentBody(sql, id, body, now);
+      IssuesSql.updateCommentBody(
+        sql,
+        id,
+        body,
+        rewriting(acting, row.authorId),
+        now,
+      );
       IssuesSql.update(sql, {
         number: row.number,
         ...(row.deletedAt !== null ? { commentsDelta: 1 } : {}),
@@ -2435,6 +2456,7 @@ export type {
   StateChange,
 };
 export {
+  rewriting,
   keep,
   happened,
   setAssignees,

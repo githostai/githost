@@ -49,6 +49,13 @@ const noSession = (): HttpError =>
     message: "No such session",
   });
 
+const deleted = (): HttpError =>
+  new HttpError({
+    status: 410,
+    type: "deleted",
+    message: "This transcript was deleted for good",
+  });
+
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
@@ -152,7 +159,8 @@ async function appendersSession(
  * The agent itself appends to its own session on a person's machine (githost's plugin, which has no
  * runner), only while its person says that machine's transcripts go to githost (requirements §7):
  * otherwise `not-chosen`, and the plugin keeps them on the machine. The person's own object is asked
- * at every append (1 call), so turning it off stops the next one, and a new owner is asked afresh. A runner's session is never the agent's
+ * at every append (1 call, and 1 to see they're still in the organization that owns the agent), so
+ * turning it off, or leaving, stops the next one. A runner's session is never the agent's
  * to append to: its runner holds it.
  */
 async function machinesSession(
@@ -171,7 +179,7 @@ async function machinesSession(
     session,
   );
   if (on === undefined) return "not-chosen";
-  const answer = await MachineOps.askOwner(access, agent, {
+  const answer = await MachineOps.askPerson(access, agent, on.askedId, {
     id: on.machineId,
     name: on.name,
   });
@@ -209,9 +217,22 @@ function transcriptOf(
   return TranscriptSql.select(context.sql, ref) ?? Transcript.emptyOf(ref);
 }
 
+/** Who deleted a session's transcript for good, and when; null where nobody did. */
+function deletionOf(
+  context: Account.Context,
+  session: string,
+): { readonly at: number; readonly by: number } | null {
+  return (
+    TranscriptSql.selectDeletion(context.sql, {
+      accountId: context.entity.accountId,
+      session,
+    }) ?? null
+  );
+}
+
 /**
  * PUT /transcripts/:session: where would a part of `length` bytes at `start` stand? No subrequests
- * for a runner, 1 for a session on a person's machine (its person's answer);
+ * for a runner, at most 2 for a session on a person's machine (its person's answer);
  * a transcript at MAX_PARTS has its merge run armed (queued) on the way.
  */
 async function checkTranscript(
@@ -330,6 +351,10 @@ async function appendTranscript(
  * it, or were handed it) reads the sessions started from then on, and one from before as if there were
  * none. One that goes on with a conversation from before counts as from before: its transcript may
  * hold what was said then, or a summary of it.
+ * The one exception is the person asked about this session's computer (its SessionMachine row's
+ * askedId), with a full credential, for an organization's agent only and while they're still a member
+ * of it (1): they read this session only, whatever the adoption (it came off their own computer). A
+ * person's agent has no such exception: its owner is the one asked, and nobody else reads it by that.
  */
 async function requireReader(
   access: Account.ContextAccess,
@@ -340,14 +365,64 @@ async function requireReader(
   const principal = AccountOps.principalOf(access);
   if (type !== "Bot" || principal?.token !== null) throw noSession();
   const own = AccountOps.isSelf(access) || AccountOps.isPersonOwner(access);
+  const from = SessionSql.selectFrom(context.sql, { accountId, id: session });
   const chain = AgentsSql.selectTree(context.sql, accountId)?.chain ?? [];
+  // An organization's agent: its chain ends in the person who made it, who isn't its owner. No tree
+  // row (no chain) is never one.
+  const orgOwned = chain.length > 0 && chain.at(-1) !== context.entity.ownerId;
+  if (
+    !own &&
+    orgOwned &&
+    principal.kind === "user" &&
+    MachineSql.selectSessionMachine(context.sql, accountId, session)
+      ?.askedId === principal.id
+  ) {
+    const { member } = await AccountOps.orgStandingOf(
+      access,
+      context.entity.ownerId,
+      principal.id,
+    );
+    if (!member || from === undefined) throw noSession();
+    return;
+  }
   if (!own && !(await AccountOps.isChainMember(access, chain)))
     throw noSession();
-  const from = SessionSql.selectFrom(context.sql, { accountId, id: session });
   if (from === undefined) throw noSession();
   if (own) return;
   const since = AgentsSql.selectSince(context.sql, accountId);
   if (from < ChainSince.sinceOf(since, principal.id)) throw noSession();
+}
+
+/**
+ * DELETE /transcripts/:session: deleted for good, by a person who answers for the session (requirements
+ * §7): the one the agent answers to, for sessions since they took it on, and the one whose computer this
+ * session ran on; in an organization, only while a member. Not the agent itself, nor another agent of
+ * its chain, nor an organization's owners. Those are the people requireReader lets read it, so it's
+ * asked; should reading ever open to more people, deleting doesn't, and needs a check of its own. Its reads are 410 from now, what comes later is
+ * refused `deleted`, and its bytes (parts and whole) go from R2 at the next retention pass, a grace
+ * after. Anyone else: 404, as for a session they can't see.
+ */
+async function deleteTranscript(
+  access: Account.ContextAccess,
+  session: string,
+  now: number,
+): Promise<void> {
+  await requireReader(access, session);
+  const { context } = access;
+  const principal = AccountOps.principalOf(access);
+  // requireReader settled a full credential; deleting for good is a person's alone.
+  if (principal?.kind !== "user") throw noSession();
+  const ref = { accountId: context.entity.accountId, session };
+  context.storage.transactionSync(() => {
+    TranscriptSql.markDeleted(
+      context.sql,
+      ref,
+      principal.id,
+      now,
+      now + Transcript.GONE_GRACE_MS,
+    );
+    scheduleAfterChange(context);
+  });
 }
 
 /**
@@ -364,6 +439,7 @@ async function readTranscript(
   const { context } = access;
   const ref = { accountId: context.entity.accountId, session };
   const t = transcriptOf(context, session);
+  if (t.deletedAt !== null) throw deleted();
   const latest = params.get("latest") === "1";
   const from = Math.max(
     latest ? t.bytes - Transcript.PAGE_BYTES : offsetOf(params, "from", 0),
@@ -455,7 +531,7 @@ async function retain(
     if (mark?.generation !== generation) return undefined;
     TranscriptSql.deleteRetention(sql, accountId);
     let movable = Transcript.MOVE_PER_PASS;
-    for (const session of TranscriptSql.selectDue(
+    for (const { session, kept } of TranscriptSql.selectDue(
       sql,
       accountId,
       now,
@@ -467,6 +543,7 @@ async function retain(
         { accountId, session },
         now + Transcript.GONE_GRACE_MS,
         movable,
+        kept,
       );
     }
     return TranscriptSql.selectGoneDue(
@@ -710,6 +787,7 @@ async function askWhole(
   await requireReader(access, session);
   return context.storage.transactionSync((): Transcript.WholeState => {
     const t = transcriptOf(context, session);
+    if (t.deletedAt !== null) throw deleted();
     const final = t.finalAt !== null;
     if (t.bytes === t.keptFrom)
       return {
@@ -920,6 +998,8 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 
 export {
   appendTranscript,
+  deletionOf,
+  deleteTranscript,
   askWhole,
   stepWholes,
   begin,

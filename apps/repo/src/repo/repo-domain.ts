@@ -58,6 +58,7 @@ import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
+import * as ForksOps from "../forks/forks-ops.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
@@ -113,8 +114,6 @@ import * as AgentWorkOps from "../agent-work/agent-work-ops.ts";
 import * as Messages from "./repo-messages.ts";
 import { REPO_ROUTES } from "./repo-routes.ts";
 import { can, forgetRoles } from "./can.ts";
-import * as MembersOps from "./members-ops.ts";
-import * as Members from "./members.ts";
 import * as RepoOps from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -378,6 +377,8 @@ class RepoDomain extends DurableObject<Env> {
     };
     // Once a wake: branches open before overlaps kept rows get theirs. A fetch or alarm arms the alarm.
     OverlapsOps.backfill(this.context, Date.now());
+    // And the one recount of its fork count, where it has forks (forks migration 9).
+    ForksOps.recountBackfill(this.context, Date.now());
     return this.context;
   }
 
@@ -487,16 +488,7 @@ class RepoDomain extends DurableObject<Env> {
             .route,
           opened,
         );
-        if (routing.path === "/roles/changed") {
-          const change = Members.parse(await routing.request.json());
-          if (change === null)
-            throw new HttpError({
-              status: 400,
-              type: "validation",
-              message: "the body is a collaborator's change",
-            });
-          MembersOps.changed(context, change, Date.now());
-        } else forgetRoles(context);
+        forgetRoles(context);
         return new Response(null, { status: 204 });
       case "facts":
         requireAccepted(

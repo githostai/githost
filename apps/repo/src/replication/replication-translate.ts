@@ -12,6 +12,7 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { MAX_VERDICTS } from "../tenant/reviews/reviews.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
@@ -44,6 +45,7 @@ function facts(sql: SqlStorage, repo: Repo.Val): Outgoing {
     parentId: repo.parentId,
     updatedAt: repo.updatedAt,
     pushedAt: repo.pushedAt,
+    pushedBytes: RepoSql.selectPushedBytes(sql),
     lastPush:
       refs.lastPushRef === null
         ? null
@@ -160,8 +162,8 @@ function verdictsOf(
 const SEARCH_COMMENTS = 100;
 
 /**
- * What the Tenant's search finds words in: the body, then the comments oldest first, to
- * SEARCH_TEXT characters (never half a surrogate pair).
+ * What the Tenant's search finds words in: the body, then the comments oldest first, to SEARCH_TEXT
+ * characters (never half a surrogate pair).
  */
 function searchText(sql: SqlStorage, number: number, body: string): string {
   let text = body;
@@ -331,11 +333,6 @@ function translate(
       // hooks read their own events, never the feed.
       if (!feedRef(event.payload["ref"])) return [];
       break;
-    // Who collaborates here is for those with a role here, and a public repository's feed is anyone's.
-    case "members.added":
-    case "members.edited":
-    case "members.removed":
-      return [];
     default:
       break;
   }

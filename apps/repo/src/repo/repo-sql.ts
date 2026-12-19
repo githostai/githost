@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/repo/0001-repo.sql";
 import migration0002 from "../../migrations/repo/0002-audit.sql";
+import migration0003 from "../../migrations/repo/0003-pushed-bytes.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -14,6 +15,7 @@ import type * as Repo from "./repo.ts";
 const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 1, name: "repo", sql: migration0001 },
   { aspect: "repo", version: 2, name: "audit", sql: migration0002 },
+  { aspect: "repo", version: 3, name: "pushed-bytes", sql: migration0003 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -189,10 +191,34 @@ function updateRepo(
 
 /**
  * A push moved a ref: pushed_at, which GitHub's `pushed` order reads. Not the version: a push isn't
- * an edit, and mustn't fail an edit's If-Match.
+ * an edit, and mustn't fail an edit's If-Match. `bytes`: what it stored that nothing settles
+ * (selectPushedBytes).
  */
-function setPushedAt(sql: SqlStorage, now: number): void {
-  sql.exec("UPDATE repo SET pushed_at = ? RETURNING pushed_at", now).toArray();
+function setPushedAt(sql: SqlStorage, now: number, bytes = 0): void {
+  sql
+    .exec(
+      "UPDATE repo SET pushed_at = ?, pushed_bytes = pushed_bytes + ? RETURNING pushed_at",
+      now,
+      bytes,
+    )
+    .toArray();
+}
+
+/** A push that moved no ref of its own stored `bytes`: one that only opened a pull request. */
+function addPushedBytes(sql: SqlStorage, bytes: number): void {
+  sql
+    .exec(
+      "UPDATE repo SET pushed_bytes = pushed_bytes + ? RETURNING repo_id",
+      bytes,
+    )
+    .toArray();
+}
+
+/** The bytes pushes stored that nothing settles, since the count began: the Tenant adds what's new in it. */
+function selectPushedBytes(sql: SqlStorage): number {
+  return sql
+    .exec<{ bytes: number }>("SELECT pushed_bytes AS bytes FROM repo LIMIT 1")
+    .one().bytes;
 }
 
 /** Change the owner and payer, bumping the generation to the transfer's. */
@@ -624,6 +650,8 @@ export {
   insertRepo as insert,
   updateRepo as update,
   setPushedAt,
+  addPushedBytes,
+  selectPushedBytes,
   updateRepoOwner as updateOwner,
   setRepoState as setState,
   setRepoWikiId as setWikiId,
