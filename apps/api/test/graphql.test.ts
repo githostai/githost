@@ -3015,14 +3015,14 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     }
   });
 
-  it("refuses a cursor from the list before it took an order, rather than answer another page", async () => {
+  it("refuses what isn't a cursor, rather than answer another page", async () => {
     const w = world();
     const r = await gql(
       w,
-      `{ user(login:"mona"){ projectsV2(first: 2, after: "${btoa("P3").replace(/=+$/, "")}"){ nodes{ number } } } }`,
+      `{ user(login:"mona"){ projectsV2(first: 2, after: "3"){ nodes{ number } } } }`,
     );
     expect(JSON.stringify(answerOf(r).errors)).toContain(
-      "cursor from an older list of Projects",
+      "`3` does not appear to be a valid cursor.",
     );
   });
 
