@@ -83,10 +83,10 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
               {filter === "" ? (read.unread > 0 ? "None of this Project's items are in repositories you can read." : "This Project has no items yet. Add some and they're counted here from the day they're added.") : "No item matches the filter."}
             </Blankslate>
           ) : (
-            <BurnupChart points={points} labelledby="bu-title" />
+            <BurnupChart points={points} labelledby="bu-title" since={seededInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
           {read.cut !== null && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(read.cut)}.</p>}
-          {seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">This Project has kept every change since {dayOf(read.historyFrom)}. Before then, each item counts as open from when it was added until it closed, so an item reopened and closed again before then isn't shown.</p>}
+          {seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">This Project has kept every change since {dayOf(read.historyFrom)}. What's before then comes from when each item was added and when it last closed, so one that was closed and reopened in that time counts as open throughout.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
           <p class="small muted pjb-note">Archived and deleted items aren't counted, on any day.</p>
         </div>

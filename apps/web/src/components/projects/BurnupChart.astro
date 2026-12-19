@@ -22,8 +22,13 @@ interface Props {
   points: readonly BurnupPoint[];
   /** The id of the heading that names the chart. */
   labelledby: string;
+  /**
+   * When the Project began keeping every change, when that's inside the range: a dashed line there,
+   * named. What's left of it is drawn from each item's add and close alone.
+   */
+  since?: number | undefined;
 }
-const { points, labelledby } = Astro.props;
+const { points, labelledby, since } = Astro.props;
 
 /** Bottom to top. */
 const STATES = [
@@ -58,18 +63,24 @@ const bands = STATES.map((s, k) => {
 /** About six date labels, evenly spaced, the last always. */
 const every = Math.max(1, Math.ceil(n / 6));
 const labelled = points.map((_, i) => (n - 1 - i) % every === 0);
+/** Where `since` falls across the plot, between the points it's between; undefined outside them. */
+const [first, second] = points;
+const sinceAt =
+  since === undefined || first === undefined || second === undefined || since <= first.at
+    ? undefined
+    : Math.min(100, (((since - first.at) / (second.at - first.at) + 0.5) / n) * 100);
 const side = (i: number): string => (n < 3 ? "mid" : i < n / 3 ? "start" : i >= (2 * n) / 3 ? "end" : "mid");
 const last = points[n - 1];
 const summary =
   last === undefined
     ? "No items."
-    : `Burn up to ${momentDay(last.at)}: ${String(last.open)} open, ${String(last.completed)} completed, ${String(last.notPlanned)} not planned, ${String(last.closed)} closed.`;
+    : `${sinceAt === undefined || since === undefined ? "" : `Every change counted since ${momentDay(since)}. `}Burn up to ${momentDay(last.at)}: ${String(last.open)} open, ${String(last.completed)} completed, ${String(last.notPlanned)} not planned, ${String(last.closed)} closed.`;
 ---
 <figure class="bu" aria-labelledby={labelledby}>
   <ul class="bu-legend" aria-label="Legend">
     {LEGEND.map((s) => <li><span class="bu-key" style={`--c: ${s.color}`} aria-hidden="true"></span>{s.name}</li>)}
   </ul>
-  <div class="bu-frame" role="img" aria-label={summary}>
+  <div class:list={["bu-frame", { "bu-since-room": sinceAt !== undefined }]} role="img" aria-label={summary}>
     <div class="bu-y" aria-hidden="true">
       {ticks.map((t) => <span class="bu-ytick" style={`bottom: ${pct(t)}`}>{numberText(t)}</span>)}
     </div>
@@ -79,6 +90,11 @@ const summary =
         {bands.map((b) => b.shown && <polygon points={b.area} style={`--c: ${b.color}`} />)}
         {bands.map((b) => b.shown && <polyline points={b.line} style={`--c: ${b.color}`} />)}
       </svg>
+      {sinceAt !== undefined && since !== undefined && (
+        <span class:list={["bu-since", { "bu-since-left": sinceAt > 50 }]} style={`left: ${String(sinceAt)}%`} aria-hidden="true">
+          <span class="bu-since-name">Every change since {momentDay(since)}</span>
+        </span>
+      )}
       <div class="bu-cols" aria-hidden="true">
         {points.map((p, i) => (
           <div class:list={["bu-col", `bu-tip-${side(i)}`]}>
@@ -110,6 +126,10 @@ const summary =
   .bu-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .bu-svg polygon { fill: var(--c); fill-opacity: 0.22; stroke: none; }
   .bu-svg polyline { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .bu-since-room { padding-top: var(--space-6); }
+  .bu-since { position: absolute; top: calc(-1 * var(--space-4)); bottom: 0; border-left: 1.5px dashed var(--fg-muted); }
+  .bu-since-name { position: absolute; top: 0; left: var(--space-1); line-height: 1; white-space: nowrap; color: var(--fg-default); }
+  .bu-since-left .bu-since-name { left: auto; right: var(--space-2); }
   .bu-cols { position: absolute; inset: 0; display: flex; }
   .bu-col { position: relative; flex: 1 1 0; min-width: 0; }
   .bu-col::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--fg-muted); opacity: 0; }
