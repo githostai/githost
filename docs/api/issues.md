@@ -554,11 +554,12 @@ A file that changed after its issue was imported can be imported again, to add w
 - A change since to the state, title, labels, assignees or parent becomes its event.
 - Where the import found no history of the file, its closing, reopening, labels and assignments come
   from the commits that made them, and so do the closing time and who closed it. A comment the import
-  found no commit for gets its author and its date.
+  found no commit for gets its author and its date, where its text is clearly one file's.
 
 It only adds. The words on an issue are never replaced, and what people changed there stands: where
 the file changed its state, title or parent differently, or its text was rewritten, the answer
-lists it in `import_conflicts`, `{field, sha}` each. It answers 202 when it added something, and 200
+lists it in `import_conflicts`, `{field, sha}` each. So is a comment file that may be one the issue
+has already, or one deleted there (`comment`): it isn't added. It answers 202 when it added something, and 200
 when there's nothing more.
 
 An import announces nothing: no notification, subscription, webhook or feed entry. A file whose

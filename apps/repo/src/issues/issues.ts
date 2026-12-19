@@ -172,9 +172,12 @@ interface IssueImportedFrom {
   readonly mappedIn: string | null;
 }
 
-/** A field an issue's file and the issue each changed since its import, differently: the issue's stands. */
+/**
+ * A field an issue's file and the issue each changed since its import, differently: the issue's
+ * stands. A `comment` is a comment file that may be one the issue has, or had: it isn't added.
+ */
 interface IssueImportConflict {
-  readonly field: "state" | "title" | "body" | "parent";
+  readonly field: "state" | "title" | "body" | "parent" | "comment";
   /** The file's commit that changed it. */
   readonly sha: string;
 }

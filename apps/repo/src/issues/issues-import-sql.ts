@@ -187,6 +187,9 @@ function insertCredit(
     .toArray();
 }
 
+/** The credit row that's no part's: it keeps where an import stood (`insertPast`). */
+const PAST = "past/";
+
 /** An imported issue's parts, as credited. */
 function selectCredits(
   sql: SqlStorage,
@@ -204,7 +207,7 @@ function selectCredits(
       source: string;
       credit: ImportCredit;
     }>(
-      "SELECT part, sha, source, credit FROM issue_import_credits WHERE number = ? ORDER BY part",
+      "SELECT part, sha, source, credit FROM issue_import_credits WHERE number = ? AND part NOT LIKE 'past/%' ORDER BY part",
       number,
     )
     .toArray();
@@ -249,7 +252,7 @@ function selectStoredCredits(sql: SqlStorage, number: number): StoredCredit[] {
         "END AS accountId, " +
         "CASE WHEN c.part LIKE 'comment/%' THEN (SELECT created_at FROM issue_comments WHERE number = c.number AND comment_id = CAST(substr(c.part, 9) AS INTEGER)) END AS at, " +
         "CASE WHEN c.part LIKE 'event/%' THEN (SELECT event FROM issue_events WHERE number = c.number AND event_id = CAST(substr(c.part, 7) AS INTEGER)) END AS event " +
-        "FROM issue_import_credits c WHERE c.number = ? ORDER BY c.part",
+        "FROM issue_import_credits c WHERE c.number = ? AND c.part NOT LIKE 'past/%' ORDER BY c.part",
       number,
     )
     .toArray();
@@ -456,6 +459,28 @@ function turnedSince(sql: SqlStorage, number: number): boolean {
   );
 }
 
+/** Whether what an issue's file says from before its import has been read (`insertPast`). */
+function hasPast(sql: SqlStorage, number: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM issue_import_credits WHERE part = ?",
+        PAST + String(number),
+      )
+      .toArray().length > 0
+  );
+}
+
+/** What the file says from before the import is read, up to `sha`, where the import stood: once. */
+function insertPast(sql: SqlStorage, number: number, sha: string): void {
+  insertCredit(sql, PAST + String(number), number, {
+    sha,
+    source: "",
+    credit: "ghost",
+    mappedIn: null,
+  });
+}
+
 /** The kinds of event an import brought to an issue. */
 function selectImportedEvents(
   sql: SqlStorage,
@@ -490,10 +515,12 @@ function selectLost(
 }
 
 /**
- * Whether an imported issue may lack what its file's history says: it has no event of the import's,
- * it closed the moment it opened, or a comment of it has no commit.
+ * Whether an imported issue may lack what its file's history says from before the import, not read
+ * yet: it has no event of the import's, it closed the moment it opened, or a comment of it has no
+ * commit.
  */
 function lacksPast(sql: SqlStorage, number: number): boolean {
+  if (hasPast(sql, number)) return false;
   return (
     selectImportedEvents(sql, number).size === 0 ||
     selectLost(sql, number).length > 0 ||
@@ -582,7 +609,9 @@ export {
   lacksPast,
   allocateImported,
   claimNumber,
+  hasPast,
   insertAssignee,
+  insertPast,
   insertComment,
   insertCredit,
   insertImport,

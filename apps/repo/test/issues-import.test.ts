@@ -12,6 +12,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import * as IssuesImport from "../src/issues/issues-import.ts";
 import * as IssuesImportSql from "../src/issues/issues-import-sql.ts";
+import type * as Issues from "../src/issues/issues.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RecordOps from "../src/record/record-ops.ts";
@@ -81,11 +82,14 @@ const TEXT =
 /** The file's own history, newest first, and its text at each commit. */
 interface Story {
   readonly history: readonly CodeEngineCommit[];
-  readonly texts: ReadonlyMap<string, string>;
+  /** Null: the commit took the file away. */
+  readonly texts: ReadonlyMap<string, string | null>;
   /** The owner's identity mapping: the commit that last changed it, with its text in `texts`. */
   readonly mapping?: CodeEngineCommit | undefined;
   /** Its comment folder's history, newest first; the legacy agent's comment when unsaid. */
   readonly folder?: readonly CodeEngineCommit[] | undefined;
+  /** A comment file's own history, by path, where it isn't the folder's. */
+  readonly own?: ReadonlyMap<string, readonly CodeEngineCommit[]> | undefined;
 }
 
 // Added, then closed: the close changes only front matter.
@@ -124,7 +128,8 @@ function withEngine(
                   ? story.mapping === undefined
                     ? []
                     : [story.mapping]
-                  : (story.folder ?? [note, legacy]),
+                  : (story.own?.get(p.path ?? "") ??
+                    story.folder ?? [note, legacy]),
             next: null,
             scanned: 2,
           },
@@ -1602,6 +1607,271 @@ describe("issues import", () => {
       expect(events().filter((e) => e.event === "closed")).toEqual([closing]);
       expect((await call()).outcome).toBe("done");
       expect(events().filter((e) => e.event === "closed")).toEqual([closing]);
+    });
+  });
+
+  /** The record as it was when it kept no history: no commit for anything. */
+  const forget = (sql: SqlStorage) => {
+    sql.exec("DELETE FROM record_history");
+    sql.exec(
+      "UPDATE record_files SET changed_at = NULL, added_sha = NULL, added_at = NULL, added_by = NULL",
+    );
+  };
+  const move = (plain: Repo.ContextAccess, to: string) =>
+    plain.context.storage.transactionSync(() =>
+      RefsOps.apply(
+        plain,
+        [{ name: "refs/heads/main", old: CLOSE, new: to }],
+        { act: actOf(AGENT, OWNER), reason: "push", session: null },
+        T0 + 3 * HOUR,
+        true,
+      ),
+    );
+  /** Calls until it answers done, and every conflict on the way; a call that never ends fails. */
+  const finish = async (access: Repo.ContextAccess, now: number) => {
+    const conflicts: Issues.ImportConflict[] = [];
+    for (let n = 0; n < 12; n++) {
+      const is = await IssuesImport.importIssue(
+        access,
+        acting(OWNER, "admin"),
+        PATH,
+        now,
+      );
+      conflicts.push(...(is.conflicts ?? []));
+      if (is.outcome === "done") return { issue: is.issue, conflicts };
+    }
+    throw new Error("never done");
+  };
+
+  it("adds no comment twice, and puts nobody's name on words that may be someone else's", async () => {
+    const EDIT = "1".repeat(40);
+    const folder = "projects/api/issues/fix-it/";
+    // Two that say the same, one no commit is found for, and more than one call looks up.
+    const others = ["ana", "bo", "cy", ...Array.from("defghijkl")].map(
+      (name, i) => ({
+        path: folder + "2026-12-15-" + name + ".md",
+        body:
+          i < 2 ? "Done." : "Note by " + name + " about part" + String(i) + ".",
+        commit: commit(
+          (i + 10).toString(16).padStart(40, "0"),
+          name + "@agents.invalid",
+          T0 - 2 * HOUR + i + 1,
+          name,
+        ),
+      }),
+    );
+    await withCollab(async (plain) => {
+      const story: Story = {
+        ...PLAIN,
+        texts: new Map([...PLAIN.texts, [EDIT, TEXT]]),
+        own: new Map([
+          [COMMENT, [note]],
+          ...others.map((o, i) => [o.path, i === 2 ? [] : [o.commit]] as const),
+        ]),
+        folder: [],
+      };
+      const access = withDirectory(withEngine(plain, [], story), {
+        "acme/sweep": SWEEP,
+      });
+      const number = seed(access);
+      const { sql } = plain.context;
+      for (const o of others)
+        RecordSql.putFile(
+          sql,
+          "record_files",
+          file(o.path, "comment", {}, o.body, o.commit),
+        );
+      forget(sql);
+      const { conflicts } = await finish(access, T0);
+      const comments = () =>
+        sql
+          .exec<{ author: number; body: string; at: number }>(
+            "SELECT author_id AS author, body, created_at AS at FROM issue_comments WHERE number = ? ORDER BY comment_id",
+            number,
+          )
+          .toArray();
+      const was = comments();
+      expect(was).toHaveLength(others.length + 1);
+      expect(was.filter((c) => c.author !== 0)).toEqual([
+        { author: SWEEP, body: "Swept: it's still there.", at: note.author.at },
+      ]);
+      // Either could be either's: both keep the time the import gave them.
+      const opened = added.author.at;
+      expect(was.filter((c) => c.body === "Done.").map((c) => c.at)).toEqual([
+        opened,
+        opened,
+      ]);
+      expect(new Set(conflicts.map((c) => c.field))).toEqual(
+        new Set(["comment"]),
+      );
+
+      // The file moves on: still none twice.
+      move(plain, EDIT);
+      await finish(
+        withEngine(access, [], {
+          ...story,
+          history: [
+            commit(EDIT, "builder@agents.invalid", T0 + HOUR),
+            closed,
+            added,
+          ],
+        }),
+        T0 + 3 * HOUR,
+      );
+      expect(comments()).toEqual(was);
+    });
+  });
+
+  it("doesn't bring back a comment deleted here for good, whether or not its commit's id is the same", async () => {
+    const EDIT = "1".repeat(40);
+    for (const sha of [NOTE, "7".repeat(40)])
+      await withCollab(async (plain) => {
+        const before = withEngine(plain, []);
+        const number = seed(before);
+        const { sql } = plain.context;
+        await finish(before, T0);
+        sql.exec("DELETE FROM issue_comments WHERE number = ?", number);
+        sql.exec(
+          "UPDATE record_files SET added_sha = ? WHERE path = ?",
+          sha,
+          COMMENT,
+        );
+        move(plain, EDIT);
+        const after = withEngine(plain, [], {
+          history: [
+            commit(EDIT, "builder@agents.invalid", T0 + HOUR),
+            closed,
+            added,
+          ],
+          texts: new Map([...PLAIN.texts, [EDIT, TEXT]]),
+          folder: [{ ...note, oid: sha }],
+        });
+        const { conflicts } = await finish(after, T0 + 3 * HOUR);
+        expect(conflicts).toEqual(
+          sha === NOTE ? [] : [{ field: "comment", sha }],
+        );
+        expect(
+          sql
+            .exec("SELECT 1 FROM issue_comments WHERE number = ?", number)
+            .toArray(),
+        ).toEqual([]);
+      });
+  });
+
+  it("changes nothing for a commit that took the file away", async () => {
+    const GONE = "1".repeat(40);
+    await withCollab(async (plain) => {
+      const before = withEngine(plain, []);
+      const number = seed(before);
+      const { sql } = plain.context;
+      const { issue: was } = await finish(before, T0);
+      const events = () =>
+        sql
+          .exec("SELECT * FROM issue_events WHERE number = ?", number)
+          .toArray();
+      const had = events();
+      move(plain, GONE);
+      const { issue, conflicts } = await finish(
+        withEngine(plain, [], {
+          history: [
+            commit(GONE, "builder@agents.invalid", T0 + HOUR),
+            closed,
+            added,
+          ],
+          texts: new Map([...PLAIN.texts, [GONE, null]]),
+        }),
+        T0 + 3 * HOUR,
+      );
+      expect(conflicts).toEqual([]);
+      expect(issue).toEqual(was);
+      expect(events()).toEqual(had);
+    });
+  });
+
+  it("gives the last closing when the file closed again since, and no event for a change the issue's own overruled", async () => {
+    const EDIT = "1".repeat(40);
+    const AGAIN = "2".repeat(40);
+    const open = TEXT.replace("state: done", "state: todo");
+    const edit = commit(EDIT, "builder@agents.invalid", T0 + HOUR, "builder");
+    const again = commit(
+      AGAIN,
+      "builder@agents.invalid",
+      T0 + 2 * HOUR,
+      "builder",
+    );
+    const events = (sql: SqlStorage, number: number) =>
+      sql
+        .exec<{ event: string; at: number }>(
+          "SELECT event, at FROM issue_events WHERE number = ? AND event IN ('closed', 'reopened') ORDER BY at",
+          number,
+        )
+        .toArray();
+    await withCollab(async (plain) => {
+      const texts = new Map([
+        [ADD, open],
+        [CLOSE, TEXT],
+        [EDIT, open],
+        [AGAIN, TEXT],
+      ]);
+      const before = withEngine(plain, [], { ...PLAIN, texts });
+      const number = seed(before);
+      const { sql } = plain.context;
+      forget(sql);
+      const call = () =>
+        IssuesImport.importIssue(before, acting(OWNER, "admin"), PATH, T0);
+      while (IssuesImportSql.selectWalk(sql, PATH)?.done !== true) await call();
+      move(plain, AGAIN);
+      const { issue } = await finish(
+        withEngine(plain, [], {
+          history: [again, edit, closed, added],
+          texts,
+        }),
+        T0 + 3 * HOUR,
+      );
+      expect(issue).toMatchObject({
+        state: "closed",
+        closedAt: again.author.at,
+      });
+      expect(events(sql, number)).toEqual([
+        { event: "closed", at: closed.author.at },
+        { event: "reopened", at: edit.author.at },
+        { event: "closed", at: again.author.at },
+      ]);
+    });
+    // Open when it was imported; closed and reopened by someone here, then closed in the file.
+    await withCollab(async (plain) => {
+      const texts = new Map([
+        [ADD, open],
+        [CLOSE, open],
+        [EDIT, TEXT],
+      ]);
+      const before = withEngine(plain, [], { ...PLAIN, texts });
+      const number = seed(before);
+      const { sql } = plain.context;
+      forget(sql);
+      sql.exec(
+        "UPDATE record_files SET state = 'todo', front = ? WHERE path = ?",
+        JSON.stringify({ state: "todo", labels: ["api"] }),
+        PATH,
+      );
+      await finish(before, T0);
+      for (const event of ["closed", "reopened"])
+        sql.exec(
+          "INSERT INTO issue_events (number, event, actor_id, at, data) VALUES (?, ?, ?, ?, '{}')",
+          number,
+          event,
+          OWNER,
+          T0,
+        );
+      const was = events(sql, number);
+      move(plain, EDIT);
+      const { issue, conflicts } = await finish(
+        withEngine(plain, [], { history: [edit, closed, added], texts }),
+        T0 + 3 * HOUR,
+      );
+      expect(conflicts).toEqual([{ field: "state", sha: EDIT }]);
+      expect(issue.state).toBe("open");
+      expect(events(sql, number)).toEqual(was);
     });
   });
 
