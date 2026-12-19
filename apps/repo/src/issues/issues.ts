@@ -265,7 +265,12 @@ interface IssueHead {
 /** GET /issues/:n/family: its parent, its sub-issues in their order, and its dependencies, as links show them. */
 interface IssueFamily extends IssueDependencies {
   readonly parent: IssueHead | null;
+  /** Its parent in another repository, as this end names it (IssueVal's `parentElsewhere`). */
+  readonly parentElsewhere: IssueElsewhere | null;
+  /** Those here. */
   readonly subIssues: readonly IssueHead[];
+  /** Every sub-issue, here or in another repository, in their one order. */
+  readonly subIssueOrder: readonly SubIssueKey[];
 }
 
 /** One end of a dependency, as the other shows it: the issue, its repository, and when it was linked. */
@@ -290,9 +295,14 @@ interface IssueDependencies {
    * to read as themselves. Absent where a read doesn't give them.
    */
   readonly away?: {
-    readonly blockedBy: readonly IssueElsewhere[];
-    readonly blocking: readonly IssueElsewhere[];
+    readonly blockedBy: readonly IssueDependencyElsewhere[];
+    readonly blocking: readonly IssueDependencyElsewhere[];
   };
+}
+
+/** The other end of a dependency in another repository, and when it was linked. */
+interface IssueDependencyElsewhere extends IssueElsewhere {
+  readonly addedAt: Repo.Millis;
 }
 
 /** An issue in another repository, as a link to it keeps it: its repository's id and its number, nothing else. */
@@ -1105,6 +1115,7 @@ export type {
   DependencyTell,
   DependencyPage,
   IssueElsewhere as Elsewhere,
+  IssueDependencyElsewhere as DependencyElsewhere,
   IssueCreate as Create,
   IssuePatch as Patch,
   IssuePromotion as Promotion,
