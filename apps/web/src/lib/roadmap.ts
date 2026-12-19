@@ -92,47 +92,6 @@ export function windowOf(zoom: Zoom, at: number): Window {
 export const stepped = (zoom: Zoom, at: number, dir: 1 | -1): number =>
   addMonths(at, dir * SCALE[zoom].months);
 
-/** Where an item falls: its first and last day (inclusive), and which ends are known. */
-export type Span = {
-  kind: "both" | "due" | "start";
-  s: number;
-  e: number;
-  /** The start isn't written: the bar fades in (only `due`). */
-  fadeIn: boolean;
-  /** The end isn't written: the bar fades out (only `start`, open). */
-  fadeOut: boolean;
-};
-/** An item's span, or null without either date. A `due` before `start` is read the other way round. */
-export function spanOf(
-  dates: { readonly start: string | null; readonly due: string | null },
-  today: number,
-  open: boolean,
-): Span | null {
-  const s = isDate(dates.start) ? dayOf(dates.start) : null;
-  const e = isDate(dates.due) ? dayOf(dates.due) : null;
-  if (s !== null && e !== null)
-    return {
-      kind: "both",
-      s: Math.min(s, e),
-      e: Math.max(s, e),
-      fadeIn: false,
-      fadeOut: false,
-    };
-  if (e !== null)
-    return { kind: "due", s: e - 6, e, fadeIn: true, fadeOut: false };
-  if (s !== null)
-    return open
-      ? {
-          kind: "start",
-          s,
-          e: Math.max(s, today) + 6,
-          fadeIn: false,
-          fadeOut: true,
-        }
-      : { kind: "start", s, e: s, fadeIn: false, fadeOut: false };
-  return null;
-}
-
 /** "Dec 3", with the year when it isn't `thisYear`'s ("Jan 9, 2028"). */
 export function dayLabel(d: number, thisYear?: number): string {
   const t = utc(d);
@@ -146,18 +105,6 @@ export function rangeLabel(s: number, e: number, thisYear?: number): string {
   const across = yearOf(s) !== yearOf(e);
   return `${dayLabel(s, across ? -1 : thisYear)} – ${dayLabel(e, across ? -1 : thisYear)}`;
 }
-/** "1 day", "12 days", "3 weeks", "4 months" (inclusive of both ends). */
-export function lengthLabel(days: number): string {
-  if (days === 1) return "1 day";
-  if (days < 15) return `${days} days`;
-  if (days < 60) {
-    const w = Math.round(days / 7);
-    return `${w} weeks`;
-  }
-  const m = Math.round(days / 30.4);
-  return `${m} months`;
-}
-
 /** The ruler: its upper band (months, or years at Year) and its ticks (Mondays, or months at Year). */
 export type Ruler = {
   bands: { label: string; at: number; n: number }[];

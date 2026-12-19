@@ -86,8 +86,8 @@ const watchGlob = folderGlob(path);
 const watchOn = project?.branch ? shortRef(project.branch.name) : undefined;
 const watching = findWatch(watches, watchGlob, watchOn, ref) !== undefined;
 // A project with a plan reads as a project: where it stands, then where it's going. The status is
-// kept short, so the plan is in reach: up to its first section when it has more than one (a clip there would cut through a
-// heading), else clipped to a reading height.
+// kept short, so the plan is in reach: up to its first section when it has more than one (a clip
+// there would cut through a heading), else clipped to a reading height.
 const planned = path !== "" && record.plan !== null;
 // The status file's own title ("# Geocoding") repeats the page's h1 inside its box: leave it out, so
 // the document's sections sit under the page's heading, never beside or above it.
@@ -139,7 +139,7 @@ const crumbs = path
           <Blankslate icon="file" title="No status yet" level={3}>{config.status[0]} appears here once it's written, with who last changed it.</Blankslate>
         ) : (
           <div class="box status" id="status">
-            {record.status.last && <p class="small muted pad">Written by <Who name={whoName(record.status.last.author)} kind={record.status.last.author.kind} forWhom={record.status.last.author.owner ?? undefined} link={false} size={16} />{elsewhere(record.status.branch) && <> on {elsewhere(record.status.branch)}</>}<> · changed <Time at={at(record.status.last)} /></>} · <a class="status-file" href={blobPath(name, shortRef(record.status.branch), record.status.path)}><code>{record.status.path}</code></a></p>}
+            {record.status.last && <p class="small muted pad">Written by <Who name={whoName(record.status.last.author)} kind={record.status.last.author.kind} forWhom={record.status.last.author.owner ?? undefined} link={false} size={16} />{elsewhere(record.status.branch) && <> on {elsewhere(record.status.branch)}</>} · changed <Time at={at(record.status.last)} /> · <a class="status-file" href={blobPath(name, shortRef(record.status.branch), record.status.path)}><code>{record.status.path}</code></a></p>}
                         {statusHtml ? <article class:list={["markdown status-body", { long: statusLead === undefined && (long || planned), thin: planned && statusLead === undefined }]} set:html={nested(statusLead ?? statusBody, 2)} /> : record.status.markdown != null ? <pre class:list={["status-body", { long }]}>{record.status.markdown}</pre> : <p class="small muted pad">{record.status.too_large !== undefined ? `${record.status.path} is over 1 MiB, too long to show here.` : "Too long to show here."}</p>}
             {record.plan && !planned && <p class="small status-more"><span class="muted">Plan:</span> <a href={blobPath(name, ref, record.plan.path)}>{docName(record.plan.heading, record.plan.path)}</a></p>}
             {(long || planned || record.status.markdown == null) && <p class="small status-more"><a href={blobPath(name, shortRef(record.status.branch), record.status.path)}>Read the whole status</a></p>}

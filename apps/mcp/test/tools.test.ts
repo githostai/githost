@@ -226,8 +226,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     compare: { repo: "mona/kiosk", base: "main", head: "fix" },
     search: { repo: "mona/kiosk", query: "kiosk" },
     pull_files: { repo: "mona/kiosk", number: 7 },
-    board: { repo: "mona/kiosk", path: "projects/web" },
-    schema: { repo: "mona/kiosk" },
     promote: { repo: "mona/kiosk", number: 7, item: "Do it" },
     overlaps: { repo: "mona/kiosk", ref: "fix" },
     session: {},
@@ -896,7 +894,6 @@ const RECORD: Record_.Summary = {
     include: [],
     exclude: [],
     branch: "project/{name}",
-    issues: "issues",
   },
   ref: "refs/heads/main",
   builtFrom: HEAD,
@@ -928,66 +925,6 @@ const RECORD: Record_.Summary = {
   activityMore: false,
   workers: [],
 };
-
-/** A board's card, as the Repo answers it: an open issue file at the root, with what `c` says. */
-const card = (
-  c: Pick<Record_.Card, "path" | "title"> & Partial<Record_.Card>,
-): Record_.Card => ({
-  project: "",
-  number: null,
-  column: null,
-  state: null,
-  rank: null,
-  assignees: [],
-  labels: [],
-  changedAt: null,
-  branch: null,
-  diverged: false,
-  comments: 0,
-  due: null,
-  pastDue: false,
-  start: null,
-  fields: {},
-  parent: null,
-  children: null,
-  movable: true,
-  held: null,
-  schema: null,
-  ...c,
-});
-
-/** A board's column of `count` cards, the first `cards` of them, as the schema lists it. */
-const column = (
-  value: string,
-  count: number,
-  cards: readonly Record_.Card[],
-): Record_.Column => ({
-  value,
-  count,
-  cards,
-  unlisted: false,
-  color: null,
-  description: null,
-  limit: null,
-  sums: {},
-});
-
-/** A board read whole from a built index, with `b`'s project, columns and the rest it says. */
-const board = (
-  b: Pick<Record_.Board, "project" | "columns"> & Partial<Record_.Board>,
-): Record_.Board => ({
-  schema: null,
-  due: null,
-  pending: false,
-  builtFrom: null,
-  outside: [],
-  outsideMore: false,
-  truncated: false,
-  query: null,
-  description: null,
-  columnsEditable: false,
-  ...b,
-});
 
 /** Status 4 of mona/scout's, as mona/kiosk keeps it: about issue 7 there. */
 const SCOUT_STATUS: Said.Val = {
@@ -1097,141 +1034,6 @@ function repoAnswer(s: Sent): Answer {
             status: 200,
             body: { statuses: [], next: null } satisfies Said.List,
           };
-  if (s.path === "/record/board?project=app")
-    return {
-      status: 200,
-      body: board({
-        project: "app",
-        columns: [
-          column("todo", 4, []),
-          column("doing", 7, [
-            card({
-              title: "Wrap",
-              path: "issues/wrap.md",
-              assignees: ["mona"],
-            }),
-          ]),
-        ],
-      }),
-    };
-  if (s.path.startsWith("/record/board?layout=list"))
-    return {
-      status: 200,
-      body: {
-        project: "",
-        layout: "list",
-        schema: null,
-        pending: false,
-        builtFrom: null,
-        cards: [
-          {
-            path: "issues/ship.md",
-            project: "",
-            number: 4,
-            title: "Ship it",
-            state: "doing",
-            column: "doing",
-            start: "2026-12-01",
-            due: "2026-12-10",
-            pastDue: true,
-            rank: null,
-            parent: { path: "issues/epic.md", title: "The epic" },
-            children: { total: 0, closed: 0, late: 0 },
-            assignees: ["mona"],
-            labels: [],
-            movable: true,
-            held: null,
-          },
-          {
-            path: "#12",
-            project: "",
-            number: 12,
-            title: "Reported by someone",
-            state: "open",
-            column: null,
-            start: null,
-            due: null,
-            pastDue: false,
-            rank: null,
-            parent: null,
-            children: { total: 0, closed: 0, late: 0 },
-            assignees: ["mona"],
-            labels: ["bug"],
-            movable: false,
-            held: null,
-          },
-        ],
-        next: '[1,"","","#12"]',
-        query: {
-          text: "assignee:mona",
-          errors: [],
-          strange: [],
-          matched: 2,
-          read: 30,
-        },
-        truncated: false,
-      } satisfies Record_.BoardList,
-    };
-  if (s.path.startsWith("/record/board"))
-    return {
-      status: 200,
-      body: board({
-        project: "projects/web",
-        pending: true,
-        query: s.path.includes("q=")
-          ? {
-              text: "is:open bogus:",
-              errors: [
-                {
-                  start: 8,
-                  end: 14,
-                  token: "bogus:",
-                  message: "bogus: takes a value",
-                },
-              ],
-              strange: [],
-              matched: 9,
-              read: 9,
-            }
-          : null,
-        columns: [
-          column(
-            "todo",
-            9,
-            Array.from({ length: 9 }, (_, i) =>
-              card({
-                path: `issues/a${String(i)}.md`,
-                number: i + 1,
-                title: `Card ${String(i)}`,
-                due: i === 1 ? "2026-01-01" : null,
-                pastDue: i === 1,
-                children: i === 1 ? { total: 2, closed: 0, late: 1 } : null,
-                branch: i === 1 ? "plan" : null,
-                diverged: i === 1,
-              }),
-            ),
-          ),
-          column("done", 0, []),
-        ],
-      }),
-    };
-  if (s.path.startsWith("/record/schema"))
-    return {
-      status: 200,
-      body: {
-        project: "",
-        source: "default",
-        text: "type: object\n",
-        writeTo: "issues/schema.yaml",
-        state: { key: "state", values: ["todo", "done"], closed: "done" },
-        rank: "rank",
-        parent: "parent",
-        due: "due",
-        start: "start",
-        sums: [],
-        warnings: [],
-      } satisfies Record_.Schema,
-    };
   if (s.path === "/issues/7/promote")
     return {
       status: 201,
@@ -1329,7 +1131,6 @@ function repoAnswer(s: Sent): Answer {
           strict: false,
           checked: true,
           head: HEAD,
-          code: null,
           tip: BASE,
           bypassed: [],
           blockers: [REVIEWS_BLOCKER],
@@ -2284,7 +2085,6 @@ describe("the tool table", () => {
       "program_status",
       "record",
       "project",
-      "board",
       "projects",
       "project_view",
       "search",
@@ -7163,7 +6963,7 @@ describe("create_repository", () => {
   });
 });
 
-describe("board, schema, promote, overlaps, session", () => {
+describe("promote, overlaps, session", () => {
   const repoSent = (w: ReturnType<typeof fakeWorld>) =>
     w.repoCalls().filter((c) => c.to === "repo");
 
@@ -7429,7 +7229,7 @@ describe("a connected chat's record", () => {
 });
 
 describe("the project view", () => {
-  it("show_project reads the page, plan, board and marker; Mark seen moves the marker to the newest change shown", async () => {
+  it("show_project reads the page, plan and marker; Mark seen moves the marker to the newest change shown", async () => {
     const w = fakeWorld({
       repo: repoAnswer,
       reads: answerFor,
@@ -7454,7 +7254,6 @@ describe("the project view", () => {
     const out = at(shown.body, "result", "structuredContent");
     expect(at(out, "status", "opening")).toBe("Shipping the app.");
     expect(at(out, "plan", "outline")).toEqual(["First", "Second"]);
-    expect(at(out, "board", "doing_more")).toBe(2);
     expect(arrayAt(at(out, "changed")).map((c) => at(c, "subject"))).toEqual([
       "New",
     ]);

@@ -1,11 +1,7 @@
 // The people an issue file names, as one account each (lib/board-order.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  accountOf,
-  assigneeNames,
-  markOf,
-} from "../src/lib/board-order.ts";
+import { accountOf, assigneeNames, markOf } from "../src/lib/board-order.ts";
 
 void test("an agent named bare and by its login is one account, called by its name", () => {
   const names = assigneeNames([

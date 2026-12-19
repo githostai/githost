@@ -286,7 +286,8 @@ export async function repoProjectsTab(
     at,
     page: data.page.p,
     folders: foldersOf(data.record),
-    canWrite: canLink,
+    // A repository with no commits has no branch to add a folder to.
+    canWrite: canLink && found.detail.defaultBranch !== null,
     refusedFolder,
     linkable: owned === undefined ? undefined : { q: linkQ, ...owned },
     canCreate,
