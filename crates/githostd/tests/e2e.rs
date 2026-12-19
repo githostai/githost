@@ -377,7 +377,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         if pids.iter().all(|p| !alive(*p)) {
             break;
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     assert!(
         pids.iter().all(|p| !alive(*p)),
@@ -824,7 +824,7 @@ fn a_woken_session_isnt_put_back_to_sleep_for_how_long_it_slept() {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
         while slept(&fake) < n {
             assert!(std::time::Instant::now() < deadline, "it didn't sleep");
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
     };
     wait_slept(1);
@@ -931,7 +931,7 @@ fn a_session_stopped_from_outside_has_what_its_plugin_noted_counted() {
                 std::time::Instant::now() < until,
                 "the plugin never noted anything"
             );
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
         // Mid-turn, nothing reported yet: stopped from outside.
         fake.push_job(job(&format!("{session}-stop"), "stop", session));
@@ -1028,7 +1028,7 @@ fn a_stop_is_done_only_once_the_session_is_gone() {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while idle() != Some(true) {
         assert!(std::time::Instant::now() < until, "its turn never ended");
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     knobs(json!({ "failStop": true }));
     fake.push_job(job("s7", "stop", "s-3"));
@@ -2058,7 +2058,7 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
             if told >= n {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
         panic!("never asleep {n} times");
     };
@@ -2342,7 +2342,11 @@ fn another_claude_codes_daemon_is_left_alone() {
         .ok();
     let pid = (0..100).find_map(|_| {
         std::thread::sleep(Duration::from_millis(100));
-        std::fs::read_to_string(&said).ok()?.trim().parse::<i32>().ok()
+        std::fs::read_to_string(&said)
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
     });
     let Some(pid) = pid else {
         if let Some(c) = other.as_mut() {
@@ -2350,12 +2354,18 @@ fn another_claude_codes_daemon_is_left_alone() {
             let _ = c.wait();
         }
         let _ = std::fs::remove_dir_all(&person);
-        assert!(std::env::var_os("CI").is_none(), "CI can sudo, and no daemon was made");
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI can sudo, and no daemon was made"
+        );
         eprintln!("not run: a process with ambient capabilities takes sudo and setpriv");
         return;
     };
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-    let caps = status.lines().find_map(|l| l.strip_prefix("CapAmb:")).unwrap();
+    let caps = status
+        .lines()
+        .find_map(|l| l.strip_prefix("CapAmb:"))
+        .unwrap();
     assert!(caps.trim().contains(|c| c != '0'), "it has none: {caps}");
     let lock = json!({ "pid": pid }).to_string();
     std::fs::write(person.join(".claude/daemon.lock"), &lock).unwrap();
