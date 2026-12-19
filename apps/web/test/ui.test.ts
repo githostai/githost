@@ -1688,6 +1688,8 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
+    // A phone's top bar names the page, not what was searched for.
+    assert.match(page, /class="section-title"[^>]*>Search</);
     assert.match(page, /href="\/acceptance\/atlas"/);
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.
@@ -5716,6 +5718,12 @@ void describe("server rendering", () => {
     const said = await refused.text();
     assert.match(said, /Not yours to see/);
     assert.doesNotMatch(said, /Something went wrong|Forbidden/);
+    // Nor is a 404: the page says nothing's there, and so does its status.
+    const gone = await fetch(`${base}/repos?after=c1.gone`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(gone.status, 404);
+    assert.match(await gone.text(), /<title>Not found/);
   });
 
   void test("notification settings read and change the viewer's Inbox: devices, mutes, watches", async () => {
