@@ -33,7 +33,7 @@ import migration0022 from "../../../migrations/reach/0022-team-maintainers.sql";
 import roleGivers0001 from "../../../migrations/role-givers/0001-role-givers.sql";
 import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
-import { MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
+import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -2330,30 +2330,55 @@ export {
   setRetired,
 };
 
-/**
- * An agent's collaborator rows here after `after` by repository, at most `limit`, each at the rank
- * withdrawal marks leave it (what it holds, never more): what an agent it makes is given by default
- * (MECHANISMS.md §2, "never more than it has").
- */
+/** The repositories an agent has a collaborator row on here, after `after` by id, at most `limit`. */
 function heldRows(
   sql: SqlStorage,
   accountId: number,
   after: number,
   limit: number,
-): { readonly repoId: number; readonly rank: number }[] {
+): number[] {
   return sql
-    .exec<{ readonly repoId: number; readonly rank: number }>(
-      "SELECT a.repo_id AS repoId, MIN(" +
-        roleRank("a.role") +
-        ", " +
-        withdrawnCap("a", true) +
-        ") AS rank FROM access a JOIN repos r ON r.repo_id = a.repo_id " +
+    .exec<{ readonly repoId: number }>(
+      "SELECT a.repo_id AS repoId FROM access a JOIN repos r ON r.repo_id = a.repo_id " +
         "WHERE a.account_id = ? AND a.repo_id > ? ORDER BY a.repo_id LIMIT ?",
       accountId,
       after,
       limit,
     )
-    .toArray();
+    .toArray()
+    .map((r) => r.repoId);
+}
+
+/**
+ * The branch and path limits on the collaborator rows `accounts` have on a repository, as one: each
+ * null where none has any. `differ`: two of them limit it differently, which one list can't say (none
+ * is given then).
+ */
+function limitsOver(
+  sql: SqlStorage,
+  repoId: number,
+  accounts: readonly number[],
+): Pick<Reach.GrantPut, "refs" | "paths"> & { readonly differ: boolean } {
+  const row = sql
+    .exec<{
+      readonly refs: string | null;
+      readonly paths: string | null;
+      readonly differ: number;
+    }>(
+      "SELECT MIN(refs) AS refs, MIN(paths) AS paths, " +
+        "COUNT(DISTINCT refs) > 1 OR COUNT(DISTINCT paths) > 1 AS differ " +
+        "FROM access WHERE repo_id = ? AND account_id IN (SELECT value FROM json_each(?))",
+      repoId,
+      JSON.stringify(accounts),
+    )
+    .one();
+  return row.differ === 1
+    ? { refs: null, paths: null, differ: true }
+    : {
+        refs: patterns(row.refs),
+        paths: patterns(row.paths),
+        differ: false,
+      };
 }
 
 /** An agent's "all of" row here at the rank withdrawal marks leave it; 0 for none. */
@@ -2438,40 +2463,45 @@ function countsAt(
 
 /**
  * Where a maker with "all of" here holds less than it, and an agent it makes would hold more: the
- * repositories it's kept out of (rank 0) and the ones it has a lower row on, which `agentId` has
- * neither a row nor an exception for. By repository, at most `limit`.
+ * repositories it's kept out of, the ones it has a lower row on, the ones withdrawn from an agent above
+ * `agentId` whose cascade hasn't reached its maker yet, and the ones where an agent above it is held to
+ * branches or paths. `path` is `agentId`'s. Those it has neither a row nor an exception for, by id, at
+ * most `limit`.
  */
 function exceptionsMissing(
   sql: SqlStorage,
   makerId: number,
+  path: string,
   agentId: number,
   below: number,
   limit: number,
-): { readonly repoId: number; readonly rank: number }[] {
+): number[] {
   return sql
-    .exec<{ readonly repoId: number; readonly rank: number }>(
-      "SELECT x.repoId, x.rank FROM (SELECT a.repo_id AS repoId, MIN(" +
-        roleRank("a.role") +
-        ", " +
-        withdrawnCap("a", true) +
-        ") AS rank FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = ? " +
-        "GROUP BY a.repo_id UNION ALL SELECT so.repo_id, 0 FROM shut_out so WHERE so.account_id = ? " +
-        "AND NOT EXISTS (SELECT 1 FROM access o WHERE o.repo_id = so.repo_id AND o.account_id = so.account_id)" +
-        ") x WHERE x.rank < ? " +
-        "AND NOT EXISTS (SELECT 1 FROM access h WHERE h.repo_id = x.repoId AND h.account_id = ?) " +
+    .exec<{ readonly repoId: number }>(
+      "SELECT x.repoId FROM (SELECT a.repo_id AS repoId FROM access a JOIN repos r ON r.repo_id = a.repo_id " +
+        "WHERE a.account_id = ? AND " +
+        accessRank("a") +
+        " < ? UNION SELECT so.repo_id FROM shut_out so WHERE so.account_id = ? " +
+        "UNION SELECT l.repo_id FROM access l WHERE l.account_id IN (SELECT value FROM json_each(?)) " +
+        "AND (l.refs IS NOT NULL OR l.paths IS NOT NULL) " +
+        "UNION SELECT w.repo_id FROM withdrawals w WHERE w.repo_id <> 0 AND w.path = substr(?, 1, length(w.path))) x " +
+        "WHERE NOT EXISTS (SELECT 1 FROM access h WHERE h.repo_id = x.repoId AND h.account_id = ?) " +
         "AND NOT EXISTS (SELECT 1 FROM shut_out h WHERE h.repo_id = x.repoId AND h.account_id = ?) " +
         "ORDER BY x.repoId LIMIT ?",
       makerId,
-      makerId,
       below,
+      makerId,
+      JSON.stringify(idsOf(path).filter((id) => id !== agentId)),
+      path,
       agentId,
       agentId,
       limit,
     )
-    .toArray();
+    .toArray()
+    .map((r) => r.repoId);
 }
 
-export { countsAt, exceptionsMissing, heldAll, heldRows };
+export { countsAt, exceptionsMissing, heldAll, heldRows, limitsOver };
 
 /** Whether a repository is this Tenant's. */
 function repoHere(sql: SqlStorage, repoId: number): boolean {

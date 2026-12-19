@@ -334,6 +334,9 @@ const ROLE_AT: readonly Reach.Role[] = [
 const roleAt = (rank: number): Reach.Role | null =>
   rank <= 0 ? null : (ROLE_AT[Math.min(rank, 5) - 1] ?? null);
 
+/** What an agent's own rows give it, a public repository's read left out. */
+const HELD = { public: false, direct: true } as const;
+
 /** The role a grant's permissions come to: admin with administration, write with any write, else read. */
 function grantRank(grant: Reach.AgentGrant): number {
   if (grant.scopes["administration"] === "write") return 5;
@@ -406,7 +409,9 @@ function chained(
 
 /**
  * Give `accountId` one collaborator row here at `role`, with its path, in an act in force; its home's
- * lists told. `as`: the row it stands in for, whose giver and time it keeps, so what withdraws that one
+ * lists told. It's held to the branches and paths its row there already was and the agents above it
+ * are, so the limits outlast them; where two of those differ, no one list says both, so it reads.
+ * `as`: the row it stands in for, whose giver and time it keeps, so what withdraws that one
  * withdraws this; else it's given now, from its own tree.
  */
 function giveRow(
@@ -418,11 +423,17 @@ function giveRow(
   now: number,
   as?: { readonly giverRoot: number | null; readonly givenAt: number },
 ): void {
+  const { refs, paths, differ } = ReachSql.limitsOver(context.sql, repoId, [
+    ...AccessSetSql.pathIds(path).filter(isAgentId),
+    accountId,
+  ]);
+  const held =
+    differ && ReachSql.rankOf(role) >= ReachSql.rankOf("write") ? "read" : role;
   ReachSql.putAccess(
     context.sql,
     repoId,
     accountId,
-    { role, refs: null, paths: null },
+    { role: held, refs, paths },
     as === undefined ? AccessSetSql.treeRoot(path) : as.giverRoot,
   );
   AccessSetSql.stampAccess(
@@ -432,7 +443,7 @@ function giveRow(
     path,
     as?.givenAt ?? AccessSetSql.timeAfterMarks(context.sql, now),
   );
-  ViewsOps.grantChanged(context, repoId, accountId, role, now);
+  ViewsOps.grantChanged(context, repoId, accountId, held, now);
 }
 
 /**
@@ -517,8 +528,9 @@ function regranted(
 }
 
 /**
- * Before `agentId` holds "all of" here at `all`, a page of where its maker holds less is given to it
- * too: kept out, or the lower role. How many there were (a full page: there may be more).
+ * Before `agentId` holds "all of" here at `all`, a page of where its maker holds less, or is held to
+ * branches or paths, is given to it too: kept out, or a row of its own. How many there were (a full
+ * page: there may be more).
  */
 function keepExceptions(
   context: Tenant.Context,
@@ -532,12 +544,18 @@ function keepExceptions(
   const missing = ReachSql.exceptionsMissing(
     sql,
     makerId,
+    path,
     agentId,
     ReachSql.rankOf(all),
     COPY_PAGE,
   );
-  for (const { repoId, rank } of missing) {
-    const role = roleAt(rank);
+  for (const repoId of missing) {
+    const role = roleAt(
+      Math.min(
+        ReachSql.rankOn(sql, repoId, makerId, HELD),
+        ReachSql.rankOf(all),
+      ),
+    );
     if (role === null) ReachSql.shutOut(sql, repoId, agentId);
     else giveRow(context, repoId, agentId, role, path, now);
   }
@@ -545,9 +563,34 @@ function keepExceptions(
 }
 
 /**
- * Copy a page of `makerId`'s rows here to `agentId` at `path`, within `repos`: each at the rank its
- * maker holds now and at most `cap` (its grant's), never over a row the agent holds already. The repository after the last one
- * looked at, or null when there are no more.
+ * Where a copy goes on from once every collaborator row is copied: on the maker's "all of" row. Past
+ * every repository's id.
+ */
+const COPY_ALL = Number.MAX_SAFE_INTEGER;
+
+/** Give `agentId` a collaborator row at `role`, unless it has one there or is kept out of it. */
+function giveNew(
+  context: Tenant.Context,
+  repoId: number,
+  agentId: number,
+  role: Reach.Role,
+  path: string,
+  now: number,
+): void {
+  const { sql } = context;
+  if (
+    ReachSql.selectAccess(sql, repoId, agentId) === undefined &&
+    !ReachSql.isShutOut(sql, repoId, agentId)
+  )
+    giveRow(context, repoId, agentId, role, path, now);
+}
+
+/**
+ * Copy a page of what `makerId` holds here to `agentId` at `path`, from `after`, each at the rank its
+ * maker holds now and at most `cap` (its grant's), never over a row the agent holds already nor where
+ * it's kept out. With `repos`, the ones it names, however its maker holds them. Without, each of its
+ * maker's collaborator rows, then its "all of" row (COPY_ALL). Where to go on from, or null once
+ * there's no more.
  */
 function copyPage(
   context: Tenant.Context,
@@ -560,22 +603,58 @@ function copyPage(
   now: number,
 ): number | null {
   const { sql } = context;
-  const rows = ReachSql.heldRows(sql, makerId, after, COPY_PAGE);
-  AuditActs.following(context, now, "made-by-agent", () => {
-    let n = 0;
-    for (const row of rows) {
-      const role = roleAt(Math.min(row.rank, cap));
-      if (role === null || (repos !== null && !repos.includes(row.repoId)))
-        continue;
-      if (ReachSql.selectAccess(sql, row.repoId, agentId) !== undefined)
-        continue;
-      giveRow(context, row.repoId, agentId, role, path, now);
-      n++;
+  return AuditActs.following(context, now, "made-by-agent", () => {
+    if (after === COPY_ALL)
+      return copyAll(context, agentId, makerId, path, cap, now);
+    const page =
+      repos === null
+        ? ReachSql.heldRows(sql, makerId, after, COPY_PAGE)
+        : [...new Set(repos)]
+            .filter((id) => id > after)
+            .sort((a, b) => a - b)
+            .slice(0, COPY_PAGE);
+    for (const repoId of page) {
+      const held = ReachSql.rankOn(sql, repoId, makerId, HELD);
+      const role = roleAt(Math.min(held, cap));
+      if (role !== null) giveNew(context, repoId, agentId, role, path, now);
     }
-    if (n > 0) ViewsOps.standingChanged(context, agentId, now);
+    if (page.length > 0) ViewsOps.standingChanged(context, agentId, now);
+    const last = page.at(-1);
+    if (page.length === COPY_PAGE && last !== undefined) return last;
+    return repos === null ? COPY_ALL : null;
   });
-  const last = rows.at(-1);
-  return rows.length === COPY_PAGE && last !== undefined ? last.repoId : null;
+}
+
+/**
+ * In a copy's act: `makerId`'s "all of" row here, given to `agentId` at most at `cap`. Where its maker
+ * has less than "all of" gives, so does it: a page of those at a time first, and the last of them (and
+ * any made since the copy began) in the act that gives "all of". COPY_ALL while there may be more.
+ */
+function copyAll(
+  context: Tenant.Context,
+  agentId: number,
+  makerId: number,
+  path: string,
+  cap: number,
+  now: number,
+): number | null {
+  const { sql } = context;
+  const role = roleAt(Math.min(ReachSql.heldAll(sql, makerId), cap));
+  if (role === null || AccessSetSql.selectAgentAll(sql, agentId) !== undefined)
+    return null;
+  const missing = keepExceptions(context, agentId, makerId, role, path, now);
+  const more = missing === COPY_PAGE;
+  if (!more)
+    AccessSetSql.putAgentAll(
+      sql,
+      agentId,
+      role,
+      path,
+      now,
+      AccessSetSql.treeRoot(path),
+    );
+  ViewsOps.standingChanged(context, agentId, now);
+  return more ? COPY_ALL : null;
 }
 
 /** The rows an organization's agent's grant names here, written as it's made (≤ MAX_GRANT_REPOS). */
@@ -602,11 +681,8 @@ function grantRows(
         );
     } else
       for (const repoId of repos)
-        if (
-          ReachSql.repoHere(sql, repoId) &&
-          ReachSql.selectAccess(sql, repoId, m.agentId) === undefined
-        )
-          giveRow(context, repoId, m.agentId, role, path, now);
+        if (ReachSql.repoHere(sql, repoId))
+          giveNew(context, repoId, m.agentId, role, path, now);
     ViewsOps.standingChanged(context, m.agentId, now);
   });
 }
@@ -661,6 +737,7 @@ async function copyStep(
       sub: { kind: "service", purpose: "made-copy", anonymous: true },
       rid: crypto.randomUUID(),
     });
+    // Another owner's Tenant: there "all of" is its maker's there, copied as here.
     const { next: after } = await TenantClient.copyLike(
       { TenantDomain: context.env.TenantDomain, token },
       { tenantId: m.tenantId },
@@ -688,41 +765,6 @@ async function copyStep(
   if (after !== null) {
     next(after, null);
     return;
-  }
-  // Its maker's "all of" row, where its grant names every repository.
-  const all = roleAt(Math.min(ReachSql.heldAll(sql, m.makerId), cap));
-  if (
-    all !== null &&
-    repos === null &&
-    AccessSetSql.selectAgentAll(sql, m.agentId) === undefined
-  ) {
-    // Where its maker has less than "all of" gives, so does it: a page of those at a time first, and
-    // the last of them (and any made since the copy began) in the act that gives "all of".
-    const short = AuditActs.following(context, now, "made-by-agent", () => {
-      const missing = keepExceptions(
-        context,
-        m.agentId,
-        m.makerId,
-        all,
-        path,
-        now,
-      );
-      if (missing < COPY_PAGE)
-        AccessSetSql.putAgentAll(
-          sql,
-          m.agentId,
-          all,
-          path,
-          now,
-          AccessSetSql.treeRoot(path),
-        );
-      ViewsOps.standingChanged(context, m.agentId, now);
-      return missing < COPY_PAGE;
-    });
-    if (!short) {
-      next(Number.MAX_SAFE_INTEGER, null);
-      return;
-    }
   }
   for (const tenantId of AccessSetSql.grantTenantsOf(sql, m.makerId))
     if (tenantId !== context.entity.tenantId) next(0, tenantId);
