@@ -240,9 +240,23 @@ async function move(
   return {
     kind: "moved",
     item: form.item,
-    said: movedSaid(form, w.changed),
+    said: movedSaid(form, w.changed) + closeSaid(w.changed),
     undo: form.undo ? undefined : undoOf(w.changed),
   };
+}
+
+/** What "Auto-close issue" did with the write, after what the write itself says; nothing when it had nothing to do. */
+function closeSaid(c: ChangedItem): string {
+  switch (c.autoClose) {
+    case "closed":
+      return " That closed the issue.";
+    case "refused":
+      return " The issue is still open: you can't close issues in its repository.";
+    case "failed":
+      return " The issue is still open: its repository didn't answer. Close it from its own page.";
+    case null:
+      return "";
+  }
 }
 
 /** What Undo posts: the place and values the item had, and its time now as Undo's `expect`. */
@@ -342,7 +356,8 @@ async function set(
     item: form.item,
     said: cleared
       ? `Cleared ${names} on “${itemTitle(now.item)}”.`
-      : `Set ${holds(now.item, fieldsOf(now.fields), ids, "to")} on “${itemTitle(now.item)}”.`,
+      : `Set ${holds(now.item, fieldsOf(now.fields), ids, "to")} on “${itemTitle(now.item)}”.` +
+        closeSaid(now),
     undo: undefined,
   };
 }

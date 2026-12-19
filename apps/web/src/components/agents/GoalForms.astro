@@ -91,7 +91,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
     })}
   </div>
 ) : mayChange && (
-  <details class="gf-open gf-set" open={changing}>
+  <details class:list={["gf-open gf-set", { "gf-cancels": cancel !== undefined }]} open={changing}>
     <summary class="btn btn-sm">{next ? "Set its next goal…" : "Change goal…"}</summary>
     <form class="gf-form" method="post" action={action}>
       <input type="hidden" name="action" value="goal-set" />
@@ -108,7 +108,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
         <>
           <label for={id("brief")}>Its brief <span class="gf-quiet">(Markdown, optional)</span></label>
           <textarea id={id("brief")} name="body" rows="8" aria-describedby={id("who")}>{acted?.typedBody ?? g.body}</textarea>
-          <p class="gf-quiet" id={id("who")}>Anyone who can see this agent reads its goal. Only those above it read its brief.</p>
+          <p class="gf-quiet" id={id("who")}>Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</p>
         </>
       )}
       <p class="gf-quiet" id={id("when")}>{when}{!next && !brief && " Its brief stays as it is."}</p>
@@ -130,6 +130,9 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   .gf-open[open] { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--space-2); }
   .gf-open[open] > summary { width: fit-content; }
   .gf-set { margin-top: var(--space-1); }
+  /* Open, with Cancel to close it, the button that opened it has done its work: out of sight, still
+     there for the keyboard that pressed it. */
+  .gf-cancels[open] > summary:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
   .gf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); }
   .gf-form label { color: var(--fg-default); }
   .gf-form textarea { width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); resize: vertical; }

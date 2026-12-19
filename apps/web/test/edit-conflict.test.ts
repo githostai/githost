@@ -75,7 +75,7 @@ void test("a refused edit shows both versions of what both changed, and theirs w
   );
   // Who changed what clashed, and only that is asked: the description, by mara.
   assert.deepEqual(asked, ["issue/12/body"]);
-  assert.deepEqual(c?.changed, {
+  assert.deepEqual(c.changed, {
     by: { login: "mara", type: "User" },
     at: 200,
     mine: false,

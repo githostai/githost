@@ -102,11 +102,6 @@ and the audit log say that you did, and what it skipped.
 
 A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
-A comment or a change to an issue in the branch, written through githost, isn't new code, so approvals
-and checks stay ([Issues](../program/issues.md)): both follow the code, never the issue files. Those
-words can then be merged without an approver having seen them, and a workflow that reads issue files
-shows results from before them. The merge panel says how many came after the commit that was approved.
-
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
 
@@ -131,9 +126,9 @@ When you push a branch that changes files another open branch also changes, the 
 remote: also changing these files: fix/diacritics (#11), by ana/fixer, pushed 12 min ago: src/geocode.ts and 2 more
 ```
 
-Every pull request also has a check named `overlaps`, whose title names the other open work on its
+The pull request then has a check named `overlaps`, whose title names the other open work on its
 files. It's always neutral, and it's kept current: when the other pull request merges, it stops
-naming it. The page shows them under **Other branches changing these files** too. Nothing is refused: it's
+naming it. A pull request that overlaps nothing has no such check. The page shows them under **Other branches changing these files** too. Nothing is refused: it's
 information, so the two authors can talk in the pull request before a reviewer finds out at merge.
 Ask who else is changing this file before you start, too: `GET /api/v3/repos/<owner>/<repo>/overlaps?path=src/geocode.ts`, or the
 MCP server's `overlaps` tool.

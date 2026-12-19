@@ -2,6 +2,7 @@
 // decision, stale approvals on a push, pending reviews, threads, waiting-on, merging, and undo.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { actOf } from "./fixtures/acts.ts";
 import type {
   CodeAction,
   CodeActions,
@@ -30,6 +31,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import * as Rules from "./fixtures/rules.ts";
 import {
+  ALL_WRITE,
   AGENT,
   OTHER,
   OWNER,
@@ -303,17 +305,19 @@ describe("pulls: reviews", () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = open(access).number;
-      // MAX_VERDICTS others' approvals, as rows: the gate weighs them all and no more.
+      // MAX_VERDICTS others' approvals, as rows, each a writer's: the gate weighs them all and no more.
+      const act = ActsSql.put(sql, actOf(OTHER));
       for (let i = 0; i < PullsSql.MAX_VERDICTS; i++)
         sql.exec(
           "INSERT INTO reviews (review_id, number, author_id, author_relation, state, revision, commit_oid, submitted_at, updated_at, act) " +
-            "VALUES (?, ?, ?, 'collaborator', 'APPROVED', 1, ?, ?, ?, 0)",
+            "VALUES (?, ?, ?, 'collaborator', 'APPROVED', 1, ?, ?, ?, ?)",
           500_000 + i,
           n,
           900_000 + i,
           B,
           T0,
           T0,
+          act,
         );
       const approve = () =>
         PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 1);
@@ -2761,7 +2765,7 @@ describe("pulls: a list by number, with each pull's status", () => {
       { numbers, state: "all", status: true },
       30,
     );
-    const status = MergeOps.listedStatus(on, page.items, true);
+    const status = MergeOps.listedStatus(on, page.items, true, ALL_WRITE);
     return { page, status, rows: meter.rows() };
   };
 
@@ -2799,7 +2803,7 @@ describe("pulls: a list by number, with each pull's status", () => {
     const out = await withCollab((access) => {
       const pull = open(access);
       Rules.put(access.context.sql, "main", Protection.MIGRATED, OWNER, T0);
-      const before = MergeOps.standing(access, pull.number);
+      const before = MergeOps.standing(access, pull.number, ALL_WRITE);
       PullsOps.submitReview(
         access,
         acting(OTHER, "write"),
@@ -2807,7 +2811,10 @@ describe("pulls: a list by number, with each pull's status", () => {
         { event: "APPROVE" },
         T0 + 1,
       );
-      return { before, after: MergeOps.standing(access, pull.number) };
+      return {
+        before,
+        after: MergeOps.standing(access, pull.number, ALL_WRITE),
+      };
     });
     expect(out.before).toMatchObject({
       decision: "review_required",
