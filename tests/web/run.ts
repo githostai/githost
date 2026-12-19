@@ -6655,7 +6655,7 @@ jobs:
         "a writer gets no form for ada-scout/second",
       );
       expect(
-        rc.html.includes("Opening a pull request takes write access") &&
+        rc.html.includes("from a branch here takes write access") &&
           !rc.html.includes('id="propose-h"'),
         "a reader gets the form",
       );
