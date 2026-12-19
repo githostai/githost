@@ -74,16 +74,18 @@ function pend(context: Ctx.Context, key: string, d: Inbox.Delivery): void {
 }
 
 /**
- * The agent's session took slot `key`'s delivery in at `at`: the mentions waiting on it are heard,
- * told to their repositories. Call inside the acknowledgment's transaction.
+ * The agent's session took slot `key`'s delivery in at `at`: the mentions waiting on it up to event
+ * `upTo`, the newest the delivery said, are heard and told to their repositories. Call inside the
+ * acknowledgment's transaction.
  */
 function hear(
   context: Ctx.Context,
   key: string,
   at: number,
   session: string | null,
+  upTo: number,
 ): void {
-  const taken = MentionsSql.takePending(context.sql, key);
+  const taken = MentionsSql.takePending(context.sql, key, upTo);
   for (const m of taken)
     MentionsSql.insertOut(context.sql, m.repoId, {
       seq: m.seq,
