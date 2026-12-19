@@ -205,7 +205,8 @@ With neither, the agent doesn't start there. githost looks at every request, so 
 - **Under Remote Control,** the session runs on the Claude login of the person who turned it on, and
   counts against that instead. That person sees it on the agent's page, under **More**, while the
   agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
-  isn't given the login again.
+  isn't given the login again. While the agent isn't running with Remote Control on, the page says it
+  runs on that person's login when it next starts, with **Turn off** beside it.
 
 On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
 
