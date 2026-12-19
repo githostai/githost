@@ -129,9 +129,6 @@
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "[owner]/[repo]/board/[...path].astro": [
-    "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
-  ],
   "[owner]/[repo]/branches.astro": [
     "Branches: a writer makes one from the branch picker and deletes it; one with an open pull request asks first; axe-clean",
     "kept tips: a branch's history offers Restore…, a taken new-branch name is refused beside its field, a deleted branch comes back from Branches; axe-clean",
@@ -259,13 +256,6 @@
     "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
     "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
-  ],
-  "[owner]/[repo]/projects/[...path]/board.astro": [
-    "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home",
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
-    "an empty repository's pages show empty states, not errors, and are axe-clean",
-    "the order on the Project; what the agents say on /agents, in their own words; nobody signed out reads a word of it",
-    "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it"
   ],
   "[owner]/[repo]/projects/index.astro": [
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home",

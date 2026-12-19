@@ -1,13 +1,14 @@
 // A repository's Projects tab, read (program projects/design/projects-ux/VIEWS.md, "Routes"): its
-// linked Projects as GitHub's tab lists them, each board one click away; a Project's folder is
-// reached from its row, and the folder boards from one "Folders" line.
+// linked Projects as GitHub's tab lists them, each one click away, then its project folders
+// (project-folders.ts); a Project tied to a folder links it from its row.
 //
 // Bounds, in subrequests, past the repository's 2: the caller's standing with the repository's
 // owner (1, signed in and not the owner: whether its private Projects show), then the directory's
 // page of linked Projects with both counts (1, one batch); beside them, the record's first page of
-// project folders (1, for the Folders line) and, for a writer, what Link a project
+// project folders (1) and, for a writer, what Link a project
 // offers, those linked already first (1), and for who may make one, the owner's templates (1). At most 7; linking or unlinking adds the one write and redirects first. New project
-// makes the Project at the owner's Tenant (1) and links it here (1), then redirects to it.
+// makes the Project at the owner's Tenant (1) and links it here (1), then redirects to it; a new
+// project folder is one commit (1), then a redirect.
 
 import type { AstroGlobal } from "astro";
 import {
@@ -28,9 +29,15 @@ import { cursorAt, type CursorAt } from "../cursor-trail";
 import { load } from "../page";
 import { onRepo } from "../repo/collab";
 import { repoPage, type FoundRepo } from "../repo/page";
-import { boardPath, projectsPath } from "../record";
+import { projectsPath } from "../record";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
+import {
+  foldersOf,
+  startedFolder,
+  type Folders,
+  type RefusedFolder,
+} from "./project-folders";
 import {
   cursorOf,
   field,
@@ -52,7 +59,7 @@ export const tabHref = (repo: string, text: string): string =>
 /** The most Projects Link a project offers before its field narrows them. */
 export const LINKABLE_LISTED = 30;
 
-/** The folder a Project is the board of, when it's in this repository: its path; else undefined. */
+/** The folder a Project is tied to, when it's in this repository: its path; else undefined. */
 export function folderHere(
   p: DirectoryProject,
   repoId: number,
@@ -71,10 +78,11 @@ export interface RepoProjectsTab {
   readonly query: ListSearch;
   readonly at: CursorAt;
   readonly page: ListPage;
-  /** The repository has project folders: the Folders line links their boards. */
-  readonly folders: boolean;
-  /** Where the folders' board is. */
-  readonly foldersHref: string;
+  readonly folders: Folders;
+  /** The viewer may write here: New project folder. */
+  readonly canWrite: boolean;
+  /** A new folder that wasn't made, as typed. */
+  readonly refusedFolder: RefusedFolder | undefined;
   /** For a writer, what Link a project offers: those linked, and the owner's open ones; else undefined. */
   readonly linkable: Linkable | undefined;
   /** The viewer may make Projects for the repository's owner (it, or not outside it): New project. */
@@ -102,7 +110,7 @@ export interface Linkable {
 }
 
 /** Which private Projects the viewer sees: their own, and the owner's when not outside it. */
-async function seenBy(
+export async function seenBy(
   s: Services,
   ownerId: number,
 ): Promise<{ viewerId: number | undefined; insideOf: number | undefined }> {
@@ -187,12 +195,9 @@ async function created(
   return Astro.redirect(projectHref(made), 303);
 }
 
-/** The tab's own keys; any other is the folders' board's (/projects was its address). */
-const OWN = new Set(["query", "cursor", "trail", "link_q", "done", "failed"]);
-
 /**
- * The tab's page, or the response it answers instead: the not-found page, a rename's redirect, a
- * link's, or the folders' board for an address that is the board's (its posts, or its view keys).
+ * The tab's page, or the response it answers instead: the not-found page, a rename's redirect, or a
+ * write's.
  */
 export async function repoProjectsTab(
   Astro: AstroGlobal,
@@ -201,18 +206,19 @@ export async function repoProjectsTab(
   const url = Astro.url;
   const post = Astro.request.method === "POST";
   const form = post ? await Astro.request.formData() : undefined;
-  // The board's post goes on with its body (307); its address's keys move for good (301).
   const op = form?.get("op");
-  if (form !== undefined && op !== "link" && op !== "unlink" && op !== "create")
-    return Astro.redirect(`${boardPath(name)}${url.search}`, 307);
-  if ([...url.searchParams.keys()].some((k) => !OWN.has(k)))
-    return Astro.redirect(`${boardPath(name)}${url.search}`, 301);
   const found = await repoPage(Astro, name);
   if (found instanceof Response) return found;
   const s = Astro.locals.services;
   const canLink = viewerCan(found.detail, "contents:write");
   let refused: Refused | undefined;
-  if (form !== undefined) {
+  let refusedFolder: RefusedFolder | undefined;
+  if (form !== undefined && op === "folder") {
+    if (!canLink) return Astro.rewrite("/404");
+    const r = await startedFolder(Astro, form, found, name);
+    if (r instanceof Response) return r;
+    refusedFolder = r;
+  } else if (form !== undefined) {
     const create = op === "create";
     // Anyone signed in may ask to make one (the Tenant decides); linking is a writer's.
     if (create ? s.viewerId === null : !canLink) return Astro.rewrite("/404");
@@ -279,8 +285,9 @@ export async function repoProjectsTab(
     query,
     at,
     page: data.page.p,
-    folders: data.record.projects.some((p) => p.path !== ""),
-    foldersHref: boardPath(name),
+    folders: foldersOf(data.record),
+    canWrite: canLink,
+    refusedFolder,
     linkable: owned === undefined ? undefined : { q: linkQ, ...owned },
     canCreate,
     templates,

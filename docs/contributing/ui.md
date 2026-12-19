@@ -72,22 +72,18 @@ each page shows what's there, with a blank slate that says how it starts when no
 - `/<owner>/<repo>`: the Overview. It rolls up the repository's own parts, the most important of
   each: description and README, getting started (empty: the way to a first push, `RepoStart`;
   otherwise a quiet Clone in About), access, recent ref updates and pull requests, and, where the
-  files hold them, the issues assigned to you, the status, projects, latest changes and notes. `?ref=` answers 301
+  files hold them, the status, projects, latest changes and notes. `?ref=` answers 301
   to `/tree?ref=`.
 - `/<owner>/<repo>/tree`: Code's front page, README and all (`CodeHome`).
-- `/projects`: every project's issues as a board (`?view=list` for the list), the project chosen
-  in the picker at the top (`ProjectsPage`, `lib/board-page.ts`). Swimlanes, grouping, sorting and
-  filters are in the URL too.
-- `/projects/<path>`: a project's board, the same page at its scope. `/projects/<path>/overview` is
-  its status, plan, sub-projects and latest changes; the root's is the Overview.
+- `/projects`: the Projects linked to the repository, then its project folders (`ProjectFolders`),
+  with New project folder for a writer.
+- `/projects/<path>`: a project folder's status, plan, sub-projects and latest changes, with a button
+  to the Project tied to it, or to the repository's Projects. The root's is the Overview.
 - `/issues/<path>.md`: an issue file, beside `/issues/<n>` for a database issue. `<path>` leaves out the root's `issues/` folder (`@githost/lib/record-page`); a root file's address is one segment, which `[n].astro` hands to the file's page.
-- `/record`, `/record/<path>`, `/board` and `/board/<path>` answer 301 to where they are now.
+- `/record`, `/record/<path>` and `/projects/<path>/overview` answer 301 to where they are now.
 
-`/projects/<path>/overview` is always an overview, and `/projects/<path>/board` (the older board
-address) answers 301 to `/projects/<path>`. So a project folder named `board` or `overview` has its
-board one step down, at `/projects/<its path>/board`: `boardPath` adds it and `projectRoute` reads
-it back. Every other URL mirrors its folder, `projects/` twice included
-(`/projects/projects/maps`), so an address is predictable from the path.
+A project folder's address mirrors its path, `projects/` twice included
+(`/projects/projects/maps`), so it's predictable from the path.
 
 **Header menus.** The create menu (`createMenu()`) and avatar menu (`avatarMenu()`) in
 `lib/nav.ts` are registries: an entry has `enabled`, and is shown only when its page exists.

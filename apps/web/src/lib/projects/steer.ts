@@ -32,11 +32,9 @@ export interface Moves {
   readonly columns: readonly Choice[];
   /** The lanes a card can go to (when `lane`). */
   readonly lanes: readonly Choice[];
-  /** A file board's: no Archive or Delete (ProjectCan.files). */
-  readonly files: boolean;
 }
 
-export function movesOf(grid: Grid, href: ViewHref, files = false): Moves {
+export function movesOf(grid: Grid, href: ViewHref): Moves {
   const byId = (id: number | undefined): FieldVal | undefined =>
     id === undefined ? undefined : grid.fields.find((f) => f.fieldId === id);
   const field = grid.columns.some((c) => c.key === "all")
@@ -68,9 +66,7 @@ export function movesOf(grid: Grid, href: ViewHref, files = false): Moves {
             .map((g) => ({ key: g.key, name: g.name }));
   return {
     action: href.with({}),
-    // A file board's order is its files' ranks, which a move doesn't write yet.
-    manual: grid.manualOrder && !files,
-    files,
+    manual: grid.manualOrder,
     field,
     lane,
     columns:
@@ -115,8 +111,6 @@ export interface Steer {
   readonly laneWas: string;
   /** The other lanes it can go to. */
   readonly lanes: readonly Choice[];
-  /** As Moves'. */
-  readonly files: boolean;
 }
 
 export function steerOf(
@@ -153,6 +147,5 @@ export function steerOf(
       row.type !== "PullRequest"
         ? []
         : m.lanes.filter((l) => l.key !== group.key),
-    files: m.files,
   };
 }
