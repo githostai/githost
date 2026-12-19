@@ -1894,7 +1894,7 @@ async function importPhase(S: State, tmp: string) {
       });
       const data = readFileSync(bundle);
       const t0 = performance.now();
-      const api = `${BASE}/api/repos/${need(repo, "repo").name}/imports`;
+      const api = `${BASE}/api/repos/acceptance/${need(repo, "repo").name}/imports`;
       const start = await fetch(api, {
         method: "POST",
         headers: { ...auth, "content-type": "application/json" },
