@@ -9,6 +9,7 @@ import * as CiPumpOps from "../src/ci/ci-pump-ops.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiStepOps from "../src/ci/ci-step-ops.ts";
+import { sealValue } from "../src/ci/secret-seal.ts";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import { mintRepoSeal } from "../src/repo/mint.ts";
 import { openClaims, importIssuerKeys } from "@githost/lib/claims";
@@ -79,7 +80,12 @@ const conclusions = async (w: World) =>
 const keeps = (w: World, secrets: { readonly [name: string]: string }) =>
   withAccess(w, async ({ context }) => {
     for (const [name, value] of Object.entries(secrets))
-      await CiSecretsOps.putSecret(context, name, { value }, 1);
+      await CiSecretsOps.putSecret(
+        context,
+        name,
+        await CiSecretsOps.sealedFor(context, value),
+        1,
+      );
   });
 /** The repository's owner saves a key, as Repo's key route would for them (keys-http.ts). */
 const savesKey = (w: World, name: string, workflows = true) =>
@@ -264,24 +270,35 @@ describe("what a job is handed", () => {
       sub: { kind: "service", purpose: "codespaces", for: ownerId },
     });
     const org = env.KeysDomain.getByName("o" + String(ownerId));
+    // Sealed to the organization's public key, as gh seals it: the keys object takes nothing else.
+    const k = await (
+      await org.fetch("https://keys.local/codespaces/public-key", {
+        headers: { Authorization: "Bearer " + token },
+      })
+    ).json<{ keyId: string; key: string }>();
+    const sealed = (value: string) => {
+      const encrypted = sealValue(value, k.key);
+      if (encrypted === undefined) throw new Error("no public key");
+      return { encrypted, keyId: k.keyId };
+    };
     for (const [name, body] of [
       [
         "ORG_ONLY",
-        { by: ownerId, value: { value: "from the org" }, visibility: "all" },
+        { by: ownerId, value: sealed("from the org"), visibility: "all" },
       ],
       [
         "SHARED",
-        { by: ownerId, value: { value: "the org's" }, visibility: "all" },
+        { by: ownerId, value: sealed("the org's"), visibility: "all" },
       ],
       [
         "HERE",
-        { by: ownerId, value: { value: "selected" }, selected: [w.repoId] },
+        { by: ownerId, value: sealed("selected"), selected: [w.repoId] },
       ],
       [
         "ELSEWHERE",
         {
           by: ownerId,
-          value: { value: "not here" },
+          value: sealed("not here"),
           selected: [w.repoId + 999],
         },
       ],
@@ -289,7 +306,7 @@ describe("what a job is handed", () => {
       // "made-up-": later tests share this organization, and one checks no such value reaches its job.
       [
         "ANTHROPIC_API_KEY",
-        { by: ownerId, value: { value: "the org's key" }, visibility: "all" },
+        { by: ownerId, value: sealed("the org's key"), visibility: "all" },
       ],
     ] as const) {
       const res = await org.fetch(
@@ -366,7 +383,16 @@ describe("what a job is handed", () => {
       sub: { kind: "service", purpose: "codespaces", for: id },
     });
     const put = async (object: string, name: string, more: object) => {
-      const res = await env.KeysDomain.getByName(object).fetch(
+      const stub = env.KeysDomain.getByName(object);
+      // Sealed to that object's key, as gh seals it.
+      const k = await (
+        await stub.fetch("https://keys.local/codespaces/public-key", {
+          headers: { Authorization: "Bearer " + token },
+        })
+      ).json<{ keyId: string; key: string }>();
+      const encrypted = sealValue("made-up", k.key);
+      if (encrypted === undefined) throw new Error("no public key");
+      const res = await stub.fetch(
         "https://keys.local/codespaces/secrets/" + name,
         {
           method: "PUT",
@@ -376,7 +402,7 @@ describe("what a job is handed", () => {
           },
           body: JSON.stringify({
             by: id,
-            value: { value: "made-up" },
+            value: { encrypted, keyId: k.keyId },
             ...more,
           }),
         },
