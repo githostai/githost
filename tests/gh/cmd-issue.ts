@@ -355,9 +355,12 @@ export default async function issue(t: GhCtx) {
       );
       const set = async (...ids: string[]): Promise<void> => {
         await call(
-          `mutation($i:ID!){updateIssue(input:{id:$i,assigneeIds:${JSON.stringify(ids)}}){issue{id}}}`,
+          "mutation($i:ID!,$a:[ID!]){updateIssue(input:{id:$i,assigneeIds:$a}){issue{id}}}",
           "-f",
           `i=${repository.issue.id}`,
+          ...(ids.length > 0
+            ? ids.flatMap((id) => ["-f", `a[]=${id}`])
+            : ["-F", "a[]"]),
         );
       };
       await set(me.id);

@@ -70,7 +70,7 @@ fn main() {
     }
     if std::env::var_os("GITHOST_INTERNAL_SECRET").is_some() {
         // Whatever a job can read of this process must not open the gateway: refuse to hold it.
-        eprintln!("runner: GITHOST_INTERNAL_SECRET is set, and the runner must never hold the gateway's secret. Give it GITHOST_RUNNER_SECRET instead (RunnerDomain's RUNNER_SECRET) and rotate INTERNAL_SECRET, which jobs on this runner may have seen.");
+        eprintln!("runner: GITHOST_INTERNAL_SECRET is set, and the runner must never hold the gateway's secret. Give it GITHOST_RUNNER_SECRET instead (the engine's RUNNER_SECRET) and rotate INTERNAL_SECRET, which jobs on this runner may have seen.");
         std::process::exit(2);
     }
     let secret = std::env::var("GITHOST_RUNNER_SECRET").ok().filter(|s| s.len() >= 32).unwrap_or_else(|| {

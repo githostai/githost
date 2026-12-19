@@ -11,6 +11,7 @@ import type {
   Reactions,
   User,
 } from "./collab";
+import type { Pushes } from "./entries";
 import { groupPeople, type Person } from "./people";
 
 const H = 3600_000;
@@ -338,6 +339,12 @@ const ev = (
   commit_id: null,
   ...more,
 });
+/** Pushes in a row by one person, folded into one line (lib/entries.ts foldPushes), and the head before the first. */
+export const foldedPushes = (): { e: IssueEvent; pushes: Pushes } => ({
+  e: ev(11, builder, "head_ref_pushed", { commit_id: sha("e41a") }),
+  pushes: { n: 3, from: sha("7b1e") },
+});
+
 /** One of each kind of line EventRow draws. */
 export const events = (): IssueEvent[] => [
   ev(1, rhea, "labeled", { label: { name: "geocoding", color: "1f7a3d" } }),
@@ -354,6 +361,9 @@ export const events = (): IssueEvent[] => [
     },
   }),
   ev(6, rhea, "milestoned", { milestone: { number: 1, title: "v1.1" } }),
+  ev(12, rhea, "blocked_by_added", {
+    related: { number: 31, repo: "harbor/geocoder" },
+  }),
   ev(7, rhea, "closed", { state_reason: "not_planned" }),
   {
     ...ev(8, rhea, "auto_merge_disabled", {
