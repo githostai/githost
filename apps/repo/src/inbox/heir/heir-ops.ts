@@ -16,7 +16,8 @@ import * as Stream from "../stream/stream.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 
 const isAddressed = (d: Inbox.Delivery): boolean =>
-  !d.look && d.reason !== null && addressed(d.reason);
+  // Words edited or deleted follow the lines that went to the heir.
+  d.rewrite === true || (!d.look && d.reason !== null && addressed(d.reason));
 
 /** A refusal a retry would meet again: the heir's Inbox is gone, or won't take it. */
 const isFinal = (error: unknown): boolean =>
@@ -40,8 +41,8 @@ async function forward(
   const heir = await context.ports.heir.of(accountId);
   if (heir === null) return;
   const meant = addressed
-    // Its own doing: it knows.
-    .filter((d) => d.actor?.accountId !== heir.id)
+    // Its own doing: it knows, but what it holds still changes.
+    .filter((d) => d.rewrite === true || d.actor?.accountId !== heir.id)
     .map((d): Inbox.Delivery => ({
       ...d,
       involved: null,
