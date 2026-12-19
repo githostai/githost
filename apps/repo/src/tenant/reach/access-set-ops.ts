@@ -530,7 +530,7 @@ const COPY_WAIT_MS = 60_000;
  * Give an agent another agent made its maker's rows (MECHANISMS.md §2: "never more than it has",
  * and what today's agents had by inheritance): at its home (`tenantId` null) a page of its maker's
  * collaborator rows from `after`, then its "all of" row, then one message per other owner's Tenant
- * the maker holds a role at (its home's received_grants); there (`tenantId`), one call a page.
+ * the maker holds a role at (its home's sources); there (`tenantId`), one call a page.
  */
 interface MadeCopyMessage {
   readonly type: "reach/made-copy";
@@ -632,7 +632,7 @@ function chained(
  * lists told. It's held to the branches and paths its row there already was and the agents above it
  * are, so the limits outlast them; where two of those differ, no one list says both, so it reads.
  * `as`: the row it stands in for, whose giver and time it keeps, so what withdraws that one
- * withdraws this; else it's given now, from its own tree.
+ * withdraws this; else it's given now, from its own tree. Answers the role written.
  */
 function giveRow(
   context: Tenant.Context,
@@ -642,7 +642,7 @@ function giveRow(
   path: string,
   now: number,
   as?: { readonly giverRoot: number | null; readonly givenAt: number },
-): void {
+): Reach.Role {
   const { refs, paths, differ } = ReachSql.limitsOver(context.sql, repoId, [
     ...AccessSetSql.pathIds(path).filter(isAgentId),
     accountId,
@@ -664,6 +664,7 @@ function giveRow(
     as?.givenAt ?? AccessSetSql.timeAfterMarks(context.sql, now),
   );
   ViewsOps.grantChanged(context, repoId, accountId, held, now);
+  return held;
 }
 
 /** The repositories a grant names; null for every one. */
@@ -848,8 +849,9 @@ function regranted(
 
 /**
  * Before `agentId` holds "all of" here at `all`, a page of where its maker holds less, or is held to
- * branches or paths, is given to it too: kept out, or a row of its own. How many there were (a full
- * page: there may be more).
+ * branches or paths, is given to it too: kept out, or a row of its own. Where it held a role there
+ * already, through a lower "all of", it has no less; limits that leave it only reading reach the agents
+ * below. How many there were (a full page: there may be more).
  */
 function keepExceptions(
   context: Tenant.Context,
@@ -869,14 +871,15 @@ function keepExceptions(
     COPY_PAGE,
   );
   for (const repoId of missing) {
-    const role = roleAt(
-      Math.min(
-        ReachSql.rankOn(sql, repoId, makerId, HELD),
-        ReachSql.rankOf(all),
-      ),
-    );
+    const had = ReachSql.rankOn(sql, repoId, agentId, HELD);
+    const makers = ReachSql.rankOn(sql, repoId, makerId, HELD);
+    const role = roleAt(Math.max(had, Math.min(makers, ReachSql.rankOf(all))));
     if (role === null) ReachSql.shutOut(sql, repoId, agentId);
-    else giveRow(context, repoId, agentId, role, path, now);
+    else {
+      const wrote = giveRow(context, repoId, agentId, role, path, now);
+      if (ReachSql.rankOf(wrote) < had)
+        withdrawBelow(context, repoId, path, wrote, now);
+    }
   }
   return missing.length;
 }
@@ -1085,7 +1088,7 @@ async function copyStep(
     next(after, null);
     return;
   }
-  for (const tenantId of AccessSetSql.grantTenantsOf(sql, m.makerId))
+  for (const tenantId of AccessSetSql.tenantsOf(sql, m.makerId))
     if (tenantId !== context.entity.tenantId) next(0, tenantId);
 }
 

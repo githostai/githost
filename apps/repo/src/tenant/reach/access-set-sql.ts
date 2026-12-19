@@ -427,11 +427,14 @@ function selectLineage(
 
 export { selectLineage };
 
-/** The other Tenants an account holds direct grants at, as its home's received_grants has them. */
-function grantTenantsOf(sql: SqlStorage, accountId: number): number[] {
+/**
+ * The Tenants an account has a place at, as its home's sources has them: a member's, a collaborator's,
+ * or "all of" a Tenant's repositories.
+ */
+function tenantsOf(sql: SqlStorage, accountId: number): number[] {
   return sql
     .exec<{ readonly tenantId: number }>(
-      "SELECT DISTINCT tenant_id AS tenantId FROM received_grants WHERE account_id = ?",
+      "SELECT source_id AS tenantId FROM sources WHERE account_id = ?",
       accountId,
     )
     .toArray()
@@ -477,4 +480,4 @@ function fillPaths(
     );
 }
 
-export { fillPaths, grantTenantsOf, pathIds, pathless, treeRoot };
+export { fillPaths, pathIds, pathless, tenantsOf, treeRoot };

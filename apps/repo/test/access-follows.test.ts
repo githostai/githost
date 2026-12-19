@@ -17,12 +17,16 @@ import { testSeal } from "./seal.ts";
 
 const PERSON = 7101;
 const ORG = 7104;
-/** The organization's agent a person made, and one that agent made. */
+/** The organization's agent a person made, one that agent made, and so on down. */
 const MAKER = 2 ** 40 + 7001;
 const CHILD = 2 ** 40 + 7002;
+const THIRD = 2 ** 40 + 7003;
+const FOURTH = 2 ** 40 + 7004;
 const CHAINS = new Map<number, readonly number[]>([
   [MAKER, [PERSON]],
   [CHILD, [MAKER, PERSON]],
+  [THIRD, [CHILD, MAKER, PERSON]],
+  [FOURTH, [THIRD, CHILD, MAKER, PERSON]],
 ]);
 const [R1, R2, R3] = [7501, 7502, 7503] as const;
 
@@ -318,6 +322,27 @@ describe("an organization's agent's grant, replaced", () => {
     await drain();
     expect(await role(CHILD, R1)).toBe("read");
     expect(await role(CHILD, R2)).toBe("write");
+  });
+
+  it("raised where the limits above it differ, leaves it and those below only reading", async () => {
+    const full: Reach.AgentGrant = {
+      ...grantOf("all"),
+      scopes: { administration: "write", contents: "write" },
+    };
+    await made(MAKER, full);
+    await made(CHILD, full);
+    await made(THIRD, grantOf("all"));
+    await made(FOURTH, grantOf("all"));
+    expect(await role(FOURTH, R1)).toBe("write");
+    // Before those limits have reached the agents below.
+    await give(MAKER, R1, "admin", ["refs/heads/a/*"]);
+    await give(CHILD, R1, "admin", ["refs/heads/b/*"]);
+    await granted(THIRD, full);
+    for (const id of [THIRD, FOURTH]) expect(await role(id, R1)).toBe("read");
+    await drain();
+    for (const id of [THIRD, FOURTH]) expect(await role(id, R1)).toBe("read");
+    expect(await role(THIRD, R2)).toBe("admin");
+    expect(await role(FOURTH, R2)).toBe("write");
   });
 
   it("narrowed while it's stopped, takes the rest away", async () => {

@@ -33,6 +33,8 @@ interface World {
   readonly out?: readonly (readonly [repoId: number, who: number])[];
   /** Repositories taken from an agent whose cascade hasn't run: what was given before is under it. */
   readonly withdrawn?: readonly (readonly [repoId: number, who: number])[];
+  /** The other Tenants its maker has a place at, as its home hears. */
+  readonly places?: readonly number[];
   /** The repositories the new agent's grant names. */
   readonly names: "all" | readonly number[];
   readonly repos: readonly number[];
@@ -112,6 +114,12 @@ async function world(w: World, owner: "home" | "elsewhere") {
           repoId,
           who,
         );
+      for (const place of w.places ?? [])
+        sql.exec(
+          "INSERT INTO sources (account_id, source_id, role) VALUES (?, ?, NULL)",
+          MAKER,
+          place,
+        );
       for (const [repoId, who] of w.withdrawn ?? [])
         sql.exec(
           "INSERT INTO withdrawals (repo_id, path, at, role, excepts) VALUES (?, ?, 2, NULL, 1)",
@@ -121,6 +129,31 @@ async function world(w: World, owner: "home" | "elsewhere") {
     },
   );
   return { id, stub, path: pathOf(NEW) };
+}
+
+/** At the agent's home, its copy run. Only that: a withdrawal's cascade stays to come. */
+async function copied(
+  instance: TenantDomain,
+  state: DurableObjectState,
+): Promise<void> {
+  const { sql } = state.storage;
+  const message: MadeCopyMessage = {
+    type: "reach/made-copy",
+    agentId: NEW,
+    makerId: MAKER,
+    tenantId: null,
+    after: 0,
+    waits: 0,
+  };
+  sql.exec("DELETE FROM actor_queue");
+  QueueSql.enqueue(sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    scheduled: 0,
+  });
+  for (let i = 0; i < 20; i++) {
+    sql.exec("UPDATE actor_queue SET scheduled = 0");
+    await instance.alarm();
+  }
 }
 
 /** The new agent given what its maker holds: what it has on each repository then. */
@@ -154,24 +187,7 @@ async function given(
     async (instance: TenantDomain, state: DurableObjectState) => {
       const { sql } = state.storage;
       if (owner === "home") {
-        // Only the copy runs: a withdrawal's cascade stays to come.
-        const message: MadeCopyMessage = {
-          type: "reach/made-copy",
-          agentId: NEW,
-          makerId: MAKER,
-          tenantId: null,
-          after: 0,
-          waits: 0,
-        };
-        sql.exec("DELETE FROM actor_queue");
-        QueueSql.enqueue(sql, message, {
-          priority: Queue.PRIORITY_BACKGROUND,
-          scheduled: 0,
-        });
-        for (let i = 0; i < 20; i++) {
-          sql.exec("UPDATE actor_queue SET scheduled = 0");
-          await instance.alarm();
-        }
+        await copied(instance, state);
       }
       return Object.fromEntries(
         w.repos.map((repoId) => {
@@ -306,3 +322,28 @@ describe.each(["home", "elsewhere"] as const)(
     });
   },
 );
+
+it("is given all of another owner's repositories, where that's all its maker has there", async () => {
+  const there = await world(
+    { repos: [501, 502], names: "all", all: { [MAKER]: "write" } },
+    "elsewhere",
+  );
+  const home = await world(
+    { repos: [], names: "all", places: [there.id] },
+    "home",
+  );
+  await runInDurableObject(home.stub, copied);
+  const ranks = await runInDurableObject(
+    there.stub,
+    (_: TenantDomain, state: DurableObjectState) =>
+      [501, 502].map((repoId) =>
+        ReachSql.roleAt(
+          ReachSql.rankOn(state.storage.sql, repoId, NEW, {
+            public: false,
+            direct: true,
+          }),
+        ),
+      ),
+  );
+  expect(ranks).toEqual(["write", "write"]);
+});
