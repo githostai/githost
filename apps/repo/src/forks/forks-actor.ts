@@ -77,8 +77,8 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     kind: "must-not-be-lost",
     why: "The one recount of a repository's fork count: lost, a fork deleted before its parent was told stays counted for good, and the count says more than the list. One call to the directory a step, ≤ 100 forks.",
     cost: 1,
-    // A page of 100 read, and at most all of them marked gone: each its row and the count's.
-    rows: { read: 340, written: 210 },
+    // A page of 100 read, at most all of them marked gone, and the count moved once.
+    rows: { read: 340, written: 120 },
   },
 };
 

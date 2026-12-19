@@ -219,7 +219,7 @@ function insertFork(
 }
 
 /** fork_count moves by `by` (the migration made its row). */
-function countFork(sql: SqlStorage, by: 1 | -1): void {
+function countFork(sql: SqlStorage, by: number): void {
   sql.exec(
     "UPDATE fork_count SET public = max(public + ?, 0) WHERE one = 1",
     by,
@@ -231,6 +231,17 @@ function countFork(sql: SqlStorage, by: 1 | -1): void {
  * Nothing for a repository that isn't a fork of this one, or a telling that changes nothing.
  */
 function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
+  if (setForkGone(sql, repoId, gone)) countFork(sql, gone ? -1 : 1);
+}
+
+/** Forks `repoIds` were deleted: each row says so, and the public ones leave the count in one write. */
+function markForksGone(sql: SqlStorage, repoIds: readonly number[]): void {
+  const left = repoIds.filter((id) => setForkGone(sql, id, true)).length;
+  if (left > 0) countFork(sql, -left);
+}
+
+/** Fork `repoId`'s row says whether it's deleted: true when that changed and it's public, so the count moves. */
+function setForkGone(sql: SqlStorage, repoId: number, gone: boolean): boolean {
   const [row] = sql
     .exec<{ visibility: string }>(
       "UPDATE forks SET gone = ?1 WHERE repo_id = ?2 AND gone != ?1 RETURNING visibility",
@@ -238,7 +249,7 @@ function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
       repoId,
     )
     .toArray();
-  if (row?.visibility === "public") countFork(sql, gone ? -1 : 1);
+  return row?.visibility === "public";
 }
 
 /** The most of a reader's own private forks counted: past it, the count says that many. */
@@ -536,6 +547,7 @@ export {
   insertFork,
   isHeld,
   markForkGone,
+  markForksGone,
   recountDue,
   selectForkCount,
   selectForkPage,

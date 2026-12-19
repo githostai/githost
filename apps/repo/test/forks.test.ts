@@ -2421,10 +2421,12 @@ describe("forks", () => {
     expect(steps.map((s) => s.count)).toEqual([150, 150, 50]);
     const most = ForksActor.policies["forks/recount"].rows;
     if (most === undefined) throw new Error("forks/recount declares no rows");
-    for (const s of steps) {
-      expect(s.read).toBeLessThanOrEqual(most.read);
-      expect(s.written).toBeLessThanOrEqual(most.written);
-    }
+    expect(Math.max(...steps.map((s) => s.read))).toBeLessThanOrEqual(
+      most.read,
+    );
+    expect(Math.max(...steps.map((s) => s.written))).toBeLessThanOrEqual(
+      most.written,
+    );
   });
 
   it("adopts a deleted head's pulls: only what each head reaches, then gives its packs back", async () => {

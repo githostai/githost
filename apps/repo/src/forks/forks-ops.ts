@@ -1072,9 +1072,14 @@ async function recountStep(
       : await context.ports.directory.liveRepos(counted.map((f) => f.repoId));
   const last = page[page.length - 1]?.repoId ?? message.after;
   context.storage.transactionSync(() => {
-    for (const f of counted)
-      if (!live.has(f.repoId) && f.createdAt < now - RECOUNT_SETTLED_MS)
-        ForksSql.markForkGone(sql, f.repoId, true);
+    ForksSql.markForksGone(
+      sql,
+      counted
+        .filter(
+          (f) => !live.has(f.repoId) && f.createdAt < now - RECOUNT_SETTLED_MS,
+        )
+        .map((f) => f.repoId),
+    );
     if (page.length === RECOUNT_PAGE)
       QueueSql.enqueue<ForksRecountMessage>(
         sql,
