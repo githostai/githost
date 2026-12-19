@@ -41,24 +41,6 @@ export interface Grant {
   refs: readonly string[] | null;
   paths: readonly string[] | null;
 }
-/** A decision put to someone (docs/api/record.md "Delegation"); only what the UI reads. */
-export type Decision = {
-  id: number;
-  kind: "review" | "merge" | "run_approval";
-  state: string;
-  subject: { type: string; number?: number } | null;
-  viewer?: {
-    approve: { allowed: boolean; counts?: boolean };
-    feedback: { allowed: boolean };
-    delegate: {
-      allowed: boolean;
-      asker?: { login: string } | null;
-      suggested?: { login: string }[];
-    };
-    take_back?: { allowed: boolean };
-  };
-};
-
 /** GitHub's repository permissions for the viewer (platform; optional until it ships). */
 export interface RepoPermissions {
   admin: boolean;
