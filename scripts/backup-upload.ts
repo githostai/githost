@@ -913,6 +913,19 @@ export async function download(
     throw new Error(
       `${host}/${entry.dir} has no files.json, so it can't be read back`,
     );
+  // Another backup's folder holds files this one doesn't list (a repository deleted since), which
+  // nothing here would remove, and an upload of the folder would send as this backup's.
+  const here = join(dir, "backup.json");
+  if (existsSync(here)) {
+    const was: unknown = Reflect.get(
+      Object(JSON.parse(readFileSync(here, "utf8"))),
+      "at",
+    );
+    if (was !== entry.at)
+      throw new Error(
+        `${dir} holds another backup (taken ${String(was)}), not ${entry.dir}: download into an empty folder`,
+      );
+  }
   const out = { fetched: 0, held: 0, bytes: 0 };
   await pool(list.files, 8, async (f) => {
     const file = join(dir, ...f.path.split("/"));
