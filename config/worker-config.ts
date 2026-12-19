@@ -280,6 +280,12 @@ export function workerConfig(
             ];
           }),
         ),
+        ...Object.fromEntries(
+          (spec.deletes ?? []).map((c) => [
+            c,
+            exports.durableObject({ state: "deleted" }),
+          ]),
+        ),
       },
       env,
       triggers: [

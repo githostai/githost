@@ -20,6 +20,7 @@
 // them the account row and the runner rows are read afresh, and the writes run in the synchronous
 // stretch that follows.
 import { HttpError } from "@githost/lib/http-error";
+import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -267,7 +268,7 @@ async function registerRunner(
       createdAt: now,
     });
   });
-  return { runner: Runner.viewOf(runner), token };
+  return { runner: Runner.viewOf(runner, Date.now()), token };
 }
 
 /** GET /runners: the account's runners not removed, by name. */
@@ -278,13 +279,14 @@ async function listRunners(
   await requireRunnerRole(access, "member");
   const { context } = access;
   const accountId = context.entity.accountId;
+  const view = (runner: Runner.Val): Runner.View => Runner.viewOf(runner, now);
   return {
-    runners: RunnerSql.listLive(context.sql, accountId).map(Runner.viewOf),
+    runners: RunnerSql.listLive(context.sql, accountId).map(view),
     removed: RunnerSql.listRemoved(
       context.sql,
       accountId,
       now - Runner.REMOVED_SHOWN_MS,
-    ).map(Runner.viewOf),
+    ).map(view),
   };
 }
 
@@ -300,7 +302,20 @@ async function getRunner(
     id,
   });
   if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
-  return Runner.viewOf(runner);
+  return Runner.viewOf(runner, Date.now());
+}
+
+/** POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since. */
+function linkRunner(
+  access: Account.ContextAccess,
+  message: Inbound.RunnerLinkMessage,
+): void {
+  const { context } = access;
+  RunnerSql.link(
+    context.sql,
+    { accountId: context.entity.accountId, id: message.runner },
+    { online: message.online, at: message.at },
+  );
 }
 
 /** A container is its agent's: it isn't sized or removed as a computer is. */
@@ -326,7 +341,7 @@ async function setRunnerCapacity(
     body.capacity,
   );
   if (runner === undefined) throw noSuchRunner();
-  return Runner.viewOf(runner);
+  return Runner.viewOf(runner, Date.now());
 }
 
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
@@ -903,5 +918,6 @@ export {
   requireRunnerRole as requireRole,
   setRunnerCapacity,
   verifyContainer,
+  linkRunner,
   verifyRunner,
 };

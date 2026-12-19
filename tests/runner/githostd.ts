@@ -544,6 +544,13 @@ async function main(): Promise<void> {
   }
   const runnerView = async (): Promise<RunnerView> =>
     ok<RunnerView>("GET", "/api/runner", runnerToken);
+  /** Whether its owner's list of computers has it online, which the Account answers by itself. */
+  const listedOnline = async (): Promise<boolean | undefined> =>
+    (
+      await ok<{
+        runners: readonly { readonly id: string; readonly online: boolean }[];
+      }>("GET", "/api/v3/user/runners", person.token)
+    ).runners.find((r) => r.id === runner.id)?.online;
 
   await check(
     "conditions: the computer's page says githostd uses acceptEdits in place of the auto it was set to",
@@ -565,6 +572,7 @@ async function main(): Promise<void> {
       must(v.online, `online is ${String(v.online)}`);
       must(v.asked_at === null, `it took over HTTP at ${String(v.asked_at)}`);
       must(v.left_at === null, `it left at ${String(v.left_at)}`);
+      must((await listedOnline()) === true, "its owner's list has it offline");
     },
   );
 
@@ -1064,9 +1072,18 @@ async function main(): Promise<void> {
   );
 
   await check(
-    "leave: the session ended with its work saved, the computer removed itself, and what githostd put here is gone",
+    "offline: githostd stopped, and its owner's list says so at once, though it called a moment ago",
     async () => {
       await stopGroup(current);
+      await until("offline in the list", 15, async () =>
+        (await listedOnline()) === false ? true : undefined,
+      );
+    },
+  );
+
+  await check(
+    "leave: the session ended with its work saved, the computer removed itself, and what githostd put here is gone",
+    async () => {
       const r = leave();
       must(
         r.status === 0 && r.stdout.includes(`took this computer off ${BASE}`),
