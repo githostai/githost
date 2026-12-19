@@ -11,7 +11,6 @@ import {
   MAX_NORMALIZED_PATTERN,
   MAX_PATH,
 } from "@githost/lib/claims";
-import { tokenMakesRepos } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import { isInt, isObject, isStr } from "../tenant-parse.ts";
 import type * as Reach from "./reach.ts";
@@ -77,15 +76,8 @@ function grantOf(
   const paths = listOf(v.paths, MAX_GRANT_PATHS, MAX_PATH);
   const expiresAt =
     v.expiresAt === null || isInt(v.expiresAt) ? v.expiresAt : undefined;
-  // Left out by an auth from before it was a choice: what such a grant could do then.
   const makesRepos =
-    v.makesRepos === undefined
-      ? repos !== undefined &&
-        scopes !== undefined &&
-        tokenMakesRepos({ repos, scopes })
-      : typeof v.makesRepos === "boolean"
-        ? v.makesRepos
-        : undefined;
+    typeof v.makesRepos === "boolean" ? v.makesRepos : undefined;
   if (
     scopes === undefined ||
     repos === undefined ||
