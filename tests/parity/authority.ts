@@ -510,7 +510,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/authorize.ts:146",
       check:
         "A session cookie may carry only a web session (kind s, or an agent's browser session, kind w, which verify passes only for a page); a personal or other token in the cookie is not a credential.",
-      system: "apps/web/src/lib/services/identity.ts:297",
+      system: "apps/web/src/lib/services/identity.ts:301",
       anchor: 'if (v.kind !== "s" && v.kind !== "w" && !token)',
       status: "same",
       how: "",
@@ -631,7 +631,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/meter.ts:153",
       check:
         "Each signed-in page view is charged once to the account's web bucket (2000), 429 with Retry-After past it (index.ts:776-797).",
-      system: "apps/web/src/lib/services/identity.ts:183",
+      system: "apps/web/src/lib/services/identity.ts:187",
       anchor:
         "export function pageMeter(method: string, transfer = false): Rate.Meter {",
       status: "same",
@@ -1854,7 +1854,7 @@ export const area: Area = {
       main: "apps/gateway/src/plans/plans-ops.ts:355",
       check:
         "Uploads (release assets) are refused when they'd take storage past the plan's refusal point.",
-      system: "apps/repo/src/releases/releases-ops.ts:770",
+      system: "apps/repo/src/releases/releases-ops.ts:799",
       anchor:
         "const held = await context.ports.tenant.reserve(repo.tenantId, {",
       status: "same",
@@ -7482,7 +7482,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:776",
       check:
         "A signed-in person's page view (first call of each page) is charged to the account's 'web' bucket; 429 with Retry-After past it.",
-      system: "apps/web/src/lib/services/identity.ts:260",
+      system: "apps/web/src/lib/services/identity.ts:264",
       anchor: ": pageMeter(request.method, request.transfer),",
       status: "same",
       how: "",
