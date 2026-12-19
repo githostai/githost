@@ -2140,6 +2140,40 @@ describe("its items follow their issues", () => {
     expect((await read(b.number)).state).toBe("open");
     expect(await statusNow(b.itemId)).toBe(option("Done"));
 
+    // Nor can they read this one: the answer says nothing of it, and it stays open.
+    const hidden = await makeRepo(OWNER);
+    const secret = await ok(
+      call<{ number: number }>(
+        repoOf(hidden.id),
+        owner,
+        "POST",
+        "/issues",
+        { title: "Not yours to see", body: "" },
+      ),
+    );
+    const { item: unseen } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: hidden.id,
+        owner: "p4801",
+        repo: hidden.name,
+        number: secret.number,
+      }),
+    );
+    const answer = await set(stranger, unseen.itemId, "Done");
+    expect(answer.autoClose).toBeNull();
+    expect(JSON.stringify(answer)).not.toContain("Not yours to see");
+    expect(await statusNow(unseen.itemId)).toBe(option("Done"));
+    expect(
+      await ok(
+        call<{ state: string }>(
+          repoOf(hidden.id),
+          owner,
+          "GET",
+          "/issues/" + String(secret.number),
+        ),
+      ),
+    ).toMatchObject({ state: "open" });
+
     // A workflow's own Status closes nothing: here, what adding an item sets.
     const added = workflows.find((w) => w.kind === "item_added");
     await turn(added?.number ?? 0, {
