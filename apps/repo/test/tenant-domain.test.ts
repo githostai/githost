@@ -3115,10 +3115,21 @@ describe("lists", () => {
     const narrowedAnswer: unknown = await narrowed.json();
     if (!isListed(narrowedAnswer)) throw new Error("not a list");
     expect(names(narrowedAnswer)).toEqual(["Bravo", "charlie"]);
+    // A grant of as many repositories as one may name (MAX_GRANT_REPOS).
     await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(4, A.agent, 5, { ...AGENT_GRANT, expiresAt: 1 }),
+      grantEvent(4, A.agent, 5, {
+        ...AGENT_GRANT,
+        repos: [601, 603, ...Array.from({ length: 98 }, (_, i) => 9_000 + i)],
+      }),
     ]);
-    const expired = await listSealed(principal("agent", 5), "limit=100");
+    const widest = await listSealed(principal("agent", 5), "limit=100");
+    const widestAnswer: unknown = await widest.json();
+    if (!isListed(widestAnswer)) throw new Error("not a list");
+    expect(names(widestAnswer)).toEqual(["Bravo", "charlie"]);
+    await deliver(t, { kind: "account", id: A.agent }, [
+      grantEvent(5, A.agent, 6, { ...AGENT_GRANT, expiresAt: 1 }),
+    ]);
+    const expired = await listSealed(principal("agent", 6), "limit=100");
     expect(await expired.json()).toEqual({
       repos: [],
       next: null,
@@ -12813,6 +12824,20 @@ describe("repository facts, and the updated and pushed orders", () => {
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
+    // As many names as it takes, in one statement.
+    const most = (await ok(
+      t(),
+      "POST",
+      "/directory/repos/by-name",
+      as("person"),
+      {
+        names: [
+          "vault",
+          ...Array.from({ length: 99 }, (_, i) => "none-" + String(i)),
+        ],
+      },
+    )) as Directory.ByNameAnswer;
+    expect(most.repos.map((r) => r.repoId)).toEqual([REPOS.orgRepo]);
   });
 
   it("answers null for a push that hasn't happened, and keeps no facts for a repository it doesn't list", async () => {
