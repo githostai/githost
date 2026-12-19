@@ -21,6 +21,7 @@ import migration0015 from "../../migrations/projects/0015-open-items.sql";
 import migration0016 from "../../migrations/projects/0016-archived-order.sql";
 import migration0017 from "../../migrations/projects/0017-open-values.sql";
 import migration0018 from "../../migrations/projects/0018-item-states.sql";
+import migration0019 from "../../migrations/projects/0019-auto-close.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -78,6 +79,7 @@ const projectsMigrations: readonly Migration[] = [
     sql: migration0017,
   },
   { aspect: "projects", version: 18, name: "item-states", sql: migration0018 },
+  { aspect: "projects", version: 19, name: "auto-close", sql: migration0019 },
 ];
 
 // ---- the Project ----

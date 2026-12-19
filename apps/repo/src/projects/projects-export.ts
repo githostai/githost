@@ -19,7 +19,7 @@ import { linkedRepos } from "@githost/directory/project-reads";
 import { MAX_LOOKUP, reposByIds } from "@githost/directory/read";
 import { requireService, type OpenedClaims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
-import { appliedMigrations, hasTable } from "@githost/lib/migrate";
+import { hasTable, type Migration, migrationKeys } from "@githost/lib/migrate";
 import type { Env } from "../cloudflare.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import {
@@ -140,6 +140,7 @@ function copyRepositories(sql: SqlStorage, linked: readonly number[]): number {
 async function start(
   env: Env,
   storage: DurableObjectStorage,
+  list: readonly Migration[],
 ): Promise<ProjectManifest> {
   const { sql } = storage;
   const project = ProjectsSql.selectProject(sql);
@@ -169,7 +170,7 @@ async function start(
         created_at: project.createdAt,
       },
       exported_at: new Date(now).toISOString(),
-      migrations: [...appliedMigrations(sql)].sort(),
+      migrations: migrationKeys(list),
       tables: inOrder([
         ...tables,
         {

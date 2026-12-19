@@ -1,5 +1,5 @@
 // The stream aspect's contract (program notebooks/notify-at-ingest.md): a Repo's notifications for
-// this principal, and the decisions its record asks of them, delivered in seq order by the Repo's fan-out from its log (replication-ops.ts)
+// this principal, delivered in seq order by the Repo's fan-out from its log (replication-ops.ts)
 // with `POST /replication/deliver`. The wire is the Tenant's (tenant/ingest/ingest.ts): a batch in
 // increasing seq order (with gaps: the Repo numbers items by its log) is applied in one transaction
 // and acked; what's at or below the ack is acked again.
@@ -51,23 +51,11 @@ interface SubscriptionEvent {
 }
 
 /** One event of the stream, at its place. */
-/**
- * One decision held by this principal, or no longer (open false), from the repository's decisions
- * feed (decisions-feed.ts): applied by its `v` per (repository, path), as `POST /feed` applies it.
- */
-interface DecisionEvent {
-  readonly seq: number;
-  readonly at: number;
-  readonly type: "inbox/decision";
-  readonly decision: Inbox.DecisionEntry;
-}
-
 type StreamEvent =
   | DeliveryEvent
   | WatchPutEvent
   | WatchDeleteEvent
-  | SubscriptionEvent
-  | DecisionEvent;
+  | SubscriptionEvent;
 
 /** The most events one batch carries (the sender's cap; more is refused 413). */
 const MAX_STREAM_EVENTS = 100;
@@ -89,7 +77,6 @@ export type {
   DeliveryEvent,
   WatchPutEvent,
   WatchDeleteEvent,
-  DecisionEvent,
   StreamBody as Body,
   StreamAnswer as Answer,
 };

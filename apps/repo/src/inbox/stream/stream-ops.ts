@@ -1,12 +1,11 @@
 // The stream aspect's ops: `POST /replication/deliver`, a Repo's notifications for this principal
-// (and the decisions its record asks of them, applied by version) in seq order (program notebooks/notify-at-ingest.md). One transaction applies the batch: each
+// in seq order (program notebooks/notify-at-ingest.md). One transaction applies the batch: each
 // delivery goes through the threads aspect's own deliver, which also ignores an event it has
 // seen, so a resend is harmless twice over.
 import { HttpError } from "@githost/lib/http-error";
 import { isInt, isObject, isStr, isStrs } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
-import * as DecisionsSql from "../decisions/decisions-sql.ts";
-import { decisionEntryOf, deliveryOf, onceOf } from "../inbox-json.ts";
+import { deliveryOf, onceOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
@@ -26,8 +25,7 @@ type Applied =
   | {
       readonly kind: "subscription-delete";
       readonly subscription: Inbox.RepoSubscription;
-    }
-  | { readonly kind: "decision"; readonly decision: Inbox.DecisionEntry };
+    };
 
 /** A batch as parsed: each event's effect, or null when it isn't one (refused, not applied). */
 interface ParsedEvent {
@@ -110,12 +108,6 @@ function appliedOf(
             subscription: { repoId, at: e.since },
           }
         : null;
-    case "inbox/decision": {
-      const decision = decisionEntryOf(e.decision);
-      return typeof decision === "string"
-        ? null
-        : { kind: "decision", decision };
-    }
     default:
       return null;
   }
@@ -163,9 +155,6 @@ function apply(context: Ctx.Context, applied: Applied, now: number): void {
     case "subscription-delete":
       SubscriptionsSql.delete(context.sql, applied.subscription);
       return;
-    case "decision":
-      DecisionsSql.feed(context.sql, [applied.decision], now);
-      return;
   }
 }
 
@@ -187,7 +176,7 @@ function unacked(
  * `POST /replication/deliver`: apply the batch in one transaction. Events at or before the last
  * ack are acked again. Seqs increase with gaps (the Repo numbers its items by its log), and the Repo
  * keeps what isn't acked and sends it in order, so a gap is never a loss. An event that reads as
- * none of a delivery, a watch's put or delete, or a decision is refused and acked past, as the
+ * none of a delivery or a watch's put or delete is refused and acked past, as the
  * Tenant does. A newer epoch starts over; an older one is 410 `stream-superseded`.
  */
 function deliver(context: Ctx.Context, batch: ParsedBatch): Stream.Answer {
