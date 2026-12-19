@@ -39,6 +39,7 @@ import {
   type Issue,
   type IssueDependencies,
   type IssueDependency,
+  type IssueDependencyElsewhere,
   type IssueEvent,
   type Label,
   type Milestone,
@@ -630,9 +631,21 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
   });
 }
 
+/** The events that link this issue to another: a sub-issue, its parent, a blocker, one it blocks. */
+const LINKS: ReadonlySet<string> = new Set([
+  "sub_issue_added",
+  "sub_issue_removed",
+  "parent_issue_added",
+  "parent_issue_removed",
+  "blocked_by_added",
+  "blocked_by_removed",
+  "blocking_added",
+  "blocking_removed",
+]);
+
 /**
- * The other repositories the window's cross-references come from, for the page's one readable
- * read (readableNames): at most MAX_READABLE, the rest left unnamed and so undrawn.
+ * The other repositories the window's cross-references and links come from, for the page's one
+ * readable read (readableNames): at most MAX_READABLE, the rest left unnamed and so undrawn.
  */
 export function sourceRepoIds(
   w: Issues.TimelineWindow,
@@ -640,12 +653,14 @@ export function sourceRepoIds(
 ): number[] {
   const ids = new Set<number>();
   for (const t of windowItems(w))
-    if (
-      t.kind === "event" &&
-      t.event.source !== null &&
-      t.event.source.repoId !== hereId
-    )
-      ids.add(t.event.source.repoId);
+    if (t.kind === "event") {
+      if (t.event.source !== null && t.event.source.repoId !== hereId)
+        ids.add(t.event.source.repoId);
+      // A link to an issue in another repository: named only if the viewer reads it.
+      const d = t.event.data;
+      if (LINKS.has(d.event) && "repoId" in d && d.repoId !== hereId)
+        ids.add(d.repoId);
+    }
   return [...ids].slice(0, ReadsClient.MAX_READABLE);
 }
 
@@ -877,12 +892,17 @@ export function eventOf(
     case "blocked_by_added":
     case "blocked_by_removed":
     case "blocking_added":
-    case "blocking_removed":
-      // One in another repository is named on the API's timeline only where the reader can open it
-      // (access-set): here, without a read, the page says only that it's elsewhere.
-      return d.repoId === undefined
-        ? { ...base, related: { number: d.issue } }
-        : { ...base, elsewhere: true };
+    case "blocking_removed": {
+      // One in another repository is named only where the page's readable read says the reader can
+      // open it, and left out where it doesn't, as a mention from one is (sourceOf): the line would
+      // tell them of an issue they can't see.
+      if (d.repoId === undefined || d.repoId === places.here.repoId)
+        return { ...base, related: { number: d.issue } };
+      const there = places.readable?.get(d.repoId);
+      return there === undefined
+        ? undefined
+        : { ...base, related: { number: d.issue, repo: there } };
+    }
     case "issue_type_added":
     case "issue_type_changed":
     case "issue_type_removed":
@@ -1013,32 +1033,68 @@ export function viewerOf(v: Issues.Viewer): Viewer {
   return out;
 }
 
+/** The other repositories an issue's dependencies are in, for the page's one readable read. */
+export const dependencyRepoIds = (d: Issues.Dependencies): number[] => [
+  ...new Set(
+    [...(d.away?.blockedBy ?? []), ...(d.away?.blocking ?? [])].map(
+      (x) => x.repoId,
+    ),
+  ),
+];
+
 /**
- * An issue's dependencies as its page shows them. Those in this repository, which whoever reads the
- * issue reads too; one anywhere else isn't drawn, and an open blocker among them is only said to be
- * there (the issue's own count of open blockers is more than those shown).
+ * An issue's dependencies as its page shows them: those in this repository, which whoever reads the
+ * issue reads too, and those in others the viewer reads (`readable`, readableNames). Of the rest, only
+ * an open blocker is said to be there (access-set: "Blocked" is one fact for every reader).
  */
 export function dependenciesOf(
   i: Issues.Val,
   d: Issues.Dependencies,
-  hereId: number,
+  readable: ReadonlyMap<number, string>,
 ): IssueDependencies {
   const shown = (all: readonly Issues.Dependency[]): IssueDependency[] =>
-    all
-      .filter((x) => x.repoId === hereId)
-      .map((x) => ({
-        number: x.number,
-        title: x.title,
-        state: x.state,
-        state_reason: x.stateReason,
-      }));
-  const blocked_by = shown(d.blockedBy);
+    all.map((x) => ({
+      number: x.number,
+      title: x.title,
+      state: x.state,
+      state_reason: x.stateReason,
+    }));
+  const side = (
+    here: readonly Issues.Dependency[],
+    away: readonly Issues.Elsewhere[],
+    open: number,
+  ) => {
+    // The issue counts its open ones wherever they are; those elsewhere are kept by number alone, so
+    // their state is known only when all of them are open, or none is.
+    const openAway = open - here.filter((x) => x.state === "open").length;
+    const state =
+      openAway <= 0 ? "closed" : openAway >= away.length ? "open" : null;
+    const named = away.flatMap((x): IssueDependencyElsewhere[] => {
+      const repo = readable.get(x.repoId);
+      return repo === undefined ? [] : [{ repo, number: x.number, state }];
+    });
+    return { named, hidden: openAway > 0 && named.length < away.length };
+  };
+  const blockedBy = side(
+    d.blockedBy,
+    d.away?.blockedBy ?? [],
+    i.dependencies.blockedBy,
+  );
+  const blocking = side(
+    d.blocking,
+    d.away?.blocking ?? [],
+    i.dependencies.blocking,
+  );
   return {
-    blocked_by,
+    blocked_by: shown(d.blockedBy),
     blocking: shown(d.blocking),
-    hidden:
-      i.dependencies.blockedBy >
-      blocked_by.filter((x) => x.state === "open").length,
+    elsewhere: {
+      blocked_by: blockedBy.named,
+      // Never with a state: it comes from a count that takes in those the viewer can't see, so an
+      // icon that followed it would say there's one, and on this side nothing says so.
+      blocking: blocking.named.map((x) => ({ ...x, state: null })),
+    },
+    hidden: blockedBy.hidden,
   };
 }
 

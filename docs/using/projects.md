@@ -10,8 +10,7 @@ A Project is one list of work drawn from as many repositories as you like. It ho
 and drafts, and gives each one fields, such as a status, a priority or a date. You look at that list through views: a
 table for the detail, a board for where things stand, a roadmap for when they're due. Projects work as GitHub's do.
 
-A Project belongs to an organization or a person. A repository's [issue files](../program/issues.md)
-have a board of their own, which is something else: it reads files in that one repository.
+A Project belongs to an organization or a person.
 
 ## Make one
 
@@ -43,6 +42,11 @@ Click a draft to edit its title and text beside the view. When it's ready to be 
 An issue stays where it was. The Project shows its title, people, labels and state as they are now, and
 closing it sets its Status to Done. To set another status then, or none, choose **Workflows** in the
 Project's **⋯** menu, which an admin of the Project can change.
+
+To have it work the other way too, turn on **Auto-close issue** there: setting an issue's Status to Done, or to
+another status you choose, then closes it. It's off to start with. The issue closes in the name of whoever set the
+Status, and only if they could close it in its repository themselves. If they couldn't, the Status still changes, the
+issue stays open, and the Project tells them so. It never closes a pull request.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
@@ -206,4 +210,3 @@ change them.
 
 - [Issues](issues.md)
 - [Pull requests](pull-requests.md)
-- [Issue files](../program/issues.md): issues kept in the repository, and their board

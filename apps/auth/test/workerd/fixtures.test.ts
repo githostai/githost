@@ -263,6 +263,7 @@ const agentsSession = async (): Promise<void> => {
         renews: null,
         resumes: null,
         metered: false,
+        place: "computer",
       },
       Date.now(),
     );
