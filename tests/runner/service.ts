@@ -31,10 +31,9 @@ function check(what: string, ok: boolean, saw = ""): void {
   if (!ok) failed += 1;
 }
 
-/** A githost that knows one computer, until it leaves. `down`: it answers nothing well. */
+/** A githost that knows one computer, until it leaves. */
 const credential = "ghn_made_up_for_this_trial"; // secrets-ok
-let joined = true;
-let down = false;
+const at = { joined: true, down: false }; // `down`: it answers nothing well
 let asked = 0;
 const githost = createServer((req, res) => {
   req.resume();
@@ -42,11 +41,11 @@ const githost = createServer((req, res) => {
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   };
-  if (down) return answer(500, { error: "made up" });
-  if (!joined || req.headers.authorization !== `Bearer ${credential}`)
+  if (at.down) return answer(500, { error: "made up" });
+  if (!at.joined || req.headers.authorization !== `Bearer ${credential}`)
     return answer(401, { error: "unknown runner" });
   if (req.method === "DELETE") {
-    joined = false;
+    at.joined = false;
     return answer(200, {});
   }
   if (req.url === "/api/runner/jobs/take") {
@@ -73,7 +72,7 @@ const host = `http://127.0.0.1:${String(address.port)}`;
 async function run(
   ...args: string[]
 ): Promise<{ code: number | null; said: string }> {
-  const c = spawn(program as string, args, {
+  const c = spawn(program ?? "", args, {
     stdio: ["ignore", "pipe", "pipe"],
   });
   let said = "";
@@ -115,14 +114,16 @@ async function joins(answer: string): Promise<string> {
 
 /** The program's process, while it runs in the background. */
 function pid(): string {
-  const [cmd, args] = mac
-    ? [
+  const ask = (cmd: string, ...args: string[]): string =>
+    spawnSync(cmd, args, { encoding: "utf8" }).stdout;
+  const said = mac
+    ? ask(
         "launchctl",
-        ["print", `gui/${String(process.getuid?.())}/ai.githost.runner`],
-      ]
-    : ["systemctl", ["--user", "show", "githost-runner", "-p", "MainPID"]];
-  const said = spawnSync(cmd as string, args as string[], { encoding: "utf8" });
-  const n = /(?:\tpid = |MainPID=)(\d+)/.exec(said.stdout)?.[1] ?? "0";
+        "print",
+        `gui/${String(process.getuid?.())}/ai.githost.runner`,
+      )
+    : ask("systemctl", "--user", "show", "githost-runner", "-p", "MainPID");
+  const n = /(?:\tpid = |MainPID=)(\d+)/.exec(said)?.[1] ?? "0";
   return n === "0" ? "" : n;
 }
 
@@ -183,20 +184,20 @@ check(
 said = await joins("y\n");
 check("yes: it runs, and asks for work", pid() !== "" && (await works()), said);
 
-down = true;
+at.down = true;
 r = await run("leave");
 check(
   "leave, with githost down: it doesn't leave, and runs on",
   r.code === 1 && pid() !== "" && existsSync(file),
   r.said,
 );
-down = false;
+at.down = false;
 check("and asks for work again", await works());
 
 r = await run("leave");
 check(
   "leave: it's off githost, stopped, and won't start at sign-in",
-  r.code === 0 && !joined && pid() === "" && !existsSync(file),
+  r.code === 0 && !at.joined && pid() === "" && !existsSync(file),
   r.said,
 );
 check(
