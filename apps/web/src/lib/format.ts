@@ -678,8 +678,17 @@ export const repoSettingsPath = (
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
 /** A repository's People: everyone with a role on it, and from where (`/<owner>/<repo>/people`). */
-export function peoplePath(repo: string, after?: string | null): string {
-  return `${repoPath(repo)}/people${after !== undefined && after !== null && after !== "" ? `?${new URLSearchParams({ after })}` : ""}`;
+export function peoplePath(
+  repo: string,
+  after?: string | null,
+  role?: string,
+): string {
+  const q = new URLSearchParams();
+  if (role !== undefined) q.set("role", role);
+  if (after !== undefined && after !== null && after !== "")
+    q.set("after", after);
+  const qs = q.toString();
+  return `${repoPath(repo)}/people${qs === "" ? "" : `?${qs}`}`;
 }
 /** A repository's rules as anyone who reads it sees them, or one by its ruleset id: GitHub's addresses. */
 export const rulesPath = (repo: string, id?: number): string =>
@@ -702,6 +711,15 @@ export function newBranchPath(repo: string, from: string): string {
 export const tagsPath = (repo: string) => `${repoPath(repo)}/tags`;
 /** The Releases list (newest first). */
 export const releasesPath = (repo: string) => `${repoPath(repo)}/releases`;
+/** The Deployments page: each environment with its newest deployment. */
+export const deploymentsPath = (repo: string) =>
+  `${repoPath(repo)}/deployments`;
+/**
+ * An environment's deployments, newest first, as GitHub's environment html_url names the page:
+ * `/<owner>/<repo>/deployments/activity_log?environments_filter=<name>`.
+ */
+export const environmentPath = (repo: string, name: string) =>
+  `${deploymentsPath(repo)}/activity_log?${new URLSearchParams({ environments_filter: name })}`;
 /** "Draft a new release", its tag filled in when it's given. */
 export const newReleasePath = (repo: string, tag?: string) =>
   `${releasesPath(repo)}/new${tag === undefined ? "" : `?${new URLSearchParams({ tag })}`}`;
