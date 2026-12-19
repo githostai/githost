@@ -19,20 +19,17 @@ import * as ProjectItemsSql from "../src/project-items/project-items-sql.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
-import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
-import type * as Refs from "../src/refs/refs.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import {
-  AGENT,
   OTHER,
+  AGENT,
   OWNER,
   PERSON,
   T0,
   acting,
-  queued,
   withCollab,
 } from "./fixtures/collab-world.ts";
 
@@ -348,66 +345,6 @@ describe("closes #n", () => {
       [OTHER, C, A],
     ]);
     expect(out.rows).toEqual([]);
-  });
-
-  it("closes nothing by the words of an issue or a comment githost wrote, alone or brought back by a push", async () => {
-    const calls: LogParams[] = [];
-    const out = await withCollab(async (plain) => {
-      const aimed = issue(plain, "Aimed at");
-      const fixed = issue(plain, "Fixed");
-      const access = withLog(
-        plain,
-        chain([
-          commitOf(D, "Fixes #" + String(fixed)),
-          commitOf(C, "Open Fixes #" + String(aimed)),
-          commitOf(B, "Work"),
-          commitOf(A, "Start"),
-        ]),
-        calls,
-      );
-      const opened = (old: string, oid: string): void => {
-        const write: Refs.Write = {
-          act: actOf(OTHER),
-          reason: "push",
-          session: null,
-          as: "issue",
-        };
-        access.context.storage.transactionSync(() => {
-          RefsOps.apply(
-            access,
-            [{ name: "refs/heads/main", old, new: oid }],
-            write,
-            T0,
-            true,
-          );
-          ProvenanceSql.recordCommits(access.context.sql, [oid], write, 1, T0);
-        });
-      };
-      const states = () =>
-        [aimed, fixed].map(
-          (n) => IssuesSql.selectRow(access.context.sql, n)?.state,
-        );
-      move(access, PERSON, "refs/heads/main", ZERO, A);
-      move(access, PERSON, "refs/heads/main", A, B);
-      await drain(access);
-      opened(B, C);
-      const armed = queued(access).filter(
-        (m) => m.type === "issues/closes",
-      ).length;
-      await drain(access);
-      const alone = states();
-      // Back to before both, then all three in one push, over the issue's commit.
-      move(access, PERSON, "refs/heads/main", C, A);
-      await drain(access);
-      calls.length = 0;
-      move(access, PERSON, "refs/heads/main", A, D);
-      await drain(access);
-      return { armed, alone, after: states() };
-    });
-    expect(out.armed).toBe(0);
-    expect(out.alone).toEqual(["open", "open"]);
-    expect(calls).toEqual([{ start: [D], hide: [A], limit: 100 }]);
-    expect(out.after).toEqual(["open", "closed"]);
   });
 
   it("pages a long push a hundred commits at a time", async () => {
@@ -931,124 +868,45 @@ describe("closes #n", () => {
   });
 });
 
-describe("closes #n for issue files", () => {
-  it("queues the issue files a commit names as record/close jobs of twenty, as the pusher, leaving the database's own to close here", async () => {
-    const out = await withCollab(async (plain) => {
-      const one = issue(plain, "One");
-      // Twenty-five numbers held by issue files (the record aspect numbers them in the same sequence).
-      const files = Array.from({ length: 25 }, (_, i) =>
-        plain.context.sql
-          .exec<{ number: number }>(
-            "INSERT INTO issue_numbers (kind, path, at) VALUES ('file', ?, ?) RETURNING number",
-            "issues/file-" + String(i) + ".md",
-            T0,
-          )
-          .one(),
-      ).map((r) => r.number);
-      const access = withLog(
-        plain,
-        [
-          commitOf(
-            C,
-            "Fixes #" +
-              String(one) +
-              "\n\n" +
-              files.map((n) => "closes #" + String(n)).join(", "),
-          ),
-        ],
-        [],
-      );
-      move(access, PERSON, "refs/heads/main", ZERO, A);
-      move(access, PERSON, "refs/heads/main", A, C);
-      await drain(access);
-      return {
-        files,
-        state: IssuesSql.selectRow(access.context.sql, one)?.state,
-        jobs: access.context.sql
-          .exec<{ payload: string }>(
-            "SELECT payload FROM actor_queue WHERE type = 'record/close' ORDER BY messageId",
-          )
-          .toArray()
-          .map((r) => JSON.parse(r.payload) as { readonly act: number })
-          .map(({ act, ...job }) => {
-            const { accountId, chain } = ActsSql.select(
-              access.context.sql,
-              act,
-            );
-            return { ...job, by: { accountId, chain } };
-          }),
-      };
-    });
-    expect(out.state).toBe("closed");
-    expect(out.jobs).toEqual([
-      {
-        type: "record/close",
-        numbers: out.files.slice(0, 20),
-        pull: null,
-        commit: C,
-        by: { accountId: PERSON, chain: [] },
-        tries: 0,
-      },
-      {
-        type: "record/close",
-        numbers: out.files.slice(20),
-        pull: null,
-        commit: C,
-        by: { accountId: PERSON, chain: [] },
-        tries: 0,
-      },
-    ]);
-  });
-
+describe("closes #n as each push", () => {
   it("closes as the act that pushed: each push's range has its own, with what its pusher could do then", async () => {
     const out = await withCollab(async (plain) => {
       const { sql } = plain.context;
-      const file = sql
-        .exec<{ number: number }>(
-          "INSERT INTO issue_numbers (kind, path, at) VALUES ('file', 'issues/a.md', ?) RETURNING number",
-          T0,
-        )
-        .one().number;
+      const fixed = issue(plain, "Fixed");
       const access = withLog(
         plain,
-        chain([commitOf(D, "More"), commitOf(C, "Fixes #" + String(file))]),
+        chain([commitOf(D, "More"), commitOf(C, "Fixes #" + String(fixed))]),
         [],
       );
       const narrowed = { credential: onToken(["issues/"]) };
       move(access, AGENT, "refs/heads/main", ZERO, A, OWNER);
       move(access, AGENT, "refs/heads/main", A, C, OWNER);
       move(access, AGENT, "refs/heads/main", C, D, OWNER, narrowed);
-      const acts = (from: string) =>
-        sql
-          .exec<{ act: number }>("SELECT " + from)
-          .toArray()
-          .map((r) => {
-            const {
-              accountId,
-              chain: above,
-              credential,
-            } = ActsSql.select(sql, r.act);
-            return [accountId, above, credential.paths.length];
-          });
-      const ranges = acts(
-        "payload ->> '$.act' AS act FROM actor_queue WHERE type = 'issues/closes' ORDER BY messageId",
-      );
+      const ranges = sql
+        .exec<{ act: number }>(
+          "SELECT payload ->> '$.act' AS act FROM actor_queue WHERE type = 'issues/closes' ORDER BY messageId",
+        )
+        .toArray()
+        .map((r) => {
+          const {
+            accountId,
+            chain: above,
+            credential,
+          } = ActsSql.select(sql, r.act);
+          return [accountId, above, credential.paths.length];
+        });
       await drain(access);
-      return {
-        ranges,
-        jobs: acts(
-          "payload ->> '$.act' AS act FROM actor_queue WHERE type = 'record/close'",
-        ),
-      };
+      return { ranges, state: IssuesSql.selectRow(sql, fixed)?.state };
     });
     expect(out.ranges).toEqual([
       [AGENT, [OWNER], 0],
       [AGENT, [OWNER], 1],
     ]);
-    // An organization's agent holds a role only through its chain: the job judges it with it.
-    expect(out.jobs).toEqual([[AGENT, [OWNER], 0]]);
+    expect(out.state).toBe("closed");
   });
+});
 
+describe("closes #n in a folder's Project", () => {
   it("closes an issue of a folder's Project only when the pusher's paths cover the folder, else says why it stays open", async () => {
     const HOOKS = 70;
     const out = await withCollab(async (plain) => {

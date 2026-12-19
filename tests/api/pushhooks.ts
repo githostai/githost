@@ -48,13 +48,6 @@ export function register(on: (event: "pre-receive", m: object, hook: Function) =
   on("pre-receive", { ref: ["refs/heads/release-*"] }, function keepReleases(_$: unknown, e: Push & { new: string }) {
     return /^0+$/.test(e.new) ? { refuse: \`\${e.ref} is a release: it stays\` } : undefined;
   });
-  // A new issue says when it's done (githost-product's use pass: MCP open_issue went around this).
-  on("pre-receive", { paths: ["issues/**"], content: true }, function doneWhen(_$: unknown, e: Push, next: Next) {
-    for (const c of e.changes)
-      if (c.status === "A" && c.new !== undefined && !c.new.includes("Done when"))
-        return { refuse: \`\${c.path}: say when it's done (a "Done when:" line)\` };
-    return next(e);
-  });
   // The guide's example (docs/using/mods.md, "An example: keep a folder's files").
   on("pre-receive", { paths: ["**/runbooks/**"] }, function keepRunbooks(_$: unknown, e: Push, next: Next) {
     const gone = e.changes.find((c) => c.status === "D");
@@ -66,7 +59,6 @@ export function register(on: (event: "pre-receive", m: object, hook: Function) =
 `;
 
 const CONFIG = `status: STATUS.md
-issues: issues/
 `;
 
 export async function pushHooks(t: Helpers) {
@@ -187,14 +179,7 @@ export async function pushHooks(t: Helpers) {
       );
       eq(
         got.registration?.hooks.map((h) => h.name),
-        [
-          "noteDated",
-          "echo",
-          "thrower",
-          "keepReleases",
-          "doneWhen",
-          "keepRunbooks",
-        ],
+        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
         "registered hooks",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -446,44 +431,6 @@ export async function pushHooks(t: Helpers) {
     },
   );
   await check(
-    "push hooks judge write routes: MCP open_issue is refused as git is, and lands once the issue says when it's done",
-    async () => {
-      const open = async (markdown: string) => {
-        const r = await call<{
-          result?: { isError?: boolean; content?: { text: string }[] };
-        }>("POST", "/mcp", {
-          auth: bearer(writer),
-          headers: { accept: "application/json, text/event-stream" },
-          body: {
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: {
-              name: "open_issue",
-              arguments: {
-                repo: `acceptance/${R}`,
-                title: `Filed ${Date.now()}`,
-                markdown,
-              },
-            },
-          },
-        });
-        return {
-          error: r.json.result?.isError === true,
-          text: r.json.result?.content?.map((c) => c.text).join("\n") ?? r.text,
-        };
-      };
-      const bare = await open("Something to do.\n");
-      expect(bare.error, bare.text);
-      expect(
-        /hook doneWhen refused refs\/heads\/main/.test(bare.text),
-        bare.text,
-      );
-      const done = await open("Something to do.\n\nDone when: it's done.\n");
-      expect(!done.error, done.text);
-    },
-  );
-  await check(
     "push hooks judge write routes: .githost/register.ts through the files API: a writer's and an admin's, never a src/-only grant's",
     async () => {
       const n = await files(narrow, [
@@ -506,14 +453,7 @@ export async function pushHooks(t: Helpers) {
       });
       eq(
         got.registration?.hooks.map((h) => h.name),
-        [
-          "noteDated",
-          "echo",
-          "thrower",
-          "keepReleases",
-          "doneWhen",
-          "keepRunbooks",
-        ],
+        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
         "registered from the API commit",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -592,14 +532,7 @@ export async function pushHooks(t: Helpers) {
       });
       eq(
         got.registration?.hooks.map((h) => h.name),
-        [
-          "noteDated",
-          "echo",
-          "thrower",
-          "keepReleases",
-          "doneWhen",
-          "keepRunbooks",
-        ],
+        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
         "registered from the granted merge",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -1038,140 +971,6 @@ export async function pushHooks(t: Helpers) {
       );
       // Retired: the pushed job's subrequest ceiling, read from the old gateway's queue audit lines in
       // serve's log; the system logs none, and tests/system/subrequests.ts counts them.
-    },
-  );
-
-  // A `pushed` hook's comment on an issue file is a commit as the repository's mods bot, within
-  // its permissions; that commit sets off no `pushed` hook (by_hook), so a hook can't loop on itself.
-  await check(
-    "pushed hooks comment on an issue file, as a commit that sets off no reaction",
-    async () => {
-      const F = `ph-files-${base}`;
-      await t.mkRepo(F, { admins: [admin.name], writers: [writer.name] });
-      const FV3 = `/api/v3/repos/acceptance/${F}`;
-      const fd = await clone("files-admin", admin, F);
-      write(fd, ".githost/config", "status: STATUS.md\nissues: issues/\n");
-      write(fd, "STATUS.md", "# Files\n");
-      write(fd, "issues/watch.md", "# Watch the builds\n");
-      await git(fd, "add", "-A");
-      await git(fd, "commit", "-qm", "an issue file");
-      expect(
-        (await sh("git", ["push", "-q", "origin", "HEAD:main"], fd)).code === 0,
-        "seed",
-      );
-      let n: number | null = null;
-      for (let i = 0; i < 120 && n === null; i++) {
-        const r = await call<{ number: number; title: string }[]>(
-          "GET",
-          `${FV3}/issues?state=all`,
-          { auth: bearer(admin) },
-        );
-        n =
-          r.status === 200
-            ? (r.json.find((x) => x.title === "Watch the builds")?.number ??
-              null)
-            : null;
-        if (n === null) await new Promise((r) => setTimeout(r, 250));
-      }
-      expect(n !== null, "the issue file has no number");
-      write(
-        fd,
-        ".githost/register.ts",
-        `export function register(on: Function): void {
-  on("push", { paths: ["src/**"] }, function built($: any, e: any) {
-    $.comment({ issue: ${n} }, "built " + e.after.slice(0, 7));
-  });
-  // Runs on every push it sees: it would see the hook's own commit, were there a loop.
-  on("push", function every($: any, e: any) {
-    $.log(e.pusher.name);
-  });
-}
-`,
-      );
-      await git(fd, "add", "-A");
-      await git(fd, "commit", "-qm", "pushed hooks");
-      const reg = await sh("git", ["push", "origin", "HEAD:main"], fd);
-      expect(reg.code === 0, reg.stderr);
-      const wf = await clone("files-writer", writer, F);
-      write(wf, "src/a.ts", "export const a = 1;\n");
-      await git(wf, "add", "-A");
-      await git(wf, "commit", "-qm", "code");
-      const pushed = await sh("git", ["push", "origin", "HEAD:main"], wf);
-      expect(pushed.code === 0, pushed.stderr);
-      const head = (await git(wf, "rev-parse", "HEAD")).trim();
-      type Comment = { body: string; user: { login: string } | null };
-      let said: Comment | undefined;
-      for (let i = 0; i < 240 && said === undefined; i++) {
-        said = (
-          await ok<Comment[]>("GET", `${FV3}/issues/${n}/comments`, {
-            auth: bearer(admin),
-          })
-        ).find((c) => c.body.includes("\n\nbuilt "));
-        if (said === undefined) await new Promise((r) => setTimeout(r, 250));
-      }
-      expect(
-        said !== undefined,
-        `no comment file from the hook: ${JSON.stringify(
-          (
-            await ok<{ runs: unknown[] }>(
-              "GET",
-              `${FV3}/push-hooks?per_page=30`,
-              {
-                auth: bearer(admin),
-              },
-            )
-          ).runs,
-        )}`,
-      );
-      eq(
-        said.body.replace(
-          /^<sub>mod \[built\]\(\S+\) in \S+, on push by /,
-          "<sub>",
-        ),
-        `<sub>${writer.name} · ${admin.name} answers for it</sub>\n\nbuilt ${head.slice(0, 7)}`,
-        "the comment file's text",
-      );
-      eq(said.user?.login, "githost-mods[bot]", "the comment file's author");
-      // The hook's commit is on main, as the repository's mods bot.
-      await git(wf, "fetch", "-q", "origin");
-      const [author, mine] = (
-        await git(wf, "log", "-1", "--format=%an %H", "origin/main")
-      )
-        .trim()
-        .split(" ");
-      eq(author, "githost-mods[bot]", "the comment commit's author");
-      // No loop: give the hook's own push time to reach the queue, then count the reactions.
-      await new Promise((r) => setTimeout(r, 3000));
-      type Run = {
-        hook: string;
-        event: string;
-        after: string;
-        outcome: string;
-      };
-      const runs = (
-        await ok<{ runs: Run[] }>("GET", `${FV3}/push-hooks?per_page=30`, {
-          auth: bearer(admin),
-        })
-      ).runs.filter((r) => r.event === "push");
-      eq(
-        [
-          runs
-            .filter((r) => r.after === head)
-            .map((r) => [r.hook, r.outcome])
-            .sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? "")),
-          runs.filter((r) => r.after === mine).length,
-        ],
-        [
-          [
-            ["built", "pass"],
-            ["every", "pass"],
-          ],
-          0,
-        ],
-        `one reaction each to the writer's push, none to the hook's own commit: ${JSON.stringify(runs)}`,
-      );
-      // Retired: the job's subrequest ceiling (13), from the old gateway's queue audit lines;
-      // tests/system/subrequests.ts counts the system's.
     },
   );
 }

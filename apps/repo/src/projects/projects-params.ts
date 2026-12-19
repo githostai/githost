@@ -1,5 +1,5 @@
 // A grid's and a view page's query as URL parameters, as projects-parse.ts reads them back. Types only
-// besides, so any client (the Projects', the record's file board) can build them without importing the
+// besides, so any client can build them without importing the
 // other's Worker code.
 import type * as Projects from "./projects.ts";
 

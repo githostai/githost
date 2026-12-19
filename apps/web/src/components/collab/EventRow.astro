@@ -12,7 +12,6 @@
  */
 import type { IssueEvent } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
-import { titleOf } from "../../lib/board-order";
 import { commitPath, comparePath, issuePath, pullPath } from "../../lib/format";
 import type { Pushes } from "../../lib/entries";
 import Icon from "../Icon.astro";
@@ -42,8 +41,8 @@ const KINDS: Record<string, IconName | null> = {
   labeled: "tag", unlabeled: "tag", assigned: "person", unassigned: "person", closed: "issue-closed", reopened: "issue-reopened",
   renamed: "pencil", milestoned: "milestone", demilestoned: "milestone", review_requested: "eye", review_request_removed: "eye",
   merged: "git-merge", referenced: "git-commit", "cross-referenced": "comment", head_ref_pushed: "git-commit", head_ref_force_pushed: "git-commit", locked: "lock", unlocked: "unlock", ready_for_review: "eye", convert_to_draft: "git-pull-request-draft",
-  // An issue file's board: moved between columns, reordered within one (a run of them is one row).
-  moved: "table", reordered: "table",
+  // Moved between a board's columns.
+  moved: "table",
   // Sub-issues, on each end: the other issue by number.
   sub_issue_added: "list-unordered", sub_issue_removed: "list-unordered", parent_issue_added: "list-unordered", parent_issue_removed: "list-unordered",
   // Issue dependencies, on each end: the other issue by number.
@@ -93,15 +92,8 @@ const relRef = rel ? `${rel.repo !== undefined ? rel.repo : ""}#${rel.number}` :
 // Retiring an agent hands its open work back to its creator (docs/api/accounts.md): those events
 // carry `handed_from`, and say so rather than read as the retirer assigning themselves.
 const from = e.handed_from;
-// A board move, a reorder, or a run of them (lib/entries.ts fileEntries), in words: columns by
-// their titles. Moved several times and back where it started says so.
-const col = (c: string | null | undefined) => (c ? titleOf(c) : "no column");
-const run = e.run ?? (ev === "moved" ? { from: e.from ?? null, to: e.to ?? null, moves: 1, reordered: false } : { from: null, to: null, moves: 0, reordered: true });
-const boardLine =
-  run.moves === 0 ? (run.reordered ? "reordered this in its project" : "")
-  : run.moves === 1 ? `moved this from ${col(run.from)} to ${col(run.to)}${run.reordered ? ", and reordered it" : ""}`
-  : run.from === run.to ? `moved this ${run.moves} times, back to ${col(run.to)}`
-  : `moved this ${run.moves} times, from ${col(run.from)} to ${col(run.to)}`;
+// A move between a board's columns, by their titles.
+const col = (c: string | null | undefined) => (c ? c.charAt(0).toUpperCase() + c.slice(1) : "no column");
 // In a sentence an agent reads by its own name ("assigned builder-1"): for whom the page says it
 // acts, else the owner its login names. The link and its title keep the full name.
 const said = (u: { login: string }): string | undefined => {
@@ -145,7 +137,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "issue_type_added" && e.issue_type && <>added the <strong>{e.issue_type.name}</strong> type</>}
       {ev === "issue_type_changed" && e.issue_type && <>changed the type from <strong>{e.issue_type.from}</strong> to <strong>{e.issue_type.name}</strong></>}
       {ev === "issue_type_removed" && e.issue_type && <>removed the <strong>{e.issue_type.from ?? "issue"}</strong> type</>}
-      {(ev === "moved" || ev === "reordered") && <>{boardLine}</>}
+      {ev === "moved" && <>moved this from {col(e.from)} to {col(e.to)}</>}
       {ev === "renamed" && <>changed the title from <del>{e.rename?.from}</del>{e.rename?.to && <> to <ins>{e.rename.to}</ins></>}</>}
       {ev === "milestoned" && <>added this to the <strong>{msTitle}</strong> milestone</>}
       {ev === "demilestoned" && <>removed this from the <strong>{msTitle}</strong> milestone</>}

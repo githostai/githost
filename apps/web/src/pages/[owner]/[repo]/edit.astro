@@ -95,7 +95,7 @@ if (posted) {
     const renamed = !creating && "path" in where && where.path !== asked;
     if ("refused" in where) error = where.refused;
     else if ("refused" in target) error = target.refused;
-    else if (bytes.length > MAX_COMMIT_BYTES) error = "That's more than 1 MiB, the most one commit from the page carries. Push it with git instead.";
+    else if (bytes.length > MAX_COMMIT_BYTES) error = "That's more than 1 MB, the most one commit from the page carries. Push it with git instead.";
     else if (!creating && base !== "" && !/^[0-9a-f]{40}$/.test(base)) error = "This page lost track of which version of the file you opened. Copy your text, then open the file again.";
     else if (!renamed && base !== "" && (await blobId(bytes)) === base) error = "Nothing has changed in this file yet.";
     else {
@@ -165,7 +165,7 @@ const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.n
     {stop === "no-branch" ? (
       <Flash variant="attention" title="Pick a branch to edit on.">{branch === "" ? "This repository has no branches yet; push one first." : <>“{branch}” isn't a branch. Changes are made on a branch: <a href={treePath(name, repo.defaultBranch ?? "")}>open the files on {repo.defaultBranch ?? "the default branch"}</a>.</>}</Flash>
     ) : stop !== undefined ? (
-      <Flash variant="attention" title="This file can't be edited here.">{stop === "binary" ? "It's a binary file." : "It's over 1 MiB, too large to edit in the browser."} Change it with git.</Flash>
+      <Flash variant="attention" title="This file can't be edited here.">{stop === "binary" ? "It's a binary file." : "It's over 1 MB, too large to edit in the browser."} Change it with git.</Flash>
     ) : (
       <form method="post" class="stack edit-form" data-edit-form data-was={creating ? "" : asked} data-login={me.name} data-posted={posted ? "" : undefined}>
         {/* Enter in a field commits: a form's first submit button decides, and that would be Edit. */}
