@@ -1109,9 +1109,9 @@ async function linkTenantStatuses(
   ref: Tenant.Ref,
   body: StatusLinks.Linking,
 ): Promise<readonly StatusLinks.Linked[]> {
-  return (
-    await callTenant(access, ref, "POST", "/statuses/links", body)
-  ).json<{ statuses: readonly StatusLinks.Linked[] }>().then((r) => r.statuses);
+  return (await callTenant(access, ref, "POST", "/statuses/links", body))
+    .json<{ statuses: readonly StatusLinks.Linked[] }>()
+    .then((r) => r.statuses);
 }
 
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */

@@ -89,7 +89,10 @@ async function link(
   if (next !== null) return { changed, next: { part, after: next } };
   const { PARTS } = IssuesImportLinksSql;
   const then = PARTS[PARTS.indexOf(part) + 1];
-  return { changed, next: then === undefined ? null : { part: then, after: 0 } };
+  return {
+    changed,
+    next: then === undefined ? null : { part: then, after: 0 },
+  };
 }
 
 export { link };

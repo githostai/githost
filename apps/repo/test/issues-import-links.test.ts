@@ -201,7 +201,10 @@ describe("the paths to issue files, once they're issues", () => {
         ),
       );
       written(access, []);
-      keep(access, said(1, { text: "On issues/a.md", issue: { path: "issues/a.md" } }));
+      keep(
+        access,
+        said(1, { text: "On issues/a.md", issue: { path: "issues/a.md" } }),
+      );
       keep(
         access,
         said(2, {
@@ -213,7 +216,11 @@ describe("the paths to issue files, once they're issues", () => {
       keep(access, said(3, { text: "Reading", issue: { number: 1 } }));
       keep(
         access,
-        said(1, { homeId: OTHER_HOME, text: "On issues/b.md", issue: { number: 2 } }),
+        said(1, {
+          homeId: OTHER_HOME,
+          text: "On issues/b.md",
+          issue: { number: 2 },
+        }),
       );
       const from = { part: "statuses", after: 0 } as const;
       const first = await IssuesImportLinks.link(access, from, T0);

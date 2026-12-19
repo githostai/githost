@@ -65,11 +65,12 @@ function referenceTo(
   for (const folder of foldersOf(place.path)) {
     const file = from(folder, path);
     const n = file === undefined ? undefined : numberOf(place.repo, file);
-    if (n !== undefined) return (place.named ? place.repo : "") + "#" + String(n);
+    if (n !== undefined)
+      return (place.named === true ? place.repo : "") + "#" + String(n);
   }
   // `owner/name/path`: a file in another repository.
-  const [owner, name, ...rest] = path.split("/");
-  if (!owner || !name || rest.length === 0) return undefined;
+  const [owner = "", name = "", ...rest] = path.split("/");
+  if (owner === "" || name === "" || rest.length === 0) return undefined;
   const repo = owner + "/" + name;
   const n = numberOf(repo, rest.join("/"));
   return n === undefined ? undefined : repo + "#" + String(n);

@@ -105,9 +105,7 @@ describe("a Markdown link", () => {
   });
 
   it("keeps code in its words", () => {
-    expect(link("[what `zoom` does](tiles.md)")).toBe(
-      "what `zoom` does (#12)",
-    );
+    expect(link("[what `zoom` does](tiles.md)")).toBe("what `zoom` does (#12)");
   });
 
   it("to anything else stays whole, whatever its words are", () => {
@@ -121,7 +119,10 @@ describe("what stays as written", () => {
   it.each([
     ["no text", ""],
     ["a path with no number", "projects/maps/issues/gone.md and README.md"],
-    ["a path that climbs out of the repository", "../../../../issues/launch.md"],
+    [
+      "a path that climbs out of the repository",
+      "../../../../issues/launch.md",
+    ],
     ["inline code", "`parent: /issues/launch.md`"],
     ["a fenced block", "```sh\ncat issues/launch.md\n```"],
     ["a URL", "https://example.com/issues/launch.md"],
