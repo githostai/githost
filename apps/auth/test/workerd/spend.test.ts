@@ -2850,7 +2850,7 @@ describe("a funding named by its Idempotency-Key", () => {
   const budgetOf = async (id: number): Promise<number | null> =>
     (await stateOf(id)).budget;
 
-  it("a person's, asked again, applies once and answers as the first did; another amount under it is 422", async () => {
+  it("a person's, asked again, applies once and answers with the budget as it stands; another amount under it is 422", async () => {
     await world();
     await funded(1_000_000);
     const fund = async (amount: number, key: string) =>
@@ -2860,14 +2860,17 @@ describe("a funding named by its Idempotency-Key", () => {
       });
     const first = await fund(500_000, "retry-1");
     expect(first.status).toBe(200);
-    const again = await fund(500_000, "retry-1");
-    expect(again.status).toBe(200);
-    expect(again.body).toEqual({ ...(first.body as object), replayed: true });
-    expect(await budgetOf(ACCOUNTS.agent)).toBe(1_500_000);
     expect((await fund(700_000, "retry-1")).status).toBe(422);
     expect(await budgetOf(ACCOUNTS.agent)).toBe(1_500_000);
     // Another key is another funding.
     expect((await fund(500_000, "retry-2")).status).toBe(200);
+    const again = await fund(500_000, "retry-1");
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({
+      state: await stateOf(ACCOUNTS.agent),
+      resumed: false,
+      replayed: true,
+    });
     expect(await budgetOf(ACCOUNTS.agent)).toBe(2_000_000);
     expect(
       (

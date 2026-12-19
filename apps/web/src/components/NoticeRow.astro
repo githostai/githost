@@ -30,8 +30,10 @@ interface Props {
   also?: readonly Inbox.Thread[];
   /** The reader's own agents by their short names, in words githost wrote ("scout", not "ines/scout"). */
   short?: (text: string) => string;
+  /** Its repository has since been archived: it says so, and asks nothing. */
+  archived?: boolean;
 }
-const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x } = Astro.props;
+const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false } = Astro.props;
 /** Done takes this many of a folded line's threads at once, newest first: a fixed number of calls. */
 const DONE_AT_ONCE = 6;
 const times = also.length + 1;
@@ -162,7 +164,7 @@ const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
  */
 const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null ? readyKindOf(t.reason) : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = notice ? askOf(t.subject) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
+const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>
@@ -185,6 +187,7 @@ const ask = notice ? askOf(t.subject) : t.tier === "ready_for_you" && t.reposito
       {kind === undefined && t.actor && <span class="n-dot n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {t.retired_mention && <span class="n-dot">meant for {t.retired_mention.login}, since retired</span>}
       {place !== null && <span class="n-dot n-where">{place}</span>}
+      {archived && <span class="n-dot">Repository archived</span>}
       {at > 0 && <span class="n-dot"><Time at={at} /></span>}
     </p>
   </div>
