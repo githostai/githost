@@ -541,10 +541,7 @@ function setSelectedAgents(
   chosenPerAgent(name);
   context.storage.transactionSync(() => {
     CodespacesSql.setSelectedAgents(context.sql, name, agentIds);
-    context.sql.exec(
-      "UPDATE codespaces_secrets SET agents = 'selected' WHERE name = ?",
-      name,
-    );
+    CodespacesSql.useSelectedAgents(context.sql, name);
   });
 }
 
