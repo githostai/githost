@@ -144,7 +144,7 @@ const boardData =
         const rows = cell?.rows ?? [];
         const gapAt = g !== undefined && gap !== undefined && gap.group === g.key && gap.column === c.key ? Math.min(PER_CELL, rows.length) : -1;
         return (
-          <section class="pj-slot" id={`pj-colbox-${ci}`} aria-labelledby={id}>
+          <section class="pj-slot" id={`pj-colbox-${ci}`} aria-labelledby={id} data-filled={rows.length > 0 ? "" : undefined}>
             <div class="pj-col" data-pj-drop={moves === undefined ? undefined : ""}>
               <div class="pj-col-top"><h2 id={id} class="pj-col-h" title={described(c) ? (c.description ?? undefined) : undefined}>
                 {c.color !== null && <OptionDot color={c.color} />}
