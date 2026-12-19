@@ -347,6 +347,26 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "fund",
     );
   });
+  void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
+    const stopped = (detail: string | null) =>
+      toldOf({
+        moment: "ended",
+        why: "stopped",
+        until: null,
+        detail,
+        by: null,
+      });
+    for (const detail of [
+      "stopped, not confirmed: its runner didn't answer within 25 minutes",
+      "stopped; its runner didn't finish stopping within the hour",
+    ])
+      assert.deepEqual(stopped(detail), {
+        words:
+          "was stopped, but may still be running: nothing confirmed it ended",
+        act: "look",
+      });
+    assert.equal(stopped(null).words, null);
+  });
   void it("never says lease, container or machine", () => {
     for (const text of [
       "every container is in use",
