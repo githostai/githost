@@ -1,31 +1,23 @@
 // Home's "What comes first": the top of the order the person's work is actually in, each card with
-// who's on it. githost prescribes no shape of Project: a program may keep
-// its order in a Project at the organization or the user, or on a repository's own board. So Home
-// starts from the work: the issues the agents' newest words name. The Projects those issues are
-// items of come first, each read in its own order (its items' positions, GitHub's POSITION); a
-// repository whose named issues are on no Project gives its own board's order, by its ranks
-// (lib/board-order.ts).
+// who's on it. The order is a Project's, and githost prescribes no shape of Project, so Home starts
+// from the work: the issues the agents' newest words name. The Projects those issues are items of are
+// shown, each in its own order (its items' positions, GitHub's POSITION).
 //
 // Bounds, in subrequests: which Projects the named issues are on, one read per repository (at most
-// ORDER_REPOS, together); then one read per order shown (at most ORDERS_SHOWN, together): a
-// Project's first page of items, or a repository's board. Neither grows with the number of agents,
-// issues or Projects. An order the viewer can't read (403, 404) is left out.
+// ORDER_REPOS, together); then a Project's first page of items, one read per order shown (at most
+// ORDERS_SHOWN, together). Neither grows with the number of agents, issues or Projects. What the viewer
+// may not read (403, 404) is left out, and never said to be missing (./order-cards.ts noOrder).
 
 import { HttpError } from "@githost/lib/http-error";
-import type * as Record_ from "@githost/repo/record";
 import * as ProjectItemsClient from "@githost/repo/project-items-client";
 import * as ProjectsClient from "@githost/repo/projects-client";
-import * as RecordClient from "@githost/repo/record-client";
-import { inRankOrder } from "../board-order";
-import { issuePath } from "../format";
-import { boardPath, issueFilePath } from "../record";
 import { onProject } from "../projects/on-project";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
 import type { AgentSaid } from "./agents";
-import { ORDER_CARDS, projectOrder, type Order } from "./order-cards";
+import { noOrder, projectOrder, type Order, type Orders } from "./order-cards";
 
-export { ORDER_CARDS, onCard, type Order, type OrderCard } from "./order-cards";
+export { onCard, type OrderCard, type Orders } from "./order-cards";
 
 /** The repositories whose named issues Home asks after. */
 export const ORDER_REPOS = 2;
@@ -48,14 +40,15 @@ export function orderRepos(agents: readonly AgentSaid[]): NamedRepo[] {
   >();
   for (const a of agents) {
     const i = a.said?.issue;
-    if (i === undefined || i === null) continue;
+    // Only a numbered issue can be on a Project.
+    if (i === undefined || i === null || !("number" in i)) continue;
     const at = named.get(i.repoId) ?? {
       repo: i.repo,
       n: 0,
       numbers: new Set<number>(),
     };
     at.n += 1;
-    if ("number" in i) at.numbers.add(i.number);
+    at.numbers.add(i.number);
     named.set(i.repoId, at);
   }
   return [...named]
@@ -70,19 +63,6 @@ export function orderRepos(agents: readonly AgentSaid[]): NamedRepo[] {
     }));
 }
 
-/** Whether a card's own schema, or the page's, says it's closed. */
-function openCards(board: Record_.Board | null): Record_.Card[] {
-  const schema = board?.schema ?? null;
-  if (board === null || schema === null) return [];
-  return board.columns
-    .flatMap((c) => c.cards)
-    .filter((c) =>
-      c.schema === null
-        ? c.column === null || c.column !== schema.closed
-        : c.state === null || c.state !== c.schema.states.at(-1),
-    );
-}
-
 /** Not the viewer's to read, or gone: nothing from it. */
 const unread =
   <T>(fallback: T) =>
@@ -92,52 +72,23 @@ const unread =
     throw e;
   };
 
-/** A repository's board, ranked, as cards. */
-function boardOrder(
-  r: NamedRepo,
-  board: Awaited<ReturnType<typeof RecordClient.readBoard>> | null,
-): Order | undefined {
-  const ranked = inRankOrder(openCards(board));
-  if (ranked.length === 0) return undefined;
-  return {
-    key: `r${r.repoId}`,
-    name: r.repo,
-    href: boardPath(r.repo),
-    cards: ranked.slice(0, ORDER_CARDS).map((c) => ({
-      href:
-        c.number !== null
-          ? issuePath(r.repo, c.number)
-          : issueFilePath(r.repo, c.path),
-      repoId: r.repoId,
-      number: c.number ?? undefined,
-      path: c.number === null ? c.path : undefined,
-      title: c.title,
-      state: c.state ?? undefined,
-      assignees: c.assignees,
-    })),
-    more: Math.max(0, ranked.length - ORDER_CARDS),
-  };
-}
-
-/** The top of each order the named work is in: Projects first, then repositories' own boards. */
+/** The top of each Project the named work is in, or why there's none to show. */
 export async function readOrders(
   s: Services,
   repos: readonly NamedRepo[],
-): Promise<Order[]> {
-  // Which Projects the named issues are items of: one read per repository.
+): Promise<Orders> {
+  // Which Projects the named issues are items of: one read per repository, null where it isn't theirs.
   const held = await Promise.all(
     repos.map((r) =>
-      r.numbers.length === 0
-        ? Promise.resolve<readonly ProjectItemsClient.ProjectHolding[]>([])
-        : onRepo(s, "projects of issues", (a) =>
-            ProjectItemsClient.projectsOf(a, r.repoId, r.numbers),
-          ).catch(unread<readonly ProjectItemsClient.ProjectHolding[]>([])),
+      onRepo(s, "projects of issues", (a) =>
+        ProjectItemsClient.projectsOf(a, r.repoId, r.numbers),
+      ).catch(unread(null)),
     ),
   );
   // The Projects holding the most named issues, across the repositories.
   const counts = new Map<number, number>();
   for (const page of held)
-    for (const h of page)
+    for (const h of page ?? [])
       counts.set(
         h.projectId,
         (counts.get(h.projectId) ?? 0) + h.numbers.length,
@@ -146,36 +97,30 @@ export async function readOrders(
     .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] - b[0]))
     .slice(0, ORDERS_SHOWN)
     .map(([id]) => id);
-  // A repository none of whose named issues is on a Project: its own board, while room is left.
-  const boards = repos
-    .filter((_r, i) => (held[i] ?? []).length === 0)
-    .slice(0, ORDERS_SHOWN - projects.length);
-  const [fromProjects, fromBoards] = await Promise.all([
-    Promise.all(
-      projects.map((id) =>
-        onProject(s, "project items", (a) =>
-          ProjectsClient.items(a, id, {
-            archived: "no",
-            first: PROJECT_ITEMS_READ,
-            after: undefined,
-            texts: false,
-          }),
-        )
-          .then(projectOrder)
-          .catch(unread(undefined)),
-      ),
+  const read = await Promise.all(
+    projects.map((id) =>
+      onProject(s, "project items", (a) =>
+        ProjectsClient.items(a, id, {
+          archived: "no",
+          first: PROJECT_ITEMS_READ,
+          after: undefined,
+          texts: false,
+        }),
+      )
+        .then(projectOrder)
+        .catch(unread(undefined)),
     ),
-    Promise.all(
-      boards.map((r) =>
-        onRepo(s, "repo board", (a) =>
-          RecordClient.readBoard(a, r.repoId, { project: "" }),
-        )
-          .then((b) => boardOrder(r, b))
-          .catch(unread(undefined)),
-      ),
-    ),
-  ]);
-  return [...fromProjects, ...fromBoards].filter(
-    (o): o is Order => o !== undefined,
   );
+  const shown = read.filter((o): o is Order => o !== undefined);
+  return shown.length > 0
+    ? { shown }
+    : {
+        shown,
+        none: noOrder(
+          repos.flatMap((r, i) => {
+            const on = held[i];
+            return on == null ? [] : [{ repo: r.repo, projects: on.length }];
+          }),
+        ),
+      };
 }
