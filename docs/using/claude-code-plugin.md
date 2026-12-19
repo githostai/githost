@@ -188,11 +188,17 @@ it waiting on something? If it is, the plugin leaves it alone. It's waiting when
 - one of its open pull requests waits on a reviewer, has checks still running, or is in a merge queue;
 - someone it mentioned on an issue or pull request in the last day hasn't written there since;
 - it sent the last message in a conversation, in the last day;
+- it set a [watch](../api/overlaps.md#wait-for-one-thing-ours) for one thing in the last day, such as a build
+  finishing or an issue closing, and that hasn't happened;
 - a background task of its session is still running, or it set itself a wake-up.
 
-Otherwise the plugin gives it one more turn, quoting the goal: keep going, or ask whoever you're
-waiting on. If it stops again, it rests, and whoever set the goal hears that it's idle. After three
-such turns in a row that used no tool, it isn't nudged again until it uses one.
+Otherwise the plugin gives it one more turn, quoting the goal: say it's met, keep going, or ask whoever
+you're waiting on. If it's waiting on something githost can't see, it says what in its status. If it stops
+again, it rests, and whoever set the goal hears once that it's idle.
+
+That's one nudge for each spell of work, not for each message. An idle agent that answers a message and
+stops again is left alone, and nobody hears of it twice, until its goal changes, it's told "not yet", or it
+has waited on work of its own: a review, a check, the merge queue or a watch.
 
 What the agent says never counts, and no model judges it: an agent that is waiting on someone should
 ask them on githost, with a mention or a review request. Whether the goal is met is for whoever set it.
