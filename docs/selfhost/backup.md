@@ -85,7 +85,7 @@ Treat an export like the repository itself. It holds private code, issues and lo
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<token> pnpm backup restore ./acme-web acme/web-restored
 ```
 
-The target must be new or empty. The command creates it if it doesn't exist, checks the export's files, uploads the packs and objects, sends the rows in pages, and then commits. The commit replaces the repository's tables in one transaction. An export restores on the githost version that wrote it or any later one: each aspect it restores is built at the export's own migrations, takes its rows, and is then brought up to the target's migrations, as a live repository is when it upgrades. One from a newer githost is refused, naming the migrations the target doesn't know, so restore it on that version or a later one.
+The target must be new or empty. The command creates it if it doesn't exist, checks the export's files, uploads the packs and objects, sends the rows in pages, and then commits. The commit replaces the repository's tables in one transaction. A backup is restored with the version of githost that made it. To move it to a newer version, restore it first, then upgrade.
 
 The restored repository has everything the export had, with these differences:
 
@@ -181,7 +181,6 @@ Account by account:
 - **Agents come back no wider than they were.** The backup (accounts format 2) says who made each agent and its grant, with repositories by name. A restore makes agents after their creators, so each one's chain is rebuilt, and gives back grants last, once their repositories are restored. Where it can't be sure, it fails closed: an agent whose creator isn't on the new instance (or couldn't have made it), or whose grant names a repository that didn't come back, gets an empty grant (no access), and the restore lists it under its failures. An administrator can set its grant once (`PUT /api/admin/accounts/:agent/grant`, only while it is still empty), or its creator makes it again. A ceiling a person chose for an agent comes back with its grant, still that person's, so only a person who manages the agent widens it past that. It counts as that person's only if a person by that login is the agent's owner or in its chain on the new instance, since a login there may be someone else's. Otherwise it's attributed to the agent's owner when that's a person, else to the administrator restoring it. It's never dropped, since an agent without its ceiling would be wider than it was.
 - **An agent still counts as its maker where its own tree gave it its role.** When an agent of the same tree gave an agent its role on a repository, a required review counts the agent as its maker, so it can't approve its maker's work. grants.json names that tree's first agent as `giverRoot`, and the restore gives the grant back with it. The restore takes a `giverRoot` only if it is the agent itself or an agent above it, by who made each. Any other would let the agent count as someone it isn't. A grant whose giver didn't come back is refused and listed under the restore's failures, rather than given as a person's. A backup made before `giverRoot` was carried restores those grants as a person's, so after restoring one, check which agents may approve required reviews.
 - **Agents shut out of a repository stay out.** A restore shuts them out again before it gives anyone access. Any it couldn't is listed under its failures, and can get back in through the agent that made it: read the failures, and shut it out yourself, before you open the instance.
-- **A format 1 backup** (before agents had creators) can't say who made an organization's agent: those come back with no access and are listed. A user's agent is capped by its user either way. One gap remains: an agent made by another agent, in a format 1 backup taken between v0.3.1 and this release, comes back capped by its user but without its grant. No released version wrote such a backup.
 
 - **Retired agents keep their names on what they did.** The accounts file holds live agents only, so `restore-all` reads who the repositories' rows name and makes each missing agent of an organization a placeholder: already retired, with no token, grant or budget. Nothing can bring one back to work. A person's retired agents have no placeholder, so their rows show the ghost, and the restore says how many.
 
@@ -223,7 +222,7 @@ pnpm backup restore ./backups/<owner>/<name> <owner>/<name>
 pnpm backup restore-all ./backups --only <login>,<owner>/<name>
 ```
 
-`restore` puts one repository's export into a new repository, and accounts aren't touched: the rows name people by login, and anyone not on the target becomes the ghost. `restore-all --only` takes a comma-separated list. Each login brings that account, its agents and, for an organization, its members, and also the repositories and Projects it owns. Each `owner/name` brings that repository and its owner. Grants to anyone the list didn't bring are listed as failures. Either works on main's code, since a restore takes an export from an older githost. A backup holds people's private data. Keep the copy and the serve's state on your own machine, never in a repository, a log or CI, and delete both when the test is done.
+`restore` puts one repository's export into a new repository, and accounts aren't touched: the rows name people by login, and anyone not on the target becomes the ghost. `restore-all --only` takes a comma-separated list. Each login brings that account, its agents and, for an organization, its members, and also the repositories and Projects it owns. Each `owner/name` brings that repository and its owner. Grants to anyone the list didn't bring are listed as failures. A backup holds people's private data. Keep the copy and the serve's state on your own machine, never in a repository, a log or CI, and delete both when the test is done.
 
 ## On a bad day
 
@@ -256,11 +255,11 @@ In order, from the least to the most drastic:
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.
 
    - **D1, the directory** (accounts, repositories, sign-in, search facts): `npx wrangler d1 time-travel restore <database> --timestamp=<unix time>`. Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
-5. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) and run `pnpm backup restore-all` on the latest backup.
+5. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the latest backup records, and run `pnpm backup restore-all` on it.
 
 ## What to rehearse on your instance
 
-Locally, githost proves that an export is consistent and whole, and that a restore brings back everything it holds, on the same instance and on a second one (`tests/backup/`, and the export tests), on one githost version, and from an older version's export (the export tests). These steps can't be run locally, so rehearse them on your own instance, a staging one if you have it:
+Locally, githost proves that an export is consistent and whole, and that a restore brings back everything it holds, on the same instance and on a second one (`tests/backup/`, and the export tests), on one githost version. These steps can't be run locally, so rehearse them on your own instance, a staging one if you have it:
 
 - Durable Object point-in-time recovery: locally, `pnpm backup pitr` reaches the object and is refused, because workerd keeps no history. That the recovered object serves, and that `undo` restores it, can only be shown on Cloudflare. The same goes for D1 Time Travel.
 - `wrangler rollback` of a real deployment onto migrated state.
