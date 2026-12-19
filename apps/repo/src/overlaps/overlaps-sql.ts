@@ -6,7 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/overlaps/0001-branches.sql";
 import migration0002 from "../../migrations/overlaps/0002-pushed.sql";
 import migration0003 from "../../migrations/overlaps/0003-separator.sql";
-import type * as Overlaps from "./overlaps.ts";
+import * as Overlaps from "./overlaps.ts";
 
 const overlapsMigrations: readonly Migration[] = [
   { aspect: "overlaps", version: 1, name: "branches", sql: migration0001 },
@@ -58,6 +58,101 @@ function fromRow(r: RowSql): Overlaps.Row {
   };
 }
 
+// The PAGE + 1 most recently pushed rows, kept in memory while the object is awake: a push's answer,
+// a commit's, a hook's e.work and each pull request's check all read them, and only this file writes
+// them. A write never changes the copy. It names the branch it touched, and the next read takes that
+// one row again by its key. It's taken again at each read until the write's transaction has ended
+// (transactionSync runs whole before any microtask), so a copy never outlives a rollback.
+
+interface Kept {
+  /** Newest pushed first, at most PAGE + 1: the whole table when it's fewer. Undefined: to be read. */
+  rows: readonly Overlaps.Row[] | undefined;
+  /** The branches written since they were last read, and whether that write's transaction has ended. */
+  readonly touched: Map<string, boolean>;
+}
+
+const KEPT_ROWS = Overlaps.PAGE + 1;
+/** More branches touched than this (a push of many) and the page is read again whole. */
+const TOUCHED_MAX = 20;
+
+const keptBy = new WeakMap<SqlStorage, Kept>();
+
+function keptOf(sql: SqlStorage): Kept {
+  let kept = keptBy.get(sql);
+  if (kept === undefined) {
+    kept = { rows: undefined, touched: new Map() };
+    keptBy.set(sql, kept);
+  }
+  return kept;
+}
+
+/** Forget `sql`'s copy: its storage was wiped, or a test wrote the table itself. */
+function forgetKept(sql: SqlStorage): void {
+  keptBy.delete(sql);
+}
+
+/** Branch `ref`'s row was written, or deleted. */
+function touch(sql: SqlStorage, ref: string): void {
+  const { touched } = keptOf(sql);
+  touched.set(ref, false);
+  queueMicrotask(() => {
+    if (touched.has(ref)) touched.set(ref, true);
+  });
+}
+
+/** Newest pushed first, then by ref, as overlap_branches_pushed's reads are. */
+const newestFirst = (a: Overlaps.Row, b: Overlaps.Row): number =>
+  b.pushedAt - a.pushedAt || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
+
+/**
+ * `rows` with each touched branch as it stands now; undefined when the page can't be told from them:
+ * it was full and has lost a row, so one that was past its end belongs in it.
+ */
+function caughtUp(
+  sql: SqlStorage,
+  rows: readonly Overlaps.Row[],
+  touched: ReadonlyMap<string, boolean>,
+): readonly Overlaps.Row[] | undefined {
+  if (touched.size === 0) return rows;
+  const end = rows.length < KEPT_ROWS ? undefined : rows.at(-1);
+  const now = rows.filter((r) => !touched.has(r.ref));
+  for (const ref of touched.keys()) {
+    const row = selectBranch(sql, ref);
+    if (row !== undefined && (end === undefined || newestFirst(row, end) <= 0))
+      now.push(row);
+  }
+  if (end !== undefined && now.length < KEPT_ROWS) return undefined;
+  return now.sort(newestFirst).slice(0, KEPT_ROWS);
+}
+
+/**
+ * The PAGE + 1 most recently pushed open branches, newest first: what the synchronous reads compare
+ * with. From the copy: a row read for each branch written since, and the page itself once a wake.
+ */
+function selectRecent(sql: SqlStorage): readonly Overlaps.Row[] {
+  const kept = keptOf(sql);
+  const { touched } = kept;
+  const rows =
+    (kept.rows === undefined || touched.size > TOUCHED_MAX
+      ? undefined
+      : caughtUp(sql, kept.rows, touched)) ?? readRecent(sql);
+  kept.rows = rows;
+  for (const [ref, ended] of touched) if (ended) touched.delete(ref);
+  return rows;
+}
+
+function readRecent(sql: SqlStorage): Overlaps.Row[] {
+  return sql
+    .exec<RowSql>(
+      "SELECT " +
+        COLUMNS +
+        " FROM overlap_branches ORDER BY pushed_at DESC, ref LIMIT ?",
+      KEPT_ROWS,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
 /** Pull request `number`'s row, if it has one. One read through overlap_branches_pull. */
 function selectByPull(
   sql: SqlStorage,
@@ -72,12 +167,21 @@ function selectByPull(
   return r === undefined ? undefined : fromRow(r);
 }
 
-/** The rows after `after` by ref, at most `limit`: a page of the open branches' rows. */
+/**
+ * The rows after `after` by ref, at most `limit`: a page of the open branches' rows. From the copy
+ * when it holds them all.
+ */
 function selectPage(
   sql: SqlStorage,
   after: string,
   limit: number,
 ): Overlaps.Row[] {
+  const recent = selectRecent(sql);
+  if (recent.length < KEPT_ROWS)
+    return recent
+      .filter((r) => r.ref > after)
+      .sort((a, b) => (a.ref < b.ref ? -1 : 1))
+      .slice(0, limit);
   return sql
     .exec<RowSql>(
       "SELECT " +
@@ -100,11 +204,14 @@ function putMeasure(
   row: Omit<Overlaps.Row, "listed">,
 ): boolean {
   if (row.pull !== null)
-    sql.exec(
-      "UPDATE overlap_branches SET pull = NULL WHERE pull = ? AND ref != ?",
-      row.pull,
-      row.ref,
-    );
+    for (const other of sql
+      .exec<{ ref: string }>(
+        "UPDATE overlap_branches SET pull = NULL WHERE pull = ? AND ref != ? RETURNING ref",
+        row.pull,
+        row.ref,
+      )
+      .toArray())
+      touch(sql, other.ref);
   const changed = sql
     .exec(
       "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, wide, pull, pushed_at, agent_id, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
@@ -125,7 +232,9 @@ function putMeasure(
       row.ownerId,
     )
     .toArray();
-  return changed.length > 0;
+  if (changed.length === 0) return false;
+  touch(sql, row.ref);
+  return true;
 }
 
 /** Branch `ref`'s row, if it has one. One read by key. */
@@ -139,19 +248,6 @@ function selectBranch(sql: SqlStorage, ref: string): Overlaps.Row | undefined {
   return r === undefined ? undefined : fromRow(r);
 }
 
-/** The `limit` most recently pushed open branches, newest first: the synchronous reads' page. */
-function selectRecent(sql: SqlStorage, limit: number): Overlaps.Row[] {
-  return sql
-    .exec<RowSql>(
-      "SELECT " +
-        COLUMNS +
-        " FROM overlap_branches ORDER BY pushed_at DESC, ref LIMIT ?",
-      limit,
-    )
-    .toArray()
-    .map(fromRow);
-}
-
 /** Branch `ref` deleted, or its work all in the default branch (at `headOid`, if given): its row goes. What it held, if anything. */
 function deleteBranch(
   sql: SqlStorage,
@@ -162,6 +258,7 @@ function deleteBranch(
   if (row === undefined || (headOid !== undefined && row.headOid !== headOid))
     return undefined;
   sql.exec("DELETE FROM overlap_branches WHERE ref = ?", ref);
+  touch(sql, ref);
   return row;
 }
 
@@ -188,6 +285,7 @@ function keepMeasured(
     text,
     wide,
   );
+  touch(sql, ref);
 }
 
 /** What `ref`'s last check named; written only when it changed. */
@@ -203,6 +301,7 @@ function setListed(
     ref,
     json,
   );
+  touch(sql, ref);
 }
 
 /**
@@ -224,6 +323,7 @@ function releasePull(
       "UPDATE overlap_branches SET pull = NULL, listed = '[]' WHERE ref = ?",
       row.ref,
     );
+  touch(sql, row.ref);
   return [...row.listed];
 }
 
@@ -251,6 +351,7 @@ export {
   putMeasure,
   selectBranch,
   selectRecent,
+  forgetKept as forget,
   deleteBranch,
   keepMeasured,
   setListed,

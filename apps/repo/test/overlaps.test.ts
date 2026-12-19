@@ -3,9 +3,10 @@
 // githost[bot], neutral either way; the first of two pull requests hears of the second without a
 // push; a merge takes its row away and the other's check stops naming it; one line of work never
 // overlaps; past a page the check goes on in a queued step; a measure unchanged writes nothing.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { GITHOST_ID } from "@githost/directory/read";
 import type { CodeActions } from "@githost/engine/contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import type * as Ci from "../src/ci/ci.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -426,6 +427,7 @@ describe("overlaps: the check run on pull requests", () => {
           D,
           i === 149 ? "hot.ts" : "cold" + String(i) + ".ts",
         );
+      OverlapsSql.forget(access.context.sql);
       const n = openPull(access, "zz-mine", B);
       await compute(access, n);
       expect(checkAt(access, B)).toBeUndefined();
@@ -844,7 +846,109 @@ function fill(access: Repo.ContextAccess, n: number): void {
       D,
       T0 + 100 + i,
     );
+  OverlapsSql.forget(access.context.sql);
 }
+
+describe("overlaps: the page kept in memory", () => {
+  const rowAt = (ref: string, pushedAt: number) => ({
+    ref: "refs/heads/" + ref,
+    baseRef: "main",
+    headOid: B,
+    paths: [ref + ".ts"],
+    wide: null,
+    pull: null,
+    pushedAt,
+    agentId: AGENT,
+    ownerId: null,
+  });
+  /** The page as the table has it, read afresh, and what's kept: always the same. */
+  const same = (sql: SqlStorage): void => {
+    const kept = OverlapsSql.selectRecent(sql);
+    const refs = sql
+      .exec<{ ref: string }>(
+        "SELECT ref FROM overlap_branches ORDER BY pushed_at DESC, ref LIMIT ?",
+        Overlaps.PAGE + 1,
+      )
+      .toArray()
+      .map((r) => r.ref);
+    expect(kept.map((r) => r.ref)).toEqual(refs);
+    for (const r of kept)
+      expect(r).toEqual(OverlapsSql.selectBranch(sql, r.ref));
+  };
+
+  it("is read once, then a row for each branch written since", async () => {
+    await withCollab(async (access) => {
+      const { sql, storage } = access.context;
+      for (let i = 0; i < 60; i++)
+        OverlapsSql.putMeasure(sql, rowAt("b" + String(i), i));
+      await Promise.resolve();
+      OverlapsSql.selectRecent(sql);
+      const read = (act: () => void): number => {
+        const query = vi.spyOn(sql, "exec");
+        act();
+        const n = query.mock.calls.length;
+        query.mockRestore();
+        return n;
+      };
+      expect(read(() => OverlapsSql.selectRecent(sql))).toBe(0);
+      expect(read(() => OverlapsSql.selectPage(sql, "", 10))).toBe(0);
+      storage.transactionSync(() => {
+        OverlapsSql.putMeasure(sql, rowAt("b7", 900));
+      });
+      await Promise.resolve();
+      expect(read(() => OverlapsSql.selectRecent(sql))).toBe(1);
+      expect(read(() => OverlapsSql.selectRecent(sql))).toBe(0);
+      expect(OverlapsSql.selectRecent(sql)[0]?.ref).toBe("refs/heads/b7");
+      same(sql);
+    });
+  });
+
+  it("holds nothing a transaction rolled back, though it was read inside it", async () => {
+    await withCollab(async (access) => {
+      const { sql, storage } = access.context;
+      OverlapsSql.putMeasure(sql, rowAt("stays", 1));
+      OverlapsSql.putMeasure(sql, rowAt("moves", 2));
+      await Promise.resolve();
+      same(sql);
+      expect(() =>
+        storage.transactionSync(() => {
+          OverlapsSql.putMeasure(sql, rowAt("never", 9));
+          OverlapsSql.putMeasure(sql, rowAt("moves", 10));
+          OverlapsSql.deleteBranch(sql, "refs/heads/stays");
+          same(sql);
+          throw new Error("rolled back");
+        }),
+      ).toThrow("rolled back");
+      same(sql);
+      await Promise.resolve();
+      same(sql);
+      expect(OverlapsSql.selectRecent(sql).map((r) => r.ref)).toEqual([
+        "refs/heads/moves",
+        "refs/heads/stays",
+      ]);
+    });
+  });
+
+  it("is the newest of more than a page, as branches come, move and go", async () => {
+    await withCollab(async (access) => {
+      const { sql } = access.context;
+      for (let i = 0; i < Overlaps.PAGE + 30; i++)
+        OverlapsSql.putMeasure(sql, rowAt("b" + String(i), i));
+      same(sql);
+      await Promise.resolve();
+      // One in the page goes, so one past its end comes in.
+      OverlapsSql.deleteBranch(sql, "refs/heads/b100");
+      same(sql);
+      // One past its end is pushed, and one is changed where it stands.
+      OverlapsSql.putMeasure(sql, rowAt("b3", 900));
+      OverlapsSql.keepMeasured(sql, "refs/heads/b5", B, ["new.ts"], null);
+      OverlapsSql.keepMeasured(sql, "refs/heads/b90", B, ["new.ts"], null);
+      same(sql);
+      await Promise.resolve();
+      same(sql);
+    });
+  });
+});
 
 describe("overlaps: asked for", () => {
   it("by path: every open branch changing it, newest first, with its pull request and who pushed it", async () => {
@@ -1117,6 +1221,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
         "UPDATE overlap_branches SET pushed_at = ? WHERE ref = 'refs/heads/nav'",
         T0 - Overlaps.OPEN_MS - 1,
       );
+      OverlapsSql.forget(access.context.sql);
       push(access, "main", B, changed(["CLAUDE.md"]), false, person);
       await drainWatched(access);
       expect(notices(access, AGENT3)).toEqual([]);

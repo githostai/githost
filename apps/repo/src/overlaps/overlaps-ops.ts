@@ -845,9 +845,9 @@ interface Recent {
   readonly older: boolean;
 }
 
-/** ≤ PAGE + 1 rows read, whatever the number open. */
+/** ≤ PAGE + 1 rows read, once a wake; after that, one for each branch written since (overlaps-sql.ts). */
 function recentOf(context: Repo.Context): Recent {
-  const rows = OverlapsSql.selectRecent(context.sql, Overlaps.PAGE + 1);
+  const rows = OverlapsSql.selectRecent(context.sql);
   const main = HEADS + context.entity.defaultBranch;
   return {
     // A branch made the default keeps its row until it moves or goes: no longer work in progress.
