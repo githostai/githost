@@ -1,5 +1,5 @@
 // The show_project view: where a project stands, read-only. Its status's opening, its plan's
-// outline, the board's counts and who's on Doing, and what changed since the person last looked.
+// outline, and what changed since the person last looked.
 // "Mark seen" is the person's own tap (view_mark_seen); drawing the view marks nothing.
 import { connect, type Bridge, type ToolResult } from "./bridge.ts";
 import { el, isRecord, link, said, say, text } from "./view-kit.ts";
@@ -32,36 +32,6 @@ function show(host: Bridge, r: ToolResult): void {
     const ol = el("ol", "pj-outline small");
     for (const o of outline) ol.append(el("li", "", o));
     parts.push(el("h2", "pj-h", "Plan"), ol);
-  }
-  if (isRecord(s.board) && Array.isArray(s.board.columns)) {
-    const counts = s.board.columns
-      .filter(isRecord)
-      .map(
-        (c) =>
-          `${text(c.value) !== "" ? text(c.value) : "No column"} ${typeof c.count === "number" ? c.count : 0}`,
-      )
-      .join(" · ");
-    const board = el("p", "small");
-    board.append(link(host, "Board", text(s.board_page)), `: ${counts}`);
-    parts.push(board);
-    const doing = Array.isArray(s.board.doing)
-      ? s.board.doing.filter(isRecord)
-      : [];
-    if (doing.length > 0) {
-      const ul = el("ul", "pj-doing small");
-      for (const d of doing) {
-        const li = el("li");
-        const who = Array.isArray(d.assignees)
-          ? d.assignees.filter((x) => typeof x === "string").join(", ")
-          : "";
-        li.append(
-          link(host, text(d.title), text(d.page)),
-          who !== "" ? ` · ${who}` : "",
-        );
-        ul.append(li);
-      }
-      parts.push(ul);
-    }
   }
   const changed = Array.isArray(s.changed) ? s.changed.filter(isRecord) : [];
   const since = text(s.seen_at);
