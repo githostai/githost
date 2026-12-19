@@ -684,6 +684,5 @@
   "TenantDomain message reach/logins",
   "TenantDomain message reach/member-left",
   "TenantDomain message retention/prune",
-  "TenantDomain message told/invited",
   "TenantDomain message usage/notice"
 ]

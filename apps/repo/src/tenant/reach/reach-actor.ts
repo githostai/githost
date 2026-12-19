@@ -67,11 +67,15 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1,
+    // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
+    rows: { read: 12, written: 2 },
   },
   "told/invited": {
     kind: "must-not-be-lost",
     why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1,
+    // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
+    rows: { read: 12, written: 2 },
   },
 };
 
