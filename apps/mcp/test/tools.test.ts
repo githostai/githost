@@ -1518,7 +1518,7 @@ function tenantAnswer(s: Sent): Answer {
 }
 
 /** mona/kiosk, as the merged reads answer it to mona. */
-const KIOSK: Reads.ReposAnswer["repos"][number] = {
+const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   repoId: 501,
   name: "kiosk",
   ownerId: 101,
@@ -1533,6 +1533,7 @@ const KIOSK: Reads.ReposAnswer["repos"][number] = {
   lastPush: null,
   refs: 1,
   openPulls: 0,
+  archived: false,
   role: "admin",
 };
 
