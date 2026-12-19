@@ -651,6 +651,8 @@ void describe("server rendering", () => {
       page,
       /class="goal-body markdown"[^>]*><p>Measure first\.\nThen fix/,
     );
+    // Its goal is changed under it, session or not, brief and all (GoalForms).
+    assert.match(page, /id="goal"[\s\S]*?Change goal…[\s\S]*?value="goal-set"/);
     // Who else reads a message: everyone above it, by name, the viewer left out.
     assert.match(
       on,
