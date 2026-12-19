@@ -1,7 +1,45 @@
 //! Small things: randomness, time, records.
 
+/// What githostd tells githost it is, on every request: so a copy too old for what githost has
+/// become can be told so, with the command that updates it. It never updates itself.
+///
+/// Only a release says a plain version: the release workflow builds it with `GITHOSTD_RELEASE` set
+/// to the version it's releasing, which has to be Cargo.toml's or it doesn't compile. Any other
+/// build says `-dev` after it, so a copy built from source is never taken for a release.
+pub const USER_AGENT: &str = match option_env!("GITHOSTD_RELEASE") {
+    Some(v) => {
+        assert!(
+            same(v, env!("CARGO_PKG_VERSION")),
+            "GITHOSTD_RELEASE isn't the version in crates/githostd/Cargo.toml"
+        );
+        concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"))
+    }
+    None => concat!(
+        env!("CARGO_PKG_NAME"),
+        "/",
+        env!("CARGO_PKG_VERSION"),
+        "-dev"
+    ),
+};
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+use std::ffi::OsStr;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -132,6 +170,15 @@ const ECHOED: &[&str] = &[
     "stopped",
     "launching",
     "remote_control",
+    "restored",
+    "ms",
+    "packs",
+    "files",
+    "packs_ms",
+    "clones_later",
+    "clone_bytes_later",
+    "clone_back",
+    "clones_back",
     "at",
 ];
 
@@ -194,6 +241,54 @@ impl Write for Bounded {
 
     fn flush(&mut self) -> std::io::Result<()> {
         self.file.flush()
+    }
+}
+
+/// This program, by the path it was run as. `current_exe` on Linux is where that path's links lead,
+/// which for one Homebrew installed is a folder named for its version, deleted by the next upgrade.
+/// Sessions outlive an upgrade and run githostd by the path they were given (git's credential, the
+/// guard), so they're given the one that goes on leading to whichever version is installed.
+///
+/// `name` is `argv[0]`, which whoever runs a program chooses, so a path is taken only when it leads
+/// to this very program.
+pub fn run_as(exe: PathBuf, name: &OsStr, cwd: &Path, path: &OsStr) -> PathBuf {
+    let Ok(real) = exe.canonicalize() else {
+        return exe;
+    };
+    let name = Path::new(name);
+    let found = if name.components().count() > 1 {
+        Some(cwd.join(name))
+    } else {
+        std::env::split_paths(path)
+            .map(|d| cwd.join(d).join(name))
+            .find(|p| p.is_file())
+    };
+    found
+        .filter(|p| p.canonicalize().is_ok_and(|r| r == real))
+        .unwrap_or(exe)
+}
+
+/// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
+/// The system lets go of it when the process ends, however it ends, so a crash leaves nothing held.
+pub struct HomeLock(#[allow(dead_code)] std::fs::File);
+
+/// Take the home's lock, or `Ok(None)` when another process holds it (a `githostd run` there).
+pub fn lock_home(home: &Path) -> std::io::Result<Option<HomeLock>> {
+    use std::os::fd::AsRawFd;
+    std::fs::create_dir_all(home)?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(home.join("githostd.lock"))?;
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(Some(HomeLock(f)));
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+        Ok(None)
+    } else {
+        Err(e)
     }
 }
 
@@ -286,6 +381,31 @@ mod tests {
             "{text}"
         );
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn it_names_itself_by_the_path_it_was_run_as_when_that_leads_to_it() {
+        use super::run_as;
+        use std::ffi::OsStr;
+        let top = std::env::temp_dir().join(format!("githostd-run-as-{}", super::uuid()));
+        let (bin, cellar) = (top.join("bin"), top.join("Cellar/githostd/1/bin"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&cellar).unwrap();
+        let exe = cellar.join("githostd");
+        std::fs::write(&exe, "").unwrap();
+        std::fs::write(cellar.join("other"), "").unwrap();
+        let link = bin.join("githostd");
+        std::os::unix::fs::symlink(&exe, &link).unwrap();
+        let path = std::env::join_paths([&top, &bin]).unwrap();
+        let run = |name: &OsStr| run_as(exe.clone(), name, &top, &path);
+        assert_eq!(run(link.as_os_str()), link, "by its whole path");
+        assert_eq!(run(OsStr::new("bin/githostd")), link, "from a folder");
+        assert_eq!(run(OsStr::new("githostd")), link, "found on PATH");
+        // A name that leads elsewhere, or nowhere, isn't believed.
+        assert_eq!(run(cellar.join("other").as_os_str()), exe);
+        assert_eq!(run(OsStr::new("missing")), exe);
+        assert_eq!(run(OsStr::new("")), exe);
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

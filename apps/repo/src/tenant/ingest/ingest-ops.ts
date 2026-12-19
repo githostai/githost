@@ -1,11 +1,12 @@
 // Ingest (design/tenant.md, "Ingest"): a batch of ≤ MAX_DELIVER_EVENTS from one stream, applied in
 // order and once, in one transaction. Account's stream (auth → repo) and each Repo's stream (repo)
-// deliver here with an ack in the answer: `acked` lets the sender prune, `resendFrom` says where to
-// pick up after a gap. An event the Tenant can't apply (a contract bug between versions, or one
+// deliver here with an ack in the answer: `acked` lets the sender prune. Seqs may skip (a Repo's
+// stream numbers items log seq x SLOTS); each past the ack is applied in order. An event the Tenant can't apply (a contract bug between versions, or one
 // that throws, such as a CHECK its row breaks) is rolled back alone, recorded in `refused` and acked
 // past, and kept whole: `POST /ingest/replay` applies it again once a deploy has fixed the cause.
 // An event that narrows someone's authority never leaves the old, wider authority standing: one that
 // throws denies its agent (fails closed) or, where it can't, stalls the stream as before (AUTHORITY).
+import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
 import { failedCause, failedWhy } from "@githost/lib/failed-turn";
 import { HttpError, errorText } from "@githost/lib/http-error";
@@ -23,20 +24,25 @@ import * as ReachOps from "../reach/reach-ops.ts";
 import * as Reach from "../reach/reach.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
+import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import { isAgentId } from "@githost/directory/read";
+import { isAgentSize } from "@githost/lib/agent-size";
+import { isIdleMinutes, isMachineState } from "@githost/lib/machine-state";
 import { excerptIn } from "../../events/excerpt.ts";
 import { withoutSentence } from "../../events/words.ts";
 import * as ViewsOps from "../views/views-ops.ts";
+import * as WaitingOps from "../waiting/waiting-ops.ts";
 import type * as Directory from "../directory/directory.ts";
 import * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import type * as Listing from "../listing/listing.ts";
 import * as ListingFillOps from "../listing/listing-fill-ops.ts";
+import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
@@ -227,6 +233,44 @@ function labelOf(v: unknown): Reviews.Label | null {
     : null;
 }
 
+const BRANCH_STATES = ["passing", "failing", "none"] as const;
+const NEWER = ["checking", "unchecked"] as const;
+
+/** Whether a default branch passes, as repo/checks carries it. */
+function checksOf(v: unknown): DefaultChecks.Val | null {
+  if (!isObject(v)) return null;
+  const state = BRANCH_STATES.find((s) => s === v.state);
+  const newer = v.newer === null ? null : NEWER.find((n) => n === v.newer);
+  const check = v.check === null ? null : checkOf(v.check);
+  const on = v.on === null ? null : onOf(v.on);
+  return state !== undefined &&
+    newer !== undefined &&
+    check !== undefined &&
+    on !== undefined &&
+    isIntOrNull(v.since) &&
+    (v.commit === null || isStr(v.commit))
+    ? { state, since: v.since, commit: v.commit, check, newer, on }
+    : null;
+}
+
+function checkOf(v: unknown): DefaultChecks.Check | undefined {
+  return isObject(v) &&
+    isStr(v.name) &&
+    (v.url === null || isStr(v.url)) &&
+    isIntOrNull(v.run)
+    ? { name: v.name, url: v.url, run: v.run }
+    : undefined;
+}
+
+function onOf(v: unknown): DefaultChecks.On | undefined {
+  return isObject(v) &&
+    isInt(v.number) &&
+    isStr(v.title) &&
+    typeof v.isPull === "boolean"
+    ? { number: v.number, title: v.title, isPull: v.isPull }
+    : undefined;
+}
+
 /** Who a review/upsert adds: its mentions, at most the Repo's 50 a text, and a comment's author. */
 function addedOf(v: unknown): Reviews.PeopleAdded | null {
   return isObject(v) &&
@@ -367,6 +411,32 @@ function parseEvent(v: unknown): StreamEvent | null {
             ownSince: v.ownSince ?? null,
           }
         : null;
+    case "account/machine": {
+      const m: unknown = v.machine;
+      if (!isInt(v.accountId)) return null;
+      if (m === null)
+        return { ...base, type: v.type, accountId: v.accountId, machine: null };
+      if (typeof m !== "object") return null;
+      const size: unknown = Reflect.get(m, "size");
+      const state: unknown = Reflect.get(m, "state");
+      const since: unknown = Reflect.get(m, "since");
+      const idle: unknown = Reflect.get(m, "idleMinutes");
+      const repoId: unknown = Reflect.get(m, "repoId");
+      const loginOf: unknown = Reflect.get(m, "loginOf");
+      return isAgentSize(size) &&
+        (state === null || isMachineState(state)) &&
+        isIntOrNull(since) &&
+        (idle === null || isIdleMinutes(idle)) &&
+        isIntOrNull(repoId) &&
+        isIntOrNull(loginOf)
+        ? {
+            ...base,
+            type: v.type,
+            accountId: v.accountId,
+            machine: { size, state, since, idleMinutes: idle, repoId, loginOf },
+          }
+        : null;
+    }
     case "account/model": {
       const allowed = v.modelsAllowed;
       const models = Array.isArray(allowed)
@@ -388,6 +458,34 @@ function parseEvent(v: unknown): StreamEvent | null {
             effort: v.effort,
             modelsAllowed: models,
             effortMax: v.effortMax,
+          }
+        : null;
+    }
+    case "account/goal": {
+      const state = ListingGoal.STATES.find((g) => g === v.state);
+      const claim = v.claim === null ? null : ListingGoal.claimOf(v.claim);
+      const lastCall =
+        v.lastCall === null ? null : ListingGoal.callOf(v.lastCall);
+      return isInt(v.accountId) &&
+        state !== undefined &&
+        isStr(v.sentence) &&
+        v.sentence.length <= ListingGoal.MAX_WORDS &&
+        isInt(v.setBy) &&
+        isInt(v.setAt) &&
+        claim !== undefined &&
+        lastCall !== undefined
+        ? {
+            ...base,
+            type: v.type,
+            accountId: v.accountId,
+            state,
+            sentence: v.sentence,
+            setBy: v.setBy,
+            setAt: v.setAt,
+            claim,
+            lastCall,
+            // A fact told before facts carried it has none.
+            version: isInt(v.version) ? v.version : null,
           }
         : null;
     }
@@ -510,6 +608,12 @@ function parseEvent(v: unknown): StreamEvent | null {
               : { publicStatuses: v.publicStatuses }),
           }
         : null;
+    case "repo/checks": {
+      const checks = checksOf(v.checks);
+      return isInt(v.repoId) && checks !== null
+        ? { ...base, type: v.type, repoId: v.repoId, checks }
+        : null;
+    }
     case "repo/label": {
       const label = labelOf(v.label);
       return isInt(v.repoId) && label !== null
@@ -590,6 +694,29 @@ function parseEvent(v: unknown): StreamEvent | null {
       return isInt(v.repoId) && isInt(v.number)
         ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
         : null;
+    case "wiki/page":
+      // Bounded here too, as review/upsert's text.
+      return isInt(v.repoId) &&
+        isStr(v.path) &&
+        isStr(v.title) &&
+        isStr(v.text) &&
+        (v.updatedAt === null || isInt(v.updatedAt)) &&
+        (v.updatedBy === null || isInt(v.updatedBy))
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            path: v.path,
+            title: v.title,
+            text: v.text.slice(0, SEARCH_TEXT),
+            updatedAt: v.updatedAt,
+            updatedBy: v.updatedBy,
+          }
+        : null;
+    case "wiki/page-removed":
+      return isInt(v.repoId) && isStr(v.path)
+        ? { ...base, type: v.type, repoId: v.repoId, path: v.path }
+        : null;
     default:
       return null;
   }
@@ -625,9 +752,10 @@ function parseDeliver(body: unknown): ParsedBatch {
       isObject(e) && isInt(e.seq) ? e.seq : contract("Every event needs a seq");
     return { seq, event: parseEvent(e), raw: e };
   });
+  // Increasing, with gaps: a Repo numbers its items by its log (replication-ops.ts SLOTS).
   for (let i = 1; i < events.length; i++)
-    if (events[i]?.seq !== (events[i - 1]?.seq ?? 0) + 1)
-      contract("Events must be in seq order and contiguous");
+    if ((events[i]?.seq ?? 0) <= (events[i - 1]?.seq ?? 0))
+      contract("Events must be in increasing seq order");
   return { stream, events };
 }
 
@@ -664,6 +792,8 @@ function applyEvent(
     case "account/run":
     case "account/spend":
     case "account/model":
+    case "account/goal":
+    case "account/machine":
       if (stream.kind !== "account" || stream.id !== e.accountId) return false;
       break;
     case "repo/created":
@@ -671,6 +801,7 @@ function applyEvent(
     case "repo/renamed":
     case "repo/visibility":
     case "repo/facts":
+    case "repo/checks":
     case "repo/label":
     case "repo/deleted":
     case "repo/removed":
@@ -678,6 +809,8 @@ function applyEvent(
     case "feed/event":
     case "feed/reworded":
     case "review/removed":
+    case "wiki/page":
+    case "wiki/page-removed":
       if (stream.kind !== "repo" || stream.id !== e.repoId) return false;
       break;
     case "review/upsert":
@@ -753,6 +886,25 @@ function applyEvent(
         e.at,
       );
       return true;
+    case "account/goal":
+      ListingSql.setGoal(
+        sql,
+        e.accountId,
+        {
+          state: e.state,
+          sentence: e.sentence,
+          setBy: e.setBy,
+          setAt: e.setAt,
+          claim: e.claim,
+          lastCall: e.lastCall,
+          version: e.version,
+        },
+        e.at,
+      );
+      return true;
+    case "account/machine":
+      ListingSql.setMachine(sql, e.accountId, e.machine, e.at);
+      return true;
     case "account/deleted":
       ListingSql.remove(sql, e.accountId);
       RetiredSql.remove(sql, e.accountId);
@@ -790,7 +942,7 @@ function applyEvent(
       // What it last said stays in its team's list, marked retired.
       RetiredSql.place(sql, e.accountId);
       if (
-        AuditActs.following(context, e.at, "agent-retired", () =>
+        AuditActs.following(context, e.at, "retired", () =>
           ReachSql.removeMember(sql, e.accountId),
         ) !== undefined
       )
@@ -813,6 +965,8 @@ function applyEvent(
         sql,
         e.accountId,
         e.chain === "unreadable" ? null : e.chain,
+        e.at,
+        !TimelineSql.spokeBefore(sql, e.accountId, e.at),
       );
       if (e.chain !== "unreadable")
         ListingSql.setChain(sql, owner, e.accountId, e.chain);
@@ -891,6 +1045,10 @@ function applyEvent(
         publicStatuses: e.publicStatuses ?? null,
       });
       return true;
+    case "repo/checks":
+      // As with facts: a repository not listed here takes none, and its restore sends them.
+      DirectorySql.setChecks(sql, e.repoId, e.checks);
+      return true;
     case "repo/label":
       ReviewsSql.putLabel(sql, e.repoId, e.label);
       return true;
@@ -912,6 +1070,8 @@ function applyEvent(
       );
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
+      WikiTextSql.removeRepoPages(sql, e.repoId);
+      WaitingOps.closed(context, e.repoId, null);
       TenantSql.bumpEpoch(sql);
       return true;
     case "repo/tags-replaced":
@@ -935,6 +1095,7 @@ function applyEvent(
         (e.payload["forced"] !== false || e.payload["new"] === ZERO_OID)
       )
         FeedSql.markReplaced(sql, e.repoId, ref, seq);
+      WaitingOps.wrote(context, e);
       const now = Date.now();
       RetentionOps.written(context, now);
       // An agent's act: its home keeps a copy for its activity, wherever it acted.
@@ -975,10 +1136,19 @@ function applyEvent(
     case "review/upsert":
       ReviewsSql.upsertReview(sql, e.entry, e.text ?? "", e.at);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
+      if (e.entry.state !== "open")
+        WaitingOps.closed(context, e.entry.repoId, e.entry.number);
       RetentionOps.written(context, Date.now());
       return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
+      WaitingOps.closed(context, e.repoId, e.number);
+      return true;
+    case "wiki/page":
+      WikiTextSql.upsertPage(sql, e);
+      return true;
+    case "wiki/page-removed":
+      WikiTextSql.removePage(sql, e.repoId, e.path);
       return true;
   }
 }
@@ -1080,8 +1250,8 @@ function failClosed(
 
 /**
  * `POST /replication/deliver`: apply the batch in one transaction. Events at or before the last
- * ack are acked again (a resend); a batch that starts past the next seq is answered `resendFrom`
- * and nothing is applied.
+ * ack are acked again (a resend). Seqs increase with gaps; the sender keeps what isn't acked and
+ * sends it in order, so a gap is never a loss.
  */
 function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
   const batch = parseDeliver(body);
@@ -1118,9 +1288,12 @@ const STATES: ReadonlySet<StreamEvent["type"]> = new Set<StreamEvent["type"]>([
   "account/run",
   "account/spend",
   "account/model",
+  "account/goal",
+  "account/machine",
   "repo/renamed",
   "repo/visibility",
   "repo/facts",
+  "repo/checks",
 ]);
 
 /** Apply one readable event: undefined when it applied, else why it's refused (or it throws: AUTHORITY). */
@@ -1170,7 +1343,6 @@ function applyBatch(
     if (epoch > here.epoch) IngestSql.clearLatest(context.sql, batch.stream);
     const first = batch.events[0];
     if (first === undefined) return { acked, refused: [] };
-    if (first.seq > acked + 1) return { resendFrom: acked + 1 };
     const refused: number[] = [];
     let last = acked;
     const now = Date.now();
@@ -1297,24 +1469,56 @@ function replay(context: Tenant.Context, body: unknown) {
       type: "not-refused",
       message: "No such refused event is kept here",
     });
-  const event = parseEvent(JSON.parse(row.event));
-  const epoch = IngestSql.selectStream(context.sql, stream).epoch;
-  const now = Date.now();
-  const newer =
-    event !== null && STATES.has(event.type)
-      ? IngestSql.selectLatest(context.sql, stream, event.type)
-      : 0;
-  if (event !== null && newer > event.seq)
+  const out = replayKept(context, stream, seq, row.event, Date.now());
+  if (out.kind === "superseded")
     throw new HttpError({
       status: 409,
       type: "superseded",
       message:
         "seq " +
-        String(newer) +
+        String(out.newer) +
         " of this stream, a newer " +
-        event.type +
+        out.type +
         ", has applied since: replaying this one would set it back",
     });
+  return out.kind === "applied"
+    ? { applied: true, stream, seq }
+    : { applied: false, stream, seq, why: out.why };
+}
+
+/** What replaying a kept event did: applied (and forgotten), kept with why, or left as superseded. */
+type Replayed =
+  | { readonly kind: "applied" }
+  | { readonly kind: "kept"; readonly why: string }
+  | {
+      readonly kind: "superseded";
+      readonly type: string;
+      readonly newer: number;
+    };
+
+/**
+ * A kept event (`raw`, as it arrived) applied again as delivered now, in the caller's transaction:
+ * POST /ingest/replay's, and the replay a change of code runs (refused-replay-ops.ts). With `only`,
+ * an event of any other type is left kept, untouched, for an administrator to replay by hand.
+ */
+function replayKept(
+  context: Tenant.Context,
+  stream: StreamRef,
+  seq: number,
+  raw: string,
+  now: number,
+  only?: ReadonlySet<StreamEvent["type"]>,
+): Replayed {
+  const event = parseEvent(JSON.parse(raw));
+  if (event !== null && only !== undefined && !only.has(event.type))
+    return { kind: "kept", why: "authority: replay by hand" };
+  const epoch = IngestSql.selectStream(context.sql, stream).epoch;
+  const newer =
+    event !== null && STATES.has(event.type)
+      ? IngestSql.selectLatest(context.sql, stream, event.type)
+      : 0;
+  if (event !== null && newer > event.seq)
+    return { kind: "superseded", type: event.type, newer };
   const why =
     event === null
       ? "unreadable"
@@ -1329,9 +1533,8 @@ function replay(context: Tenant.Context, body: unknown) {
   if (why === undefined) IngestSql.deleteRejected(context.sql, stream, seq);
   const entity = TenantSql.select(context.sql);
   if (entity !== undefined) context.entity = entity;
-  return why === undefined
-    ? { applied: true, stream, seq }
-    : { applied: false, stream, seq, why };
+  return why === undefined ? { kind: "applied" } : { kind: "kept", why };
 }
 
-export { deliver, parseEvent, refused, replay };
+export { deliver, parseEvent, refused, replay, replayKept };
+export type { Replayed };

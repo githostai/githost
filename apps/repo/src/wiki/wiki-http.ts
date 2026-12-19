@@ -7,8 +7,9 @@ import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import * as WikiIndexOps from "./wiki-index-ops.ts";
 import * as WikiOps from "./wiki-ops.ts";
-import { parsePurge, parseSync } from "./wiki-parse.ts";
+import { parsePurge, parseShared, parseSync } from "./wiki-parse.ts";
 import { WIKI_ROUTES } from "./wiki-routes.ts";
 import * as WikiTell from "./wiki-tell.ts";
 import type * as Wiki from "./wiki.ts";
@@ -39,6 +40,21 @@ function parseSave(body: unknown): Wiki.Save {
   };
 }
 
+/** GET /wiki/search's query, or 422. */
+function parseSearch(query: URLSearchParams): Wiki.Search {
+  const count = (name: string): number | undefined => {
+    const v = query.get(name);
+    if (v === null) return undefined;
+    const n = /^\d{1,9}$/.test(v) ? Number(v) : 0;
+    return n > 0 ? n : invalid(name + " must be a positive whole number");
+  };
+  return {
+    q: query.get("q") ?? "",
+    page: count("page"),
+    perPage: count("per_page"),
+  };
+}
+
 async function routeWiki(
   access: Repo.ContextAccess,
   routing: Routing<Env>,
@@ -51,6 +67,10 @@ async function routeWiki(
       return json(await WikiOps.make(access));
     case "GET /wiki/pages":
       return json(await WikiOps.pages(access));
+    case "GET /wiki/search":
+      return json(
+        await WikiIndexOps.search(access, parseSearch(url.searchParams)),
+      );
     case "POST /wiki/pages":
       return json(
         await WikiOps.savePage(access, parseSave(await readBody(request))),
@@ -63,6 +83,9 @@ async function routeWiki(
         parseSync(await readBody(request)),
         Date.now(),
       );
+      return new Response(null, { status: 204 });
+    case "POST /wiki/shared":
+      WikiOps.shared(access.context, parseShared(await readBody(request)));
       return new Response(null, { status: 204 });
     case "POST /wiki/purge":
       WikiOps.purge(
