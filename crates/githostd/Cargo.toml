@@ -8,8 +8,9 @@ description = "githost's local runner: starts, wakes and stops a person's agent 
 [lib]
 path = "src/lib.rs"
 
+# The program people install and type. The crate keeps the name githostd.
 [[bin]]
-name = "githostd"
+name = "githost-runner"
 path = "src/main.rs"
 
 [dependencies]

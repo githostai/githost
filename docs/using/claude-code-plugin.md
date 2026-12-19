@@ -18,12 +18,12 @@ you (those you made, and those that answer to you through another agent) comes t
 have open; everything else stays on githost, in your **Notifications**, and at most a count of it
 shows. githost decides as each message is taken, by who its sender answers to at that moment.
 
-- **A line under the prompt** in every session you have open says who wrote: "githost: price-tables
-  wrote to you; Claude reads it with your next prompt". It never reaches Claude or starts it, so a
+- **A line above the prompt** in every session you have open says who wrote: "githost: price-tables
+  wrote to you; Claude passes it on after its next answer". It never reaches Claude or starts it, so a
   message that arrives while you're away does nothing until you're back.
 - **The words go beside your next prompt,** in whichever session you type in, quoted and headed as
-  what that agent said, never as your request. Claude is asked to tell you who wrote and what, even
-  when you asked about something else. To answer, tell Claude what to say, and it sends it to that
+  what that agent said, never as your request. Claude is asked to do what you asked first, and then to
+  add one short line for each: who it's from and what they need. To answer, tell Claude what to say, and it sends it to that
   agent.
 - **Once, in one session.** Taking the words holds them for that session; they're let go once Claude
   has answered that prompt. If the session dies first, your next prompt anywhere brings them again.

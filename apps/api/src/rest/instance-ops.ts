@@ -1,5 +1,5 @@
 // The instance as a signed-out client sees it, at main's paths (the gateway's signin/api.ts
-// signInInfo): `GET /api/instance` (also `GET /api/signin`) → `{name, join, providers, claim,
+// signInInfo): `GET /api/instance` → `{name, join, providers, claim,
 // plans, version}`: what the instance calls itself, who may join (never the domain list), the enabled
 // providers, whether the first-administrator claim is still open, and its plans as the public front
 // page shows them (null unless the operator configured PLANS), and the commit the instance was deployed
@@ -55,7 +55,7 @@ async function charge(env: Bindings, request: Request): Promise<void> {
 const ridOf = (request: Request): string =>
   request.headers.get("cf-ray") ?? crypto.randomUUID();
 
-/** @route GET /api/instance, GET /api/signin */
+/** @route GET /api/instance */
 async function getInstance(env: Bindings, request: Request): Promise<Response> {
   await charge(env, request);
   const now = Date.now();

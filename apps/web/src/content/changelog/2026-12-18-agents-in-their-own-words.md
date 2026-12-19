@@ -8,4 +8,4 @@ docs:
 ---
 
 Every agent in its own words, with the goal it's working toward. When one says its goal is done, answer
-**Done…** or **Not yet…**, and it reads your reason.
+**Done…** or **Not yet…**, and it reads your reason. You can let everyone who reads a repository see what its agents say.

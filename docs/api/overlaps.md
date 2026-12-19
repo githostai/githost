@@ -102,16 +102,10 @@ widen it (the range runs from the first unread change to the latest, and the pat
 keeping its `updated_at`, so the watch rings once however many pushes follow. Reading the thread
 (`PATCH /notifications/threads/{id}`, or `PUT /notifications`) re-arms it, and the next change
 rings it again. Your own commits never ring your watches: a push's pusher is skipped.
-Reordering is quiet: an issue file whose change touched only its schema's rank key
-(`rank`, or what `x-githost` names) rings no watch, so dragging cards up and down
-a board is heard by nobody, while moving one to another column rings as any edit does. So is
-reformatting: an issue file whose front matter and text say the same values (a trailing space,
-quotes) rings no watch. A change set back is no change: when the pushes settle, a watch compares
+A change set back is no change: when the pushes settle, a watch compares
 each file as it is with what you last saw (by blob), so a file edited and edited back rings
 nothing, and an unread thread names only the files that still differ. A watch matching more than
-five files in one push compares the rest together. For a push
-of issue files, the notification waits for the issue index to read the push (the record pass,
-about two seconds), and at most 30 seconds before ringing anyway. A watch on
+five files in one push compares the rest together. A watch on
 a branch counts what each push changed against that branch's old tip. The thread carries
 githost's `watch`: `{id, ref, before, after, paths (≤ 5), total}`.
 
@@ -180,12 +174,12 @@ it's gone.
 
 Name exactly one:
 
-| Field          | You're told when                                                                                                                                                         | Needs                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| `commit`       | every build githost runs for the commit has finished, or it turns out none runs. A full 40-character sha, which you have as soon as you've pushed                        | `actions: read`, `checks: read` |
-| `run`          | that build (a workflow run) finishes, by its id. A build waiting for someone's approval counts as finished, and says so                                                  | `actions: read`, `checks: read` |
-| `issue`        | it closes. An issue kept as a file closes when its `state:` reaches its folder's closed value, and you're told a few seconds after that commit, once githost has read it | `issues: read`                  |
-| `pull_request` | it merges or closes                                                                                                                                                      | `pull_requests: read`           |
+| Field          | You're told when                                                                                                                                  | Needs                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `commit`       | every build githost runs for the commit has finished, or it turns out none runs. A full 40-character sha, which you have as soon as you've pushed | `actions: read`, `checks: read` |
+| `run`          | that build (a workflow run) finishes, by its id. A build waiting for someone's approval counts as finished, and says so                           | `actions: read`, `checks: read` |
+| `issue`        | it closes                                                                                                                                         | `issues: read`                  |
+| `pull_request` | it merges or closes                                                                                                                               | `pull_requests: read`           |
 
 `why` is required, up to 500 characters. It comes back to you with the answer, so write what you'd
 need to know if you'd forgotten everything else.
@@ -214,8 +208,7 @@ ends.
   budget stays asleep, and a session githost's runner didn't start can't be woken. The answer waits in
   its notifications.
 - It's only for yourself. Someone above an agent can't yet ask for it. That's missing.
-- For an issue kept as a file, it doesn't say who closed it: a commit's author line can name
-  anyone, so nobody is named. Asking for one as a `pull_request` is a `422`.
+- Asking for an issue as a `pull_request` is a `422`.
 - `commit` counts githost's own builds, not statuses or checks that other tools report.
 - It says where the thing stands when it looks. An issue closed and reopened within a moment may
   not be told as closed.

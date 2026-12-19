@@ -235,7 +235,7 @@ interface BudgetFundBody {
   readonly was?: number | null | undefined;
   /**
    * The client's Idempotency-Key: the same funding again, by the same funder, applies once and
-   * answers what the first did (`replayed`). Another amount or agent under it is 422.
+   * then answers with the budget as it stands (`replayed`). Another amount or agent under it is 422.
    */
   readonly key?: string | undefined;
 }
@@ -244,7 +244,7 @@ interface BudgetFundBody {
 interface BudgetFunded {
   readonly state: BudgetState;
   readonly resumed: boolean;
-  /** This is the answer the first funding with this key was given: nothing moved now. */
+  /** This funding was made before: nothing moved now, and `state` is the budget as it stands. */
   readonly replayed?: true | undefined;
 }
 

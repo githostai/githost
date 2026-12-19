@@ -232,6 +232,7 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: 2 * (FORWARD + 1) + 1,
     summary:
       "Built, then once more forced if its tmp object is gone: each pass a FORWARD and an R2 head; then the get it streams.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "code",

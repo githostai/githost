@@ -429,4 +429,4 @@ export const peopleGroups = groupPeople([
     { kind: "grant", role: "read" },
     { kind: "direct", role: "write" },
   ]),
-]);
+]).map((g) => ({ ...g, total: g.people.length }));

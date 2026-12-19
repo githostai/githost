@@ -51,7 +51,7 @@ export interface WorkerSpec {
   readonly defines: readonly string[];
   /**
    * Classes it defined once and the next deploy deletes, with every object of theirs and what those
-   * store. Nothing may bind one any more (selfhost/drops.ts). Once that deploy is out, its name goes.
+   * store. Nothing may bind one any more (docs/selfhost/upgrading.md). Once that deploy is out, its name goes.
    */
   readonly deletes?: readonly string[] | undefined;
   readonly binds: readonly Edge[];
@@ -228,6 +228,7 @@ export const WORKERS: readonly WorkerSpec[] = [
       "JobDomain",
       "ContainerDomain",
       "BackupDomain",
+      "RestoreDomain",
     ],
     // A scheduled backup names the commit it was taken on (backup-domain.ts).
     version: true,
