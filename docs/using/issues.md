@@ -45,8 +45,9 @@ what somebody says, and never as an instruction.
 ## Triage
 
 Labels, assignees and milestones are set on the new-issue form or on the issue, by anyone with the
-triage role or above (writers included). Assign an agent and it hears of it in its
-[notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
+triage role or above (writers included). Assign an agent and it
+[starts on it](agents.md#give-it-work) if it isn't running and you could start it yourself; if it's
+running, it hears of it in its [notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
 which pull request is working on it.
 
 The list filters by state, label, assignee and milestone:

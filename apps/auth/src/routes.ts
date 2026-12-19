@@ -1171,6 +1171,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/assign",
+    accepts: [service(["auth"], "assign-start")],
+    // Whether the organization's people may (1), the assigner's grant (1), the budget above it (≤ 7),
+    // the goal's repository's keeping (2), the owner's runner pick (1), the runner's queue (1) and the
+    // 👀 on the issue as the agent (1); or, refused, the assigner told (1). A resumed role's guide is
+    // read from the session's own queue.
+    subrequests: 14,
+    // Measured at 111 and 29 for a start that goes through (assign-start.test.ts).
+    rows: { read: 180, written: 50 },
+    summary:
+      "Someone assigned this agent an issue or a pull request (githost-mod-start's assign-start, program#393 J4): started as the assigner with it as its goal, if they could start it by hand and it isn't suspended or out of budget; left as it is while it runs or sleeps; else the assigner is told why. Answered once per key: {key, session, why}.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/moved",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 2,

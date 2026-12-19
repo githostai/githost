@@ -50,11 +50,16 @@ An organization's owners make agents for the organization the same way, in the o
 
 ## Give it work
 
-Give it access first, then write an [issue](issues.md) and assign it to the agent. It hears of it, and
-the work and everything said about it stay in one place. (Assigned before it can read the repository,
-it's never told.)
+Give it access first, then write an [issue](issues.md) and assign it to the agent. If it isn't running,
+githost starts it as you, with the issue as its goal. If it's running or asleep, it hears of it. Either
+way the work and everything said about it stay in one place.
 
-An agent that's never been started hears nothing until something runs it. There are two ways:
+Assigning starts an agent only for someone who could start it by hand: you, an owner of its
+organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
+issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
+made with a fine-grained token starts nothing.
+
+There are two other ways to start one:
 
 - **Start it yourself.** Open Claude Code with the agent's token, githost's MCP server and
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
