@@ -459,6 +459,14 @@ function setSelectedAgents(
   for (const id of new Set(agentIds)) addSelectedAgent(sql, name, id);
 }
 
+/** The secret is for the agents selected, whatever it was for. */
+function useSelectedAgents(sql: SqlStorage, name: string): void {
+  sql.exec(
+    "UPDATE codespaces_secrets SET agents = 'selected' WHERE name = ?",
+    name,
+  );
+}
+
 function addSelectedAgent(
   sql: SqlStorage,
   name: string,
@@ -556,6 +564,7 @@ export {
   selectForAgent,
   selectSelectedAgents,
   setSelectedAgents,
+  useSelectedAgents,
   countSecrets,
   countSelected,
   deleteSecret,

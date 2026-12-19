@@ -989,6 +989,34 @@ jobs:
       draft: true,
     },
   });
+  // Deployments: production twice (the second replaces the first), a failed staging, a preview taken down.
+  for (const [environment, states, transient] of [
+    ["production", ["success"], false],
+    ["production", ["in_progress", "success"], false],
+    ["staging", ["failure"], false],
+    ["preview/parser", ["success", "inactive"], true],
+  ] as const) {
+    const d = await api<{ id: number }>("POST", `${V}/deployments`, {
+      auth: asBuilder,
+      body: {
+        ref: "main",
+        environment,
+        required_contexts: [],
+        description: `Atlas to ${environment}`,
+        transient_environment: transient,
+      },
+    });
+    for (const state of states)
+      await api("POST", `${V}/deployments/${d.id}/statuses`, {
+        auth: asBuilder,
+        body: {
+          state,
+          description: state === "failure" ? "The health check timed out" : "",
+          environment_url: "https://atlas.example/" + environment,
+          log_url: "https://ci.example/runs/" + String(d.id),
+        },
+      });
+  }
 
   const b = browser();
 
@@ -1524,6 +1552,27 @@ jobs:
       ["nightly/2026-12-10", "No release notes."],
     ],
     ["/acceptance/atlas/releases/tag/v2.0.0", ["Atlas 2 (draft)", "Draft"]],
+    [
+      "/acceptance/atlas/deployments",
+      [
+        "3 environments",
+        "production",
+        "active",
+        "staging",
+        "The health check timed out",
+        "preview/parser",
+        "destroyed",
+        "https://atlas.example/production",
+      ],
+    ],
+    [
+      "/acceptance/atlas/deployments/activity_log",
+      ["All deployments", "Atlas to staging", "Atlas to preview/parser"],
+    ],
+    [
+      "/acceptance/atlas/deployments/activity_log?environments_filter=production",
+      ["Atlas to production", "active", "inactive", "https://ci.example/runs/"],
+    ],
     [
       "/acceptance/mq/queue/main",
       [
@@ -2763,8 +2812,12 @@ jobs:
           /name="markdown_was"[^>]*value="The quoting notes need a third pass\."/.test(
             late.html,
           ) &&
-          late.html.includes("Save my version"),
-        `an edit of a comment changed since: ${late.status} ${late.location}`,
+          late.html.includes("Save my version") &&
+          // Its own earlier edit, from the record: made elsewhere, said with when.
+          /You changed this comment <time[^>]*>[^<]+<\/time>, in another tab or window\./.test(
+            late.html,
+          ),
+        `an edit of a comment changed since, saying who changed it and when: ${late.status} ${late.location}`,
       );
       const cv = await audit(`${pr} (edit conflict)`, late.html);
       expect(cv.length === 0, cv.join("\n    "));
@@ -7730,7 +7783,7 @@ jobs:
   );
 
   await check(
-    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with a tree API link for the ref",
+    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with how the API lists the rest",
     async () => {
       const { url: wurl } = await api<{ url: string }>(
         "POST",
@@ -7765,11 +7818,8 @@ jobs:
         "the truncation note comes before the file list",
       );
       expect(
-        r.html.includes(
-          `href="/api/repos/wide/tree?ref=topic&amp;path=big+dir"`,
-        ) ||
-          r.html.includes(`href="/api/repos/wide/tree?ref=topic&path=big+dir"`),
-        "a tree API link with the ref and the encoded path",
+        r.html.includes("the API's <code>git/trees</code>"),
+        "how the API lists the rest",
       );
       expect(
         r.html.includes("f0999.txt") && !r.html.includes("f1000.txt"),
@@ -12007,6 +12057,33 @@ jobs:
       );
       v = await audit(page, seen.html);
       expect(v.length === 0, v.join("\n    "));
+      // Which agents aren't running, for someone with none of their own: their own empty list says so,
+      // and once they own an organization it opens on that one's, with "Yours" still a tab away.
+      const own = await mb.get("/agents/stopped");
+      expect(
+        own.status === 200 && own.html.includes("No agents yet"),
+        `a member's own agents that aren't running: ${own.status} ${own.location ?? ""}`,
+      );
+      await api("PUT", "/api/admin/orgs/guild/members/hale", {
+        body: { role: "owner" },
+      });
+      const opened = await mb.get("/agents/stopped");
+      expect(
+        opened.status === 303 &&
+          opened.location === "/agents/stopped?org=guild",
+        `an owner with no agents of their own: ${opened.status} ${opened.location ?? ""}`,
+      );
+      const theirs = await mb.get("/agents/stopped?org=guild");
+      expect(
+        theirs.html.includes("guild-triage") &&
+          theirs.html.includes('href="/agents/stopped?mine=1"'),
+        "guild's agents that aren't running don't list guild-triage, or lead back to Yours",
+      );
+      const mine = await mb.get("/agents/stopped?mine=1");
+      expect(
+        mine.status === 200 && mine.html.includes("No agents yet"),
+        `Yours, asked for: ${mine.status} ${mine.location ?? ""}`,
+      );
       await api("DELETE", "/api/v3/orgs/guild/members/hale");
       // An outsider: no tab, and told plainly whose page it is.
       const ob = browser();
@@ -14065,12 +14142,20 @@ jobs:
       );
       inBudget(home, to);
       const empty = await b.get(`${home}/views/1`);
-      // Empty, its owner still sees the table, to add to.
+      // Empty, its owner still sees the table, to add to, with no count of nothing beside it.
       expect(
-        empty.status === 200 && shows(empty.html, "Add item"),
+        empty.status === 200 &&
+          shows(empty.html, "Add item") &&
+          !/>\s*0 items\s*</.test(empty.html) &&
+          !/class="pj-none/.test(empty.html),
         `${home}/views/1: ${empty.status}`,
       );
       inBudget(`${home}/views/1`, empty);
+      const unmatched = await b.get(`${home}/views/1?filter=nothing-like-it`);
+      expect(
+        shows(unmatched.html, "No items match this filter"),
+        "a filter that matches nothing doesn't say so",
+      );
       v = await audit(`${home}/views/1`, empty.html);
       expect(v.length === 0, v.join("\n    "));
       // With no repository named, the page offers the viewer's recent ones.
