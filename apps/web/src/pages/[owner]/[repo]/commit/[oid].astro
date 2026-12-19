@@ -22,7 +22,9 @@ const oid = Astro.params.oid!;
 // Whitespace hidden or shown: the address's `w`, else the reader's remembered choice (lib/diff-view.ts).
 const dv = diffView(Astro.url, (c) => Astro.cookies.get(c)?.value);
 if (dv.redirect !== null) return Astro.redirect(dv.redirect, 302);
-const found = await repoPage(Astro, name);
+// For the log, should the page be answered not found: which step refused (lib/page.ts load).
+const step = (s: string) => (/^[0-9a-f]{7,40}$/.test(oid) ? `commit ${oid}, ${s}` : undefined);
+const found = await repoPage(Astro, name, step("its repository"));
 if (found instanceof Response) return found;
 const code = await Astro.locals.services.code();
 // The pull request it's read from (pullCommitPath): a fork's commit is only there until it's merged.
@@ -39,7 +41,7 @@ const s = Astro.locals.services;
 // An abbreviated id (repo looks it up among every commit, and says when it's ambiguous) moves to
 // the whole id's page, where the pull requests and checks are found by it: one call more, only here.
 if (!/^[0-9a-f]{40}$/.test(oid)) {
-  const whole = await load(Astro, () => code.commit(name, oid, { pull: from }));
+  const whole = await load(Astro, () => code.commit(name, oid, { pull: from }), step("its whole id"));
   if (whole instanceof Response) return whole;
   if (whole.oid !== oid) return Astro.redirect(commitPath(name, whole.oid) + Astro.url.search, 302);
 }
@@ -49,6 +51,7 @@ const loaded = await load(Astro, () =>
     commitPulls(s, name, oid),
     commitChecks(s, found.repoId, oid, checksAfter).catch(() => null),
   ]),
+  step("its page"),
 );
 if (loaded instanceof Response) return loaded;
 const [c, pulls, checksWin] = loaded;

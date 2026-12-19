@@ -59,7 +59,7 @@ pub(crate) fn job(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
         return Err("remote must be http://host/path.git (the key door sends it on as HTTPS)".into());
     }
     let view = View::of(cfg, repo, &r.packs)?;
-    let db = odb_at(&view.objects())?;
+    let db = view.odb()?;
     let dir = cfg.data.join("tmp").join(format!("push-{}", super::unique_id()));
     push(&db, &dir, &r.remote, &r.stand_in, &r.refs)
 }

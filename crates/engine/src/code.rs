@@ -131,6 +131,8 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
         if let Some(r) = Readable::of(&o)?
             && let Some(id) = Judge::of(cfg, repo, &view, &r)?.refused(&r.ids)
         {
+            let stored = ObjectId::from_hex(id.as_bytes()).is_ok_and(|id| api::open(view.dir()).is_ok_and(|g| g.has_object(id)));
+            eprintln!("code {repo} {action}: {id} refused, {}", r.says(stored));
             return Ok(Out::Json(404, json!({"error": readable::absent(id)})));
         }
         let g = api::open(view.dir())?;
@@ -258,7 +260,10 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     };
     match out {
         Ok(o) => o,
-        Err(e) => Out::Json(500, json!({"error": e.to_string()})),
+        Err(e) => {
+            eprintln!("code {action}: failed: {e}");
+            Out::Json(500, json!({"error": e.to_string()}))
+        }
     }
 }
 
@@ -363,7 +368,12 @@ pub(crate) fn prefix_answer(
     let mut commits = serde_json::Map::new();
     for p in asked {
         let prefix = gix::hash::Prefix::from_hex(&p.to_ascii_lowercase()).map_err(|e| format!("prefix: {e}"))?;
-        let found = commits_among(candidates(prefix)?, &kind, &readable)?;
+        let ids = candidates(prefix)?;
+        let stored = ids.len();
+        let found = commits_among(ids, &kind, &readable)?;
+        if found.is_empty() {
+            eprintln!("code prefix: no commit for {p}: {stored} stored objects start with it, {} may be read by id", candidates(prefix)?.iter().filter(|id| readable(id)).count());
+        }
         commits.insert(p.to_string(), json!(found));
     }
     Ok(Out::Json(200, json!({ "commits": commits })))
