@@ -179,7 +179,7 @@ import Flash from "../Flash.astro";
     const fields: Record<string, string> = { op: "move", item: item.dataset.item ?? "", expect: item.dataset.expect ?? "", field: board.dataset.field ?? "" };
     if (manual(board)) fields.after = prev?.dataset.item ?? "";
     if (list.dataset.col !== from.list.dataset.col) fields.to = list.dataset.col ?? "";
-    if (list.dataset.lane !== from.list.dataset.lane) { fields.laneField = board.dataset.laneField ?? ""; fields.lane = list.dataset.lane ?? ""; }
+    if (list.dataset.lane !== from.list.dataset.lane) { fields.laneField = board.dataset.laneField ?? ""; fields.lane = list.dataset.lane ?? ""; fields.laneWas = from.list.dataset.lane ?? ""; }
     if (fields.after === undefined && fields.to === undefined && fields.lane === undefined) {
       putBack(d);
       return say(`“${item.dataset.title}” stays where the sort puts it.`);

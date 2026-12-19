@@ -927,6 +927,102 @@ describe("a Project", () => {
 });
 
 describe("its fields and items", () => {
+  it("assigns an item's issue in its repository, in the same write as a move, or changes nothing", async () => {
+    const p = await makeProject(OWNER, "p4801", OWNER, "Lanes");
+    const repo = await makeRepo(OWNER);
+    const owner = await sealOf(OWNER);
+    const P = projectOf(p.id);
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Relight the beacon",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    const { fields } = await ok(
+      call<Projects.Framed>(P, owner, "GET", "/fields"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const done = status?.options.find((o) => o.name === "Done")?.id;
+    const at = "/items/" + String(item.itemId);
+    const assignees = (i: Projects.ItemVal | undefined) =>
+      i?.content.type === "Issue"
+        ? i.content.facts.assignees.map((a) => a.id)
+        : undefined;
+    const put = await ok(
+      call<Projects.ChangedItem>(P, owner, "PATCH", at, {
+        values: [{ fieldId: status?.fieldId, value: { optionId: done } }],
+        assignees: { add: [OWNER], remove: [] },
+        expect: item.updatedAt,
+      }),
+    );
+    // Its answer shows it, with who it was assigned to before; so does the issue.
+    expect(assignees(put.item)).toEqual([OWNER]);
+    expect(put.before.assignees).toEqual([]);
+    const issue = async () =>
+      ok(
+        call<{ assignees: number[] }>(
+          repoOf(repo.id),
+          owner,
+          "GET",
+          "/issues/" + String(number),
+        ),
+      );
+    expect((await issue()).assignees).toEqual([OWNER]);
+    // The repository tells the Project what it already has: the item isn't changed again, so a page
+    // drawn from the write's answer can move it once more.
+    await runDurableObjectAlarm(repoOf(repo.id));
+    const told = await ok(call<Projects.FramedItem>(P, owner, "GET", at));
+    expect(told.item.updatedAt).toBe(put.item.updatedAt);
+
+    // Someone its repository won't assign: refused, and the Project's own values stay as they were.
+    const todo = status?.options.find((o) => o.name === "Todo")?.id;
+    const refused = await call(P, owner, "PATCH", at, {
+      values: [{ fieldId: status?.fieldId, value: { optionId: todo } }],
+      assignees: { add: [2 ** 39], remove: [OWNER] },
+    });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.status).toBeLessThan(500);
+    const still = await ok(call<Projects.FramedItem>(P, owner, "GET", at));
+    expect(assignees(still.item)).toEqual([OWNER]);
+    expect(
+      still.item.values.find((v) => v.fieldId === status?.fieldId),
+    ).toMatchObject({ optionId: done });
+
+    const off = await ok(
+      call<Projects.ChangedItem>(P, owner, "PATCH", at, {
+        values: [],
+        assignees: { add: [], remove: [OWNER] },
+      }),
+    );
+    expect(assignees(off.item)).toEqual([]);
+    expect(off.before.assignees?.map((a) => a.id)).toEqual([OWNER]);
+    expect((await issue()).assignees).toEqual([]);
+
+    // A draft has no issue to assign.
+    const { item: draft } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Later",
+        body: "",
+      }),
+    );
+    expect(
+      (
+        await call(P, owner, "PATCH", "/items/" + String(draft.itemId), {
+          values: [],
+          assignees: { add: [OWNER], remove: [] },
+        })
+      ).status,
+    ).toBe(422);
+  });
+
   it("adds an issue with its facts, sets values, orders and archives items", async () => {
     const p = await makeProject(OWNER, "p4801", OWNER, "Work");
     const repo = await makeRepo(OWNER);
@@ -3840,12 +3936,13 @@ describe("its items follow their issues", () => {
         "/workflows",
       ),
     );
-    // GitHub's defaults: closed and merged set Done; the rest are off.
+    // GitHub's defaults: closed and merged set Done; the rest, auto-close among them, are off.
     expect(listed.workflows.map((w) => [w.number, w.name, w.enabled])).toEqual([
       [1, "Item added to project", false],
       [2, "Item reopened", false],
       [3, "Item closed", true],
       [4, "Pull request merged", true],
+      [5, "Auto-close issue", false],
     ]);
     const status = listed.fields.find((f) => f.name === "Status");
     const option = (name: string) =>
@@ -3876,6 +3973,7 @@ describe("its items follow their issues", () => {
       true,
       false,
       true,
+      false,
     ]);
     const refused = await call(
       projectOf(p.id),
@@ -5469,6 +5567,52 @@ describe("a Project's admins (githost#133)", () => {
           // Written by the audit_entry trigger from an Act and a Def.
           .map((r) => JSON.parse(r.entry) as Audit.Entry),
     );
+
+  it("leaves assigning to who may in the repository, whatever they may do in the Project", async () => {
+    const p = await makeProject(ORG, "projorg", OWNER, "Not theirs");
+    const repo = await makeRepo(ORG);
+    const owner = await sealOf(OWNER);
+    const P = projectOf(p.id);
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Only its people assign this",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "projorg",
+        repo: repo.name,
+        number,
+      }),
+    );
+    // It writes the Project and reads the repository's issues, and its grant writes none of them.
+    const seal = await orgAgent(2 ** 40 + 4821, OWNER, {
+      organization_projects: "write",
+      issues: "read",
+    });
+    const tried = await call(
+      P,
+      await seal(),
+      "PATCH",
+      "/items/" + String(item.itemId),
+      {
+        values: [],
+        assignees: { add: [OWNER], remove: [] },
+      },
+    );
+    expect(tried.status).toBe(403);
+    const now = await ok(
+      call<{ assignees: number[] }>(
+        repoOf(repo.id),
+        owner,
+        "GET",
+        "/issues/" + String(number),
+      ),
+    );
+    expect(now.assignees).toEqual([]);
+  });
 
   it("makes an agent that creates one its admin, recorded, and its stop still stops it", async () => {
     const WRITER = 2 ** 40 + 4811;

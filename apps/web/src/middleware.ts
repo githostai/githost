@@ -5,7 +5,6 @@ import { count as countUnread } from "@githost/repo/inbox";
 import { BUDGET, Budget, serverTiming, timingLine } from "./lib/budget";
 import type { Env } from "./cloudflare";
 import { api } from "./lib/api";
-import { ApiError } from "./lib/api-error";
 import {
   addressKey,
   chargeAddress,
@@ -29,6 +28,7 @@ import {
 import { movedTo } from "./lib/docs/sections";
 import { TOP_LEVEL } from "./lib/nav";
 import { isChangeover } from "./lib/changeover";
+import { caughtPage } from "./lib/caught-page";
 import { imageProxy } from "./lib/image-proxy/serve";
 import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
 import {
@@ -672,7 +672,7 @@ const handle = async (
     res.headers.set("x-githost-web-subrequests", String(budget.used));
     return res;
   }
-  const rendered = await refusedPage(
+  const rendered = await caughtPage(
     () => (front ? next("/-/front") : next()),
     next,
   );
@@ -832,24 +832,6 @@ async function keepingWords(
   page.headers.set("referrer-policy", "same-origin");
   page.headers.set("x-frame-options", "DENY");
   return page;
-}
-
-/**
- * The page, or the refusal page when building it met a 403 no page caught: a refusal said as one,
- * never a 500 that says "Something went wrong" and prints "Forbidden". Only what's thrown before the
- * page's headers can be caught here (the page's own reads); a component that throws mid-stream can't.
- */
-async function refusedPage(
-  page: () => Promise<Response>,
-  next: (to: string) => Promise<Response>,
-): Promise<Response> {
-  try {
-    return await page();
-  } catch (e) {
-    if ((e instanceof HttpError || e instanceof ApiError) && e.status === 403)
-      return next("/-/refused");
-    throw e;
-  }
 }
 
 /**
