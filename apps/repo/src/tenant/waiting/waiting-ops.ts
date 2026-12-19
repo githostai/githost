@@ -8,8 +8,14 @@ import type * as Tenant from "../tenant.ts";
 import type * as Waiting from "./waiting.ts";
 import * as WaitingSql from "./waiting-sql.ts";
 
-/** How long an unanswered mention or message counts: past a day, waiting is unlikely to bring it. */
-const ASKED_MS = 24 * 3600_000;
+/** How long an unanswered word to a person counts as waiting: past a day, waiting is unlikely to bring it. */
+const PERSON_ANSWERS_MS = 24 * 3600_000;
+/**
+ * The same for a word to an agent (MECHANISMS.md, "The goal"). githost can't tell a question from a
+ * "thanks, go ahead", and agents write many of those: counted for a day, one kept its sender from ever
+ * being asked to go on. Whatever says an agent hasn't answered uses this too, so the two agree.
+ */
+export const AGENT_ANSWERS_MS = 3600_000;
 /** The newest open pull requests and messages looked at. */
 const MAX_PULLS = 5;
 const MAX_MESSAGES = 8;
@@ -78,25 +84,58 @@ function closed(
 
 /** Retention's page of mentions too old to count. */
 const prune = (context: Tenant.Context, now: number, limit: number): number =>
-  aside(context, 0, () => WaitingSql.prune(context.sql, now - ASKED_MS, limit));
+  aside(context, 0, () =>
+    WaitingSql.prune(context.sql, now - PERSON_ANSWERS_MS, limit),
+  );
 
 /** `GET /waiting`: what the agent acting waits on. */
 function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const { sql } = access.context;
   const { id } = StatusAroundOps.requireSelf(access);
-  const since = now - ASKED_MS;
+  const since = now - PERSON_ANSWERS_MS;
+  const counts = (other: number, at: number): boolean =>
+    at >= (isAgentId(other) ? now - AGENT_ANSWERS_MS : since);
   const facts = [
     ...WaitingSql.selectOpenPulls(sql, id, MAX_PULLS).flatMap(pending),
-    ...spoken(WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES)),
+    ...spoken(WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES), counts),
   ];
-  for (const asked of WaitingSql.selectAsked(sql, id, since, MAX_ASKED))
-    facts.push({ on: "mention", person: !isAgentId(asked) });
+  for (const { accountId, at } of WaitingSql.selectAsked(
+    sql,
+    id,
+    since,
+    MAX_ASKED,
+  ))
+    if (counts(accountId, at)) facts.push(word("mention", accountId, at));
   // One of each kind, and people's alone only if every one of that kind is.
-  const byKind = new Map<Waiting.On, boolean>();
-  for (const f of facts)
-    byKind.set(f.on, f.person && (byKind.get(f.on) ?? true));
-  return { waiting: [...byKind].map(([on, person]) => ({ on, person })) };
+  const byKind = new Map<Waiting.On, Waiting.Fact>();
+  for (const f of facts) {
+    const was = byKind.get(f.on);
+    byKind.set(
+      f.on,
+      was === undefined
+        ? f
+        : {
+            on: f.on,
+            person: f.person && was.person,
+            until:
+              f.until === null || was.until === null
+                ? null
+                : Math.max(f.until, was.until),
+          },
+    );
+  }
+  return { waiting: [...byKind.values()] };
 }
+
+/** An unanswered word to `to`, said at `at`. To an agent, it has a time it stops counting. */
+const word = (
+  on: "mention" | "message",
+  to: number,
+  at: number,
+): Waiting.Fact =>
+  isAgentId(to)
+    ? { on, person: false, until: at + AGENT_ANSWERS_MS + 1 }
+    : { on, person: true, until: null };
 
 /** What's pending on one open pull request of the agent's. */
 function pending(
@@ -108,11 +147,13 @@ function pending(
     facts.push({
       on: "review",
       person: !reviewers.some(isAgentId),
+      until: null,
     });
-  if (pull.checks === "pending") facts.push({ on: "check", person: false });
+  if (pull.checks === "pending")
+    facts.push({ on: "check", person: false, until: null });
   // A failed entry is the agent's to look at.
   if (pull.queue !== null && pull.queue !== "failed")
-    facts.push({ on: "merge", person: false });
+    facts.push({ on: "merge", person: false, until: null });
   return facts;
 }
 
@@ -129,13 +170,13 @@ function reviewersOf(stored: string): number[] {
 /** The conversations where the agent had the last word: newest first, so each one's first row says. */
 function spoken(
   rows: ReturnType<typeof WaitingSql.selectSpoken>,
+  counts: (other: number, at: number) => boolean,
 ): Waiting.Fact[] {
-  const last = new Map<number, string>();
-  for (const r of rows)
-    if (!last.has(r.otherId)) last.set(r.otherId, r.direction);
-  return [...last].flatMap(([other, direction]) =>
-    direction === "sent"
-      ? [{ on: "message" as const, person: !isAgentId(other) }]
+  const last = new Map<number, (typeof rows)[number]>();
+  for (const r of rows) if (!last.has(r.otherId)) last.set(r.otherId, r);
+  return [...last].flatMap(([other, { direction, at }]) =>
+    direction === "sent" && counts(other, at)
+      ? [word("message", other, at)]
       : [],
   );
 }

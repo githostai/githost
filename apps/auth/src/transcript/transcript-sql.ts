@@ -287,6 +287,21 @@ function markDeleted(
   return marked;
 }
 
+/** When it was deleted for good, and by whom; undefined where it wasn't. */
+function selectDeletion(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+): { at: number; by: number } | undefined {
+  return sql
+    .exec<{ at: number; by: number }>(
+      "SELECT deletedAt AS at, deletedBy AS by FROM Transcript " +
+        "WHERE accountId = ? AND session = ? AND deletedAt IS NOT NULL",
+      ref.accountId,
+      ref.session,
+    )
+    .toArray()[0];
+}
+
 /** The transcript's last bytes as stored, if they end at `at`; empty otherwise. */
 function selectTail(
   sql: SqlStorage,
@@ -836,6 +851,7 @@ export {
   markGone,
   nextExpiry,
   nextGone,
+  selectDeletion,
   selectDue,
   selectGoneDue,
   selectPartAt,
