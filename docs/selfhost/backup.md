@@ -251,15 +251,15 @@ In order, from the least to the most drastic:
    2. Download the one replaced just before the trouble began from the packs bucket, and check that it has the object (the id the check names). Any S3 client works ([rclone](https://developers.cloudflare.com/r2/examples/rclone/), say):
 
       ```sh
-      rclone copyto r2:<prefix>-packs/r42/1765432100000-ab12.pack kept.pack
+      rclone copyto r2:<prefix>-packs/packs/r42/1765432100000-ab12.pack kept.pack
       git index-pack kept.pack
       git verify-pack -v kept.idx | grep <object id>
       ```
 
-   3. Copy it to a new key in the same folder, then list it at once, since a pack nothing lists is deleted in time. `git show-index < kept.idx | wc -l` counts its objects, and `wc -c < kept.pack` its bytes:
+   3. Copy it to a new key in the same folder (letters, digits and dashes, then `.pack`), and list it at once, since a pack nothing lists is deleted in time. `git show-index < kept.idx | wc -l` counts its objects, and `wc -c < kept.pack` its bytes:
 
       ```sh
-      rclone copyto r2:<prefix>-packs/r42/1765432100000-ab12.pack r2:<prefix>-packs/r42/1765432100000-again.pack
+      rclone copyto r2:<prefix>-packs/packs/r42/1765432100000-ab12.pack r2:<prefix>-packs/packs/r42/1765432100000-again.pack
       ```
 
       ```sql
