@@ -6,6 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/session-machines/0001-initial.sql";
 import migration0002 from "../../migrations/session-machines/0002-asked.sql";
 import migration0003 from "../../migrations/session-machines/0003-choice.sql";
+import migration0004 from "../../migrations/session-machines/0004-asked-always.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -27,6 +28,12 @@ const machineMigrations: readonly Migration[] = [
     version: 3,
     name: "choice",
     sql: migration0003,
+  },
+  {
+    aspect: "session-machines",
+    version: 4,
+    name: "asked-always",
+    sql: migration0004,
   },
 ];
 
