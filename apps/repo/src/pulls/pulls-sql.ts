@@ -880,11 +880,10 @@ function selectOpenPullsForHeads(
   const numbers = sql
     .exec<{ number: number }>(
       "SELECT p.number FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.head_repo_id = ? AND p.head_ref IN (" +
-        refs.map(() => "?").join(", ") +
-        ") AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
+        "WHERE p.head_repo_id = ? AND p.head_ref IN (SELECT value FROM json_each(?)) " +
+        "AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
       repoId,
-      ...refs,
+      JSON.stringify(refs),
       limit,
     )
     .toArray();

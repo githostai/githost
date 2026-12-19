@@ -1947,12 +1947,14 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
     );
     values.push(query.type);
   }
-  for (const name of query.labels ?? []) {
+  // Every label asked, in one parameter however many: no name without its label on the issue.
+  if (query.labels !== undefined && query.labels.length > 0) {
     where.push(
-      "EXISTS (SELECT 1 FROM issue_labels il JOIN labels l ON l.label_id = il.label_id " +
-        "WHERE il.number = i.number AND l.name = ? AND l.deleted_at IS NULL)",
+      "NOT EXISTS (SELECT 1 FROM json_each(?) q WHERE NOT EXISTS (" +
+        "SELECT 1 FROM issue_labels il JOIN labels l ON l.label_id = il.label_id " +
+        "WHERE il.number = i.number AND l.name = q.value AND l.deleted_at IS NULL))",
     );
-    values.push(name);
+    values.push(JSON.stringify(query.labels));
   }
   if (query.since !== undefined) {
     where.push("i.updated_at >= ?");
