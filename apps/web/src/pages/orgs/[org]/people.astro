@@ -60,7 +60,7 @@ if (Astro.request.method === "POST") {
         return go(`${login}'s invitation is canceled.`);
       case "remove-member":
         await removeMember(services, o, login);
-        return go(`${login} is no longer a member, and has left its teams. ${ownAgent(login) ? "It keeps what it was given." : login.includes("/") ? `It and the agents it made lost everything they were given in ${o.login}.` : `Any agents of theirs lost everything they were given in ${o.login}.`}`);
+        return go(`${login} is no longer a member, and has left its teams. ${ownAgent(login) ? "It keeps what it was given." : login.includes("/") ? `It and the agents it made lost everything they were given in ${o.login}.` : `Any agents of theirs lost everything they were given in ${o.login}, and agents of ${o.login}’s that they made have stopped until an owner adopts them.`}`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -135,7 +135,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           {removing === m && (
             <Confirm id="remove-member" title={`Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? "Yes, remove it" : "Yes, remove them"} cancel={back({})}>
               {m.type !== "Bot"
-                ? `They lose what membership gave them at once: the base permissions and their teams. Their direct access to repositories stays. Any agents of theirs, and the agents those made, lose everything they were given in ${o.login}, repositories they were added to included. ${o.login}’s own agents keep what they were given.`
+                ? `They lose what membership gave them at once: the base permissions and their teams. Their direct access to repositories stays. Any agents of theirs, and the agents those made, lose everything they were given in ${o.login}, repositories they were added to included. Agents of ${o.login}’s that they made stop until an owner adopts them.`
                 : ownAgent(m.login)
                   ? `It leaves the members and its teams. It’s ${o.login}’s own agent, so it keeps what it was given.`
                   : `It leaves the members and its teams. It and the agents it made lose everything they were given in ${o.login}, repositories they were added to included.`}

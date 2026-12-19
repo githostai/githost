@@ -112,8 +112,8 @@ repository, so can the agents that act for them.
   whoever manages it. Adding it to a repository its grant doesn't name gives it nothing.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
-lose everything they were given there, repositories they were added to included. The organization's
-own agents keep what they were given.
+lose everything they were given there, repositories they were added to included. Agents of the
+organization's that they made stop until an owner [adopts them](agents.md#revoke-restore-retire).
 
 ## Personal access tokens (PATs)
 

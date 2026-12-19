@@ -4907,7 +4907,7 @@ void describe("server rendering", () => {
       get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
     assert.match(
       await removing("grace"),
-      /Any agents of theirs, and the agents those made, lose everything they were given in acceptance/,
+      /Any agents of theirs, and the agents those made, lose everything they were given in acceptance, repositories they were added to included\. Agents of acceptance’s that they made stop until an owner adopts them/,
     );
     assert.match(
       await removing("acceptance/scout"),
