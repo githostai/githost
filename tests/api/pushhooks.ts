@@ -1,6 +1,6 @@
 // Push hooks (docs/using/mods.md) end to end with plain git on a
-// real serve: an admin commits .githost/register.ts and .githost/config; the guide's keepIssues
-// example refuses deleting an issue and lets an edit through; a content hook sees old and new
+// real serve: an admin commits .githost/register.ts and .githost/config; the guide's keepRunbooks
+// example refuses deleting a runbook and lets an edit through; a content hook sees old and new
 // text; a throwing hook refuses naming itself; a writer may change .githost/ but a path grant to
 // other folders may not; a broken
 // register.ts refuses the push that brings it; an admin's .githost/-only push gets past a broken
@@ -56,10 +56,10 @@ export function register(on: (event: "pre-receive", m: object, hook: Function) =
     return next(e);
   });
   // The guide's example (docs/using/mods.md, "An example: keep a folder's files").
-  on("pre-receive", { paths: ["**/issues/**"] }, function keepIssues(_$: unknown, e: Push, next: Next) {
+  on("pre-receive", { paths: ["**/runbooks/**"] }, function keepRunbooks(_$: unknown, e: Push, next: Next) {
     const gone = e.changes.find((c) => c.status === "D");
     if (gone !== undefined)
-      return { refuse: \`\${gone.path}: issues are kept. Set deleted: true in its front matter instead.\` };
+      return { refuse: \`\${gone.path}: runbooks are kept. Say in the file what replaced it instead.\` };
     return next(e);
   });
 }
@@ -121,8 +121,8 @@ export async function pushHooks(t: Helpers) {
   await git(tmp, "init", "-q", "-b", "main", w0);
   await git(w0, "config", "user.email", "seed@example.com");
   await git(w0, "config", "user.name", "seed");
-  write(w0, "issues/1.md", "---\nstate: open\n---\nfirst\n");
-  write(w0, "issues/2.md", "---\nstate: open\n---\nsecond\n");
+  write(w0, "runbooks/1.md", "# Deploy\nfirst\n");
+  write(w0, "runbooks/2.md", "# Restore\nsecond\n");
   write(w0, "notes/a.md", "*(seed, 2026-12-13)*\nhello\n");
   write(w0, "echo/x.txt", "one\n");
   write(w0, "src/a.ts", "export const a = 1;\n");
@@ -193,7 +193,7 @@ export async function pushHooks(t: Helpers) {
           "thrower",
           "keepReleases",
           "doneWhen",
-          "keepIssues",
+          "keepRunbooks",
         ],
         "registered hooks",
       );
@@ -202,23 +202,25 @@ export async function pushHooks(t: Helpers) {
   );
 
   await check(
-    "push hooks: the guide's example refuses deleting an issue, with what to do instead",
+    "push hooks: the guide's example refuses deleting a runbook, with what to do instead",
     async () => {
-      await git(wd, "rm", "-q", "issues/1.md");
-      const r = await push(wd, "delete an issue");
+      await git(wd, "rm", "-q", "runbooks/1.md");
+      const r = await push(wd, "delete a runbook");
       expect(!r.ok, "refused");
       expect(
-        /register\.ts's hook keepIssues refused refs\/heads\/main/.test(r.err),
-        r.err,
-      );
-      expect(
-        /issues\/1\.md: issues are kept\. Set deleted: true in its front matter/.test(
+        /register\.ts's hook keepRunbooks refused refs\/heads\/main/.test(
           r.err,
         ),
         r.err,
       );
       expect(
-        /\[remote rejected\] HEAD -> main \(refused by hook keepIssues: /.test(
+        /runbooks\/1\.md: runbooks are kept\. Say in the file what replaced it/.test(
+          r.err,
+        ),
+        r.err,
+      );
+      expect(
+        /\[remote rejected\] HEAD -> main \(refused by hook keepRunbooks: /.test(
           r.err,
         ),
         r.err,
@@ -226,9 +228,9 @@ export async function pushHooks(t: Helpers) {
     },
   );
 
-  await check("push hooks: any edit of an issue passes", async () => {
-    write(wd, "issues/1.md", "---\nstate: closed\ndeleted: true\n---\n");
-    const r = await push(wd, "empty an issue");
+  await check("push hooks: any edit of a runbook passes", async () => {
+    write(wd, "runbooks/1.md", "Deploy is one command now.\n");
+    const r = await push(wd, "replace a runbook");
     expect(r.ok, r.err);
   });
 
@@ -334,8 +336,8 @@ export async function pushHooks(t: Helpers) {
       );
       const seen = new Set(got.runs.map((x) => `${x.hook}:${x.outcome}`));
       for (const k of [
-        "keepIssues:refuse",
-        "keepIssues:pass",
+        "keepRunbooks:refuse",
+        "keepRunbooks:pass",
         "echo:refuse",
         "noteDated:refuse",
         "thrower:threw",
@@ -376,12 +378,12 @@ export async function pushHooks(t: Helpers) {
       },
     });
   await check(
-    "push hooks judge write routes: deleting an issue through the files API is refused by keepIssues",
+    "push hooks judge write routes: deleting a runbook through the files API is refused by keepRunbooks",
     async () => {
-      const r = await files(writer, [{ path: "issues/2.md", delete: true }]);
+      const r = await files(writer, [{ path: "runbooks/2.md", delete: true }]);
       eq(r.status, 422, r.text);
       expect(
-        /register\.ts's hook keepIssues refused refs\/heads\/main:\n {2}issues\/2\.md: .*deleted: true/.test(
+        /register\.ts's hook keepRunbooks refused refs\/heads\/main:\n {2}runbooks\/2\.md: .*what replaced it/.test(
           r.json.message ?? "",
         ),
         r.text,
@@ -411,7 +413,7 @@ export async function pushHooks(t: Helpers) {
     },
   );
   await check(
-    "push hooks judge write routes: MCP commit_files can't delete an issue either",
+    "push hooks judge write routes: MCP commit_files can't delete a runbook either",
     async () => {
       const r = await call<{
         result?: { isError?: boolean; content?: { text: string }[] };
@@ -429,7 +431,7 @@ export async function pushHooks(t: Helpers) {
               branch: "main",
               expect: await tipOf(),
               message: "delete via MCP",
-              edits: [{ path: "issues/2.md", delete: true }],
+              edits: [{ path: "runbooks/2.md", delete: true }],
             },
           },
         },
@@ -438,7 +440,7 @@ export async function pushHooks(t: Helpers) {
         r.json.result?.content?.map((c) => c.text).join("\n") ?? r.text;
       expect(r.json.result?.isError === true, text);
       expect(
-        /register\.ts's hook keepIssues refused refs\/heads\/main/.test(text),
+        /register\.ts's hook keepRunbooks refused refs\/heads\/main/.test(text),
         text,
       );
     },
@@ -510,7 +512,7 @@ export async function pushHooks(t: Helpers) {
           "thrower",
           "keepReleases",
           "doneWhen",
-          "keepIssues",
+          "keepRunbooks",
         ],
         "registered from the API commit",
       );
@@ -596,7 +598,7 @@ export async function pushHooks(t: Helpers) {
           "thrower",
           "keepReleases",
           "doneWhen",
-          "keepIssues",
+          "keepRunbooks",
         ],
         "registered from the granted merge",
       );
