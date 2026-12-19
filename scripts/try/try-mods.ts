@@ -227,6 +227,7 @@ try {
   use("look", "1");
   use("get", "/api/v3/repos/harbor/host/actions/runs?per_page=3");
   use("run", "0");
+  use("get", "/api/v3/users/harbor/bounds-audit/sessions?per_page=2");
   await until(/^put \S+ 20[01]/m, "mod-mention");
   use("issue", "mod");
   use("issue", "tell");
