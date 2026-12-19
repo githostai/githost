@@ -165,7 +165,7 @@ token's own permissions and repositories, it can:
 
 - make the organization's agents, each with a grant that fits inside the token, and choose for each
   whether it can make agents of its own;
-- give them a role, up to maintain, on the repositories it names (the token needs `metadata: read`);
+- give them a role, at most what the agent's grant gives and never admin, on the repositories it names (the token needs `metadata: read`);
 - make an agent's grant wider or narrower, as long as it fits inside the token before and after;
 - replace an agent's token: its old tokens end, and the agents it made stay;
 - revoke an agent, and with it the agents it made.

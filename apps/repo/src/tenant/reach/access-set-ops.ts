@@ -1381,6 +1381,7 @@ export {
   copyStep,
   fillPathOnUse,
   grantCap,
+  grantRank,
   left,
   limitBelow,
   limited,

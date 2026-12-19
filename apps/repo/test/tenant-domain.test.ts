@@ -13646,11 +13646,12 @@ describe("roles given on agents: write", () => {
     version = 0;
   });
 
-  it("go up to maintain, to an agent whose grant is inside the token", async () => {
+  it("go up to what the agent's grant gives, where that's inside the token", async () => {
     await granted(LIMITS);
     const seal = await managing("person");
-    for (const role of ["read", "write", "maintain"] as const)
+    for (const role of ["read", "write"] as const)
       expect(await give(seal, A.orgAgent, role), role).toBeLessThan(300);
+    expect(await give(seal, A.orgAgent, "maintain")).toBe(422);
     expect(await give(seal, A.orgAgent, "admin")).toBe(403);
   });
 
@@ -13681,8 +13682,9 @@ describe("roles given on agents: write", () => {
   });
 
   it("never bring in a person or another owner's agent, nor change an admin", async () => {
-    await granted(LIMITS);
-    const seal = await managing("person");
+    const scopes = { ...LIMITS.scopes, administration: "write" } as const;
+    await granted({ ...LIMITS, scopes });
+    const seal = await managing("person", { scopes });
     for (const other of [A.member, A.stranger, A.person, A.agent])
       expect(await give(seal, other, "read")).toBe(403);
     await ok(

@@ -402,30 +402,30 @@ describe("an organization's agent's grant, cleared or first set", () => {
   it("cleared, leaves the base role where its rows followed the grant, and what was set by hand", async () => {
     await base("read");
     await made(MAKER, grantOf("all"));
-    await give(MAKER, R1, "maintain");
+    await give(MAKER, R1, "triage");
     await granted(MAKER, null);
     await drain();
-    expect(await role(MAKER, R1)).toBe("maintain");
+    expect(await role(MAKER, R1)).toBe("triage");
     expect(await role(MAKER, R2)).toBe("read");
   });
 
   it("cleared where it named repositories, the same", async () => {
     await base("read");
     await made(MAKER, grantOf([R1, R2]));
-    await give(MAKER, R1, "maintain");
+    await give(MAKER, R1, "triage");
     await granted(MAKER, null);
     await drain();
-    expect(await role(MAKER, R1)).toBe("maintain");
+    expect(await role(MAKER, R1)).toBe("triage");
     expect(await role(MAKER, R2)).toBe("read");
   });
 
   it("cleared where the base role is none, leaves only what was set by hand", async () => {
     await base(null);
     await made(MAKER, grantOf("all"));
-    await give(MAKER, R1, "maintain");
+    await give(MAKER, R1, "triage");
     await granted(MAKER, null);
     await drain();
-    expect(await role(MAKER, R1)).toBe("maintain");
+    expect(await role(MAKER, R1)).toBe("triage");
     expect(await role(MAKER, R2)).toBe(null);
   });
 
@@ -452,7 +452,9 @@ describe("a role given by hand to an organization's agent", () => {
         (error: unknown) => String(error),
       );
     await made(MAKER, grantOf([R1, R2]));
-    expect(await gives(R3, "read")).toMatch(/422 .*outside-grant/);
+    expect(await gives(R3, "read")).toMatch(
+      /422 .*outside-grant.*gives it write here/,
+    );
     expect(await role(MAKER, R3)).toBe(null);
     expect(await gives(R1, "admin")).toMatch(
       /422 .*above-grant.*at most write/,
@@ -464,6 +466,27 @@ describe("a role given by hand to an organization's agent", () => {
     await granted(MAKER, grantOf([R1, R2, R3]));
     expect(await role(MAKER, R3)).toBe("read");
     expect(await role(MAKER, R1)).toBe("write");
+  });
+
+  it("says nothing of a stranger's agent's grant: it's invited", async () => {
+    const [STRANGER, THEIRS] = [7109, 2 ** 40 + 7031];
+    const home = env.TenantDomain.getByName("t" + String(STRANGER));
+    await ok(await service("auth", "delete"), "DELETE", "/", null, home);
+    await ok(
+      await service("auth", "construct"),
+      "POST",
+      "/",
+      { tenantId: STRANGER, kind: "User", firstOwner: null },
+      home,
+    );
+    await put(
+      `INSERT INTO agent_grants (account_id, version, limits) VALUES (${String(THEIRS)}, 1, '${JSON.stringify(grantOf([R1]))}')`,
+      home,
+    );
+    await put(
+      `INSERT INTO agent_homes (account_id, home_id) VALUES (${String(THEIRS)}, ${String(STRANGER)})`,
+    );
+    await expect(give(THEIRS, R3, "read")).rejects.toThrow(/422 .*invite-them/);
   });
 });
 

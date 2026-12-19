@@ -5544,8 +5544,11 @@ describe("a Project's admins (githost#133)", () => {
           },
           stopped: null,
         },
+        { type: "account/chain", seq: 3, at: 0, accountId: id, chain: [maker] },
       ],
     });
+    // What its grant names is given it as rows of its own, from the Tenant's queue.
+    await runDurableObjectAlarm(tenantOf(ORG));
     return (stopped) =>
       testSeal({
         iss: "auth",

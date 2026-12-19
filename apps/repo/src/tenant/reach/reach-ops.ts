@@ -1404,6 +1404,19 @@ async function putAccess(
     if (agentsOrg === null) TenantAuth.requireRepoAdmin(access, repoId);
     else requireAgentsRole(access, repoId, accountId, change.role);
   };
+  /** An agent is given a role directly only where it answers to the caller or the repository's owner. */
+  const requireTheirs = (homeId: number | null): void => {
+    if (
+      homeId === null ||
+      (homeId !== TenantAuth.principalOf(access).id &&
+        homeId !== ReachSql.repoOwner(sql, repoId)?.ownerId)
+    )
+      refuse(
+        422,
+        "invite-them",
+        "Another owner's agent gains access by its owner accepting an invitation: invite it",
+      );
+  };
   requireGiver();
   if (
     !isAgentId(accountId) &&
@@ -1428,6 +1441,8 @@ async function putAccess(
   const path = await AccessSetOps.pathOf(context, accountId);
   if (isAgentId(accountId)) {
     const homeId = agentOwner(context, accountId, home);
+    // Before its home is asked: a stranger's agent's grant is nobody's business here.
+    requireTheirs(homeId);
     if (homeId !== null)
       requireGrantTakes(
         context,
@@ -1439,20 +1454,7 @@ async function putAccess(
   }
   // After the await: the repository and the caller's standing are read again, with the write.
   requireGiver();
-  if (isAgentId(accountId)) {
-    const owner = agentOwner(context, accountId, home);
-    const caller = TenantAuth.principalOf(access);
-    if (
-      owner === null ||
-      (owner !== caller.id &&
-        owner !== ReachSql.repoOwner(sql, repoId)?.ownerId)
-    )
-      refuse(
-        422,
-        "invite-them",
-        "Another owner's agent gains access by its owner accepting an invitation: invite it",
-      );
-  }
+  if (isAgentId(accountId)) requireTheirs(agentOwner(context, accountId, home));
   return writeAccess(access, repoId, accountId, change, home, path);
 }
 
@@ -1489,7 +1491,9 @@ function requireGrantTakes(
     refuse(
       422,
       "outside-grant",
-      "This agent's grant names its repositories, and this isn't one, so a role here would do nothing: add this repository to its grant first",
+      "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant. That gives it " +
+        String(ReachSql.roleAt(AccessSetOps.grantRank(grant))) +
+        " here, so set the role you want again afterward",
     );
   if (
     context.entity.kind !== "Organization" ||
@@ -1503,15 +1507,15 @@ function requireGrantTakes(
       "above-grant",
       "This agent's grant gives it at most " +
         String(ReachSql.roleAt(most)) +
-        ", so " +
+        " on any repository, so " +
         role +
-        " would do nothing more: widen its grant first",
+        " wouldn't last. Give its grant more first, or choose a lower role",
     );
 }
 
 /**
- * A role given on a token that manages an organization's agents ("agents: write"): up to maintain,
- * on a repository the token names, to an agent of this organization whose grant fits inside the
+ * A role given on a token that manages an organization's agents ("agents: write"): up to what
+ * the agent's grant gives and never admin, on a repository the token names, to an agent of this organization whose grant fits inside the
  * token, while its person owns the organization (this Tenant's row, now), so is an admin of its
  * every repository. Never a person, another owner's agent, or one that already holds admin here: a
  * leaked token must not bring anyone in, nor change who runs the repository. It needs no
@@ -1561,7 +1565,7 @@ function requireAgentsRole(
     ReachSql.selectAccess(sql, repoId, accountId)?.role === "admin"
   )
     return TenantAuth.forbidden(
-      "This token gives roles up to maintain, and changes no one who is an admin",
+      "This token never gives admin, and changes no one who is an admin",
     );
 }
 

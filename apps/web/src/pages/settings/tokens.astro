@@ -225,7 +225,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
           <div class="set-body">
             <dl class="token-check">
               <dt>Organization</dt>
-              <dd><strong>{typed.org}</strong>: make its agents, give them roles up to maintain, replace their tokens and revoke them. Never more than this token may do itself.</dd>
+              <dd><strong>{typed.org}</strong>: make its agents, give them roles up to what their grants allow and never admin, replace their tokens and revoke them. Never more than this token may do itself.</dd>
               <dt>Repositories</dt>
               <dd>{typed.scope === "selected" ? <ul>{typed.repos.split("\n").map((r) => <li>{r}</li>)}</ul> : "All repositories you can reach, now and later"}</dd>
               <dt>Permissions</dt>
