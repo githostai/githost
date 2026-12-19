@@ -8,10 +8,19 @@
 // No credential is read: it's the same for everyone, so it's asked on a stranger's claim, as the
 // web's sign-in pages ask it. It's charged to the client address (AnonLimiter), as main limited it,
 // failing closed. Subrequests: the limiter (1), auth's GET /service/signin/info (1).
+//
+// `GET /api/instance/backup` → `{at}`: when the newest backup that read back whole was made, epoch ms, or
+// null when none has. It's public so that a watch outside the instance, which holds no credential, can tell
+// when backups have stopped (docs/selfhost/watch.md). Subrequests: the limiter (1), the engine (1).
 import { getSignInInfo } from "@githost/auth/service-client";
 import type { JoinMode, PublicPlan } from "@githost/auth/service";
 import { codeVersionOf } from "@githost/lib/code-version";
-import { HttpError } from "@githost/lib/http-error";
+import {
+  NEWEST_BACKUP_PURPOSE,
+  type NewestBackup,
+} from "@githost/lib/backup-run";
+import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
+import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import { ANON_PERIOD_S, chargeAddress } from "@githost/lib/shed";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
@@ -27,8 +36,8 @@ interface InstanceInfo {
   readonly version: string | null;
 }
 
-/** @route GET /api/instance, GET /api/signin */
-async function getInstance(env: Bindings, request: Request): Promise<Response> {
+/** Charges the request to its client address, as every read here is: 429 past the limit. */
+async function charge(env: Bindings, request: Request): Promise<void> {
   if (
     !(await chargeAddress(
       env.AnonLimiter,
@@ -41,6 +50,14 @@ async function getInstance(env: Bindings, request: Request): Promise<Response> {
       message: "API rate limit exceeded",
       retryAfter: ANON_PERIOD_S,
     });
+}
+
+const ridOf = (request: Request): string =>
+  request.headers.get("cf-ray") ?? crypto.randomUUID();
+
+/** @route GET /api/instance, GET /api/signin */
+async function getInstance(env: Bindings, request: Request): Promise<Response> {
+  await charge(env, request);
   const now = Date.now();
   const token = await serviceClaim(
     env.SERVICE_KEYS,
@@ -48,7 +65,7 @@ async function getInstance(env: Bindings, request: Request): Promise<Response> {
       callee: "auth",
       purpose: "sign-in",
       acting: { kind: "anonymous" },
-      rid: request.headers.get("cf-ray") ?? crypto.randomUUID(),
+      rid: ridOf(request),
     },
     now,
   );
@@ -66,4 +83,32 @@ async function getInstance(env: Bindings, request: Request): Promise<Response> {
   });
 }
 
-export { getInstance };
+/** @route GET /api/instance/backup */
+async function getNewestBackup(
+  env: Bindings,
+  request: Request,
+): Promise<Response> {
+  await charge(env, request);
+  const token = await serviceClaim(
+    env.SERVICE_KEYS,
+    {
+      callee: "engine",
+      purpose: NEWEST_BACKUP_PURPOSE,
+      acting: { kind: "anonymous" },
+      rid: ridOf(request),
+    },
+    Date.now(),
+  );
+  const res = await fetchDomain(
+    env.EngineService,
+    "https://engine.local/backup/newest",
+    { headers: formatAuthorization(token) },
+  );
+  if (!res.ok) throw await fromHttpErrorResponse(res);
+  const { at } = await res.json<NewestBackup>();
+  return Response.json({ at } satisfies NewestBackup, {
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+export { getInstance, getNewestBackup };

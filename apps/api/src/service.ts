@@ -2654,6 +2654,15 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "GET" || routing.request.method === "HEAD"
       ? await InstanceOps.getInstance(routing.env, routing.request)
       : notAllowed();
+  // When its newest good backup was made, for a watch outside it.
+  if (v3 === "instance") {
+    const [backup, end] = nextPathSegment(rest);
+    if (backup === "backup" && isPathEnd(end))
+      return routing.request.method === "GET" ||
+        routing.request.method === "HEAD"
+        ? await InstanceOps.getNewestBackup(routing.env, routing.request)
+        : notAllowed();
+  }
   // Who the caller is, with its commit identity, in main's shape (rest/me.ts): what an agent
   // reads before anything else.
   if (v3 === "me" && isPathEnd(rest))

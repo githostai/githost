@@ -203,6 +203,9 @@ sign-ins under **Settings → Sign-in**. The API around them:
   unlimited; Stripe ids never appear). Then `"version"`: the commit the instance was deployed from,
   its first 12 hex digits as the deploy tagged the upload, or `null` where no deploy tagged it.
   Limited per address like any anonymous call.
+- `GET /api/instance/backup` (no credential) → `{"at"}`: when the instance's newest [scheduled
+  backup](../selfhost/backup.md#scheduled-backups) that read back whole was made, in milliseconds since the
+  epoch, or `null` when none has. Limited the same way.
 - `GET /api/admin/signin` (admin) → `{"name", "join", "domains", "verifiedEmail", "claimed",
   "invites": [{"email", "invitedBy", "createdAt", "usedBy", "usedAt"}], "providers"}`.
 - `PUT /api/admin/signin` (admin) `{"join", "domains"?: [...], "verifiedEmail"?: bool}`: the

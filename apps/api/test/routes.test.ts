@@ -3206,6 +3206,19 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
+    route: "/api/instance/backup",
+    name: "a stranger",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        engine: () => ({ status: 200, body: { at: null } }),
+      });
+      await call(w, "GET", "/api/instance/backup");
+      return w;
+    },
+  },
+  {
+    method: "GET",
     route: "/api/signin",
     name: "a stranger",
     exact: true,
