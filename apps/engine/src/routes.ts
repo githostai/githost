@@ -190,19 +190,19 @@ const SERVICE_ROUTES: readonly Route[] = [
 ];
 
 const DOMAIN_ROUTES: readonly Route[] = [
-  ...(
-    ["receive-pack", "upload-pack", "tail", "warm", "import", "adopt"] as const
-  ).map((action): Route => ({
-    aspect: "engine",
-    method: "POST",
-    path: "/" + action,
-    accepts: [packs],
-    subrequests: FORWARD,
-    // send() writes the repository's size when the call grows it (a push), and the running
-    // Container's kid when it started before EngineDomain kept one: two kv rows at most.
-    rows: { read: 20, written: 2 },
-    summary: "Forwarded to the repository's Container (FORWARD).",
-  })),
+  ...(["receive-pack", "upload-pack", "tail", "import", "adopt"] as const).map(
+    (action): Route => ({
+      aspect: "engine",
+      method: "POST",
+      path: "/" + action,
+      accepts: [packs],
+      subrequests: FORWARD,
+      // send() writes the repository's size when the call grows it (a push), and the running
+      // Container's kid when it started before EngineDomain kept one: two kv rows at most.
+      rows: { read: 20, written: 2 },
+      summary: "Forwarded to the repository's Container (FORWARD).",
+    }),
+  ),
   {
     aspect: "engine",
     method: "POST",

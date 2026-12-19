@@ -15,13 +15,47 @@ import { signInByLink } from "../signin/claim.ts";
 import { fetchSaying } from "../../scripts/backup.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const WORKFLOW =
   "name: CI\non: workflow_dispatch\njobs:\n  hello:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Say ok\n        run: echo ok\n";
 // Long enough for a loaded machine: the wait ends as soon as the run completes. A seed whose run
 // hasn't completed is marked `incomplete` and never cached (run.ts): its run would still move.
 const CI_WAIT_MS = 600_000;
+
+/** `value` as GitHub's clients send a secret: sealed to the repository's public key. */
+async function seal(value: string, key: string): Promise<string> {
+  const from = join(import.meta.dirname, "../../apps/repo/package.json");
+  const nacl = createRequire(from)("tweetnacl") as {
+    box: {
+      (
+        m: Uint8Array,
+        nonce: Uint8Array,
+        to: Uint8Array,
+        secret: Uint8Array,
+      ): Uint8Array;
+      keyPair: () => { publicKey: Uint8Array; secretKey: Uint8Array };
+    };
+  };
+  const { blake2b } = (await import(
+    pathToFileURL(join(dirname(from), "node_modules/@noble/hashes/blake2.js"))
+      .href
+  )) as {
+    blake2b: (m: Uint8Array, o: { readonly dkLen: number }) => Uint8Array;
+  };
+  const to = Buffer.from(key, "base64");
+  const own = nacl.box.keyPair();
+  const nonce = blake2b(Buffer.concat([own.publicKey, to]), { dkLen: 24 });
+  const box = nacl.box(
+    new TextEncoder().encode(value),
+    nonce,
+    new Uint8Array(to),
+    own.secretKey,
+  );
+  return Buffer.concat([own.publicKey, box]).toString("base64");
+}
 
 /** A principal the seed made (and, for the revoked and rotated ones, what the snapshot checks they stay refused). */
 export interface SeedPrincipal {
@@ -838,12 +872,19 @@ export async function seed({
     );
   // ---- Two Codespaces secrets, one held back: they travel sealed too ----
   const secrets = ["BACKUP_DRILL_PLAIN", "BACKUP_DRILL_HELD"];
+  const sealTo = await api<{ key_id: string; key: string }>(
+    "GET",
+    "/api/v3/repos/acceptance/upa/codespaces/secrets/public-key",
+    undefined,
+    ada.token,
+  );
   for (const name of secrets)
     await api(
       "PUT",
       `/api/v3/repos/acceptance/upa/codespaces/secrets/${name}`,
       {
-        value: "made-up-backup-drill",
+        encrypted_value: await seal("made-up-backup-drill", sealTo.key),
+        key_id: sealTo.key_id,
         ...(name === "BACKUP_DRILL_HELD"
           ? { held_back: { hosts: ["api.example.com"] } }
           : {}),

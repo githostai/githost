@@ -92,6 +92,7 @@ pub(crate) fn open(dir: &Path) -> Res<gix::Repository> {
     write_once(&dir.join("config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n")?;
     let mut r = gix::open_opts(dir, gix::open::Options::isolated())?;
     r.object_cache_size_if_unset(64 << 20);
+    crate::open_indexes(&r.objects, &dir.join("objects"))?;
     Ok(r)
 }
 

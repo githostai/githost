@@ -23,6 +23,7 @@ import Pagination from "../../../../../components/Pagination.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { HttpError } from "@githost/lib/http-error";
+import { alreadyFound } from "../../../../../lib/already-found";
 import { headGoneWhy } from "../../../../../lib/code/reads";
 import { commitAnnotations } from "../../../../../lib/ci/read";
 import { abilities, ownersOf } from "../../../../../lib/collab";
@@ -110,32 +111,35 @@ if (Astro.request.method === "POST") {
 const code = await s.code();
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num));
-  const later = at.cursor;
-  const p = page.pull;
-  const base = p.issue.state === "open" && p.merged === null ? p.base.ref : p.base.oid;
-  const head = p.head.oid;
-  // The threads shown: the page read's, or the later page asked for (read first, so its people are named).
-  const [ts, files, notes] = await Promise.all([
-    later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100 })),
-    code.pullFiles(name, { base, head, page: pageNo, pull: num, w: dv.hidden }).catch((e: unknown) => {
-      // Its fork deleted with no copy here: the page says so, with nothing to list.
-      const gone = headGoneWhy(e);
-      if (gone === null) throw e;
-      return { files: [], total: 0, page: pageNo, last: 1, gone };
-    }),
-    // The head's check-run annotations; none shown to a viewer who may not read them.
-    commitAnnotations(s, found.repoId, name, head).catch((e: unknown) => {
-      if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
-      throw e;
-    }),
-  ]);
-  const lines = ts.items.flatMap((t) => t.comments);
-  const drafts = page.pending?.comments ?? [];
-  const [who, html] = await Promise.all([
-    named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
-    bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
-  ]);
-  return { page, ts, who, files, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
+  // The pull is there: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(me !== null, "This pull request's files", async () => {
+    const later = at.cursor;
+    const p = page.pull;
+    const base = p.issue.state === "open" && p.merged === null ? p.base.ref : p.base.oid;
+    const head = p.head.oid;
+    // The threads shown: the page read's, or the later page asked for (read first, so its people are named).
+    const [ts, files, notes] = await Promise.all([
+      later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100 })),
+      code.pullFiles(name, { base, head, page: pageNo, pull: num, w: dv.hidden }).catch((e: unknown) => {
+        // Its fork deleted with no copy here: the page says so, with nothing to list.
+        const gone = headGoneWhy(e);
+        if (gone === null) throw e;
+        return { files: [], total: 0, page: pageNo, last: 1, gone };
+      }),
+      // The head's check-run annotations; none shown to a viewer who may not read them.
+      commitAnnotations(s, found.repoId, name, head).catch((e: unknown) => {
+        if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
+        throw e;
+      }),
+    ]);
+    const lines = ts.items.flatMap((t) => t.comments);
+    const drafts = page.pending?.comments ?? [];
+    const [who, html] = await Promise.all([
+      named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
+      bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
+    ]);
+    return { page, ts, who, files, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
+  });
 });
 if (data instanceof Response) return data;
 const { page, who } = data;
