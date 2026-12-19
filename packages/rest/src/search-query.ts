@@ -160,6 +160,9 @@ export function issueQuery(
     else if ((k === "is" || k === "type") && (v === "pr" || v === "pull"))
       kind = "pull";
     else if (k === "is" && v === "draft") draft = true;
+    // Words are matched in titles already: in:title asks nothing more. in:body and in:comments
+    // would need the text indexed, so they're ignored, and said so.
+    else if (k === "in" && v === "title") continue;
     else if (k === "draft" && (v === "true" || v === "false"))
       draft = v === "true";
     else if (k === "archived" && (v === "true" || v === "false"))
