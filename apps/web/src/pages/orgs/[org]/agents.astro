@@ -45,6 +45,8 @@ const links: RefsNow = role === null ? new Map() : await readStatusLinks(service
 const self = me?.name?.toLowerCase() ?? "";
 const tabs = orgTabs(o.login, role).map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "agents" }));
 if (role === null) Astro.response.status = 403;
+/** The organization's own agent, whose grant names only some repositories: no owner could add it. */
+const ours = self.startsWith(`${o.login.toLowerCase()}/`);
 const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toString()}`;
 ---
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} title={`Agents · ${o.login}`} tabs={tabs}>
@@ -52,7 +54,7 @@ const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toSt
   <div class="oa">
     {role === null ? (
       <Blankslate icon="lock" title={`Only ${o.login}'s members see its agents`} level={2}>
-        {services.viewerId === null ? <>If you're one of them, <a href={signIn}>sign in</a>.</> : <>Ask one of its owners to add you.</>}
+        {services.viewerId === null ? <>If you're one of them, <a href={signIn}>sign in</a>.</> : ours ? <>An agent of {o.login}'s sees them when its grant covers every repository. Those you started are in <a href="/agents">Agents</a>.</> : <>Ask one of its owners to add you.</>}
       </Blankslate>
     ) : (
       <>
