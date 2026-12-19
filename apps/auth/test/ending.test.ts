@@ -117,6 +117,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "failed: githost couldn't run it: Anthropic refused this agent's Claude key: invalid x-api-key",
+    "key-refused",
+    "Claude refused its key: save a new one, then start it again",
+    "restart",
+  ],
+  [
     "failed: the disk is nearly full",
     "disk-full",
     "its machine's disk is full",
@@ -346,6 +352,26 @@ void describe("ending: a failure in a notice, in plain words", () => {
       }).act,
       "fund",
     );
+  });
+  void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
+    const stopped = (detail: string | null) =>
+      toldOf({
+        moment: "ended",
+        why: "stopped",
+        until: null,
+        detail,
+        by: null,
+      });
+    for (const detail of [
+      "stopped, not confirmed: its runner didn't answer within 25 minutes",
+      "stopped; its runner didn't finish stopping within the hour",
+    ])
+      assert.deepEqual(stopped(detail), {
+        words:
+          "was stopped, but may still be running: nothing confirmed it ended",
+        act: "look",
+      });
+    assert.equal(stopped(null).words, null);
   });
   void it("never says lease, container or machine", () => {
     for (const text of [

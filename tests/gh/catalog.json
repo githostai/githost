@@ -1351,6 +1351,17 @@
         "repo": "pr-ghmxi9caid",
         "states": null
       }
+    },
+    {
+      "operation": "IssueStatus",
+      "sha256": "5d43661be0f854d3",
+      "commands": ["gh issue status"],
+      "query": "fragment issue on Issue{number,title,url,state,updatedAt,labels(first:100){nodes{id,name,description,color},totalCount}}\n  query IssueStatus($owner: String!, $repo: String!, $viewer: String!, $per_page: Int = 10) {\n    repository(owner: $owner, name: $repo) {\n      hasIssuesEnabled\n      assigned: issues(filterBy: {assignee: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) {\n        totalCount\n        nodes {\n          ...issue\n        }\n      }\n      mentioned: issues(filterBy: {mentioned: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) {\n        totalCount\n        nodes {\n          ...issue\n        }\n      }\n      authored: issues(filterBy: {createdBy: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) {\n        totalCount\n        nodes {\n          ...issue\n        }\n      }\n    }\n  }",
+      "variables": {
+        "owner": "acceptance",
+        "repo": "issue-ghmxi9caid",
+        "viewer": "gina"
+      }
     }
   ],
   "rest": [

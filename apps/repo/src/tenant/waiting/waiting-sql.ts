@@ -54,22 +54,26 @@ function drop(sql: SqlStorage, repoId: number, number: number | null): void {
   );
 }
 
+type AskedRow = {
+  readonly accountId: number;
+  readonly at: number;
+};
+
 /** Whom the agent mentioned since `since` and who haven't written there: at most `limit` of them. */
 function selectAsked(
   sql: SqlStorage,
   askerId: number,
   since: number,
   limit: number,
-): number[] {
+): AskedRow[] {
   return sql
-    .exec<{ readonly accountId: number }>(
-      "SELECT account_id AS accountId FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
+    .exec<AskedRow>(
+      "SELECT account_id AS accountId, at FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
       askerId,
       since,
       limit,
     )
-    .toArray()
-    .map((r) => r.accountId);
+    .toArray();
 }
 
 /** Retention's page: at most `limit` of those asked before `cutoff`. How many went. */
@@ -114,6 +118,7 @@ function selectOpenPulls(
 
 type SpokeRow = {
   readonly otherId: number;
+  readonly at: number;
   readonly direction: "sent" | "received";
 };
 
@@ -126,7 +131,7 @@ function selectSpoken(
 ): SpokeRow[] {
   return sql
     .exec<SpokeRow>(
-      "SELECT other_id AS otherId, direction FROM timeline_message " +
+      "SELECT other_id AS otherId, at, direction FROM timeline_message " +
         "WHERE account_id = ? AND at >= ? ORDER BY at DESC, seq DESC LIMIT ?",
       accountId,
       since,

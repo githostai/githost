@@ -1801,6 +1801,15 @@ describe("an agent revoked or retired while its session runs", () => {
       state: "ended",
       endedWhy: "stopped; its runner didn't finish stopping within the hour",
     });
+    // It may still be running there, so whoever answers for it hears.
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).map(
+        (s): unknown =>
+          Reflect.get(Object(Reflect.get(Object(s.body), "subject")), "title"),
+      ),
+    ).toContain(
+      "mona/scout was stopped, but may still be running: nothing confirmed it ended",
+    );
     expect(await stands(held)).toBe(false);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(await grantTold()).toMatchObject({ grant: { repos: [] } });
@@ -4057,6 +4066,24 @@ describe("a session's moments, for its supervisors", () => {
       });
     });
     expect(await opens()).toBe("/settings/codespaces");
+  });
+
+  it("are a stop, which whoever answers for it hears of only when nothing confirmed it ended", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    expect(await toMaker()).toEqual([]);
+    const second = await started();
+    await move(moveOf(second, 1, "running"));
+    await move(
+      moveOf(second, 2, "ended", {
+        why: "stopped, not confirmed: its runner didn't answer within 25 minutes",
+      }),
+    );
+    expect(await toMaker()).toEqual([
+      "mona/scout was stopped, but may still be running: nothing confirmed it ended",
+    ]);
   });
 
   it("are a start that failed, or an end nobody asked for, and its maker hears", async () => {

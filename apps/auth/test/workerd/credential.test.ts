@@ -1244,7 +1244,7 @@ describe("a token's name, on what's done with it (githost#112)", () => {
 });
 
 describe("an account made by older code", () => {
-  /** Take a constructed account back to before an aspect was added: no table of it, and no record. */
+  /** Take a constructed account back to before an aspect was added: none of its tables, and no record. */
   const olderSchema = (who: "person" | "agent") =>
     runInDurableObject(stubOf(who), (instance, state) => {
       const { sql } = state.storage;
@@ -1252,18 +1252,21 @@ describe("an account made by older code", () => {
       // request comes to a new isolate that remembers nothing.
       sql.exec("DELETE FROM _schema");
       if (instance instanceof AccountDomain) instance.schema.forget();
-      sql.exec("DROP TABLE SessionMachine");
+      for (const t of ["SessionMachine", "MachineAnswer", "MachineChoice"])
+        sql.exec("DROP TABLE " + t);
       sql.exec("DELETE FROM _migrations WHERE aspect = 'session-machines'");
     });
   const migrated = (who: "person" | "agent") =>
-    runInDurableObject(stubOf(who), (_instance, state) =>
-      state.storage.sql
-        .exec<{ n: number }>(
-          "SELECT count(*) AS n FROM _migrations WHERE aspect = 'session-machines'",
-        )
-        .one().n > 0 &&
-      state.storage.sql.exec("SELECT * FROM SessionMachine").toArray()
-        .length === 0,
+    runInDurableObject(
+      stubOf(who),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM _migrations WHERE aspect = 'session-machines'",
+          )
+          .one().n > 0 &&
+        state.storage.sql.exec("SELECT * FROM SessionMachine").toArray()
+          .length === 0,
     );
 
   it("is brought up to this code's schema before its row is read, so its tokens still verify", async () => {

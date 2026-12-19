@@ -112,11 +112,10 @@ function listAssetsOf(
         " FROM (SELECT asset_id, repo_id, release_id, name, label, content_type, bytes, state, " +
         "uploader_id, uploader_owner_id, downloads, created_at, updated_at, " +
         "ROW_NUMBER() OVER (PARTITION BY release_id ORDER BY asset_id) AS n " +
-        "FROM release_assets WHERE (state = 'uploaded' OR ? = 1) AND release_id IN (" +
-        releaseIds.map(() => "?").join(", ") +
-        ")) WHERE n <= ? ORDER BY release_id, asset_id",
+        "FROM release_assets WHERE (state = 'uploaded' OR ? = 1) AND release_id IN (SELECT value FROM json_each(?))" +
+        ") WHERE n <= ? ORDER BY release_id, asset_id",
       uploading ? 1 : 0,
-      ...releaseIds,
+      JSON.stringify(releaseIds),
       LISTED_ASSETS,
     )
     .toArray()

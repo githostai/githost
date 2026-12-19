@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/session-machines/0003-tables.sql";
+import migration0004 from "../../migrations/session-machines/0004-asked-always.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -13,6 +14,12 @@ const machineMigrations: readonly Migration[] = [
     version: 3,
     name: "tables",
     sql: migration0003,
+  },
+  {
+    aspect: "session-machines",
+    version: 4,
+    name: "asked-always",
+    sql: migration0004,
   },
 ];
 
