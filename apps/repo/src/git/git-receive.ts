@@ -893,6 +893,7 @@ function applyReceive(
           ...(bypass.has(c.ref) ? { reason: "bypass" as const } : {}),
           skipped: skippedRules(c, facts, rules, bypass.has(c.ref), req.admin),
           changed: changed.get(c.ref) ?? null,
+          workflows: facts.tips.get(c.new)?.workflows,
         });
     }
     if (
@@ -924,6 +925,7 @@ function applyReceive(
       act: req.act,
       reason: "push",
       session,
+      factsWithEvent: true,
       // Not when a ref was refused: it may be the one that would have been chosen, and the engine
       // looked for the hooks there.
       choosesDefault:
@@ -1031,43 +1033,49 @@ function applyReceive(
       "refs/heads/" + context.entity.defaultBranch,
     );
     const act = ActsSql.put(sql, write.act);
-    for (const u of applied)
-      if (!fanout.quiet.has(u.name))
-        RecordEvent.event(
-          context,
-          {
-            type: "refs.pushed",
-            actor,
-            subject: { kind: "ref", id: u.name },
-            payload: {
-              ref: u.name,
-              old: u.old,
-              new: u.new,
-              forced: u.forced ?? null,
-              // Why it moved, as the ref log says it (the feed reads it).
-              reason: write.reason,
-              session,
-              // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
-              // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
-              kind: Acts.kindOf(write.act),
-              chain: [...write.act.chain],
-              ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
-              ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
-              ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
-            },
+    const loud = applied.filter((u) => !fanout.quiet.has(u.name));
+    // The repository's facts go with the first event, on its row, rather than as a row of their own.
+    if (loud.length === 0 && applied.length > 0)
+      ReplicationOps.recordFacts(context, now);
+    for (const [i, u] of loud.entries())
+      RecordEvent.event(
+        context,
+        {
+          type: "refs.pushed",
+          actor,
+          subject: { kind: "ref", id: u.name },
+          payload: {
+            ref: u.name,
+            old: u.old,
+            new: u.new,
+            forced: u.forced ?? null,
+            // Why it moved, as the ref log says it (the feed reads it).
+            reason: write.reason,
+            session,
+            // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
+            // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
+            kind: Acts.kindOf(write.act),
+            chain: [...write.act.chain],
+            ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
+            ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
+            ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
+            ...(u.workflows === false ? { workflows: false } : {}),
+            ...(keepsWorkflows(u) ? { workflowsKept: true } : {}),
           },
-          now,
-          {
-            act,
-            // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
-            // out what the default branch has too.
-            ...(u.name === HEADS + context.entity.defaultBranch &&
-            u.old !== ZERO_OID &&
-            u.changed?.truncated === false
-              ? { changed: u.changed.paths }
-              : {}),
-          },
-        );
+        },
+        now,
+        {
+          act,
+          facts: i === 0,
+          // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
+          // out what the default branch has too.
+          ...(u.name === HEADS + context.entity.defaultBranch &&
+          u.old !== ZERO_OID &&
+          u.changed?.truncated === false
+            ? { changed: u.changed.paths }
+            : {}),
+        },
+      );
     if (applied.some((u) => fanout.quiet.has(u.name) && RefsSql.keeps(u)))
       ReplicationOps.recordTagsReplaced(context, context.entity, now);
     // Pulls' provenance: the open pulls a pushed branch heads keep the push's session option and
@@ -1182,6 +1190,13 @@ function applyReceive(
     };
   }
 }
+
+/** Whether the update is known to leave every workflow file as it was: all its paths are listed, and none is one. */
+const keepsWorkflows = (u: Refs.Command): boolean =>
+  u.changed !== undefined &&
+  u.changed !== null &&
+  !u.changed.truncated &&
+  !u.changed.paths.some((p) => p.startsWith(".github/workflows/"));
 
 /**
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have
