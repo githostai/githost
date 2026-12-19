@@ -18,7 +18,6 @@
   "InboxDomain POST /",
   "InboxDomain POST /deliver",
   "InboxDomain POST /devices/:deviceId/test",
-  "InboxDomain POST /feed",
   "InboxDomain POST /forwarded/deliveries",
   "InboxDomain POST /forwarded/message",
   "InboxDomain POST /held",
