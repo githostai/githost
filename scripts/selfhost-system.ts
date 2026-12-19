@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // `pnpm selfhost`: provision and deploy the split system (config/workers.ts: eight Workers)
 // on the operator's Cloudflare account, as one instance under one hostname. The switch's deploy:
-// no compatibility with what an instance ran before (no version record, stops, contract check or
-// rollback floor). A new prefix is a new instance; `--remove` takes one down whole.
+// no compatibility with what an instance ran before (no version record, stops or contract check).
+// It only goes forward: nothing puts a Worker back, and a deploy that breaks something is mended by the next. A new prefix is a new instance; `--remove` takes one down whole.
 //
 //   node scripts/selfhost-system.ts --host githost.ai --prefix gh [--env prod] [--plan]
 //          [--config githost.config.jsonc] [--secrets-dir DIR] [--acceptance] [--namespace 3001]
 //          [--check-repo OWNER/NAME] [--deploys-repo OWNER/NAME] [--rotate-key RING]... [--keep-live [--keep-images [--new-images KEY,…]] [--account ID --zone-id ID]]
 //          [--ref BRANCH|SHA] [--only WORKER] [--branch NAME]
-//   node scripts/selfhost-system.ts --resume --host githost.ai --prefix gh [--account ID --zone-id ID]
 //   node scripts/selfhost-system.ts --remove --host githost.ai --prefix gh [--confirm gh] [--account ID]
 //
 // In order:
@@ -47,16 +46,12 @@
 // and --zone-id name the account and zone, for a token that can't look them up (a container's deploy
 // token); the zone's settings are then left unchecked, and what else the token can't read is answered
 // from what's live (scripts/selfhost/api-gaps.ts).
-// --resume finishes the guard of a deploy whose machine was cut, from what Cloudflare says each Worker
-// serves (scripts/selfhost/resume.ts), from a checkout of the commit that was being deployed.
 // --remove lists the instance's Workers and resources, and with --confirm <prefix> deletes them
 // (scripts/selfhost/remove.ts).
 // --ref deploys a branch or commit instead of this checkout's: from a worktree of it, with the same
-// flags, by its own script (scripts/selfhost/ref.ts), once it's known to hold the rollback floor
-// (config/rollback-floor.ts). --only deploys one Worker (`repo` or `gh-repo`) and leaves the others as
-// they are: with --keep-live only, and its every check, rollback and wait scoped to that Worker.
-// Every deploy refuses a commit below the floor, and below what any live Worker's commit has applied,
-// and one off origin's main (--branch: another branch) that carries a migration main doesn't have as it is.
+// flags, by its own script (scripts/selfhost/ref.ts). --only deploys one Worker (`repo` or `gh-repo`) and leaves the others as
+// they are: with --keep-live only, and its every check and wait scoped to that Worker.
+// Every deploy refuses a commit off origin's main (--branch: another branch) that carries a migration main doesn't have as it is.
 // Secret values are never printed. Node built-ins and the repository's own modules only.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -122,34 +117,18 @@ import { takenHosts, type DnsRecord } from "./selfhost/dns.ts";
 import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
   CHANGEOVER_MS,
-  GUARD_EVERY_MS,
+  ASK_EVERY_MS,
+  askSignIn,
   checkSignedIn,
-  checkUser,
-  witnessed,
-  guardSignIn,
-  afterPartial,
-  rollBack,
-  rolledBackWhy,
-  staysWarnings,
-  wayBack,
-  type Before,
-  type RolledBack,
-} from "./selfhost/token-guard.ts";
+} from "./selfhost/sign-in.ts";
 import { recordDeploy } from "./selfhost/deploy-record.ts";
 import {
   begin,
   endAtExit,
   ENDINGS,
-  find,
   heldEnding,
-  rolledBackEnding,
   type Ending,
 } from "./selfhost/deployment.ts";
-import {
-  resumePlan,
-  standingOf,
-  type PastDeployment,
-} from "./selfhost/resume.ts";
 import {
   builtShape,
   readLive,
@@ -177,11 +156,8 @@ import {
 import { removeInstance, type Removal } from "./selfhost/remove.ts";
 import {
   childArgs,
-  cantGoBack,
   branchProblem,
-  floorProblem,
   gitIn,
-  liveFloorProblems,
   parseOnly,
   recordVersion,
   REF_ENV,
@@ -189,9 +165,7 @@ import {
   resolveRef,
   runHandedOver,
   watchParent,
-  type LiveTag,
 } from "./selfhost/ref.ts";
-import { ROLLBACK_FLOOR } from "../config/rollback-floor.ts";
 import { imageTag, registry, root } from "./selfhost/images.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { takeCheckout } from "./selfhost/one-at-a-time.ts";
@@ -244,7 +218,6 @@ const { values: flags } = parseArgs({
     "zone-id": { type: "string" },
     "check-repo": { type: "string" },
     "deploys-repo": { type: "string" },
-    resume: { type: "boolean", default: false },
     ref: { type: "string" },
     only: { type: "string" },
     branch: { type: "string", default: "main" },
@@ -304,7 +277,7 @@ const only: Role | undefined = onlyAsked?.role;
 const inScope = (role: Role): boolean => only === undefined || role === only;
 if (only !== undefined) {
   if (flags.remove) fail("--remove takes the instance down whole: no --only.");
-  if (!flags["keep-live"] && !flags.plan && !flags.resume)
+  if (!flags["keep-live"] && !flags.plan)
     fail(
       "--only deploys one Worker over a live instance, its config from what's live: it goes with --keep-live.",
     );
@@ -574,18 +547,6 @@ if (cfg.accountId !== undefined && cfg.accountId !== accountId)
     `${relative(root, flags.config)} names another account than the one holding ${zoneName}.`,
   );
 cf.setAccount(accountId);
-/** GITHOST_GUARD_WITNESS, a second account's token, or undefined when it isn't set. */
-function witnessEnv(): string | undefined {
-  const t = process.env["GITHOST_GUARD_WITNESS"];
-  return t === undefined || t === "" ? undefined : t;
-}
-// The guard's witness, a second account's token (token-guard.ts witnessed): set once it has signed in.
-let witnessToken: string | undefined;
-if (flags.resume) {
-  witnessToken = witnessEnv();
-  await resume();
-  process.exit(0);
-}
 say(
   `  ${zone !== undefined ? `the account holding ${zoneName}` : `account ${accountId} (--account; its zones unread)`}; instance ${host}, prefix ${prefix}${plan ? " (plan: nothing is created or uploaded)" : ""}`,
 );
@@ -653,60 +614,14 @@ if (keepLive) {
     );
 }
 
-/** Workers a rollback leaves on this deploy, each with the migrations that keep it there (ref.ts cantGoBack). */
-let stays: ReadonlyMap<string, readonly string[]> = new Map();
-/** Each Worker's folder, whose migrations are its own. */
-const folders = new Map(
-  WORKERS.map((w) => [
-    workerName(w.role),
-    relative(root, resolve(root, w.dir)),
-  ]),
-);
-
-// The rollback floor (config/rollback-floor.ts, scripts/selfhost/ref.ts): this commit must contain the
-// declared floor, and every destructive migration a live Worker's commit has applied. Going below
-// either runs code on tables it doesn't know.
-step("The rollback floor");
+// Every migration it carries is on main, as main has it (scripts/selfhost/ref.ts branchProblem).
+step("The commit's migrations");
 {
   const git = gitIn(root);
   const here = git(["rev-parse", "HEAD"]).out;
-  const below = floorProblem(git, here, ROLLBACK_FLOOR);
-  if (below !== undefined) fail(below);
   const off = branchProblem(git, here, flags.branch);
   if (off !== undefined) fail(`nothing was uploaded: ${off}`);
-  const tags: LiveTag[] = [];
-  for (const w of WORKERS) {
-    const name = workerName(w.role);
-    try {
-      const s = await readServing(run, name);
-      for (const v of s.versions)
-        if (v.percentage > 0) tags.push({ worker: name, tag: v.tag });
-    } catch {
-      // Not there yet: nothing of it is live to go below.
-    }
-  }
-  const problems = liveFloorProblems(
-    git,
-    here,
-    tags,
-    (l) => say(`  ${l}`),
-    ROLLBACK_FLOOR.readable,
-  );
-  if (problems.length > 0)
-    fail(
-      `nothing was uploaded: this commit is below what's live.\n  ${problems.join("\n  ")}\nDeploy a commit that has them (land the change that carries them on main, or base the branch on what's live). Only if earlier code reads such a migration's tables as before, list it in config/rollback-floor.ts's readable, saying why.`,
-    );
-  say(
-    `  ${here.slice(0, 12)} holds ${ROLLBACK_FLOOR.commit.slice(0, 12)} and every one-way migration of the ${new Set(tags.map((t) => t.tag)).size} live commit(s)`,
-  );
-  stays = cantGoBack(
-    git,
-    here,
-    tags.filter((t) => only === undefined || workerName(only) === t.worker),
-    folders,
-    ROLLBACK_FLOOR.readable,
-  );
-  for (const line of staysWarnings(stays, workerName("auth"))) say(`  ${line}`);
+  say(`  ${here.slice(0, 12)} carries none that ${flags.branch} doesn't have`);
 }
 
 // --keep-live --account: a token that can't read zones can't list queues or a zone's routes either,
@@ -1457,7 +1372,7 @@ const commit = headCommit();
 const fromRef = process.env[REF_ENV];
 /** What the instance's deploy record calls this deploy: the commit, and --only's Worker and --ref's name. */
 const recorded = recordVersion(commit, only, fromRef);
-/** The same, in words, after a rollback's why. */
+/** The same, in words, after a failure's why. */
 const asked =
   only === undefined && fromRef === undefined
     ? ""
@@ -1617,7 +1532,7 @@ if (plan) {
   process.exit(0);
 }
 
-await showDeployment(false);
+await showDeployment();
 
 step("D1 migrations");
 for (const d of d1s) {
@@ -1660,92 +1575,26 @@ const pushWatch =
     ? watchPushes(host, checkRepo, gitIdentity(root), 10_000)
     : undefined;
 
-// The way back if sign-in stops working (scripts/selfhost/token-guard.ts): each Worker's version
-// now, read before anything is uploaded, and the deploying agent's token to ask with. A Worker on
-// two versions at once has no one version to go back to, and is left as it is.
-// The token has to work before the upload: one already refused (an account suspended, a token revoked) would
-// read as the deploy breaking sign-in, and roll back a deploy that broke nothing.
+// The deploying agent's token, to ask for sign-in with (scripts/selfhost/sign-in.ts). It has to work before the
+// upload: one already refused (an account suspended, a token revoked) would read as the deploy breaking sign-in.
 const tokenFound = cf.dryRun ? undefined : gitToken(host);
-const tokenBefore =
-  tokenFound === undefined
-    ? undefined
-    : await guardSignIn(
-        { probe: () => checkSignedIn(host, tokenFound), say },
-        { forMs: 0, everyMs: GUARD_EVERY_MS },
-      );
-const guardToken = tokenBefore === undefined ? tokenFound : undefined;
-// A second account's token, to tell the deploying account's own trouble from everyone's (token-guard.ts
-// witnessed). It has to sign in before the upload too, or it's left out.
-const witnessFound = witnessEnv();
-const witnessBefore =
-  guardToken === undefined || witnessFound === undefined
-    ? undefined
-    : await guardSignIn(
-        { probe: () => checkSignedIn(host, witnessFound), say },
-        { forMs: 0, everyMs: GUARD_EVERY_MS },
-      );
-witnessToken =
-  witnessBefore === undefined && guardToken !== undefined
-    ? witnessFound
-    : undefined;
-if (guardToken !== undefined) {
-  // Whose sign-in guards it, and whose witnesses it: the deploying agent checks these are the accounts it meant.
-  const [as, by] = await Promise.all([
-    checkUser(host, guardToken),
-    witnessToken === undefined ? undefined : checkUser(host, witnessToken),
-  ]);
-  say(`  sign-in guarded: ${as.detail}`);
-  if (by !== undefined) say(`  sign-in's witness: ${by.detail}`);
-}
-if (guardToken !== undefined)
-  say(
-    witnessToken !== undefined
-      ? "  sign-in has a witness: a second account, asked when the deploying one fails"
-      : witnessFound !== undefined
-        ? `  !! the witness account is refused before anything is uploaded (${witnessBefore!.detail}): left out, so one account's trouble reads as everyone's`
-        : "  sign-in has no witness (GITHOST_GUARD_WITNESS): if the deploying account alone fails, the deploy rolls back as if everyone's had",
+const askWith = (token: string, forMs: number) =>
+  askSignIn(
+    { probe: () => checkSignedIn(host, token), say },
+    { forMs, everyMs: ASK_EVERY_MS },
   );
-/** The guard's ask with `token`, witnessed when there's a second account. */
-function signedIn(token: string): () => Promise<Checked> {
-  return witnessed(
-    () => checkSignedIn(host, token),
-    witnessToken === undefined
-      ? undefined
-      : () => checkSignedIn(host, witnessToken),
-  );
-}
-const before = new Map<string, Before>();
-if (guardToken === undefined)
-  say(
-    cf.dryRun
-      ? "  (a dry run: sign-in isn't guarded)"
-      : tokenFound === undefined
-        ? `  !! git has no credential for https://${host}: sign-in isn't guarded, and nothing rolls back by itself`
-        : `  !! the deploying agent's token is refused before anything is uploaded (${tokenBefore!.name}, ${tokenBefore!.detail}): sign-in isn't guarded, and nothing rolls back by itself. If nobody can sign in now, that isn't this deploy's doing.`,
-  );
-else
-  for (const s of await Promise.all(
-    order.map((role) => readServing(run, workerName(role))),
-  ))
-    before.set(s.worker, {
-      worker: s.worker,
-      version:
-        s.versions.length === 1 && s.versions[0]!.percentage === 100
-          ? s.versions[0]!.id
-          : undefined,
-    });
-const rollBackTo = async (workers: readonly string[]): Promise<RolledBack> => {
-  const rolled = await rollBack(
-    workers.map((w) => before.get(w) ?? { worker: w, version: undefined }),
-    async (args) => {
-      const r = await run(args);
-      return { code: r.code, said: said(r) };
-    },
-    stays,
-  );
-  ending = rolledBackEnding(rolled);
-  return rolled;
-};
+const refusedBefore =
+  tokenFound === undefined ? undefined : await askWith(tokenFound, 0);
+const token = refusedBefore === undefined ? tokenFound : undefined;
+say(
+  token !== undefined
+    ? "  sign-in works before the upload"
+    : cf.dryRun
+      ? "  (a dry run: sign-in isn't checked)"
+      : refusedBefore === undefined
+        ? `  !! git has no credential for https://${host}: nothing checks sign-in`
+        : `  !! the deploying agent's token is refused before anything is uploaded (${refusedBefore.name}, ${refusedBefore.detail}): nothing checks sign-in. If nobody can sign in now, that isn't this deploy's doing.`,
+);
 
 step("Deploy");
 ending = ENDINGS.partway;
@@ -1802,49 +1651,46 @@ const deployed = await deployInOrder(afterFirst(order, firsts).map(deployOf), {
     writeFileSync(logFile, `${r.stdout}\n---- stderr ----\n${r.stderr}`);
     return relative(root, logFile);
   },
-  ...(guardToken !== undefined
+  // A failure here is said at once, and the rest still go up: the instance ends on one version, for the next
+  // deploy to mend. The changeover's check decides whether this one failed.
+  ...(token !== undefined
     ? {
-        guard: () =>
-          guardSignIn(
-            { probe: signedIn(guardToken), say },
-            { forMs: 0, everyMs: 10_000 },
-          ),
-        rollBack: (uploaded: readonly { worker: string }[]) =>
-          rollBackTo(uploaded.map((d) => d.worker)),
+        uploaded: async (worker: string) => {
+          const failing = await askWith(token, 0);
+          say(
+            failing === undefined
+              ? `  ${worker}: sign-in held after its upload`
+              : `  !! ${worker}: sign-in stopped working after its upload (${failing.name}, ${failing.detail}); the rest still go up`,
+          );
+        },
       }
     : {}),
 });
 if (deployed !== undefined) {
-  // Rolled back, or stopped partway on two versions: either way the admins hear it.
-  if (guardToken !== undefined)
+  // Stopped partway, on two versions: the admins hear it.
+  if (token !== undefined)
     say(
-      `  ${await recordDeploy(host, guardToken, { version: recorded, outcome: "rolled_back", why: `${deployed.why}${asked}` })}`,
+      `  ${await recordDeploy(host, token, { version: recorded, outcome: "failed", why: `${deployed.why}${asked}` })}`,
     );
   fail(deployed.message);
 }
 // Through the changeover: objects adopt the new code for up to five minutes after an upload, so a
-// fault only the new objects have shows late (2026-12-17's did). Every Worker goes back if it does.
-if (guardToken !== undefined) {
+// fault only the new objects have shows late (2026-12-17's did).
+if (token !== undefined) {
   say(
-    `  sign-in through the changeover: GET /api/v3/user and MCP whoami every ${GUARD_EVERY_MS / 1000} s for ${CHANGEOVER_MS / 60_000} minutes`,
+    `  sign-in through the changeover: GET /api/v3/user and MCP whoami every ${ASK_EVERY_MS / 1000} s for ${CHANGEOVER_MS / 60_000} minutes`,
   );
-  const failing = await guardSignIn(
-    { probe: signedIn(guardToken), say },
-    { forMs: CHANGEOVER_MS, everyMs: GUARD_EVERY_MS },
-  );
+  const failing = await askWith(token, CHANGEOVER_MS);
   if (failing !== undefined) {
-    const back = await rollBackTo(order.map((role) => workerName(role)));
-    const after = await afterPartial(back, () => askOnce(guardToken));
+    ending = ENDINGS.signIn;
     say(
-      `  ${await recordDeploy(host, guardToken, { version: recorded, outcome: "rolled_back", why: `${rolledBackWhy(`Sign-in stopped working during the changeover (${failing.name}, ${failing.detail})`, back)}${asked}` })}`,
+      `  ${await recordDeploy(host, token, { version: recorded, outcome: "failed", why: `Sign-in stopped working (${failing.name}, ${failing.detail})${asked}` })}`,
     );
     fail(
       [
-        `sign-in stopped working during the changeover: ${failing.name}, ${failing.detail}`,
-        "Rolling back, the last uploaded first:",
-        ...back.lines.map((l) => `  ${l}`),
-        ...(after === undefined ? [] : [after]),
-        "Find why this commit refuses tokens before deploying it again.",
+        `!! SIGN-IN IS BROKEN: ${failing.name}, ${failing.detail}`,
+        `The deploy is live on ${commit}, and people and agents may be locked out now. Tell whoever can fix it, by a way that doesn't need this instance.`,
+        "Deploy a fix: nothing goes back by itself, and older code may not read what this one has stored.",
       ].join("\n"),
     );
   }
@@ -1969,13 +1815,6 @@ step("As an agent: a push, MCP's whoami and a write");
       commit,
       inScope("mcp"),
       pushBefore,
-      order.map(
-        (role) =>
-          before.get(workerName(role)) ?? {
-            worker: workerName(role),
-            version: undefined,
-          },
-      ),
     );
     if (failure !== undefined) {
       const samples = (await pushWatch?.stop()) ?? [];
@@ -2004,9 +1843,9 @@ step("As an agent: a push, MCP's whoami and a write");
 step("Done");
 ending = heldEnding(checkRepo !== undefined);
 if (checkRepo === undefined) say(`  !! ${UNCHECKED}`);
-if (guardToken !== undefined)
+if (token !== undefined)
   say(
-    `  the deploy: ${await recordDeploy(host, guardToken, { version: recorded, outcome: "held" })}`,
+    `  the deploy: ${await recordDeploy(host, token, { version: recorded, outcome: "held" })}`,
   );
 if (gaps !== undefined && gaps.assumed.length > 0)
   say(
@@ -2047,7 +1886,6 @@ async function endCheck(
   /** mcp names its own commit: with --only another Worker, it's still the one before. */
   mcpDeployed: boolean,
   pushBefore: Checked | undefined,
-  previous: readonly Before[],
 ): Promise<string | undefined> {
   const token = gitToken(host);
   if (token === undefined)
@@ -2079,28 +1917,14 @@ async function endCheck(
     commit,
     last,
     pushBefore,
-    ...wayBack(previous),
-    env: {
-      CLOUDFLARE_AUTH_PROFILE: authProfile(),
-      CLOUDFLARE_ACCOUNT_ID: accountId,
-    },
   });
 }
 
-/** Whether sign-in works now: asked once, and again after 10 s if that failed. */
-function askOnce(token: string): Promise<Checked | undefined> {
-  return guardSignIn(
-    { probe: signedIn(token), say },
-    { forMs: 0, everyMs: 10_000 },
-  );
-}
-
 /**
- * Shows this deploy as a deployment on the deploys repository, when there is one: begun here (or, with
- * --resume, found as the cut deploy began it), and ended with `ending` as this process exits, however it
+ * Shows this deploy as a deployment on the deploys repository, when there is one: begun here, and ended with `ending` as this process exits, however it
  * does (scripts/selfhost/deployment.ts). Never fails the deploy.
  */
-async function showDeployment(resumed: boolean): Promise<void> {
+async function showDeployment(): Promise<void> {
   if (deploysRepo === undefined || cf.dryRun) return;
   step(`The deploy, on ${deploysRepo}`);
   const token = gitToken(host);
@@ -2121,157 +1945,13 @@ async function showDeployment(resumed: boolean): Promise<void> {
     description: `${only === undefined ? "Every Worker" : `Only ${workerName(only)}`}${dirty ? ", with changes that aren't committed" : ""}`,
     whole: only === undefined,
   } as const;
-  let id = resumed ? await find(target) : undefined;
-  if (id === undefined) {
-    const begun = await begin(target);
-    id = begun.id;
-    say(`  ${begun.line}`);
-  } else say(`  deployment ${id}, from before`);
+  const { id, line } = await begin(target);
+  say(`  ${line}`);
   process.on("exit", () => say(`\n  ${endAtExit(target, id, ending)}`));
 }
 
 /**
- * --resume (scripts/selfhost/resume.ts): the guard of a deploy whose machine was cut, from what
- * Cloudflare says each Worker serves. Uploads nothing; rolls back only if sign-in fails.
- */
-async function resume(): Promise<void> {
-  const target = headCommit();
-  step(
-    `Resuming the deploy of ${target}${only !== undefined ? `, --only ${workerName(only)}` : ""}`,
-  );
-  const order = deployOrder().filter(inScope);
-  /** The commit each Worker served before this one. */
-  const served: LiveTag[] = [];
-  const standings = await Promise.all(
-    order.map(async (role) => {
-      const worker = workerName(role);
-      const list = await mustJson<{
-        deployments?: {
-          created_on: string;
-          versions: { version_id: string; percentage: number }[];
-        }[];
-      }>(["workers", "deployments", "list", "--worker", worker]);
-      // Newest first; the tags of the newest few, until one is on another commit (the way back).
-      const sorted = [...(list.deployments ?? [])].sort(
-        (a, b) => Date.parse(b.created_on) - Date.parse(a.created_on),
-      );
-      const past: PastDeployment[] = [];
-      for (const d of sorted.slice(0, 5)) {
-        const one =
-          d.versions.length === 1 && d.versions[0]!.percentage === 100
-            ? d.versions[0]!.version_id
-            : undefined;
-        const tag =
-          one === undefined
-            ? undefined
-            : ((
-                await mustJson<{ annotations?: Record<string, string> }>([
-                  "workers",
-                  "versions",
-                  "get",
-                  one,
-                  "--worker",
-                  worker,
-                ])
-              ).annotations?.["workers/tag"] ?? undefined);
-        past.push({ createdOn: d.created_on, version: one, tag });
-        if (tag !== undefined && tag !== target) break;
-      }
-      const earlier = past.find((d) => d.tag !== target);
-      if (earlier !== undefined)
-        served.push({ worker, tag: earlier.tag ?? null });
-      return standingOf(worker, past, target);
-    }),
-  );
-  const plan = resumePlan(standings, Date.now(), CHANGEOVER_MS);
-  for (const s of standings)
-    say(
-      `  ${s.worker}: ${s.uploaded ? `on ${target} since ${new Date(s.at!).toISOString()}` : `not on ${target}`}; before it, ${s.previous ?? "no version on another commit"}`,
-    );
-  const token = gitToken(host);
-  if (token === undefined)
-    fail(
-      `git has no credential for https://${host}, so sign-in can't be asked; check it by hand`,
-    );
-  ending = ENDINGS.partway;
-  await showDeployment(true);
-  const rollBackUploaded = async () => {
-    const rolled = await rollBack(
-      plan.uploaded,
-      async (args) => {
-        const r = await run(args);
-        return { code: r.code, said: said(r) };
-      },
-      cantGoBack(gitIn(root), "HEAD", served, folders, ROLLBACK_FLOOR.readable),
-    );
-    ending = rolledBackEnding(rolled);
-    return rolled;
-  };
-  if (plan.missing.length > 0) {
-    // A deploy cut partway: what it uploaded is live beside what it didn't. Sign-in is asked once;
-    // finishing is the deploy's own work, which uploads every Worker and guards from the start.
-    const failing = await guardSignIn(
-      { probe: signedIn(token), say },
-      { forMs: 0, everyMs: GUARD_EVERY_MS },
-    );
-    if (failing !== undefined) {
-      const back = await rollBackUploaded();
-      const after = await afterPartial(back, () => askOnce(token));
-      fail(
-        [
-          `sign-in fails with the deploy cut partway: ${failing.name}, ${failing.detail}`,
-          "Rolling back, the last uploaded first:",
-          ...back.lines.map((l) => `  ${l}`),
-          ...(after === undefined ? [] : [after]),
-        ].join("\n"),
-      );
-    }
-    fail(
-      `sign-in works, but ${plan.missing.join(", ")} ${plan.missing.length === 1 ? "isn't" : "aren't"} on ${target}: run the same deploy again, without --resume, to finish it`,
-    );
-  }
-  say(
-    `  sign-in for the rest of the changeover: GET /api/v3/user and MCP whoami every ${GUARD_EVERY_MS / 1000} s for ${Math.ceil(plan.guardForMs / 1000)} s more`,
-  );
-  const failing = await guardSignIn(
-    { probe: signedIn(token), say },
-    { forMs: plan.guardForMs, everyMs: GUARD_EVERY_MS },
-  );
-  if (failing !== undefined) {
-    const back = await rollBackUploaded();
-    const after = await afterPartial(back, () => askOnce(token));
-    fail(
-      [
-        `sign-in stopped working during the changeover: ${failing.name}, ${failing.detail}`,
-        "Rolling back, the last uploaded first:",
-        ...back.lines.map((l) => `  ${l}`),
-        ...(after === undefined ? [] : [after]),
-        "Find why this commit refuses tokens before deploying it again.",
-      ].join("\n"),
-    );
-  }
-  say(`  sign-in held: every Worker is on ${target}`);
-  ending = ENDINGS.unchecked;
-  step("As an agent: a push, MCP's whoami and a write");
-  if (checkRepo === undefined) {
-    say(`  !! ${UNCHECKED}`);
-    ending = heldEnding(false);
-    return;
-  }
-  const failure = await endCheck(
-    checkRepo,
-    target,
-    inScope("mcp"),
-    undefined,
-    plan.uploaded,
-  );
-  if (failure !== undefined) fail(failure);
-  ending = heldEnding(true);
-}
-
-/**
- * --ref (scripts/selfhost/ref.ts): resolve the ref, refuse it below the rollback floor, then run the
- * same command from a worktree of it, and end as it does.
+ * --ref (scripts/selfhost/ref.ts): resolve the ref, then run the same command from a worktree of it, and end as it does.
  */
 async function handOver(ref: string): Promise<never> {
   step(`The commit to deploy (--ref ${ref})`);
@@ -2280,9 +1960,6 @@ async function handOver(ref: string): Promise<never> {
   if ("error" in resolved) fail(resolved.error);
   const { sha, from } = resolved;
   say(`  ${sha.slice(0, 12)}, ${from}`);
-  const below = floorProblem(git, sha, ROLLBACK_FLOOR);
-  if (below !== undefined) fail(below);
-  say(`  it holds the rollback floor ${ROLLBACK_FLOOR.commit.slice(0, 12)}`);
   let dir: string;
   try {
     dir = refWorktree(root, git, sha, say);

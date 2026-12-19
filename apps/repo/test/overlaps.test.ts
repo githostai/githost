@@ -520,10 +520,10 @@ describe("overlaps: pushes", () => {
     await withCollab(async (access) => {
       seed(access, {});
       push(access, "feature", B, changed(["a.ts", "b.ts"]));
-      expect(rowOf(access, "feature")?.paths).toBe("a.ts\nb.ts");
+      expect(rowOf(access, "feature")?.paths).toBe("a.ts//b.ts");
       // A fast-forward with a row to join to: no engine measure is queued.
       push(access, "feature", C, changed(["c.ts"], ["a.ts"]));
-      expect(rowOf(access, "feature")?.paths).toBe("b.ts\nc.ts");
+      expect(rowOf(access, "feature")?.paths).toBe("b.ts//c.ts");
       expect(queuedTypes(access)).toEqual([]);
       // The default branch, the merge queue's and saved work keep no row.
       push(access, "gh-readonly-queue/main/pr-1", D, changed(["q.ts"]));
@@ -531,6 +531,30 @@ describe("overlaps: pushes", () => {
       expect(rowCount(access)).toBe(1);
       push(access, "feature", ZERO_OID, null);
       expect(rowOf(access, "feature")).toBeUndefined();
+    });
+  });
+
+  it("keeps a file whose name holds a newline as one path", async () => {
+    await withCollab((access) => {
+      const { sql } = access.context;
+      const paths = ["docs/line\nbreak.md", "src/a.ts"];
+      const row = {
+        ref: "refs/heads/odd",
+        baseRef: "main",
+        headOid: B,
+        wide: null,
+        pull: null,
+        pushedAt: 1,
+        agentId: null,
+        ownerId: null,
+      };
+      OverlapsSql.putMeasure(sql, { ...row, paths });
+      expect(OverlapsSql.selectBranch(sql, row.ref)?.paths).toEqual(paths);
+      OverlapsSql.keepMeasured(sql, row.ref, B, paths.slice(0, 1), null);
+      expect(OverlapsSql.selectBranch(sql, row.ref)?.paths).toEqual(
+        paths.slice(0, 1),
+      );
+      return Promise.resolve();
     });
   });
 
