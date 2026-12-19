@@ -264,7 +264,7 @@ function changedStep(
       const page = MergeSql.selectOpenAfter(sql, message.pulls, PULLS_PAGE);
       for (const open of page)
         if (matchesAny(normalizePattern(open.baseRef), pattern))
-          MergeOps.requestCompute(access, open.number, now);
+          MergeOps.requestCompute(access, open.number, now, true);
       const last = page.at(-1);
       next(
         access,

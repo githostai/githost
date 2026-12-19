@@ -63,7 +63,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/pick.ts": 5, // Add item's # picker by words: the repository and whether the viewer may read it (2), then its issues, plus the shell's 2
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
-  "-/read/transcript.ts": 8, // the agent, one page of the transcript, its goal's repository, and its words rendered (3)
+  "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/ui.astro": 2,
   "404.astro": 2,
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
@@ -95,8 +95,10 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/deployments/activity_log.astro": 8, // the repository (2), a page of deployments (1), the people (1); plus the shell's fixed calls
   "[owner]/[repo]/releases/index.astro": 9, // GET …/releases as html+json (notes rendered in the same call), plus the shell's and page's fixed calls
   "[owner]/[repo]/releases/new.astro": 12, // the repository (2), a preview (3) or a save (1), then the branches and tags (2); plus the shell's fixed calls
-  "[owner]/[repo]/releases/edit/[...tag].astro": 12, // the repository (2), then the release, the latest, and the branches and tags (4), or a preview (3), or a save (1, 2 when someone changed it) and the branches and tags (2); plus the shell's fixed calls
+  "[owner]/[repo]/releases/edit/[...tag].astro": 12, // the repository (2), then the release, the latest, and the branches and tags (4), or a preview (3), or a save (1, 2 when someone changed it) and the branches and tags, and its files (3); plus the shell's fixed calls
   "[owner]/[repo]/releases/tag/[...tag].astro": 10, // the release by tag (html+json), the tag's commit (one commits call), plus the shell's and page's fixed calls
+  "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
+  "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2
   "[owner]/[repo]/people.astro": 6, // the Tenant's people by role (every group's first rows, or one group's page, one call) and their names (one), plus the shell's and page's fixed calls
   "[owner]/[repo]/tags.astro": 7, // the tags with their dates and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 11, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)

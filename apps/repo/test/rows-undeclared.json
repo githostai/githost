@@ -528,8 +528,6 @@
   "RepoDomain message provenance/pull-sessions",
   "RepoDomain message pulls/outdate",
   "RepoDomain message pulls/sweep",
-  "RepoDomain message record/close",
-  "RepoDomain message record/events",
   "RepoDomain message refs/expire-kept",
   "RepoDomain message releases/delete-objects",
   "RepoDomain message releases/expire-upload",

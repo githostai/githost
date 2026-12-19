@@ -397,6 +397,16 @@ function reserve(
         );
     }
   }
+  const notice = storageNotice(limits, before.storageBytes);
+  if (
+    body.counted === true &&
+    (limits.unlimited ||
+      levelOf(
+        before.storageBytes + before.reservedBytes + body.bytes,
+        limits.storageBytes,
+      ) === 0)
+  )
+    return { reservationId: "", warnings: warningsOf(limits, before), notice };
   const held = UsageSql.insertReservation(sql, {
     reservationId: randomId(),
     repoId: body.repoId,
@@ -409,7 +419,7 @@ function reserve(
   return {
     reservationId: "r" + String(held.reservationId),
     warnings: warningsOf(limits, metersOf(sql, now)),
-    notice: storageNotice(limits, before.storageBytes),
+    notice,
   };
 }
 
@@ -476,12 +486,41 @@ function settle(
   const bytes = body.bytes - released;
   if (bytes === 0 && repos === 0) return null;
   const used = UsageSql.addTotals(sql, bytes, repos).storageBytes;
+  return crossing(sql, before, used);
+}
+
+/** The notice to send when stored bytes went from `before` to `used`: the level just crossed. */
+function crossing(
+  sql: SqlStorage,
+  before: number,
+  used: number,
+): StorageCrossing | null {
   const limits = limitsOf(sql);
   if (limits.unlimited) return null;
   const level = levelOf(used, limits.storageBytes);
   return level !== 0 && level > levelOf(before, limits.storageBytes)
     ? { level, used, included: limits.storageBytes, plan: limits.label }
     : null;
+}
+
+/**
+ * A listed repository's count of the bytes its pushes stored, as its facts bring it: what's new
+ * since the last one heard is added, so hearing it again adds nothing. One lower than the last (a
+ * backup took the Repo earlier than this Tenant) is kept and adds nothing. Answers the notice to
+ * send, as settle does.
+ */
+function heard(
+  sql: SqlStorage,
+  repoId: number,
+  count: number,
+): StorageCrossing | null {
+  const last = UsageSql.selectHeard(sql, repoId);
+  if (count === last) return null;
+  const bytes = Math.max(0, count - last);
+  UsageSql.addHeard(sql, repoId, count, bytes);
+  if (bytes === 0) return null;
+  const before = UsageSql.selectTotals(sql).storageBytes;
+  return crossing(sql, before, UsageSql.addTotals(sql, bytes, 0).storageBytes);
 }
 
 /** The payer's largest repositories by stored bytes, for the directory to name. */
@@ -680,6 +719,7 @@ export {
   setLimits,
   reserve,
   settle,
+  heard,
   largestRepos,
   ciAdmit,
   containerAdmit,
