@@ -169,14 +169,20 @@ export function tokenOf(authorization: string | null): string | null {
 }
 
 /**
- * Where a page's script sends a file's bytes, ahead of the commit or the release that names them. That
- * save is the write: were each file's requests counted too, 100 files would pass the 80 a minute.
+ * Where a page's script sends a file's bytes. Were each file's requests counted as writes, an upload of
+ * 100 files would pass the 80 a minute. What they're for is usually a write of its own: the commit that
+ * names them, or the release that's saved. A file added to a release that's published already has none
+ * after it, so there only `core` bounds them.
  */
 export const FILE_TRANSFERS: ReadonlySet<string> = new Set([
   "/[owner]/[repo]/upload/file",
   "/[owner]/[repo]/releases/assets",
   "/[owner]/[repo]/releases/assets/[id]",
 ]);
+
+/** Whether a request carries a file up. Deleting one carries nothing, and may take a finished file off a release: a write. */
+export const sendsFile = (method: string, route: string): boolean =>
+  (method === "POST" || method === "PUT") && FILE_TRANSFERS.has(route);
 
 export function pageMeter(method: string, transfer = false): Rate.Meter {
   return method === "GET" || method === "HEAD"
@@ -212,7 +218,7 @@ export async function identify(
     cookie: string | null;
     ip: string | null;
     method: string;
-    /** Part of a file on its way up (FILE_TRANSFERS): charged to `core`, and no write of its own. */
+    /** Part of a file on its way up (sendsFile): charged to `core`, and no write of its own. */
     transfer: boolean;
     rid: string;
     /**

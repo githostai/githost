@@ -7,9 +7,9 @@ import type { Env } from "./cloudflare";
 import {
   addressKey,
   chargeAddress,
-  FILE_TRANSFERS,
   identify,
   limitedLine,
+  sendsFile,
   tokenOf,
   type Identity,
 } from "./lib/services/identity";
@@ -322,7 +322,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
-            transfer: FILE_TRANSFERS.has(ctx.routePattern),
+            transfer: sendsFile(ctx.request.method, ctx.routePattern),
             rid,
             token: bearer !== null,
           },
@@ -367,7 +367,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
-            transfer: FILE_TRANSFERS.has(ctx.routePattern),
+            transfer: sendsFile(ctx.request.method, ctx.routePattern),
             rid,
             token: bearer !== null,
           },
@@ -807,7 +807,8 @@ async function keepingWords(
     page.headers.append("set-cookie", c);
   // A refusal for coming too soon still says when to come back.
   const again = res?.headers.get("retry-after");
-  if (again) page.headers.set("retry-after", again);
+  if (again !== null && again !== undefined)
+    page.headers.set("retry-after", again);
   page.headers.set(
     "x-githost-web-subrequests",
     String(ctx.locals.services.budget.used),

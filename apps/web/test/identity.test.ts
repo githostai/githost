@@ -15,6 +15,7 @@ import {
   identify,
   FILE_TRANSFERS,
   pageMeter,
+  sendsFile,
   TOKEN_METER,
   tokenOf,
   type AccountNamespace,
@@ -159,7 +160,7 @@ void test("a session: one verify at its account, for repo and auth, charging a p
       method,
     );
   }
-  // A file's bytes on their way up are no write of their own: the save that names them is.
+  // A file's bytes on their way up are no write of their own.
   const file = world(() => Response.json(sessionAnswer(false)));
   await identify(page(session, undefined, "PUT", false, true), file.deps);
   assert.deepEqual((file.verifies[0]!.body as { meter: unknown }).meter, {
@@ -168,6 +169,11 @@ void test("a session: one verify at its account, for repo and auth, charging a p
     write: false,
     conditional: false,
   });
+  const part = "/[owner]/[repo]/releases/assets/[id]";
+  assert.ok(sendsFile("PUT", part) && sendsFile("POST", part));
+  // Deleting a file is a write, and so is any other form's post.
+  assert.ok(!sendsFile("DELETE", part));
+  assert.ok(!sendsFile("POST", "/[owner]/[repo]/releases/new"));
   for (const route of FILE_TRANSFERS)
     assert.ok(
       existsSync(
