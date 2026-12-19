@@ -93,9 +93,13 @@ organization's own people use [`/api/v3/orgs`](v3.md), which tells an administra
 Lists are at most 100 a page (`?limit=`), in the order of their ids, `?after=` the last row's `id`, with the next page
 in `Link`.
 
-- `GET /api/admin/orgs/:org/members` → `[{"id", "login", "role": "member"|"owner"}]`
+- `GET /api/admin/orgs/:org/members` → `[{"id", "login", "role": "member"|"owner", "retired"}]`
 - `GET /api/admin/orgs/:org/teams` → `[{"id", "slug", "name", "members"}]`, `members` how many
-- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"id", "login", "role": "member"|"maintainer"}]`
+- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"id", "login", "role": "member"|"maintainer", "retired"}]`
+
+A retired account keeps its membership and is listed with `"retired": true`: its login may be someone else's by
+now, so go by `id`. `login` is `null` for an account the directory has no name for, as while it's being deleted.
+
 - `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin"}` →
   `201 {"login", "id", "type", "baseRole"}`. The organization has no owner until its members are restored;
   `POST /api/v3/admin/organizations` makes one that's yours. `baseRole` is `read` unless given. `409` for
