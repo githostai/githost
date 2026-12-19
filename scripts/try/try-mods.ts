@@ -182,6 +182,11 @@ try {
   await sleep(20);
   use("look", "1");
   use("get", "/api/v3/repos/harbor/host/push-hooks?per_page=3");
+  // Off and on again: a second labeled event, a second comment.
+  use("relabel");
+  await sleep(20);
+  use("look", "1");
+  use("get", "/api/v3/repos/harbor/host/push-hooks?per_page=3");
   // A start refused: whoever put the file in place couldn't start the agent by hand.
   use("limited-land");
   use("label");

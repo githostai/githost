@@ -406,6 +406,21 @@ if (step === "land") {
     m.status,
     m.json?.sha ?? m.json?.message,
   );
+} else if (step === "relabel") {
+  // Take every label off the newest issue, then put "fork" back, as two writes a second apart.
+  const newest = await call(
+    "GET",
+    `/api/v3/repos/${REPO}/issues?state=all&sort=created&direction=desc&per_page=1`,
+  );
+  const n = newest.json[0].number;
+  const off = await call("PUT", `/api/v3/repos/${REPO}/issues/${n}/labels`, {
+    labels: [],
+  });
+  await new Promise((d) => setTimeout(d, 1000));
+  const on = await call("PUT", `/api/v3/repos/${REPO}/issues/${n}/labels`, {
+    labels: ["fork"],
+  });
+  console.log("relabel", n, off.status, on.status);
 } else if (step === "get") {
   const r = await call(
     process.argv[4] ?? "GET",
