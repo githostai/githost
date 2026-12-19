@@ -148,7 +148,9 @@ async function run(system: System): Promise<void> {
       for (let i = 0; i < ROUNDS; i++) {
         const login = `crew${String(i)}`;
         const answers = await Promise.all(
-          [ann, ben].map((who) => send(who, "POST", "/api/orgs", { login })),
+          [ann, ben].map((who) =>
+            send(who, "POST", "/api/v3/admin/organizations", { login }),
+          ),
         );
         const won = oneOf(answers, `round ${String(i)}`);
         const [owner, other] = won === answers[0] ? [ann, ben] : [ben, ann];
