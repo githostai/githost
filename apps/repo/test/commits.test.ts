@@ -1268,7 +1268,7 @@ describe("POST /commits", () => {
       });
       const one = await first(w);
       const count = () =>
-        w?.access.context.sql
+        w.access.context.sql
           .exec<{ n: number }>("SELECT count(*) AS n FROM packs")
           .one().n;
       const packs = count();
