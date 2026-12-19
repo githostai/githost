@@ -116,7 +116,7 @@ Link to what githost recorded itself, not to what anyone wrote about it:
 - **a ref update,** from the repository's Activity (`/<owner>/<repo>/activity`), for a landing: who
   moved which ref, from what to what, and how (a push, a merge, a bypass);
 - **a line,** by blame at a commit, for a claim in a status or plan;
-- **a pull request, a review or a decision,** by its URL.
+- **a pull request or a review,** by its URL.
 
 **Link the session** when a judgment rests on *why* an agent did something. For an agent githost
 started, that's its session's page, with the transcript, which `transcript` reads over MCP. It's

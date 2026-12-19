@@ -28,6 +28,7 @@ import {
   reviews as readReviews,
   type ReadableAnswer,
 } from "@githost/repo/reads";
+import * as RestCollaborators from "@githost/rest/collaborators";
 import * as RestCommits from "@githost/rest/commits";
 import type { Deps } from "@githost/rest/deps";
 import {
@@ -182,10 +183,7 @@ const pullIds = (p: Pulls.Stored): number[] => [
 const listedIds = (p: Pulls.Listed): number[] => [
   ...pullIds(p),
   ...actorIds(p.status?.autoMerge?.enabledBy ?? null),
-  ...(p.status?.verdicts.items ?? []).flatMap((v) => [
-    ...actorIds(v.author),
-    ...v.delegatedBy,
-  ]),
+  ...(p.status?.verdicts.items ?? []).flatMap((v) => actorIds(v.author)),
 ];
 
 /** The repository a pull's head is in, when it's another (a fork's). */
@@ -248,6 +246,7 @@ class GraphqlData {
   private readonly forkViews = new Memo<Repo.View | null>();
   private readonly others = new Memo<GraphqlOtherRepo | null>();
   private readonly labelPages = new Memo<Repo.Page<Issues.LabelVal>>();
+  private readonly assignablePages = new Memo<Repo.Page<Account>>();
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
   private readonly totals = new Memo<number>();
@@ -402,6 +401,39 @@ class GraphqlData {
       "labels " + r.dir.id + " " + JSON.stringify([page, order]),
       async () =>
         await IssuesClient.listLabels(this.deps.collab, r.dir.id, page, order),
+    );
+  }
+
+  /**
+   * `assignableUsers` source: a page of the repository's people with triage or more, by login, as
+   * REST's GET /assignees lists them (rest listCollaborators, 3). The page may be short, even
+   * empty, with `next` to follow: the Tenant reads a window of logins at a time.
+   */
+  assignable(
+    r: GraphqlRepo,
+    after: string | null,
+    limit: number,
+  ): Promise<Repo.Page<Account>> {
+    return this.assignablePages.once(
+      "assignable " + r.dir.id + " " + JSON.stringify([after, limit]),
+      async () => {
+        const page = await RestCollaborators.listCollaborators(
+          this.deps,
+          r.dir.owner,
+          r.dir.name,
+          {
+            ...(after === null ? {} : { cursor: after }),
+            limit,
+            affiliation: "all",
+          },
+        );
+        return {
+          items: page.items
+            .filter((c) => c.permissions.triage)
+            .map((c): Account => ({ id: c.id, login: c.login, type: c.type })),
+          next: page.next,
+        };
+      },
     );
   }
 
@@ -763,10 +795,7 @@ class GraphqlData {
         return await this.named(v, forkIdsOf(r.dir.id, v.pull), [
           ...pullIds(v.pull),
           ...actorIds(v.pull.autoMerge?.enabledBy ?? null),
-          ...v.reviews.items.flatMap((x) => [
-            ...actorIds(x.author),
-            ...x.delegatedBy,
-          ]),
+          ...v.reviews.items.flatMap((x) => actorIds(x.author)),
           ...v.comments.items.flatMap((c) => actorIds(c.author)),
           ...v.commentsLast.flatMap((c) => actorIds(c.author)),
         ]);
@@ -792,7 +821,7 @@ class GraphqlData {
         return await this.named(
           p,
           [],
-          p.items.flatMap((x) => [...actorIds(x.author), ...x.delegatedBy]),
+          p.items.flatMap((x) => actorIds(x.author)),
         );
       },
     );
@@ -1231,9 +1260,7 @@ class GraphqlData {
         ...mentionsIn(review.body),
       }),
     );
-    return await failing(
-      this.named(v, [], [...actorIds(v.author), ...v.delegatedBy]),
-    );
+    return await failing(this.named(v, [], actorIds(v.author)));
   }
 
   /** `mergePullRequest`: the Repo's PUT /pulls/:n/merge (1). */
