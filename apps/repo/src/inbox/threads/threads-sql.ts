@@ -6,6 +6,7 @@ import migration0001 from "../../../migrations/threads/0001-threads.sql";
 import migration0002 from "../../../migrations/threads/0002-who.sql";
 import migration0003 from "../../../migrations/threads/0003-unread.sql";
 import migration0004 from "../../../migrations/threads/0004-retired.sql";
+import migration0005 from "../../../migrations/threads/0005-seen.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -27,6 +28,7 @@ const threadsMigrations: readonly Migration[] = [
   { aspect: "threads", version: 2, name: "who", sql: migration0002 },
   { aspect: "threads", version: 3, name: "unread", sql: migration0003 },
   { aspect: "threads", version: 4, name: "retired", sql: migration0004 },
+  { aspect: "threads", version: 5, name: "seen", sql: migration0005 },
 ];
 
 /** The most the unread count counts (countUnread): past it, the header says "99+". */

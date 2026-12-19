@@ -189,15 +189,27 @@ interface StoredProject {
   readonly activity: readonly Record_.Activity[];
 }
 
-/** Replace the projects whole (at most 500, record.rs MAX_PROJECTS). */
+/**
+ * Make the stored projects these (at most 500, record.rs MAX_PROJECTS): a project is written when
+ * what's stored differs, and one that's gone is deleted, so a pass that changed none writes nothing.
+ */
 function replaceProjects(
   sql: SqlStorage,
   projects: readonly StoredProject[],
 ): void {
-  sql.exec("DELETE FROM record_projects");
+  sql
+    .exec(
+      "DELETE FROM record_projects WHERE path NOT IN (SELECT value FROM json_each(?)) RETURNING path",
+      JSON.stringify(projects.map((p) => p.project.path)),
+    )
+    .toArray();
   for (const p of projects)
     sql.exec(
-      "INSERT INTO record_projects (path, parent, last_at, body, doc, activity) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO record_projects (path, parent, last_at, body, doc, activity) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (path) DO UPDATE SET parent = excluded.parent, last_at = excluded.last_at, body = excluded.body, " +
+        "doc = excluded.doc, activity = excluded.activity " +
+        "WHERE parent IS NOT excluded.parent OR last_at IS NOT excluded.last_at OR body IS NOT excluded.body " +
+        "OR doc IS NOT excluded.doc OR activity IS NOT excluded.activity",
       p.project.path,
       p.project.parent,
       p.project.last?.at ?? null,

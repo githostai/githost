@@ -434,7 +434,10 @@ export async function run(t: Helpers): Promise<void> {
         for (let i = 0; i < 3 && to.transcript.length === 0; i++)
           await c.tick();
         assert.equal(to.transcript.length, 1, "one delivery");
-        const said = to.transcript[0] ?? "";
+        // Each says when it was sent; the rest is compared without it.
+        const dated = to.transcript[0] ?? "";
+        assert.equal(dated.match(/, sent .+ \(.+\):$/gm)?.length, 2, dated);
+        const said = dated.replace(/, sent .+ \(.+\):$/gm, ":");
         assert.match(
           said,
           /githost delivery [0-9a-f]{16}: 2 messages for you\./,
@@ -705,9 +708,13 @@ export async function run(t: Helpers): Promise<void> {
       // listening, one asleep on its person's runner.
       const pat = await t.mk("pl-tm", "user");
       const org = `pl-tm-org-${R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(pat),
-        body: { login: org, baseRole: "write" },
+        body: { login: org },
+      });
+      await ok("PATCH", `/api/v3/orgs/${org}`, {
+        auth: bearer(pat),
+        body: { default_repository_permission: "write" },
       });
       const agent = async (bare: string) => {
         const made = await ok<{ login?: string; token: string }>(
