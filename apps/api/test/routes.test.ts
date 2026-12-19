@@ -3802,38 +3802,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
-  // The Claude key (claude-key-ops.ts).
-  ...(["GET", "PUT", "DELETE"] as const).flatMap((method) =>
-    (
-      [
-        ["/api/v3/user/claude-key", "/api/v3/user/claude-key"],
-        ["/api/v3/orgs/:org/claude-key", "/api/v3/orgs/acceptance/claude-key"],
-      ] as const
-    ).map(([route, path]): Case => ({
-      method,
-      route,
-      name: "a Claude key's call",
-      exact: false,
-      async run() {
-        const w = fakeWorld({
-          account: (s) =>
-            s.path !== "/claude-key"
-              ? undefined
-              : method === "DELETE"
-                ? { status: 204, body: null }
-                : {
-                    status: 200,
-                    body: { key: { kind: "key", addedBy: 101, addedAt: 0 } },
-                  },
-        });
-        await call(w, method, path, {
-          auth: "Bearer " + w.accounts.person.token,
-          ...(method === "PUT" ? { body: { key: "sk-ant-stand-in" } } : {}),
-        });
-        return w;
-      },
-    })),
-  ),
   ...(
     [
       ["POST", "/api/runner/claude", undefined, true],
@@ -3845,13 +3813,6 @@ const CASES: readonly Case[] = [
       ["PUT", "/api/runner/claude-login", LOGIN_PUT, false],
       ["POST", "/api/runner/claude-login/lease", LOGIN_RENEW, false],
       ["DELETE", "/api/runner/claude-login/lease", { boot: LOGIN_BOOT }, false],
-      ["POST", "/api/runner/claude-login/carry", { boot: LOGIN_BOOT }, true],
-      [
-        "PUT",
-        "/api/runner/claude-login/carry",
-        { boot: LOGIN_BOOT, box: "stand-in-box" },
-        false,
-      ],
     ] as const
   ).map(
     ([method, path, body, exact]: readonly [
@@ -5600,8 +5561,6 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude-login/lease": 3,
       "DELETE /api/runner": 3,
       "DELETE /api/runner/claude-login/lease": 3,
-      "POST /api/runner/claude-login/carry": 2,
-      "PUT /api/runner/claude-login/carry": 3,
       "POST /api/runner/jobs/take": 7,
       "POST /api/runner/jobs/:id/ack": 2,
       "POST /api/runner/sessions/:id/state": 2,

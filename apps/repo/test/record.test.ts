@@ -488,12 +488,25 @@ describe("record: the projects a pass stores", () => {
           )
           .toArray()
           .map((r) => [r.path, (JSON.parse(r.body) as { name: string }).name]);
-      const project = (path: string, name: string): RecordSql.StoredProject =>
-        ({
-          project: { path, name, parent: null, last: null },
-          doc: null,
-          activity: [],
-        }) as unknown as RecordSql.StoredProject;
+      const project = (
+        path: string,
+        name: string,
+      ): RecordSql.StoredProject => ({
+        project: {
+          path,
+          name,
+          title: null,
+          parent: null,
+          statusPath: null,
+          statusLine: null,
+          plan: null,
+          last: null,
+          authors: [],
+          branch: null,
+        },
+        doc: null,
+        activity: [],
+      });
       const write = (...projects: RecordSql.StoredProject[]): number => {
         const before = changed();
         RecordSql.replaceProjects(sql, projects);

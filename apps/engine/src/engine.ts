@@ -1998,9 +1998,6 @@ export interface JobAccepted extends Forgotten {
   job_id: string;
 }
 
-/** POST /warm: start the Container ahead of a push (prewarm.ts). 204. */
-export interface WarmRequest extends Granted, Sizing {}
-
 /**
  * POST /import: an import's upload, once its parts are in R2 and the upload is complete: the
  * Container reads it back through egress (GET /internal/imports/<object>), indexes and checks a
@@ -2354,8 +2351,6 @@ export interface EngineDomainClient {
   adopt(access: DomainAccess, req: AdoptRequest): Promise<AdoptResult>;
   /** POST /import. */
   importPack(access: DomainAccess, req: ImportRequest): Promise<ImportResult>;
-  /** POST /warm. */
-  warm(access: DomainAccess, req: WarmRequest): Promise<void>;
   /** POST /logs/zip: a run attempt's logs built into one ZIP in R2. */
   logsZip(access: DomainAccess, req: LogsZipRequest): Promise<LogsZipResult>;
 }
