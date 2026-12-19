@@ -353,8 +353,8 @@ GitHub's, **as of when each was written**, and is **for display and payloads onl
 `OWNER` (the repository's owner), `COLLABORATOR` (a direct grant of write or more), `MEMBER`
 (write or more from anywhere else: the org's base role or ownership, a team, a Bot's owner, a
 site admin), `CONTRIBUTOR` (none of those, with a pull request merged here before), else `NONE`.
-Unlike GitHub, an org member who can only read is `NONE`. It is never updated: a later grant or
-revocation doesn't change it, reopening included. Anything that decides on trust (CI holding a
+Unlike GitHub, an org member who can only read is `NONE`. A later grant or
+revocation doesn't change it, reopening included; its author rewriting it does, to how they stand then. Anything that decides on trust (CI holding a
 fork's run for approval, say) must check the author's access live at the time of use (`can()`,
 one Repo DO call), never this field. Pull requests opened before it was kept read `COLLABORATOR`.
 

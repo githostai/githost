@@ -141,6 +141,14 @@ export default async function issue(t: GhCtx) {
       eq(await list(`nothing-${R}`), [], "a word nobody wrote");
     },
   );
+  await check(
+    "gh issue status: what's assigned, mentions and is by me",
+    async () => {
+      const r = await gina.gh(["issue", "status", "-R", full]);
+      const mine = r.stdout.split("Issues opened by you")[1] ?? "";
+      expect(mine.includes("First from gh"), `status:\n${r.stdout}`);
+    },
+  );
   await check("gh issue view: title, state, body", async () => {
     const r = await gina.gh(["issue", "view", String(n), "-R", full]);
     expect(
