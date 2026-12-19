@@ -121,21 +121,26 @@ interface Member {
   login: string;
   role?: string;
 }
-/** A member as an organization's lists answer it: a retired agent stays one, and `login` is null for an id with no name. */
+/** A member as an organization's lists answer it: a retired account stays one, and `login` is null for an id the directory can't name. */
 interface ListedMember {
   id: number;
   login: string | null;
   role: string;
-  retired?: true;
+  retired: boolean;
 }
 /**
- * Those who can come back. The accounts file holds only live accounts, and a retired agent's name may be
- * another's by now, which would take the retired one's role.
+ * Those who can come back. The accounts file holds only live accounts, and a retired one's login may be
+ * another's by now, which would take the retired one's role. One with no name may be live, so it's said.
  */
 const restorable = (rows: readonly ListedMember[]): Member[] =>
-  rows.flatMap(({ login, role, retired }) =>
-    login === null || retired === true ? [] : [{ login, role }],
-  );
+  rows.flatMap(({ id, login, role, retired }) => {
+    if (retired) return [];
+    if (login !== null) return [{ login, role }];
+    log(
+      `accounts: an organization's member (account ${String(id)}) has no name in the directory, so this backup leaves it out`,
+    );
+    return [];
+  });
 interface Team {
   slug: string;
   name: string;

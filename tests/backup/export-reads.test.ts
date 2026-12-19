@@ -93,9 +93,9 @@ function answer(
         {
           "": [
             { id: 2, login: "acme/old", role: "maintainer", retired: true },
-            { id: 3, login: null, role: "member" },
+            { id: 3, login: null, role: "member", retired: false },
           ],
-          "3": [{ id: 4, login: "mona", role: "member" }],
+          "3": [{ id: 4, login: "mona", role: "member", retired: false }],
         }[url.searchParams.get("after") ?? ""] ?? [],
       );
     case "/api/admin/orgs/acme/teams":
