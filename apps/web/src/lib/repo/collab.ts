@@ -117,6 +117,8 @@ export async function peopleAndNames(
   named: Named;
   /** Whether an id is an agent whose credentials are revoked: it can do nothing until it's restored. */
   revoked: (id: number) => boolean;
+  /** Whether an id is a person whose account is revoked: they can't sign in, and it can't be undone. */
+  personRevoked: (id: number) => boolean;
 }> {
   const unique = [...new Set(ids)].slice(0, PEOPLE_NAMED);
   const key = (n: string) => n.replace(/^@/, "").toLowerCase();
@@ -142,6 +144,7 @@ export async function peopleAndNames(
       who: (id) => userOf({ accounts: new Map(), agents: new Map() }, id),
       named,
       revoked: () => false,
+      personRevoked: () => false,
     };
   const chunks = <T>(xs: T[]): T[][] =>
     Array.from({ length: Math.ceil(xs.length / MAX_LOOKUP) }, (_, i) =>
@@ -185,6 +188,7 @@ export async function peopleAndNames(
   const accounts = new Map<number, NamedAccount>();
   const agents = new Map<number, NamedAgent>();
   const revoked = new Set<number>();
+  const people = new Set<number>();
   // An agents query's rows carry their owner; an accounts query's don't.
   for (const x of rows.flat())
     if ("owner_id" in x) {
@@ -195,7 +199,10 @@ export async function peopleAndNames(
         placeholder: x.placeholder === 1,
       });
       if (x.revoked === 1) revoked.add(x.id);
-    } else accounts.set(x.id, { login: x.login, type: x.type });
+    } else {
+      accounts.set(x.id, { login: x.login, type: x.type });
+      if (x.type === "User" && x.revoked === 1) people.add(x.id);
+    }
   for (const n of bare.filter((b) => !accountsNamed.has(b))) {
     const here = new Set(
       [...agents.values()]
@@ -211,6 +218,7 @@ export async function peopleAndNames(
     who: (id) => userOf(known, id),
     named,
     revoked: (id) => revoked.has(id),
+    personRevoked: (id) => people.has(id),
   };
 }
 

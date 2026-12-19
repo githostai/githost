@@ -1041,10 +1041,41 @@ async function sayTenantStatus(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   body: Status.Saying,
-): Promise<Status.Val> {
+): Promise<Status.UserVal> {
   return (
     await callTenant(access, ref, "POST", "/statuses", body)
-  ).json<Status.Val>();
+  ).json<Status.UserVal>();
+}
+
+/** `PUT /user-status` (the account acting), at its home: GitHub's changeUserStatus. */
+async function changeTenantUserStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Status.UserDef,
+): Promise<Status.UserVal> {
+  return (
+    await callTenant(access, ref, "PUT", "/user-status", body)
+  ).json<Status.UserVal>();
+}
+
+/** `DELETE /user-status` (the account acting), at its home: it isn't on anything. */
+async function clearTenantUserStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<void> {
+  await callTenant(access, ref, "DELETE", "/user-status");
+}
+
+/** `GET /statuses/inside` (an account's home, on its caller's seal): whether the caller is one of this owner's people or agents. */
+async function isInsideForStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<boolean> {
+  return (
+    await (
+      await callTenant(access, ref, "GET", "/statuses/inside")
+    ).json<{ readonly inside: boolean }>()
+  ).inside;
 }
 
 /** `GET /statuses/:id` (as `GET /statuses`): one, by its id at this Tenant. */
@@ -1988,6 +2019,9 @@ export {
   sayTenantStatus as sayStatus,
   getTenantStatus as status,
   newestTenantStatus as newestStatus,
+  changeTenantUserStatus as changeUserStatus,
+  clearTenantUserStatus as clearUserStatus,
+  isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
   linkTenantStatuses as linkStatuses,
   removeTenantStatus as removeStatus,

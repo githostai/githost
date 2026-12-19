@@ -4,8 +4,11 @@
 // crossing (usage-ops ciCharge records each level once a period) or settled it (settle), and sent on
 // `githost-usage-notice`: repo never calls auth.
 import type { UsageNoticeMessage } from "@githost/lib/inbound";
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Tenant from "../tenant.ts";
+import * as UsageOps from "./usage-ops.ts";
 
 /** The payer crossed `level` percent of its storage, or of its CI minutes in `period`. */
 interface UsageNoticeQueued {
@@ -30,6 +33,26 @@ const usagePolicies: Queue.Policies<UsageMessage> = {
   },
 };
 
+/** Stored bytes that crossed 80% or 100% of the plan, queued in the transaction that counted them. */
+function enqueueCrossing(
+  sql: SqlStorage,
+  crossed: UsageOps.StorageCrossing | null,
+  now: number,
+): void {
+  if (crossed === null) return;
+  QueueSql.enqueue<UsageNoticeQueued>(
+    sql,
+    {
+      type: "usage/notice",
+      metric: "storage",
+      period: UsageOps.periodOf(now),
+      ...crossed,
+      at: now,
+    },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
 async function receiveUsageMessage(
   access: Queue.ReceiveAccess<Tenant.Context>,
   message: UsageMessage,
@@ -50,4 +73,8 @@ async function receiveUsageMessage(
 }
 
 export type { UsageMessage as Message };
-export { usagePolicies as policies, receiveUsageMessage as receive };
+export {
+  usagePolicies as policies,
+  enqueueCrossing,
+  receiveUsageMessage as receive,
+};
