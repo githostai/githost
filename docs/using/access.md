@@ -266,7 +266,8 @@ A clone can contain them, and any of them can be fetched by SHA. Nothing goes to
 couldn't already read.
 
 When those 90 days end, githost stops keeping the commits. That ends retention. It isn't a removal,
-and until storage is cleaned up a new clone can still contain them. To take something out on
+and until storage is cleaned up a new clone can still contain them. The instance's storage holds an
+old copy for a week after that, which nobody can clone or fetch. To take something out on
 purpose, such as a secret, remove it ([Removing one for good](../api/archived-refs.md#removing-one-for-good)):
 a removal is deliberate, and storage is rewritten without them.
 
