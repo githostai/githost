@@ -393,6 +393,23 @@ function updateWalk(
     .toArray();
 }
 
+/** The commit the import now reads from, and the file's commit it stands at. */
+function updateTip(
+  sql: SqlStorage,
+  number: number,
+  walked: string,
+  tip: string,
+): void {
+  sql
+    .exec(
+      "UPDATE issue_imports SET walked = ?, tip = ? WHERE number = ? RETURNING number",
+      walked,
+      tip,
+      number,
+    )
+    .toArray();
+}
+
 /**
  * A version the walk kept, exempt from the restore window's sweep (its `kept_until` never comes): the
  * text before another's change is the record of who wrote what, so it lasts as the issue does. Only
@@ -449,5 +466,6 @@ export {
   selectWalk,
   setClosedBy,
   updateBody,
+  updateTip,
   updateWalk,
 };
