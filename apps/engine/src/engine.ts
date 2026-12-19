@@ -765,86 +765,6 @@ export interface CodeRecordProject {
   status: CodeRecordDoc | null;
 }
 
-/** Front matter as the index reads it: top-level strings and lists. */
-export type CodeRecordFront = Record<string, string | string[]>;
-
-/** One index file (record/issues.rs `file`): gone, or an issue, comment, readme or schema. */
-export type CodeRecordFile =
-  | {
-      path: string;
-      project: string;
-      kind: "issue" | "comment" | "issue_readme" | "issue_schema";
-      deleted: true;
-    }
-  | {
-      path: string;
-      project: string;
-      kind: "issue" | "comment";
-      /** A comment's issue file. */
-      issue?: string;
-      title: string;
-      front: CodeRecordFront;
-      changed_keys?: string[];
-      branch?: string;
-      /** Its blob id (record/issues.rs `file`): what a write's `base` names. */
-      oid: string;
-      body: string;
-      body_truncated: boolean;
-      added_by?: CodeRecordCommit | null;
-      changed_by?: CodeRecordCommit | null;
-      diverged?: boolean;
-    }
-  | {
-      /** A folder's README or schema file: the engine sends no blob id for these. */
-      path: string;
-      project: string;
-      kind: "issue_readme" | "issue_schema";
-      title: string;
-      front: CodeRecordFront;
-      changed_keys?: string[];
-      branch?: string;
-      body: string;
-      body_truncated: boolean;
-      added_by?: CodeRecordCommit | null;
-      changed_by?: CodeRecordCommit | null;
-      diverged?: boolean;
-    };
-
-/** One commit in an issue file's history (record/issues.rs `history`). */
-export interface CodeRecordHistoryEntry {
-  subject: string;
-  sha: string;
-  at: number;
-  author: { name: string; email: string };
-  changed: Record<
-    string,
-    { old: string | string[] | null; new: string | string[] | null }
-  >;
-  body: boolean;
-  comments: string[];
-  created: boolean;
-}
-
-/** The index's part: a diff from the index's tip, or a page of a rebuild. */
-export type CodeRecordIssues = {
-  sig: string;
-  built_from: string;
-  sources: Record<string, string>;
-  at: number;
-  files: CodeRecordFile[];
-  /** The ask's `seek`, found in all of history: each file's adding commit and its version's, or null. */
-  found?: Record<
-    string,
-    { added_by: CodeRecordCommit | null; changed_by: CodeRecordCommit | null }
-  >;
-} & (
-  | {
-      mode: "diff";
-      history?: { entries: CodeRecordHistoryEntry[]; cut: string[] };
-    }
-  | { mode: "page"; next: string | null; truncated: boolean }
-);
-
 /** Where the pass found the projects, sent back with the next pass (opaque to the Repo). */
 export interface CodeRecordPlaces {
   from: string;
@@ -853,7 +773,7 @@ export interface CodeRecordPlaces {
   truncated: boolean;
 }
 
-/** The record pass's answer: nothing to read (no branches), or the summary and the index's part. */
+/** The record pass's answer: nothing to read (no branches), or the summary. */
 export type CodeRecordAnswer =
   | { githost?: undefined; built_from: null; ref: string | null }
   | {
@@ -889,28 +809,6 @@ export type CodeRecordAnswer =
       }[];
       branches_total: number;
       activity: (CodeRecordCommit & { branch: string; project: string })[];
-      issues: CodeRecordIssues | null;
-    }
-  | {
-      githost: true;
-      places: CodeRecordPlaces;
-      built_from: string;
-      issues: CodeRecordIssues | null;
-    };
-
-/** The index's ask: a rebuild, its next page, or a diff from the index's tip. */
-export type CodeRecordIssuesAsk =
-  | Record<string, never>
-  | { cursor: string }
-  | {
-      from: string;
-      sig: string;
-      sources: Record<string, string>;
-      /**
-       * Files the record has no adding commit for (a rebuild's bounded walk missed them), at most
-       * 50: sought in all of history, with the blob when its version's commit is missing too.
-       */
-      seek?: { path: string; oid?: string }[];
     };
 
 /** Each JSON action's parameters (as a surface sends them: refs by name) and its answer. */
@@ -935,18 +833,15 @@ export interface CodeActions {
     };
   };
   /**
-   * The record pass (record.rs): projects, status, activity and the issue index's part, for these
-   * tips (at most 10,000 branches) with `head` the default branch. `summary: false` asks for the
-   * index alone (a rebuild's later pages).
+   * The record pass (record.rs): projects, status and activity, for these tips (at most 10,000
+   * branches) with `head` the default branch.
    */
   record: {
     params: {
       head: string | null;
       tips: [string, string][];
-      issues: CodeRecordIssuesAsk;
       places: CodeRecordPlaces | null;
       links: { blob: string; tree: string; raw: string } | null;
-      summary?: boolean;
     };
     answer: CodeRecordAnswer;
   };
