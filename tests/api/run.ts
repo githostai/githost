@@ -1759,7 +1759,7 @@ async function main() {
       async () => {
         const pla = await mk("planless", "user");
         const org = `porg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(pla),
           body: { login: org },
         });
@@ -1808,9 +1808,13 @@ async function main() {
         const uma = await mk("uma", "user");
         const mo = await mk("orgmo", "user");
         const org = `org-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(uma),
-          body: { login: org, baseRole: "none" },
+          body: { login: org },
+        });
+        await ok("PATCH", `/api/v3/orgs/${org}`, {
+          auth: bearer(uma),
+          body: { default_repository_permission: "none" },
         });
         await ok("PUT", `/api/v3/orgs/${org}/memberships/${enc(mo.name)}`, {
           auth: bearer(uma),
@@ -1943,7 +1947,7 @@ async function main() {
         const quinn = await mk("quinn", "user");
         const ray = await mk("ray", "user");
         const org = `qorg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(quinn),
           body: { login: org },
         });
@@ -4122,7 +4126,7 @@ async function main() {
         const nm = await mk("tgn", "user"); // in the org, not on the team
         const org = `tgorg-${R}`;
         const as = (u: Principal) => ({ auth: bearer(u) });
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           ...as(owner),
           body: { login: org },
         });

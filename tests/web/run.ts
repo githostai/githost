@@ -2512,9 +2512,9 @@ jobs:
           `still offered: ${JSON.stringify(left.structuredContent)}`,
         );
         // An organization's agent hears the organization's owner, and may write back.
-        await api("POST", "/api/orgs", {
+        await api("POST", "/api/v3/admin/organizations", {
           auth: `Bearer ${ada.token}`,
-          body: { login: "heard-org", owners: ["ada"] },
+          body: { login: "heard-org" },
         });
         const bot = await api<{ login: string; token: string }>(
           "POST",
@@ -4443,8 +4443,8 @@ jobs:
   // of them that runs. An administrator names only themselves an organization's owner; only people
   // are members.
   const guild = once(async () => {
-    await api("POST", "/api/orgs", {
-      body: { login: "guild", owners: ["ada"] },
+    await api("POST", "/api/v3/admin/organizations", {
+      body: { login: "guild" },
     });
   });
   await check(
@@ -4607,7 +4607,10 @@ jobs:
         `answered, the page still offers it (${gone.status})`,
       );
       // An org's owner-to-be is invited by its owner, and accepts from the page, which names who invited.
-      await api("POST", "/api/orgs", { ...asRhea, body: { login: "embassy" } });
+      await api("POST", "/api/v3/admin/organizations", {
+        ...asRhea,
+        body: { login: "embassy" },
+      });
       await api("PUT", "/api/v3/orgs/embassy/memberships/ada", {
         ...asRhea,
         body: { role: "admin" },
@@ -10150,10 +10153,8 @@ jobs:
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
-      const org = await as(adaClaimed.token, "/api/orgs", {
+      const org = await as(adaClaimed.token, "/api/v3/admin/organizations", {
         login: "e2e-full",
-        // An administrator's organization has the owners it names.
-        owners: ["ada"],
       });
       expect(org.status === 201, `the org: ${org.status}`);
       const made = await me.post(page, {
@@ -10290,7 +10291,7 @@ jobs:
       const { token: full, session } = adaClaimed;
       is(
         "the org",
-        await as(full, "POST", "/api/orgs", { login: org, owners: ["ada"] }),
+        await as(full, "POST", "/api/v3/admin/organizations", { login: org }),
         201,
       );
       for (const name of ["plans", "other"])
@@ -12880,8 +12881,8 @@ jobs:
       await api("POST", "/acceptance/repos", {
         body: { name: "ledger", writers: [], readers: [] },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "tally", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "tally" },
       });
       const issue = await api<Issue>("POST", `/api/v3/repos/${repo}/issues`, {
         body: { title: "Reconcile the ledger" },
@@ -13029,8 +13030,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pj-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pj-org" },
       });
       for (const name of ["plans", "site"])
         await api("POST", "/api/v3/orgs/pj-org/repos", {
@@ -14157,8 +14158,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-tools", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-tools" },
       });
       await api("POST", "/api/v3/orgs/pt-tools/repos", {
         body: { name: "work", private: true },
@@ -14966,8 +14967,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-org" },
       });
       for (const name of ["tab", "bare"])
         await api("POST", "/api/v3/orgs/pt-org/repos", {
@@ -15289,11 +15290,11 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-org" },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-empty", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-empty" },
       });
       const { organization, viewer } = await gql<{
         organization: { id: string };

@@ -67,7 +67,9 @@ function git(cwd: string, ...args: string[]): Promise<string> {
 
 async function run(system: System): Promise<void> {
   const ines = await system.person("ines");
-  await want(system, 201, ines.token, "POST", "/api/orgs", { login: "geo" });
+  await want(system, 201, ines.token, "POST", "/api/v3/admin/organizations", {
+    login: "geo",
+  });
 
   for (const [where, owner] of [
     ["/api/v3/user/repos", "ines"],
