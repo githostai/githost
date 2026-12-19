@@ -1776,9 +1776,11 @@ async function makeOwned(
   const made = context.storage.transactionSync(() => {
     const marked = AgentsSql.markMade(context.sql, held.accountId);
     // Someone with a computer here has it run there, on the Claude they're signed in to, until they say
-    // otherwise: githost would spend money they weren't asked about. One an agent makes runs where that does.
+    // otherwise: githost would spend money they weren't asked about. One an agent makes runs where that does,
+    // and an organization's where a start finds a place: whoever makes it may not be let on its computers.
     if (
       by === "person" &&
+      owner.type === "User" &&
       RunnerSql.selectLoads(context.sql, owner.accountId).length > 0
     )
       PlaceSql.set(

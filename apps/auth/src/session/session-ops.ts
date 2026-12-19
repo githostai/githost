@@ -1166,15 +1166,16 @@ function writeGuide(
 }
 
 /**
- * The last session that ran, if a start asking to resume goes on from it: stopped, on a runner it
- * may use. Starts since that never ran (refused, or given up before their container came) have no
+ * The last session that ran, if a start asking to resume goes on from it: stopped. Wherever the start
+ * runs, it keeps that one's role, goal and whether it keeps transcripts; the conversation only on the
+ * same machine (startAs). Starts since that never ran (refused, or given up before their container came) have no
  * conversation of their own, so they don't stand between the agent and the one it had; nor does one
  * on a person's own machine, which no runner can go on from.
  */
 function resumable(
   sql: SqlStorage,
   accountId: number,
-  body: Pick<Session.StartBody, "runner" | "resume">,
+  body: Pick<Session.StartBody, "resume">,
 ): Session.Val | undefined {
   const last = body.resume
     ? SessionSql.selectLastRan(sql, accountId)
@@ -1183,8 +1184,7 @@ function resumable(
     last.state === "ended" &&
     // Or "stopped, not confirmed: …": its runner stops what's left of it before it takes a job.
     last.endedWhy?.startsWith("stopped") === true &&
-    last.nativeId !== null &&
-    (body.runner === null || body.runner === last.runner)
+    last.nativeId !== null
     ? last
     : undefined;
 }
@@ -5476,7 +5476,7 @@ function goesOnAfter(
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
   if (asked.by !== entity.ownerId && !chain.includes(asked.by))
     return undefined;
-  const last = resumable(sql, entity.accountId, { runner: null, resume: true });
+  const last = resumable(sql, entity.accountId, { resume: true });
   if (last === undefined || last.endedBy === null) return undefined;
   const newest = SessionSql.selectNewest(sql, entity.accountId);
   // One that ran since, as on a person's own machine, is what it would go on from, and can't be.

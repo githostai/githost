@@ -101,7 +101,7 @@ function liveSockets(context: Ctx.Context, now: number): WebSocket[] {
   const open = pushSockets(context);
   const live = open.filter((ws) => heard(context, ws, now));
   for (const ws of open) if (!live.includes(ws)) shut(ws, 4002, "silent");
-  if (open.length > 0 && live.length === 0) leave(context, now, "failed");
+  if (open.length > 0 && live.length === 0) leave(context, now, "failed", true);
   return live;
 }
 
@@ -169,17 +169,18 @@ function offer(context: Ctx.Context, now: number): void {
 
 /**
  * The last socket went, at `now` and `how`: the row says so (1 W) and the grace starts, at whose end its
- * owner hears; a shutdown is meant, so then it hears now.
+ * owner hears. It hears now of a shutdown, which is meant, and of a socket found silent, long quiet.
  */
 function leave(
   context: Ctx.Context,
   now: number,
   how: RunnerQueue.LeftHow,
+  silent = false,
 ): void {
   const entity = context.storage.transactionSync(() => {
     const row = RunnerSql.left(context.sql, now, how);
     LinkActor.queueLost(context, now);
-    if (how === "shutdown") ToldActor.queueTold(context, now);
+    if (how === "shutdown" || silent) ToldActor.queueTold(context, now, silent);
     return row;
   });
   if (entity !== undefined)

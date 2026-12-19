@@ -29,7 +29,7 @@ export interface ClaudeHere {
 export const ON_GITHOST = "githost";
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
-/** Any of the owner's computers: no form offers it, but the API takes it. */
+/** Any of the owner's computers: a line of its own when there are several. */
 const ANY = "computer";
 
 /** A form's value as the choice it makes; null for nothing a form offers. */
@@ -88,7 +88,7 @@ export function whereChoices(of: {
   const signedIn = (name: string) =>
     `At Anthropic’s prices, billed to whoever ${name}’s Claude is signed in as. It stops there with its work saved, and you can give it more.`;
   const one = computers.length === 1 ? computers[0] : undefined;
-  const on = one?.name ?? "one of your computers";
+  const on = one?.name ?? `any of ${whose} computers`;
   return [
     ...computers.map((r) => ({
       value: r.id,
@@ -99,6 +99,19 @@ export function whereChoices(of: {
       on: r.online,
       spend: signedIn(r.name),
     })),
+    ...(computers.length > 1
+      ? [
+          {
+            value: ANY,
+            label: `On any of ${whose} computers`,
+            detail:
+              "The one its last conversation is on, else one that’s connected and has room. With the Claude Code signed in there.",
+            on: computers.some((r) => r.online),
+            spend:
+              "At Anthropic’s prices, billed to whoever that computer’s Claude is signed in as. It stops there with its work saved, and you can give it more.",
+          },
+        ]
+      : []),
     ...(githost
       ? [
           {
@@ -127,7 +140,10 @@ export function whereChoices(of: {
   ];
 }
 
-/** The line a form marks for what's chosen. Any computer, or one that's gone, is the first one's: one that's on. */
+/**
+ * The line a form marks for what's chosen; null when no line is that place, and the form then asks rather than mark
+ * another: what's chosen never turns into spending money. A computer that's gone is any of them, as a start has it.
+ */
 export function heldIn(
   choices: readonly WhereChoice[],
   held: Place.Choice | null,
@@ -136,6 +152,7 @@ export function heldIn(
   const where = whereOf(held);
   const line =
     choices.find((c) => c.value === where) ??
+    choices.find((c) => c.value === held.place) ??
     choices.find((c) => choiceOf(c.value)?.place === held.place);
   return line?.value ?? null;
 }
@@ -147,15 +164,14 @@ export function placeWords(
   /** "your", or "ada’s". */
   whose: string,
 ): string {
-  const name =
-    choice.runner === null
-      ? null
-      : (runners.find((r) => r.id === choice.runner)?.name ?? null);
-  const on = name ?? `${whose} computers`;
+  const computers = runners.filter((r) => r.kind !== "container");
+  const only = computers.length === 1 ? computers[0] : undefined;
+  const name = (computers.find((r) => r.id === choice.runner) ?? only)?.name;
+  const on = name ?? `any of ${whose} computers`;
   if (choice.place === "githost") return "on githost";
   return choice.place === "computer"
     ? `on ${on}`
-    : `on ${on}, or on githost when ${name === null ? "they’re" : "it’s"} off or full`;
+    : `on ${on}, or on githost when ${name === undefined ? "they’re" : "it’s"} off or full`;
 }
 
 /** Why it's on githost rather than on its computer, after where it ran. */

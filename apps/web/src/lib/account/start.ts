@@ -198,24 +198,21 @@ export async function startPost(
         kind: "fund",
         dollars: Math.round(more * 100) / 100,
       });
-    // Kept for its next starts. Someone who may start it but not choose for it has it for this one, which
-    // can name one place and no more.
-    const kept = await choosePlace(s, to.agent, choice);
-    if (!kept && choice.place === "computer-or-githost")
+    // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
+    // it has it for this one, which can name one place and no more.
+    const kept =
+      field("choose") !== "" && (await choosePlace(s, to.agent, choice));
+    if (!kept && choice.place !== "githost" && choice.runner === null)
       return refuse({
-        why: `Only ${to.agent}’s owner can have it run on a computer or else on githost. Choose one of them.`,
+        why: `Only ${to.agent}’s owner can leave open which place it runs. Choose one computer, or githost.`,
         at: "form",
       });
+    // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
+    // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
+    const named = choice.place === "githost" ? ON_GITHOST : choice.runner;
     const r = await agentAct(s, to.agent, {
       kind: "start",
-      // "githost": the agent's own container, or auth's refusal saying why (no credential, none here). None
-      // named goes where the choice just kept says.
-      runner:
-        choice.place === "githost"
-          ? ON_GITHOST
-          : choice.place === "computer"
-            ? choice.runner
-            : null,
+      runner: kept ? null : named,
       goal,
       message: values.what === "" ? null : values.what,
       model: runsOn.model,

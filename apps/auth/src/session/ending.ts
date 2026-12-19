@@ -123,7 +123,7 @@ function sentence(
     case "machine-minutes":
       return "its owner's machine minutes are used up";
     case "never-taken":
-      return "no machine picked it up";
+      return "couldn't start: its computer was off";
     case "credential":
       return "its machine isn't signed in to Claude";
     case "disk-full":
@@ -164,7 +164,7 @@ interface Told {
 /**
  * What a person is told of each cause, in words
  * without lease, container or machine in them. A Claude login and a spent budget are theirs to put
- * right; what githost failed at (no runner took it, contact lost) is githost's, said once in the
+ * right, and so is a computer that's off; what githost failed at (contact lost) is githost's, said once in the
  * line's own words. Which cause a moment is stays momentEnding's, read from the same table.
  */
 const TOLD: Readonly<Record<Cause, Told>> = {
@@ -193,7 +193,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "has used up its owner's runner minutes",
     act: "billing",
   },
-  "never-taken": { words: null, act: "start" },
+  "never-taken": {
+    words: "couldn't start: its computer was off",
+    act: "start",
+  },
   credential: {
     words: "can't use your Claude login",
     act: "login",

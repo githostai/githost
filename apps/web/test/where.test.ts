@@ -39,10 +39,11 @@ void describe("what a form offers", () => {
       [
         ["r2", "On laptop"],
         ["r1", "On studio"],
+        ["computer", "On any of your computers"],
         ["githost", "On githost"],
         [
           "computer-or-githost",
-          "On one of your computers, or on githost when they’re off or full",
+          "On any of your computers, or on githost when they’re off or full",
         ],
       ],
     );
@@ -103,7 +104,15 @@ void describe("a choice", () => {
     const both = { place: "computer-or-githost", runner: "r1" } as const;
     assert.equal(heldIn(choices, both), "computer-or-githost");
     assert.equal(heldIn(choices, { place: "computer", runner: "r1" }), "r1");
-    assert.equal(heldIn(choices, { place: "computer", runner: "r9" }), "r2");
+    // Any of them, or one that's gone: any of them. With one computer, it.
+    const any = { place: "computer", runner: null } as const;
+    const gone = { place: "computer", runner: "r9" } as const;
+    for (const held of [any, gone]) {
+      assert.equal(heldIn(choices, held), "computer");
+      assert.equal(heldIn(offered([studio], kept), held), "r1");
+      // No computer to be had: nothing is marked, githost least of all.
+      assert.equal(heldIn(offered([], kept), held), null);
+    }
     assert.equal(heldIn(choices, null), null);
   });
 
@@ -115,7 +124,11 @@ void describe("a choice", () => {
     };
     assert.equal(words("r1"), "on studio");
     assert.equal(words("githost"), "on githost");
-    assert.equal(words("computer"), "on your computers");
+    assert.equal(words("computer"), "on studio");
+    assert.equal(
+      placeWords({ place: "computer", runner: null }, [studio, laptop], "your"),
+      "on any of your computers",
+    );
     assert.equal(
       words("computer-or-githost:r1"),
       "on studio, or on githost when it’s off or full",

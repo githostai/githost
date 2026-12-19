@@ -143,22 +143,24 @@ codespace here: its files are on that computer.
 ### Choose where it runs
 
 You choose where each of your agents runs when you start it, or at any time under **Sessions** on its
-page:
+page. Either way the choice is kept:
 
-- **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), with the Claude Code signed in there. While
+- **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), or any of them when you have several, with
+  the Claude Code signed in there. While
   the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
-  then you're told it didn't start.
+  then you're told it couldn't start because the computer was off, with a button to start it again.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here. There's nothing to keep running.
 - **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
-  move the agent afterwards. A start on githost spends your Claude credential, so this needs one, and
+  move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
+  and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.
 
-If you've set up a computer, an agent you make runs there until you say otherwise. An agent nobody chose
-for runs on githost if you keep a Claude credential for it, and otherwise on one of your computers.
+If you've set up a computer, an agent you make for yourself runs there until you say otherwise. An agent nobody
+chose for, such as a new one of an organization's, runs on githost if you keep a Claude credential for it, and otherwise on one of your computers.
 
 A start that resumes a stopped session goes on with its conversation on the machine that has it. In
 another place it begins a new conversation, with the same goal and role, and what the last one hadn't

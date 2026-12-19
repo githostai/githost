@@ -117,7 +117,7 @@ async function receive(
     case "link/lost":
       return LinkActor.receive(access, message);
     case "link/told":
-      return ToldActor.receive(access);
+      return ToldActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }

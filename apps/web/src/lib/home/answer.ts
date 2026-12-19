@@ -130,7 +130,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         detail:
           i.cause === "no-machine"
             ? "No computer was free."
-            : "No computer picked up the work.",
+            : `The computer ${n === 1 ? "it runs" : "they run"} on was off.`,
         act: many,
       };
     default:

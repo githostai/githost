@@ -53,17 +53,20 @@ const notFor = containers && claude?.credential?.state === "not-chosen" ? claude
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
 const whose = owner.mine ? "your" : `${owner.login}’s`;
 const choices = whereChoices({ runners, claude, maySet, whose });
-const credentialBilled = `At Anthropic’s prices, billed to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`;
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
-// What was sent, else what's chosen for it, else the viewer's last choice, else a computer, one that's on first.
-const chosen = [values?.where, heldIn(choices, place), remembered].find(valid) ?? (choices.find((c) => c.on) ?? choices[0])?.value ?? null;
+// What was sent; else what's chosen for it, and nothing in its stead where that can't be had; else, nobody having
+// chosen, the viewer's last choice, else a computer, one that's on first.
+const unchosen = () => (valid(remembered) ? remembered : ((choices.find((c) => c.on) ?? choices[0])?.value ?? null));
+const chosen = valid(values?.where) ? values!.where : place !== null ? heldIn(choices, place) : unchosen();
+// One place, and it's the one: nothing to choose, so nothing is kept.
+const asks = choices.length > 1 || (choices.length === 1 && chosen === null);
 const canStart = choices.length > 0;
 const startingAt = left !== null && left > 0 ? centsUp(left) : 20;
 const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
 const label = (n: number) => `Start, up to ${amountWords(n)}`;
 const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners?new=1` : "/settings/runners?new=1";
-const spendHint = choices.find((c) => c.value === chosen)?.spend ?? credentialBilled;
+const spendHint = choices.find((c) => c.value === chosen)?.spend ?? "It stops there with its work saved, and you can give it more.";
 const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? refused.why : undefined);
 ---
 <form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form>
@@ -86,8 +89,12 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       </div>
     </details>
 
-    {choices.length > 1 ? (
-      <WhereFields choices={choices} chosen={chosen} />
+    {asks ? (
+      <div>
+        <WhereFields choices={choices} chosen={chosen} />
+        <input type="hidden" name="choose" value="1" />
+        <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too. You can change it on its Sessions tab.</p>
+      </div>
     ) : chosen !== null && (
       <>
         <input type="hidden" name="where" value={chosen} />
@@ -123,7 +130,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
   </div>
   <div class="set-foot sf-foot">
-    {choices.length <= 1 && (githost || !containers) && canStart && (
+    {!asks && (githost || !containers) && canStart && (
       <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <a href={computersPage}>Run it on your own computer instead</a>}</span>
     )}
     {(unset || notFor !== null) && !canStart && owner.mine && <span class="sf-on"><a href={computersPage}>Run it on your own computer instead</a></span>}
@@ -157,7 +164,8 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-said { margin: 0; padding: var(--space-3); border-radius: var(--radius-container); background: var(--bg-attention-subtle); color: var(--fg-default); }
   .sf-said:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
   .sf-why { color: var(--fg-danger); font-size: var(--text-sm); }
-  .sf-plain { margin: 0; }
+  .sf-plain, .sf-kept { margin: 0; }
+  .sf-kept { margin-top: var(--space-2); }
   .sf-goal > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-goal[open] > summary { margin-bottom: var(--space-2); }
   .sf-detail { color: var(--fg-muted); font-size: var(--text-sm); }

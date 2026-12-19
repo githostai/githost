@@ -152,6 +152,11 @@ authenticates as no account: it can only speak the runner protocol below. `capac
 default 4) is a hard limit on the sessions the runner runs at once; githost never hands it more. An
 owner registers at most 100 runners, unless a site administrator has raised its
 [limit](../using/limits.md).
+`online` says whether githost can reach it: its `githostd` is connected, or, where it can't hold a
+connection, called in the last 3 minutes. A computer that shuts `githostd` down is offline within
+seconds. One that drops has 5 minutes to come back first, and one that goes quiet without a word, as a
+laptop does when it's closed, can take up to 20 to be noticed. `GET …/runners/<id>` asks the computer's
+own queue, so it's right at once.
 `kind` is `local`. An agent's container is a runner of kind `container`, which githost makes when it
 first starts the agent; it isn't listed here, and isn't yours to size or remove.
 
@@ -299,7 +304,8 @@ session hears whose words its first message is.
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
 continues the stopped conversation (its `native_id`) on the runner that held it, with its memory, unless
 the agent runs elsewhere since,
-and the new session says which it resumes in `resumes`. Naming another runner starts fresh. The runner answers whether it could:
+and the new session says which it resumes in `resumes`. A start on another runner, named or chosen, begins a
+new conversation, and keeps the agent's role, its goal and whether its transcript is kept. The runner answers whether it could:
 `resumed` is true, or false with `fresh_why` saying why it started fresh in the same folder
 instead (its folder reclaimed, the conversation gone, the harness refusing it). `"fresh": true`
 starts fresh from the agent's record on purpose, on any runner. A session that ended any other way
@@ -346,7 +352,12 @@ once the agents above it are counted. An agent runs only where the one that made
 holds for every agent below. Only a person makes it, with a session or a full-access token.
 
 A person may still name another `runner` for one start. An agent that names one outside the choice is
-refused: 422 `not-there`. An agent a person makes runs on `computer` from the start if its owner has one.
+refused: 422 `not-there`. An agent a person makes for themselves runs on `computer` from the start if
+they have one. An organization's has no choice until an owner makes one.
+
+Only a computer that's offline or full, or none at all, sends a `computer-or-githost` start to githost. Where
+the computer doesn't take agents from whoever starts it, the start is refused, 422 `not-allowed`, saying whom to
+ask.
 
 ### Model and effort
 

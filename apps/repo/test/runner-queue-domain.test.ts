@@ -2273,10 +2273,13 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     });
     await settle();
     expect(closes).toEqual([4002]);
+    // At once: it had been quiet for minutes already. Its sessions have their grace still.
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false]);
     await leftLongAgo();
     await pass(0);
     await pass(ToldActor.TELL_MS);
-    expect(f.links.map((l) => l.online)).toEqual([true, false]);
+    expect(f.links).toHaveLength(2);
   });
 
   it("a computer back while its leaving is being sent is told online after", async () => {

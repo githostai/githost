@@ -5,8 +5,8 @@
 // queue. So it's told when that changes, on githost-session-moved as `runner/link`:
 //
 // - online, when the computer connects and the Account doesn't have it so already;
-// - offline, when githostd says it's shutting down, or once it has been gone past the grace
-//   (link-actor.ts). A laptop that drops and comes back all day tells nothing: until the grace is over
+// - offline, when githostd says it's shutting down, when its socket is found silent (it's been gone for
+//   minutes by then), or once a socket that dropped has been gone past the grace (link-actor.ts). A laptop that drops and comes back all day tells nothing: until the grace is over
 //   the list says online, while this object, which a start asks, knows better.
 //
 // The message says how things stand when it's sent, TELL_MS after it was queued, so a githostd that
@@ -25,16 +25,19 @@ import * as LinkOps from "./link-ops.ts";
 
 interface ToldMessage {
   readonly type: "link/told";
+  /** It was found silent, so it's already been gone for minutes: no grace before its owner hears. */
+  readonly silent?: true;
 }
 
 const MESSAGE: ToldMessage = { type: "link/told" };
+const SILENT: ToldMessage = { type: "link/told", silent: true };
 /** How long after a socket opens or closes the Account is told. */
 const TELL_MS = 2_000;
 const RETRY_MS = 30_000;
 
 /** In the caller's transaction: its owner may have to hear how the runner's connection stands. */
-function queueTold(context: Ctx.Context, now: number): void {
-  QueueSql.ensure<ToldMessage>(context.sql, MESSAGE, {
+function queueTold(context: Ctx.Context, now: number, silent = false): void {
+  QueueSql.ensure<ToldMessage>(context.sql, silent ? SILENT : MESSAGE, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: now + TELL_MS,
   });
@@ -42,6 +45,7 @@ function queueTold(context: Ctx.Context, now: number): void {
 
 async function receiveToldMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
+  message: ToldMessage,
 ): Promise<void> {
   const { context } = access;
   const now = Date.now();
@@ -53,6 +57,7 @@ async function receiveToldMessage(
   // Dropped, and within the grace: `link/lost` tells it if it stays away.
   if (
     !online &&
+    message.silent !== true &&
     context.entity.leftHow === "failed" &&
     now - at < LinkActor.GRACE_MS
   )
@@ -73,7 +78,7 @@ async function receiveToldMessage(
         (online ? "online" : "offline"),
       error,
     );
-    QueueSql.ensure<ToldMessage>(context.sql, MESSAGE, {
+    QueueSql.ensure<ToldMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + RETRY_MS,
     });

@@ -150,7 +150,7 @@ void describe("fromRow and viewOf", () => {
     const at = (
       lastUsedAt: number | null,
       link: { open: boolean; at: number } | null,
-    ): boolean => Runner.isOnline({ lastUsedAt, link }, NOW);
+    ): boolean => Runner.isOnline({ lastUsedAt, link, revokedAt: null }, NOW);
     const long = NOW - 24 * 60 * 60_000;
     // Connected, and quiet for a day.
     assert.equal(at(long, { open: true, at: long }), true);
@@ -161,6 +161,12 @@ void describe("fromRow and viewOf", () => {
     assert.equal(at(NOW - 1_000, null), true);
     assert.equal(at(long, null), false);
     assert.equal(at(null, null), false);
+    // Removed, whatever its socket does.
+    const link = { open: true, at: long };
+    assert.equal(
+      Runner.isOnline({ lastUsedAt: NOW, link, revokedAt: NOW }, NOW),
+      false,
+    );
   });
 
   void it("throws on a kind it doesn't know rather than pass it for one", () => {

@@ -163,10 +163,12 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
  * called within ONLINE_MS, and since its socket closed if it ever had one.
  */
 function isOnline(
-  runner: Pick<RunnerVal, "lastUsedAt" | "link">,
+  runner: Pick<RunnerVal, "lastUsedAt" | "link" | "revokedAt">,
   now: number,
 ): boolean {
-  const { lastUsedAt, link } = runner;
+  const { lastUsedAt, link, revokedAt } = runner;
+  // Removed, its credential is refused, though its socket may take a moment to close.
+  if (revokedAt !== null) return false;
   if (link?.open === true) return true;
   return (
     lastUsedAt !== null &&
