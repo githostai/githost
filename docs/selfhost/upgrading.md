@@ -8,21 +8,17 @@ order: 3
 
 **There's no way to upgrade an instance in place yet.** Rerunning [`pnpm selfhost`](deploy.md)
 from a newer checkout deploys it, and the way back from a deploy that goes wrong is a backup. So
-take one first, with an administrator's token, and name it to the deploy:
+take one first, with an administrator's token:
 
 ```sh
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup backup ./backups
-pnpm selfhost --host git.example.com … --backup ./backups
 ```
 
-The deploy checks every file of the backup you name. If that one won't do, or you name none and it
-finds none from the last 24 hours, it warns at the start and again at the end, and goes on
-([Before a deploy](deploy.md#before-a-deploy-a-recent-backup)). If the new version
-turns out wrong, deploy the version the backup records and
+If the new version turns out wrong, deploy the version the backup records and
 [restore the backup onto it](backup.md#restore-a-whole-instance).
 
-Beyond that, the only check against what the instance ran before is this: before uploading anything,
-the plan and the deploy confirm that Cloudflare will accept each Worker's upload in turn (see
+Beyond that, the only check against what the instance ran before is this: before uploading anything, the deploy
+confirms that Cloudflare will accept each Worker's upload in turn (see
 [Durable Object classes](#durable-object-classes)). Nothing checks the data itself.
 
 ## Events a home refused
@@ -85,7 +81,7 @@ Each D1 database has one writer, and its migrations are numbered `.sql` files, r
 
 Cloudflare records each Worker's Durable Object classes. Deleting a class removes its namespace and every object's data permanently, with no trash, so a class is deleted only once nothing reads it and its data has moved or a backup holds it. Renaming a class keeps its data. Cloudflare doesn't roll a Worker back across a class's lifecycle change, one more reason the way back is a backup.
 
-The Workers upload one at a time, and Cloudflare checks each upload against what's live at that moment, so a class leaves in two releases. In the first, the Worker that defines it keeps exporting it (a stub is enough) while every caller stops binding it. In the second, the defining Worker declares it `{ type: "durable-object", state: "deleted" }` in its exports. Cloudflare refuses an upload that drops a class without that tombstone, and an upload that drops or deletes a class another live Worker still binds. A refusal partway leaves the instance on two releases. So `pnpm selfhost`, `--plan` included, reads each Worker's live version after the build and walks the upload order, and it stops before anything is uploaded if any upload would be refused (`scripts/selfhost/drops.ts`).
+The Workers upload one at a time, and Cloudflare checks each upload against what's live at that moment, so a class leaves in two releases. In the first, the Worker that defines it keeps exporting it (a stub is enough) while every caller stops binding it. In the second, the defining Worker declares it `{ type: "durable-object", state: "deleted" }` in its exports. Cloudflare refuses an upload that drops a class without that tombstone, and an upload that drops or deletes a class another live Worker still binds. A refusal partway leaves the instance on two releases. So `pnpm selfhost` reads each Worker's live version after the build and walks the upload order, and it stops before anything is uploaded if any upload would be refused (`scripts/selfhost/drops.ts`).
 
 Source: Cloudflare, _Durable Object class exports_ (developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/), read 2026-12-11 and 2026-12-12.
 
