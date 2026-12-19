@@ -346,7 +346,7 @@ describe("POST /api/principals", () => {
       auth: "Bearer " + w.accounts.admin.token,
       body: { name: "mona/builder", owner: "mona", token: true },
     });
-    expect(own.body).toMatchObject({ token: expect.any(String) });
+    expect(typeof (own.body as { token?: unknown }).token).toBe("string");
   });
 
   it("names a retired agent of an organization for a backup's history: a placeholder, with S(api, admin) and no token", async () => {
