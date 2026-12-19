@@ -34,6 +34,7 @@ const del = `pj-del-${m.item}-${crypto.randomUUID().slice(0, 8)}`;
     <input type="hidden" name="expect" value={m.expect} />
     {m.field !== undefined && <input type="hidden" name="field" value={m.field.fieldId} />}
     {m.lane !== undefined && m.lanes.length > 0 && <input type="hidden" name="laneField" value={m.lane.fieldId} />}
+    {m.lane !== undefined && m.lanes.length > 0 && <input type="hidden" name="laneWas" value={m.laneWas} />}
     {m.top && <button type="submit" class="menu-item" name="after" value=""><Icon name="move-to-top" />Move to top</button>}
     {m.bottom !== undefined && <button type="submit" class="menu-item" name="bottom" value={m.bottom}><Icon name="move-to-bottom" />Move to bottom</button>}
     {m.columns.length > 0 && (
@@ -44,7 +45,7 @@ const del = `pj-del-${m.item}-${crypto.randomUUID().slice(0, 8)}`;
     )}
     {m.lanes.length > 0 && (
       <>
-        <p class:list={["pj-move-h small muted", { first: !reorder && m.columns.length === 0 }]}>Move to another {laneName}</p>
+        <p class:list={["pj-move-h small muted", { first: !reorder && m.columns.length === 0 }]}>{m.lane?.dataType === "ASSIGNEES" ? "Assign to" : `Move to another ${laneName}`}</p>
         {m.lanes.map((l) => <button type="submit" class="menu-item" name="lane" value={l.key}>{l.name}</button>)}
       </>
     )}
