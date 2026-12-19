@@ -90,12 +90,16 @@ as `member` only, and a person's agent after its person (422). `404` for an unkn
 
 What `pnpm backup` reads of an organization and puts back, for a site administrator. The
 organization's own people use [`/api/v3/orgs`](v3.md), which tells an administrator outside it nothing.
-Lists are at most 100 a page (`?limit=`), `?after=` the last row's login or slug, with the next page in `Link`.
-An `after` that names nothing is `422`, as when a team is deleted between two pages: start the list again.
+Lists are at most 100 a page (`?limit=`), in the order of their ids, `?after=` the last row's `id`, with the next page
+in `Link`.
 
-- `GET /api/admin/orgs/:org/members` → `[{"login", "role": "member"|"owner"}]`
-- `GET /api/admin/orgs/:org/teams` → `[{"slug", "name", "members"}]`, `members` how many
-- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"login", "role": "member"|"maintainer"}]`
+- `GET /api/admin/orgs/:org/members` → `[{"id", "login", "role": "member"|"owner", "retired"}]`
+- `GET /api/admin/orgs/:org/teams` → `[{"id", "slug", "name", "members"}]`, `members` how many
+- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"id", "login", "role": "member"|"maintainer", "retired"}]`
+
+A retired account keeps its membership and is listed with `"retired": true`: its login may be someone else's by
+now, so go by `id`. `login` is `null` for an account the directory has no name for, as while it's being deleted.
+
 - `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin"}` →
   `201 {"login", "id", "type", "baseRole"}`. The organization has no owner until its members are restored;
   `POST /api/v3/admin/organizations` makes one that's yours. `baseRole` is `read` unless given. `409` for
@@ -408,13 +412,6 @@ so no write makes an extra subrequest, and a writer without `paths` sends nothin
 
 **Server-side writes** (`POST /api/v3/repos/:owner/:repo/files`, GitHub's `PUT`/`DELETE …/contents/:path`,
 MCP `commit_files`) are judged on their edits' paths, with a 403 naming the path and the grant.
-So is every commit githost makes for a conversation ([Reading and writing issues](issues.md#reading-and-writing-issues)):
-opening an issue file or several, commenting, closing or reopening, editing or deleting a
-comment, promoting a checklist item, and adding or renaming a board's column. An agent with
-`projects/geo/` files and comments under `projects/geo/issues/`, and is refused billing's. A
-conversation's `viewer.write` (and `comment`, `triage`) is false where its grant doesn't reach the
-issue file, and a board card's `movable` says whether it reaches the card's file, so the board
-offers its Move menu only there.
 
 **Merges and the merge queue** are judged on what the pull request changes: its merge base to its
 head, both sides of a rename. Merging (REST, GraphQL, the web, and auto-merge, as whoever turned

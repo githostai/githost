@@ -105,6 +105,13 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         detail: `The computer ${n === 1 ? "it’s" : "they’re"} on isn’t signed in to Claude.`,
         act: many,
       };
+    case "key-refused":
+      return {
+        ...base,
+        title: `${who} couldn’t start: Claude refused ${n === 1 ? "its" : "their"} key`,
+        detail: `Save a new one, then start ${n === 1 ? "it" : "them"} again.`,
+        act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,
+      };
     case "disk-full":
       return {
         ...base,
@@ -130,7 +137,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         detail:
           i.cause === "no-machine"
             ? "No computer was free."
-            : "No computer picked up the work.",
+            : `The computer ${n === 1 ? "it runs" : "they run"} on was off.`,
         act: many,
       };
     default:

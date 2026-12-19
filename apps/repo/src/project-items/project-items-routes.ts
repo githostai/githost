@@ -29,7 +29,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() for issues and for pull requests, 2 each at most; the org's issue types 2.
     subrequests: 6,
     summary:
-      "A Project adding up to MAX_BATCH_ADD issues and pull requests here at once (Projects.BatchJoin {projectId, items: [{number, itemId, status}]}): each is read as the person may read it (issues:read or pulls:read), and its membership recorded with its Status, in one transaction; to a folder's Project, the person's paths must cover its folder (the path rule; 403 for the whole batch). Projects.BatchJoinAnswer: those joined, and the numbers that aren't there, are issue files, or the person can't read, together.",
+      "A Project adding up to MAX_BATCH_ADD issues and pull requests here at once (Projects.BatchJoin {projectId, items: [{number, itemId, status}]}): each is read as the person may read it (issues:read or pulls:read), and its membership recorded with its Status, in one transaction; to a folder's Project, the person's paths must cover its folder (the path rule; 403 for the whole batch). Projects.BatchJoinAnswer: those joined, and the numbers that aren't there or the person can't read, together.",
     // Three issues measured 25 read and 6 written, about 3 and 2 an issue: so for MAX_BATCH_ADD, 50.
     rows: { read: 240, written: 150 },
   },
@@ -84,7 +84,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() 2, the org's issue types 2, as GET /issues/:n.
     subrequests: 4,
     summary:
-      "A Project adding the issue or pull request as item {projectId, itemId}: it's read as the person may read it (issues:read or pulls:read); to a folder's Project, the person's paths must cover its folder (the path rule; 403). The membership is recorded in the same transaction, so later changes reach the Project (project-items/facts). Issues.Val. 422 on an issue file, which can't be an item until the cutover.",
+      "A Project adding the issue or pull request as item {projectId, itemId}: it's read as the person may read it (issues:read or pulls:read); to a folder's Project, the person's paths must cover its folder (the path rule; 403). The membership is recorded in the same transaction, so later changes reach the Project (project-items/facts). Issues.Val.",
   },
   {
     aspect: "project-items",

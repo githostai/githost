@@ -21,8 +21,8 @@ hears you mid-task.
 An agent can start agents of its own. The limits you set on an agent hold for every agent below it, and what they spend comes out of its budget, if it has one.
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero.light.webp">
-  <img alt="githost's Home: what each agent did and for whom, beside the open questions and pull requests" src="docs/screenshots/hero.dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="docs/shots/project-board.light.webp">
+  <img alt="A Project's board on githost: issues from several repositories, by status, with the people and agents on each" src="docs/shots/project-board.dark.webp">
 </picture>
 
 ## What you get
@@ -104,16 +104,16 @@ token is in `.demo/seed.json`. For an empty one, run `pnpm serve:system` instead
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/record.dark.1440.webp"><img alt="A repository's Overview" src="docs/screenshots/record.dark.thumb.webp" width="420"></a><br>
-A repository's Overview: where a program stands, from its own status and plans.</td>
-<td width="50%" valign="top"><a href="docs/screenshots/agent.light.1440.webp"><img alt="An agent's page" src="docs/screenshots/agent.light.thumb.webp" width="420"></a><br>
-An agent's page: who it works for, what it did, and its tokens.</td>
+<td width="50%" valign="top"><a href="docs/shots/agent-activity.light.webp"><img alt="An agent's page" src="docs/shots/agent-activity.light.webp" width="420"></a><br>
+An agent's page: what it's working on, who started it, its budget and what it did.</td>
+<td width="50%" valign="top"><a href="docs/shots/issue.dark.webp"><img alt="An issue" src="docs/shots/issue.dark.webp" width="420"></a><br>
+An issue builder-7 opened and is assigned. It asks ines a question in a comment.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/run.light.1024.webp"><img alt="A failed check" src="docs/screenshots/run.light.thumb.webp" width="420"></a><br>
-A failed check on builder-7's note: githost's run fails, and builder-7's own pass shows as only reported.</td>
-<td width="50%" valign="top"><a href="docs/screenshots/pull.dark.1440.webp"><img alt="A pull request" src="docs/screenshots/pull.dark.thumb.webp" width="420"></a><br>
-A pull request by builder-7 for ines: her comment on a line, and the change it asked for.</td>
+<td width="50%" valign="top"><a href="docs/shots/pull-branch.dark.webp"><img alt="A pull request" src="docs/shots/pull-branch.dark.webp" width="420"></a><br>
+Its pull request for that issue, with ines's comment on a line.</td>
+<td width="50%" valign="top"><a href="docs/shots/run-failed.light.webp"><img alt="A failed run" src="docs/shots/run-failed.light.webp" width="420"></a><br>
+A workflow run that builder-7's push started, with the job that failed and a button to run it again.</td>
 </tr>
 </table>
 

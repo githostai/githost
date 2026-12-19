@@ -344,16 +344,16 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?after=<login>&limit=≤100: the org's members, [{login, role}] by id, Link-paged. After the caller and auth's site-admin (1): the org and `after` from the directory's primary (1), the Tenant's page (1), its names (1).",
+      "?after=<id>&limit=≤100: the org's members, [{id, login, role, retired}] by id, Link-paged. After the caller and auth's site-admin (1): the org from the directory's primary (1), the Tenant's page (1), its names (1).",
   },
   {
     aspect: "admin",
     method: "GET",
     path: "/api/admin/orgs/:org/teams",
     accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "?after=<slug>&limit=≤100: the org's teams, [{slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), `after`'s team (≤1), the Tenant's page (1).",
+      "?after=<id>&limit=≤100: the org's teams, [{id, slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), the Tenant's page (1).",
   },
   {
     aspect: "admin",
@@ -362,7 +362,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "?after=<login>&limit=≤100: a team's members, [{login, role}], Link-paged. After the caller and auth's site-admin (1): the org and `after` (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
+      "?after=<id>&limit=≤100: a team's members, [{id, login, role, retired}], Link-paged. After the caller and auth's site-admin (1): the org (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
   },
   {
     aspect: "admin",
@@ -641,7 +641,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS,
     summary:
-      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, and githost's own githost_version (the commit deployed, VERSION's tag, no call), never GHES's installed_version, which clients parse as a release. GitHub.com's address ranges and SSH keys have no counterpart here.",
+      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, installed_version the GHES release clients may take it for (gh needs one), and githost's own githost_version (the commit deployed, VERSION's tag, no call). GitHub.com's address ranges and SSH keys have no counterpart here.",
   },
   {
     aspect: "rest",
@@ -794,7 +794,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}.",
+      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}. Or {runs_on: {place: computer | githost | computer-or-githost, runner?} | null}: where it runs from its next start, at its owner (auth's PUT /places/:agentId): {login, runs_on, runs_on_now}.",
   },
   {
     aspect: "rest",
@@ -1479,7 +1479,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal).",
+      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal). Or {runs_on}, as for a person's agent, at the organization's Account.",
   },
   {
     aspect: "rest",
@@ -4005,47 +4005,11 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
-    path: "/api/repos/:owner/:repo/conversations",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "The gateway's new conversation: {project?, title, markdown, assignees?, labels?, state?, parent?} opens one issue file, {project?, issues: [...]} 1 to 20 in one commit, by the caller on the default branch (Repo POST /record/issues): rest openConversations (≤2). 201 {subject, commit, similar} or {subjects, commit, similar}; 401 anonymous; 403 no push there; 404 no repository or project; 422 a blank title, past 20, or issue files off.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
     path: "/api/repos/:owner/:repo/projects",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
       '{name, parent?}: a new project, <parent>/<slug(name)>/STATUS.md (the status file\'s name) holding "# <name>", one commit by the caller on the default branch: rest createProject (≤2). 201 {path, commit}; 401 anonymous; 403 no push there; 409 no commits yet or a status file already there; 422 the name, the parent, or status files off.',
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:owner/:repo/board/columns",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value, before?}: a board column added before `before` (else before the closed one), one commit of the project's schema file by the caller: rest changeColumns (≤2), the Repo's POST /record/board/columns. 201 Record.ColumnsWritten; 401 anonymous; 403 no push there; 404 no project; 409 the record catching up; 422 a value taken or not a word. Also at /record/board/columns, main's older path.",
-  },
-  {
-    aspect: "rest",
-    method: "PATCH",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value?, color?, description? (≤200), limit? (1 to 10,000)}, null clearing a detail: the column renamed (its issues moved, ≤50) and its details set, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 invalid details, or issues of the column on other branches. Also at /record/board/columns/:value.",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: an empty column deleted, with its look, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 the last (closed) column, or an issue file in it on any branch. Also at /record/board/columns/:value.",
   },
   {
     aspect: "rest",
@@ -4112,24 +4076,6 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 5,
     summary:
       "{role} (read, triage, write, maintain, admin; pull and push too): a team's grant on an org's repository, as a restore's regrant puts it back (the repository as owner%2Fname): the directory's primary (1), the caller's standing (Tenant membersWhich 1, auth's site-admin 1 for someone not an owner), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). The org's owners and site administrators; a member 403, anyone else 404, a team that isn't one 404; 422 for a repository no org owns, to its owner. {slug, role}.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/schema",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: the schema a project's issues follow (its issue folder's schema file, the nearest above, or githost's default), its text, and write_to, where the project's own file goes; contents:read in the Repo object: rest getIssueSchema (≤2). 404 for an unknown project.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/counts",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: what a project's issues' front matter holds, counted (keys by use, their types, their most used values; main's readValueCounts); contents:read in the Repo object: rest getValueCounts (≤2). 404 for an unknown project, or issues turned off.",
   },
   {
     aspect: "rest",
@@ -4599,16 +4545,6 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
-    method: "POST",
-    path: "/api/v3/repos/:owner/:repo/issues/import/links",
-    accepts: [raw],
-    // The directory's repository 1, the Repo's page 1.
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{part, after} (githost's): once the issue files are issues, a page of the paths to them made references by a repository admin, {changed, next}: rest linkImported (≤2).",
-  },
-  {
-    aspect: "rest",
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/issues/:number/lock",
     accepts: [raw],
@@ -4913,7 +4849,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "The newest thing an agent said that the caller may read, or null, for anyone, a stranger too, `private, no-store`: the login (1), its home Tenant's GET /statuses/newest on api's claim on the caller (1), which answers a reader of its statuses itself, and for anyone else names the repositories its newest 10 statuses named (at most 4), each with the newest status that named it, then asked as the caller for that status, by its own rules (≤4, at once), and that repository's name (≤1). The newest by its own time wins; one removed is null.",
+      "The newest thing an agent or a person said that the caller may read, or null, for anyone, a stranger too, `private, no-store`: the login (1), its home Tenant's GET /statuses/newest on api's claim on the caller (1), which answers a reader of its statuses itself, and for anyone else names the repositories its newest 10 statuses named (at most 4), each with the newest status that named it, then asked as the caller for that status, by its own rules (≤4, at once, one of them the organization its newest with no issue was said for), and that repository's name (≤1). The newest by its own time wins; one removed, cleared or expired is null.",
   },
   {
     aspect: "principals",

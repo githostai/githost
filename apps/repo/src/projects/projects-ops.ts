@@ -275,16 +275,19 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   return { ...item, content: { type: "Redacted" }, values: [] };
 }
 
+/** The Project, the caller's role on it, and which of the repositories asked about they read. */
+interface Access {
+  readonly project: Projects.ProjectVal;
+  readonly role: Projects.ProjectRole;
+  readonly readable: Readable;
+}
+
 /** At least `need`, or 404 for one who can't read it and 403 for one who reads but can't do this. */
 async function allowed(
   ctx: ProjectContext,
   need: Projects.ProjectRole,
   repos: readonly number[] = [],
-): Promise<{
-  project: Projects.ProjectVal;
-  role: Projects.ProjectRole;
-  readable: Readable;
-}> {
+): Promise<Access> {
   const project = projectOf(ctx);
   const { role, readable } = await roleOf(ctx, project, repos);
   if (role === "none") return notFound();
@@ -1145,23 +1148,9 @@ async function deleteField(
 
 const cursorOf = Projects.itemCursor;
 
-function parseCursor(raw: string): {
-  readonly position: number;
-  readonly itemId: number;
-} {
-  let s: string;
-  try {
-    s = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
-  } catch {
-    return invalid("after isn't a cursor this list gave");
-  }
-  const m = /^(-?[\d.e+-]+):(\d+)$/.exec(s);
-  const position = Number(m?.[1]);
-  const itemId = Number(m?.[2]);
-  if (m === null || !Number.isFinite(position) || !Number.isSafeInteger(itemId))
-    return invalid("after isn't a cursor this list gave");
-  return { position, itemId };
-}
+const parseCursor = (raw: string) =>
+  Projects.parseItemCursor(raw) ??
+  invalid("after isn't a cursor this list gave");
 
 async function items(
   ctx: ProjectContext,
@@ -1401,7 +1390,7 @@ function roomForItem(sql: SqlStorage): void {
 /**
  * addProjectV2ItemById: an issue or pull request the caller reads, its facts read once from its Repo,
  * which records the membership in the same call. Already an item here, it's that item, as GitHub
- * answers. Its Repo refuses an issue file (422) until the cutover.
+ * answers.
  */
 async function addItem(
   ctx: ProjectContext,
@@ -3177,6 +3166,191 @@ async function gridInOrder(
 }
 
 /**
+ * The field whose columns a board's read can page down on their own (open_values): a board by one
+ * single select or iteration, in the Project's order, with no filter, rows, slice or sums, its
+ * columns filled. Undefined for any other, which the copy answers.
+ */
+function pagedColumns(
+  ctx: ProjectContext,
+  view: Projects.ViewVal,
+  q: Projects.GridQuery,
+): Projects.FieldVal | undefined {
+  const fields = ProjectsSql.selectFields(ctx.sql);
+  const applied = ProjectsGrid.appliedOf(view, q, fields);
+  const sums = q.fieldSums ?? view.fieldSums;
+  const [by, second] = applied.verticalGroupBy;
+  if (
+    applied.layout !== "board" ||
+    (applied.filter ?? "").trim() !== "" ||
+    applied.sortBy.length > 0 ||
+    applied.groupBy.length > 0 ||
+    second !== undefined ||
+    (q.sliceBy === null ? view.sliceBy : q.sliceBy.field) !== null ||
+    sums.count ||
+    sums.fields.length > 0 ||
+    // A cursor the copy gave counts from the column's start: the copy goes on from it.
+    ("cell" in q.page && Projects.parseItemCursor(q.page.cell.after) === null)
+  )
+    return undefined;
+  const field = fields.find((f) => f.fieldId === by);
+  return field !== undefined &&
+    (field.dataType === "SINGLE_SELECT" || field.dataType === "ITERATION") &&
+    ProjectsSql.openValuesFilled(ctx.sql, field.fieldId)
+    ? field
+    : undefined;
+}
+
+/**
+ * The columns a board draws cards in, at most MAX_DRAWN_COLUMNS of `columns`: "No <field>", then
+ * the options in order, or the iterations running or to come, the soonest first, then those over,
+ * the latest first. `by` names every one of them (fieldsNaming).
+ */
+function drawnFirst(
+  by: Projects.FieldVal,
+  columns: readonly string[],
+  now: number,
+): string[] {
+  const its = by.iteration?.iterations ?? [];
+  const over = (it: Projects.FieldIteration): boolean =>
+    Date.parse(it.startDate + "T00:00:00Z") + it.duration * 86_400_000 <= now;
+  const held = new Set(columns);
+  return [
+    "",
+    ...by.options.map((o) => o.id),
+    ...its.filter((it) => !over(it)).map((it) => it.id),
+    ...its
+      .filter(over)
+      .reverse()
+      .map((it) => it.id),
+  ]
+    .filter((value) => held.has(value))
+    .slice(0, Projects.MAX_DRAWN_COLUMNS);
+}
+
+/**
+ * A board in the Project's order: a page of each column (or of the one asked for) read down
+ * open_values, drawn by the grid as it draws any board, with the counts kept beside them. Undefined
+ * when the Project holds an item the caller can't read: redacted, it shows under "No <field>"
+ * (seen), so neither these columns nor their counts are what the caller may know. Nothing here
+ * awaits, so what the caller reads is checked on the very items counted and drawn.
+ */
+function boardInOrder(
+  ctx: ProjectContext,
+  { project, role, readable }: Access,
+  number: number,
+  query: Projects.GridQuery,
+): Projects.Grid | undefined {
+  // Asked again: an item may have come from another repository since the caller's reach was asked.
+  if (!ProjectsSql.selectRepos(ctx.sql).every((id) => readable.has(id)))
+    return undefined;
+  const views = ProjectsSql.selectViews(ctx.sql);
+  const view = views.find((v) => v.number === number) ?? notFound();
+  const by = pagedColumns(ctx, view, query);
+  if (by === undefined) return undefined;
+  const cell = "cell" in query.page ? query.page.cell : null;
+  const hidden = new Set(view.columns.hidden);
+  const keyOf = (value: string) => (value === "" ? ProjectsGrid.NONE : value);
+  const columns = ProjectsSql.openColumns(ctx.sql, by.fieldId);
+  // An older iteration is a column because an item has it, whether or not its cards are drawn.
+  const named = ProjectsSql.fieldsNaming(
+    ctx.sql,
+    ProjectsSql.selectFields(ctx.sql),
+    [],
+    {
+      fieldId: by.fieldId,
+      ids: [...columns.keys()].filter((value) => value !== ""),
+    },
+  );
+  const shown = [...columns.keys()].filter((value) =>
+    cell === null ? !hidden.has(keyOf(value)) : keyOf(value) === cell.column,
+  );
+  const drawnColumns = new Map(
+    drawnFirst(
+      named.find((f) => f.fieldId === by.fieldId) ?? by,
+      shown,
+      ctx.now,
+    ).flatMap((value) => {
+      const c = columns.get(value);
+      return c === undefined ? [] : [[value, c] as const];
+    }),
+  );
+  const pages = new Map(
+    [
+      ...ProjectsSql.selectOpenPages(
+        ctx.sql,
+        by.fieldId,
+        drawnColumns,
+        Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell)),
+        cell === null
+          ? undefined
+          : (Projects.parseItemCursor(cell.after) ?? undefined),
+      ),
+    ].map(([value, page]) => [keyOf(value), page]),
+  );
+  const counts = new Map(
+    [...columns].map(([value, c]) => [keyOf(value), c.count]),
+  );
+  const items = [...pages.values()]
+    .flatMap((c) => c.items)
+    .sort((a, b) =>
+      a.position === b.position ? a.itemId - b.itemId : a.position - b.position,
+    );
+  const fields = ProjectsSql.fieldsNaming(ctx.sql, named, items);
+  checkView(fields, {
+    ...view,
+    verticalGroupBy: query.verticalGroupBy ?? view.verticalGroupBy,
+  });
+  const drawn = ProjectsGrid.grid({
+    project,
+    fields,
+    view,
+    // Each cell holds its page already, so every one is asked from its start.
+    query: { ...query, page: { groups: { after: null } } },
+    items,
+    callerLogin: ctx.caller?.login,
+    now: ctx.now,
+    role,
+    views,
+  });
+  const total = ProjectsSql.countOpenItems(ctx.sql);
+  const afterOf = (key: string): string | null => {
+    const page = pages.get(key);
+    const last = page?.items.at(-1);
+    // Counted, its cards not drawn: they're all after this.
+    if (page === undefined)
+      return counts.has(key) ? Projects.START_CURSOR : null;
+    return page.more && last !== undefined ? cursorOf(last) : null;
+  };
+  const groups = drawn.groups.map((g) => ({
+    ...g,
+    count: total,
+    cells: g.cells.map((c) => ({
+      ...c,
+      count: counts.get(c.column) ?? 0,
+      after: afterOf(c.column),
+    })),
+  }));
+  return {
+    ...drawn,
+    total,
+    columns: drawn.columns.map((c) => ({
+      ...c,
+      count: counts.get(c.key) ?? 0,
+    })),
+    // "Load more": the one cell asked for, or no group when there's none, as the grid answers it.
+    groups:
+      cell === null
+        ? groups
+        : groups.flatMap((g) => {
+            const cells = g.cells.filter((c) => c.column === cell.column);
+            return g.key === cell.group && cells.length > 0
+              ? [{ ...g, cells }]
+              : [];
+          }),
+  };
+}
+
+/**
  * A board's or a table's one read (projects-grid.ts): the view, the caller's unsaved overrides, its
  * items filtered, grouped, sorted and paged in this object. The Tenant (1), whatever the items.
  */
@@ -3185,14 +3359,25 @@ async function grid(
   number: number,
   query: Projects.GridQuery,
 ): Promise<Projects.Grid> {
+  // What the caller may read, when a board's columns asked it first: asked once.
+  let access: Access | undefined;
   {
     const views = ProjectsSql.selectViews(ctx.sql);
     const view = views.find((v) => v.number === number);
     if (view !== undefined && inOrderOnly(view, query))
       return gridInOrder(ctx, view, views, query);
+    if (view !== undefined && pagedColumns(ctx, view, query) !== undefined) {
+      const repos = ProjectsSql.selectRepos(ctx.sql);
+      if (repos.length <= Projects.MAX_STANDING_REPOS) {
+        access = await allowed(ctx, "read", repos);
+        const board = boardInOrder(ctx, access, number, query);
+        if (board !== undefined) return board;
+      }
+    }
   }
   const live = copied(ctx);
-  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const { project, role, readable } =
+    access ?? (await allowed(ctx, "read", reposOf(live)));
   const views = ProjectsSql.selectViews(ctx.sql);
   const view = views.find((v) => v.number === number) ?? notFound();
   // Redacted before filtering, so a filter can't find what the caller can't read.

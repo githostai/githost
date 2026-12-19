@@ -381,8 +381,9 @@ function byName(
   const rows = rankedWhere(
     context,
     reader,
-    "r.name IN (" + names.map(() => "?").join(", ") + ")",
-    names,
+    // One parameter, however many: a statement takes 100.
+    "r.name IN (SELECT value FROM json_each(?))",
+    [JSON.stringify(names)],
     MAX_SCAN,
   );
   const open = seesPublic(reader, now);
@@ -393,6 +394,7 @@ function byName(
       .filter((r) => listable(r, granted, open))
       .map((r) => ({
         ...entryWithin(reader, r, granted),
+        archived: r.archived === 1,
         // Its check, and the issue or pull request that's on it, title and all.
         // A public repository shows any credential what it shows a visitor.
         ...(seesChecks || r.visibility === "public"

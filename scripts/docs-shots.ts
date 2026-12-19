@@ -59,7 +59,7 @@ const CUTS = [
   { suffix: ".390", width: 390, height: 844 },
 ] as const;
 
-/** Every shot a docs page names, with the pages naming it. */
+/** Every shot a docs page, /features or the README names, with the pages naming it. */
 export function named(): Map<string, string[]> {
   const walk = (d: string): string[] =>
     readdirSync(d).flatMap((f) => {
@@ -85,6 +85,14 @@ export function named(): Map<string, string[]> {
       ...(out.get(s.shot.id) ?? []),
       "apps/web/src/lib/features.ts",
     ]);
+  // The README's pictures too, each cut named by its file (docs/shots/<id>.<theme>.webp).
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  for (const id of new Set(
+    [...readme.matchAll(/docs\/shots\/([a-z0-9-]+)\.(?:light|dark)\b/g)].map(
+      (m) => m[1]!,
+    ),
+  ))
+    out.set(id, [...(out.get(id) ?? []), "README.md"]);
   return out;
 }
 
@@ -99,6 +107,7 @@ const standIn: Seed = {
   merged: { oid: "0".repeat(40), method: "merge" },
   kept: { tip: "0".repeat(40), deleted: "0".repeat(40) },
   ci: { main: "x", runs: anyId, jobs: anyId, links: anyId },
+  project: { number: 1, view: 1 },
   runners: { runner: "1", offline: "1", sessions: anyId },
 };
 const ids = new Set(shots(standIn).map((s) => s.id));
@@ -227,7 +236,7 @@ try {
     console.warn(
       `docs shots: ${String(kept.length)} not shot, because the demo doesn't make their pages; the old pictures stay: ${kept.join(", ")}`,
     );
-  // WebP through Chrome's canvas, as ui-shots does for the README (no image library).
+  // WebP through Chrome's canvas, as ui-shots does for the changelog (no image library).
   const { chromium } = await import("playwright-core");
   const endpoint = process.env.PROGRAM_BROWSER;
   const browser =

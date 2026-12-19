@@ -26,7 +26,6 @@ import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
-import type * as StatusLinks from "./status/status-links.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
 import type * as Places from "./places/places.ts";
@@ -1041,10 +1040,41 @@ async function sayTenantStatus(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   body: Status.Saying,
-): Promise<Status.Val> {
+): Promise<Status.UserVal> {
   return (
     await callTenant(access, ref, "POST", "/statuses", body)
-  ).json<Status.Val>();
+  ).json<Status.UserVal>();
+}
+
+/** `PUT /user-status` (the account acting), at its home: GitHub's changeUserStatus. */
+async function changeTenantUserStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Status.UserDef,
+): Promise<Status.UserVal> {
+  return (
+    await callTenant(access, ref, "PUT", "/user-status", body)
+  ).json<Status.UserVal>();
+}
+
+/** `DELETE /user-status` (the account acting), at its home: it isn't on anything. */
+async function clearTenantUserStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<void> {
+  await callTenant(access, ref, "DELETE", "/user-status");
+}
+
+/** `GET /statuses/inside` (an account's home, on its caller's seal): whether the caller is one of this owner's people or agents. */
+async function isInsideForStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<boolean> {
+  return (
+    await (
+      await callTenant(access, ref, "GET", "/statuses/inside")
+    ).json<{ readonly inside: boolean }>()
+  ).inside;
 }
 
 /** `GET /statuses/:id` (as `GET /statuses`): one, by its id at this Tenant. */
@@ -1101,17 +1131,6 @@ async function removeTenantStatusFrom(
       seg(id) +
       query({ repoId: from.repoId, by: from.by, at: from.at }),
   );
-}
-
-/** `POST /statuses/links` (repo `status`): a repository's issue files in these, as their issues. */
-async function linkTenantStatuses(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  body: StatusLinks.Linking,
-): Promise<readonly StatusLinks.Linked[]> {
-  return (await callTenant(access, ref, "POST", "/statuses/links", body))
-    .json<{ statuses: readonly StatusLinks.Linked[] }>()
-    .then((r) => r.statuses);
 }
 
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */
@@ -1988,8 +2007,10 @@ export {
   sayTenantStatus as sayStatus,
   getTenantStatus as status,
   newestTenantStatus as newestStatus,
+  changeTenantUserStatus as changeUserStatus,
+  clearTenantUserStatus as clearUserStatus,
+  isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
-  linkTenantStatuses as linkStatuses,
   removeTenantStatus as removeStatus,
   removeTenantStatusFrom as removeStatusFrom,
   latestTenantStatuses as latestStatuses,

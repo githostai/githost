@@ -65,6 +65,7 @@ const issue: IssueFacts = {
   title: "The header overlaps on narrow screens",
   body: "Steps: open on a phone.",
   author: CONTRIBUTOR,
+  authorRelation: "none",
   isPull: false,
   state: "open",
   stateReason: null,
@@ -100,6 +101,7 @@ const comment: CommentFacts = {
   commentId: 1,
   issue: 1,
   author: AGENT,
+  authorRelation: "member",
   body: "Reproduced on 390 px.",
   reactions: none,
   createdAt: T0 + 100,
@@ -181,6 +183,20 @@ void describe("issues", () => {
     );
   });
 
+  void it("says how the author stood to the repository, a stranger too", () => {
+    assert.equal(issueShape(s, issue).author_association, "NONE");
+    assert.equal(
+      issueShape(s, { ...issue, authorRelation: "owner" }).author_association,
+      "OWNER",
+    );
+    assert.equal(commentShape(s, comment).author_association, "MEMBER");
+    assert.equal(
+      commentShape(s, { ...comment, authorRelation: "none" })
+        .author_association,
+      "NONE",
+    );
+  });
+
   void it("resolves the author and assignees through people", () => {
     const j = issueShape(s, issue);
     assert.equal(j.user.login, "pat");
@@ -256,30 +272,6 @@ void describe("issues", () => {
       merged_at: "2026-12-14T12:00:03Z",
     });
     assert.equal(issueShape(s, pullIssue).pull_request?.merged_at, null);
-  });
-});
-
-void describe("issue files", () => {
-  const file = { path: "issues/wrap it.md", branch: null, truncated: false };
-
-  void it("names an issue's file, and its page is the file's", () => {
-    const j = issueShape(s, { ...issue, file });
-    assert.equal(j.url, `${API}/issues/1`);
-    assert.equal(j.html_url, `${PAGE}/issues/wrap%20it.md`);
-    assert.deepEqual(j.githost, { path: "issues/wrap it.md", branch: null });
-    assert.equal("githost" in issueShape(s, issue), false);
-  });
-
-  void it("says when a comment file's body is cut", () => {
-    const j = commentShape(s, {
-      ...comment,
-      file: { ...file, truncated: true },
-    });
-    assert.deepEqual(j.githost, {
-      path: "issues/wrap it.md",
-      branch: null,
-      truncated: true,
-    });
   });
 });
 
