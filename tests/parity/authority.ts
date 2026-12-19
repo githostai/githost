@@ -510,7 +510,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/authorize.ts:146",
       check:
         "A session cookie may carry only a web session (kind s, or an agent's browser session, kind w, which verify passes only for a page); a personal or other token in the cookie is not a credential.",
-      system: "apps/web/src/lib/services/identity.ts:281",
+      system: "apps/web/src/lib/services/identity.ts:297",
       anchor: 'if (v.kind !== "s" && v.kind !== "w" && !token)',
       status: "same",
       how: "",
@@ -631,8 +631,9 @@ export const area: Area = {
       main: "apps/gateway/src/auth/meter.ts:153",
       check:
         "Each signed-in page view is charged once to the account's web bucket (2000), 429 with Retry-After past it (index.ts:776-797).",
-      system: "apps/web/src/lib/services/identity.ts:171",
-      anchor: "export function pageMeter(method: string): Rate.Meter {",
+      system: "apps/web/src/lib/services/identity.ts:183",
+      anchor:
+        "export function pageMeter(method: string, transfer = false): Rate.Meter {",
       status: "same",
       how: "",
       owner: "plat-web",
@@ -3312,7 +3313,7 @@ export const area: Area = {
       main: "apps/gateway/src/tenant.ts:2468",
       check:
         "readersOf (notify consumer, inbox, forks): notification recipients are filtered to those who read the repository (public: all; else rank > 0 or site admin).",
-      system: "apps/repo/src/inbox/slots/slots-ops.ts:1327",
+      system: "apps/repo/src/inbox/slots/slots-ops.ts:1309",
       anchor:
         "const answer = await context.ports.tenant.roles(turn.tenantId, {",
       status: "different",
@@ -7481,8 +7482,8 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:776",
       check:
         "A signed-in person's page view (first call of each page) is charged to the account's 'web' bucket; 429 with Retry-After past it.",
-      system: "apps/web/src/lib/services/identity.ts:244",
-      anchor: "meter: token ? TOKEN_METER : pageMeter(request.method),",
+      system: "apps/web/src/lib/services/identity.ts:260",
+      anchor: ": pageMeter(request.method, request.transfer),",
       status: "same",
       how: "",
       owner: "plat-web",
@@ -8237,7 +8238,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/supervise.ts:613",
       check:
         "transcript: offset must be a non-negative integer, and a read is at most TRANSCRIPT_BYTES 40,000 bytes.",
-      system: "apps/mcp/src/tools/supervisor-tools.ts:1810",
+      system: "apps/mcp/src/tools/supervisor-tools.ts:1805",
       anchor:
         'if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0)',
       status: "same",
@@ -8249,7 +8250,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/mcp/supervise.ts:522",
       check: "fund: amount_usd must be a number before the route is called.",
-      system: "apps/mcp/src/tools/supervisor-tools.ts:2011",
+      system: "apps/mcp/src/tools/supervisor-tools.ts:2006",
       anchor: "const usd = a.amount_usd;",
       status: "different",
       how: "Stricter: a positive number, and at least one micro-dollar (supervisor-tools.ts:719-723).",
@@ -8429,7 +8430,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/supervise.ts:155",
       check:
         "MCP `start_agent / agents / agent / cancel_session / renew_agent / set_goal / budget / fund / retire_agent / transcript` acts as the caller through the sessions, agents, budget and retire routes (runners/sessions-routes.ts, api/agents.ts, runners/budget-routes.ts), so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/supervisor-tools.ts:947",
+      system: "apps/mcp/src/tools/supervisor-tools.ts:942",
       anchor: 'name: "start_agent",',
       status: "different",
       how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",

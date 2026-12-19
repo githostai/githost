@@ -39,8 +39,8 @@ export function goalOfKey(key: string): Goal | undefined {
 }
 
 /**
- * The goal as typed in a form: an issue, `owner/repo#12`, or an issue file, `owner/repo/path/to/issue.md`,
- * either with words after it (`owner/repo#12: only the mobile half`), or words alone. Empty: no goal.
+ * The goal as typed in a form: an issue, `owner/repo#12`, with words after it if it has them
+ * (`owner/repo#12: only the mobile half`), or words alone. Empty: no goal.
  * undefined: something that reads as an issue but isn't one (`owner/repo#x`), or words past the most.
  */
 export function parseGoal(v: string): Goal | null | undefined {
@@ -52,8 +52,6 @@ export function parseGoal(v: string): Goal | null | undefined {
   };
   const n = /^([^/\s#]+\/[^/\s#]+)#(\d+)(?:(?=[\s:])([\s\S]*))?$/.exec(t);
   if (n !== null) return { repo: n[1]!, number: Number(n[2]), ...said(n[3]) };
-  const p = /^([^/\s#]+\/[^/\s#]+)\/(\S+\.md)(?:(?=[\s:])([\s\S]*))?$/.exec(t);
-  if (p !== null) return { repo: p[1]!, path: p[2]!, ...said(p[3]) };
   // One word with a slash or a # is an issue mistyped, not a goal in words.
   if (/^\S*[/#]\S*$/.test(t)) return undefined;
   return t.length > GOAL_TEXT_MAX ? undefined : { text: t };
