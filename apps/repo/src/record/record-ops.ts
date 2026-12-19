@@ -27,6 +27,7 @@ import type {
 } from "@githost/engine/contract";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_NAMED, mentionsOf } from "@githost/lib/mentions";
 import * as NotifyState from "../notify/notify-state.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -689,22 +690,6 @@ function put(
 }
 
 // ---- who a diff tells (R2) ----
-
-/** @names a text mentions, GitHub's way: not inside a word, an email or code. At most MAX_NAMED. */
-const MENTION =
-  /(?<![\w@/.`])@([a-z0-9][a-z0-9-]{0,38}(?:\/[a-z0-9][a-z0-9._-]{0,38})?)(?![\w-])/gi;
-const MAX_NAMED = 50;
-
-function mentionsOf(text: string): string[] {
-  const prose = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
-  const out = new Set<string>();
-  for (const m of prose.matchAll(MENTION)) {
-    const name = m[1];
-    if (name !== undefined) out.add(name.toLowerCase());
-    if (out.size >= MAX_NAMED) break;
-  }
-  return [...out];
-}
 
 /** A front matter's assignees: a list or a string of names, `@` optional. */
 function assigneesOf(front: Record_.Front | undefined): string[] {
