@@ -692,7 +692,7 @@ const ENGINE: readonly Row[] = [
     "size",
     "container.ts:147",
     "A push the class can't hold (x-githost-needs-objects) keeps the count and stops the Container for a larger class.",
-    "apps/engine/src/engine-domain.ts:2321",
+    "apps/engine/src/engine-domain.ts:2329",
     "same",
     "",
   ),

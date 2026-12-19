@@ -65,6 +65,7 @@ import type {
   AdoptResult,
 } from "./engine.ts";
 import { NEEDS_OBJECTS } from "./engine-size.ts";
+import { granted } from "./granted.ts";
 import { jsonWithin } from "./json-within.ts";
 
 /** A code action's JSON answer, at most: past it, the caller's Worker would hold it whole (twice, parsed). */
@@ -139,17 +140,19 @@ async function post(
   body: string | ReadableStream<Uint8Array> | Blob,
   signal?: AbortSignal,
 ): Promise<Response> {
-  return target.fetch(`https://engine${path}`, {
-    ...(signal === undefined ? {} : { signal }),
-    method: "POST",
-    headers: {
-      "content-type":
-        typeof body === "string"
-          ? "application/json"
-          : "application/octet-stream",
-    },
-    body,
-  });
+  return await granted(
+    await target.fetch(`https://engine${path}`, {
+      ...(signal === undefined ? {} : { signal }),
+      method: "POST",
+      headers: {
+        "content-type":
+          typeof body === "string"
+            ? "application/json"
+            : "application/octet-stream",
+      },
+      body,
+    }),
+  );
 }
 
 /** The forget keys EngineDomain retired before the call (its x-githost-forgotten). */
@@ -398,28 +401,32 @@ function followBody(
 /** The readers' client (engine-reader.ts): each addressed by its name. */
 export const engineReader: EngineReaderClient = {
   async uploadPack(access, reader, head, request, lastChoice) {
-    const res = await access.EngineReader.getByName(reader).fetch(
-      "https://engine/upload-pack",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/octet-stream",
-          ...(lastChoice ? { [LAST_CHOICE]: "1" } : {}),
+    const res = await granted(
+      await access.EngineReader.getByName(reader).fetch(
+        "https://engine/upload-pack",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            ...(lastChoice ? { [LAST_CHOICE]: "1" } : {}),
+          },
+          body: framed(head, request),
         },
-        body: framed(head, request),
-      },
+      ),
     );
     return await uploadPackAnswer(res);
   },
 
   async follow(access, reader, head, req) {
-    const res = await access.EngineReader.getByName(reader).fetch(
-      "https://engine/flight/follow",
-      {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: followBody(head, req),
-      },
+    const res = await granted(
+      await access.EngineReader.getByName(reader).fetch(
+        "https://engine/flight/follow",
+        {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: followBody(head, req),
+        },
+      ),
     );
     return await followAnswer(res);
   },
