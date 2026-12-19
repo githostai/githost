@@ -5,6 +5,7 @@
 // port, so the reservation and the settle can be watched.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf } from "./fixtures/acts.ts";
+import { waitingIn } from "./fixtures/queue.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { JOB_ID } from "@githost/directory/read";
 import { runInDurableObject } from "cloudflare:test";
@@ -253,7 +254,6 @@ async function repository(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
-        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
         unlist: async () => {},
@@ -304,6 +304,7 @@ async function repository(
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => {},
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async () => {},
         release: async () => {},
@@ -794,7 +795,7 @@ describe("RepoService POST /git/receive", () => {
     // Which kinds are being revoked, and that a computer's key isn't: the push names no token's kind.
     expect(words.slice(-2)).toEqual([
       "      If it's a live ghp_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
-      "      If it's a computer's key (ghn_), it still works: end it by running `githostd leave` on that computer.",
+      "      If it's a computer's key (ghn_), it still works: end it by running `githost-runner leave` on that computer.",
     ]);
     const placeholders = unblock.map((w) => w.split("/").at(-1) ?? "");
     for (const p of placeholders) expect(p).toMatch(/^[0-9A-Za-z]{27}$/);
@@ -2230,12 +2231,17 @@ describe("RepoService POST /git/receive", () => {
         engine,
       );
       return sql(r.repoId, (s) => ({
-        queued: s
-          .exec<{ type: string }>(
-            "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'ci/learn', 'merge/base', 'overlaps/sweep') ORDER BY type",
+        queued: waitingIn(s)
+          .map((m) => m.type)
+          .filter((type) =>
+            [
+              "ci/dispatch",
+              "ci/learn",
+              "merge/base",
+              "overlaps/sweep",
+            ].includes(type),
           )
-          .toArray()
-          .map((q) => q.type),
+          .sort(),
         dispatches: s
           .exec<{ n: number }>("SELECT count(*) AS n FROM ci_dispatches")
           .one().n,
@@ -4546,12 +4552,12 @@ describe("a stopped agent's push", () => {
   /** What the write queued that would set something off: a workflow, a `push` hook, a webhook. */
   const started = (repoId: number): Promise<string[]> =>
     sql(repoId, (q) =>
-      q
-        .exec<{ type: string }>(
-          "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'pushhooks/event', 'webhooks/fanout') ORDER BY type",
+      waitingIn(q)
+        .map((m) => m.type)
+        .filter((type) =>
+          ["ci/dispatch", "pushhooks/event", "webhooks/fanout"].includes(type),
         )
-        .toArray()
-        .map((row) => row.type),
+        .sort(),
     );
   const registered = async (): Promise<
     Awaited<ReturnType<typeof repository>>

@@ -28,7 +28,7 @@ export const PUT: APIRoute = (ctx) => {
   );
 };
 
-/** `{parts}`, what each part answered: the file whole, and on the release. */
+/** `{parts, as?}`, what each part answered: the file whole, and on the release, replacing the one named `as`. */
 export const POST: APIRoute = async (ctx) => {
   const sent = (await ctx.request.json().catch(() => undefined)) as
     | Releases.AssetParts
@@ -39,7 +39,7 @@ export const POST: APIRoute = async (ctx) => {
       access,
       repoId,
       Number(ctx.params.id),
-      { parts: sent.parts },
+      { parts: sent.parts, as: sent.as },
     );
   });
 };

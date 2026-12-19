@@ -107,7 +107,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
   [
     "failed: never started: no runner took it, and studio has never been in touch with githost",
     "never-taken",
-    "no machine picked it up",
+    "couldn't start: its computer was off",
     "restart",
   ],
   [
@@ -338,7 +338,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "is out of Claude usage",
     );
     assert.deepEqual(failed("never started: no runner took it"), {
-      words: null,
+      words: "couldn't start: its computer was off",
       act: "start",
     });
     assert.equal(failed("The queue is down").words, null);

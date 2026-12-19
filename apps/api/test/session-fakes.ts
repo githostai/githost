@@ -44,6 +44,7 @@ const VIEW: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  overflowed: null,
   kept: null,
   guide: null,
 };
@@ -81,6 +82,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         sessions: [DETAIL],
         next: 1000,
         chosen: { model: null, effort: null },
+        yourLogin: false,
         prunedBefore: null,
       } satisfies Session.List,
     };

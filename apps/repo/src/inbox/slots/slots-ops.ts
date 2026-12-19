@@ -748,7 +748,7 @@ function fireSlot(
   if (change.items.length === 0) {
     SlotsSql.settleNothing(sql, key, t);
     AsksSql.forget(sql, key);
-    PushSql.count(sql, "nil", 1, t);
+    PushSql.count(sql, { nil: 1 }, t);
     if (open) ThreadsSql.withdraw(sql, key);
     return undefined;
   }
@@ -835,7 +835,7 @@ function fireSlot(
     ThreadsSql.fold(sql, write);
     SlotsSql.settleFold(sql, key, t, JSON.stringify(settled));
     pushAsItStands(context, key);
-    PushSql.count(sql, "fold", 1, t);
+    PushSql.count(sql, { fold: 1 }, t);
     return undefined;
   }
   const threadId = ThreadsSql.ring(sql, write);
@@ -1376,7 +1376,7 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
       if (out !== undefined) fired.push(out);
     }
     if (fired.length > 0) {
-      PushSql.count(sql, "delivered", fired.length, t);
+      PushSql.count(sql, { delivered: fired.length }, t);
       PushOps.queue(context, fired, t);
     }
     // What waits may wake the agent: judged after every turn, fired or folded, unless a channel is
@@ -1454,14 +1454,31 @@ interface Cleared {
   readonly access: ReadonlyMap<number, Access>;
 }
 
-/** What of the ready lines goes now: one that waits for a turn goes only beside one that starts it. */
-const going = (
-  ready: readonly SlotsSql.ReadyRow[],
+/**
+ * What goes now of the ready lines `may` lets go, at most DELIVERY_LINES: one that waits for a turn
+ * goes last, and only beside one that starts it (or when one is starting anyway, `turn`), so those
+ * are read only then. `all`: they were.
+ */
+function going(
+  sql: Ctx.Context["sql"],
+  t: number,
+  scope: Inbox.Scope | null,
   turn: boolean,
-): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } => {
-  const all = turn || ready.some(startsTurn);
-  return { rows: all ? ready : ready.filter((r) => r.waits === 0), all };
-};
+  may: (r: SlotsSql.ReadyRow) => boolean = () => true,
+): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } {
+  const read = SlotsSql.ready(sql, t, DELIVERY_LINES, scope, false);
+  const first = read.filter(may);
+  const all = turn || first.some(startsTurn);
+  if (!all) return { rows: first, all };
+  const rest = SlotsSql.ready(
+    sql,
+    t,
+    DELIVERY_LINES - read.length,
+    scope,
+    true,
+  );
+  return { rows: [...first, ...rest.filter(may)], all };
+}
 
 /** The repositories to ask about before the line goes: none for a fresh one, or one about none. */
 function askedOf(
@@ -1483,7 +1500,8 @@ function askedOf(
  * Ask who reads the repositories of the lines about to go that settled a while ago, all in one round
  * of the directory's call and at most `most` Tenant calls, before the lease (which is one transaction). One in a repository
  * the agent has no role in is dropped, as settling drops it. One whose Tenant didn't answer waits
- * RETRY_MS and is asked about again. What the round didn't reach waits for the next.
+ * RETRY_MS and is asked about again. What the round didn't reach waits for the next. Null when no
+ * line goes, so there's nothing to lease.
  */
 async function clear(
   context: Ctx.Context,
@@ -1491,19 +1509,21 @@ async function clear(
   scopes: readonly (Inbox.Scope | null)[],
   turn: boolean,
   most: number,
-): Promise<ReadonlyMap<string, Cleared>> {
+): Promise<ReadonlyMap<string, Cleared> | null> {
   const { sql, storage } = context;
   const asking = new Map<
     string,
     { readonly row: SlotsSql.ReadyRow; readonly repos: readonly number[] }
   >();
+  let any = false;
   for (const scope of scopes)
-    for (const row of going(SlotsSql.ready(sql, t, DELIVERY_LINES, scope), turn)
-      .rows) {
+    for (const row of going(sql, t, scope, turn).rows) {
+      any = true;
       if (asking.has(row.key)) continue;
       const repos = askedOf(context, row, t);
       if (repos.length > 0) asking.set(row.key, { row, repos });
     }
+  if (!any) return null;
   const cleared = new Map<string, Cleared>();
   if (asking.size === 0) return cleared;
   const lines = [...asking.values()];
@@ -1562,14 +1582,13 @@ function lease(
   const sql = context.sql;
   return context.storage.transactionSync(() => {
     // Only what's fresh, or was asked about and hasn't changed since; the rest is the next one's.
-    const ready = SlotsSql.ready(sql, t, DELIVERY_LINES, scope).filter((r) => {
+    const { rows, all } = going(sql, t, scope, turn, (r) => {
       const c = cleared.get(r.key);
       return (
         (c?.fired === r.fired && c.now === r.now) ||
         askedOf(context, r, t).length === 0
       );
     });
-    const { rows, all } = going(ready, turn);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = SlotsSql.countReady(sql, t, scope);
@@ -1619,7 +1638,7 @@ async function take(
 ): Promise<Inbox.TakeAnswer> {
   const cleared = await clear(context, t, [scope], turn, MAX_ROLE_CALLS);
   return {
-    delivery: lease(context, t, scope, turn, cleared),
+    delivery: cleared === null ? null : lease(context, t, scope, turn, cleared),
     ...withheldBy(scope),
   };
 }
@@ -1636,10 +1655,13 @@ function waiting(
   scope: Inbox.Scope | null,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  const ready = SlotsSql.ready(sql, t, DELIVERY_LINES, scope).filter(
+  const { rows } = going(
+    sql,
+    t,
+    scope,
+    true,
     (r) => askedOf(context, r, t).length === 0,
   );
-  const { rows } = going(ready, true);
   const threads: Inbox.Thread[] = [];
   for (const r of rows) {
     const held = ThreadsSql.getByKey(sql, r.key);
@@ -1675,6 +1697,7 @@ async function offer(
     false,
     most,
   );
+  if (cleared === null) return 0;
   for (const ws of context.state.getWebSockets()) {
     const delivery = lease(context, t, scopeNow(ws), false, cleared);
     if (delivery === null) continue;
@@ -1728,44 +1751,71 @@ function ack(
 ): void {
   const sql = context.sql;
   context.storage.transactionSync(() => {
-    const rows = SlotsSql.ack(sql, deliveryId, scope);
+    const rows = SlotsSql.leased(sql, deliveryId, scope);
     const agent = isAgentId(context.entity.accountId);
     // Its home, where its stream says when it heard each message.
     const home = agent ? ChainSql.select(sql)?.owner : undefined;
     let taken = 0;
     let again = false;
     for (const r of rows) {
-      if (r.acked !== 1) continue;
+      const { key } = r;
+      const acked =
+        r.fired !== null && (r.fired === r.token || r.fired === r.delivered);
+      if (!acked) {
+        // It rang again since: offered again.
+        SlotsSql.endLease(sql, key, r);
+        continue;
+      }
       taken++;
       if (
         r.due === null &&
         tokenOf(SlotsSql.heldOf(r.leased ?? "{}")) ===
           tokenOf(SlotsSql.heldOf(r.now))
       )
-        AsksSql.forget(sql, r.key);
+        AsksSql.forget(sql, key);
+      let { seen, by, reach, due, firstAt } = r;
+      // What it saw moves to what the delivery said; due again when more came since.
       if (agent && r.repoId !== null && r.leased !== null) {
-        const seen = SlotsSql.heldOf(r.seen);
+        const held = SlotsSql.heldOf(seen);
         for (const [k, [value, v]] of Object.entries(
           SlotsSql.heldOf(r.leased),
         )) {
-          const s0 = seen[k];
+          const s0 = held[k];
           if (s0 === undefined || s0[2] === "w" || s0[1] < v)
-            seen[k] = [value, v, "r"];
+            held[k] = [value, v, "r"];
         }
-        const more = differing(seen, SlotsSql.heldOf(r.now)).length > 0;
-        SlotsSql.heardSoFar(sql, r.key, seen, more ? t : null);
-        again ||= more && r.due === null;
+        seen = JSON.stringify(held);
+        if (differing(held, SlotsSql.heldOf(r.now)).length > 0) {
+          again ||= due === null;
+          due ??= t;
+          firstAt ??= t;
+        } else {
+          by = "[]";
+          reach = null;
+        }
       }
       // The comments that mentioned it, and that the delivery said, are heard: their repositories
       // are told. One still settling when it was taken waits for the next.
       if (agent && r.repoId !== null)
-        MentionsOps.hear(context, r.key, t, session, newestOf(r.leased));
+        MentionsOps.hear(context, key, t, session, newestOf(r.leased));
       if (r.repoId === null || isAnswer(r.reason)) {
-        SlotsSql.heard(sql, r.key);
+        // A goal or message heard is read: the next change counts from it, unless more waits.
+        if (due === null) {
+          seen = r.now;
+          by = "[]";
+        }
         // A person's stays unread until they open it on githost: their session was shown it, or
         // only counted it (githost#287).
-        if (agent) ThreadsSql.readKeys(sql, [r.key], t);
+        if (agent) ThreadsSql.readKeys(sql, [key], t);
       }
+      SlotsSql.endLease(sql, key, {
+        delivered: r.fired,
+        seen,
+        by,
+        reach,
+        due,
+        firstAt,
+      });
       if (
         home !== undefined &&
         r.reason === "message" &&
@@ -1781,8 +1831,7 @@ function ack(
     }
     if (again) settleAt(sql, t);
     if (taken > 0) {
-      PushSql.count(sql, "takes", 1, t);
-      PushSql.count(sql, "taken", taken, t);
+      PushSql.count(sql, { takes: 1, taken }, t);
     }
   });
 }

@@ -366,7 +366,8 @@ function recordReport(
         type: "validation",
         message: `job ${jobId} is a ${job.kind}, not a ${report.kind}`,
       });
-    if (!PacksSql.reportJob(sql, jobId, JSON.stringify(report.result)))
+    const result = heldToRoots(job, report);
+    if (!PacksSql.reportJob(sql, jobId, JSON.stringify(result)))
       return job.state;
     QueueSql.enqueue<SwapMessage>(
       sql,
@@ -379,11 +380,71 @@ function recordReport(
 }
 
 /**
- * packs/swap: one transaction, no await. A job ended already, or running before its deadline, is
- * left as it is; else it swaps or is refused. Never throws: every failure is a refusal, recorded.
+ * A scan's, rewrite's or check's result, held to the roots it was sent: unless the report says the
+ * engine was given exactly those (the object, the count and the digest), it's taken as a failure, so
+ * nothing is swapped in from it. An engine from before it says nothing, and an EngineDomain that
+ * read the object and not its delta can't say the same: either way the job is refused and tried
+ * again, rather than drop what the delta adds (a push between the stored list and the job).
  */
-function swap(context: Repo.Context, message: SwapMessage): void {
+function heldToRoots(
+  job: PacksSql.JobVal,
+  report: PackJobReport,
+): PackJobReport["result"] {
+  const { result } = report;
+  if (
+    !result.ok ||
+    (job.kind !== "scan" && job.kind !== "rewrite" && job.kind !== "check")
+  )
+    return result;
+  const sent = job.rootsSent;
+  const read = report.roots;
+  if (sent === null)
+    return { ok: false, error: "its roots weren't recorded as sent" };
+  if (read === undefined)
+    return {
+      ok: false,
+      error: "the engine didn't say which roots it was given",
+    };
+  if (
+    read.key !== sent.key ||
+    read.count !== sent.count ||
+    read.digest !== sent.digest
+  )
+    return {
+      ok: false,
+      error: `the engine was given other roots (${read.key}, ${String(read.count)}) than it was sent (${sent.key}, ${String(sent.count)})`,
+    };
+  return result;
+}
+
+/**
+ * What a rewrite about to be swapped in was given wrong (ReclaimOps.wrongRoots), undefined when it
+ * wasn't checked: another job, or one that will be refused whatever the list says. A rewrite that
+ * wasn't checked is never swapped in (ReclaimOps.swapRewrite).
+ */
+async function wrongFor(
+  context: Repo.Context,
+  jobId: string,
+): Promise<readonly string[] | undefined> {
   const { sql } = context;
+  const job = PacksSql.selectJob(sql, jobId);
+  if (job?.kind !== "rewrite" || job.state !== "reported") return undefined;
+  if (context.entity.state !== "live") return undefined;
+  if (ReclaimOps.rootsChanged(sql, context.entity.repoId)) return undefined;
+  return ReclaimOps.wrongRoots(context);
+}
+
+/**
+ * packs/swap: one transaction, after a rewrite's roots are checked, a page at a time. A job ended
+ * already, or running before its deadline, is left as it is; else it swaps or is refused. Never
+ * throws: every failure is a refusal, recorded.
+ */
+async function swap(
+  context: Repo.Context,
+  message: SwapMessage,
+): Promise<void> {
+  const { sql } = context;
+  const wrong = await wrongFor(context, message.jobId);
   context.storage.transactionSync(() => {
     const now = Date.now();
     const job = PacksSql.selectJob(sql, message.jobId);
@@ -436,6 +497,7 @@ function swap(context: Repo.Context, message: SwapMessage): void {
           context.entity.repoId,
           job,
           result.value,
+          wrong,
           now,
         )
       ) {
@@ -467,6 +529,7 @@ function swap(context: Repo.Context, message: SwapMessage): void {
     MirrorOps.afterJob(sql, now);
     if (job.kind !== "repack") noteRepack(sql, now);
   });
+  await ReclaimOps.foldLong(context);
 }
 
 /**

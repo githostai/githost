@@ -1473,6 +1473,10 @@ void describe("the goal", () => {
       s.setSession(sessionAt(started));
       const session = new Session();
       const c = new Courier(port(host(s, session)));
+      let looks = 0;
+      c.lookAgain = async () => {
+        looks++;
+      };
       await c.begin();
       // The line alone: the goal is said, the delivery only acknowledged.
       s.setSession({
@@ -1493,6 +1497,13 @@ void describe("the goal", () => {
       assert.match(session.transcript[1] ?? "", /githost goal s1#2: /);
       assert.match(session.transcript[2] ?? "", /: 1 subject settled/);
       assert.doesNotMatch(session.transcript[2] ?? "", /goal/i);
+      // A goal said here isn't asked about again; a line with no new goal asks for a second look.
+      assert.equal(looks, 0);
+      s.settle(goalLine("2"), "look");
+      await c.tick();
+      assert.equal(session.submitted, 3);
+      assert.equal(looks, 1);
+      assert.equal(s.acks.length, 3, "acknowledged");
     } finally {
       await s.close();
     }

@@ -243,10 +243,42 @@ In order, from the least to the most drastic:
      "https://git.example.com/api/v3/repos/acme/web/archived-refs?ref=refs/heads/main"
    ```
 
-   The objects stay in storage for as long as the kept tip does, and count in the repository's usage. After 90 days the kept tip expires and the objects only it held are deleted for good.
+   The objects stay in storage for as long as the kept tip does, and count in the repository's usage. After 90 days the kept tip expires, and githost's clean-up then drops the objects only it held. The stored pack they were in is deleted a week after that (step 3), or 15 minutes after when someone asked for them to be removed.
 
-3. **One repository damaged or deleted by mistake.** Restore its latest export into a new repository, or into the same name once you've deleted the damaged one.
-4. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
+3. **Objects missing after clean-up.** githost's clean-up writes a repository's packs again without the objects nothing needs, and keeps each pack it replaced this way for a week (not one replaced for a [removal](../api/archived-refs.md#removing-a-commit) someone asked for). If a clone or a page then says an object is missing, and `GET /api/admin/repos/acme%2Fweb/check` agrees, the pack that has it can be listed again by hand. List a copy under a new key, never the old key: the engines were told to forget that one, and won't read it.
+
+   1. Open the repository's object in [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/): the `RepoDomain` namespace, and the name `r` followed by the repository's id (`r42`). The replaced packs, newest first:
+
+      ```sql
+      SELECT key, datetime(at / 1000, 'unixepoch') AS replaced FROM pack_garbage
+      WHERE reason = 'rewritten' ORDER BY at DESC;
+      ```
+
+   2. Download the one replaced just before the trouble began from the packs bucket, and check that it has the object (the id the check names). Any S3 client works ([rclone](https://developers.cloudflare.com/r2/examples/rclone/), say):
+
+      ```sh
+      rclone copyto r2:<prefix>-packs/packs/r42/1765432100000-ab12.pack kept.pack
+      git index-pack kept.pack
+      git verify-pack -v kept.idx | grep <object id>
+      ```
+
+   3. Copy it to a new key in the same folder (letters, digits and dashes, then `.pack`), and list it at once, since a pack nothing lists is deleted in time. `git show-index < kept.idx | wc -l` counts its objects, and `wc -c < kept.pack` its bytes:
+
+      ```sh
+      rclone copyto r2:<prefix>-packs/packs/r42/1765432100000-ab12.pack r2:<prefix>-packs/packs/r42/1765432100000-again.pack
+      ```
+
+      ```sql
+      INSERT INTO packs (key, objects, bytes, agent, at, stray)
+      VALUES ('r42/1765432100000-again.pack', <objects>, <bytes>, 'operator', unixepoch() * 1000, 'unknown');
+      ```
+
+      `'unknown'` says that the pack may hold commits nothing here reaches any more, such as one force-pushed away. Leave it out, and anyone who can read the repository can read those by their ids.
+
+   4. Run the check again. It should find nothing missing. Until clean-up has gone over the pack, clones are slower, since the engine builds each one, and an older commit that only this pack holds may not open by its id. `POST /api/admin/repos/acme%2Fweb/reclaim` asks for that now. Then report what happened as a bug, and keep your `kept.pack` until its cause is fixed: the next clean-up can make the same mistake, and while it keeps what it replaces for a week again, your own copy doesn't expire.
+
+4. **One repository damaged or deleted by mistake.** Restore its latest export into a new repository, or into the same name once you've deleted the damaged one.
+5. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
    - **SQLite Durable Objects** (repositories and accounts) can each be recovered to any moment in the last 30 days, with an administrator's token:
 
      ```sh
@@ -255,7 +287,7 @@ In order, from the least to the most drastic:
      ```
 
      This calls `POST /api/admin/pitr`. The object's next session starts at that moment, and the command restarts it. The answer includes `undo`, a bookmark for the state just before the recovery: `pnpm backup pitr … --bookmark <undo>` puts it back. Cloudflare's point-in-time recovery restores the object's SQLite only. Some things follow from that:
-     - **Git data lives in R2.** A repack deletes old packs 15 minutes after it runs. If a repack ran after the moment you recover to, the recovered refs can point into packs that are gone. The command checks this and reports `missing_packs`. If any are missing, restore that repository from its export instead.
+     - **Git data lives in R2.** A repack deletes old packs 15 minutes after it runs, and clean-up a week after. If one was deleted after the moment you recover to, the recovered refs can point into packs that are gone. The command checks this and reports `missing_packs`. If any are missing, restore that repository from its export instead.
      - **Cross-repository views follow.** A recovered repository tells its owner's tenant (the cross-repository lists) its state afresh. The cross-repository feed may still show events from after the moment. A recovered account's place in those lists catches up with its next change.
      - **Spending stays counted.** What a recovered agent spent from a budget above it stays in that budget, and what it spends next is added to it. If the command prints a warning that this couldn't be set up, run the same recovery again.
      - **Recover related objects to the same moment.** A repository's access rows and the accounts they name are separate objects, and the directory (below) names both, so recover them together.
@@ -263,7 +295,7 @@ In order, from the least to the most drastic:
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.
 
    - **D1, the directory** (accounts, repositories, sign-in, search facts): `npx wrangler d1 time-travel restore <database> --timestamp=<unix time>`. Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
-5. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the latest backup records, and run `pnpm backup restore-all` on it.
+6. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the latest backup records, and run `pnpm backup restore-all` on it.
 
 ## What to rehearse on your instance
 

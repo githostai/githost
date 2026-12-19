@@ -7,7 +7,6 @@ import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as IssuesTypes from "../issues/issues-types.ts";
 import * as Projects from "../projects/projects.ts";
-import * as RecordNumbers from "../record/record-numbers.ts";
 import { actingOf } from "../repo/acting.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -264,17 +263,6 @@ async function routeProjectItems(
   switch (route.method + " " + route.path) {
     case "POST /project-items/:number(\\d+)": {
       const m = await membershipOf(request);
-      // An issue file isn't an item until it's imported as an issue: its front matter and an item's
-      // Status would disagree (projects-ux's wording, product-head agreed).
-      const file = RecordNumbers.fileAt(sql, number());
-      if (file !== undefined)
-        throw new HttpError({
-          status: 422,
-          type: "validation",
-          message:
-            file.path +
-            " is an issue file that isn't imported yet; once it is, add it as an issue",
-        });
       const answer = await can(
         access,
         IssuesSql.selectRow(sql, number())?.isPull === 1
@@ -348,7 +336,6 @@ async function routeProjectItems(
         const row = IssuesSql.selectRow(sql, x.number);
         if (
           row === undefined ||
-          RecordNumbers.fileAt(sql, x.number) !== undefined ||
           !(await may(row.isPull === 1 ? "pulls:read" : "issues:read"))
         )
           unreadable.push(x.number);

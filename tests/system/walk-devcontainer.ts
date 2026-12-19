@@ -1,5 +1,5 @@
 // A walk, not a test: a person starts an agent on a repository that has a devcontainer.json, and opens
-// the agent's machine to see it applied. Every step is the surface a person uses: REST for the key, the
+// the agent's machine to see it applied. Every step is the surface a person uses: REST for the secret, the
 // repository and its file; MCP's start_agent; the machine page's own endpoint (/-/machine) for the files.
 //
 //   GITHOST_AGENT_GITHOSTD=$(node scripts/agent-githostd.ts) node tests/system/walk-devcontainer.ts   (a Mac)
@@ -19,6 +19,7 @@ import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import { keepModelSecret } from "./model-secret.ts";
 
 const PERSON = "rhea";
 /** Whose repository it is: the agent's owner's, or an organization's. */
@@ -161,11 +162,8 @@ const creationLog = (): string =>
 let failed = false;
 try {
   const { token, session } = await claimFirstAdminSession(BASE, code, PERSON);
-  step(
-    "PUT /api/v3/user/claude-key",
-    await rest("PUT", "/api/v3/user/claude-key", token, {
-      key: "sk-ant-stand-in-" + "w".repeat(40),
-    }),
+  await keepModelSecret((method, path, body) =>
+    rest(method, "/api/v3" + path, token, body),
   );
   if (ORG !== null)
     await rest("POST", "/api/v3/admin/organizations", token, { login: ORG });

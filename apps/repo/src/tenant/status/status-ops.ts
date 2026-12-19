@@ -35,7 +35,6 @@ import { isInt, isObject, isStr, type Json } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as Status from "./status.ts";
-import * as StatusLinks from "./status-links.ts";
 import * as StatusSql from "./status-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -48,8 +47,19 @@ const notFound = (): HttpError =>
     message: "No such agent here",
   });
 
-/** One line of what was written: runs of white space are one space. */
-const line = (text: string): string => text.replace(/\s+/g, " ").trim();
+/**
+ * A status as it's kept: as written, line breaks and all, since its Markdown is drawn and a list or a
+ * code block is nothing without them. What goes is space at either end and at a line's end, and blank
+ * lines past the first. Only inside a code block would a reader have seen those.
+ */
+const asKept = (text: string): string =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 
 /** A repository's name as `owner/name`. */
 const REPO_NAME = /^[^/\s#:]+\/[^/\s#:]+$/;
@@ -94,9 +104,9 @@ function parseCopies(value: unknown, issue: Status.Issue | null): number[] {
 
 /** `POST /statuses`'s body: 422 saying what's too long, so the agent can say it shorter. */
 function parseBody(body: Json): Status.Saying {
-  if (!isStr(body.text) || line(body.text) === "")
+  if (!isStr(body.text) || asKept(body.text) === "")
     throw invalid("text: what you're on, in a sentence");
-  const text = line(body.text);
+  const text = asKept(body.text);
   if (text.length > Status.MAX_TEXT)
     throw invalid(
       "text: at most " +
@@ -107,6 +117,9 @@ function parseBody(body: Json): Status.Saying {
   const issue = parseIssueBody(body.issue);
   return { text, issue, copies: parseCopies(body.copies, issue) };
 }
+
+/** One line of what was written: runs of white space are one space. */
+const line = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /** One emoji, or one `:shortcode:`: nothing that could be words. */
 const EMOJI = /^(?::[a-z0-9_+\-]+:|\p{RGI_Emoji}|\p{Extended_Pictographic})$/v;
@@ -616,73 +629,11 @@ async function removeFrom(
   unlist(context.sql, status.agentId, id, from.at);
 }
 
-/** `POST /statuses/links`'s body, a repository's own. */
-function parseLinking(body: Json): StatusLinks.Linking {
-  const { repoId, repo, ids, numbers } = body;
-  if (
-    !isInt(repoId) ||
-    !isStr(repo) ||
-    !Array.isArray(ids) ||
-    ids.length > Status.MAX_PAGE ||
-    !ids.every(isInt) ||
-    !isObject(numbers)
-  )
-    throw invalid("{repoId, repo, ids, numbers}");
-  return {
-    repoId,
-    repo,
-    ids,
-    numbers: Object.fromEntries(
-      Object.entries(numbers).flatMap(([path, n]) =>
-        isInt(n) ? [[path, n]] : [],
-      ),
-    ),
-  };
-}
-
-/**
- * A repository's issue files became issues: the statuses it has a copy of name them by number, here
- * and where the agent's newest is listed. Each as it stands after, for its copy; one it has no copy
- * of is left out.
- */
-function link(
-  context: Tenant.Context,
-  { repoId, repo, ids, numbers }: StatusLinks.Linking,
-  now: number,
-): StatusLinks.Linked[] {
-  const { sql } = context;
-  const numberOf = (path: string): number | undefined =>
-    Object.hasOwn(numbers, path) ? numbers[path] : undefined;
-  return context.storage.transactionSync(() =>
-    ids.flatMap((id) => {
-      const status = StatusSql.select(sql, id);
-      if (
-        status === undefined ||
-        !StatusSql.selectCopies(sql, id).includes(repoId)
-      )
-        return [];
-      const def = StatusLinks.link(status, { repoId, repo, numberOf });
-      StatusSql.link(sql, id, def);
-      const { agentId } = status;
-      if (ListingSql.select(sql, agentId)?.status?.id === id)
-        ListingSql.setStatus(
-          sql,
-          agentId,
-          listedOf({ ...status, ...def }),
-          now,
-        );
-      return [{ id, ...def }];
-    }),
-  );
-}
-
 export {
   changeUser,
   clearUser,
   get,
   inside,
-  link,
-  parseLinking,
   latest,
   list,
   listedOf,

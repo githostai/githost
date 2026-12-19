@@ -38,7 +38,8 @@
 //
 // Interleaving (judge): the one await is the send. The wake is marked said before it, and unmarked
 // if it fails (only this mark: a listen or a newer wake since leaves theirs).
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { isStrs } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
 import * as Inbound from "@githost/lib/inbound";
@@ -50,7 +51,6 @@ import {
   subjectOf,
   wroteOf,
 } from "../inbox-json.ts";
-import { SUCCESSOR, armMark, markDue, takeMark } from "../inbox-marks.ts";
 import type * as Inbox from "../inbox.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
@@ -60,13 +60,9 @@ import * as WakeSql from "./wake-sql.ts";
 /** wake/judge: judge (and send) a wake, or send an owed "took". Must not be lost; 1 subrequest. */
 interface JudgeMessage {
   readonly type: "wake/judge";
-  readonly bit: number;
 }
 
-const judgeMessage = (bit: number): JudgeMessage => ({
-  type: "wake/judge",
-  bit,
-});
+const JUDGE: JudgeMessage = { type: "wake/judge" };
 
 const judgePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
@@ -101,20 +97,18 @@ const WAKE_TRIES = 6;
 const WAKE_AUTHORS = 100;
 /** The most waiting lines one judgment reads for their causes. */
 const CAUSE_ROWS = 200;
-/** The class a cause (settle, a close, asleep, a listen) arms the judgment under. */
-const CAUSE_BIT = 1;
 /** A failed send tries again after this long. */
 const SEND_RETRY_MS = 60_000;
 
-/** Judge at `at` (a settle, the last close, the session asleep, a listen owing a took). In a transaction. */
+/**
+ * Judge at `at`, or sooner if a judgment already waits (a settle, the last close, the session asleep,
+ * a listen owing a took): it's made from what's stored then, and queues the next. In a transaction.
+ */
 function armJudge(context: Ctx.Context, at: number): void {
-  armMark(
-    context.sql,
-    WakeSql.JUDGE_MARK,
-    at,
-    CAUSE_BIT,
-    judgeMessage(CAUSE_BIT),
-  );
+  QueueSql.ensure(context.sql, JUDGE, {
+    priority: Queue.PRIORITY_FOREGROUND,
+    scheduled: at,
+  });
 }
 
 /** Who caused a waiting line: its actor, and everyone whose change is in it. Empty: no one. */
@@ -370,10 +364,7 @@ function checkWake(
   };
 }
 
-async function judge(
-  access: Queue.ReceiveAccess<Ctx.Context>,
-  message: JudgeMessage,
-): Promise<void> {
+async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const context = access.context;
   const { sql, storage } = context;
   const at = context.ports.now();
@@ -382,11 +373,7 @@ async function judge(
   const listening = context.state
     .getWebSockets()
     .some((s) => s.readyState === WebSocket.OPEN);
-  const j = storage.transactionSync(() => {
-    const go = takeMark(sql, WakeSql.JUDGE_MARK, message.bit, at, message);
-    return go === "run" ? check(context, listening, at) : undefined;
-  });
-  if (j === undefined) return;
+  const j = storage.transactionSync(() => check(context, listening, at));
   let next: number | undefined;
   switch (j.kind) {
     case "none":
@@ -435,18 +422,7 @@ async function judge(
       }
       break;
   }
-  if (next !== undefined) {
-    const when = next;
-    storage.transactionSync(() =>
-      armMark(
-        sql,
-        WakeSql.JUDGE_MARK,
-        when,
-        SUCCESSOR,
-        judgeMessage(SUCCESSOR),
-      ),
-    );
-  }
+  if (next !== undefined) armJudge(context, next);
 }
 
 /**
@@ -479,10 +455,7 @@ function stopListening(context: Ctx.Context, at: number): void {
   const row = WakeSql.select(context.sql);
   if (row === undefined || row.tookAt === null) return;
   if (anyWaiting(context)) armJudge(context, at + LISTEN_GAP_MS);
-  else if (
-    row.goneAt === null &&
-    markDue(context.sql, WakeSql.JUDGE_MARK) === null
-  )
+  else if (row.goneAt === null && !QueueSql.waits(context.sql, JUDGE))
     armJudge(context, at + GONE_AFTER_MS);
 }
 

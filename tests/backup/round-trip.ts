@@ -793,7 +793,8 @@ export async function exportRestoreCheck({
   const taken = await callTool(base, lead.token, "status", {
     text: "Said by mistake",
   });
-  const takenId = /\\?"id\\?":(\d+)/.exec(taken)?.[1];
+  // The status's own id, not the request's ("id":1) that the answer starts with.
+  const takenId = /"structuredContent":\{"id":(\d+)/.exec(taken)?.[1];
   if (takenId === undefined) throw new Error(`status: no id in ${taken}`);
   await callTool(base, lead.token, "remove_status", { id: Number(takenId) });
 

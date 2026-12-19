@@ -145,9 +145,6 @@ type IssueRow = {
   readonly mergedAt: number | null;
   readonly version: number;
   readonly comments: number;
-  /** Its column on the repository's board, where it was moved (migration 11); null for none. */
-  readonly boardState: string | null;
-  readonly boardRank: string | null;
   /** Its parent's number (migration 13); null for none. */
   readonly parent: number | null;
   /** Its parent in another repository, `[repoId, number]` as JSON (migrations/issue-links); null for none. */
@@ -172,7 +169,7 @@ const ISSUE_COLUMNS =
   "i.state_reason AS stateReason, i.locked, i.lock_reason AS lockReason, i.milestone, " +
   "i.created_at AS createdAt, i.updated_at AS updatedAt, i.closed_at AS closedAt, " +
   "i.closed_by_id AS closedById, i.closed_by_owner_id AS closedByOwnerId, " +
-  "i.merged_at AS mergedAt, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
+  "i.merged_at AS mergedAt, i.version, " +
   // Kept on the row (migrations/issues/0024-counts.sql): a read counts nothing.
   "i.comments, i.parent, i.sub_total AS subTotal, i.sub_closed AS subClosed, " +
   "i.blocked_by_open AS blockedByOpen, i.blocked_by_total AS blockedByTotal, " +
@@ -566,16 +563,6 @@ function allocateNumber(
     .one().number;
 }
 
-/** The number an issue file holds, if any. */
-function selectFileNumber(sql: SqlStorage, path: string): number | undefined {
-  return sql
-    .exec<{ number: number }>(
-      "SELECT number FROM issue_numbers WHERE kind = 'file' AND path = ?",
-      path,
-    )
-    .toArray()[0]?.number;
-}
-
 /** The issue file that holds `number`, if one does. */
 function selectFilePath(sql: SqlStorage, number: number): string | undefined {
   return (
@@ -588,6 +575,16 @@ function selectFilePath(sql: SqlStorage, number: number): string | undefined {
   );
 }
 
+/** The number `path` holds: the issue its file became. */
+function selectPathNumber(sql: SqlStorage, path: string): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issue_numbers WHERE path = ?",
+      path,
+    )
+    .toArray()[0]?.number;
+}
+
 /** The issue files holding any of `numbers`, on whichever branch each is. One read. */
 function selectFilePaths(
   sql: SqlStorage,
@@ -597,37 +594,6 @@ function selectFilePaths(
     .exec<{ number: number; path: string }>(
       "SELECT number, path FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?)) ORDER BY number",
       JSON.stringify(numbers),
-    )
-    .toArray();
-}
-
-/** Which of `numbers` an issue file holds (issue_numbers' kind 'file' with a path). One read. */
-function selectFileNumbers(
-  sql: SqlStorage,
-  numbers: readonly number[],
-): Set<number> {
-  return new Set(
-    sql
-      .exec<{ number: number }>(
-        "SELECT number FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?))",
-        JSON.stringify(numbers),
-      )
-      .toArray()
-      .map((r) => r.number),
-  );
-}
-
-/** An issue file renamed (it keeps its number), or deleted (`to` null frees the path). */
-function moveFileNumber(
-  sql: SqlStorage,
-  from: string,
-  to: string | null,
-): void {
-  sql
-    .exec(
-      "UPDATE issue_numbers SET path = ? WHERE kind = 'file' AND path = ? RETURNING number",
-      to,
-      from,
     )
     .toArray();
 }
@@ -675,6 +641,8 @@ type IssueRowKey = { readonly number: number };
 
 /** The fields of the issue row a write may change; each undefined one is left alone. */
 type IssueUpdate = IssueRowKey & {
+  /** How its author stands, when they rewrote its title or body themselves. */
+  readonly authorRelation?: Issues.AuthorRelation | undefined;
   readonly title?: string | undefined;
   readonly body?: string | undefined;
   readonly state?: Issues.State | undefined;
@@ -685,10 +653,6 @@ type IssueUpdate = IssueRowKey & {
   readonly closedAt?: Repo.Millis | null | undefined;
   readonly closedBy?: Repo.Actor | null | undefined;
   readonly mergedAt?: Repo.Millis | null | undefined;
-  /** Its column on the repository's board (null: none, where its state puts it); a close or reopen without one clears it. */
-  readonly boardState?: string | null | undefined;
-  /** Its order in that column. */
-  readonly boardRank?: string | null | undefined;
   /** Comments added (1) or taken away (-1, a delete) by the write this update ends: the row's count moves with it. */
   readonly commentsDelta?: 1 | -1 | undefined;
   readonly updatedAt: Repo.Millis;
@@ -728,18 +692,9 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
     columns.push("body = ?");
     values.push(update.body);
   }
-  if (update.boardState !== undefined) {
-    columns.push("board_state = ?");
-    values.push(update.boardState);
-  } else if (update.state !== undefined) {
-    // A close or reopen takes the card out of the column it was moved to: it stands where its state
-    // puts it (an UPDATE reads the row as it was, so `state` here is the old one).
-    columns.push("board_state = CASE WHEN state = ? THEN board_state END");
-    values.push(update.state);
-  }
-  if (update.boardRank !== undefined) {
-    columns.push("board_rank = ?");
-    values.push(update.boardRank);
+  if (update.authorRelation !== undefined) {
+    columns.push("author_relation = ?");
+    values.push(update.authorRelation);
   }
   if (update.state !== undefined) {
     columns.push("state = ?");
@@ -833,7 +788,7 @@ function selectHeadlines(
   );
 }
 
-/** Each of `numbers`' title and how it stands, in one read. An issue file's number has no row here. */
+/** Each of `numbers`' title and how it stands, in one read. */
 function selectTitles(
   sql: SqlStorage,
   numbers: readonly number[],
@@ -1039,38 +994,54 @@ function setType(sql: SqlStorage, number: number, typeId: number | null): void {
 
 // ---- sub-issues ----
 
-/** `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them. */
+/**
+ * `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them; those
+ * in other repositories by their keys alone.
+ */
 function selectFamily(
   sql: SqlStorage,
   repoId: number,
   number: number,
 ): Issues.Family {
-  const rows = sql
+  const parents = sql
     .exec<{
       readonly number: number;
       readonly title: string;
       readonly state: string;
       readonly stateReason: string | null;
-      readonly isParent: number;
     }>(
-      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason, 1 AS isParent " +
-        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ? UNION ALL " +
-        "SELECT * FROM (SELECT number, title, state, state_reason AS stateReason, 0 AS isParent " +
-        "FROM issues WHERE parent = ? ORDER BY sub_position, number)",
-      number,
+      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason " +
+        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ?",
       number,
     )
     .toArray();
-  const head = (r: (typeof rows)[number]): Issues.Head => ({
+  const subs = sql
+    .exec<{
+      readonly repoId: number | null;
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly stateReason: string | null;
+    }>(
+      "SELECT NULL AS repoId, number, title, state, state_reason AS stateReason, sub_position AS position " +
+        "FROM issues WHERE parent = ?1 UNION ALL " +
+        "SELECT repo_id, number, '', '', NULL, position FROM sub_issues_elsewhere WHERE parent = ?1 " +
+        "ORDER BY position, repoId NULLS FIRST, number",
+      number,
+    )
+    .toArray();
+  const head = (r: (typeof parents)[number]): Issues.Head => ({
     number: r.number,
     title: r.title,
     state: oneOf(STATES, r.state, "open"),
     stateReason: orNull(STATE_REASONS, r.stateReason),
   });
-  const parent = rows.find((r) => r.isParent === 1);
+  const [parent] = parents;
   return {
     parent: parent === undefined ? null : head(parent),
-    subIssues: rows.filter((r) => r.isParent === 0).map(head),
+    parentElsewhere: selectParentElsewhere(sql, number) ?? null,
+    subIssues: subs.filter((r) => r.repoId === null).map(head),
+    subIssueOrder: subs.map((r) => ({ repoId: r.repoId, number: r.number })),
     ...selectDependencies(sql, repoId, number),
   };
 }
@@ -1496,10 +1467,11 @@ function selectDependencies(
         createdAt: r.createdAt,
         addedAt: r.addedAt,
       }));
-  const away = (s: "blocked_by" | "blocking"): Issues.Elsewhere[] =>
+  const away = (s: "blocked_by" | "blocking"): Issues.DependencyElsewhere[] =>
     selectDependenciesAway(sql, number, s).map((d) => ({
       repoId: d.repoId,
       number: d.other,
+      addedAt: d.addedAt,
     }));
   return {
     blockedBy: side("blocked", "blocking"),
@@ -2115,9 +2087,7 @@ function selectLinkFacts(
   return {
     issues: sql
       .exec<{ number: number; isPull: number }>(
-        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?1)) " +
-          // An issue file's number links too: its page goes on to the file.
-          "UNION ALL SELECT number, 0 FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?1)) " +
+        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?)) " +
           "ORDER BY number",
         JSON.stringify(wanted),
       )
@@ -2801,7 +2771,7 @@ function selectKeptComment(
 
 /**
  * One page of an issue's live comments, oldest first, after comment `after`. Oldest by when each was
- * written, then by id: the two differ only for an imported comment (issues-import.ts), written at
+ * written, then by id: the two differ only for an imported comment, written at
  * its commit's time after the file's other comments had their ids. The page key is still a comment
  * id: the page starts after that comment's place, or, when it has been purged, after the newest
  * written up to it.
@@ -2850,7 +2820,7 @@ const REPO_COMMENTS =
 /**
  * One page of the repository's live comments, on every issue and pull request, oldest first, after
  * comment `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`): the
- * comment id's own order. Issue files' comments are the record's (RecordNumbers.repoComments).
+ * comment id's own order.
  */
 function selectRepoComments(
   sql: SqlStorage,
@@ -2926,16 +2896,19 @@ function selectLastComments(
     );
 }
 
+/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE issue_comments SET body = ?, updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE issue_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
       body,
+      relation ?? null,
       now,
       commentId,
     )
@@ -3885,7 +3858,7 @@ function setSweepDue(sql: SqlStorage, due: number | null): void {
     .toArray();
 }
 
-/** A version's `kept_until` that never comes: an imported body's (issues-import.ts), kept for good. */
+/** A version's `kept_until` that never comes: an imported body's, kept for good. */
 const KEPT_FOR_GOOD = Number.MAX_SAFE_INTEGER;
 
 /**
@@ -3905,6 +3878,7 @@ export type {
   DependencyAway,
   Assigned,
   SliceFrom,
+  ClosingRange,
   ClosingRow,
   IssueRow,
   IssueInsert as Insert,
@@ -3916,74 +3890,54 @@ export type {
 };
 // ---- closing ranges (issues-closing.ts) ----
 
-type ClosingRow = {
-  readonly id: number;
-  readonly actorId: number | null;
-  readonly actorOwnerId: number | null;
+/** A range of the default branch's commits, read for what they close. */
+interface ClosingRange {
+  /** Its row: null until something of it has to be kept. */
+  readonly id: number | null;
   /** The act that moved the branch (acts). */
-  readonly act: number;
+  readonly act: Acts.Id;
   readonly old: string;
   readonly new: string;
-  readonly started: number;
+  /** Where its page walks from (JSON commit ids): null, `new`. */
+  readonly start: string | null;
+  /** The page's oldest commits handled already. */
+  readonly done: number;
+}
+
+type ClosingRow = {
+  readonly id: number;
+  readonly act: Acts.Id;
+  readonly old: string;
+  readonly new: string;
   readonly start: string | null;
   readonly done: number;
-  readonly attempts: number;
-  readonly failingSince: number | null;
 };
 
-const CLOSING_COLUMNS =
-  "id, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
-  "act, old, new, started, start, done, " +
-  "attempts, failing_since AS failingSince";
-
-/**
- * A range for `act`, which moved the branch from `old` to `new`. When the newest range is that act's
- * and no step has begun reading it, it's widened to `new` (its id returned, nothing to enqueue):
- * widening one being read would lose what it gained, and widening past another pusher's would credit
- * their commits to this one. Else a new range (`created`).
- */
-function putClosing(
+/** Keep a range: its id. */
+function insertClosing(
   sql: SqlStorage,
-  act: Acts.Def,
-  old: string,
-  next: string,
-): { readonly id: number; readonly created: boolean } {
-  const actId = ActsSql.put(sql, act);
-  const newest = sql
-    .exec<{ id: number; act: number; started: number }>(
-      "SELECT id, act, started FROM issue_closing ORDER BY id DESC LIMIT 1",
-    )
-    .toArray()[0];
-  if (newest !== undefined && newest.started === 0 && newest.act === actId) {
-    sql.exec("UPDATE issue_closing SET new = ? WHERE id = ?", next, newest.id);
-    return { id: newest.id, created: false };
-  }
-  const by = Acts.actorOf(act);
-  const id = sql
+  range: Pick<ClosingRange, "act" | "old" | "new">,
+): number {
+  const by = Acts.actorOf(ActsSql.select(sql, range.act));
+  return sql
     .exec<{ id: number }>(
       "INSERT INTO issue_closing (actor_id, actor_owner_id, act, old, new) VALUES (?, ?, ?, ?, ?) RETURNING id",
       by?.accountId ?? null,
       by?.ownerId ?? null,
-      actId,
-      old,
-      next,
+      range.act,
+      range.old,
+      range.new,
     )
     .one().id;
-  return { id, created: true };
 }
 
 function selectClosing(sql: SqlStorage, id: number): ClosingRow | undefined {
   return sql
     .exec<ClosingRow>(
-      "SELECT " + CLOSING_COLUMNS + " FROM issue_closing WHERE id = ?",
+      "SELECT id, act, old, new, start, done FROM issue_closing WHERE id = ?",
       id,
     )
     .toArray()[0];
-}
-
-/** A step begins reading the range: it's no longer widened. */
-function startClosing(sql: SqlStorage, id: number): void {
-  sql.exec("UPDATE issue_closing SET started = 1 WHERE id = ?", id);
 }
 
 /** The next page walks from `start` (JSON commit ids); a read succeeded. */
@@ -4069,8 +4023,7 @@ interface MentionHeard {
 
 /**
  * The agents a comment mentions, not yet heard, and the event `toldSeq` that tells them: its own
- * comment_created (events/record.ts), or for an issue file's comment, the push's record.file_changed
- * (record-ops.ts).
+ * comment_created (events/record.ts).
  */
 function insertMentioned(
   sql: SqlStorage,
@@ -4090,8 +4043,7 @@ function insertMentioned(
 
 /**
  * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing; one push's file_changed may tell of several
- * comments. Returns how many were kept.
+ * told the account of no mention keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
@@ -4194,6 +4146,7 @@ export type { LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
   selectFilePaths,
+  selectPathNumber,
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
@@ -4206,9 +4159,8 @@ export {
   selectHeadlines,
   selectTitles,
   selectOpenTitles,
-  putClosing,
+  insertClosing,
   selectClosing,
-  startClosing,
   pageClosing,
   partClosing,
   failClosing,
@@ -4224,10 +4176,7 @@ export {
   encodeCursor,
   noReactions,
   allocateNumber,
-  selectFileNumber,
   selectFilePath,
-  selectFileNumbers,
-  moveFileNumber,
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,

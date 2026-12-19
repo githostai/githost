@@ -50,6 +50,7 @@ import * as Session from "../../src/session/session.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { mintTunnelToken } from "../../src/session/tunnel-token.ts";
 import type * as Stop from "../../src/stop/stop.ts";
@@ -3705,6 +3706,92 @@ describe("a session asleep on its owner's Claude limit", () => {
   });
 });
 
+describe("a session its machine stopped under, in the middle of its turn", () => {
+  const HOW = "its machine stopped in the middle of its turn";
+  /** Asleep as its runner said, with how it stopped, and the agent's queue run: the wakes it queued. */
+  const cutOff = async (
+    id: string,
+    seq: number,
+    over: Partial<Inbound.SessionMovedMessage> = {},
+  ): Promise<unknown[]> => {
+    const before = (await jobs()).length;
+    await move(moveOf(id, seq, "asleep", { cut: HOW, ...over }));
+    await runDurableObjectAlarm(stubOf("agent"));
+    return (await jobs())
+      .slice(before)
+      .filter((j) => JSON.stringify(j).includes('"kind":"wake"'));
+  };
+
+  it("is woken to carry on, the wake saying how it stopped", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    expect(await cutOff(id, 2)).toMatchObject([
+      { spec: { kind: "wake", session: id, cut: HOW } },
+    ]);
+  });
+
+  it("is woken when its computer comes back after it was said lost", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "machine-lost: its computer went offline",
+      }),
+    );
+    await move(moveOf(id, 3, "running"));
+    expect(await cutOff(id, 4)).toMatchObject([
+      { spec: { kind: "wake", session: id, cut: HOW } },
+    ]);
+  });
+
+  it("isn't woken once its agent was stopped: a person who stopped it doesn't see it come back", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    expect(
+      (await call(AGENT, await seal("person"), "PUT", "/stop", null)).status,
+    ).toBe(200);
+    expect(await cutOff(id, 2)).toEqual([]);
+  });
+
+  it("isn't woken while its budget is spent", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await inAccount(AGENT, (c) => {
+      spendAll(c);
+    });
+    expect(await cutOff(id, 2)).toEqual([]);
+    expect(await newest()).toMatchObject({ state: "asleep" });
+  });
+
+  it("isn't woken once its goal is done or cleared: there's nothing to carry on with", async () => {
+    for (const state of ["done", "cleared"]) {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await inAccount(AGENT, (c) => {
+        const set = c.sql.exec(
+          "UPDATE Goal SET state = ? WHERE accountId = ?",
+          state,
+          AGENT,
+        );
+        expect(set.rowsWritten).toBeGreaterThan(0);
+      });
+      expect(await cutOff(id, 2), state).toEqual([]);
+    }
+  });
+
+  it("isn't woken by this while it waits on its owner's Claude limit: the reset wakes it", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    expect(await cutOff(id, 2, { until: Date.now() + 3_600_000 })).toEqual([]);
+  });
+});
+
 describe("a session's Remote Control link", () => {
   it("is kept as its runner says it, a moment each time it's new, and shown only to the login's person", async () => {
     await world();
@@ -6445,6 +6532,43 @@ describe("how a session's transcript is kept", () => {
     expect(await keptOf(next)).toBe(0);
   });
 
+  for (const [how, runner] of [
+    ["by its owner's choice", null],
+    ["by name", "githost"],
+  ] as const)
+    it(`an agent moved off its computer ${how} keeps none still, and its role, in a new conversation`, async () => {
+      await world();
+      const repo = await site({ days: 0 });
+      const role = { program: "mona/program", role: "scout" };
+      const id = await started({ goal: { repo, number: 7 }, role });
+      await move(moveOf(id, 1, "running"));
+      await move(moveOf(id, 2, "ended", { why: "stopped" }));
+      await runInDurableObject(
+        env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+        async (_i, state) => {
+          await state.storage.put("kept", { kept: true });
+        },
+      );
+      if (runner === null)
+        await inAccount(ACCOUNTS.person, (c) => {
+          PlaceSql.set(
+            c.sql,
+            AGENT,
+            { place: "githost", runner: null },
+            { id: ACCOUNTS.person, at: Date.now() },
+          );
+        });
+      const next = await started({ resume: true, goal: null, runner });
+      const session = await newest();
+      expect(session).toMatchObject({
+        id: next,
+        resumes: null,
+        guide: { role: "scout" },
+      });
+      expect(field(session, "runner")).not.toBe("r1");
+      expect(await keptOf(next)).toBe(0);
+    });
+
   it("only the agent's owner's repository decides: another's that says off changes nothing", async () => {
     await world();
     const repo = await site({ days: 0, owner: ACCOUNTS.admin });
@@ -6563,9 +6687,11 @@ describe("each route's calls, within its row", () => {
       // Not made here: the directory's (D1), an agent with no budget of its own asking its chain
       // again for the budget above (at most 7, counted in spend.test.ts), and an agent recasting
       // reading its own grant (1, #236): a deputy agent's worst is its check (2), that, and the guide's.
+      // Nor one that runs on githost when its computer is off or full, asking that computer's queue and
+      // its owner for the container (2, place.test.ts).
       const d1 =
         {
-          "POST /session": 2 + 7,
+          "POST /session": 2 + 7 + 2,
           "POST /session/wake": 7,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;

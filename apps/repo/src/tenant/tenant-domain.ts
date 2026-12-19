@@ -1866,12 +1866,6 @@ class TenantDomain extends DurableObject<Env> {
         const def = StatusOps.parseBody(await readObject(request));
         return json(StatusOps.say(access, def, Date.now()), 201);
       }
-      case "POST /statuses/links": {
-        const linking = StatusOps.parseLinking(await readObject(request));
-        return json({
-          statuses: StatusOps.link(access.context, linking, Date.now()),
-        });
-      }
       case "GET /statuses": {
         const agentId = idParam("accountId");
         const creatorId = idParam("creatorId");

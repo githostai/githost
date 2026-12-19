@@ -94,11 +94,20 @@ function answer(
     case "/api/v3/admin/accounts/mona/plan":
     case "/api/v3/admin/accounts/acme/plan":
       return json({ assignment: { plan: "free" } });
-    case "/api/orgs/acme/members":
-    case "/api/orgs/acme/teams/core/members":
-      return firstPage(url, [{ login: "mona" }]);
-    case "/api/orgs/acme/teams":
-      return firstPage(url, [{ slug: "core", name: "Core" }]);
+    case "/api/admin/orgs/acme/members":
+    case "/api/admin/orgs/acme/teams/core/members":
+      // The first page has nobody who can come back, and the list goes on after it.
+      return json(
+        {
+          "": [
+            { id: 2, login: "acme/old", role: "maintainer", retired: true },
+            { id: 3, login: null, role: "member", retired: false },
+          ],
+          "3": [{ id: 4, login: "mona", role: "member", retired: false }],
+        }[url.searchParams.get("after") ?? ""] ?? [],
+      );
+    case "/api/admin/orgs/acme/teams":
+      return firstPage(url, [{ id: 1, slug: "core", name: "Core" }]);
     case "/api/admin/projects":
       return json([{ id: 7, owner: "mona", number: 1 }]);
     case `${PROJECT}/${EXPORT_ID}`:
@@ -188,10 +197,27 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       readFileSync(join(dir, "backup.json"), "utf8"),
     ) as { version?: unknown };
     assert.equal(manifest.version, "v1");
+    // Who belongs to the organization: those who can come back, however the pages fall.
+    const acme = readFileSync(join(dir, "accounts.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (l) =>
+          JSON.parse(l) as {
+            login?: string;
+            members?: unknown;
+            teams?: unknown;
+          },
+      )
+      .find((x) => x.login === "acme");
+    assert.deepEqual(acme?.members, [{ login: "mona", role: "member" }]);
+    assert.deepEqual(acme.teams, [
+      { slug: "core", name: "Core", members: ["mona"], maintainers: [] },
+    ]);
     // Each kind of read happened, so the check below held something to the list.
     for (const want of [
       "GET /api/instance",
-      "GET /api/orgs/acme/teams/core/members",
+      "GET /api/admin/orgs/acme/teams/core/members",
       `GET ${REPO}/export/${EXPORT_ID}/keys/used`,
       `GET ${REPO}/export/${EXPORT_ID}/keys/secrets`,
       `DELETE ${REPO}/export/${EXPORT_ID}`,

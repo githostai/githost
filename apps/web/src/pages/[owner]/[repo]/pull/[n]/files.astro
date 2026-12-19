@@ -7,6 +7,8 @@
 // (1), the threads from /threads (1, only for a later page or `?replies=1`) and the head's check-run
 // annotations (1, lib/ci/read.ts commitAnnotations); then the people they name (1) and the comments
 // as HTML (at most 3: link facts, account kinds and the render). At most 10.
+// An open pull whose base branch was deleted costs two more: whether the branch is there, and the read
+// again from the commit kept as its base (lib/repo/pull-changes.ts).
 //
 // An open pull's files are measured from the merge base with its base branch as it is now (so
 // work merged in from the base isn't the pull's own); a closed or merged one's from the base it
@@ -14,6 +16,8 @@
 // (lib/diff-budget.ts): a file left out says so, and `?file=<path>` draws it.
 import { formLeftOut } from "../../../../../lib/mentions";
 import Blankslate from "../../../../../components/Blankslate.astro";
+import BaseGone from "../../../../../components/collab/BaseGone.astro";
+import ChangesUnread from "../../../../../components/collab/ChangesUnread.astro";
 import FileDiff from "../../../../../components/collab/FileDiff.astro";
 import PullHeader from "../../../../../components/collab/PullHeader.astro";
 import ReviewForm from "../../../../../components/collab/ReviewForm.astro";
@@ -22,9 +26,9 @@ import FileTree from "../../../../../components/FileTree.astro";
 import Pagination from "../../../../../components/Pagination.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import * as PullsClient from "@githost/repo/pulls-client";
+import * as RefsClient from "@githost/repo/refs-client";
 import { HttpError } from "@githost/lib/http-error";
 import { alreadyFound } from "../../../../../lib/already-found";
-import { headGoneWhy } from "../../../../../lib/code/reads";
 import { commitAnnotations } from "../../../../../lib/ci/read";
 import { abilities, ownersOf } from "../../../../../lib/collab";
 import { after, failure, issueAction, pullAction } from "../../../../../lib/collab-forms";
@@ -38,6 +42,7 @@ import { flash, load } from "../../../../../lib/page";
 import { bodies, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
+import { pullChanges } from "../../../../../lib/repo/pull-changes";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import { laterReplies, threads, withMore, type Thread } from "../../../../../lib/threads";
 
@@ -115,17 +120,16 @@ const data = await load(Astro, async () => {
   return alreadyFound(me !== null, "This pull request's files", async () => {
     const later = at.cursor;
     const p = page.pull;
-    const base = p.issue.state === "open" && p.merged === null ? p.base.ref : p.base.oid;
     const head = p.head.oid;
     // The threads shown: the page read's, or the later page asked for (read first, so its people are named).
-    const [ts, files, notes] = await Promise.all([
+    const [ts, changes, notes] = await Promise.all([
       later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100 })),
-      code.pullFiles(name, { base, head, page: pageNo, pull: num, w: dv.hidden }).catch((e: unknown) => {
-        // Its fork deleted with no copy here: the page says so, with nothing to list.
-        const gone = headGoneWhy(e);
-        if (gone === null) throw e;
-        return { files: [], total: 0, page: pageNo, last: 1, gone };
-      }),
+      pullChanges(
+        { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base },
+        me !== null,
+        (base) => code.pullFiles(name, { base, head, page: pageNo, pull: num, w: dv.hidden }),
+        () => onRepo(s, "repo base branch", (a) => RefsClient.branchTip(a, found.repoId, p.base.ref)),
+      ),
       // The head's check-run annotations; none shown to a viewer who may not read them.
       commitAnnotations(s, found.repoId, name, head).catch((e: unknown) => {
         if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
@@ -138,7 +142,7 @@ const data = await load(Astro, async () => {
       named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
       bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
     ]);
-    return { page, ts, who, files, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
+    return { page, ts, who, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
   });
 });
 if (data instanceof Response) return data;
@@ -151,7 +155,11 @@ const pending = drafted === null ? null : { ...drafted, comments: drafted.commen
 const comments = data.ts.items.flatMap((t) => t.comments.map((c) => withHtml(lineCommentOf(c, who, page.viewer), data.html.lines.get(c.commentId))));
 const pagedThreads = cursorLinks(at, data.ts.next, (cursor, trail) => withCursor(filesPage(pageNo), cursor, trail));
 const threadsPaged = at.cursor !== undefined || data.ts.next !== null;
-const files = budgeted(data.files.files.map(pullFileOf), loaded);
+const { changes } = data;
+const listed = changes.read ?? { files: [], total: undefined, last: 1 };
+// Nothing to show for now: a crawler comes back, and no cache keeps it.
+if (changes.read === null && changes.unread.why === "failed") Astro.response.status = 503;
+const files = budgeted(listed.files.map(pullFileOf), loaded);
 const can = abilities(me, repo, pull);
 // Line comments' ⋯ menus (ReviewThread): their author's, or anyone's who may triage.
 const lineChange = { may: (login: string) => me !== null && (me.name === login || can.can_label.ok), here, editing: Astro.url.searchParams.get("edit-line"), deleting: Astro.url.searchParams.get("delete-line") };
@@ -166,18 +174,19 @@ const ts = withMore(threads([...comments, ...(pending?.comments ?? [])], pull.he
 const draft = pending === null ? null : { id: pending.review.id, comments: pending.comments.length };
 const open = Astro.url.searchParams.get("line");
 const [openFile, ...openAt] = (open ?? "").split(":");
-const total = data.files.total;
+const total = listed.total ?? 0;
 ---
 <Layout title={`Files changed · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={can.can_review.ok} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={total} />
-    {"gone" in data.files ? (
-      <Blankslate level={2} icon="trash" title="Gone with the fork">{data.files.gone}</Blankslate>
+    <PullHeader me={Astro.locals.me?.name} canWeighIn={can.can_review.ok} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total} />
+    {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
+    {changes.read === null ? (
+      <ChangesUnread what="files" unread={changes.unread} again={here} />
     ) : files.length === 0 ? (
       <Blankslate level={2} icon="file" title="No changed files">{pull.merged ? `Merged: the changes are in ${pull.base.ref}.` : `The head changes nothing against ${pull.base.ref}.`}</Blankslate>
     ) : (
       <div class="files-layout">
-        <FileTree files={files.map((f) => ({ path: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, threads: ts.filter((t) => t.path === f.filename).length }))} total={total} note={data.files.last > 1 ? ` · page ${pageNo} of ${data.files.last}` : ""}>
+        <FileTree files={files.map((f) => ({ path: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, threads: ts.filter((t) => t.path === f.filename).length }))} total={total} note={listed.last > 1 ? ` · page ${pageNo} of ${listed.last}` : ""}>
           {ts.length > 0 && <> · {plural(ts.length, "thread")}</>}{notes && notes.total_count + notes.dropped > 0 && <> · {plural(notes.total_count + notes.dropped, "check annotation")}</>}
           {threadsPaged && <p slot="more" class="ftree-sum">Line comments on their lines{pagedThreads.newer !== undefined && <> · <a href={pagedThreads.newer}>Earlier</a></>}{pagedThreads.older !== undefined && <> · <a href={pagedThreads.older}>Later</a></>}</p>}
           {notesMore > 0 && <p slot="more" class="ftree-sum">{plural(notesMore, "more annotation")} not shown here: <a href={`${pullPath(name, n)}#checks`}>see the checks</a></p>}
@@ -188,12 +197,12 @@ const total = data.files.total;
           {files.map((f, i) => (
             <FileDiff split={dv.split} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={ts.filter((t) => t.path === f.filename)} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
           ))}
-          {data.files.last > 1 && <Pagination label="Changed file pages" page={pageNo} last={data.files.last} href={filesPage} />}
+          {listed.last > 1 && <Pagination label="Changed file pages" page={pageNo} last={listed.last} href={filesPage} />}
           <ReviewForm pull={pull} can={can} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
         </section>
       </div>
     )}
-    {files.length === 0 && <ReviewForm pull={pull} can={can} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />}
+    {files.length === 0 && (changes.read !== null || changes.unread.why === "fork") && <ReviewForm pull={pull} can={can} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />}
   </div>
 </Layout>
 <style>

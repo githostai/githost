@@ -27,7 +27,6 @@ import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
 import type * as StatusBackup from "./status/status-backup.ts";
-import type * as StatusLinks from "./status/status-links.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
 import type * as Places from "./places/places.ts";
@@ -1163,17 +1162,6 @@ async function restoreTenantStatuses(
   ).json<{ restored: number }>();
 }
 
-/** `POST /statuses/links` (repo `status`): a repository's issue files in these, as their issues. */
-async function linkTenantStatuses(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  body: StatusLinks.Linking,
-): Promise<readonly StatusLinks.Linked[]> {
-  return (await callTenant(access, ref, "POST", "/statuses/links", body))
-    .json<{ statuses: readonly StatusLinks.Linked[] }>()
-    .then((r) => r.statuses);
-}
-
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */
 async function listTenantStatuses(
   access: Tenant.DomainAccess,
@@ -2054,7 +2042,6 @@ export {
   listTenantStatuses as statuses,
   backupTenantStatuses as backupStatuses,
   restoreTenantStatuses as restoreStatuses,
-  linkTenantStatuses as linkStatuses,
   removeTenantStatus as removeStatus,
   removeTenantStatusFrom as removeStatusFrom,
   latestTenantStatuses as latestStatuses,
