@@ -11,7 +11,6 @@ Queues and Containers. Containers need the Workers Paid plan. githost answers on
 yours, so its domain has to be a zone on the same account.
 
 One command, `pnpm selfhost`, creates what an instance needs and deploys it, and
-`pnpm selfhost --plan` checks all of it first without creating anything.
 [Deploying](deploy.md) has the steps, from a fresh clone. In short, you need:
 
 - Node 24.15 or later, and pnpm 12.29.0 through corepack;
