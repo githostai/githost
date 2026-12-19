@@ -143,6 +143,27 @@ function insertRunner(
   return Runner.fromRow(row);
 }
 
+/**
+ * Give a computer that hasn't used its credential another in its place: false once it has, or it's removed.
+ */
+function replaceUnusedHash(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+  hash: string,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE Runner SET hash = ? WHERE accountId = ? AND id = ? AND revokedAt IS NULL AND " +
+          "lastUsedAt IS NULL RETURNING id",
+        hash,
+        ref.accountId,
+        ref.id,
+      )
+      .toArray().length === 1
+  );
+}
+
 /** Size a live runner; undefined when there's no such live runner. */
 function setRunnerCapacity(
   sql: SqlStorage,
@@ -395,6 +416,7 @@ export {
   countAllowed,
   changeAllowed,
   runnerMigrations as migrations,
+  replaceUnusedHash as replaceUnused,
   selectRunner as select,
   selectRunnerByHash as selectByHash,
   selectRunnerByAgent as selectByAgent,

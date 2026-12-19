@@ -5894,6 +5894,35 @@ const RUNNER_ROUTES: readonly Route[] = [
     summary:
       "Abandon an entry's upload ({uploadId}), passed on to RepoService (1). 204.",
   },
+  // Joining a computer with a code (runner/runner-join.ts): no credential yet, so every try is charged to
+  // its address before anything else is asked.
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{code, secret, name, system, capacity}: a computer's code, the secret it made and what it says it is: the limiter (1), then auth's POST /service/join (1). Answers {join, account, words, expires_in}. One 404 for any code that doesn't work, 429 past the address's limit.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join/answer",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{join, secret, yes}: what the person at the computer said: the limiter (1), then auth's POST /joins/:id/said at the account the join's id names (1). A no ends the code. 204, or 404.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join/collect",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{join, secret}: the computer's credential once both sides have said yes, shown this once: the limiter (1), then auth's POST /joins/:id/collect at the account the join's id names (1). {state: waiting | refused}, or {state: joined, id, token}.",
+  },
   // The runner protocol (runner/runner-protocol.ts), on a registered runner's credential, or on the
   // engine's claim for an agent's container: auth's POST /runner/verify or /runner/container at its
   // owner (1) turns it into the runner's seal, or a refusal charges the address (the limiter, 1) and

@@ -42,6 +42,7 @@ import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
 import * as Place from "../place/place.ts";
+import * as JoinClient from "../join/join-client.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as RunnerSql from "./runner-sql.ts";
 
@@ -176,21 +177,56 @@ async function requireRunnerRole(
     if (!AccountOps.isSelf(access)) throw forbidden();
     return principal.id;
   }
+  if (!(await isMember(access, principal.id, role))) throw forbidden();
+  return principal.id;
+}
+
+/** Whether this organization's Tenant has them as one of its owners, or its members (1 call). */
+async function isMember(
+  { context, rid }: Account.ContextAccess,
+  personId: number,
+  role: RunnerRole,
+): Promise<boolean> {
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "members",
     aud: ["repo"],
-    acting: { for: principal.id },
-    rid: access.rid,
+    acting: { for: personId },
+    rid,
   });
   const which = await TenantClient.membersWhich(
     { TenantDomain: context.env.TenantDomain, token },
-    { tenantId: entity.accountId },
-    { ids: [principal.id] },
+    { tenantId: context.entity.accountId },
+    { ids: [personId] },
   );
-  const among = role === "owner" ? which.owners : which.members;
-  if (!among.includes(principal.id)) throw forbidden();
-  return principal.id;
+  return (role === "owner" ? which.owners : which.members).includes(personId);
+}
+
+/**
+ * Whether someone who isn't here to ask may still add a computer: this account's person, or one of its
+ * organization's owners whose own account is in use (2 calls at most).
+ */
+async function ownsNow(
+  access: Account.ContextAccess,
+  personId: number,
+): Promise<boolean> {
+  const { context, rid } = access;
+  const { accountId, type } = context.entity;
+  if (type === "Bot") return false;
+  if (type === "User") return personId === accountId;
+  if (!(await isMember(access, personId, "owner"))) return false;
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "join",
+    aud: ["auth"],
+    acting: { for: personId },
+    rid,
+  });
+  const { stands } = await JoinClient.stands(
+    { AccountDomain: context.env.AccountDomain, token },
+    { accountId: personId },
+  );
+  return stands;
 }
 
 /** The account row as it stands now, after an await: a revoked one changes no runner. */
@@ -247,6 +283,13 @@ const tooManyRunners = (most: number): HttpError =>
       " runners, as many as one account may on this githost: remove one first, or ask a site " +
       "administrator to raise the limit",
   });
+
+/** 422 when the account has as many computers as it may. */
+function requireRoom(context: Account.Context): void {
+  const most = CapsOps.capOf(context, "runners");
+  if (RunnerSql.countLive(context.sql, context.entity.accountId) >= most)
+    throw tooManyRunners(most);
+}
 
 /**
  * POST /runners: register a runner; its credential is answered once, and only its hash kept. On a
@@ -1042,10 +1085,13 @@ export {
   parseCreateBody,
   parsePickBody,
   nextPlace,
+  newRunnerId,
+  ownsNow,
+  requireLiveOwner,
+  requireRoom,
   pickRunner,
   registerRunner,
   removeRunner,
-  requireLiveOwner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
   setRunnerCapacity,

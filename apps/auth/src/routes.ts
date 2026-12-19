@@ -646,6 +646,89 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
   },
+  // Adding a computer with a code (src/join/; program projects/runner/plans/join-with-code.md).
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins",
+    accepts: [principal],
+    // Whether they own the organization (1), and whose the code is, once more on a clash (D1, 2).
+    subrequests: 3,
+    rows: { read: 120, written: 12 },
+    summary:
+      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves (403 for any token, or a browser one opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
+  },
+  {
+    aspect: "join",
+    method: "GET",
+    path: "/joins/:id",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "How a code stands, for whoever may say yes to it: its state, and the computer that answered, as it says it is, from where, with the three words it shows. 404 once it has run out.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/add",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 120, written: 2 },
+    summary:
+      "{words}: the page's yes, to the computer that showed those words and whose person has said yes there. Again, it's as it was. 404 for anything else.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/refuse",
+    accepts: [principal],
+    subrequests: 2,
+    rows: { read: 10, written: 2 },
+    summary:
+      "Not this computer: the code is done, and its row in signin D1 goes if no computer answered (1). 204.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/answer",
+    accepts: [service(["auth"], "join")],
+    subrequests: 0,
+    rows: { read: 10, written: 2 },
+    summary:
+      "A computer has the code (POST /service/join): the first to answer has it, in one write. Answers whose code it is and three words picked at random.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/said",
+    accepts: [service(["api"], "join")],
+    subrequests: 0,
+    rows: { read: 10, written: 2 },
+    summary:
+      "{secret, yes}: what the person at the computer said. A no ends the code. 404 for another's secret. 204.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/collect",
+    accepts: [service(["api"], "join")],
+    // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1).
+    subrequests: 3,
+    rows: { read: 120, written: 8 },
+    summary:
+      "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
+  },
+  {
+    aspect: "join",
+    method: "GET",
+    path: "/stands",
+    accepts: [service(["auth"], "join")],
+    subrequests: 0,
+    rows: { read: 5, written: 0 },
+    summary:
+      "Whether this person's account is in use, for an organization they added a computer to.",
+  },
   {
     aspect: "runner",
     method: "POST",
@@ -2015,6 +2098,15 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
  * asks the caller's Account whether it is one (1 subrequest), unless auth is the caller.
  */
 const SERVICE_ROUTES: readonly Route[] = [
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/service/join",
+    accepts: [service(["api"], "join")],
+    subrequests: 2,
+    summary:
+      "A computer's code, with the secret it made and what it calls itself: whose code it is, taken from signin D1 as it's read (1), then that account's POST /joins/answer (1). One 404 for a code that was never made, has run out or was used.",
+  },
   {
     aspect: "ratelimit",
     method: "POST",

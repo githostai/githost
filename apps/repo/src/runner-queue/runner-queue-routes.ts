@@ -20,10 +20,10 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     aspect: "runner-queue",
     method: "POST",
     path: "/",
-    accepts: [principal],
-    subrequests: 1,
+    accepts: [service(["auth"], "runner-joined")],
+    subrequests: 0,
     summary:
-      "Construct, when the owner registers the runner. 201, or 409 once constructed.",
+      "Construct, as the computer collects its credential: auth's, acting for the owner it names. 201, or 409 once constructed.",
   },
   {
     aspect: "runner-queue",

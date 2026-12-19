@@ -57,6 +57,8 @@ import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as JoinDomain from "../join/join-domain.ts";
+import * as JoinSql from "../join/join-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -112,6 +114,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...ClaudeSql.migrations,
   ...CapsSql.migrations,
   ...PlaceSql.migrations,
+  ...JoinSql.migrations,
 ];
 
 /**
@@ -417,6 +420,30 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /runners":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await RunnerDomain.postRunners(access, request);
+      case "POST /joins":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.postJoins(access);
+      case "GET /joins/:id":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.getJoin(access, params["id"] ?? "");
+      case "POST /joins/:id/add":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.postAdd(access, params["id"] ?? "", request);
+      case "POST /joins/:id/refuse":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.postRefuse(access, params["id"] ?? "");
+      case "POST /joins/answer":
+        return await JoinDomain.postAnswer(access, request);
+      case "POST /joins/:id/said":
+        return await JoinDomain.postSaid(access, params["id"] ?? "", request);
+      case "POST /joins/:id/collect":
+        return await JoinDomain.postCollect(
+          access,
+          params["id"] ?? "",
+          request,
+        );
+      case "GET /stands":
+        return JoinDomain.getStands(access);
       case "GET /runners":
         return await RunnerDomain.getRunners(access);
       case "GET /runners/:id":
