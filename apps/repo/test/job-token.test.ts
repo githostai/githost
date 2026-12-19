@@ -344,7 +344,7 @@ describe("what a job's token writes", () => {
     // The same hooks hear a person: one of the job's own events, as if they had done it.
     await inSql(w, (sql) => {
       PushHooksOps.recorded(
-        sql,
+        { sql },
         1,
         {
           type: "issues.opened",
