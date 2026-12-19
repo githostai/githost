@@ -12,15 +12,17 @@ interface Place {
   readonly repo: string;
   /** The file's path from the repository's root, or "" for none: paths in it are from the root. */
   readonly path: string;
+  /** Each reference names its repository, for text that's read outside it, as a status is. */
+  readonly named?: boolean;
 }
 
 /**
  * A Markdown link, `[text](target)`, or a Markdown file's path standing alone, with any `#heading`.
  * A link is matched whole, so a path in its text is never taken for one standing alone. A path isn't
- * one inside a word, a URL or git's `commit:path`.
+ * one inside a word, a URL or git's `commit:path`; `owner/name:path` is a file in that repository.
  */
 const LINK_OR_PATH =
-  /(?<!!)\[[^[\]]*\]\(([^\s()]+)(?:\s+"[^"]*")?\)|(?<![\w./@:%~-])([\w./-]+\.md)(?:#[\w-]+)?(?![\w/-])/g;
+  /(?<!!)\[[^[\]]*\]\(([^\s()]+)(?:\s+"[^"]*")?\)|(?<![\w./@:%~-])((?:[\w-]+\/[\w.-]+:)?[\w./-]+\.md)(?:#[\w-]+)?(?![\w/-])/g;
 
 /** A link's text that only repeats a file's path: the reference says it better. */
 const ONLY_A_PATH = /^`?[\w./-]+\.md`?$/;
@@ -54,10 +56,16 @@ function referenceTo(
   place: Place,
   numberOf: NumberOf,
 ): string | undefined {
+  const named = /^([^:]+):(.+)$/.exec(path);
+  if (named !== null) {
+    const [, repo = "", file = ""] = named;
+    const n = numberOf(repo, file);
+    return n === undefined ? undefined : repo + "#" + String(n);
+  }
   for (const folder of foldersOf(place.path)) {
     const file = from(folder, path);
     const n = file === undefined ? undefined : numberOf(place.repo, file);
-    if (n !== undefined) return "#" + String(n);
+    if (n !== undefined) return (place.named ? place.repo : "") + "#" + String(n);
   }
   // `owner/name/path`: a file in another repository.
   const [owner, name, ...rest] = path.split("/");
