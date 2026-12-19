@@ -25,7 +25,8 @@ import type { EngineEnv } from "./cloudflare.ts";
 import { BACKUP_OBJECT } from "./backup-domain.ts";
 import { backupEgress } from "./backup-egress.ts";
 import { backupBucket } from "./backup-r2.ts";
-import { githostOf } from "./container-domain.ts";
+import { STAND_IN_EGRESS, githostOf } from "./container-domain.ts";
+import { SECRET_HEADER } from "./agent-container-stand-in.ts";
 import { egress, type EgressProps } from "./egress.ts";
 import { engineSecrets } from "./engine-domain.ts";
 import {
@@ -38,12 +39,7 @@ import { planRoute } from "./plan-route.ts";
 import { mintReportClaims } from "./report-claims.ts";
 import { type EgressJob, jobEgress } from "./runner-egress.ts";
 import { egressSend, keyEgress } from "./key-egress.ts";
-import {
-  concatTailRoute,
-  logPutRoute,
-  packsRoute,
-  putRoute,
-} from "./service.ts";
+import { logPutRoute, packsRoute, putRoute } from "./service.ts";
 import workflowWasm from "../build/workflow.wasm";
 
 export { EngineDomain } from "./engine-domain.ts";
@@ -131,6 +127,31 @@ export class ContainerEgress extends WorkerEntrypoint<
     } catch (e) {
       return toHttpErrorResponse(e);
     }
+  }
+}
+
+/**
+ * Local development only: the agent container host's way back in (scripts/agent-container-host.ts).
+ * `/<container name>/<host><path>`, behind AGENT_CONTAINER_SECRET, handed to that ContainerDomain, whose
+ * stand-in answers it with what it intercepted for the host (agent-container-stand-in.ts). serve:system
+ * puts it on a direct socket only when GITHOST_AGENT_CONTAINERS=1; with no secret it refuses everything.
+ */
+export class AgentContainerDoor extends WorkerEntrypoint<EngineEnv> {
+  override async fetch(req: Request): Promise<Response> {
+    const secret = this.env.AGENT_CONTAINER_SECRET;
+    if (secret === "" || req.headers.get(SECRET_HEADER) !== secret)
+      return new Response("Not found", { status: 404 });
+    const url = new URL(req.url);
+    const [, name = "", ...rest] = url.pathname.split("/");
+    if (name === "") return new Response("Not found", { status: 404 });
+    const ns = this.env.ContainerDomain;
+    const stub = ns.get(ns.idFromName(decodeURIComponent(name)));
+    return await stub.fetch(
+      new Request(
+        "http://container" + STAND_IN_EGRESS + rest.join("/") + url.search,
+        req,
+      ),
+    );
   }
 }
 
@@ -316,21 +337,10 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
           throw new HttpError({ status: 400, message: "No pack" });
         return await putRoute(req.body, { packs: this.env.packs, keys });
       }
-      // A concat with a tail is framed: the request, then the tail's bytes.
-      if (
-        route === "concat" &&
-        req.headers.get("content-type") === "application/octet-stream"
-      ) {
-        if (req.body === null)
-          throw new HttpError({ status: 400, message: "No tail" });
-        return await concatTailRoute(req.body, {
-          packs: this.env.packs,
-          keys,
-        });
-      }
       return await packsRoute(route, await req.json(), {
         packs: this.env.packs,
         keys,
+        EngineDomain: this.env.EngineDomain,
       });
     } catch (e) {
       return toHttpErrorResponse(e);
@@ -412,7 +422,7 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
           status: 400,
           type: "contract",
           message:
-            'a deploy is {version, outcome: "held" | "rolled_back", why}: why null when it held, a sentence when it rolled back',
+            'a deploy is {version, outcome: "held" | "failed", why}: why null when it held, a sentence when it failed',
         });
       return Response.json(await domain.deployed(body), { status: 201 });
     }

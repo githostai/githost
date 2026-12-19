@@ -393,7 +393,7 @@ async function main(system: System): Promise<void> {
     async () => {
       const uma = await system.person("uma");
       const out = await system.person("out");
-      const made = await fetch(`${system.base}/api/orgs`, {
+      const made = await fetch(`${system.base}/api/v3/admin/organizations`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${uma.token}`,
@@ -415,7 +415,7 @@ async function main(system: System): Promise<void> {
         "an administrator",
       );
       // An administrator who's also in the organization still reads who set its plan: an export does.
-      const house = await fetch(`${system.base}/api/orgs`, {
+      const house = await fetch(`${system.base}/api/v3/admin/organizations`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${system.admin.token}`,

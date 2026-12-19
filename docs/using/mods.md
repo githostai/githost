@@ -129,14 +129,6 @@ export function register(on) {
 }
 ```
 
-**Issue files are heard like any issue.** In a repository with a `.githost/` directory, as yours is
-once it has a `register.ts`, an issue opened by someone with a role there [is a file](../program/issues.md). Whatever changes it raises the same `issues` and `issue_comment` events: the page,
-the API, `gh`, MCP, a push or a merge. Each commit raises its own, so a push that opens an issue and
-comments on it is `issues.opened`, then `issue_comment.created`. An issue kept on a project's own branch is heard when that branch moves.
-`e.issue.number` is its number,
-and closing it in its front matter is `issues.closed`, however that line changed. A comment's file
-is its `e.comment`.
-
 ### The events
 
 They're the ones githost's webhooks are sent, under GitHub's names. `"issues"` hears every action of
@@ -146,7 +138,7 @@ an issue, `"issues.labeled"` that one.
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `push`                               | A branch or tag moved, however it moved: a push, a merge, a file committed through the API                                                                                                                                                                              |
 | `create`, `delete`                   | A branch or tag was made, or deleted: a `push` too                                                                                                                                                                                                                      |
-| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`), and `deleted` for an issue file                                         |
+| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, and `untyped` (with the `type`)                                                                      |
 | `issue_comment`                      | A comment on an issue or in a pull request's conversation: `created`, `edited`, `deleted`                                                                                                                                                                               |
 | `sub_issues`                         | An issue's sub-issues, told on both ends: `sub_issue_added`, `sub_issue_removed` (the parent's), `parent_issue_added`, `parent_issue_removed` (the sub-issue's), with `parent_issue` and `sub_issue` whole                                                              |
 | `issue_dependencies`                 | An issue's dependencies, told on both ends: `blocked_by_added`, `blocked_by_removed` (the blocked issue's), `blocking_added`, `blocking_removed` (its blocker's), with `blocked_issue` and `blocking_issue` whole                                                       |
@@ -160,7 +152,6 @@ an issue, `"issues.labeled"` that one.
 | `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`; someone forked it                                                                                                                                                                           |
 | `label`, `milestone`                 | The repository's labels: `created`, `edited`, `deleted`; its milestones, `closed` and `opened` too                                                                                                                                                                      |
 | `branch_protection_rule`             | A rule on a branch or a pattern of them: `created`, `edited`, `deleted`                                                                                                                                                                                                 |
-| `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing                                                                                                                                               |
 | `provenance`                         | Ours: a session attached to commits through the API, `session_attached`                                                                                                                                                                                                 |
 | `budget`                             | Ours: `spent`, the budget an agent spends from was used up by its work on an issue here: `budget` (whose it is) and `issue`, with no amounts                                                                                                                            |
 
@@ -217,16 +208,8 @@ an issue, `"issues.labeled"` that one.
 - **A build is heard as whoever began it.** One that runs a fork's code is a stranger's, whoever
   approved it or ran it again.
 - **A push to a fork is heard as a stranger's,** whoever pushed it, when it updates a pull request here.
-- **A change to an issue file is heard as whoever brought it here,** not whoever's name is in it:
-  whoever githost saw push its commit, with what they could do then. A comment githost wrote for
-  someone with a role who can't push is theirs, and a stranger's. A commit from a fork is the pull
-  request's opener's, as a stranger's, whoever merged it, and so is the commit a squash of it makes.
-  When githost can't tell (a branch moved in a way it didn't see), it's whoever moved the branch, as no
-  writer. A commit's author line counts for nothing, since anyone can write one.
 - **What githost itself or a CI job does sets no hook off.**
-- **No loops:** nothing a hook does sets any hook off, in this file or through it: its comments, its
-  commits to issue files, or the builds those commits start (they start builds as any commit does). A
-  build of its commit that someone runs again is theirs, and heard.
+- **No loops:** nothing a hook does sets any hook off, in this file or through it, its comments included.
 - **An issue's text is whoever wrote it, not whoever set the hook off.** When a writer labels a
   stranger's issue, the hook runs, and `e.issue.title` and `e.issue.body` are still the stranger's.
   Match on them, but don't repeat them as if they were yours. The same goes for a comment, a pull
@@ -247,10 +230,7 @@ an issue, `"issues.labeled"` that one.
   whom, and who answers for it:
   `mod needsSteps in acceptance/notes, on issues.labeled by cy · ana answers for it`. The mod's name
   links to `register.ts` at the commit that brought in the version that ran, and whoever answers for it is
-  whoever githost saw push or merge that version, never a commit's author line. On an issue file (an issue that's a
-  file in the repository, numbered as GitHub's issue routes number it), the comment is a file beside
-  it, committed on the default branch by the bot, which needs `contents: write` and is held to that branch's
-  protection as anyone with write is: where it takes only pull requests, the comment is refused. A number
+  whoever githost saw push or merge that version, never a commit's author line. A number
   that's neither a pull request nor an issue, or a write the bot can't make, fails the hook's run, saying so; the hook's other
   effects still apply.
 - **`$.start({goal?, message})`** starts an agent, named in the hook's matcher and never inside the
@@ -265,9 +245,8 @@ an issue, `"issues.labeled"` that one.
 
   `start` is the agent's whole login, `owner/agent`. `goal` is an issue's number in this repository,
   and `message` (at most 4,000 characters) is what the agent reads first. githost writes a line above
-  it saying which hook started it, what happened, and who did it. If that came in a commit (a push, or
-  an issue file), it says the person brought it, not wrote it, since a commit's author line can name
-  anyone. A hook starts at most one agent each time it runs. githost starts it only when all of these
+  it saying which hook started it, what happened, and who did it. If that came in a push, it says the
+  person brought it, not wrote it, since a commit's author line can name anyone. A hook starts at most one agent each time it runs. githost starts it only when all of these
   hold:
   - whoever set the hook off can push here: someone whose role lets them write, on a token or grant
     without `contents: write`, is heard by every hook, but sets off no start;
@@ -306,9 +285,8 @@ an issue, `"issues.labeled"` that one.
   });
   ```
 
-  - `{assignee: globs}` takes the issue's or pull request's assignees (an issue file's are its
-    `assignees:`). `{reviewer: globs}` takes a pull request's requested reviewers, and only events
-    about a pull request take it.
+  - `{assignee: globs}` takes the issue's or pull request's assignees. `{reviewer: globs}`
+    takes a pull request's requested reviewers, and only events about a pull request take it.
   - `globs` is one glob or a list of at most 20, each over a whole login: `acme/*`, `acme/fix-*`,
     `ines/helper`. `*/*` is allowed, but you have to write it, so whoever reviews `register.ts` sees
     the widest set the hook can start. A bare `start: "assignee"` is refused.
@@ -320,8 +298,7 @@ an issue, `"issues.labeled"` that one.
     - it wasn't the agent itself, or an agent above or below it in its own chain. Otherwise agents
       could set each other working in a loop. Two agents made by the same lead aren't each other's
       chain: one can assign the other, and only the 10-an-hour limit and their budgets bound that;
-    - githost knows who did it. An issue file's assignee, added by a commit githost didn't see pushed,
-      starts nothing: assign the agent again.
+    - githost knows who did it.
   - Exactly one counts: githost starts it. None: nothing starts, and the run says why. More than
     one: `$.start({agent: "acme/fixer", message})` picks among them, and without `agent` nothing
     starts and the run lists them.
@@ -332,8 +309,18 @@ an issue, `"issues.labeled"` that one.
     the agent and why: `didn't start an agent: acme/fixer was assigned by sam, who can't push here,
     and only someone who can picks the agent a mod starts`.
 
-- **A notice or a comment doesn't wake a sleeping agent:** an agent hears them when it next pauses or
-  starts.
+- **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
+  is asked to look now, as anyone's @-mention asks. A working one hears it after the step it's on, and an
+  asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
+  - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
+  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs.
+    The run still passes, and says `didn't wake acme/fixer: a hook wakes agents at most 10 times an hour`;
+  - no budget covers it and only mods, or others from outside, are asking: then it waits for a turn something
+    else starts. A mod starts and wakes only agents with a budget. The hook's run doesn't say so, since
+    whether an agent wakes is worked out later, from everything waiting for it.
+
+  Anyone else the comment reaches, such as the issue's author, hears it as they'd hear any comment, and
+  no agent among them wakes for it. A comment doesn't reach the teams it mentions.
 - **`$.log(...)`** lines become the hook's run's message, each as `<hook>: <line>`, since a reaction
   has no `remote:` lines.
 - **All or nothing:** a hook that throws does nothing, and its run records `threw` with the
@@ -347,8 +334,7 @@ an issue, `"issues.labeled"` that one.
   throws from `$` (`$.notify: at most 50 recipients a notice (51 given)`), and the hook does
   nothing. githost checks the same caps again on what comes back from the sandbox.
 - **A build is many events, so it has a limit of its own:** over all of one commit's builds and checks,
-  a hook can notify and comment at most 50 times, and all the hooks together can make 10 comments on
-  issue files. Past that, its runs say so and do nothing.
+  a hook can notify and comment at most 50 times. Past that, its runs say so and do nothing.
 
 ### Who it acts as
 
@@ -364,8 +350,7 @@ export function register(on) {
 
 - **`permissions`** takes `contents`, `issues` and `pull_requests`, each `"read"`, `"write"` or
   `"none"`. One you leave out is `"none"`. A file that declares no `permissions` gets write on all
-  three. A comment on an issue takes `issues: write`; on a pull request, `issues` or `pull_requests`; on
-  an issue file, `contents: write`.
+  three. A comment on an issue takes `issues: write`; on a pull request, `issues` or `pull_requests`.
 - **That's the most a mod can have,** and only in its own repository. It can't be given administration,
   secrets or the making of agents, and it never changes a workflow, `register.ts` or `.githost/config`. A
   file that asks for more is refused when it's pushed or merged, saying what it asked for.
@@ -686,7 +671,6 @@ What's missing, and meant to come:
   again while a stop stands.
 - **A start's limit is the hook's, in one repository.** Nothing yet limits the starts over everything a
   person owns, or refuses an agent whose own helpers have no budget.
-- **A mod's notice or comment wakes no one.** A sleeping agent hears it when it next starts.
 - **A hook can't wake or start whoever set it off.** It starts only the agent its matcher names, or the
   one the event's assignment or review request names, so the agent whose push failed a build isn't
   woken: name a fixer instead, and notify the pusher.

@@ -998,7 +998,7 @@ export async function agentProfile(
           ),
         )
       : Promise.resolve(null),
-    // What it may use, the header's on every tab: its keys and whether it holds the owner's Claude login (2).
+    // What it may use, the header's on every tab: its keys and whether it holds the viewer's Claude login (2).
     readAgentKeys(s, { id: agent.id, ownerId: agent.ownerId }),
     // Its pull requests, open and closed (lib/account/agent-pulls.ts): the overview's
     // open and merged lists. 1, in the repositories the viewer reads.
@@ -1544,6 +1544,8 @@ export type AgentAct =
     }
   /** End its live session, and only that: it isn't suspended. */
   | { readonly kind: "end" }
+  /** Take a person's Claude login back: end its session and turn its Remote Control off, so no later start has it. */
+  | { readonly kind: "release" }
   /** Suspend the agent, with a session or without: from its next request it can't change anything. */
   | { readonly kind: "suspend"; readonly why: string | null }
   /** Lift its suspension, starting no session. */
@@ -1558,7 +1560,7 @@ export interface Acted {
   readonly resumed: boolean;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
-  readonly placed: "computer" | "githost" | null;
+  readonly place: "computer" | "codespace" | null;
   readonly overflowed: "offline" | "full" | null;
   readonly waits: "offline" | "full" | null;
 }
@@ -1578,7 +1580,7 @@ export async function agentAct(
   const none: Acted = {
     resumed: false,
     session: null,
-    placed: null,
+    place: null,
     overflowed: null,
     waits: null,
   };
@@ -1623,7 +1625,7 @@ export async function agentAct(
       return {
         resumed: false,
         session: started.id,
-        placed: started.placed ?? null,
+        place: started.place,
         overflowed: started.overflowed ?? null,
         waits: started.waits ?? null,
       };
@@ -1644,6 +1646,11 @@ export async function agentAct(
     case "end":
       await onAccount(s, "auth stop session", (a) =>
         SessionClient.stopSession(a, ref),
+      );
+      return none;
+    case "release":
+      await onAccount(s, "auth take login back", (a) =>
+        SessionClient.takeLoginBack(a, ref),
       );
       return none;
     case "suspend": {

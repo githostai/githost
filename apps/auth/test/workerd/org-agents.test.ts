@@ -1543,3 +1543,229 @@ describe("setting an organization's agent's grant", () => {
     });
   });
 });
+
+describe("an organization's agent on a member's own machine (requirements §7)", () => {
+  const MACHINE = { id: "0b5e2a4c-6f1d", name: "Studio" };
+  const begin = async (
+    id: number,
+    token: string,
+    machine = MACHINE,
+  ): Promise<string> => {
+    const r = await call(
+      id,
+      await sealFor(id, token),
+      "POST",
+      "/session/machine",
+      {
+        nativeId: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+        machine,
+      },
+    );
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return text(r.body, "session");
+  };
+  const append = async (
+    id: number,
+    token: string,
+    session: string,
+    start: number,
+  ): Promise<unknown> =>
+    (
+      await call(
+        id,
+        await sealFor(id, token),
+        "POST",
+        "/transcripts/" + session + "?start=" + String(start),
+        { a: 1 },
+      )
+    ).body;
+  const asked = async (as: "person" | "stranger"): Promise<unknown> =>
+    field(
+      (await call(ACCOUNTS[as], await signedIn(as), "GET", "/machines")).body,
+      "machines",
+    );
+  const say = async (as: "person" | "stranger", answer: string) =>
+    (
+      await call(
+        ACCOUNTS[as],
+        await signedIn(as),
+        "PUT",
+        "/machines/" + MACHINE.id,
+        { answer },
+      )
+    ).status;
+
+  it("asks the member at the top of its chain, whose answer stops when they leave the organization", async () => {
+    // Only an owner makes the organization's agent; its maker is a member by the time it connects.
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const session = await begin(made.id, made.token);
+    expect(await asked("person")).toMatchObject([
+      { machineId: MACHINE.id, answer: "unasked" },
+    ]);
+    // Not the organization's owner: it isn't their computer.
+    expect(await asked("stranger")).toEqual([]);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      refused: "not-chosen",
+    });
+    expect(await say("person", "githost")).toBe(200);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    // They leave: nothing more goes up, though their own answer still stands.
+    await setMembers("org", ["stranger"], ["stranger"]);
+    expect(await append(made.id, made.token, session, 7)).toEqual({
+      refused: "not-chosen",
+    });
+  });
+
+  it("asks the member who made the token it's connected with, not the one who made the agent", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const theirs = await call(
+      made.id,
+      await signedIn("stranger"),
+      "POST",
+      "/tokens",
+      { ...FINE, name: "laptop" },
+    );
+    expect(theirs.status, JSON.stringify(theirs.body)).toBe(201);
+    const session = await begin(made.id, text(theirs.body, "token"));
+    expect(await asked("stranger")).toMatchObject([
+      { machineId: MACHINE.id, answer: "unasked" },
+    ]);
+    expect(await asked("person")).toEqual([]);
+
+    // Resumed there on the token its maker made, it's the same run, still the same person's to answer.
+    expect(await begin(made.id, made.token)).toBe(session);
+    expect(await asked("person")).toEqual([]);
+    expect(await say("stranger", "githost")).toBe(200);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+  });
+
+  it("lets the member asked read that session, and no other of the agent's, while they're a member", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const theirs = await call(
+      made.id,
+      await signedIn("stranger"),
+      "POST",
+      "/tokens",
+      { ...FINE, name: "laptop" },
+    );
+    expect(theirs.status, JSON.stringify(theirs.body)).toBe(201);
+    const token = text(theirs.body, "token");
+    const session = await begin(made.id, token);
+    expect(await say("stranger", "githost")).toBe(200);
+    expect(await append(made.id, token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    // The same agent on another computer, whose question is its maker's.
+    const other = await begin(made.id, made.token, {
+      id: "7c1d9e3b-2a4f",
+      name: "Laptop",
+    });
+    const read = async (s: string): Promise<number> =>
+      (
+        await call(
+          made.id,
+          await signedIn("stranger"),
+          "GET",
+          "/transcripts/" + s,
+        )
+      ).status;
+    expect(await read(session)).toBe(200);
+    expect(await read(other)).toBe(404);
+
+    // They leave the organization: theirs no longer.
+    await setMembers("org", ["person"], ["person"]);
+    expect(await read(session)).toBe(404);
+  });
+
+  it("takes the person's answer for one agent alone in place of the machine's, theirs alone to give", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    const other = await makeAgent(await signedIn("person"), "ranger");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const session = await begin(made.id, made.token);
+    expect(await say("person", "githost")).toBe(200);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    const choose = async (
+      as: "person" | "stranger",
+      answer: string | null,
+    ): Promise<{ status: number; body: unknown }> =>
+      await call(
+        made.id,
+        await signedIn(as),
+        "PUT",
+        "/machine-choices/" + MACHINE.id,
+        { answer },
+      );
+    const chosen = await choose("person", "machine");
+    expect(chosen.status, JSON.stringify(chosen.body)).toBe(200);
+    expect(chosen.body).toEqual({
+      machineId: MACHINE.id,
+      name: MACHINE.name,
+      transcripts: "machine",
+      choice: "machine",
+    });
+    expect(await append(made.id, made.token, session, 7)).toEqual({
+      refused: "not-chosen",
+    });
+    // Another agent on the same machine still follows the machine's answer.
+    const theirs = await begin(other.id, other.token);
+    expect(await append(other.id, other.token, theirs, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    // Someone not asked about it sees none of it, and can't choose.
+    expect(
+      (
+        await call(
+          made.id,
+          await signedIn("stranger"),
+          "GET",
+          "/machine-choices",
+        )
+      ).body,
+    ).toEqual({ machines: [] });
+    expect((await choose("stranger", "githost")).status).toBe(404);
+    expect(
+      (await call(made.id, await signedIn("person"), "GET", "/machine-choices"))
+        .body,
+    ).toEqual({ machines: [chosen.body] });
+
+    // Taken back, it follows the machine's answer again.
+    const back = await choose("person", null);
+    expect(back.body).toMatchObject({ transcripts: "githost", choice: null });
+    expect(await append(made.id, made.token, session, 7)).toEqual({
+      bytes: 14,
+      final: false,
+    });
+    // Gone from the organization, their choice is no one's to give.
+    await setMembers("org", ["stranger"], ["stranger"]);
+    expect((await choose("person", "githost")).status).toBe(404);
+  });
+
+  it("asks afresh where the same conversation goes on from another machine", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const first = await begin(made.id, made.token);
+    expect(await say("person", "githost")).toBe(200);
+    const second = await begin(made.id, made.token, {
+      id: "7c1d9e3b-2a4f",
+      name: "Laptop",
+    });
+    expect(second).not.toBe(first);
+    expect(await append(made.id, made.token, second, 0)).toEqual({
+      refused: "not-chosen",
+    });
+  });
+});

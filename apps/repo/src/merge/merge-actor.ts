@@ -24,6 +24,7 @@ import { computeNow } from "./merge-compute.ts";
 import * as MergeOps from "./merge-ops.ts";
 import * as MergeSql from "./merge-sql.ts";
 import * as MergePath from "./merge-path.ts";
+import * as MergeReviewers from "./merge-reviewers.ts";
 
 /** Retry a failed sweep after an hour: nothing is lost meanwhile, versions only wait longer. */
 const SWEEP_RETRY_MS = 3_600_000;
@@ -31,6 +32,8 @@ const SWEEP_RETRY_MS = 3_600_000;
 interface MergeComputeMessage {
   readonly type: "merge/compute";
   readonly number: number;
+  /** Compute even when the stored check is for this head and base tip (MergeOps.requestCompute). */
+  readonly fresh?: boolean;
 }
 
 interface MergeBaseMessage {
@@ -56,14 +59,15 @@ type MergeMessage =
   | MergeSweepMessage;
 
 /**
- * merge/compute. May be dropped: its mark is cleared as it starts, so the next cause (a push, a
- * base move) queues another, and a throw (the engine unreachable) leaves the facts unknown.
+ * merge/compute. May be dropped: the next cause (a push, a base move) queues another, one that comes
+ * while it runs included, and a throw (the engine unreachable) leaves the facts unknown.
  */
 async function receiveMergeCompute(
   access: Repo.ContextAccess,
   message: MergeComputeMessage,
 ): Promise<void> {
-  await computeNow(access, message.number);
+  if (message.fresh === true || !MergeOps.isComputed(access, message.number))
+    await computeNow(access, message.number);
   // A queue landing that waited on this (code owners for the base's new tip) goes again.
   MergeQueueOps.computed(access, message.number, Date.now());
 }
@@ -160,11 +164,15 @@ async function receiveMergeAuto(
         );
       return;
     }
+    const reviewers = await MergeReviewers.reviewersToMerge(
+      access,
+      message.number,
+    );
     try {
       MergeQueueOps.enqueue(
         access,
         MergeQueuePath.domainPath,
-        { acting: actingOf(access, enabler), bypass: false },
+        { acting: actingOf(access, enabler), bypass: false, reviewers },
         message.number,
         { expectedHead: pull.headOid },
         Date.now(),
@@ -177,7 +185,15 @@ async function receiveMergeAuto(
     }
     return;
   }
-  const due = MergeOps.attemptDue(access, message.number);
+  if (MergeSql.selectAutoMerge(access.context.sql, message.number) === null) {
+    MergeSql.clearAttempt(access.context.sql, message.number);
+    return;
+  }
+  const due = MergeOps.attemptDue(
+    access,
+    message.number,
+    await MergeReviewers.reviewersToMerge(access, message.number),
+  );
   if (due === null) return;
   const { auto } = due;
   const answer = await enablerOf(access, message.number, pull.baseRef, now);
@@ -276,8 +292,8 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
   },
   "merge/auto": {
     kind: "may-be-dropped",
-    why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, then MergePath's ≤11 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
-    cost: 12,
+    why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
+    cost: 14,
   },
   "merge/sweep": {
     kind: "must-not-be-lost",

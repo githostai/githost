@@ -84,18 +84,26 @@ const detailOf = (text: string): string | null => {
 const by = (who: string | null): string =>
   who === null || who === "" ? "" : " by " + who;
 
-/** The sentence for a cause, with who asked and whether githost is starting it again. */
+/**
+ * Where a session runs: `codespace` in githost's own container (GitHub's word), `computer` on a
+ * person's. Its sentences name it so, and say "its machine" where that isn't known.
+ */
+type Place = "codespace" | "computer";
+
+/** The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. */
 function sentence(
   cause: Cause,
   who: string | null,
   text: string,
   waking: boolean,
+  place: Place | null,
 ): string {
+  const its = "its " + (place ?? "machine");
   switch (cause) {
     case "stopped":
-      return "stopped" + by(who);
+      return "ended" + by(who);
     case "stop-unconfirmed":
-      return "stopped" + by(who) + "; its machine didn't confirm it";
+      return "ended" + by(who) + "; " + its + " didn't confirm it";
     case "retired":
       return "retired" + by(who);
     case "revoked":
@@ -110,8 +118,8 @@ function sentence(
         : "out of Claude usage, and no longer woken by itself";
     case "machine-lost":
       return waking
-        ? "lost contact with its machine; starting it again"
-        : "lost contact with its machine";
+        ? "lost contact with " + its + "; starting it again"
+        : "lost contact with " + its;
     case "fetch-failed":
       return "couldn't fetch its repository";
     case "role-unread":
@@ -125,9 +133,9 @@ function sentence(
     case "never-taken":
       return "couldn't start: its computer was off";
     case "credential":
-      return "its machine isn't signed in to Claude";
+      return its + " isn't signed in to Claude";
     case "disk-full":
-      return "its machine's disk is full";
+      return its + "'s disk is full";
     case "memory-failed":
       return "couldn't restore or save its memory";
     case "turn-refused":
@@ -137,13 +145,13 @@ function sentence(
     case "harness-failed":
       return "stopped unexpectedly";
     case "wake-refused":
-      return "its machine wouldn't wake it";
+      return its + " wouldn't wake it";
     case "start-failed":
       return "couldn't start";
     case "closed":
-      return "closed on its machine";
+      return "closed on " + its;
     case "ended":
-      return "its session ended on its machine";
+      return "its session ended on " + its;
   }
 }
 
@@ -234,7 +242,8 @@ function nextOf(cause: Cause, waking: boolean): Next {
   return waking && !asked && next !== "fund" ? "wait" : next;
 }
 
-function ending(
+function endingAt(
+  place: Place | null,
   cause: Cause,
   who: string | null,
   text: string,
@@ -243,7 +252,7 @@ function ending(
 ): Ending {
   return {
     cause,
-    why: sentence(cause, who, text, waking),
+    why: sentence(cause, who, text, waking, place),
     until: cause === "limit" && waking ? until : null,
     detail: causeRow(cause).asked && text === "" ? null : detailOf(text),
     next: nextOf(cause, waking),
@@ -262,6 +271,8 @@ interface EndingFacts {
   readonly by: string | null;
   /** The cause its runner reported, when it did; null to read its text. */
   readonly cause?: string | null;
+  /** Where it runs (Session.View.place); left out or null where the reader doesn't know. */
+  readonly place?: Place | null | undefined;
 }
 
 /**
@@ -271,6 +282,7 @@ interface EndingFacts {
  */
 function endingOf(f: EndingFacts): Ending | null {
   const reported = isCause(f.cause) ? f.cause : null;
+  const ending = endingAt.bind(undefined, f.place ?? null);
   if (f.state === "ended") {
     const why = f.endedWhy ?? "";
     if (reported !== null)
@@ -339,8 +351,10 @@ function endedOf(
   endedWhy: string | null,
   endedBy: string | null,
   renewedBy: string | null,
+  place: Place | null,
 ): Ending | null {
   return endingOf({
+    place,
     state: "ended",
     endedWhy,
     wakeRefused: null,
@@ -375,6 +389,8 @@ interface MomentFacts {
  */
 function momentEnding(m: MomentFacts): Ending | null {
   const text = m.detail ?? "";
+  // A moment doesn't say where its session ran.
+  const ending = endingAt.bind(undefined, null);
   const fromText = (fallback: Cause, waking = false): Ending =>
     ending(causeOfText(text) ?? fallback, m.by, text, m.until, waking);
   if (m.moment === "waiting") return ending("limit", null, text, m.until, true);
@@ -411,7 +427,7 @@ function momentEnding(m: MomentFacts): Ending | null {
   }
 }
 
-export type { Act, Cause, Ending, EndingFacts, MomentFacts, Next, Told };
+export type { Act, Cause, Ending, EndingFacts, MomentFacts, Next, Place, Told };
 export {
   CAUSES,
   FOLD_AT,

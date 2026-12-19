@@ -56,15 +56,15 @@ import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as RecordSchema from "./record-schema.ts";
 import { rank, type Role } from "../repo/actions.ts";
 import * as RecordSql from "./record-sql.ts";
+import * as RecordTips from "./record-tips.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Record_ from "./record.ts";
 
 const HEADS = "refs/heads/";
-const QUEUE_REFS = "refs/heads/gh-readonly-queue/";
 /** An armed mark older than this may have lost its message: arming again looks for it. */
 const ARM_STALE_MS = 60_000;
 
-type Tips = [string, string][];
+type Tips = RecordTips.Tip[];
 type Who = (a: RecordPeople.GitAuthor) => Record_.Who;
 type PresentFile = Exclude<CodeRecordFile, { deleted: true }>;
 
@@ -114,23 +114,38 @@ function seeking(sql: SqlStorage): boolean {
   );
 }
 
-/** The branch tips a pass reads: at most MAX_TIPS, the merge queue's refs left out. */
-function currentTips(sql: SqlStorage): Tips {
-  return sql
-    .exec<{ name: string; oid: string }>(
-      "SELECT name, oid FROM refs WHERE name >= ? AND name < ? AND substr(name, 1, ?) <> ? ORDER BY name LIMIT ?",
-      HEADS,
-      "refs/heads0",
-      QUEUE_REFS.length,
-      QUEUE_REFS,
-      Record_.MAX_TIPS,
-    )
-    .toArray()
-    .map((r) => [r.name, r.oid]);
+/**
+ * The tips a pass reads (record-tips.ts), and how many branches there are: the default branch, the
+ * branch of each project the last pass found, by the config's pattern, and those moved last.
+ */
+function currentTips(
+  context: Repo.Context,
+): ReturnType<typeof RecordTips.current> {
+  const { sql } = context;
+  const row = RecordSql.selectSummary(sql);
+  const pattern =
+    row === undefined
+      ? null
+      : ((JSON.parse(row.body) as Record_.Stored | null)?.config.branch ??
+        null);
+  const projects =
+    pattern === null
+      ? []
+      : (placesKept(sql)?.projects ?? [])
+          .filter((p) => p !== "")
+          .map(
+            (p) =>
+              HEADS +
+              pattern.replace("{name}", p.slice(p.lastIndexOf("/") + 1)),
+          );
+  return RecordTips.current(sql, [
+    HEADS + context.entity.defaultBranch,
+    ...projects,
+  ]);
 }
 
 /**
- * A branch moved (RefsOps.applyRefs, inside its transaction). Bumps the generation and arms a
+ * Branches moved (`moves`; RefsOps.applyRefs, inside its transaction). Keeps their tips and arms a
  * compute; before the index's first build, keeps the tips this update left, which the build reads.
  * When the default branch's history was rewritten (`rewritten`: a forced move, as far as the push's
  * check knows), the rows' commits may be ones it no longer has: they're forgotten, to be sought
@@ -140,9 +155,10 @@ function refsMoved(
   access: Repo.ContextAccess,
   now: number,
   rewritten: boolean,
+  moves: readonly RecordTips.Move[],
 ): void {
   const { sql } = access.context;
-  RecordSql.bumpGen(sql);
+  RecordTips.moved(sql, moves);
   if (rewritten) {
     RecordSql.forgetCommits(sql);
     RecordSql.metaSet(sql, "issues_from", undefined);
@@ -156,7 +172,11 @@ function refsMoved(
     RecordSql.metaGet(sql, "issues_cursor") === undefined &&
     RecordSql.metaGet(sql, "build_tips") === undefined
   )
-    RecordSql.metaSet(sql, "build_tips", JSON.stringify(currentTips(sql)));
+    RecordSql.metaSet(
+      sql,
+      "build_tips",
+      JSON.stringify(currentTips(access.context).tips),
+    );
   arm(sql, now + Record_.COMPUTE_DELAY_MS, now);
 }
 
@@ -372,6 +392,7 @@ function docOf(
 function shape(
   raw: Extract<CodeRecordAnswer, { config: unknown }>,
   who: Who,
+  branchesTotal: number,
 ): { body: Record_.Stored; projects: RecordSql.StoredProject[] } {
   const parsed = raw.config.parsed;
   const commit = (c: CodeRecordCommit): Record_.Commit => commitOf(c, who);
@@ -415,7 +436,7 @@ function shape(
         behindCapped: b.behind_capped,
         last: commit(b.last),
       })),
-      branchesTotal: raw.branches_total,
+      branchesTotal,
       activity: raw.activity.map(activity),
     },
     projects: raw.projects.map((p) => ({
@@ -1077,7 +1098,7 @@ function tellsOf(
     readonly tell: Map<number, Inbox.Reason>;
     readonly reach: Map<number, Issues.ReachChoice>;
     readonly own: Map<number, NotifyState.Change>;
-    /** Told only by hooks' comments, which wait (IssuesReach.WAITS), so far. */
+    /** Told only by mods' comments, which wait (IssuesReach.waitsFor), so far. */
     readonly waiting: Set<number>;
     comments: number;
     change: NotifyState.Change;
@@ -1157,7 +1178,7 @@ function tellsOf(
         ? null
         : credit(f.changed_by).accountId;
     const entry = entryOf(subject, actor);
-    // A hook's comment waits for each agent's next pause, until something else is told with it.
+    // A mod's comment waits for each agent's next pause, until something else is told with it.
     const waits =
       f.kind === "comment" &&
       IssuesReach.waitsFor(RecordSql.selectCommentReach(sql, f.path));
@@ -1261,8 +1282,10 @@ function tellsOf(
       // A comment githost wrote: how each agent it mentions hears it, as judged then.
       for (const [id, c] of IssuesReach.choicesOf(
         RecordSql.selectCommentReach(sql, f.path),
-      ))
+      )) {
+        entry.waiting.delete(id);
         entry.reach.set(id, c);
+      }
     } else if (was.body !== f.body && entry.rewrote.length < WROTE_MAX) {
       entry.rewrote.push({
         id: RecordSql.commentId(sql, f.path),
@@ -1702,10 +1725,10 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
   const { context } = access;
   const { sql } = context;
   RecordSql.metaSet(sql, "armed", undefined);
-  const g = RecordSql.gen(sql);
+  const g = RecordTips.generation(sql);
+  const { tips: latest, total } = currentTips(context);
   const snap = RecordSql.metaGet(sql, "build_tips");
-  const tips: Tips =
-    snap === undefined ? currentTips(sql) : (JSON.parse(snap) as Tips);
+  const tips: Tips = snap === undefined ? latest : (JSON.parse(snap) as Tips);
   const head = HEADS + context.entity.defaultBranch;
   const ask = issuesAsk(sql, tips, head);
   // Where the index stood when this pass asked. The input gate opens across the engine's await, so
@@ -1743,7 +1766,7 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
       if (
         snap !== undefined &&
         RecordSql.metaGet(sql, "issues_from") !== undefined &&
-        snap !== JSON.stringify(currentTips(sql))
+        snap !== JSON.stringify(currentTips(context).tips)
       )
         context.storage.transactionSync(() => {
           RecordSql.metaSet(sql, "build_tips", undefined);
@@ -1809,14 +1832,14 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
       // rebuild), or the refs moved: look again at the branches as they are.
       if (
         (snap !== undefined &&
-          JSON.stringify(tips) !== JSON.stringify(currentTips(sql))) ||
-        RecordSql.gen(sql) !== g
+          JSON.stringify(tips) !== JSON.stringify(currentTips(context).tips)) ||
+        RecordTips.generation(sql) !== g
       )
         arm(sql, now, now);
       return;
     }
     if ("config" in raw) {
-      const { body, projects } = shape(raw, who);
+      const { body, projects } = shape(raw, who, total);
       RecordSql.putSummary(sql, true, body, g, now);
       RecordSql.replaceProjects(sql, projects);
     }
@@ -1835,13 +1858,14 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
     const building = RecordSql.metaGet(sql, "issues_cursor") !== undefined;
     if (building && snap === undefined)
       RecordSql.metaSet(sql, "build_tips", JSON.stringify(tips));
+    // Read again, since a project this pass found may have a branch that moved too long ago to be sent.
     const caughtUp =
       building ||
-      snap === undefined ||
-      JSON.stringify(tips) === JSON.stringify(currentTips(sql));
+      JSON.stringify(tips) === JSON.stringify(currentTips(context).tips);
     if (!building && snap !== undefined)
       RecordSql.metaSet(sql, "build_tips", undefined);
-    if (building || !caughtUp || RecordSql.gen(sql) !== g) arm(sql, now, now);
+    if (building || !caughtUp || RecordTips.generation(sql) !== g)
+      arm(sql, now, now);
     // Files still without an author: the next pass seeks more, a little later, behind other work.
     else if (seeking(sql)) arm(sql, now + Record_.COMPUTE_DELAY_MS, now);
   });
@@ -2504,6 +2528,7 @@ export {
   changesNoCode,
   issueKeysOf,
   assigneesOf,
+  mentionsOf,
   frontOf,
   quietPaths,
   put,

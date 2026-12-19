@@ -86,54 +86,26 @@ void describe("untilAllPass", () => {
 
 void describe("endCheckFailure", () => {
   const push: Checked = { name: "git push", ok: false, detail: "HTTP 500" };
-  const told = (
-    pushBefore: Checked | undefined,
-    last = [push],
-    leftOut: string[] = [],
-  ) =>
+  const told = (pushBefore: Checked | undefined, last = [push]) =>
     endCheckFailure({
       host: "git.example.com",
       repo: "acme/check",
       commit: "abc123",
       last,
       pushBefore,
-      goBack: [["workers", "deployments", "create", "--versions", '[{"a":1}]']],
-      leftOut,
-      env: { CLOUDFLARE_AUTH_PROFILE: "githost" },
     });
-  const back = `CLOUDFLARE_AUTH_PROFILE=githost pnpm --dir apps/api exec cf workers deployments create --versions '[{"a":1}]'`;
-
-  void it("says to go back, with the commands, when the push worked before the upload", () => {
+  void it("says the deploy most likely broke it when the push worked before the upload", () => {
     const m = told({ name: "git push", ok: true, detail: "" });
-    assert.match(
-      m,
-      /abc123 is live.*\n {2}git push: HTTP 500\nNothing was rolled back/,
-    );
-    assert.match(m, /go back now/);
-    assert.ok(m.includes(back));
-    assert.ok(!m.includes("don't cover"));
+    assert.match(m, /abc123 is live.*\n {2}git push: HTTP 500\n/);
+    assert.match(m, /most likely broke it\.\n.*deploy a fix/);
   });
-  void it("names the Workers the commands leave out, and what to do, before the commands", () => {
-    const m = told(
-      { name: "git push", ok: true, detail: "" },
-      [push],
-      ["gh-repo", "gh-git"],
-    );
-    const warned = m.indexOf("These commands don't cover gh-repo, gh-git:");
-    assert.ok(warned !== -1 && warned < m.indexOf(back));
-    assert.match(m, /leave the instance on two/);
-    for (const worker of ["gh-repo", "gh-git"])
-      assert.ok(m.includes(`cf workers deployments list --worker ${worker}\n`));
-  });
-  void it("doesn't say to go back when the push already failed before it", () => {
+  void it("doesn't blame the deploy when the push already failed before it", () => {
     const m = told({ name: "git push", ok: false, detail: "HTTP 403" });
     assert.match(m, /already failed before the upload \(HTTP 403\)/);
-    assert.ok(!m.includes(back));
+    assert.ok(!m.includes("most likely broke it"));
   });
-  void it("asks for a push by hand first when none was tried before (--resume)", () => {
-    const m = told(undefined);
-    assert.match(m, /No push was tried before the upload/);
-    assert.ok(m.includes(back));
+  void it("asks for a push by hand first when none was tried before", () => {
+    assert.match(told(undefined), /No push was tried before the upload/);
   });
   void it("doesn't blame pushes when only MCP fails", () => {
     const m = told({ name: "git push", ok: true, detail: "" }, [
@@ -141,6 +113,6 @@ void describe("endCheckFailure", () => {
       { name: "MCP write", ok: false, detail: "403 no" },
     ]);
     assert.match(m, /A push works\./);
-    assert.ok(!/go back now/.test(m));
+    assert.ok(!m.includes("most likely broke it"));
   });
 });

@@ -73,6 +73,7 @@ async function world(): Promise<void> {
         renews: null,
         resumes: null,
         metered: false,
+        place: "computer",
       },
       Date.now(),
     );
@@ -629,14 +630,20 @@ describe("usage", () => {
     await report([turn("t1", 1, 1)]);
     expect(await queued()).toEqual([]);
     await goal({ repo: "mona/notes", number: 7 });
+    // The first is told at once.
+    await report([turn("t2", 2, 1)]);
+    expect((await waiting("usage/goal")).every((t) => t <= Date.now())).toBe(
+      true,
+    );
+    await runs(ACCOUNTS.agent, "usage/goal");
     const before = Date.now();
-    await report([turn("t2", 2, 3)]);
-    const first = await waiting("usage/goal");
-    expect(first).toEqual([anyNumber]);
-    expect(first[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
+    await report([turn("t2b", 2, 2)]);
+    const next = await waiting("usage/goal");
+    expect(next).toEqual([anyNumber]);
+    expect(next[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
     await report([turn("t3", 3, 2)]);
-    // It runs five minutes after the first spend it covers, and the next leaves it as it is.
-    expect(await waiting("usage/goal")).toEqual(first);
+    // After that it runs five minutes after the first spend it covers, and the next leaves it as it is.
+    expect(await waiting("usage/goal")).toEqual(next);
     expect(await queued()).toEqual([
       {
         type: "usage/goal",
@@ -652,6 +659,14 @@ describe("usage", () => {
     );
     // With its chain, so it reaches the repository as its own seal would.
     expect(sent.map((s) => s.body)).toEqual([
+      {
+        ownerId: ACCOUNTS.person,
+        chain: [ACCOUNTS.person],
+        budgetId: ACCOUNTS.agent,
+        issue: { number: 7 },
+        microUsd: 20,
+        at: anyNumber,
+      },
       {
         ownerId: ACCOUNTS.person,
         chain: [ACCOUNTS.person],
@@ -738,11 +753,17 @@ describe("usage", () => {
       );
     });
     // Queued once however many reports wait on it, and counted after a goal changes too.
+    // The first is told at once.
+    await report([turn("t2", 2, 1)]);
+    expect((await waiting("usage/cause")).every((t) => t <= Date.now())).toBe(
+      true,
+    );
+    await runs(ACCOUNTS.agent, "usage/cause");
     const before = Date.now();
-    await report([turn("t2", 2, 3)]);
-    const first = await waiting("usage/cause");
-    expect(first).toEqual([anyNumber]);
-    expect(first[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
+    await report([turn("t2b", 2, 2)]);
+    const next = await waiting("usage/cause");
+    expect(next).toEqual([anyNumber]);
+    expect(next[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
     await inAgent(ACCOUNTS.agent, (context) => {
       context.sql.exec(
         "UPDATE Session SET goal = ? WHERE id = 's1'",
@@ -750,7 +771,7 @@ describe("usage", () => {
       );
     });
     await report([turn("t3", 3, 2)]);
-    expect(await waiting("usage/cause")).toEqual(first);
+    expect(await waiting("usage/cause")).toEqual(next);
     expect(await queued()).toEqual([
       {
         type: "usage/cause",
@@ -769,6 +790,14 @@ describe("usage", () => {
       (s) => s.path === "/spend/rule",
     );
     expect(sent.map((s) => s.body)).toEqual([
+      {
+        ownerId: ACCOUNTS.person,
+        budgetId: ACCOUNTS.agent,
+        kind: "mod",
+        rule: "staleStatus",
+        microUsd: 20,
+        at: anyNumber,
+      },
       {
         ownerId: ACCOUNTS.person,
         budgetId: ACCOUNTS.agent,
@@ -910,6 +939,7 @@ describe("the engine's count, for an agent in githost's container", () => {
           renews: null,
           resumes: null,
           metered: true,
+          place: "computer",
         },
         Date.now(),
       );

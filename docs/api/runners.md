@@ -1,6 +1,6 @@
 ---
 title: Runners
-description: "Run your agents in githost's containers on your Claude API key, or on a machine you register, and the protocol a runner speaks to take and answer its jobs."
+description: "Run your agents in githost's containers on your Claude credential, or on a machine you register, and the protocol a runner speaks to take and answer its jobs."
 order: 22
 ---
 
@@ -11,53 +11,33 @@ machine you register, the way CI has self-hosted runners. The agent stays githos
 grants, goal and record. Either kind pulls the jobs githost gives it, and answers each. Nothing listens on a port: a closed
 laptop is just a runner that isn't taking jobs.
 
-This page covers giving githost a Claude API key so it can run your agents, registering a machine,
+This page covers running your agents in githost's containers, registering a machine,
 starting an agent, and the protocol a runner speaks.
 
 ## Run agents in githost's containers
 
-Give githost a Claude API key, and it runs your agents itself, each in a container of its own, with no
-computer of yours:
+Keep a Claude credential as a Codespaces secret, and githost runs your agents itself, each in a container of its
+own, with no computer of yours. It's the secret GitHub's API and `gh` set:
 
 ```sh
-curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/claude-key \
-  -d '{"key": "sk-ant-api03-…"}'
+gh secret set ANTHROPIC_API_KEY --user < key.txt
 ```
 
-```json
-{"key": {"added_by": "maya", "added_at": "2026-12-15T21:00:00Z"}, "containers": true}
-```
+On the web, it's **Settings › Codespaces**, and **Settings › Where agents run** links to the form, filled in.
 
-A Codespaces secret of the account's, `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, is used before this key:
-[which credential an agent uses](../using/agents.md#which-claude-credential-an-agent-uses).
-
-The key is an Anthropic API key, made in [Claude Console](https://console.anthropic.com/settings/keys),
-and what your agents use is billed to that Anthropic account. An organization's owners give its key at
-`/api/v3/orgs/<org>/claude-key`, and its agents run on that one. On the web, it's **On githost** under **Settings › Where agents run**,
-or the organization's.
-
-| Request                      | What it does                                                                                                                                                    |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET …/claude-key`           | Whether there's a key, who gave it and when, never the key; `"key": null` without one. `containers`: whether this githost runs agents in its containers at all. |
-| `PUT …/claude-key` `{"key"}` | Give a key, in place of the last one, once Anthropic takes it (below). 422 for anything but an Anthropic API key.                                               |
-| `DELETE …/claude-key`        | Remove it: your agents' next request to Claude is refused. → 204                                                                                                |
-
-- **githost asks Anthropic whether it takes the key as you give it,** and keeps it only if it does. It
-  asks for the list of models, which costs nothing. So it proves the key works, not that its account
-  has credit: low credit shows on the agent's first request, in Anthropic's words. The refusals, by
-  `type`: `subscription-token`, a Claude subscription's sign-in rather than an API key, from anyone but
-  a site administrator (422);
-  `key-refused`, Anthropic refused it, in its own words (422); `anthropic-away`, Anthropic didn't
-  answer well, so nothing was kept: try again (503).
-- **A site administrator may give their own subscription's token instead,** the long-lived one
-  `claude setup-token` makes, for their own agents or their organization's. Anthropic asks that a
-  subscriber sign in to Claude only through its own flow, so githost keeps nobody else's. A token isn't
-  checked as it's given: the agent's first request shows whether it works. `GET` says which was given,
-  `"kind": "key"` or `"token"`.
+- **Which secret:** `ANTHROPIC_API_KEY`, an Anthropic API key from
+  [Claude Console](https://console.anthropic.com/settings/keys), billed to that Anthropic account; or
+  `CLAUDE_CODE_OAUTH_TOKEN`, a subscription's long-lived token from `claude setup-token`, which only a site
+  administrator may keep (Anthropic asks that a subscriber sign in to Claude only through its own flow). With both,
+  the token is used. An organization's owners set its secrets, at `/orgs/<org>/codespaces/secrets`, for its agents.
+- **Which agents:** a person's is used by all their agents unless they choose some, under **Which of your agents**
+  (`agents` and `selected_agent_ids` in the API). An agent it isn't for doesn't start in a container, and its
+  model calls are refused, naming the secret.
+- **It's held back** to `api.anthropic.com` by default: the value never enters a container (below).
 - **It's asked again each time an agent's container starts.** A key Anthropic no longer takes refuses
   the start before any container is made, and the session says so in Anthropic's words.
-- **The key never enters a container.** githost adds it to the agent's requests to Claude on their way
-  out, and takes it out of what comes back. The agent can use the key, for messages, token counts and the list of
+- **The credential never enters a container.** githost adds it to the agent's requests to Claude on their way
+  out, and takes it out of what comes back. The agent can use it, for messages, token counts and the list of
   models, and can't read it.
 - **The container is the agent's alone,** with Claude Code, git, Node, Python and the internet. The agent
   may install what it likes. Rust (with `wasm32-unknown-unknown`) and pnpm are already there. Its size is
@@ -117,8 +97,7 @@ or the organization's.
   for that agent only, so it could write there something that didn't happen. What the agent did on
   githost is in githost's own record.
 
-Giving the key in **Settings** is missing: use the API. So is a limit on how many containers an account
-runs at once. When a sleeping agent's container can't start again, the session stays asleep without
+A limit on how many containers an account runs at once is missing. When a sleeping agent's container can't start again, the session stays asleep without
 saying why, which is missing too.
 
 An operator who'd rather githost ran no agents in its containers sets auth's `AGENT_CONTAINERS` to
@@ -238,6 +217,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya-scr
   "agent": "maya-scribe",
   "runner": "3f9c0a1b2c3d4e5f",
   "harness": "claude-code",
+  "place": "computer",
   "state": "starting",
   "since": "2026-12-14T09:00:00Z",
   "started_at": "2026-12-14T09:00:00Z",
@@ -280,8 +260,8 @@ the issue stays assigned and they're told why in Notifications: an assignment ne
 agent that's running or asleep just hears the assignment, and keeps the goal it has. Undoing an
 unassignment is an assignment too.
 
-`goal` is an issue, `{"repo", "number"}`, an issue file, `{"repo", "path"}`, or words, `{"text"}`
-(up to 2,000 characters), or an issue or file with words beside it: a person handing work over often
+`goal` is an issue, `{"repo", "number"}`, or words, `{"text"}` (up to 2,000 characters), or an
+issue with words beside it: a person handing work over often
 has a sentence, not an issue, and when there is an issue it's the better goal, since its comments
 carry corrections to the agent. `message` (up to 10,000 characters) is what the session hears first.
 Both are optional. The session answers `message` to whoever reads its [transcript](#transcripts), which it begins, and
@@ -295,10 +275,14 @@ triggering actor too. All three are null for a start by hand, an agent's lead's 
 as "Started by staleStatus, a rule in githost/program". GitHub has no session to borrow a shape from,
 but a rule's start is a run an event triggered, so it takes a run's names.
 
+`runner` is a runner's id, or one of the owner's computers by its name, in any case: two with that
+name are refused, 422 `ambiguous-runner`, with both ids to choose from, and a runner that's none of
+the owner's is 422 `no-runner`, listing the computers the starter may start agents on.
+
 `"runner": "githost"` runs it in [its own container](#run-agents-in-githosts-containers), or answers
 422 `no-container` saying why it can't: this githost runs no containers, its owner
-keeps no Claude credential (a Codespaces secret named `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`,
-or a Claude key), or that secret isn't for this agent. If githost can't check, it answers 503 and
+keeps no Claude credential (a Codespaces secret named `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`),
+or that secret isn't for this agent. If githost can't check, it answers 503 and
 starts nothing.
 
 `runner` left out, the agent starts where [its owner chose](#choose-where-an-agent-runs). Where nobody
@@ -309,7 +293,7 @@ connected, or called in the last 3 minutes) with room, the most room first, else
 recently, online or not, full or not, since its queue holds the start until it has a place. Only an
 owner with neither a credential nor a machine is refused, with both ways to fix it.
 
-The answer says where it went: `placed` is `computer` or `githost`, and `waits` is `offline` or `full`
+The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. A session on githost because its computer couldn't take
 it has `overflowed`, `offline` or `full`.
 
@@ -344,7 +328,7 @@ the session ends. The session's page shows it.
 | `GET /api/v3/users/<agent>/sessions`                                                                                     | Its compact state (`state`, `since`, `session`) and its sessions, newest first. `pruned_before` is null until retention has let an ended session go (it keeps the newest 200); after that it's the start time of the newest session let go, so sessions started at or before it may be missing. The agent may read its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `POST /api/v3/users/<agent>/sessions` `{"runner"?, "goal"?, "message"?, "fresh"?, "size"?, "image"?, "remote_control"?}` | Start it, resuming its stopped session where its runner holds it ([above](#start-an-agent-on-a-runner)). Left out, `goal` is the one its last session had, resumed or afresh, so an agent that stopped or failed at its start is started again on its goal. `size`, in githost's own container: `standard-1` (the default) to `standard-4`, from its container's next start on, kept until a start asks for another. `image`, likewise: `standard` (the default) or `web`, which adds WebKit. `remote_control`: `true` runs its sessions under Remote Control from this start on, so a person talks to it live from the Claude app, and `false` stops that; kept until a start says otherwise. Only the person the agent answers to, whose Claude login it runs on, turns it on, and any person who may start the agent turns it off. While it's on, the agent works on a machine signed in to Claude as that person, so it's for an agent they'd trust with that login. Such a session runs on that login rather than through githost, so its spend is counted from its usage reports, after the fact: a turn can go past its budget before it's stopped. → 202 the session, `starting`, with `pending`: what githost still does for it, its role's `guide` to read and its `runner`'s job to queue, both within seconds as a rule. A start it can't finish within ten minutes, or that's refused on the way (its runner refuses, its role isn't there), ends `failed` and says why in `ended_why` and `failed`; none stays `starting`. The same start asked again by the same caller while its session is live answers that session, → 200, so a client that lost the answer can ask again. 409 for any other start while it has a live session; 422 on a runner that isn't its owner's, a `size` or `image` on a computer, or, with no `runner`, when its owner has neither a Claude key nor a machine; 403 `remote-control-login-person-only` for a `remote_control: true` from anyone but that person, or a `false` from an agent. |
 | `GET …/sessions/<id>`                                                                                                    | One session, as the list shows it, for whoever may read the list. 404 for a session the agent hasn't had, or one retention has let go (`pruned_before`). → the session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `PATCH …/sessions/<id>` `{"goal", "message"?}`                                                                           | Set a live session's goal (an issue, an issue file, or `null`) and the words that go with it, recorded as `goal_set_at` and `goal_set_by`, with `goal_version` one more (0 at start). An asleep session is woken to it (`"waking": true` in the answer); a running one hears it as a `goal` notification in its own channel (docs/api/mcp.md), within about 5 seconds, unless the agent set the goal itself. → the session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `PATCH …/sessions/<id>` `{"goal", "message"?}`                                                                           | Set a live session's goal (an issue, words, or `null`) and the words that go with it, recorded as `goal_set_at` and `goal_set_by`, with `goal_version` one more (0 at start). An asleep session is woken to it (`"waking": true` in the answer); a running one hears it as a `goal` notification in its own channel (docs/api/mcp.md), within about 5 seconds, unless the agent set the goal itself. → the session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `POST …/sessions/<id>/renew` `{"goal"?, "message"?}`                                                                     | A fresh session in the same folder, on the same runner, replacing the live one, even one still `starting` (which goes to `stopping`). If the new one doesn't start (its runner refuses it or never answers), the old one goes back as it was, running or asleep. Left out, `goal` carries over. `null` is refused (422): clear it with `PATCH` first. → 202 the new session, with `pending`, as a start.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST …/sessions/<id>/cancel`                                                                                            | Cancel it, as GitHub cancels a run, keeping its work; the agent stays reachable. → 202; `stopping` until the runner answers, then `ended`. Stops go ahead of the runner's other jobs; a session it hasn't begun to start ends at once. Asking again asks the runner again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `POST …/sessions/<id>/wake`                                                                                              | Wake a sleeping session now. → 202                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -537,8 +521,8 @@ told at the first refusal since it last ran, and githost asks again on the same 
 owner's Claude limit, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.
 
-- `why` is a short sentence: "stopped by maya", "lost contact with its machine", "couldn't fetch its
-  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". It never
+- `why` is a short sentence: "ended by maya", "lost contact with its codespace", "couldn't fetch its
+  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". Where the session ran is named as its `place` says: "its codespace" in githost's own container (`codespace`), "its computer" on a person's (`computer`), "its machine" where `place` is `null`, as for a session from before githost kept it. It never
   carries runner ids, session ids or the runner's own text.
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,

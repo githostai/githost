@@ -63,7 +63,7 @@ const list = (f: Parameters<typeof repoIssuesPath>[1]) => (pull ? repoPullsPath(
 // Its parent and sub-issues (GitHub's): a numbered issue's.
 const parent = "parent" in issue ? issue.parent : undefined;
 const subs = "sub_issues" in issue ? issue.sub_issues : undefined;
-const linked = dependencies !== undefined && (dependencies.blocked_by.length > 0 || dependencies.blocking.length > 0 || dependencies.hidden);
+const linked = dependencies !== undefined && (dependencies.blocked_by.length > 0 || dependencies.blocking.length > 0 || dependencies.elsewhere.blocked_by.length > 0 || dependencies.elsewhere.blocking.length > 0 || dependencies.hidden);
 // An issue's type (a pull request has none).
 const type = "type" in issue ? issue.type : undefined;
 const has = new Set(issue.labels.map((l) => l.name));

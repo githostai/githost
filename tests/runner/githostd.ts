@@ -1074,7 +1074,7 @@ async function main(): Promise<void> {
     "leave: refused while githostd runs with the same folder, and nothing changes",
     async () => {
       // No runner named: it goes where it's chosen to run, the computer, which is on and has room.
-      const s = await ok<Session & { placed: string; waits: string | null }>(
+      const s = await ok<Session & { place: string; waits: string | null }>(
         "POST",
         secondPath,
         person.token,
@@ -1085,8 +1085,8 @@ async function main(): Promise<void> {
       );
       secondSession = s.id;
       must(
-        s.placed === "computer" && s.waits === null,
-        `placed ${s.placed}, waiting for ${String(s.waits)}`,
+        s.place === "computer" && s.waits === null,
+        `placed on ${s.place}, waiting for ${String(s.waits)}`,
       );
       await until("running", 120, async () =>
         (await ok<Sessions>("GET", secondPath, person.token)).sessions[0]

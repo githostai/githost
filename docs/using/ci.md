@@ -94,6 +94,37 @@ then `PATCH` with a `conclusion` and an `output` summary) or as a commit status
 (`POST …/statuses/<sha>` with `state` and `context`). It shows on the pull request as reported by
 that agent. Branch protection can require it by name, unless the name is one githost runs itself.
 
+## Report a deployment
+
+A repository's [Deployments page](repositories.md#deployments) shows what's reported to it. A workflow that
+deploys says so through the [Deployments API](../api/deployments.md), once as it starts and again with how it
+went:
+
+```yaml
+permissions:
+  contents: read
+  deployments: write
+steps:
+  - uses: actions/checkout@v4
+  - run: |
+      id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" -f ref="$GITHUB_SHA" \
+        -f environment=production -f description="Release $GITHUB_RUN_NUMBER" \
+        -F 'required_contexts[]' --jq .id)
+      if ./deploy.sh; then state=success; else state=failure; fi
+      gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+        -f state=$state -f environment_url=https://example.com
+      test $state = success
+    env:
+      GH_TOKEN: ${{ github.token }}
+```
+
+- **`required_contexts[]`, left empty,** skips the check that everything at the commit has passed. Without
+  it, a workflow would be waiting for itself, and githost would refuse the deployment.
+- **A success replaces the one before it** in the same environment, which then shows as inactive and no
+  longer links to the site.
+- **A job's `environment:` doesn't report a deployment yet,** and an environment can't have protection rules
+  yet, such as an approval before deploying.
+
 ## Secrets and forks
 
 Set a repository's secrets under **Settings › Secrets and variables › Actions**, with `gh secret set`, or
@@ -241,12 +272,6 @@ listening once it's on the default branch.
 - **In a public repository nobody has touched for 60 days,** scheduled workflows are turned off.
   Changing the `cron`, or turning the workflow on, starts them again. CI's own runs don't count as
   activity. A new fork's scheduled workflows start turned off too.
-- **Issues kept as files start them too.** In a repository with a `.githost/` directory that's every
-  issue, however it's opened. Each commit that changes an issue's or a comment's file is GitHub's
-  action on it: `opened`, `edited` (its title or text), `closed`, `reopened`, `labeled`, `unlabeled`,
-  `assigned`, `unassigned`; the issue's file deleted, `deleted`, as whoever brought the push that deleted
-  it; a comment file added, `issue_comment` `created`. The actor is whoever pushed that commit, never the
-  author it names. A comment's file edited or deleted sends nothing yet.
 
 To turn a workflow off or on: `PUT …/actions/workflows/<file>/disable` and `/enable`. While it's
 off nothing starts it, pushes included.
@@ -510,8 +535,6 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   live there), `actions` and `metadata`. GitHub's other scopes (`packages`, `id-token`,
   `deployments`, ...) grant nothing here; no job token can reach secrets, webhooks or
   administration.
-- It works on issues kept as files as it does on numbered ones: it can comment on, label, open and
-  close them, as `github-actions[bot]`.
 - It can't create or change a file in `.github/workflows/`, whatever `permissions:` gives it, as on
   GitHub, nor `.githost/register.ts`, the hooks that judge pushes, nor `.githost/config`, the
   repository's own settings (as on GitHub, changing them takes `administration`): not with a push, a commit through the API, or a merge. Merging a branch whose workflow
@@ -521,9 +544,8 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   A `pull_request_target` run is the repository's own, and gets what its `permissions:` ask for.
 - Within those permissions it opens, edits and labels issues and pull requests, comments, requests reviews,
   makes releases and their assets, commits files, reports checks and statuses, and re-runs or
-  cancels runs, through `gh`, `/api/v3` or `/api/graphql`. Where a repository keeps
-  [issues as files](../program/issues.md), `issues: write` is still all an issue or a comment takes: githost
-  commits it, as `github-actions[bot]`.
+  cancels runs, through `gh`, `/api/v3` or `/api/graphql`. It does all of that as
+  `github-actions[bot]`.
 - It is no account, so it does nothing that takes one: it gets GitHub's 403, "Resource not
   accessible by integration", for approving or requesting changes on a pull request,
   reacting, `GET /user`, notifications, and anything of an account's or organization's. Unlike

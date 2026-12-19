@@ -13,7 +13,7 @@ import type { Miniflare } from "miniflare";
 import type * as Playwright from "playwright-core";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, before, describe, test, type TestContext } from "node:test";
+import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext } from "playwright-core";
@@ -367,7 +367,7 @@ before(async () => {
   const deadline = Date.now() + 60_000;
   for (;;) {
     try {
-      // A page that makes no call: served whatever is still pending (src/lib/pending-pages.ts).
+      // A page that makes no call.
       const res = await fetch(`${base}/manifest.webmanifest`);
       if (res.ok) break;
     } catch {}
@@ -416,19 +416,14 @@ after(async () => {
   rmSync(state, { recursive: true, force: true, maxRetries: 3 });
 });
 
-/**
- * The route pattern of `path` when web doesn't serve it yet (the middleware's x-githost-pending:
- * a page still written against the gateway, src/lib/pending-pages.ts), else undefined. A test of a
- * pending page skips, naming it, and runs again once its area is ported.
- */
-async function pendingAt(path: string): Promise<string | undefined> {
-  // As the pages here are visited: signed in (a stranger at / gets the front page instead).
+/** The status `path` answers a signed-in reader, unredirected. */
+async function statusAt(path: string): Promise<number> {
   const res = await fetch(base + path, {
     headers: { cookie: `githost_session=${SESSION}` },
     redirect: "manual",
   });
   await res.body?.cancel();
-  return res.headers.get("x-githost-pending") ?? undefined;
+  return res.status;
 }
 
 /**
@@ -457,16 +452,8 @@ async function failRead(
   assert.equal(res.status, 204);
 }
 
-/** Skip `t` when `path` is pending; true when it did. */
-async function skipPending(t: TestContext, path: string): Promise<boolean> {
-  const p = await pendingAt(path);
-  if (p !== undefined) t.skip(`pending: ${p}`);
-  return p !== undefined;
-}
-
 void describe("server rendering", () => {
-  void test("Home: what comes first, then what's ready for you by one rule with /agents, then what each agent said", async (t) => {
-    if (await skipPending(t, "/")) return;
+  void test("Home: what comes first, then what's ready for you by one rule with /agents, then what each agent said", async () => {
     const res = await fetch(`${base}/`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
@@ -539,8 +526,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(html, /Couldn’t read/);
   });
 
-  void test("Home: a read of the viewer's own agents that fails says so in its place, never that they're silent or absent", async (t) => {
-    if (await skipPending(t, "/")) return;
+  void test("Home: a read of the viewer's own agents that fails says so in its place, never that they're silent or absent", async () => {
     const home = async () => {
       const res = await fetch(`${base}/`, {
         headers: { cookie: `githost_session=${SESSION}` },
@@ -579,8 +565,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn’t read/);
   });
 
-  void test("an agent's page says it couldn't read what the agent is on, never that it has nothing to say (githost#135)", async (t) => {
-    if (await skipPending(t, "/agents/ada/builder-1")) return;
+  void test("an agent's page says it couldn't read what the agent is on, never that it has nothing to say (githost#135)", async () => {
     const get = async (path: string) =>
       (
         await fetch(`${base}${path}`, {
@@ -614,8 +599,7 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("an agent's page reads auth, its home and the merged reads; it's revoked behind a confirmation, and its tokens are managed in Settings", async (t) => {
-    if (await skipPending(t, "/agents/ada/builder-1")) return;
+  void test("an agent's page reads auth, its home and the merged reads; it's revoked behind a confirmation, and its tokens are managed in Settings", async () => {
     const as = (session: string) => ({ cookie: `githost_session=${session}` });
     const get = (path: string, session = SESSION) =>
       fetch(`${base}${path}`, { headers: as(session), redirect: "manual" });
@@ -624,8 +608,8 @@ void describe("server rendering", () => {
     // The directory, then its Account, tree, sessions, budget, tokens, runners, repositories and
     // activity together, with what a stop put down (its home answers 404 when it isn't stopped),
     // then names and repositories, then which the viewer reads; and the shell. Its stream is read
-    // beside its activity (program#379), and what it may use (its keys, its owner's Claude login) 2,
-    // and what its statuses name 1 (tests/web/budget.ts says when it goes back to 20).
+    // beside its activity (program#379), and what it may use (its keys, the viewer's Claude login) 2,
+    // and what its statuses name 1.
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 21);
     const page = await res.text();
     // First, what it's on: its newest status as it wrote it, what it points to and when, and its
@@ -684,7 +668,7 @@ void describe("server rendering", () => {
     // Who else reads a message: everyone above it, by name, the viewer left out.
     assert.match(
       on,
-      /Only you and builder-1 can read this\.|Only you, builder-1, [^<.]+ can read this\./,
+      /Only you and builder-1 can read this\.|Only you, builder-1[^<.]* and [^<.]+ can read this\./,
     );
     assert.match(on, /value="message"[^>]*>[\s\S]*?Send/);
     assert.match(on, /name="number" value="3"/);
@@ -749,7 +733,8 @@ void describe("server rendering", () => {
       await get("/agents/ada/builder-1?confirm=release")
     ).text();
     assert.match(release, /Take your Claude login back from builder-1\?/);
-    assert.match(release, /name="action" value="stop"/);
+    assert.match(release, /name="action" value="release"/);
+    assert.match(release, /turns Remote Control off for it/);
     // Starting it asks for no key: with no credential kept, it says where to set the secret, in a tab of its own.
     const start = await (
       await get("/agents/ada/builder-1?tab=sessions&start")
@@ -931,7 +916,6 @@ void describe("server rendering", () => {
   });
 
   void test("Stop stops an agent everywhere, its page says what that did and why, and Start it again lifts it (githost#146)", async (t) => {
-    if (await skipPending(t, "/agents/ada/builder-1")) return;
     const headers = { cookie: `githost_session=${SESSION}` };
     const post = (form: Record<string, string>) =>
       fetch(`${base}/agents/ada/builder-1`, {
@@ -1048,8 +1032,7 @@ void describe("server rendering", () => {
     assert.notEqual(stop.status, 200);
   });
 
-  void test("Who started whom: each agent under the one that started it, its words whole, what it's on only where the viewer reads it", async (t) => {
-    if (await skipPending(t, "/agents/tree")) return;
+  void test("Who started whom: each agent under the one that started it, its words whole, what it's on only where the viewer reads it", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     // The Agents page leads to it.
     assert.match(
@@ -1110,8 +1093,7 @@ void describe("server rendering", () => {
     assert.match(await stale.text(), />builder-1</);
   });
 
-  void test("a person creates an organization they own, and a refused name is the form's error", async (t) => {
-    if (await skipPending(t, "/organizations/new")) return;
+  void test("a person creates an organization they own, and a refused name is the form's error", async () => {
     const cookie = `githost_session=${SESSION}`;
     const create = (login: string, extra: Record<string, string> = {}) =>
       fetch(`${base}/organizations/new`, {
@@ -1161,8 +1143,7 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("signed out, a repository the API refuses is not found; other pages redirect to sign-in", async (t) => {
-    if (await skipPending(t, "/acceptance/atlas")) return;
+  void test("signed out, a repository the API refuses is not found; other pages redirect to sign-in", async () => {
     // The mock answers every signed-out API call 401, as the gateway does for a private repository.
     const repo = await fetch(`${base}/acceptance/atlas`, {
       redirect: "manual",
@@ -1216,8 +1197,7 @@ void describe("server rendering", () => {
     assert.match(html, /go straight back to issue #7 in acceptance\/atlas\./);
   });
 
-  void test("a repository's front pages list who is added directly, with their limits", async (t) => {
-    if (await skipPending(t, "/acceptance/atlas")) return;
+  void test("a repository's front pages list who is added directly, with their limits", async () => {
     for (const path of ["/acceptance/atlas", "/acceptance/atlas/tree"]) {
       const res = await fetch(`${base}${path}`, {
         headers: { cookie: `githost_session=${SESSION}` },
@@ -1237,8 +1217,7 @@ void describe("server rendering", () => {
     }
   });
 
-  void test("signed out, a profile shows what's public about a person, an organization or an agent, whatever they own; a login that names none is not found", async (t) => {
-    if (await skipPending(t, "/grace")) return;
+  void test("signed out, a profile shows what's public about a person, an organization or an agent, whatever they own; a login that names none is not found", async () => {
     const get = (path: string) =>
       fetch(`${base}${path}`, { redirect: "manual" });
     // A person with a public repository: their profile and that repository, at /<login> as at
@@ -2334,14 +2313,14 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("the Overview and /tree are served, not pending, and a root asked at a ref goes to /tree", async () => {
+  void test("the Overview and /tree are served, and a root asked at a ref goes to /tree", async () => {
     for (const p of [
       "/acceptance/atlas",
       "/acceptance/empty-repo",
       "/acceptance/atlas/tree",
       "/acceptance/atlas/tree?ref=refs/heads/main&path=src",
     ])
-      assert.equal(await pendingAt(p), undefined, p);
+      assert.ok((await statusAt(p)) < 400, p);
     const res = await fetch(`${base}/acceptance/atlas?ref=v0.1`, {
       headers: { cookie: `githost_session=${SESSION}` },
       redirect: "manual",
@@ -2696,14 +2675,14 @@ void describe("server rendering", () => {
     assert.equal(res.headers.get("x-githost-web-subrequests"), "1");
   });
 
-  void test("the ref log and compare are served, not pending", async () => {
+  void test("the ref log and compare are served", async () => {
     for (const p of [
       "/acceptance/atlas/activity",
       "/acceptance/atlas/activity?ref=refs/heads/main&before=40",
       "/acceptance/atlas/compare",
       "/acceptance/atlas/compare?base=main&head=topic/000",
     ])
-      assert.equal(await pendingAt(p), undefined, p);
+      assert.ok((await statusAt(p)) < 400, p);
   });
 
   void test("compare between two branches: where they stand, the form, its commits and files", async () => {
@@ -4335,7 +4314,7 @@ void describe("server rendering", () => {
     assert.equal(made.status, 200);
     assert.match(await made.text(), /ghn_shownonce/);
     // identify, the unread count, auth's register, and its queue constructed (the stand-in refuses
-    // a wrong owner or id), and the Claude key the page shows beside the runners.
+    // a wrong owner or id), and whether this githost runs containers.
     assert.equal(made.headers.get("x-githost-web-subrequests"), "7");
     // A new capacity is the queue's too, so lowering it bites.
     const sized = await post("/settings/runners/r1", {
@@ -5359,7 +5338,8 @@ void describe("server rendering", () => {
     const newest = await (
       await get("/agents/ada/builder-1/sessions/s3?latest=1")
     ).text();
-    assert.match(newest, /The newest words\./);
+    // Its words are drawn, with a goal in a repository or without one.
+    assert.match(newest, /<p>The <strong>newest<\/strong> words\.<\/p>/);
     assert.match(
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
@@ -6226,6 +6206,19 @@ void describe("server rendering", () => {
       ),
       /done=release\/\* is protected\./,
     );
+    // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
+    assert.match(fresh, /name="block-creations"(?![^>]*\bchecked\b)[^>]*>/);
+    assert.match(fresh, /commits nobody has reviewed/);
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["action", "lands"],
+          ["lands", "1"],
+          ["block-creations", "on"],
+        ]),
+      ),
+      /done=release\/\* is protected\./,
+    );
   });
 
   void test("a repository's Access settings read and change its owner's Tenant: grants, invitations, teams", async () => {
@@ -6796,8 +6789,7 @@ void describe("server rendering", () => {
     assert.equal(res.headers.get("location"), "/");
   });
 
-  void test("cross-origin form posts are refused", async (t) => {
-    if (await skipPending(t, "/acceptance/atlas/pull/2")) return;
+  void test("cross-origin form posts are refused", async () => {
     const res = await fetch(`${base}/acceptance/atlas/pull/2`, {
       method: "POST",
       body: new URLSearchParams({ action: "merge" }),
@@ -6811,8 +6803,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 403);
   });
 
-  void test("review actions post, then redirect with the outcome", async (t) => {
-    if (await skipPending(t, "/acceptance/atlas/pull/2")) return;
+  void test("review actions post, then redirect with the outcome", async () => {
     const post = (id: number, body: Record<string, string>) =>
       fetch(`${base}/acceptance/atlas/pull/${id}`, {
         method: "POST",
@@ -7041,8 +7032,6 @@ void describe("axe in jsdom (structure, names, ARIA; no layout, so contrast is c
     const { JSDOM, VirtualConsole } = require("jsdom") as Jsdom;
     const failures: string[] = [];
     for (const [path, heading, who] of PAGES) {
-      // A page web doesn't serve yet: its area isn't ported (src/lib/pending-pages.ts).
-      if ((await pendingAt(path)) !== undefined) continue;
       const res = await fetch(base + path, {
         headers: cookiesOf(who),
       });
@@ -7151,8 +7140,6 @@ void describe("in a browser", () => {
         const joiningPage = await joining.newPage();
         const failures: string[] = [];
         for (const [path, heading, who] of PAGES) {
-          // A page web doesn't serve yet: its area isn't ported (src/lib/pending-pages.ts).
-          if ((await pendingAt(path)) !== undefined) continue;
           const page =
             who === "signed out"
               ? signedOutPage
@@ -7224,7 +7211,6 @@ void describe("in a browser", () => {
     }
 
   void test("keyboard: the first Tab reaches a visible skip link that moves focus to the content", async (t) => {
-    if (await skipPending(t, "/acceptance/atlas")) return;
     if (browser === undefined) return t.skip(browserError);
     const ctx = await signedIn("light");
     const page = await ctx.newPage();
@@ -7250,7 +7236,6 @@ void describe("in a browser", () => {
   });
 
   void test("the activity island hydrates and polls the merged feed's tail", async (t) => {
-    if (await skipPending(t, "/activity")) return;
     if (browser === undefined) return t.skip(browserError);
     const ctx = await signedIn("light");
     const page = await ctx.newPage();

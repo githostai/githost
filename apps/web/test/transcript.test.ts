@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  deliveryOf,
   HOLD_BYTES,
   holds,
   ownAct,
@@ -252,6 +253,16 @@ void test("a command its person typed with ! is shown, and that its output isn't
     texts("<local-command-stderr>heron</local-command-stderr>"),
     [],
   );
+});
+
+void test("a delivery's messages keep their sender and words, dated or under a heading", () => {
+  const d = deliveryOf(
+    "githost delivery 0a1b: 2 messages for you.\n- Message from ana (your person), sent just now (Dec 18, 3:19 PM UTC):\n  > Go.\nWhile you were away (some of this may be settled by now: check before acting on it):\n- Message from acme/bo (agent) (meant for acme/wren, now retired, so it comes to you), sent 6 hours ago (Dec 18, 9:14 AM UTC):\n  > Hold.",
+  );
+  assert.deepEqual(d?.parts, [
+    { kind: "message", from: "ana", who: "your person", text: "Go." },
+    { kind: "message", from: "acme/bo", who: "agent", text: "Hold." },
+  ]);
 });
 
 void test("the conversation: the brief without the runner's instructions, deliveries by who sent them, no machinery", () => {

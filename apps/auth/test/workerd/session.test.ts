@@ -367,6 +367,7 @@ function endedSession(context: Account.Context, id: string, at: number): void {
       renews: null,
       resumes: null,
       metered: false,
+      place: "computer",
     },
     at,
   );
@@ -1168,6 +1169,29 @@ describe("starting", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "resume", resumes: second, native_id: "n-" + second },
     });
+  });
+
+  it("starts on a computer named by its name, resumes there by name, and refuses a name that's none of the owner's, listing theirs", async () => {
+    await world();
+    const first = await started({ runner: "Laptop" });
+    expect(await newest()).toMatchObject({
+      id: first,
+      runner: "r1",
+      place: "computer",
+    });
+    await move(moveOf(first, 1, "running"));
+    expect(
+      (await call(AGENT, await seal("person"), "DELETE", "/session", null))
+        .status,
+    ).toBe(204);
+    await move(moveOf(first, 2, "ended", { why: "stopped" }));
+    const unknown = await start({ runner: "studio" });
+    expect(unknown.status).toBe(422);
+    expect(unknown.body).toMatchObject({ type: "no-runner" });
+    expect(text(unknown.body, "message")).toContain("laptop (r1)");
+    const resumed = await start({ resume: true, runner: " LAPTOP " });
+    expect(resumed.status).toBe(202);
+    expect(resumed.body).toMatchObject({ resumes: first, runner: "r1" });
   });
 
   it("puts a renewed session back to work when its runner never answered the renewal, unless it was stopped since", async () => {
@@ -2542,6 +2566,7 @@ describe("goal and role", () => {
               renews: null,
               resumes: null,
               metered: false,
+              place: "computer",
               chosen: runs as { model: string; effort: string },
             },
             1,
@@ -3059,13 +3084,13 @@ describe("goal and role", () => {
       "PUT",
       "/session/goal",
       {
-        goal: { repo: "mona/site", path: "issues/next.md" },
+        goal: { repo: "mona/site", number: 8 },
         message: "this next",
       },
     );
     expect(set.status).toBe(200);
     expect(set.body).toMatchObject({
-      goal: { repo: "mona/site", path: "issues/next.md" },
+      goal: { repo: "mona/site", number: 8 },
       message: "this next",
       goalSetBy: ACCOUNTS.person,
       goalVersion: 1,
@@ -3082,6 +3107,19 @@ describe("goal and role", () => {
       message: null,
     });
     expect(await jobs()).toHaveLength(count);
+  });
+
+  it("refuses a goal that names a file: an issue goes by its number", async () => {
+    await world();
+    await started();
+    const refused = await call(
+      AGENT,
+      await seal("person"),
+      "PUT",
+      "/session/goal",
+      { goal: { repo: "mona/site", path: "issues/next.md" }, message: null },
+    );
+    expect(refused.status).toBe(422);
   });
 
   it("a goal or role set by another is a line in the agent's Inbox, sent from its queue after the request", async () => {
@@ -3103,7 +3141,7 @@ describe("goal and role", () => {
       await seal("person"),
       "PUT",
       "/session/goal",
-      { goal: { repo: "mona/site", path: "issues/next.md" }, message: null },
+      { goal: { repo: "mona/site", number: 8 }, message: null },
     );
     expect(set.status).toBe(200);
     // Not in the request: queued, and sent when the agent's queue runs.
@@ -3116,7 +3154,7 @@ describe("goal and role", () => {
         subject: {
           type: "Session",
           id,
-          title: "Goal: mona/site:issues/next.md",
+          title: "Goal: mona/site#8",
           url: "/agents/mona/scout",
         },
         reason: "goal",
@@ -3126,7 +3164,7 @@ describe("goal and role", () => {
         watch: null,
         state: {
           v: 1,
-          now: { goal: "mona/site:issues/next.md" },
+          now: { goal: "mona/site#8" },
           was: { goal: "mona/site#7" },
         },
         look: false,
@@ -3988,6 +4026,41 @@ describe("a session's moments, for its supervisors", () => {
       ["started", null],
       ["ended", ACCOUNTS.person],
     ]);
+  });
+
+  it("open, when it can't use its Claude login, a page where whoever hears can put it right", async () => {
+    await world();
+    const opens = async (): Promise<unknown> => {
+      const id = await started();
+      await move(moveOf(id, 1, "ended", { why: "failed: Not logged in" }));
+      const last = (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      )
+        .filter((s) => s.path === "/deliver")
+        .at(-1);
+      const subject: unknown = Reflect.get(Object(last?.body), "subject");
+      expect(subject).toMatchObject({
+        title: "mona/scout can't use your Claude login",
+      });
+      return Reflect.get(Object(subject), "url");
+    };
+    expect(await opens()).toBe("/settings/runners");
+    // It answers to someone other than its owner, as an organization's does: they may not be one of its owners.
+    const answersTo = (id: number) =>
+      inAccount(AGENT, (c) =>
+        c.sql.exec("UPDATE AgentTree SET chain = ?", JSON.stringify([id])),
+      );
+    await answersTo(ACCOUNTS.stranger);
+    expect(await opens()).toBe("/agents/mona/scout?tab=sessions&start=1");
+    await answersTo(ACCOUNTS.person);
+    // Under Remote Control it's their own login, kept as their own secret.
+    await inAccount(AGENT, (c) => {
+      SessionSql.setRemoteControl(c.sql, AGENT, {
+        by: ACCOUNTS.person,
+        at: Date.now(),
+      });
+    });
+    expect(await opens()).toBe("/settings/codespaces");
   });
 
   it("are a start that failed, or an end nobody asked for, and its maker hears", async () => {
@@ -5876,6 +5949,7 @@ describe("retention", () => {
           renews: null,
           resumes: null,
           metered: false,
+          place: "computer",
         },
         1,
       );
@@ -6500,9 +6574,11 @@ describe("each route's calls, within its row", () => {
       // Not made here: the directory's (D1), an agent with no budget of its own asking its chain
       // again for the budget above (at most 7, counted in spend.test.ts), and an agent recasting
       // reading its own grant (1, #236): a deputy agent's worst is its check (2), that, and the guide's.
+      // Nor one that runs on githost when its computer is off or full, asking that computer's queue and
+      // its owner for the container (2, place.test.ts).
       const d1 =
         {
-          "POST /session": 2 + 7,
+          "POST /session": 2 + 7 + 2,
           "POST /session/wake": 7,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;
