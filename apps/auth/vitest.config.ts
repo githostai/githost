@@ -10,6 +10,7 @@ import { COMPATIBILITY_DATE } from "../../config/worker-config.ts";
 import { fakeClient } from "./test/fake-client.ts";
 import { fakeGitHub } from "./test/fake-github.ts";
 import { fakeStripe } from "./test/fake-stripe.ts";
+import { testsTurn } from "../../scripts/turns.ts";
 
 const keys = makeKeys();
 
@@ -32,6 +33,8 @@ const directoryMigrations = await readD1Migrations(
 
 /** auth's own D1 `signin` schema, applied the same way. */
 const signinMigrations = await readD1Migrations("migrations/d1-signin");
+
+await testsTurn();
 
 export default defineConfig({
   test: {
