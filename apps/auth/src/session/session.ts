@@ -497,6 +497,14 @@ interface SessionDetail extends SessionView {
   readonly renewedBy: SessionRenewedBy | null;
 }
 
+/** One session read by its id, with who deleted its transcript for good and when; null where nobody did. */
+interface SessionById extends SessionDetail {
+  readonly transcriptDeleted: {
+    readonly at: number;
+    readonly by: number;
+  } | null;
+}
+
 interface SessionList {
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
@@ -1380,6 +1388,7 @@ export type {
   SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
+  SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,
   SessionUsage,

@@ -202,11 +202,11 @@ function busy(sql: SqlStorage): number {
     .one().n;
 }
 
-/** Starts queued for a place, not taken yet. */
+/** Starts queued for a place, not taken yet. `state != 'done'` is said so the open jobs' index is read, not every job. */
 function countWaiting(sql: SqlStorage): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT count(*) AS n FROM jobs WHERE state = 'queued' AND kind IN ('start', 'resume')",
+      "SELECT count(*) AS n FROM jobs WHERE state != 'done' AND state = 'queued' AND kind IN ('start', 'resume')",
     )
     .one().n;
 }

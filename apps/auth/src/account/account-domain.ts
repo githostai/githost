@@ -72,6 +72,7 @@ import * as TreeDomain from "../tree/tree-domain.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
 import * as BudgetMoneyOps from "../budget/budget-money-ops.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
+import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StreamSql from "../stream/stream-sql.ts";
 import * as UsageDomain from "../usage/usage-domain.ts";
@@ -254,6 +255,9 @@ class AccountDomain extends DurableObject<Env> {
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
     switch (key) {
+      case "POST /pitr/ended":
+        BudgetSpendOps.endRuns(context);
+        return new Response(null, { status: 204 });
       case "GET /":
         return await this.getAccount(access);
       case "PATCH /":

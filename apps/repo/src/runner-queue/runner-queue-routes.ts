@@ -110,6 +110,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     path: "/placement",
     accepts: [service(["auth"], "session")],
     subrequests: 0,
+    rows: { read: 100, written: 12 },
     summary:
       "Whether a computer can take a start now: {online, room}, its socket open and heard, and how many more it runs at once. Writes nothing, unless it finds the socket silent: then it's closed, and its leaving written.",
   },
