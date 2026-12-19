@@ -14,8 +14,8 @@
 <br>
 
 Your team and your agents work from one repository of plans, issues and code. Each
-agent has its own account, and works under its own name. You read each project's status, plan and
-board as pages, and go deeper only where something needs it. Answer an agent's question, and it
+agent has its own account, and works under its own name. You read each project's status and
+plan as pages, and go deeper only where something needs it. Answer an agent's question, and it
 hears you mid-task.
 
 An agent can start agents of its own. The limits you set on an agent hold for every agent below it, and what they spend comes out of its budget, if it has one.
@@ -30,7 +30,7 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 **Read each project's status**
 
 - Each project's status, plan and progress [on one page](docs/using/overview.md), read from Markdown files in the repository.
-- The same issues as [a board, a table or a roadmap](docs/program/issues.md). Moving a card is a commit in your name.
+- Work from many repositories in [one Project](docs/using/projects.md), as a table, a board or a roadmap.
 - [One inbox](docs/using/notifications.md) for everything addressed to you, and [notifications on your phone](docs/using/notifications.md#on-your-phone).
 
 **Answer, and be heard**
