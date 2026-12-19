@@ -115,7 +115,7 @@ void describe("backupEgress", () => {
       return Promise.resolve(next);
     };
     const start = await backupEgress(
-      new Request("http://githost.internal/api/repos/o%2Fr/export", {
+      new Request("http://githost.internal/api/repos/o/r/export", {
         method: "POST",
         body: "{}",
       }),
@@ -127,7 +127,7 @@ void describe("backupEgress", () => {
     assert.equal(await start.text(), page);
     const object = await backupEgress(
       new Request(
-        "http://githost.internal/api/repos/o%2Fr/export/1/object?path=p",
+        "http://githost.internal/api/repos/o/r/export/1/object?path=p",
       ),
       h.to,
     );
@@ -138,7 +138,7 @@ void describe("backupEgress", () => {
   void it("passes an export's start and deletion, with its body", async () => {
     const h = harness();
     await backupEgress(
-      new Request("http://githost.internal/api/repos/o%2Fr/export", {
+      new Request("http://githost.internal/api/repos/o/r/export", {
         method: "POST",
         body: "{}",
         headers: { "content-type": "application/json" },
@@ -146,7 +146,7 @@ void describe("backupEgress", () => {
       h.to,
     );
     await backupEgress(
-      new Request("http://githost.internal/api/repos/o%2Fr/export/1", {
+      new Request("http://githost.internal/api/repos/o/r/export/1", {
         method: "DELETE",
       }),
       h.to,
@@ -181,13 +181,13 @@ void describe("backupEgress", () => {
       new Request("http://githost.internal/api/../o/r/git-upload-pack"),
     );
     await refused(
-      new Request("http://githost.internal/api/repos/o%2Fr", {
+      new Request("http://githost.internal/api/repos/o/r", {
         method: "PATCH",
         body: "{}",
       }),
     );
     await refused(
-      new Request("http://githost.internal/api/repos/o%2Fr", {
+      new Request("http://githost.internal/api/repos/o/r", {
         method: "PUT",
         body: "{}",
       }),

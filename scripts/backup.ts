@@ -591,7 +591,8 @@ export function shapeOf(bytes: Buffer): string {
   return `${parse}, first NUL ${nul < 0 ? "none" : `at byte ${String(nul)}`}, first invalid UTF-8 ${bad < 0 ? "none" : `at byte ${String(bad)}`}`;
 }
 
-const repoPath = (full: string) => `/api/repos/${encodeURIComponent(full)}`;
+const repoPath = (full: string) =>
+  `/api/repos/${full.split("/").map(encodeURIComponent).join("/")}`;
 
 /**
  * How often an export's manifest is read while its objects download. The server keeps a snapshot
@@ -1888,7 +1889,6 @@ export async function regrant(
     (r[k] ?? null) === null ? null : text(r, k);
   const where = ownerAndName(full);
   const at = where.owner + "/" + where.name;
-  const api = repoPath(at);
   // grants.json, as this tool writes it now; an export from main held them as its tables.
   const file = join(dir, "grants.json");
   const grants: Grants = existsSync(file)
@@ -1943,9 +1943,13 @@ export async function regrant(
       );
   for (const g of grants.teams)
     await c
-      .json("PUT", `${api}/teams/${encodeURIComponent(g.slug)}`, {
-        body: { role: g.role },
-      })
+      .json(
+        "PUT",
+        `/api/repos/${encodeURIComponent(at)}/teams/${encodeURIComponent(g.slug)}`,
+        {
+          body: { role: g.role },
+        },
+      )
       .catch((e: unknown) => failed.push({ team: g.slug, error: message(e) }));
   return failed;
 }
