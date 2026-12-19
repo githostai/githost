@@ -16239,11 +16239,12 @@ jobs:
       await api("POST", deps, { ...byBuilder, body: { issue_id: away.id } });
       const named = `acceptance/deps-elsewhere#${String(away.number)}`;
       const seen = await b.get(at(then));
+      const line = seen.html.split("marked this as blocked by").at(-1) ?? "";
       expect(
-        seen.html.includes(
-          `href="/acceptance/deps-elsewhere/issues/${String(away.number)}">${named}</a>`,
-        ),
-        "a blocker in another repository is named and linked",
+        new RegExp(
+          `^ ?<a href="/acceptance/deps-elsewhere/issues/${String(away.number)}"[^>]*>${named}</a>`,
+        ).test(line),
+        `a blocker in another repository is named and linked: ${line.slice(0, 200)}`,
       );
       const unseen = (await reader.get(at(then))).html;
       expect(
