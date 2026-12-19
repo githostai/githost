@@ -33,7 +33,8 @@ const OTHER = "other.example.com";
 const VALUES = {
   WALK_TOKEN: "walk-person-" + randomBytes(16).toString("hex"),
   WALK_REPO: "walk-repo-" + randomBytes(16).toString("hex"),
-  ANTHROPIC_API_KEY: "sk-ant-api03-" + randomBytes(30).toString("hex"),
+  // The engine sends a stand-in for Claude only a key that says it's made up.
+  ANTHROPIC_API_KEY: "sk-ant-stand-in-" + randomBytes(30).toString("hex"),
 };
 const named = (text: string): string =>
   Object.entries(VALUES).reduce(
@@ -250,6 +251,7 @@ async function until(
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
     if (done()) return true;
+    if (said.some((l) => l.includes("boot-failed"))) break;
     await sleep(1000);
   }
   check(`${what}, within ${String(seconds)} s`, false);
