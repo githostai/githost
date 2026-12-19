@@ -269,6 +269,8 @@ export interface Runner {
   createdAt: number | null;
   createdBy: string | null;
   lastUsedAt: number | null;
+  /** Whether githost can reach it now. */
+  online: boolean;
   /** The detail's: when it last reported. */
   seenAt: number | null;
   diskFree: number | null;
@@ -294,16 +296,6 @@ export interface Runner {
     error: string | null;
   }[];
 }
-
-/** Reported within this long: online (the runner reports every few minutes). */
-export const ONLINE_MS = 10 * 60_000;
-export const online = (
-  r: Pick<Runner, "seenAt" | "lastUsedAt">,
-  now: number,
-) => {
-  const t = r.seenAt ?? r.lastUsedAt;
-  return t !== null && now - t < ONLINE_MS;
-};
 
 /** Where a goal's issue or file is; null for one in words alone, which has no page. */
 export const goalHref = (g: Goal): string | null =>
