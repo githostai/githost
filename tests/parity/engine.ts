@@ -775,7 +775,7 @@ const ENGINE: readonly Row[] = [
     "size",
     "crates/engine/src/code.rs:863",
     "git/trees stops at 7 MB of entries, answering truncated.",
-    "crates/engine/src/code.rs:1433",
+    "crates/engine/src/code.rs:1488",
     "same",
     "",
   ),
