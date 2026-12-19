@@ -328,6 +328,16 @@ async function listInboxWatches(
   ).json<Inbox.WatchesAnswer>();
 }
 
+/** `GET /watches/waiting` (the owner). */
+async function waitingOnInboxWatch(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<Inbox.WatchesWaiting> {
+  return (
+    await callInbox(access, ref, "GET", "/watches/waiting")
+  ).json<Inbox.WatchesWaiting>();
+}
+
 // subscriptions
 
 /** `GET /subscriptions` (the owner). */
@@ -644,6 +654,7 @@ export {
   listInboxThreads as threads,
   listInboxSubscriptions as subscriptions,
   listInboxWatches as watches,
+  waitingOnInboxWatch as waitingOnWatch,
   markInboxRead as markRead,
   markInboxSubjectsRead as markSubjectsRead,
   markInboxThreadDone as markThreadDone,

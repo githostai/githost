@@ -788,11 +788,11 @@ async function putTenantAccess(
   ).json<Reach.GrantPut>();
 }
 
-/** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked. */
+/** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked, and why. */
 async function restoreTenantBase(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  body: Reach.BasePut,
+  body: Reach.BaseRestore,
 ): Promise<void> {
   await callTenant(access, ref, "PUT", "/reach/restore/base", body);
 }
@@ -853,6 +853,28 @@ async function tenantPeople(
         }),
     )
   ).json<Reach.PeopleAnswer>();
+}
+
+/** `GET /reach/people/by-role` (a principal): Members' groups, highest role first, people before agents. */
+async function tenantPeopleByRole(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: Reach.PeopleByRoleQuery,
+): Promise<Reach.PeopleByRoleAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/people/by-role" +
+        query({
+          repoId: q.repoId,
+          role: q.role === undefined ? null : (q.role ?? "none"),
+          after: q.after,
+          limit: q.limit,
+        }),
+    )
+  ).json<Reach.PeopleByRoleAnswer>();
 }
 
 /**
@@ -1956,6 +1978,7 @@ export {
   tenantAssignable as assignable,
   expandTenantTeams as expandTeams,
   tenantPeople as people,
+  tenantPeopleByRole as peopleByRole,
   tenantUsers as users,
   tenantAgentRepos as agentRepos,
   tenantStopLeft as stopLeft,

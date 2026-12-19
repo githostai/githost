@@ -93,7 +93,7 @@ const there = (kind: string) => recent.slice(0, 3).map((r) => ({ label: `in ${re
 const scopeLinks = [...(type === "issues" ? [] : [{ label: "involving you", href: searchPath(q, "issues") }]), ...there("code")];
 const ignored = type === "issues" ? asIssues.ignored : moved === null && !codeLike ? asRepos.ignored : [];
 ---
-<Layout title={q ? `${q} · Search` : "Search"}>
+<Layout title={q ? `${q} · Search` : "Search"} barTitle="Search">
   <PageHeader title="Search" description="Repositories you can read, and the issues and pull requests that involve you. Code and commits are searched on each repository's page." />
   <SearchView
     kinds={KINDS}

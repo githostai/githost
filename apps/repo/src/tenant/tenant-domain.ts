@@ -83,6 +83,7 @@ import {
   type TeamsAnswer,
   type Role,
   type PeopleAnswer,
+  type PeopleByRoleAnswer,
 } from "./reach/reach.ts";
 import * as RetentionSql from "./retention/retention-sql.ts";
 import * as ReachLoginsOps from "./reach/reach-logins-ops.ts";
@@ -1555,7 +1556,9 @@ class TenantDomain extends DurableObject<Env> {
         const body = await readObject(request);
         if (body.base !== null && !isRole(body.base))
           return contract("base must be a repository role or null");
-        ReachOps.restoreBase(access, body.base);
+        if (body.why !== "restored" && body.why !== "organization-made")
+          return contract("why must be restored or organization-made");
+        ReachOps.restoreBase(access, body.base, body.why);
         return noContent();
       }
       case "PUT /reach/restore/:repoId/:accountId": {
@@ -1612,6 +1615,27 @@ class TenantDomain extends DurableObject<Env> {
           after: url.searchParams.get("after"),
           limit: limitParam(url, PAGE),
           skip: skipParam(url),
+        });
+        return json(answer);
+      }
+      case "GET /reach/people/by-role": {
+        const role = url.searchParams.get("role");
+        const answer: PeopleByRoleAnswer = await ReachOps.peopleByRole(access, {
+          repoId: requiredIntParam(url, "repoId"),
+          role:
+            role === null
+              ? undefined
+              : role === "none"
+                ? null
+                : oneOf<Role>(url, "role", [
+                    "admin",
+                    "maintain",
+                    "write",
+                    "triage",
+                    "read",
+                  ]),
+          after: url.searchParams.get("after"),
+          limit: limitParam(url, PAGE),
         });
         return json(answer);
       }

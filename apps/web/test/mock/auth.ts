@@ -1036,6 +1036,16 @@ async function sessionRoutes(
   if (method === "GET" && path.startsWith("/transcripts/")) {
     const id = decodeURIComponent(path.slice("/transcripts/".length));
     if (byId[id] === undefined) return notFound();
+    // Its latest page starts past its first words.
+    if (id === "s3" && new URL(request.url).searchParams.get("latest") === "1")
+      return json(
+        JSON.stringify({
+          from: 5_000_000,
+          text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The newest words."}]}}\n',
+          next: null,
+          final: false,
+        }),
+      );
     // s3's first page is cut mid-line, as auth cuts a page at a character.
     if (id === "s3")
       return json(
