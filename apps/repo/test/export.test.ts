@@ -2121,6 +2121,33 @@ describe("restore", () => {
     }
   });
 
+  it("names only the migrations this githost has, so a repository that recorded one since removed restores", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) => {
+      s.exec(
+        "INSERT INTO _migrations (aspect, version, name, at) VALUES ('removed', 1, 'removed', 1)",
+      );
+    });
+    const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    expect(m.migrations).toEqual(
+      MIGRATIONS.map((x) => `${x.aspect}/${String(x.version)}`).sort(),
+    );
+    const dst = await repository("private");
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const { name } of m.tables) {
+      const p = await body<{ columns: string[]; rows: unknown[][] }>(
+        await call(src.name, "GET", `/${m.id}/tables/${name}`),
+      );
+      if (p.rows.length > 0)
+        await body(await restore(dst.name, "POST", `/${id}/tables/${name}`, p));
+    }
+    await body(await restore(dst.name, "POST", `/${id}/commit`));
+  });
+
   it("keeps a retired agent's name on what they did", async () => {
     const src = await repository("private");
     const RETIRED = 2 ** 40 + 900_077;

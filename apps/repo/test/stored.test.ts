@@ -86,6 +86,7 @@ async function repo(failures = 0): Promise<{
         acked: b.events.at(-1)?.seq ?? 0,
         refused: [],
       }),
+      linkStatuses: async () => [],
       removeStatus: () => Promise.resolve(),
       audit: () => Promise.resolve(),
       unlist: async () => {},
@@ -108,7 +109,6 @@ async function repo(failures = 0): Promise<{
       codeOwners: async () => ({ owner: null, ids: new Map() }),
       logins: async () => new Map(),
       move: async () => "moved" as const,
-      ended: async () => new Set<number>(),
       siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
       askHearers: () =>
         Promise.resolve({ owner: null, saver: null, people: [] }),

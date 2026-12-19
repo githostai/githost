@@ -1713,7 +1713,7 @@ export async function rootsDigest(roots: JobRoots): Promise<string> {
 export interface Split {
   /**
    * How many of the roots, from the first, a clone or fetch may reach (refs, pull request heads);
-   * the rest only keep what they reach (kept tips, drafts, decisions, the queue).
+   * the rest only keep what they reach (kept tips, drafts, the queue).
    */
   visible?: number;
   /** Listed packs no clone or fetch is given. */

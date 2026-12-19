@@ -591,7 +591,8 @@ export function shapeOf(bytes: Buffer): string {
   return `${parse}, first NUL ${nul < 0 ? "none" : `at byte ${String(nul)}`}, first invalid UTF-8 ${bad < 0 ? "none" : `at byte ${String(bad)}`}`;
 }
 
-const repoPath = (full: string) => `/api/repos/${encodeURIComponent(full)}`;
+const repoPath = (full: string) =>
+  `/api/repos/${full.split("/").map(encodeURIComponent).join("/")}`;
 
 /**
  * How often an export's manifest is read while its objects download. The server keeps a snapshot
@@ -764,8 +765,8 @@ interface SavedKeys {
   keys: unknown[];
   users: unknown[];
   used: unknown[];
-  /** Its Codespaces secrets, sealed as the keys are. Absent from a backup taken before they were carried. */
-  secrets?: unknown[];
+  /** Its Codespaces secrets, sealed as the keys are. */
+  secrets: unknown[];
 }
 
 /** Keys are rows of at most this many a page, as the export pages them. */
@@ -844,7 +845,7 @@ async function restoreKeys(
       );
     return true;
   };
-  const secrets = saved.secrets ?? [];
+  const { secrets } = saved;
   for (let i = 0; i < secrets.length; i += SECRETS_PAGE)
     if (!(await send("secrets", secrets.slice(i, i + SECRETS_PAGE)))) break;
   if (saved.keys.length === 0) return;
@@ -1664,6 +1665,7 @@ export async function restoreAccounts(
               baseRole: a.baseRole,
               // None yet: its members come back in a later step, its owners among them.
               owners: [],
+              restore: true,
             })
           : await create(a, "/api/principals", {
               name: a.login,
@@ -1786,6 +1788,7 @@ export async function restoreAccounts(
         bio: ownOrg.bio,
         baseRole: ownOrg.baseRole,
         owners: [],
+        restore: true,
       });
       leftOut.splice(leftOut.indexOf(ownOrg.login), 1);
     });
@@ -1888,7 +1891,6 @@ export async function regrant(
     (r[k] ?? null) === null ? null : text(r, k);
   const where = ownerAndName(full);
   const at = where.owner + "/" + where.name;
-  const api = repoPath(at);
   // grants.json, as this tool writes it now; an export from main held them as its tables.
   const file = join(dir, "grants.json");
   const grants: Grants = existsSync(file)
@@ -1943,9 +1945,13 @@ export async function regrant(
       );
   for (const g of grants.teams)
     await c
-      .json("PUT", `${api}/teams/${encodeURIComponent(g.slug)}`, {
-        body: { role: g.role },
-      })
+      .json(
+        "PUT",
+        `/api/repos/${encodeURIComponent(at)}/teams/${encodeURIComponent(g.slug)}`,
+        {
+          body: { role: g.role },
+        },
+      )
       .catch((e: unknown) => failed.push({ team: g.slug, error: message(e) }));
   return failed;
 }
