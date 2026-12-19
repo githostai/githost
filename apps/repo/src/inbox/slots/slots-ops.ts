@@ -1446,20 +1446,7 @@ const startsTurn = (r: SlotsSql.ReadyRow): boolean =>
  */
 const FRESH_MS = 60_000;
 
-/** What's ready within the scope and in no session's hands, at most a delivery's worth. */
-const ready = (
-  context: Ctx.Context,
-  t: number,
-  scope: Inbox.Scope | null,
-): readonly SlotsSql.ReadyRow[] =>
-  SlotsSql.ready(
-    context.sql,
-    t,
-    Handed.names(context, t),
-    DELIVERY_LINES,
-    scope,
-  );
-
+/** How many are ready within the scope and in no session's hands. */
 const countReady = (
   context: Ctx.Context,
   t: number,
@@ -1474,14 +1461,34 @@ interface Cleared {
   readonly access: ReadonlyMap<number, Access>;
 }
 
-/** What of the ready lines goes now: one that waits for a turn goes only beside one that starts it. */
-const going = (
-  ready: readonly SlotsSql.ReadyRow[],
+/**
+ * What goes now of the ready lines `may` lets go, at most DELIVERY_LINES: one that waits for a turn
+ * goes last, and only beside one that starts it (or when one is starting anyway, `turn`), so those
+ * are read only then. `all`: they were.
+ */
+function going(
+  context: Ctx.Context,
+  t: number,
+  scope: Inbox.Scope | null,
   turn: boolean,
-): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } => {
-  const all = turn || ready.some(startsTurn);
-  return { rows: all ? ready : ready.filter((r) => r.waits === 0), all };
-};
+  may: (r: SlotsSql.ReadyRow) => boolean = () => true,
+): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } {
+  const { sql } = context;
+  const handed = Handed.names(context, t);
+  const read = SlotsSql.ready(sql, t, handed, DELIVERY_LINES, scope, false);
+  const first = read.filter(may);
+  const all = turn || first.some(startsTurn);
+  if (!all) return { rows: first, all };
+  const rest = SlotsSql.ready(
+    sql,
+    t,
+    handed,
+    DELIVERY_LINES - read.length,
+    scope,
+    true,
+  );
+  return { rows: [...first, ...rest.filter(may)], all };
+}
 
 /** The repositories to ask about before the line goes: none for a fresh one, or one about none. */
 function askedOf(
@@ -1503,7 +1510,8 @@ function askedOf(
  * Ask who reads the repositories of the lines about to go that settled a while ago, all in one round
  * of the directory's call and at most `most` Tenant calls, before they're handed over (in one transaction). One in a repository
  * the agent has no role in is dropped, as settling drops it. One whose Tenant didn't answer waits
- * RETRY_MS and is asked about again. What the round didn't reach waits for the next.
+ * RETRY_MS and is asked about again. What the round didn't reach waits for the next. Null when no
+ * line goes, so there's nothing to hand over.
  */
 async function clear(
   context: Ctx.Context,
@@ -1511,18 +1519,21 @@ async function clear(
   scopes: readonly (Inbox.Scope | null)[],
   turn: boolean,
   most: number,
-): Promise<ReadonlyMap<string, Cleared>> {
+): Promise<ReadonlyMap<string, Cleared> | null> {
   const { sql, storage } = context;
   const asking = new Map<
     string,
     { readonly row: SlotsSql.ReadyRow; readonly repos: readonly number[] }
   >();
+  let any = false;
   for (const scope of scopes)
-    for (const row of going(ready(context, t, scope), turn).rows) {
+    for (const row of going(context, t, scope, turn).rows) {
+      any = true;
       if (asking.has(row.key)) continue;
       const repos = askedOf(context, row, t);
       if (repos.length > 0) asking.set(row.key, { row, repos });
     }
+  if (!any) return null;
   const cleared = new Map<string, Cleared>();
   if (asking.size === 0) return cleared;
   const lines = [...asking.values()];
@@ -1582,14 +1593,13 @@ function hand(
   const lines: Handed.HandedLine[] = [];
   const taken = context.storage.transactionSync(() => {
     // Only what's fresh, or was asked about and hasn't changed since; the rest is the next one's.
-    const fresh = ready(context, t, scope).filter((r) => {
+    const { rows, all } = going(context, t, scope, turn, (r) => {
       const c = cleared.get(r.key);
       return (
         (c?.fired === r.fired && c.now === r.now) ||
         askedOf(context, r, t).length === 0
       );
     });
-    const { rows, all } = going(fresh, turn);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = countReady(context, t, scope);
@@ -1647,7 +1657,7 @@ async function take(
 ): Promise<Inbox.TakeAnswer> {
   const cleared = await clear(context, t, [scope], turn, MAX_ROLE_CALLS);
   return {
-    delivery: hand(context, t, scope, turn, cleared),
+    delivery: cleared === null ? null : hand(context, t, scope, turn, cleared),
     ...withheldBy(scope),
   };
 }
@@ -1664,10 +1674,13 @@ function waiting(
   scope: Inbox.Scope | null,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  const fresh = ready(context, t, scope).filter(
+  const { rows } = going(
+    context,
+    t,
+    scope,
+    true,
     (r) => askedOf(context, r, t).length === 0,
   );
-  const { rows } = going(fresh, true);
   const threads: Inbox.Thread[] = [];
   for (const r of rows) {
     const held = ThreadsSql.getByKey(sql, r.key);
@@ -1703,6 +1716,7 @@ async function offer(
     false,
     most,
   );
+  if (cleared === null) return 0;
   for (const ws of context.state.getWebSockets()) {
     const delivery = hand(context, t, scopeNow(ws), false, cleared);
     if (delivery === null) continue;

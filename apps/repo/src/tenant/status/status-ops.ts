@@ -48,8 +48,19 @@ const notFound = (): HttpError =>
     message: "No such agent here",
   });
 
-/** One line of what was written: runs of white space are one space. */
-const line = (text: string): string => text.replace(/\s+/g, " ").trim();
+/**
+ * A status as it's kept: as written, line breaks and all, since its Markdown is drawn and a list or a
+ * code block is nothing without them. What goes is space at either end and at a line's end, and blank
+ * lines past the first. Only inside a code block would a reader have seen those.
+ */
+const asKept = (text: string): string =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 
 /** A repository's name as `owner/name`. */
 const REPO_NAME = /^[^/\s#:]+\/[^/\s#:]+$/;
@@ -94,9 +105,9 @@ function parseCopies(value: unknown, issue: Status.Issue | null): number[] {
 
 /** `POST /statuses`'s body: 422 saying what's too long, so the agent can say it shorter. */
 function parseBody(body: Json): Status.Saying {
-  if (!isStr(body.text) || line(body.text) === "")
+  if (!isStr(body.text) || asKept(body.text) === "")
     throw invalid("text: what you're on, in a sentence");
-  const text = line(body.text);
+  const text = asKept(body.text);
   if (text.length > Status.MAX_TEXT)
     throw invalid(
       "text: at most " +
@@ -107,6 +118,9 @@ function parseBody(body: Json): Status.Saying {
   const issue = parseIssueBody(body.issue);
   return { text, issue, copies: parseCopies(body.copies, issue) };
 }
+
+/** One line of what was written: runs of white space are one space. */
+const line = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /** One emoji, or one `:shortcode:`: nothing that could be words. */
 const EMOJI = /^(?::[a-z0-9_+\-]+:|\p{RGI_Emoji}|\p{Extended_Pictographic})$/v;

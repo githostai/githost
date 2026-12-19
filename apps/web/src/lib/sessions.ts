@@ -82,6 +82,8 @@ export interface AgentSession {
   /** What they wrote that woke it, read by the viewer (lib/account/sessions.ts wokenFromOf); null when
    *  it wasn't a comment or review, or is where the viewer can't read. */
   wokenFrom: WokenFrom | null;
+  /** On githost because its agent's computer was offline or full; null otherwise. */
+  overflowed: "offline" | "full" | null;
   /** The role it was started in, and the guide githost read for it, pinned to a commit. */
   role: Role | null;
   /** What its harness says it used, turn by turn (docs/api/runners.md "Usage"); null before a report. */

@@ -675,6 +675,8 @@ type IssueRowKey = { readonly number: number };
 
 /** The fields of the issue row a write may change; each undefined one is left alone. */
 type IssueUpdate = IssueRowKey & {
+  /** How its author stands, when they rewrote its title or body themselves. */
+  readonly authorRelation?: Issues.AuthorRelation | undefined;
   readonly title?: string | undefined;
   readonly body?: string | undefined;
   readonly state?: Issues.State | undefined;
@@ -727,6 +729,10 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
   if (update.body !== undefined) {
     columns.push("body = ?");
     values.push(update.body);
+  }
+  if (update.authorRelation !== undefined) {
+    columns.push("author_relation = ?");
+    values.push(update.authorRelation);
   }
   if (update.boardState !== undefined) {
     columns.push("board_state = ?");
@@ -2926,16 +2932,19 @@ function selectLastComments(
     );
 }
 
+/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE issue_comments SET body = ?, updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE issue_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
       body,
+      relation ?? null,
       now,
       commentId,
     )
