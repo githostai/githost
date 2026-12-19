@@ -2488,6 +2488,22 @@ async function makeProject(): Promise<{ number: number; view: number }> {
       },
     },
   );
+  // The table every Project starts with, named as a team using it would.
+  const first = await graphql<{
+    organization: { projectV2: { view: { id: string } } };
+  }>(
+    "query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){view(number:1){id}}}}",
+    { o: ORG, n: number },
+  );
+  await graphql(
+    "mutation($i:UpdateProjectV2ViewInput!){updateProjectV2View(input:$i){projectV2View{id}}}",
+    {
+      i: {
+        viewId: first.organization.projectV2.view.id,
+        name: "All work",
+      },
+    },
+  );
   return { number, view: view.projectV2View.number };
 }
 
