@@ -6,7 +6,7 @@ import { agentAccount } from "./agent-fakes.ts";
 import { fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
 import { causeOut } from "../src/rest/sessions-ops.ts";
-import { SESSION, sessionAccount } from "./session-fakes.ts";
+import { NO_SUCH_RUNNER, SESSION, sessionAccount } from "./session-fakes.ts";
 
 const AGENT = "/api/v3/users/mona/scout/sessions";
 const world = () => fakeWorld({ account: sessionAccount });
@@ -126,7 +126,7 @@ describe("REST v3 agent sessions", () => {
     expect(again.body).toMatchObject({ state: "starting", pending: [] });
   });
 
-  it("starts on githost's own container when asked by name, and refuses a runner that isn't one", async () => {
+  it("starts on githost's own container or a computer by name, and passes on auth's refusal of one it doesn't know", async () => {
     const w = world();
     const r = await call(w, "POST", AGENT, {
       auth: "Bearer " + w.accounts.person.token,
@@ -136,12 +136,33 @@ describe("REST v3 agent sessions", () => {
     expect(w.sent.find((s) => s.path === "/session")?.body).toMatchObject({
       runner: "githost",
     });
-    const bad = await call(w, "POST", AGENT, {
+    const named = await call(w, "POST", AGENT, {
       auth: "Bearer " + w.accounts.person.token,
-      body: { runner: "laptop" },
+      body: { runner: "Studio laptop" },
     });
-    expect(bad.status).toBe(422);
-    expect(toAccount(w)).toEqual([["POST", "/session"]]);
+    expect(named.status, JSON.stringify(named.body)).toBe(202);
+    expect(
+      w.sent.filter((s) => s.path === "/session").at(-1)?.body,
+    ).toMatchObject({ runner: "Studio laptop" });
+    // Only auth knows the owner's computers: its answer is the caller's, words and all.
+    const unknown = await call(w, "POST", AGENT, {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { runner: NO_SUCH_RUNNER },
+    });
+    expect(unknown.status).toBe(422);
+    expect(JSON.stringify(unknown.body)).toContain(
+      "There's no runner of this agent's owner by that id or name",
+    );
+    // What can't be a name is refused before any call.
+    const asked = toAccount(w).length;
+    for (const runner of [" ", "a\nb", "x".repeat(101)]) {
+      const bad = await call(w, "POST", AGENT, {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { runner },
+      });
+      expect(bad.status, JSON.stringify(runner)).toBe(422);
+    }
+    expect(toAccount(w)).toHaveLength(asked);
   });
 
   it("passes a size and an image on to the start", async () => {

@@ -873,10 +873,12 @@ void describe("server rendering", () => {
       asked,
       /It leaves quarry with no owner who can act\. You can name one straight after/,
     );
+    // How many agents stop with her, and whose: both are the acceptance organization's.
     assert.match(
       asked,
-      /every agent those made, including agents made for an organization/,
+      /2 agents are revoked with them, and their sessions stop[\s\S]*?Among them are 2 of acceptance’s agents, so what acceptance uses them for stops too\./,
     );
+    assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
     const revoke = await fetch(`${base}/grace`, {
       method: "POST",
@@ -893,7 +895,7 @@ void describe("server rendering", () => {
     assert.equal(after.pathname, "/settings/instance/organizations");
     assert.match(
       after.searchParams.get("done")!,
-      /grace is revoked, with every agent they made\. They can't sign in again\. It left 1 organization with no owner who can act: name one here\./,
+      /grace is revoked, with every agent they made\. They can't sign in again\. quarry has no owner now\. Name one here\./,
     );
     // Her own notes, which ada reads; her grants elsewhere are hers to see (gap person-repos).
     assert.match(grace, /Repositories<\/dt><dd[^>]*>1</);
@@ -5338,7 +5340,8 @@ void describe("server rendering", () => {
     const newest = await (
       await get("/agents/ada/builder-1/sessions/s3?latest=1")
     ).text();
-    assert.match(newest, /The newest words\./);
+    // Its words are drawn, with a goal in a repository or without one.
+    assert.match(newest, /<p>The <strong>newest<\/strong> words\.<\/p>/);
     assert.match(
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
@@ -6201,6 +6204,19 @@ void describe("server rendering", () => {
         await post("/acceptance/atlas/settings/branches/release/*", [
           ["strict_was", "off"],
           ["action", "save"],
+        ]),
+      ),
+      /done=release\/\* is protected\./,
+    );
+    // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
+    assert.match(fresh, /name="block-creations"(?![^>]*\bchecked\b)[^>]*>/);
+    assert.match(fresh, /commits nobody has reviewed/);
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["action", "lands"],
+          ["lands", "1"],
+          ["block-creations", "on"],
         ]),
       ),
       /done=release\/\* is protected\./,

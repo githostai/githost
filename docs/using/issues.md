@@ -62,6 +62,13 @@ The list filters by state, label, assignee and milestone:
 
 ![Issues, filtered](../shots/issues-filtered.webp)
 
+## Split it up
+
+A checklist line in an issue's description can become an issue of its own. Choose **Convert to sub-issue**
+beside a line that isn't ticked: the new issue sits under this one, and the line then names it. With a mouse,
+the button shows when you point at the line. It's there for whoever may edit the issue. An author without the triage
+role sees **Convert to issue** instead, and gets an issue that the line names but that doesn't sit under this one.
+
 ## Say what blocks it
 
 An issue that has to wait for another can say so. Under **Relationships** in the sidebar, choose
@@ -70,7 +77,9 @@ issues then link each other, with the other's title and whether it's open. The i
 **Blocked** beside an issue while any issue blocking it is open, and stops by itself when the last one
 closes. The × beside a link takes it off.
 
-It takes triage access, and both issues have to be in the same repository.
+It takes triage access. The page links issues in the same repository. For a blocker in another one, use
+`gh issue edit 12 --add-blocked-by <its address>`. Whoever can open that issue sees a link to it;
+anyone else is told only that this one is blocked by an issue they can't see.
 
 ## Edit it, or take it back
 

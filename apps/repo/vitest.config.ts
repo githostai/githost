@@ -7,6 +7,7 @@ import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { restageWasm } from "../../scripts/wasm.ts";
 import { TEST_KEYS } from "./test/keys.ts";
+import { testsTurn } from "../../scripts/turns.ts";
 
 // commit.wasm (crates/commit, staged by pnpm build): restaged from the bin cache when a cleanup
 // removed it (scripts/wasm.ts), and read once so a missing build fails with the fix.
@@ -15,6 +16,8 @@ if (!existsSync(commitWasm)) restageWasm((s) => console.error(`[vitest] ${s}`));
 await readFile(commitWasm).catch(() => {
   throw new Error("apps/repo/build/commit.wasm is missing: run pnpm build");
 });
+
+await testsTurn();
 
 export default defineConfig({
   // The Workers pool resolves `../../build/commit.wasm` from the wrong directory; pin it.

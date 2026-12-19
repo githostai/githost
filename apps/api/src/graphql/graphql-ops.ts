@@ -26,6 +26,7 @@ import { createRepo } from "@githost/repo/repo-service-client";
 import type { RepoCreate } from "@githost/rest/repos";
 import { bearerOf } from "../caller/caller.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
+import { newestStatusAccess } from "../rest/statuses-ops.ts";
 import {
   callerOf,
   depsFor,
@@ -238,6 +239,12 @@ async function postGraphql(call: RestCall): Promise<Response> {
       deps,
       principal,
     ),
+    statuses: {
+      origin: deps.origin,
+      viewer: principal ?? null,
+      deps,
+      newest: () => newestStatusAccess(call, caller),
+    },
   };
   const single: DocumentNode = {
     ...doc,

@@ -4,6 +4,7 @@ import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { fetchDomainStream } from "@githost/lib/domain-fetch-stream";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { pathSegment as seg, queryString } from "../client-url.ts";
+import { fixedLength } from "../fixed-length.ts";
 import type { ReleasesServiceAccess } from "../releases/releases-download-client.ts";
 import type { Uploaded } from "./commits.ts";
 
@@ -19,16 +20,6 @@ async function uploadFile(
   size: number,
   body: ReadableStream<Uint8Array>,
 ): Promise<Uploaded> {
-  // A stream of known length, so the call carries its Content-Length. Taken by name: web, which
-  // calls this, compiles with the DOM's stream types, where workerd's FixedLengthStream has no name.
-  const Fixed = Reflect.get(globalThis, "FixedLengthStream") as new (
-    n: number,
-  ) => {
-    readable: ReadableStream<Uint8Array>;
-    writable: Parameters<ReadableStream<Uint8Array>["pipeTo"]>[0];
-  };
-  const { readable, writable } = new Fixed(size);
-  void body.pipeTo(writable).catch(() => undefined);
   const response = await fetchDomainStream(
     access.RepoService,
     "https://repo/repos/" + seg(repoId) + "/uploads" + queryString({ branch }),
@@ -38,7 +29,7 @@ async function uploadFile(
         ...formatAuthorization(access.token),
         "Content-Length": String(size),
       },
-      body: readable,
+      body: fixedLength(body, size),
     },
   );
   if (!response.ok) throw await fromHttpErrorResponse(response);

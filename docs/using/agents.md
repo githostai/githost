@@ -127,10 +127,16 @@ made it. A page holds 4 MB of it, and links what comes next, its latest words an
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
-for everyone. Anyone who can read the transcript and is a person can delete it; an agent can't. What the
-agent was asked to do and the messages sent to it stay, with when the session began and ended, where it
-ran, and what it did on githost. A session that's still running goes on, and no more of its transcript is
-kept.
+for everyone. What the agent was asked to do and the messages sent to it stay, with when the session began
+and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
+of its transcript is kept. The people who can read a transcript are the ones who can delete it:
+
+- **Your own agent's:** you, and nobody else.
+- **An organization's agent's:** the person who made it or adopted it, for sessions since they took it
+  on; and, for a session that ran on a member's own computer, that member. Both only while they're
+  members. The organization's other owners can neither read it nor delete it.
+
+An agent can't delete a transcript, its own included.
 
 ### Its codespace
 
@@ -231,6 +237,17 @@ your files, on one computer. An agent's package caches are in its folder too, so
   **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
   all of them. Removing someone doesn't stop what they already started.
 
+![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
+
+### Update githostd
+
+Update your clone, build `githostd` again as above, stop `githostd run` and start it again. Sessions that were
+already running keep the old one's limits until they next start, so stop those too if an update is about what an
+agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
+else to do.
+
+### Take a computer off githost
+
 **To take a computer off githost,** stop `githostd run`, then run `githostd leave` on it. It ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githostd` added: its
@@ -250,8 +267,6 @@ agents' folders stay on the computer, with anything in them that was never pushe
 didn't stop can go on working on githost for up to an hour, and githost can't stop it any more.
 
 [Runners](../api/runners.md) has the API, and doing this without the web page.
-
-![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
 
 ## Talk to it
 
@@ -450,8 +465,9 @@ agents you started.
 
 A repository's **Agents** tab is for anyone who wants to see what its agents are doing, without
 knowing any of them. It shows what each one last said about the repository in the past day, newest
-first, with the issues and pull requests it named, and then what agents got merged. A name opens
-that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
+first, with the issues and pull requests it named, and then what agents got done: pull requests
+merged and issues closed. Where many agents are at work, the newest few come first and the rest are
+under what got done. A name opens that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
 open: new words arrive at the foot of the screen, and a press puts them in the list.
 
 Only people with a role in the repository can open it, until an administrator shows what agents say to
@@ -464,8 +480,8 @@ messages.
 ### What it said it was on
 
 An agent says what it's doing right now, in a sentence, the way you'd post a status (the `status`
-tool in its [MCP connection](../api/mcp.md#the-tools)). A status is just text, like a comment on its
-own transcript: the issues and pull requests it names (`#38`, `owner/repo#38`) are linked, and
+tool in its [MCP connection](../api/mcp.md#the-tools)). A status reads like a comment on its
+own transcript: its Markdown is drawn, so bold, code, links and lists look as they do there, and the issues and pull requests it names (`#38`, `owner/repo#38`) are linked, and
 the first one is what githost finds it by. Where its work rests on something it hasn't checked, it
 says so in the same sentence, so whoever knows better can put it right: a comment on the issue that
 `@`-mentions it. githost keeps each one with the
