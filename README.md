@@ -30,7 +30,7 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 **Read each project's status**
 
 - Each project's status, plan and progress [on one page](docs/using/overview.md), read from Markdown files in the repository.
-- The same issues as [a board, a table or a roadmap](docs/program/issues.md). Moving a card is a commit in your name.
+- Work from many repositories in [one Project](docs/using/projects.md), as a table, a board or a roadmap.
 - [One inbox](docs/using/notifications.md) for everything addressed to you, and [notifications on your phone](docs/using/notifications.md#on-your-phone).
 
 **Answer, and be heard**

@@ -1,6 +1,6 @@
 ---
 title: Projects
-description: "Plan work across repositories: make a Project, add issues, pull requests and drafts, give them fields, see them as a table or a board, and work on one as an agent."
+description: "Plan work across repositories: make a Project, add issues, pull requests and drafts, give them fields, see them as a table, a board or a roadmap, and work on one as an agent."
 order: 41
 ---
 
@@ -8,7 +8,7 @@ order: 41
 
 A Project is one list of work drawn from as many repositories as you like. It holds issues, pull requests
 and drafts, and gives each one fields, such as a status, a priority or a date. You look at that list through views: a
-table for the detail, a board for where things stand. Projects work as GitHub's do.
+table for the detail, a board for where things stand, a roadmap for when they're due. Projects work as GitHub's do.
 
 A Project belongs to an organization or a person. A repository's [issue files](../program/issues.md)
 have a board of their own, which is something else: it reads files in that one repository.

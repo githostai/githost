@@ -131,3 +131,61 @@ void test("pushes in a row by one person are one line; a comment, another pusher
     ["12 ×3 from a0", "comment", "13", "14", "15", "16"],
   );
 });
+
+void test("passing your review on is one line; another's request, a handed-back one or anything between keeps two", () => {
+  const review = (
+    id: number,
+    event: "review_requested" | "review_request_removed",
+    actor: string,
+    reviewer: string | null,
+    more: { handed_from?: { login: string } } = {},
+  ) => ({
+    ...ev(id, event, id),
+    actor: { login: actor },
+    requested_reviewer: reviewer === null ? undefined : { login: reviewer },
+    ...more,
+  });
+  const rows = (
+    events: ReturnType<typeof review>[],
+    comments: ReturnType<typeof comment>[] = [],
+  ) =>
+    pullEntries({
+      comments,
+      events,
+      reviews: [],
+      loose: [],
+      withThreads: new Set<number>(),
+      merged: false,
+    }).map((x) =>
+      x.k === "event" ? `${String(x.e.id)}${x.passed ? " passed" : ""}` : x.k,
+    );
+  const asked = review(1, "review_requested", "lee", "kim");
+  const gone = review(2, "review_request_removed", "lee", "lee");
+  assert.deepEqual(rows([asked, gone]), ["1 passed"]);
+  assert.deepEqual(
+    rows([
+      { ...gone, id: 1 },
+      { ...asked, id: 2 },
+    ]),
+    ["2 passed"],
+  );
+  // Two asked and one request withdrawn: the last is who took the review.
+  assert.deepEqual(rows([{ ...asked, id: 0 }, asked, gone]), ["0", "1 passed"]);
+  assert.deepEqual(
+    rows([asked, { ...gone, created_at: at(4) }], [comment(9, 3)]),
+    ["1", "comment", "2"],
+  );
+  for (const other of [
+    review(2, "review_request_removed", "kim", "kim"),
+    review(2, "review_request_removed", "lee", "ana"),
+    review(2, "review_request_removed", "lee", "lee", {
+      handed_from: { login: "lee/bot" },
+    }),
+  ])
+    assert.deepEqual(rows([asked, other]), ["1", "2"]);
+  // A team's request names no person to pass it to.
+  assert.deepEqual(rows([review(1, "review_requested", "lee", null), gone]), [
+    "1",
+    "2",
+  ]);
+});
