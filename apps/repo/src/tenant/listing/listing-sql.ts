@@ -8,6 +8,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/listing/0001-listing.sql";
 import migration0002 from "../../../migrations/listing/0002-names.sql";
+import migration0003 from "../../../migrations/listing/0003-no-path.sql";
 import incident0001 from "../../../migrations/listing-incident/0001-incidents.sql";
 import spend0001 from "../../../migrations/listing-spend/0001-spend.sql";
 import spendRow0001 from "../../../migrations/listing-spend-row/0001-row.sql";
@@ -28,6 +29,7 @@ import * as ListingGoal from "./listing-goal.ts";
 const listingMigrations: readonly Migration[] = [
   { aspect: "listing", version: 1, name: "listing", sql: migration0001 },
   { aspect: "listing", version: 2, name: "names", sql: migration0002 },
+  { aspect: "listing", version: 3, name: "no-path", sql: migration0003 },
   // Columns of agent_listing, and the tables added up from them: aspects of their own, after it.
   {
     aspect: "listing-incident",
@@ -73,7 +75,7 @@ const COLUMNS =
   "run_session AS runSession, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
-  "status_repo_id AS statusRepoId, status_number AS statusNumber, status_path AS statusPath, " +
+  "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
   "status_at AS statusAt, model, effort, models_allowed AS modelsAllowed, " +
   "effort_max AS effortMax, incident_cause AS incidentCause, incident_about AS incidentAbout, " +
   "incident_since AS incidentSince, incident_until AS incidentUntil, " +
@@ -111,7 +113,6 @@ type Row = {
   readonly statusRepo: string | null;
   readonly statusRepoId: number | null;
   readonly statusNumber: number | null;
-  readonly statusPath: string | null;
   readonly statusAt: number | null;
   readonly model: string | null;
   readonly effort: string | null;
@@ -249,19 +250,15 @@ function fromRow(r: Row): Listing.Row {
             id: r.statusId,
             text: r.statusText ?? "",
             issue:
-              r.statusRepo === null || r.statusRepoId === null
+              r.statusRepo === null ||
+              r.statusRepoId === null ||
+              r.statusNumber === null
                 ? null
-                : r.statusNumber !== null
-                  ? {
-                      repo: r.statusRepo,
-                      repoId: r.statusRepoId,
-                      number: r.statusNumber,
-                    }
-                  : {
-                      repo: r.statusRepo,
-                      repoId: r.statusRepoId,
-                      path: r.statusPath ?? "",
-                    },
+                : {
+                    repo: r.statusRepo,
+                    repoId: r.statusRepoId,
+                    number: r.statusNumber,
+                  },
             at: r.statusAt,
           },
     changedAt: r.changedAt,
@@ -712,8 +709,7 @@ function setStatus(
       status_text: status?.text ?? null,
       status_repo: issue?.repo ?? null,
       status_repo_id: issue?.repoId ?? null,
-      status_number: issue !== null && "number" in issue ? issue.number : null,
-      status_path: issue !== null && "path" in issue ? issue.path : null,
+      status_number: issue?.number ?? null,
       status_at: status?.at ?? null,
       said_at: status?.at ?? held.createdAt ?? 0,
     }),
@@ -790,8 +786,8 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
     .exec(
       "INSERT INTO agent_listing (account_id, login, name, path, creator_id, head_id, revoked_at, " +
         "stopped_at, stopped_by, changed_at, ready, status_id, status_text, status_repo, " +
-        "status_repo_id, status_number, status_path, status_at, said_at) " +
-        "SELECT v.*, s.seq, s.text, s.issue_repo, s.issue_repo_id, s.issue_number, s.issue_path, s.at, " +
+        "status_repo_id, status_number, status_at, said_at) " +
+        "SELECT v.*, s.seq, s.text, s.issue_repo, s.issue_repo_id, s.issue_number, s.at, " +
         "coalesce(s.at, 0) " +
         "FROM (SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?) v LEFT JOIN status s ON s.seq = (" +
         "SELECT seq FROM status WHERE agent_id = ? AND removed_at IS NULL ORDER BY seq DESC LIMIT 1) " +

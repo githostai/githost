@@ -1478,7 +1478,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     stub: DurableObjectStub<RepoDomain>,
     agentId: number,
     ownerId: number,
-    issue: { number: number } | { path: string },
+    issue: { number: number },
     microUsd: number,
     purpose = "usage/goal",
     chain: readonly number[] = [],
@@ -1586,9 +1586,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       status: 200,
       accepted: false,
     });
-    expect(
-      await tell(stub, MINE, OWNER, { path: "issues/none.md" }, 300),
-    ).toEqual({ status: 200, accepted: false });
     // Another owner's agent aiming its goal at an issue in a private repository it can't read.
     expect(
       await tell(stub, STRANGER, STRANGER_OWNER, { number: 1 }, 300),
@@ -1711,6 +1708,16 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       runInDurableObject(stub, (_i, state: DurableObjectState) =>
         state.storage.sql.exec("UPDATE cost_days SET day = day - ?", days),
       );
+    // What was kept for an issue file that never had a number isn't a rule's.
+    await runInDurableObject(stub, (_i, state: DurableObjectState) =>
+      state.storage.sql.exec(
+        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES (':issues/old.md', 6, 5, 40, 9000, 8)",
+      ),
+    );
+    expect(await spent()).toEqual([
+      [STRANGER, 900, 900],
+      [MINE, 300, 300],
+    ]);
     // A day's spend is what the sum grew by: told 500 so far, 200 of it is new, on another day.
     await daysAgo(6);
     expect(await tellRule(MINE, { ...rule, microUsd: 500 })).toBe(204);
@@ -1844,7 +1851,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       actor_id: MINE,
       subject_kind: "budget",
       subject_id: String(BUDGET),
-      payload: JSON.stringify({ issue: 1, path: null, title: "t" }),
+      payload: JSON.stringify({ issue: 1, title: "t" }),
     };
     expect(await events()).toEqual([said]);
     // Told again, or of an older funding: nothing more.
@@ -1876,7 +1883,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     const { stub } = await repo("private", f);
     await runInDurableObject(stub, (_i, state: DurableObjectState) => {
       state.storage.sql.exec(
-        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 5, 5, 40, 300, 9), (':issues/x.md', 5, 5, 40, 50, 7)",
+        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 5, 5, 40, 300, 9), ('#3', 5, 5, 40, 50, 7)",
       );
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 6, 5, 40, 900, 8)",
@@ -1884,10 +1891,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       // A rule's, and one that spent nothing: no issue's.
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('mod/stale', 6, 5, 40, 5000, 8), ('#1', 7, 5, 40, 0, 8)",
-      );
-      // Issue 2 is an issue file's: kept by its number, answered by its path.
-      state.storage.sql.exec(
-        "INSERT INTO issue_numbers (number, kind, path, at) VALUES (2, 'file', 'issues/held.md', 1)",
       );
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#2', 6, 5, 40, 20, 6)",
@@ -1947,8 +1950,8 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       rows: [
         {},
         {},
-        { issue: { path: "issues/x.md" }, microUsd: 50 },
-        { issue: { path: "issues/held.md" }, microUsd: 20 },
+        { issue: { number: 3 }, microUsd: 50 },
+        { issue: { number: 2 }, microUsd: 20 },
       ],
       more: false,
     });
@@ -1957,7 +1960,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       rows: [],
       more: false,
     });
-    expect((await read("?number=1&path=x", OWNER)).status).toBe(400);
     // Someone who can't read this private repository learns nothing of it.
     expect((await read("", 4242)).status).toBe(404);
     // Only a front's page reads it: the rows are unfiltered, so never on the caller's own credential.

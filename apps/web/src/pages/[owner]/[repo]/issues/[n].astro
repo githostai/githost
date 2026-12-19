@@ -101,7 +101,7 @@ assigning?.catch(() => undefined);
 const data = await load(Astro, async () => {
   const [page, said] = await Promise.all([
     onRepo(s, "repo issue page", (a) => IssuesClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter })),
-    onIt(s, found.repoId, { number: num }),
+    onIt(s, found.repoId, num),
   ]);
   if (page.issue.isPull) return pullPath(name, num);
   // An issue file's number: the file's page, drawn here at its number, as a numbered issue's is.

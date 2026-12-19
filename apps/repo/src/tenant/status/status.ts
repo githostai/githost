@@ -15,10 +15,11 @@ const MAX_PAGE = 100;
 const MAX_AROUND = 40;
 const MAX_COUNTED = 1000;
 
-/** An issue as an agent writes it: by its number, or an issue file by its path. */
-type StatusNamed =
-  | { readonly repo: string; readonly number: number }
-  | { readonly repo: string; readonly path: string };
+/** An issue or pull request, by its repository's name and its number. */
+interface StatusNamed {
+  readonly repo: string;
+  readonly number: number;
+}
 
 /**
  * The issue a status is for, its repository found by the front, which checked that the agent reads
@@ -217,27 +218,24 @@ interface StatusSince {
 }
 
 /** An issue in a status's words: `repo` null for a `#12` alone. */
-type StatusMention =
-  | { readonly repo: string | null; readonly number: number }
-  | { readonly repo: string; readonly path: string };
+interface StatusMention {
+  readonly repo: string | null;
+  readonly number: number;
+}
 
 /**
  * The issues and pull requests a status's words name, in order, as a comment names one: `owner/name#12`,
- * or `#12` alone (`repo` null), which is the agent's goal's repository's; or an issue file, as
- * `owner/name:issues/x.md`, the way githost names one elsewhere (a goal, an issue's page), since a
- * board's cards are issue files. Not inside a word, a path, a URL or an HTML entity, as
- * issues/issues-xref.ts reads a comment.
+ * or `#12` alone (`repo` null), which is the agent's goal's repository's. Not inside a word, a path, a
+ * URL or an HTML entity, as issues/issues-xref.ts reads a comment.
  */
 function mentionsIn(text: string): readonly StatusMention[] {
   const all = text.matchAll(
-    /(?<![\w./#&@:-])(?:([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)(?::((?:[\w.-]+\/){0,20}[\w.-]{1,200}\.md)(?![\w/-])|#([1-9]\d{0,9})(?![\w#]))|#([1-9]\d{0,9})(?![\w#]))/g,
+    /(?<![\w./#&@:-])([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)?#([1-9]\d{0,9})(?![\w#])/g,
   );
-  return [...all].map(([, repo, path, number, alone]) => {
-    if (repo !== undefined && path !== undefined) return { repo, path };
-    if (repo !== undefined && number !== undefined)
-      return { repo, number: Number(number) };
-    return { repo: null, number: Number(alone) };
-  });
+  return [...all].map(([, repo, number]) => ({
+    repo: repo ?? null,
+    number: Number(number),
+  }));
 }
 
 /** The first of them, which indexes the status; undefined for none. */
@@ -303,11 +301,9 @@ type StatusNewest =
   | { readonly reads: true; readonly status: StatusVal | null }
   | { readonly reads: false; readonly named: readonly StatusNamedIn[] };
 
-/** An issue as it's written: `owner/name#12`, or an issue file's `owner/name:issues/x.md`. */
+/** An issue as it's written: `owner/name#12`. */
 function formatIssue(issue: StatusNamed): string {
-  return "number" in issue
-    ? issue.repo + "#" + String(issue.number)
-    : issue.repo + ":" + issue.path;
+  return issue.repo + "#" + String(issue.number);
 }
 
 export type {

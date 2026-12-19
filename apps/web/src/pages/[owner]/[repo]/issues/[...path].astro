@@ -190,8 +190,7 @@ const data = await load(Astro, async () => {
     bodies(s, place, c.comments.map((x) => x.body)),
     // The file rendered from the branch it's read on.
     code.readme(name, { ref: (c.file.branch ?? branch).replace(/^refs\/heads\//, ""), path }).catch(() => null),
-    // Named by number or by path: an agent's status may name the issue either way.
-    onIt(s, found.repoId, c.file.number !== null ? { number: c.file.number, path } : { path }),
+    c.file.number !== null ? onIt(s, found.repoId, c.file.number) : [],
   ]);
   // The agents who said something here, named in a batch of their own (the first one's ids came
   // from the conversation, read before them).

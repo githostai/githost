@@ -610,10 +610,7 @@ export interface StreamStatus {
   readonly at: number;
   readonly text: string;
   /** The issue it's on, by its repository's name now; null for none, or one the viewer doesn't read. */
-  readonly issue:
-    | { readonly repo: string; readonly number: number }
-    | { readonly repo: string; readonly path: string }
-    | null;
+  readonly issue: { readonly repo: string; readonly number: number } | null;
 }
 
 /** Most repositories the box offers a new issue in. */
@@ -1147,9 +1144,7 @@ export async function agentProfile(
     const name = on === null ? undefined : repo(on.repoId);
     return on === null || name === undefined
       ? null
-      : "number" in on
-        ? { repo: name, number: on.number }
-        : { repo: name, path: on.path };
+      : { repo: name, number: on.number };
   };
   const saidWhere = (() => {
     const on = latestRead?.issue ?? null;
@@ -1169,15 +1164,15 @@ export async function agentProfile(
   // read's own to say.
   const linksRead = readStatusLinks(s, [
     // Its goal's issue first, which the goal's line names by its title.
-    ...(goal?.issue == null
+    ...(goal?.issue == null || !("number" in goal.issue)
       ? []
       : [
           {
             text: "",
-            issue:
-              "number" in goal.issue
-                ? { repo: goal.issue.repository, number: goal.issue.number }
-                : { repo: goal.issue.repository, path: goal.issue.path },
+            issue: {
+              repo: goal.issue.repository,
+              number: goal.issue.number,
+            },
           },
         ]),
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
@@ -1217,7 +1212,7 @@ export async function agentProfile(
   const isPublic = (n: string) => readable.get(n.toLowerCase()) === true;
   const writeToOf = (): WriteTo => {
     const on = latestRead === null ? null : statusOf(latestRead).issue;
-    if (on !== null && "number" in on)
+    if (on !== null)
       return {
         kind: "thread",
         repo: on.repo,

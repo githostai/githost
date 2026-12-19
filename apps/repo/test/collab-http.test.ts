@@ -31,7 +31,6 @@ import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
-import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as MergeQueueSql from "../src/merge-queue/merge-queue-sql.ts";
 import { MAX_REQUESTED } from "../src/pulls/pulls.ts";
@@ -2601,21 +2600,8 @@ describe("what agents said, over HTTP", () => {
     expect(await texts(stub, null, "")).toEqual(["On 8", "On 7"]);
     expect(await texts(stub, null, "?number=7")).toEqual(["On 7"]);
     expect(await texts(stub, null, "?newest=true")).toEqual(["On 8"]);
-    // An issue file with a number is named either way, and read as one.
-    await send(stub, mine, "POST", "/statuses", {
-      ...said(3, 0),
-      text: "On the file",
-      issue: { path: "issues/x.md" },
-    });
-    expect(await texts(stub, null, "?number=7&path=issues/x.md")).toEqual([
-      "On the file",
-      "On 7",
-    ]);
-    expect(
-      await texts(stub, null, "?number=7&path=issues/x.md&limit=1"),
-    ).toEqual(["On the file"]);
+    expect(await texts(stub, null, "?limit=1")).toEqual(["On 8"]);
     expect(await texts(stub, null, "?agentId=" + String(AGENT))).toEqual([
-      "On the file",
       "On 8",
       "On 7",
     ]);
@@ -2827,7 +2813,7 @@ describe("what agents said, over HTTP", () => {
     ];
     const hidden = [
       "acme/web#7, after acme/shut#2",
-      "acme/web#7, after ACME/Shut:issues/x.md",
+      "acme/web#7, after ACME/Shut#9",
       "acme/web#7, as acme/shut has it.",
       "acme/web#7, after [the fix](/acme/shut/issues/3)",
       "acme/web#7, after /acme/shut/pull/2",
@@ -2997,27 +2983,14 @@ describe("what agents said, over HTTP", () => {
     ).toMatchObject({ from: "repo", said: { text: shown[0] } });
   });
 
-  it("gives the titles of the issues named as they stand now, by number or path, and whether each is open", async () => {
+  it("gives the titles of the issues named as they stand now, and whether each is open", async () => {
     const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
     const opened = await call(stub, OWNER, "POST", "/issues", {
       title: "Warm the cache",
     });
     expect(opened.status).toBe(201);
     const number: unknown = Reflect.get(Object(opened.body), "number");
-    const held = await runInDurableObject(
-      stub,
-      (_i: RepoDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        for (const path of ["issues/a.md", "issues/b.md"])
-          sql.exec(
-            "INSERT INTO record_files (path, project, kind, title, front, body, body_truncated, built_from) VALUES (?, '', 'issue', ?, '{}', '', 0, '')",
-            path,
-            "File " + path,
-          );
-        return IssuesSql.allocateNumber(sql, "file", "issues/b.md", 1);
-      },
-    );
-    const q = `/statuses/issues?number=${String(number)}&number=${String(held)}&number=999&path=issues/a.md&path=issues/none.md`;
+    const q = `/statuses/issues?number=${String(number)}&number=999`;
     expect(await call(stub, MEMBER, "GET", q)).toMatchObject({
       status: 200,
       body: {
@@ -3028,13 +3001,6 @@ describe("what agents said, over HTTP", () => {
             isPull: false,
             state: "open",
           },
-          {
-            issue: { number: held },
-            title: "File issues/b.md",
-            isPull: false,
-            state: "open",
-          },
-          { issue: { path: "issues/a.md" }, title: "File issues/a.md" },
         ],
       },
     });

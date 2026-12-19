@@ -651,9 +651,7 @@ export function listedShape(
             issue:
               s.issue === null
                 ? null
-                : "number" in s.issue
-                  ? { repository: s.issue.repo, number: s.issue.number }
-                  : { repository: s.issue.repo, path: s.issue.path },
+                : { repository: s.issue.repo, number: s.issue.number },
             at: iso(s.at),
           },
     status_withheld: a.statusWithheld,

@@ -966,7 +966,6 @@ function budgetSpent(ev: Events.Val): Shaped {
       budget: { login, id, type },
       issue: {
         number: num(ev.payload, "issue") ?? null,
-        path: text(ev.payload, "path") ?? null,
         title: text(ev.payload, "title") ?? null,
       },
     };

@@ -172,14 +172,11 @@ interface ListingMachineListed extends Omit<ListingMachine, "loginOf"> {
 interface ListingStatus {
   readonly id: number;
   readonly text: string;
-  readonly issue:
-    | {
-        readonly repo: string;
-        readonly repoId: number;
-        readonly number: number;
-      }
-    | { readonly repo: string; readonly repoId: number; readonly path: string }
-    | null;
+  readonly issue: {
+    readonly repo: string;
+    readonly repoId: number;
+    readonly number: number;
+  } | null;
   readonly at: number;
 }
 

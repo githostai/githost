@@ -99,7 +99,7 @@ const plainWhy = (e: Session): string | null => {
 };
 const isAgent = (l: string) => l.includes("/");
 const name = (l: string) => (l === viewer ? "You" : l);
-const statusName = (on: NonNullable<Status["issue"]>) => ("number" in on ? `${on.repo}#${on.number}` : `${on.repo}/${on.path}`);
+const statusName = (on: NonNullable<Status["issue"]>) => `${on.repo}#${on.number}`;
 // What changed, not every repeat: statuses one after another on the same issue are one card, the
 // newest, with the ones before it a click away.
 const issueKey = (st: Status) => (st.issue === null ? "" : statusName(st.issue));

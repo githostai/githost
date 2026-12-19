@@ -526,7 +526,6 @@ async function saidOf(
   repoId: number,
   about: Issues.Val,
 ): Promise<readonly Said.Val[] | null> {
-  const path = about.file?.path;
   let page: Said.List;
   try {
     page = await ctx.call("repo", (token) =>
@@ -534,7 +533,6 @@ async function saidOf(
         of: {
           kind: "issue",
           number: about.number,
-          ...(path === undefined ? {} : { path }),
         },
         before: null,
         limit: SAID_READ,

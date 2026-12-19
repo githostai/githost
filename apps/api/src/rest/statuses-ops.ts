@@ -105,7 +105,7 @@ const idsOf = (
 const issueOut = (issue: TenantClient.Status.Issue) => ({
   repository_id: issue.repoId,
   repo: issue.repo,
-  ...("number" in issue ? { number: issue.number } : { path: issue.path }),
+  number: issue.number,
 });
 
 /** A status as REST answers it. */
@@ -437,13 +437,13 @@ async function deleteStatus(
   return noContent();
 }
 
-/** Which of a repository's: `?issue=` (a number, or a file's path), or `?newest=true`, or all. */
+/** Which of a repository's: `?issue=` (a number), or `?newest=true`, or all. */
 function saidOf(url: URL): Said.Of {
   const issue = url.searchParams.get("issue");
-  if (issue !== null && issue !== "")
-    return /^[1-9]\d{0,9}$/.test(issue)
-      ? { kind: "issue", number: Number(issue) }
-      : { kind: "issue", path: issue };
+  if (issue !== null && issue !== "") {
+    if (!/^[1-9]\d{0,9}$/.test(issue)) throw fail(422, "issue: its number");
+    return { kind: "issue", number: Number(issue) };
+  }
   return url.searchParams.get("newest") === "true"
     ? { kind: "newest" }
     : { kind: "all" };

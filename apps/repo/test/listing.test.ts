@@ -2466,7 +2466,6 @@ describe("the owner's listing row", () => {
     };
     for (const [goal, member] of [
       ["octo-org/secret#12", false],
-      ["octo-org/secret:issues/plan.md", false],
       ["octo-org/gone#1", false],
       ["elsewhere/thing#3", false],
       ['"Tidy octo-org/secret"', false],

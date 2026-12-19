@@ -670,9 +670,9 @@ describe("usage", () => {
     );
     await tell("mona/notes#7");
     // A repository that isn't there: the same.
-    await goal({ repo: "mona/gone", path: "issues/x.md" });
+    await goal({ repo: "mona/gone", number: 3 });
     await report([turn("t4", 4, 1)]);
-    await tell("mona/gone:issues/x.md");
+    await tell("mona/gone#3");
     const goals = await call(
       ACCOUNTS.agent,
       await seal("person"),
@@ -688,7 +688,7 @@ describe("usage", () => {
         expect.objectContaining({ goal: "mona/notes#7", microUsd: 100 }),
         expect.objectContaining({ goal: '"tidy the docs"', microUsd: 20 }),
         expect.objectContaining({
-          goal: "mona/gone:issues/x.md",
+          goal: "mona/gone#3",
           microUsd: 20,
         }),
       ]) as unknown,

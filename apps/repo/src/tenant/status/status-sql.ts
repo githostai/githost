@@ -40,7 +40,6 @@ type StatusRow = {
   readonly issueRepoId: number | null;
   readonly issueRepo: string | null;
   readonly issueNumber: number | null;
-  readonly issuePath: string | null;
   readonly removedBy: number | null;
   readonly removedAt: number | null;
   /** JSON of its session's newest moment (SESSION_NOW), or null. */
@@ -67,17 +66,16 @@ const AGENT_NOW =
 
 const COLUMNS =
   "seq AS id, at, agent_id AS agentId, session, text, issue_repo_id AS issueRepoId, issue_repo AS issueRepo, " +
-  "issue_number AS issueNumber, issue_path AS issuePath, removed_by AS removedBy, removed_at AS removedAt, " +
+  "issue_number AS issueNumber, removed_by AS removedBy, removed_at AS removedAt, " +
   SESSION_NOW +
   ", " +
   AGENT_NOW;
 
 function issueOf(row: StatusRow): Status.Issue | null {
-  if (row.issueRepoId === null || row.issueRepo === null) return null;
-  const repository = { repoId: row.issueRepoId, repo: row.issueRepo };
-  if (row.issueNumber !== null)
-    return { ...repository, number: row.issueNumber };
-  return row.issuePath === null ? null : { ...repository, path: row.issuePath };
+  const { issueRepoId: repoId, issueRepo: repo, issueNumber: number } = row;
+  return repoId === null || repo === null || number === null
+    ? null
+    : { repoId, repo, number };
 }
 
 function fromRow(row: StatusRow): Status.Val {
@@ -119,7 +117,7 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.Val {
     sql
       .exec<StatusRow>(
         "INSERT INTO status (at, agent_id, creator_id, session, text, issue_repo_id, issue_repo, " +
-          "issue_number, issue_path, copies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+          "issue_number, copies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
           COLUMNS,
         said.at,
         said.agentId,
@@ -128,8 +126,7 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.Val {
         said.text,
         issue?.repoId ?? null,
         issue?.repo ?? null,
-        issue !== null && "number" in issue ? issue.number : null,
-        issue !== null && "path" in issue ? issue.path : null,
+        issue?.number ?? null,
         JSON.stringify(said.copies),
       )
       .one(),
