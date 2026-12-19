@@ -162,6 +162,24 @@ async function patchField(
   ).json<Projects.FramedField>();
 }
 
+/** One option of a single select, the others left as they are. */
+async function patchOption(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  fieldId: number,
+  o: Projects.OptionPatch,
+): Promise<Projects.FramedField> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "PATCH",
+      "/fields/" + seg(fieldId) + "/option",
+      o,
+    )
+  ).json<Projects.FramedField>();
+}
+
 async function deleteField(
   access: Projects.ProjectAccess,
   projectId: number,
@@ -601,6 +619,24 @@ async function patchView(
   ).json<Projects.FramedView>();
 }
 
+/** One column of a board: its limit, and whether the view hides it. */
+async function patchColumn(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  number: number,
+  c: Projects.ColumnPatch,
+): Promise<Projects.FramedView> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "PATCH",
+      "/views/" + seg(number) + "/column",
+      c,
+    )
+  ).json<Projects.FramedView>();
+}
+
 /**
  * A ViewPatch on the wire (projects-parse.ts parseViewPatch): what it leaves (null) is absent, and
  * the slice and the place are bare, so a null there is "clear it" and "first", never "leave it".
@@ -800,6 +836,7 @@ export {
   getView as view,
   listViews as views,
   patchView,
+  patchColumn,
   addDraft,
   convertDraft,
   copyProject as copy,
@@ -832,6 +869,7 @@ export {
   contains,
   moveItem,
   patchField,
+  patchOption,
   patchItem,
   patchProject as patch,
   setArchived,
