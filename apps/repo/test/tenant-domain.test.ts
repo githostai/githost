@@ -3522,6 +3522,36 @@ describe("lists", () => {
       ],
       next: null,
     });
+    // Owned by the organization, an agent still has only what it was given: without "all of" its
+    // repositories, its own row's role and nothing from who owns it.
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          state.storage.sql
+            .exec(
+              "DELETE FROM agent_all WHERE account_id = ? RETURNING account_id",
+              A.orgAgent,
+            )
+            .one();
+          ReachSql.putAccess(state.storage.sql, 503, A.orgAgent, {
+            role: "triage",
+            refs: null,
+            paths: null,
+          });
+        });
+      },
+    );
+    const given = await ok(o, "GET", "/reach/users", as("person"));
+    expect(
+      (given as Reach.UsersAnswer).users.find(
+        (u) => u.accountId === A.orgAgent,
+      ),
+    ).toEqual({
+      ...orgAgentRow,
+      all: null,
+      repos: [{ repoId: 503, role: "triage" }],
+    });
     // The org's own agent is inside too; someone outside isn't, and the list isn't there.
     const byAgent = await call(o, "GET", "/reach/users", as("orgAgent"));
     expect(byAgent.status).toBe(200);
