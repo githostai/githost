@@ -159,8 +159,8 @@ function sentence(
   }
 }
 
-/** The one act a failure told to a person asks: start it again, sign in, fund it, or look at billing. */
-type Act = "start" | "login" | "fund" | "billing";
+/** The one act a failure told to a person asks: start it again, sign in, fund it, look at billing, or at its sessions. */
+type Act = "start" | "login" | "fund" | "billing" | "look";
 
 /** A failure as a person is told it (a notice to whoever answers for the agent): its words and its act. */
 interface Told {
@@ -181,7 +181,10 @@ interface Told {
  */
 const TOLD: Readonly<Record<Cause, Told>> = {
   stopped: { words: null, act: "start" },
-  "stop-unconfirmed": { words: null, act: "start" },
+  "stop-unconfirmed": {
+    words: "was stopped, but may still be running: nothing confirmed it ended",
+    act: "look",
+  },
   retired: { words: null, act: "start" },
   revoked: { words: "its access was revoked", act: "start" },
   renewed: { words: null, act: "start" },
