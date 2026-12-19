@@ -601,37 +601,6 @@ function selectFilePaths(
     .toArray();
 }
 
-/** Which of `numbers` an issue file holds (issue_numbers' kind 'file' with a path). One read. */
-function selectFileNumbers(
-  sql: SqlStorage,
-  numbers: readonly number[],
-): Set<number> {
-  return new Set(
-    sql
-      .exec<{ number: number }>(
-        "SELECT number FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?))",
-        JSON.stringify(numbers),
-      )
-      .toArray()
-      .map((r) => r.number),
-  );
-}
-
-/** An issue file renamed (it keeps its number), or deleted (`to` null frees the path). */
-function moveFileNumber(
-  sql: SqlStorage,
-  from: string,
-  to: string | null,
-): void {
-  sql
-    .exec(
-      "UPDATE issue_numbers SET path = ? WHERE kind = 'file' AND path = ? RETURNING number",
-      to,
-      from,
-    )
-    .toArray();
-}
-
 // ---- issues ----
 
 /** What a new issue row holds. Its number comes from allocateNumber. */
@@ -4218,8 +4187,6 @@ export {
   allocateNumber,
   selectFileNumber,
   selectFilePath,
-  selectFileNumbers,
-  moveFileNumber,
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
