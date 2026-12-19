@@ -291,7 +291,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "instance-export")],
     subrequests: 0,
     summary:
-      "api's S(api, instance-export) acting for this account: an export its backup token (instance_export, program#375) started, `{repository}` (an id, or null for the accounts), is written to the audit log as this account's, through that token. 204; 403 acting for anyone else; 404 for a token that isn't a live backup token here.",
+      "api's S(api, instance-export) acting for this account: an export its backup token (instance_export, program#375) started, `{repository}` (an id, or null for the accounts) or `{project}` (an id), is written to the audit log as this account's, through that token. 204; 403 acting for anyone else; 404 for a token that isn't a live backup token here.",
   },
   {
     aspect: "credential",
@@ -468,9 +468,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 9,
+    subrequests: 10,
     summary:
-      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. Or another agent of its owner with agents: write, not under it (DeputyOps, 2; #105), on its full credential, takes it as its report, its chain the adopter's, and tells it the choice a person made for the adopter, if any (1). Never a retired agent (409). The adopter's Account records the child first (1); the old creator drops it (1, best effort). Its home and owner's list hear on its own queue.",
+      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. Or another agent of its owner with agents: write, not under it (DeputyOps, 2; #105), on its full credential, takes it as its report, its chain the adopter's, and tells it the choice a person made for the adopter, if any (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
   {
     aspect: "agents",
@@ -933,6 +933,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "GET",
+    path: "/session/model",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    summary:
+      "The model and effort chosen for its next session, null where nobody chose: whoever may read GET /session (2).",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "session",
+    method: "GET",
     path: "/session/runs-on",
     accepts: [service(["auth"], "session")],
     subrequests: 0,
@@ -1269,6 +1279,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
     rows: { read: 20, written: 6 },
+  },
+  {
+    aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/rescan",
+    accepts: [service(["api"], "transcript-rescan")],
+    subrequests: 0,
+    summary:
+      "Where the agent's rescan of its stored transcripts stands (a site administrator, through api), starting nothing: 200 {startedAt, doneAt, session, at, redacted, ended}, or null when it has had none; 404 for an account that isn't an agent.",
+    rows: { read: 2, written: 0 },
+  },
+  {
+    aspect: "transcript",
+    method: "POST",
+    path: "/transcripts/rescan",
+    accepts: [service(["api"], "transcript-rescan")],
+    subrequests: 0,
+    summary:
+      "{again?}: a rescan of the agent's stored transcripts for githost credentials (a site administrator, through api): started when it has none, or its last is done and `again` asks; one running is queued again. Its steps run on the queue, a part a message (transcript/rescan): those of the agent's chain are redacted in the stored bytes, anyone else's or one split across parts ended. 200 {startedAt, doneAt, session, at, redacted, ended}; 404 for an account that isn't an agent.",
+    rows: { read: 8, written: 6 },
   },
   {
     aspect: "budget",
