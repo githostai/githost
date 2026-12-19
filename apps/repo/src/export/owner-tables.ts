@@ -104,6 +104,14 @@ const TENANT_TABLES: OwnerTables = {
     reviews_fts_data: "FTS5's own table for reviews_fts",
     reviews_fts_docsize: "FTS5's own table for reviews_fts",
     reviews_fts_idx: "FTS5's own table for reviews_fts",
+    wiki_text:
+      "derived: each repository's wiki pages, as its stream says: told again by the restored ones",
+    wiki_text_fts: "derived: the search over wiki_text",
+    wiki_text_fts_config: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_content: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_data: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_docsize: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_idx: "FTS5's own table for wiki_text_fts",
     review_verdicts: "derived, with reviews",
     review_people: "derived, with reviews",
     review_labels: "derived, with reviews",
@@ -203,6 +211,10 @@ const PROJECT_TABLES: OwnerTables = {
   leftOut: {
     ...INTERNAL,
     ...AUDIT.leftOut,
+    open_values:
+      "each open item's column in each field, made again from its items and values",
+    open_value_counts: "how many open items each column holds, made again",
+    open_fields: "how far the making of open_values is",
     audit_send: "how the sending of audit entries to other Tenants is going",
     exports: "the export's own: the one open",
     export_pins: "the export's own, for a repository's packs",

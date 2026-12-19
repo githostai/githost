@@ -120,7 +120,12 @@ fn start_program(
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let child = Command::new(exe)
+    let mut run = Command::new(exe);
+    // `"person"` among the knobs is the person's own home folder, with a Claude Code of theirs.
+    if let Some(person) = knobs["person"].as_str() {
+        run.env("HOME", person);
+    }
+    let child = run
         .args(["run", "--home"])
         .arg(&home)
         .env("PATH", path)
@@ -562,6 +567,22 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     // The reconcile reported to githost.
     let rep = fake.wait_call(10, |c| c.1 == "/api/runner/report");
     assert!(rep.2["disk_free"].as_u64().is_some(), "{rep:?}");
+
+    // Every request it made as the runner said which githostd made it, so githost can tell a copy
+    // that's out of date. `--version` says the same.
+    // Built for a test, it's no release.
+    let me = format!("githostd/{}-dev", env!("CARGO_PKG_VERSION"));
+    let said = fake.state.0.lock().unwrap().user_agents.clone();
+    assert_eq!(said, [me.clone()].into(), "{said:?}");
+    let v = Command::new(env!("CARGO_BIN_EXE_githostd"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(v.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&v.stdout).trim(),
+        me.replace('/', " ")
+    );
 }
 
 #[test]
@@ -1081,17 +1102,23 @@ fn an_agent_with_a_budget_runs_only_with_the_plugin() {
     let keeps =
         |fake: &Fake| fake.wait_call(30, |c| c.1 == "/api/runner/report").2["budgets"].clone();
 
-    // Without the plugin, githost hears at once that this runner can't keep a budget.
+    // It carries the plugin, so nothing has to be set.
     let fake = Fake::start();
     fake.agent("dora", "x");
     let r = start_runner(&fake, json!({}), json!({}));
-    assert_eq!(keeps(&fake), false);
+    assert_eq!(keeps(&fake), true);
     fake.push_job(start("d1", true));
-    refused(&ack_of(&fake, "d1", 60), "has no `plugin_dir`");
+    let a = ack_of(&fake, "d1", 60);
+    assert_eq!(a["ok"], true, "{a}");
     drop(r);
 
-    // Nor does a folder with no plugin in it, another plugin's, or a relative path, which Claude
-    // Code would look for in the agent's folder.
+    // Told to use another, it does. A folder with no plugin in it, another plugin's, or a relative
+    // path, which Claude Code would look for in the agent's folder, keeps no budget, and githost
+    // hears so at once.
+    fake.state.0.lock().unwrap().calls.clear();
+    let r = start_runner(&fake, json!({ "plugin_dir": NO_PLUGIN }), json!({}));
+    assert_eq!(keeps(&fake), false);
+    drop(r);
     let other = home();
     std::fs::create_dir_all(other.join(".claude-plugin")).unwrap();
     std::fs::write(
@@ -1119,6 +1146,9 @@ fn an_agent_with_a_budget_runs_only_with_the_plugin() {
     drop(r);
 }
 
+/// A `plugin_dir` with nothing there: a runner without githost's plugin.
+const NO_PLUGIN: &str = "/nonexistent-plugin";
+
 fn plugin() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/githost")
 }
@@ -1134,7 +1164,7 @@ fn a_session_started_without_the_plugin_isnt_woken_once_its_agent_has_a_budget()
         let path = format!("/api/runner/sessions/{session}/state");
         fake.wait_call(30, |c| c.1 == path && c.2["state"] == "asleep");
     };
-    let mut r = start_runner(&fake, json!({}), json!({}));
+    let mut r = start_runner(&fake, json!({ "plugin_dir": NO_PLUGIN }), json!({}));
     std::fs::create_dir_all(r.home.join("agents/dora")).unwrap();
     std::fs::write(
         r.home.join("agents/dora/.fake-claude.json"),
@@ -2306,7 +2336,7 @@ fn a_session_under_remote_control_says_so_at_each_launch_and_needs_the_plugin() 
 
     // No plugin: refused, saying why.
     {
-        let r = start_runner(&fake, json!({}), json!({}));
+        let r = start_runner(&fake, json!({ "plugin_dir": NO_PLUGIN }), json!({}));
         fake.push_job(job("n1", "start", "s-rhea-0", true));
         let a = ack_of(&fake, "n1", 60);
         assert_eq!(a["ok"], false, "{a}");
@@ -2397,6 +2427,88 @@ fn a_session_under_remote_control_says_so_at_each_launch_and_needs_the_plugin() 
         "{}",
         roster(&r)
     );
+}
+
+/// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote
+/// Control, githostd stops a daemon that has ambient capabilities, since no sandbox starts under one:
+/// its own Claude Code's, never the person's, whose sessions would all end with it.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_claude_codes_daemon_is_left_alone() {
+    let person = home();
+    std::fs::create_dir_all(person.join(".claude")).unwrap();
+    let said = person.join("pid");
+    // A process with an ambient capability, as a container's all have. Only root can make one.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let mut other = Command::new("sudo")
+        .args(["-n", "setpriv", "--clear-groups"])
+        .args([format!("--reuid={uid}"), format!("--regid={gid}")])
+        .args(["--inh-caps=+net_raw", "--ambient-caps=+net_raw"])
+        .args(["sh", "-c", "echo $$ > \"$1\"; exec sleep 600", "sh"])
+        .arg(&said)
+        .stdin(Stdio::null())
+        .spawn()
+        .ok();
+    let pid = (0..100).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::read_to_string(&said)
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
+    });
+    let Some(pid) = pid else {
+        if let Some(c) = other.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        let _ = std::fs::remove_dir_all(&person);
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI can sudo, and no daemon was made"
+        );
+        eprintln!("not run: a process with ambient capabilities takes sudo and setpriv");
+        return;
+    };
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let caps = status
+        .lines()
+        .find_map(|l| l.strip_prefix("CapAmb:"))
+        .unwrap();
+    assert!(caps.trim().contains(|c| c != '0'), "it has none: {caps}");
+    let lock = json!({ "pid": pid }).to_string();
+    std::fs::write(person.join(".claude/daemon.lock"), &lock).unwrap();
+
+    let fake = Fake::start();
+    fake.agent("rhea", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "wake_check_secs": 15 }),
+        json!({ "person": person }),
+    );
+    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
+    std::fs::write(
+        r.home.join("agents/rhea/.fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" });
+    fake.push_job(job("d1", "start"));
+    let a = ack_of(&fake, "d1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(alive(pid), "githostd stopped the person's own daemon");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-rhea-1/state" && c.2["state"] == "asleep"
+    });
+
+    // The same process as its own Claude Code's daemon: stopped, so the lock is what tells them apart.
+    std::fs::write(r.home.join("claude/daemon.lock"), &lock).unwrap();
+    fake.push_job(job("d2", "wake"));
+    let a = ack_of(&fake, "d2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(!alive(pid), "its own daemon kept its capabilities");
+    let _ = other.unwrap().wait();
+    let _ = std::fs::remove_dir_all(&person);
 }
 
 /// An agent's container: the real binary as the container runs it, its whole home a folder the test

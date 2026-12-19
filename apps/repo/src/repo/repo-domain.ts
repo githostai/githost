@@ -30,6 +30,7 @@ import { routeKeys } from "../keys/keys-http.ts";
 import { routeMirror } from "../mirror/mirror-http.ts";
 import * as MirrorSql from "../mirror/mirror-sql.ts";
 import { REPO_RETIRED } from "../retired-migrations.ts";
+import decisionsGone0001 from "../../migrations/decisions-gone/0001-dropped.sql";
 import { routeProtection } from "../protection/protection-http.ts";
 import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
 import { routeSpend } from "../spend/spend-http.ts";
@@ -60,8 +61,6 @@ import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
-import { routeDecisions } from "../decisions/decisions-http.ts";
-import * as DecisionsSql from "../decisions/decisions-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
@@ -147,9 +146,14 @@ const MIGRATIONS: readonly Migration[] = [
   ...PullsSql.migrations,
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
-  ...DecisionsSql.migrations,
   // Aspects that are gone, their lists kept and ending in a drop (retired-migrations.ts).
   ...REPO_RETIRED,
+  {
+    aspect: "decisions-gone",
+    version: 1,
+    name: "dropped",
+    sql: decisionsGone0001,
+  },
   ...SaidSql.migrations,
   ...RecordSql.migrations,
   ...CiSql.migrations,
@@ -183,7 +187,7 @@ type AspectRouter = (
 
 /**
  * Aspects by their first path segment (design/repo.md, "Routes"). collab's aspects (issues,
- * comments, labels, milestones, pulls, reviews, threads, merge-queue, decisions, record, projects,
+ * comments, labels, milestones, pulls, reviews, threads, merge-queue, record, projects,
  * watches, overlaps) and the shell's (ci, push-hooks, webhooks, deliveries, provenance, tree,
  * search, exports, releases, assets, forks, network, git, packs) add their entries as they land.
  */
@@ -203,7 +207,6 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
         ? routeMergeQueue(access, routing)
         : routePulls(access, routing),
   "merge-queue": routeMergeQueue,
-  decisions: routeDecisions,
   statuses: routeSaid,
   agents: routeSaid,
   record: routeRecord,
@@ -728,6 +731,7 @@ const BETWEEN_WIKI: ReadonlySet<string> = new Set([
   "/wiki/state",
   "/wiki/sync",
   "/wiki/purge",
+  "/wiki/shared",
 ]);
 const RECEIVE_START = "/git/receive/start";
 const RECEIVE_COMMIT = "/git/receive/commit";

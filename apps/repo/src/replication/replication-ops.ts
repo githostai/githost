@@ -2,7 +2,7 @@
 // outbox. A write appends its event (events/record.ts) with what it means to each destination, worked
 // out in the write's transaction as things stood then (the payer's Tenant's items, translate; each
 // recipient's notification, notify), on the event's own row, and ensures one coalesced
-// `replication/fanout`. Anything else bound for a destination (a watch's copy, a decision, the Tenant's
+// `replication/fanout`. Anything else bound for a destination (a watch's copy, the Tenant's
 // facts) is put on the log as a `stream.put` row, so one ordered path carries everything. The
 // fan-out reads a page of the log past its cursor and calls each destination object once with its
 // part. A destination that answers costs the repository no row: an event's fan-out costs its writer
@@ -33,12 +33,13 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import type * as Events from "../events/events.ts";
-import { decisionEntryOf, deliveryOf, onceOf } from "../inbox/inbox-json.ts";
+import { deliveryOf, onceOf } from "../inbox/inbox-json.ts";
 import type * as Stream from "../inbox/stream/stream.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
 import type * as Notify from "../notify/notify.ts";
 import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as Wiki from "../wiki/wiki.ts";
 import { parseEvent } from "../tenant/ingest/ingest-ops.ts";
 import type * as Ingest from "../tenant/ingest/ingest.ts";
 import { isInt, isObject, isStr, isStrs } from "../tenant/tenant-parse.ts";
@@ -252,7 +253,7 @@ function recordTagsReplaced(
 }
 
 /**
- * The outbox notify (and watches, decisions, overlaps, hooks) put on: each `inbox:<accountId>` is
+ * The outbox notify (and watches, overlaps, hooks) put on: each `inbox:<accountId>` is
  * that principal's Inbox. Each put is a log row, sent by the fan-out in its order.
  */
 function inboxOutbox(
@@ -340,6 +341,33 @@ function recordMakers(
  */
 function recordReview(context: Recording, number: number, now: number): void {
   put(context, { to: "tenant", read: "review", number }, now);
+}
+
+/**
+ * Pages of the repository's wiki as its wiki handed them over (program#442): each as it stands, or
+ * gone, after whatever the repository recorded before. A put a page, so each log row holds one page's
+ * text (at most Ingest.SEARCH_TEXT characters). At most Wiki.MAX_SHARED a call.
+ */
+function recordWikiPages(
+  context: Recording,
+  pages: readonly Wiki.SharedPage[],
+  now: number,
+): void {
+  const repo = RepoSql.select(context.sql);
+  if (repo === undefined) return;
+  const { repoId } = repo;
+  for (const { path, page } of pages)
+    put(
+      context,
+      {
+        to: "tenant",
+        item:
+          page === null
+            ? { type: "wiki/page-removed", repoId, path }
+            : { type: "wiki/page", repoId, path, ...page },
+      },
+      now,
+    );
 }
 
 /** Whether `event` is a push to saved work, an ended/ branch (refs.ts isEnded). Pure. */
@@ -865,11 +893,6 @@ function inboxEvent(v: unknown): Stream.Event | null {
       return isInt(v.repoId) && isInt(v.since)
         ? { seq, at, type: v.type, repoId: v.repoId, since: v.since }
         : null;
-    case "inbox/decision": {
-      const decision = decisionEntryOf(v.decision);
-      if (typeof decision === "string") return null;
-      return { seq, at, type: "inbox/decision", decision };
-    }
     default:
       return null;
   }
@@ -892,6 +915,7 @@ export {
   recordMakers,
   recordReview,
   recordTagsReplaced,
+  recordWikiPages,
   recorded,
   retryQueued,
   savedWork,

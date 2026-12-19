@@ -1427,6 +1427,7 @@ impl Runner {
         };
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
         let git_http: ureq::Agent = ureq::Agent::config_builder()
+            .user_agent(crate::util::USER_AGENT)
             .timeout_global(Some(Duration::from_secs(600)))
             .http_status_as_error(false)
             .build()
@@ -2976,7 +2977,7 @@ impl Runner {
         self.budget_plugin().map_err(|why| {
             format!(
                 "{login} has a budget, and nothing here would count what it spends or stop it: {why}. \
-                 Set `plugin_dir` to githost's plugin (plugins/githost in githost's repository) and \
+                 Take `plugin_dir` out of config.json, so githostd uses the one it carries, and \
                  restart githostd"
             )
         })
