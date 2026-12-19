@@ -660,7 +660,7 @@ void describe("server rendering", () => {
     // Who else reads a message: everyone above it, by name, the viewer left out.
     assert.match(
       on,
-      /Only you and builder-1 can read this\.|Only you, builder-1, [^<.]+ can read this\./,
+      /Only you and builder-1 can read this\.|Only you, builder-1[^<.]* and [^<.]+ can read this\./,
     );
     assert.match(on, /value="message"[^>]*>[\s\S]*?Send/);
     assert.match(on, /name="number" value="3"/);

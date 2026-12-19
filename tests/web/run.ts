@@ -1529,7 +1529,14 @@ jobs:
       "/acceptance/atlas/releases/tag/nightly/2026-12-10",
       ["nightly/2026-12-10", "No release notes."],
     ],
-    ["/acceptance/atlas/releases/tag/v2.0.0", ["Atlas 2 (draft)", "Draft"]],
+    [
+      "/acceptance/atlas/releases/tag/v2.0.0",
+      [
+        "Atlas 2 (draft)",
+        "Draft",
+        "The source code archives come with the tag, made when you publish.",
+      ],
+    ],
     [
       "/acceptance/atlas/deployments",
       [
@@ -2819,6 +2826,7 @@ jobs:
   const liveJob = { job: undefined as FakeJob | undefined };
   // The runs the Actions checks and the subrequests check read. A check that needs them awaits
   // this, so it can run alone (WEB_ONLY, WEB_FOR); in a whole run they're played once.
+  let queuedRunPage = "";
   const seedCi = once(async () => {
     // main as it is now, which the dispatched runs check out: an earlier check (an issue's or a pull's,
     // when a filtered run puts it first) may have moved it since the seed read `commits`.
@@ -2887,6 +2895,17 @@ jobs:
     );
     await says(test, "", step("Run the tests", [49, 40], "failure"));
     const second = await jobHere("build", await byHand("ci.yml"));
+    // As it reads before a runner takes it up: checked below, once it's running.
+    const watcher = browser();
+    await watcher.post("/signin", {
+      name: AGENT_LOGIN("critic"),
+      token: critic.token,
+    });
+    queuedRunPage = (
+      await watcher.get(
+        `/acceptance/atlas/actions/runs/${second.github.run_id}`,
+      )
+    ).html;
     await says(second, "", {
       status: "in_progress",
       startedAt: t(5),
@@ -3009,6 +3028,13 @@ jobs:
       expect(
         r.status === 200 && r.html.includes("CI #1"),
         `status ${r.status}`,
+      );
+      // A queued run hasn't started: it says how long it's been in line, and nothing of running.
+      expect(
+        queuedRunPage.includes("<dt>Queued for</dt>") &&
+          !queuedRunPage.includes("<dt>Started</dt>") &&
+          !queuedRunPage.includes("Running for"),
+        "a queued run says it has started",
       );
       expect(!r.html.includes("Re-run"), "re-run offered to a reader");
       // It's over, so the open page doesn't ask for itself: the attribute is gone, not "false".
@@ -4349,7 +4375,7 @@ jobs:
             repositories: ["acceptance/atlas"],
           },
           says: [
-            "Can read contents, and not change them.",
+            "Can read contents, but can't change them.",
             "Works only in acceptance/atlas.",
             "Can't make repositories.",
             "Can't make or start agents.",
@@ -9064,7 +9090,7 @@ jobs:
         `delete: ${done.status} ${done.location}`,
       );
       const gone = await fetch(`${BASE}/api/v3/repos/ada/scratch`, {
-        headers: { authorization: `Bearer ${TOKEN}` },
+        headers: { authorization: `Bearer ${ada.token}` },
       });
       expect(gone.status === 404, `still there: ${gone.status}`);
       expect(
@@ -11302,7 +11328,7 @@ jobs:
         await api("POST", "/api/v3/user/statuses", {
           auth: `Bearer ${agent.token}`,
           body: {
-            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says.`,
+            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
             issue: `${repo.full_name}#${String(issue.number)}`,
           },
         });
@@ -11325,6 +11351,28 @@ jobs:
         stranger.html.includes(`data-agent="${third.login}"`) &&
           stranger.html.includes("Agents can work in your repository too"),
         "a stranger doesn't read the same page",
+      );
+      // A name opens the agent's own page, for anyone; one githost doesn't have stays words.
+      for (const html of [member.html, stranger.html]) {
+        for (const agent of agents)
+          expect(
+            html.includes(`href="/agents/${agent.login}"`),
+            `${agent.login}'s name doesn't open its page`,
+          );
+        expect(
+          html.includes("@ada/lookout-nobody") &&
+            !html.includes('href="/agents/ada/lookout-nobody"'),
+          "a name githost doesn't have is a link",
+        );
+      }
+      const theirs = await browser().get(`/agents/${first.login}`);
+      expect(theirs.status === 200, `its page, signed out: ${theirs.status}`);
+      const peer = browser();
+      await peer.post("/signin", { name: second.login, token: second.token });
+      const seen = await peer.get(`/agents/${first.login}`);
+      expect(
+        seen.status === 200,
+        `its page, signed in as one it doesn't answer to: ${seen.status}`,
       );
     },
   );
@@ -11902,7 +11950,7 @@ jobs:
       // The runner's answer ends the session from the runner's queue, after its ack answers.
       r = await until(
         () => b.get(tab),
-        (page) => page.html.includes("Stopped by ada"),
+        (page) => page.html.includes("Ended by ada"),
         `${tab}: who stopped the session`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
@@ -13738,9 +13786,30 @@ jobs:
         "auto-add wasn't deleted",
       );
 
-      // Insights: the default chart by Status; grouped and filtered from the query; saved, renamed, deleted.
+      // Insights: it opens on the burn-up; the chart by Status; grouped and filtered from the query;
+      // saved, renamed, deleted.
       const charts = `${base}/insights`;
-      const ip = await b.get(charts);
+      const bu = await b.get(charts);
+      expect(
+        bu.status === 200 &&
+          shows(bu.html, "Burn up") &&
+          shows(bu.html, "Not planned") &&
+          shows(bu.html, "Show the data as a table"),
+        `${charts}: ${bu.status}`,
+      );
+      inBudget(charts, bu);
+      v = await audit(charts, bu.html);
+      expect(v.length === 0, v.join("\n    "));
+      for (const range of ["1m", "3m", "max"]) {
+        const at = `${charts}?range=${range}&filter=${encodeURIComponent("is:issue")}`;
+        const drawn = await b.get(at);
+        expect(
+          drawn.status === 200 && shows(drawn.html, "Burn up"),
+          `${at}: ${drawn.status}`,
+        );
+        inBudget(at, drawn);
+      }
+      const ip = await b.get(`${charts}?chart=status`);
       expect(
         ip.status === 200 &&
           shows(ip.html, "Items by Status") &&
@@ -14592,8 +14661,18 @@ jobs:
       inBudget(`${list}/${zebra}/views/1`, first1);
       v = await audit(`${list}/${zebra}/views/1`, first1.html);
       expect(v.length === 0, v.join("\n    "));
-      // Its Insights too, as GitHub's: the chart, with nothing to change.
-      const charts = await visitor.get(`${list}/${zebra}/insights`);
+      // Its Insights too, as GitHub's: the burn-up and the chart by Status, with nothing to change.
+      const burnup = await visitor.get(`${list}/${zebra}/insights`);
+      expect(
+        burnup.status === 200 &&
+          shows(burnup.html, "Burn up") &&
+          !shows(burnup.html, "New chart"),
+        `a public Project's burn-up for a visitor: ${burnup.status}`,
+      );
+      inBudget(`${list}/${zebra}/insights`, burnup);
+      const charts = await visitor.get(
+        `${list}/${zebra}/insights?chart=status`,
+      );
       expect(
         charts.status === 200 &&
           shows(charts.html, "Items by Status") &&

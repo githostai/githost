@@ -9,6 +9,7 @@ import {
   chargeAddress,
   identify,
   limitedLine,
+  sendsFile,
   tokenOf,
   type Identity,
 } from "./lib/services/identity";
@@ -321,6 +322,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
+            transfer: sendsFile(ctx.request.method, ctx.routePattern),
             rid,
             token: bearer !== null,
           },
@@ -365,6 +367,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
+            transfer: sendsFile(ctx.request.method, ctx.routePattern),
             rid,
             token: bearer !== null,
           },

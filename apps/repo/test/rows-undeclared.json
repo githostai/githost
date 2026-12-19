@@ -657,7 +657,6 @@
   "TenantDomain message listing/fill",
   "TenantDomain message places/free",
   "TenantDomain message reach/forget",
-  "TenantDomain message reach/invited",
   "TenantDomain message reach/logins",
   "TenantDomain message reach/member-left",
   "TenantDomain message retention/prune",

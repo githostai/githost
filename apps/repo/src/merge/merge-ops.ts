@@ -158,13 +158,16 @@ function requestCompute(
 
 /**
  * A base branch moved: page its open pulls into merge/compute (merge/base), never all at once. A walk
- * that hasn't started covers this move too, so a busy branch has one waiting.
+ * that hasn't started covers this move too, so a busy branch has one waiting. A base no open pull
+ * is into queues nothing: one that opens later computes itself.
  */
 function baseMoved(
   access: Repo.ContextAccess,
   baseRef: string,
   now: number,
 ): void {
+  if (MergeSql.selectOpenPage(access.context.sql, baseRef, 0, 1).length === 0)
+    return;
   QueueSql.ensure(
     access.context.sql,
     { type: "merge/base", baseRef, after: 0 },

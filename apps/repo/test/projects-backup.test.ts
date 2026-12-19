@@ -482,14 +482,21 @@ describe("a Project's backup", () => {
                   !m.startsWith("projects/") ||
                   Number(m.slice("projects/".length)) < 11,
               ),
-              tables: made.manifest.tables.map((t) =>
-                t.name === "project"
-                  ? { ...t, columns: kept.map((i) => t.columns[i] ?? "") }
-                  : t,
-              ),
+              // Nor the tables made since: the burn-up's history (projects/18).
+              tables: made.manifest.tables
+                .filter((t) => t.name !== "item_states")
+                .map((t) =>
+                  t.name === "project"
+                    ? { ...t, columns: kept.map((i) => t.columns[i] ?? "") }
+                    : t,
+                ),
             },
             tables: {
-              ...made.tables,
+              ...Object.fromEntries(
+                Object.entries(made.tables).filter(
+                  ([t]) => t !== "item_states",
+                ),
+              ),
               project: {
                 columns: kept.map(
                   (i) => made.tables["project"]?.columns[i] ?? "",

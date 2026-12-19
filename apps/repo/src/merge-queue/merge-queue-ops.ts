@@ -1346,6 +1346,7 @@ function pushedHead(
         base: row.baseOid,
         forced: push.forced,
         act: push.act,
+        workflows: push.workflows,
         pastPaths: false,
         changedPaths: [],
         keepApprovals:

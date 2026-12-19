@@ -1000,6 +1000,7 @@ describe("merge: the hooks", () => {
 describe("merge: the one door for ref writes", () => {
   it("a branch's move queues its pulls' mergeability; a merge-queue ref's doesn't", async () => {
     const out = await withCollab((access) => {
+      MergeSql.putOpen(access.context.sql, 1, "main");
       const write = {
         act: actOf(OWNER),
         reason: "push" as const,
@@ -1028,6 +1029,9 @@ describe("merge: the one door for ref writes", () => {
       // A busy branch's moves share the walk that hasn't started.
       MergeOps.baseMoved(access, "main", T0 + 1);
       MergeOps.baseMoved(access, "main", T0 + 2);
+      // No open pull is into dev yet: nothing to walk.
+      MergeOps.baseMoved(access, "dev", T0 + 1);
+      MergeSql.putOpen(access.context.sql, 2, "dev");
       MergeOps.baseMoved(access, "dev", T0 + 2);
       expect(
         queued(access)
@@ -1038,14 +1042,13 @@ describe("merge: the one door for ref writes", () => {
     });
     // Every write that moves a ref sends the repository's facts to its Tenant (one delivery); the
     // record pass is armed by any branch's move; HEAD's branch moving marks code search's index
-    // build and commit search's walk (search/commits-ops.ts noteTip), and measures the other open
-    // branches against it again (overlaps/sweep); the merge-queue ref arms nothing more.
+    // build and commit search's walk (search/commits-ops.ts noteTip). There's no other branch to measure
+    // against it (overlaps/sweep), and the merge-queue ref arms nothing more.
     expect(out).toEqual([
       "replication/fanout",
       "record/compute",
       "packs/index",
       "packs/commits",
-      "overlaps/sweep",
       "merge/base",
     ]);
   });
