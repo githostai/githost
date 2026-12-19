@@ -676,17 +676,13 @@ void describe("engine clients", () => {
       head(await grant("fetch", scope, REPO)),
       request,
     );
-    assert.equal(writes.status, 403);
-    assert.equal(
-      ((await writes.json()) as { type?: string }).type,
-      "grant-write",
-    );
+    await assertGrantRefused(writes);
     const push = await client(
       "readerUploadPack",
       head(await grant("push", scope, REPO)),
       request,
     );
-    assert.equal(push.status, 403);
+    await assertGrantRefused(push);
     const ns = await mf.getDurableObjectNamespace(
       "EngineReader",
       "githost-engine",
