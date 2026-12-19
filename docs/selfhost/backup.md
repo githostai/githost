@@ -238,7 +238,7 @@ In order, from the least to the most drastic:
 
    The objects stay in storage for as long as the kept tip does, and count in the repository's usage. After 90 days the kept tip expires, and githost's clean-up then drops the objects only it held. The stored pack they were in is deleted a week after that (step 3), or 15 minutes after when someone asked for them to be removed.
 
-3. **Objects missing after clean-up.** githost's clean-up writes a repository's packs again without the objects nothing needs, and keeps each pack it replaced this way for a week (not one replaced for a [removal](../api/archived-refs.md#removing-a-commit) someone asked for). If a clone or a page then says an object is missing, and `GET /api/admin/repos/acme/web/check` agrees, the pack that has it can be listed again by hand. List a copy under a new key, never the old key: the engines were told to forget that one, and won't read it.
+3. **Objects missing after clean-up.** githost's clean-up writes a repository's packs again without the objects nothing needs, and keeps each pack it replaced this way for a week (not one replaced for a [removal](../api/archived-refs.md#removing-a-commit) someone asked for). If a clone or a page then says an object is missing, and `GET /api/admin/repos/acme%2Fweb/check` agrees, the pack that has it can be listed again by hand. List a copy under a new key, never the old key: the engines were told to forget that one, and won't read it.
 
    1. Open the repository's object in [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/): the `RepoDomain` namespace, and the name `r` followed by the repository's id (`r42`). The replaced packs, newest first:
 
@@ -262,11 +262,13 @@ In order, from the least to the most drastic:
       ```
 
       ```sql
-      INSERT INTO packs (key, objects, bytes, agent, at)
-      VALUES ('r42/1765432100000-again.pack', <objects>, <bytes>, 'operator', unixepoch() * 1000);
+      INSERT INTO packs (key, objects, bytes, agent, at, stray)
+      VALUES ('r42/1765432100000-again.pack', <objects>, <bytes>, 'operator', unixepoch() * 1000, 'unknown');
       ```
 
-   4. Run the check again. It should find nothing missing. Then report what happened as a bug: until its cause is fixed, the next clean-up can make the same mistake, though it keeps what it replaces for a week again.
+      `'unknown'` says that the pack may hold commits nothing here reaches any more, such as one force-pushed away. Leave it out, and anyone who can read the repository can read those by their ids.
+
+   4. Run the check again. It should find nothing missing. Until clean-up has gone over the pack, clones are slower, since the engine builds each one, and an older commit that only this pack holds may not open by its id. `POST /api/admin/repos/acme%2Fweb/reclaim` asks for that now. Then report what happened as a bug: until its cause is fixed, the next clean-up can make the same mistake, though it keeps what it replaces for a week again.
 
 4. **One repository damaged or deleted by mistake.** Restore its latest export into a new repository, or into the same name once you've deleted the damaged one.
 5. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:

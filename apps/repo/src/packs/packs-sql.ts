@@ -429,9 +429,12 @@ function keepNoRewritten(sql: SqlStorage): number {
 /** When a garbage row may be collected: its grace past, or a replaced pack's week. */
 const COLLECT_AT = `g.at + CASE WHEN g.reason = '${REWRITTEN}' THEN ${String(REWRITTEN_KEEP_MS)} ELSE ${String(COLLECT_GRACE_MS)} END`;
 
+/** Not listed again: a key re-listed stays in R2. */
+const UNLISTED = "NOT EXISTS (SELECT 1 FROM packs p WHERE p.key = g.key)";
+
 /**
- * Up to `limit` garbage keys due to go at `now`, oldest first, none of them listed again (a key
- * re-listed stays in R2) or pinned by an open export (export-sql.ts).
+ * Up to `limit` garbage keys due to go at `now`, oldest first, none of them listed again or pinned
+ * by an open export (export-sql.ts).
  */
 function selectCollectable(
   sql: SqlStorage,
@@ -440,7 +443,7 @@ function selectCollectable(
 ): string[] {
   return sql
     .exec<{ key: string }>(
-      `SELECT g.key FROM pack_garbage g WHERE ${COLLECT_AT} <= ? AND NOT EXISTS (SELECT 1 FROM packs p WHERE p.key = g.key) AND ${ExportSql.PINNED} ORDER BY g.at LIMIT ?`,
+      `SELECT g.key FROM pack_garbage g WHERE ${COLLECT_AT} <= ? AND ${UNLISTED} AND ${ExportSql.PINNED} ORDER BY g.at LIMIT ?`,
       now,
       limit,
     )
@@ -470,13 +473,14 @@ function selectRepacked(sql: SqlStorage, keys: readonly string[]): Set<string> {
 }
 
 /**
- * When the next garbage is due to go, or undefined when there's none. An open export's
- * pinned packs aren't counted: its end arms collect again (ExportOps).
+ * When the next garbage is due to go, or undefined when there's none: of what selectCollectable may
+ * take, or collect would wake for a key it then leaves, at once and for good. An open export's end
+ * arms collect again for its pinned packs (ExportOps).
  */
 function selectCollectAt(sql: SqlStorage): number | undefined {
   const [row] = sql
     .exec<{ at: number | null }>(
-      `SELECT MIN(${COLLECT_AT}) AS at FROM pack_garbage g WHERE ${ExportSql.PINNED}`,
+      `SELECT MIN(${COLLECT_AT}) AS at FROM pack_garbage g WHERE ${UNLISTED} AND ${ExportSql.PINNED}`,
     )
     .toArray();
   return row?.at ?? undefined;

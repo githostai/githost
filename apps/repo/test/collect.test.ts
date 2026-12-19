@@ -187,6 +187,22 @@ describe("collect", () => {
       expect(PacksSql.selectWork(c.sql, "collect")).toBe(
         now + PacksSql.REWRITTEN_KEEP_MS,
       );
+      // Listed again by hand under its old key: nothing to take, so nothing to wake for.
+      listPack(
+        c.sql,
+        {
+          key: "r9306/a.pack",
+          objects: 1,
+          bytes: 10,
+          duplicates: 0,
+          agent: "acme",
+          cut: null,
+          merged: null,
+        },
+        now,
+      );
+      CollectOps.rearm(c.sql, now + PacksSql.REWRITTEN_KEEP_MS);
+      expect(PacksSql.selectWork(c.sql, "collect")).toBe(undefined);
     });
   });
 
