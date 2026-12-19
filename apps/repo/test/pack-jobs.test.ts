@@ -348,6 +348,16 @@ describe("pack jobs", () => {
     expect(job?.state).toBe("reported");
   });
 
+  it("merges at most MAX_MERGE packs a job, the oldest of its plan, and the next takes the rest", async () => {
+    const started: JobRequest[] = [];
+    const keys = await repository(9120, 100, started);
+    await inRepo(9120, (c) => JobsOps.repack(c));
+    const { merge } = repackOf(started[0]);
+    // All hundred are the same size, so the plan is every one: a swap of them would retire a
+    // hundred, past what packs/swap's rows allow.
+    expect(merge).toEqual(keys.slice(0, JobsOps.MAX_MERGE));
+  });
+
   it("refuses a swap whose inputs left, a failed job, and one past its deadline", async () => {
     const started: JobRequest[] = [];
     const keys = await repository(9102, 10, started);
