@@ -53,43 +53,49 @@ const RUNS_PAGE_MAX = 100;
 type RegistrationRow = {
   readonly tree: string;
   readonly bundle: string | null;
-  readonly code: string | null;
   readonly hooks: string;
   readonly permissions: string | null;
 };
 
-/** The stored registration and its code, or null. */
-function selectRegistration(sql: SqlStorage): {
-  readonly registration: Registration;
-  readonly code: string | null;
-} | null {
+/**
+ * The stored registration, or null. Read afresh each time, one row, and never held in memory
+ * (MECHANISMS.md §7 would hold it): a push that lands a register.ts matches its own events against it
+ * before its transaction commits, and a copy that outlived a rollback would judge pushes by rules
+ * nobody landed.
+ */
+function selectRegistration(sql: SqlStorage): Registration | null {
   const row = sql
     .exec<RegistrationRow>(
-      "SELECT tree, bundle, code, hooks, permissions FROM push_hook_registration WHERE id = 1",
+      "SELECT tree, bundle, hooks, permissions FROM push_hook_registration WHERE id = 1",
     )
     .toArray()[0];
   if (row === undefined) return null;
   return {
-    registration: {
-      tree: row.tree,
-      bundle: row.bundle,
-      // Written only by writeRegistration from a checked Registration; one written before hooks
-      // could hear other work has no `work`, which is false.
-      hooks: (
-        JSON.parse(row.hooks) as (Omit<RegisteredHook, "work"> & {
-          readonly work?: boolean;
-        })[]
-      ).map((h) => ({
-        ...h,
-        work: h.work === true,
-      })),
-      permissions:
-        row.permissions === null
-          ? null
-          : (JSON.parse(row.permissions) as ModsPermissions),
-    },
-    code: row.code,
+    tree: row.tree,
+    bundle: row.bundle,
+    // Written only by writeRegistration from a checked Registration; one written before hooks
+    // could hear other work has no `work`, which is false.
+    hooks: (
+      JSON.parse(row.hooks) as (Omit<RegisteredHook, "work"> & {
+        readonly work?: boolean;
+      })[]
+    ).map((h) => ({ ...h, work: h.work === true })),
+    permissions:
+      row.permissions === null
+        ? null
+        : (JSON.parse(row.permissions) as ModsPermissions),
   };
+}
+
+/** The registered register.ts's stripped code (up to 128 KiB), read only to run it; null: none. */
+function selectCode(sql: SqlStorage): string | null {
+  return (
+    sql
+      .exec<{ code: string | null }>(
+        "SELECT code FROM push_hook_registration WHERE id = 1",
+      )
+      .toArray()[0]?.code ?? null
+  );
 }
 
 /** How the registered register.ts landed, or null when nothing is registered. */
@@ -150,21 +156,18 @@ function writeRegistration(
   );
 }
 
-/** Runs looked back over for a hook's last one (lastOutcome). */
+/** Runs looked back over for each hook's last one (selectLastOutcomes). */
 const LOOK_BACK = 100;
 
-/** The outcome of `hook`'s last run, among the newest LOOK_BACK of every hook's; null: none there. */
-function lastOutcome(sql: SqlStorage, hook: string): string | null {
-  return (
-    sql
-      .exec<{ outcome: string }>(
-        `SELECT outcome FROM (SELECT seq, hook, outcome FROM push_hook_runs ORDER BY seq DESC LIMIT ?)
-         WHERE hook = ? ORDER BY seq DESC LIMIT 1`,
-        LOOK_BACK,
-        hook,
-      )
-      .toArray()[0]?.outcome ?? null
-  );
+/** Each hook's last run's outcome, among the newest LOOK_BACK runs of every hook's. */
+function selectLastOutcomes(sql: SqlStorage): ReadonlyMap<string, string> {
+  const last = new Map<string, string>();
+  for (const r of sql.exec<{ hook: string; outcome: string }>(
+    "SELECT hook, outcome FROM push_hook_runs ORDER BY seq DESC LIMIT ?",
+    LOOK_BACK,
+  ))
+    if (!last.has(r.hook)) last.set(r.hook, r.outcome);
+  return last;
 }
 
 /** Record `runs` (at most RUNS_PER_PUSH), and drop what falls past RUNS_MAX. */
@@ -467,7 +470,8 @@ export {
   takePushed,
   failRun,
   insertRuns,
-  lastOutcome,
+  selectLastOutcomes,
+  selectCode,
   pushhooksMigrations as migrations,
   RUNS_PAGE_MAX,
   selectLanding,

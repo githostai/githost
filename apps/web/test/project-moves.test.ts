@@ -70,6 +70,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       expect: 1700,
       place: { at: "top" },
       values: [],
+      assign: undefined,
       field: 2,
       undo: false,
       again: false,
@@ -95,6 +96,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
         { fieldId: 2, key: "ab12cd34" },
         { fieldId: 5, key: "t:x" },
       ],
+      assign: undefined,
       field: 2,
       undo: false,
       again: false,
@@ -233,6 +235,54 @@ void test("op=set reads roadmap-ux's value:<fieldId> fields; op=add needs a titl
   );
 });
 
+void test("a drop in another person's lane says who to assign, and other lanes set their field", () => {
+  const move = (pairs: [string, string][]) => {
+    const f = writeFormOf(form([["op", "move"], ["item", "4"], ...pairs]));
+    assert.ok("op" in f && f.op === "move", JSON.stringify(f));
+    return { assign: f.assign, values: f.values };
+  };
+  const lane = (was: string, to: string) =>
+    move([
+      ["laneField", "5"],
+      ["laneWas", was],
+      ["lane", to],
+    ]);
+  assert.deepEqual(lane("u:7", "u:8"), {
+    assign: { add: [8], remove: [7] },
+    values: [],
+  });
+  assert.deepEqual(lane("none", "u:8").assign, { add: [8], remove: [] });
+  // To "No one" it's taken off whose lane it was in, and the field isn't sent a value.
+  assert.deepEqual(lane("u:7", "none"), {
+    assign: { add: [], remove: [7] },
+    values: [],
+  });
+  assert.deepEqual(lane("ab12cd34", "none"), {
+    assign: undefined,
+    values: [{ fieldId: 5, key: "none" }],
+  });
+  // The menu posts the lane it's in whatever it moves: to a column, no one is reassigned.
+  assert.deepEqual(
+    move([
+      ["field", "2"],
+      ["to", "ab12cd34"],
+      ["laneField", "5"],
+      ["laneWas", "u:7"],
+    ]),
+    { assign: undefined, values: [{ fieldId: 2, key: "ab12cd34" }] },
+  );
+  // Undo names them itself.
+  assert.deepEqual(
+    move([
+      ["undo", "1"],
+      ["after", ""],
+      ["assign", "7"],
+      ["unassign", "8"],
+    ]).assign,
+    { add: [7], remove: [8] },
+  );
+});
+
 void test("an outcome survives its redirect's address, Undo and all", () => {
   const o: Outcome = {
     kind: "moved",
@@ -242,6 +292,7 @@ void test("an outcome survives its redirect's address, Undo and all", () => {
       after: null,
       expect: 1700,
       values: [{ fieldId: 2, key: "t:a=b&c" }],
+      assign: { add: [7], remove: [8, 9] },
     },
   };
   const q = new URLSearchParams({ done: outcomeParam(o) });
