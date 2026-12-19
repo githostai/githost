@@ -512,9 +512,6 @@ lighter surface and a border more than a shadow. `--z-sticky`, `--z-header`, `--
 `--focus-color`, `--focus-width`, `--focus-offset`. `--page-max` (80rem), `--page-pad`; breakpoints
 (literal in media queries): sm 34rem (544), md 48rem (768), lg 63.25rem (1012), xl 80rem (1280).
 
-The names from before the token split (`--bg`, `--surface`, `--accent`, `--muted` …) remain as
-aliases at the end of tokens.css for older page styles; new code uses the names above.
-
 Stylesheets, in cascade order: `tokens.css`, `base.css` (reset, type, links, focus, utilities),
 `shell.css` (header, menus, drawer, repo header, page frame), `components.css`, `content.css`
 (feeds, diffs, timeline, phone cards). `global.css` only imports them.
