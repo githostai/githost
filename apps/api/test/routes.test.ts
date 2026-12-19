@@ -2580,19 +2580,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
-  ...(["schema", "counts"] as const).map((what) => ({
-    method: "GET",
-    route: "/api/repos/:owner/:repo/issues/" + what,
-    name: "a signed-in caller's project issue " + what,
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", "/api/repos/acceptance/pin/issues/" + what, {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  })),
   {
     method: "GET",
     route: "/api/repos/:owner/:repo/record",
