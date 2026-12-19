@@ -41,8 +41,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S(
     "issueList",
-    3,
-    "the directory's accounts a filter names (assignee, author, mentioned), Repo GET /issues, names",
+    2,
+    "Repo GET /issues, names (the accounts a filter names come with the repositories' batch)",
   ),
   S("pullList", 2, "Repo GET /pulls, names and head forks"),
   S("comments", 2, "Repo GET /issues/:n/comments, names"),
@@ -66,8 +66,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
     "pullCommits",
-    4,
-    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits: the code read, the authors' accounts 2, the chains' names)",
+    3,
+    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits without its chains' names: the code read, the authors' accounts 2)",
   ),
   S(
     "pullFiles",
