@@ -337,6 +337,20 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "PUT"
       ? await AdminAccounts.putAccountGrant(call, account)
       : notAllowed();
+  // An agent's stored transcripts rescanned (scripts/rescan-transcripts.ts).
+  const [, agent, transcripts, rescan] = s;
+  if (
+    s.length === 4 &&
+    area === "accounts" &&
+    agent !== undefined &&
+    transcripts === "transcripts" &&
+    rescan === "rescan"
+  )
+    return get
+      ? await AdminAccounts.getTranscriptsRescanOf(call, agent)
+      : routing.request.method === "POST"
+        ? await AdminAccounts.postTranscriptsRescan(call, agent)
+        : notAllowed();
   // The repository as one segment (`owner%2Fname`, as backup.ts sends it).
   const [, full, grants, login] = s;
   if (

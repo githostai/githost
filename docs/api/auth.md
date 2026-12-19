@@ -78,6 +78,17 @@ recorded it, with its times (milliseconds), so they sign in through their provid
 `404` if no user has that login; `409` if the identity signs in as another account, or the user
 already has as many identities as allowed.
 
+### `POST /api/admin/accounts/:agent/transcripts/rescan` (admin)
+
+`{"again"?: bool}` → `200 {"startedAt", "doneAt", "session", "at", "redacted", "ended"}`. Rescans an
+agent's stored transcripts (the agent as `owner%2Fname`) for githost credentials, as an append is
+scanned: those of the agent, its owner or its chain are written over with `*` in the stored bytes,
+and anyone else's, or one split across two stored pieces, are revoked. It starts when the agent has
+had none, or its last is done and `again` is true, and runs in the background, a stored piece at a
+time; `doneAt` is null until it's through, and `session` and `at` say where it is. `GET` reads where
+it stands without starting one (`null` when there's none). `404` for no such agent.
+`node scripts/rescan-transcripts.ts` asks it of every agent (`--status` to read them all).
+
 ### `PUT /api/admin/orgs/:org/members/:login` (admin)
 
 `{"role": "member"|"owner"}` → `{"login", "role", "restore": true}`. Restores an organization's
