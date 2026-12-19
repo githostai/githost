@@ -4,6 +4,8 @@
 // alarm and by queued message kind. Rows are what Durable Objects bill, and nothing else bounds
 // them: the charter bounds subrequests by construction, and this is where a use whose rows grow,
 // with history or with a change, shows before production (tests/system/rows.test.ts holds them).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { COUNT_QUERY } from "../../scripts/workers.ts";
 import * as Auth from "../../apps/auth/src/routes.ts";
 import * as Engine from "../../apps/engine/src/routes.ts";
@@ -60,9 +62,15 @@ export interface Use extends Rows {
   /** Subtotals by label within it: `message <type>` for each kind of queued message an alarm ran. */
   readonly parts: Readonly<Record<string, Part>>;
   /** Its costliest statements (text cut short), with their rows: where to look when a use grows. */
-  readonly top: readonly (Rows & { readonly sql: string })[];
+  readonly top: readonly Statement[];
   /** Its statements whose plans sort, group or scan a table without an index (lib query-plan.ts). */
   readonly plans: readonly Plan[];
+  /** Its object's first invocation since construction: it wakes it, and fills what it keeps. */
+  readonly first: boolean;
+  /** It recorded a migration, which an object does once: held to nothing. */
+  readonly migrated: boolean;
+  /** The batch items it counted outside its parts (lib countItems): what its ceiling's `each` is for. */
+  readonly items: number;
   /** The trace's start, ms. */
   readonly start: number;
 }
@@ -106,6 +114,8 @@ export function planProblems(
 /** A part of a use: its rows over `runs` runs (messages of one type), and what each run is held to. */
 export interface Part extends Rows {
   readonly runs: number;
+  /** The batch items those runs counted. */
+  readonly items: number;
   readonly ceiling: RowCeiling | undefined;
 }
 
@@ -149,20 +159,41 @@ const plus = (a: RowCeiling, b: RowCeiling): RowCeiling => ({
   written: a.written + b.written,
 });
 
-const over = (r: Rows, c: RowCeiling, times = 1): boolean =>
-  r.read > c.read * times || r.written > c.written * times;
+/** What `c` allows `runs` uses given `items` batch items between them, up to its `most` a use. */
+const allowed = (c: RowCeiling, runs = 1, items = 0): RowCeiling => {
+  const counted = Math.min(items, (c.each?.most ?? 0) * runs);
+  return {
+    read: c.read * runs + (c.each?.read ?? 0) * counted,
+    written: c.written * runs + (c.each?.written ?? 0) * counted,
+  };
+};
+
+const over = (r: RowCeiling, c: RowCeiling): boolean =>
+  r.read > c.read || r.written > c.written;
+
+/** What a wake may read and write where its class declares no more (MECHANISMS.md §0). */
+const WAKE: RowCeiling = { read: 5, written: 0 };
+const NONE: RowCeiling = { read: 0, written: 0 };
 
 const said = (r: RowCeiling, c: RowCeiling): string =>
   `read ${String(r.read)} of ${String(c.read)}, written ${String(r.written)} of ${String(c.written)}`;
 
-/** A statement with its rows: in a finding, where the rows went. */
-export type Statement = Rows & { readonly sql: string };
+/** A statement with its rows: in a finding, where the rows went. `part`: the queued message that ran it. */
+export type Statement = Rows & {
+  readonly sql: string;
+  readonly part?: string;
+};
+
+/** A statement as a line names it: its message first, where one ran it. */
+export const statementName = (s: Statement): string =>
+  s.part === undefined ? s.sql : `[${s.part}] ${s.sql}`;
 
 /**
  * One use the gate fails on, as data: what tests/system/rows.test.ts prints and the pull request's
  * rows check lays out, one line per use (key, measured, ceiling).
  *
- * - `over`: past its declared ceiling (`ceiling`; for a queued message, per message times `runs`).
+ * - `over`: past its declared ceiling (`ceiling`: for a queued message, what its `runs` may together,
+ *   and for a batch, its items counted in).
  * - `undeclared`: reached with no ceiling to hold it to: its class declares no ObjectRows, or its
  *   route or message policy declares no `rows`.
  * - `unrouted`: a request in no route of its class's table.
@@ -189,7 +220,9 @@ const costliestFirst = (a: RowCeiling, b: RowCeiling): number =>
  * use, for each use over its ceiling or reached with none. A request: its class's `request` rows
  * plus its route's own. An alarm, outside its messages: its class's `alarm` rows. Each queued
  * message: its type's `rows`, per message. Any other entry point (WebSocket handlers, RPC, rows
- * outside any): its class's `other` rows.
+ * outside any): its class's `other` rows. An object's first invocation since it woke may also read
+ * and write its class's `wake`, wherever in it the wake falls. One that records a migration is left
+ * out: that's paid once per object, at its size then.
  */
 export function findCeilings(uses: readonly Use[]): Finding[] {
   const found = new Map<string, Finding>();
@@ -198,11 +231,16 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
     const had = found.get(id);
     if (had === undefined || costliestFirst(had, f) > 0) found.set(id, f);
   };
-  const top = (u: Use): Statement[] =>
-    [...u.top].sort(costliestFirst).slice(0, 3);
+  const top = (u: Use, part?: string): Statement[] =>
+    u.top
+      .filter((t) => part === undefined || t.part === part)
+      .sort(costliestFirst)
+      .slice(0, 3);
   for (const u of uses) {
     const key = useKey(u);
+    if (u.migrated) continue;
     const own = OBJECT_ROWS[u.class];
+    const wake = u.first ? (own?.wake ?? WAKE) : NONE;
     const measured = { key, read: u.read, written: u.written, top: top(u) };
     if (own === undefined) add({ ...measured, kind: "undeclared" });
     else if (u.kind === "fetch") {
@@ -211,35 +249,48 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
       else if (route.rows === undefined)
         add({ ...measured, kind: "undeclared" });
       else {
-        const ceiling = plus(own.request, route.rows);
+        const ceiling = plus(
+          plus(own.request, allowed(route.rows, 1, u.items)),
+          wake,
+        );
         if (over(u, ceiling)) add({ ...measured, kind: "over", ceiling });
       }
     } else if (u.kind === "alarm") {
       const outside = alarmOwn(u);
-      if (over(outside, own.alarm))
+      const ceiling = plus(own.alarm, wake);
+      if (over(outside, ceiling))
         add({
           ...measured,
           key: `${key}, outside its messages`,
           read: outside.read,
           written: outside.written,
           kind: "over",
-          ceiling: own.alarm,
+          ceiling,
         });
     } else if (own.other === undefined)
       add({ ...measured, kind: "undeclared" });
-    else if (over(u, own.other))
-      add({ ...measured, kind: "over", ceiling: own.other });
+    else if (over(u, plus(own.other, wake)))
+      add({ ...measured, kind: "over", ceiling: plus(own.other, wake) });
     for (const [label, p] of Object.entries(u.parts)) {
       const part = {
         key: `${u.class} ${label}`,
         read: p.read,
         written: p.written,
         runs: p.runs,
-        top: [],
+        top: top(u, label),
       };
       if (p.ceiling === undefined) add({ ...part, kind: "undeclared" });
-      else if (over(p, p.ceiling, p.runs))
-        add({ ...part, kind: "over", ceiling: p.ceiling });
+      else if (
+        over(
+          { read: p.read - wake.read, written: p.written - wake.written },
+          allowed(p.ceiling, p.runs, p.items),
+        )
+      )
+        add({
+          ...part,
+          kind: "over",
+          ceiling: allowed(p.ceiling, p.runs, p.items),
+        });
     }
   }
   return [...found.values()];
@@ -367,7 +418,7 @@ export function formatFinding(f: Finding): string {
     f.kind === "grows" && f.was !== undefined
       ? `${f.key}: read ${String(f.was.read)} → ${String(f.read)}, written ${String(f.was.written)} → ${String(f.written)}`
       : f.kind === "over" && f.ceiling !== undefined
-        ? `${f.key}${runs}: ${said(f, { read: f.ceiling.read * (f.runs ?? 1), written: f.ceiling.written * (f.runs ?? 1) })}`
+        ? `${f.key}${runs}: ${said(f, f.ceiling)}`
         : f.kind === "unrouted"
           ? `${f.key}: in no route table (read ${String(f.read)}, written ${String(f.written)})`
           : `${f.key}${runs}: no rows ceiling (read ${String(f.read)}, written ${String(f.written)})`;
@@ -376,7 +427,7 @@ export function formatFinding(f: Finding): string {
     head,
     ...f.top.map(
       (t) =>
-        `    ${sign}${String(t.read)} R ${sign}${String(t.written)} W${(t.fts ?? 0) > 0 ? ` (${sign}${String(t.fts)} FTS5)` : ""} ${t.sql}`,
+        `    ${sign}${String(t.read)} R ${sign}${String(t.written)} W${(t.fts ?? 0) > 0 ? ` (${sign}${String(t.fts)} FTS5)` : ""} ${statementName(t)}`,
     ),
   ].join("\n");
 }
@@ -394,9 +445,41 @@ export function declaredRoutes(): string[] {
   ];
 }
 
-/** findCeilings, as the gate's lines. */
+/**
+ * The routes that declare rows and that `uses` (the round on the grown repository) never reached.
+ * Another system suite may hold them to their ceilings, but on a small repository: whether their
+ * rows grow with history is untested.
+ */
+export function growthUntested(uses: readonly Use[]): string[] {
+  const reached = new Set(uses.map(useKey));
+  return Object.entries(CLASS_ROUTES).flatMap(([cls, routes]) =>
+    routes
+      .filter((r) => r.rows !== undefined)
+      .map((r) => `${cls} ${r.method} ${r.path}`)
+      .filter((k) => !reached.has(k)),
+  );
+}
+
+/**
+ * findCeilings, as the rows suite's lines: a use with no ceiling fails here, and one over its ceiling
+ * fails unless it's within rows-over.json's figure, as in every suite.
+ */
 export function holdCeilings(uses: readonly Use[]): string[] {
-  return findCeilings(uses).map(formatFinding);
+  const listed = readOver();
+  return findCeilings(uses)
+    .filter((f) => !withinListed(f, listed))
+    .map(formatFinding);
+}
+
+/** Whether a use over its ceiling is within the figure `listed` (rows-over.json) gives it. */
+function withinListed(
+  f: Finding,
+  listed: Readonly<Record<string, RowCeiling>>,
+): boolean {
+  const may = listed[f.key];
+  if (f.kind !== "over" || may === undefined) return false;
+  const runs = f.runs ?? 1;
+  return f.read <= may.read * runs && f.written <= may.written * runs;
 }
 
 /**
@@ -413,18 +496,73 @@ export interface ActionCost {
   readonly rows: RowCeiling;
   /** The design's figure, where the action costs more today (Action's `design`). */
   readonly design?: RowCeiling | undefined;
+  /** What each use and message of it came to, the most first. */
+  readonly shares?: readonly Share[];
 }
 
-/** Everything `uses` read and wrote, together: an action's whole cost. */
-export function wholeRows(uses: readonly Use[]): {
-  read: number;
-  written: number;
-} {
+/**
+ * Everything `uses` read and wrote, together: an action's whole cost. Without the uses, and the
+ * queued messages inside an alarm, whose keys `apart` names: those are priced on their own.
+ */
+export function wholeRows(
+  uses: readonly Use[],
+  apart: (key: string) => boolean = () => false,
+): RowCeiling {
+  const shares = wholeShares(uses, apart);
   return {
-    read: sum(uses.map((u) => u.read)),
-    written: sum(uses.map((u) => u.written)),
+    read: sum(shares.map((s) => s.read)),
+    written: sum(shares.map((s) => s.written)),
   };
 }
+
+/** What one use or queued message came to within an action, over all its runs there. */
+export interface Share extends RowCeiling {
+  readonly key: string;
+  readonly runs: number;
+}
+
+/**
+ * An action's whole cost by use and by queued message, the most rows first, adding up to
+ * `wholeRows`: an alarm's share is what it did outside its messages.
+ */
+export function wholeShares(
+  uses: readonly Use[],
+  apart: (key: string) => boolean = () => false,
+): Share[] {
+  const by = new Map<string, Share>();
+  const add = (key: string, runs: number, r: RowCeiling): void => {
+    if (apart(key)) return;
+    const was = by.get(key);
+    by.set(key, {
+      key,
+      runs: (was?.runs ?? 0) + runs,
+      read: (was?.read ?? 0) + r.read,
+      written: (was?.written ?? 0) + r.written,
+    });
+  };
+  for (const u of uses) {
+    // A use priced apart takes its messages with it.
+    if (apart(useKey(u))) continue;
+    add(useKey(u), 1, alarmOwn(u));
+    for (const [label, p] of Object.entries(u.parts))
+      add(`${u.class} ${label}`, p.runs, p);
+  }
+  return [...by.values()].sort(
+    (a, b) => b.read + b.written - (a.read + a.written),
+  );
+}
+
+/** How many of an action's shares a failure names. */
+const SHARES = 12;
+
+const formatShares = (shares: readonly Share[] = []): string =>
+  shares
+    .slice(0, SHARES)
+    .map(
+      (s) =>
+        `\n    ${String(s.read)} R ${String(s.written)} W  ${s.key}${s.runs === 1 ? "" : ` ×${String(s.runs)}`}`,
+    )
+    .join("");
 
 /** Each action over its own ceiling, as a line. */
 export function actionsOver(costs: readonly ActionCost[]): string[] {
@@ -432,7 +570,7 @@ export function actionsOver(costs: readonly ActionCost[]): string[] {
     .filter((c) => c.read > c.rows.read || c.written > c.rows.written)
     .map(
       (c) =>
-        `${c.name}: read ${String(c.read)} of ${String(c.rows.read)}, written ${String(c.written)} of ${String(c.rows.written)}`,
+        `${c.name}: read ${String(c.read)} of ${String(c.rows.read)}, written ${String(c.written)} of ${String(c.rows.written)}${formatShares(c.shares)}`,
     );
 }
 
@@ -441,11 +579,11 @@ export function actionsOver(costs: readonly ActionCost[]): string[] {
  * close, listed every run so it shrinks visibly. Not a failure: its own ceiling is what holds it.
  */
 export function actionsAboveDesign(costs: readonly ActionCost[]): string[] {
-  return costs.flatMap(({ name, read, written, design }) =>
+  return costs.flatMap(({ name, read, written, design, shares }) =>
     design === undefined
       ? []
       : [
-          `${name}: ${String(read)} R ${String(written)} W, where the design says ${String(design.read)} R ${String(design.written)} W`,
+          `${name}: ${String(read)} R ${String(written)} W, where the design says ${String(design.read)} R ${String(design.written)} W${formatShares(shares)}`,
         ],
   );
 }
@@ -503,6 +641,36 @@ export function suggestCeilings(uses: readonly Use[]): string[] {
     );
 }
 
+/**
+ * What each batch cost by how many items it brought (lib countItems), a line each, past its class's
+ * floor: the figures a ceiling's fixed part and `each` are read from.
+ */
+export function batchCosts(uses: readonly Use[]): string[] {
+  const most = new Map<string, RowCeiling>();
+  const take = (key: string, items: number, r: RowCeiling): void => {
+    const k = `${key}, ${String(items)} item(s)`;
+    const m = most.get(k);
+    most.set(k, {
+      read: Math.max(m?.read ?? 0, r.read),
+      written: Math.max(m?.written ?? 0, r.written),
+    });
+  };
+  for (const u of uses) {
+    const floor =
+      u.kind === "fetch" ? (OBJECT_ROWS[u.class]?.request ?? NONE) : NONE;
+    if (u.items > 0)
+      take(useKey(u), u.items, {
+        read: Math.max(0, u.read - floor.read),
+        written: Math.max(0, u.written - floor.written),
+      });
+    for (const [label, p] of Object.entries(u.parts))
+      if (p.items > 0 && p.runs === 1) take(`${u.class} ${label}`, p.items, p);
+  }
+  return [...most]
+    .sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
+    .map(([k, r]) => `${k}: ${String(r.read)} R ${String(r.written)} W`);
+}
+
 /** Each attribute a `rows` span carries, as a column of its own (the collector keeps them as JSON). */
 const ATTRIBUTES = [
   "class",
@@ -517,6 +685,9 @@ const ATTRIBUTES = [
   "parts",
   "top",
   "plans",
+  "first",
+  "migrated",
+  "items",
 ] as const;
 
 const SQL = `
@@ -579,10 +750,57 @@ export async function readRows(base: string, since = 0): Promise<Use[]> {
       parts: parts === undefined ? {} : partsOf(JSON.parse(parts)),
       top: topOf(str("top")),
       plans: plansOf(str("plans")),
+      first: num("first") === 1,
+      migrated: num("migrated") === 1,
+      items: num("items"),
       start,
     });
   }
   return uses;
+}
+
+/**
+ * Uses over their declared ceilings in a system suite, the rows round among them, each with the most a
+ * suite measured and a fifth, until its owner fixes the use or raises its ceiling with the case: a list
+ * that only shrinks. A listed use past even that still fails.
+ */
+const OVER = join(import.meta.dirname, "rows-over.json");
+
+function readOver(): Readonly<Record<string, RowCeiling>> {
+  const v: unknown = JSON.parse(readFileSync(OVER, "utf8"));
+  const over: unknown =
+    typeof v === "object" && v !== null ? Reflect.get(v, "over") : undefined;
+  return typeof over === "object" && over !== null
+    ? (over as Record<string, RowCeiling>)
+    : {};
+}
+
+/**
+ * What a system suite's serve did, held to its ceilings as the rows suite's is (findCeilings): the
+ * lines of each use over its ceiling (or rows-over.json's figure) or in no route table; none when
+ * every use is within. A route with no ceiling is left to its package's unit tests and
+ * rows-undeclared.json; with ROWS_CEILINGS=1 the suite logs what it would declare.
+ */
+export async function holdSuiteRows(base: string): Promise<string[]> {
+  const uses = await readRows(base);
+  if (process.env.ROWS_CEILINGS === "1") {
+    const awake = uses.filter((u) => !u.first && !u.migrated);
+    console.log(
+      `ceilings from this suite:\n${suggestCeilings(awake).join("\n")}\nbatches, past their floor:\n${batchCosts(awake).join("\n")}`,
+    );
+  }
+  return suiteFindings(uses, readOver()).map(formatFinding);
+}
+
+/** holdSuiteRows' judgment of `uses`, with rows-over.json's `listed`: what a suite fails on. */
+export function suiteFindings(
+  uses: readonly Use[],
+  listed: Readonly<Record<string, RowCeiling>>,
+): Finding[] {
+  return findCeilings(uses).filter(
+    (f) =>
+      f.kind !== "undeclared" && f.kind !== "grows" && !withinListed(f, listed),
+  );
 }
 
 /** The trace's latest time, ms: a mark to read only what follows it (readRows's `since`). */
@@ -678,13 +896,9 @@ function partsOf(v: unknown): Record<string, Part> {
       written: n("written"),
       statements: n("statements"),
       runs: Math.max(1, n("runs")),
+      items: n("items"),
       ceiling:
-        typeof c === "object" && c !== null
-          ? {
-              read: Number(field(c, "read")),
-              written: Number(field(c, "written")),
-            }
-          : undefined,
+        typeof c === "object" && c !== null ? (c as RowCeiling) : undefined,
     };
   }
   return out;
@@ -708,7 +922,7 @@ function plansOf(text: string | undefined): Plan[] {
   });
 }
 
-function topOf(text: string | undefined): (Rows & { sql: string })[] {
+function topOf(text: string | undefined): Statement[] {
   if (text === undefined) return [];
   const v: unknown = JSON.parse(text);
   if (!Array.isArray(v)) return [];
@@ -718,8 +932,10 @@ function topOf(text: string | undefined): (Rows & { sql: string })[] {
       return typeof x === "number" ? x : 0;
     };
     const sql = field(t, "sql");
+    const part = field(t, "part");
     return {
       sql: typeof sql === "string" ? sql : "",
+      ...(typeof part === "string" ? { part } : {}),
       read: n("read"),
       written: n("written"),
       statements: n("statements"),
@@ -730,23 +946,37 @@ function topOf(text: string | undefined): (Rows & { sql: string })[] {
 
 /**
  * Where two runs of a use differ: each statement's rows per use in `after` less in `before`, the
- * largest first (three at most). What a growth failure names, so its cause is in the message.
+ * largest first (`most` at most). What a growth failure names, so its cause is in the message.
  */
 export function topGrowth(
   before: readonly Use[],
   after: readonly Use[],
   key: string,
+  most = 3,
 ): Statement[] {
-  const per = (uses: readonly Use[]): Map<string, Rows> => {
-    const of = uses.filter((u) => useKey(u) === key);
-    const m = new Map<string, Rows>();
+  const per = (uses: readonly Use[]): Map<string, Statement> => {
+    // A use's statements, or a queued message's: those its alarms ran for it, over its runs.
+    const of = uses.flatMap((u) => {
+      if (useKey(u) === key) return [{ top: u.top, runs: 1 }];
+      return Object.entries(u.parts)
+        .filter(([label]) => `${u.class} ${label}` === key)
+        .map(([label, p]) => ({
+          top: u.top.filter((t) => t.part === label),
+          runs: p.runs,
+        }));
+    });
+    const runs = sum(of.map((u) => u.runs));
+    const m = new Map<string, Statement>();
     for (const u of of)
       for (const t of u.top) {
-        const had = m.get(t.sql) ?? { read: 0, written: 0, statements: 0 };
-        m.set(t.sql, {
-          read: had.read + t.read / of.length,
-          written: had.written + t.written / of.length,
-          statements: had.statements + t.statements / of.length,
+        const name = statementName(t);
+        const had = m.get(name) ?? { read: 0, written: 0, statements: 0 };
+        m.set(name, {
+          sql: t.sql,
+          ...(t.part === undefined ? {} : { part: t.part }),
+          read: had.read + t.read / runs,
+          written: had.written + t.written / runs,
+          statements: had.statements + t.statements / runs,
         });
       }
     return m;
@@ -754,10 +984,11 @@ export function topGrowth(
   const b = per(before);
   const none: Rows = { read: 0, written: 0, statements: 0 };
   return [...per(after)]
-    .map(([sql, n]): Statement => {
-      const was = b.get(sql) ?? none;
+    .map(([name, n]): Statement => {
+      const was = b.get(name) ?? none;
       return {
-        sql,
+        sql: n.sql,
+        ...(n.part === undefined ? {} : { part: n.part }),
         read: Math.round(n.read - was.read),
         written: Math.round(n.written - was.written),
         statements: Math.round(n.statements - was.statements),
@@ -765,7 +996,7 @@ export function topGrowth(
     })
     .filter((s) => s.read + s.written > 0)
     .sort((x, y) => y.read + y.written - (x.read + x.written))
-    .slice(0, 3);
+    .slice(0, most);
 }
 
 /** What's at `keys` within `v`, or undefined where the way there isn't objects. */

@@ -124,7 +124,7 @@ describe("collect", () => {
       const now = Date.now();
       c.storage.transactionSync(() => {
         PacksSql.insertGarbage(c.sql, "r9301/a.pack", "repacked", now);
-        PacksSql.insertGarbage(c.sql, "r9301/b.pack", "rewritten", now);
+        PacksSql.insertGarbage(c.sql, "r9301/b.pack", "a rewrite's reach", now);
         PacksSql.insertGarbage(c.sql, "r9301/c.pack", "job refused", now);
         PacksSql.insertGarbage(c.sql, "r1/elsewhere.pack", "a bad row", now);
         // c is listed again (a key a later swap listed): it stays.
@@ -155,14 +155,48 @@ describe("collect", () => {
       await CollectOps.collect(c);
       expect(w.deleted).toEqual([["r9301/a.pack", "r9301/b.pack"]]);
       expect(rows(c.sql)).toEqual(["r9301/c.pack"]);
-      // c is still garbage, so the mark stays armed for it.
-      expect(PacksSql.selectWork(c.sql, "collect")).toBeDefined();
-
-      c.sql.exec("DELETE FROM pack_garbage");
-      ripen(c.sql);
-      await CollectOps.collect(c);
+      // Nothing left to take: no wake for c, which is listed.
       expect(PacksSql.selectWork(c.sql, "collect")).toBe(undefined);
-      expect(w.deleted).toHaveLength(1);
+    });
+  });
+
+  it("takes other garbage when it's due, though a pack a rewrite replaced waits its week", async () => {
+    const w = world();
+    await repository(9306, w);
+    await inRepo(9306, (c) => {
+      const now = Date.now();
+      PacksSql.insertGarbage(c.sql, "r9306/a.pack", PacksSql.REWRITTEN, now);
+      expect(PacksSql.selectWork(c.sql, "collect")).toBe(
+        now + PacksSql.REWRITTEN_KEEP_MS,
+      );
+      PacksSql.insertGarbage(c.sql, "r9306/b.pack", PacksSql.REPACKED, now);
+      const due = now + PacksSql.COLLECT_GRACE_MS;
+      expect(PacksSql.selectWork(c.sql, "collect")).toBe(due);
+      expect(PacksSql.selectCollectable(c.sql, due, 10)).toEqual([
+        "r9306/b.pack",
+      ]);
+      // The kept one gone from the due, the mark goes back to its week.
+      PacksSql.deleteGarbage(c.sql, ["r9306/b.pack"]);
+      CollectOps.rearm(c.sql, due);
+      expect(PacksSql.selectWork(c.sql, "collect")).toBe(
+        now + PacksSql.REWRITTEN_KEEP_MS,
+      );
+      // Listed again by hand under its old key: nothing to take, so nothing to wake for.
+      listPack(
+        c.sql,
+        {
+          key: "r9306/a.pack",
+          objects: 1,
+          bytes: 10,
+          duplicates: 0,
+          agent: "acme",
+          cut: null,
+          merged: null,
+        },
+        now,
+      );
+      CollectOps.rearm(c.sql, now + PacksSql.REWRITTEN_KEEP_MS);
+      expect(PacksSql.selectWork(c.sql, "collect")).toBe(undefined);
     });
   });
 

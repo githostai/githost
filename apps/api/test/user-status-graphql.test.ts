@@ -122,6 +122,23 @@ describe("GitHub's user status over GraphQL", () => {
     expect(w.sent.some((s) => /^\/statuses\/\d/.test(s.path))).toBe(false);
   });
 
+  it("answers two accounts' statuses in one request", async () => {
+    const w = worldOf(
+      { reads: true, status: status("Busy", PIN_7, TRUCK) },
+      false,
+    );
+    const body = await gql(
+      w,
+      '{ a: user(login: "mona/scout") { status { message } } b: user(login: "mona") { login status { message } } }',
+      "person",
+    );
+    expect(body.errors).toBeUndefined();
+    expect(body.data).toMatchObject({
+      a: { status: { message: "Busy" } },
+      b: { login: "mona" },
+    });
+  });
+
   it("answers someone outside its chain only what a repository shows them, or null", async () => {
     const named: Newest = {
       reads: false,

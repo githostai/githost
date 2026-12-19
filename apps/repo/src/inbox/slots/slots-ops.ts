@@ -30,6 +30,7 @@ import * as Inbound from "@githost/lib/inbound";
 import { PRIORITY_FOREGROUND } from "@githost/lib/queue";
 import type * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { addressed } from "../inbox-addressed.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
@@ -49,7 +50,7 @@ import {
   watchMatchOf,
   wroteOf,
 } from "../inbox-json.ts";
-import { MAX_ROLE_CALLS } from "../inbox-routes.ts";
+import { DELIVERY_LINES, MAX_ROLE_CALLS } from "../inbox-routes.ts";
 import { NOTHING, narrower, parseScope, withheldBy } from "../inbox-scope.ts";
 import type * as Inbox from "../inbox.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
@@ -748,7 +749,7 @@ function fireSlot(
   if (change.items.length === 0) {
     SlotsSql.settleNothing(sql, key, t);
     AsksSql.forget(sql, key);
-    PushSql.count(sql, "nil", 1, t);
+    PushSql.count(sql, { nil: 1 }, t);
     if (open) ThreadsSql.withdraw(sql, key);
     return undefined;
   }
@@ -835,7 +836,7 @@ function fireSlot(
     ThreadsSql.fold(sql, write);
     SlotsSql.settleFold(sql, key, t, JSON.stringify(settled));
     pushAsItStands(context, key);
-    PushSql.count(sql, "fold", 1, t);
+    PushSql.count(sql, { fold: 1 }, t);
     return undefined;
   }
   const threadId = ThreadsSql.ring(sql, write);
@@ -1376,7 +1377,7 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
       if (out !== undefined) fired.push(out);
     }
     if (fired.length > 0) {
-      PushSql.count(sql, "delivered", fired.length, t);
+      PushSql.count(sql, { delivered: fired.length }, t);
       PushOps.queue(context, fired, t);
     }
     // What waits may wake the agent: judged after every turn, fired or folded, unless a channel is
@@ -1404,8 +1405,6 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
 
 // ---- the agents' channel ----
 
-/** Threads one delivery carries at most; the rest come in the next. */
-const DELIVERY_LINES = 20;
 /** How long a delivery is leased before it's offered again unacked. */
 const LEASE_MS = 120_000;
 
@@ -1589,6 +1588,7 @@ function lease(
         askedOf(context, r, t).length === 0
       );
     });
+    countItems(rows.length);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = SlotsSql.countReady(sql, t, scope);
@@ -1637,10 +1637,9 @@ async function take(
   turn: boolean,
 ): Promise<Inbox.TakeAnswer> {
   const cleared = await clear(context, t, [scope], turn, MAX_ROLE_CALLS);
-  return {
-    delivery: cleared === null ? null : lease(context, t, scope, turn, cleared),
-    ...withheldBy(scope),
-  };
+  const delivery =
+    cleared === null ? null : lease(context, t, scope, turn, cleared);
+  return { delivery, ...withheldBy(scope) };
 }
 
 /**
@@ -1751,44 +1750,71 @@ function ack(
 ): void {
   const sql = context.sql;
   context.storage.transactionSync(() => {
-    const rows = SlotsSql.ack(sql, deliveryId, scope);
+    const rows = SlotsSql.leased(sql, deliveryId, scope);
     const agent = isAgentId(context.entity.accountId);
     // Its home, where its stream says when it heard each message.
     const home = agent ? ChainSql.select(sql)?.owner : undefined;
     let taken = 0;
     let again = false;
     for (const r of rows) {
-      if (r.acked !== 1) continue;
+      const { key } = r;
+      const acked =
+        r.fired !== null && (r.fired === r.token || r.fired === r.delivered);
+      if (!acked) {
+        // It rang again since: offered again.
+        SlotsSql.endLease(sql, key, r);
+        continue;
+      }
       taken++;
       if (
         r.due === null &&
         tokenOf(SlotsSql.heldOf(r.leased ?? "{}")) ===
           tokenOf(SlotsSql.heldOf(r.now))
       )
-        AsksSql.forget(sql, r.key);
+        AsksSql.forget(sql, key);
+      let { seen, by, reach, due, firstAt } = r;
+      // What it saw moves to what the delivery said; due again when more came since.
       if (agent && r.repoId !== null && r.leased !== null) {
-        const seen = SlotsSql.heldOf(r.seen);
+        const held = SlotsSql.heldOf(seen);
         for (const [k, [value, v]] of Object.entries(
           SlotsSql.heldOf(r.leased),
         )) {
-          const s0 = seen[k];
+          const s0 = held[k];
           if (s0 === undefined || s0[2] === "w" || s0[1] < v)
-            seen[k] = [value, v, "r"];
+            held[k] = [value, v, "r"];
         }
-        const more = differing(seen, SlotsSql.heldOf(r.now)).length > 0;
-        SlotsSql.heardSoFar(sql, r.key, seen, more ? t : null);
-        again ||= more && r.due === null;
+        seen = JSON.stringify(held);
+        if (differing(held, SlotsSql.heldOf(r.now)).length > 0) {
+          again ||= due === null;
+          due ??= t;
+          firstAt ??= t;
+        } else {
+          by = "[]";
+          reach = null;
+        }
       }
       // The comments that mentioned it, and that the delivery said, are heard: their repositories
       // are told. One still settling when it was taken waits for the next.
       if (agent && r.repoId !== null)
-        MentionsOps.hear(context, r.key, t, session, newestOf(r.leased));
+        MentionsOps.hear(context, key, t, session, newestOf(r.leased));
       if (r.repoId === null || isAnswer(r.reason)) {
-        SlotsSql.heard(sql, r.key);
+        // A goal or message heard is read: the next change counts from it, unless more waits.
+        if (due === null) {
+          seen = r.now;
+          by = "[]";
+        }
         // A person's stays unread until they open it on githost: their session was shown it, or
         // only counted it (githost#287).
-        if (agent) ThreadsSql.readKeys(sql, [r.key], t);
+        if (agent) ThreadsSql.readKeys(sql, [key], t);
       }
+      SlotsSql.endLease(sql, key, {
+        delivered: r.fired,
+        seen,
+        by,
+        reach,
+        due,
+        firstAt,
+      });
       if (
         home !== undefined &&
         r.reason === "message" &&
@@ -1804,8 +1830,7 @@ function ack(
     }
     if (again) settleAt(sql, t);
     if (taken > 0) {
-      PushSql.count(sql, "takes", 1, t);
-      PushSql.count(sql, "taken", taken, t);
+      PushSql.count(sql, { takes: 1, taken }, t);
     }
   });
 }
@@ -1868,7 +1893,6 @@ function messageState(
 }
 
 export {
-  DELIVERY_LINES,
   LEASE_MS,
   SETTLE_CEILING_MS,
   SETTLE_MS,

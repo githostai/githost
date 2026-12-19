@@ -24,6 +24,7 @@ import migration0008 from "../../migrations/pushhooks/0008-mods-bot.sql";
 import migration0009 from "../../migrations/pushhooks/0009-wakes.sql";
 import migration0010 from "../../migrations/pushhooks/0010-bounded.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
+import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -51,6 +52,12 @@ const pushhooksMigrations: readonly Migration[] = [
   { aspect: "pushhooks", version: 9, name: "wakes", sql: migration0009 },
   { aspect: "pushhooks", version: 10, name: "bounded", sql: migration0010 },
   { aspect: "pushhooks", version: 11, name: "no-commits", sql: migration0011 },
+  {
+    aspect: "pushhooks",
+    version: 12,
+    name: "no-comment-file",
+    sql: migration0012,
+  },
 ];
 
 const DAY_MS = 86_400_000;

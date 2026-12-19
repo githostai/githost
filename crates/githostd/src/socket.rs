@@ -162,8 +162,8 @@ impl Reach {
             return Ok(Reach::At(url.to_string()));
         }
         Err(
-            "GITHOSTD_CHANNEL is for githostd's tests: \"off\", or a ws:// URL at 127.0.0.1 or [::1]. \
-             Unset it, and githostd connects to its githost"
+            "GITHOSTD_CHANNEL is for githost-runner's tests: \"off\", or a ws:// URL at 127.0.0.1 or [::1]. \
+             Unset it, and githost-runner connects to its githost"
                 .into(),
         )
     }
@@ -325,7 +325,7 @@ fn serve(ws: &mut Socket, jobs: &Sender<Job>, stopping: &AtomicBool) -> Result<(
                         }
                     }
                     Ok(_) => {}
-                    Err(e) => return Err(format!("a frame githostd can't read: {e}")),
+                    Err(e) => return Err(format!("a frame githost-runner can't read: {e}")),
                 }
             }
             Ok(Message::Close(f)) => {
