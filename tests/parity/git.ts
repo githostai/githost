@@ -5402,7 +5402,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:564",
     check:
       "commits list: bare page too deep for one bounded walk -> 422, use Link cursor.",
-    system: "packages/rest/src/commits.ts:473",
+    system: "packages/rest/src/commits.ts:480",
     anchor: "if (limit > MAX_WALK)",
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. commits list: a page is one walk of at most MAX_WALK (500) commits; a bare page past them is 422 naming the Link header's next, whose cursor (the last commit listed, or a path history's own) resumes where the page stopped, so every page is bounded by the page, never by the history's length.",
@@ -5450,7 +5450,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:679",
     check:
       "compare basehead must parse as base...head / base..head, else 404; owner: prefix stripped.",
-    system: "packages/rest/src/commits.ts:593",
+    system: "packages/rest/src/commits.ts:599",
     anchor: "const m = /^(.+?)(\\.\\.\\.?)(.+)$/.exec(basehead);",
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and compareCommits) through repo's /code on the caller's code claim. compare's basehead must parse as base...head or base..head, else 404; an owner: prefix is dropped from each side.",
@@ -5462,7 +5462,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:686",
     check:
       "compare per_page capped 250, file list and 100,000-commit count caps reported.",
-    system: "packages/rest/src/commits.ts:603",
+    system: "packages/rest/src/commits.ts:609",
     anchor: "const perPage = Math.min(q.perPage, COMPARE_PER_PAGE);",
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and compareCommits) through repo's /code on the caller's code claim. compare: per_page at most 250 (COMPARE_PER_PAGE); the engine's caps are reported: counts_capped past 100,000 commits, files_truncated and total_files past its file list; Link rel=next while commits remain.",
