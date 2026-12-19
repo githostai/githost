@@ -124,6 +124,31 @@ type TranscriptWhole = TranscriptRef & {
   readonly failed: string | null;
 };
 
+/**
+ * A rescan of the agent's stored transcripts (transcript-rescan-ops.ts): its cursor, the next byte to
+ * scan (`at` of `session`, '' before the first), the bytes stored just before it, and what it found.
+ */
+type TranscriptRescan = {
+  readonly accountId: number;
+  readonly session: string;
+  readonly at: number;
+  readonly tail: Uint8Array;
+  readonly startedAt: number;
+  readonly doneAt: number | null;
+  readonly redacted: number;
+  readonly ended: number;
+  /** Holder pairs its steps found past the most a step records. */
+  readonly holdersPast: number;
+  /** 1 while the last rescan's holders are still being let go. */
+  readonly holdersClear: number;
+};
+
+/** A credential's holder a rescan found outside the agent's chain, and its kind letter. */
+type TranscriptRescanHolder = {
+  readonly id: number;
+  readonly kind: string;
+};
+
 /** Where a whole transcript stands for its reader (the session aspect's wire type). */
 type TranscriptWholeState = Session.TranscriptWholeState;
 
@@ -186,6 +211,8 @@ export type {
   TranscriptMergePlan as MergePlan,
   TranscriptRetention as Retention,
   TranscriptWhole as Whole,
+  TranscriptRescan as Rescan,
+  TranscriptRescanHolder as RescanHolder,
   TranscriptWholeState as WholeState,
 };
 export {
