@@ -878,7 +878,7 @@ function keepExceptions(
     else {
       const wrote = giveRow(context, repoId, agentId, role, path, now);
       if (ReachSql.rankOf(wrote) < had)
-        withdrawBelow(context, repoId, path, wrote, now);
+        withdrawBelow(context, repoId, path, wrote, now, true);
     }
   }
   return missing.length;
