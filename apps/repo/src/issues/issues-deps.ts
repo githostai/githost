@@ -37,14 +37,8 @@ function issueRow(
   const { sql } = access.context;
   const named = "#" + String(number);
   const row = IssuesSql.selectRow(sql, number);
-  if (row === undefined) {
-    const path = IssuesSql.selectFilePath(sql, number);
-    if (path !== undefined)
-      invalid(
-        named + " is the issue file " + path + ", which has no dependencies",
-      );
+  if (row === undefined)
     return IssuesOps.notFound("issue " + String(number) + " not found");
-  }
   if (row.isPull !== 0)
     invalid(named + " is a pull request, which has no dependencies");
   return row;

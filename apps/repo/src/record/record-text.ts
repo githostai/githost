@@ -410,20 +410,6 @@ function linkItem(
   );
 }
 
-/** An issue's item naming the issue it became: `- item (#12)`, which renders as a link to it. */
-function numberItem(
-  body: string,
-  item: string,
-  number: number,
-): string | undefined {
-  return replaceItem(
-    body,
-    0,
-    item,
-    (words) => words + " (#" + String(number) + ")",
-  );
-}
-
 export type { Front };
 export {
   yamlValue,
@@ -431,7 +417,6 @@ export {
   frontValue,
   withoutKeys,
   linkItem,
-  numberItem,
   slugOf,
   datedStem,
   issuePath,

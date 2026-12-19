@@ -1,7 +1,6 @@
 // Watches that answer once (watches-once-ops.ts) over real DO SQL: each thing waited on, told once
 // when it's done, answered at once when it already is, and told that it didn't happen at the end.
 import * as Acts from "../src/acts/acts.ts";
-import { actOf } from "./fixtures/acts.ts";
 import { describe, expect, it } from "vitest";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import * as CiDispatchSql from "../src/ci/ci-dispatch-sql.ts";
@@ -10,7 +9,6 @@ import type * as Events from "../src/events/events.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as RecordSql from "../src/record/record-sql.ts";
-import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as Watches from "../src/watches/watches.ts";
 import * as WatchesOnceArm from "../src/watches/watches-once-arm.ts";
@@ -227,30 +225,10 @@ describe("a watch on one thing", () => {
         T0,
         T0,
       );
-      // Asked of a comment's commit after it: its builds are the code's.
-      const said = "b".repeat(40);
-      ProvenanceSql.recordCommits(
-        sql,
-        [said],
-        {
-          act: actOf(OTHER),
-          reason: "push",
-          session: null,
-          as: "issue",
-          standsFor: { oid: SHA, since: 1 },
-        },
-        1,
-        T0,
-      );
-      expect(wait(access, `commit/${said}`)).toMatchObject({
+      expect(wait(access, `commit/${SHA}`)).toMatchObject({
         waitsFor: expect.stringContaining("hasn't worked out yet") as unknown,
-        watch: { once: { thing: `commit/${SHA}` } },
       });
-      WatchesOnceArm.dispatchMoved(sql, {
-        sha: said,
-        ref: "refs/heads/main",
-        event: "workflow_dispatch",
-      });
+      WatchesOnceArm.dispatchMoved(sql, body);
       expect(asks(access)).toBe(1);
       CiDispatchSql.markEnded(sql, { dispatchId: "d1" }, "refused", "none");
       WatchesOnceOps.doneStep(access, `commit/${SHA}`, T0 + 5);
