@@ -62,6 +62,13 @@ export interface MigrationRef {
   readonly name: string;
 }
 
+/**
+ * A list's entries as "aspect/version", sorted: what an export of an object at that list names. Not
+ * what the object recorded, which may hold an entry since removed, that no restore would know.
+ */
+export const migrationKeys = (list: readonly MigrationRef[]): string[] =>
+  list.map((m) => m.aspect + "/" + m.version).sort();
+
 /** Record an applied migration (for runners of their own, such as a DO's D1 migrations). */
 export function recordMigration(sql: SqlStorage, m: MigrationRef): void {
   sql.exec(TABLE);

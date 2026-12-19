@@ -34,7 +34,6 @@ import {
 } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
 import * as MergeArranged from "../merge-queue/merge-arranged.ts";
@@ -58,21 +57,6 @@ const COMMIT_PULLS = 100;
 
 function notFound(message: string): never {
   throw new HttpError({ status: 404, type: "not-found", message });
-}
-
-/**
- * A review submitted directly answers its reviewer's open review decisions (decisions-ops), in the
- * review's transaction.
- */
-function settled(
-  access: Repo.ContextAccess,
-  acting: Issues.Acting,
-  review: Pulls.ReviewVal,
-  now: number,
-): void {
-  const s = review.state;
-  if (s === "APPROVED" || s === "CHANGES_REQUESTED")
-    DecisionsOps.settleBy(access, acting, review.pull, s, now);
 }
 
 /** `?order=`: asc, the default, or desc (newest first); 400 for another. */
@@ -413,9 +397,6 @@ async function routePulls(
         );
         if (patch.state === "open")
           ForksCopy.askCopy(access.context, e.number, now);
-        // Closed: its open decisions are withdrawn (decisions-ops).
-        if (patch.state === "closed")
-          DecisionsOps.withdraw(access, acting, e.number, null, now);
         return e;
       });
       return json(edited);
@@ -430,20 +411,14 @@ async function routePulls(
       if (mode === "add")
         await mustReach(access, "reviewers", accounts, "reviewers");
       return json(
-        tx(() => {
-          const p = PullsOps.requestReviewers(
+        tx(() =>
+          PullsOps.requestReviewers(
             access,
             acting,
             { number: number(), accounts, teams, mode },
             now,
-          );
-          // Each account asked is asked a review decision; each removed has theirs taken back.
-          for (const a of accounts)
-            if (mode === "add")
-              DecisionsOps.askReview(access, acting, number(), a, now);
-            else DecisionsOps.withdraw(access, acting, number(), a, now);
-          return p;
-        }),
+          ),
+        ),
       );
     }
     case "GET /pulls/:number(\\d+)/reviews": {
@@ -493,10 +468,8 @@ async function routePulls(
             number(),
             review,
             now,
-            [],
             teamMentions,
           );
-          settled(access, acting, r, now);
           MergeOps.reconsider(access, number(), now);
           return r;
         }),
@@ -615,7 +588,6 @@ async function routePulls(
             { mentions, teamMentions },
             reviewerTeams,
           );
-          settled(access, acting, r, now);
           MergeOps.reconsider(access, number(), now);
           return r;
         }),
