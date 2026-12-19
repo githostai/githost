@@ -448,14 +448,26 @@ export async function searchIndex(
   deps: Deps,
   owner: string,
   name: string,
-): Promise<Readonly<Record<string, unknown>>> {
-  const a = codeAnswered<CodeActions["searchIndex"]["answer"]>(
+): Promise<IndexBody> {
+  const a = codeAnswered<IndexAnswer>(
     await codeClient.read(await deps.code(), {
       repo: { owner, name },
       action: "searchIndex",
       params: {},
     }),
   );
+  return indexShape(owner, name, a);
+}
+
+type IndexAnswer = CodeActions["searchIndex"]["answer"];
+type IndexBody = Readonly<Record<string, unknown>>;
+
+/** What a repository's code index holds, as `/api/v3/search/index` gives it. */
+export function indexShape(
+  owner: string,
+  name: string,
+  a: IndexAnswer,
+): IndexBody {
   return {
     repository: owner + "/" + name,
     indexed: a.indexed,

@@ -3761,6 +3761,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/search/index/:owner/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Ours: build a repository's code index again from nothing (members:admin): 202, the GET's body, with nothing indexed until the build is done. Directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/search/issues",
     accepts: [raw, anonymous],

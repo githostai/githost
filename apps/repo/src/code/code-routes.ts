@@ -6,6 +6,8 @@
 // - A JSON action (code.ts's READ_ACTIONS): its answer. ≤ 2 subrequests: can()'s reach, the engine.
 // - A streamed action (blob, archive, a pull's rawdiff): the engine's call for RepoService to make (StreamPlanned).
 //   ≤ 1 subrequest: can()'s reach.
+//
+// Below it, `POST /code/index/rebuild` is search's (search-http.ts), for a person or an agent.
 import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
@@ -14,6 +16,7 @@ import { anonymous, opened, refusalOf } from "../git/git.ts";
 import type { Refused } from "../packs/packs.ts";
 import { allows, subjectOf } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
+import { routeSearch } from "../search/search-http.ts";
 import {
   CODE_READ,
   type CodeRead,
@@ -38,6 +41,7 @@ async function routeCode(
   routing: Routing<Env>,
 ): Promise<Response> {
   const [action = "", rest] = nextPathSegment(routing.path);
+  if (action === "index") return routeSearch(access, routing);
   if (!isPathEnd(rest)) return notFound();
   if (!isReadAction(action) && !isStreamAction(action)) return notFound();
   if (routing.request.method !== "POST")

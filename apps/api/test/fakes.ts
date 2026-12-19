@@ -1881,6 +1881,18 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
             },
           } satisfies CodeAnswer<"searchIndex">,
         };
+  if (s.method === "POST" && s.path === "/code/index/rebuild")
+    return {
+      status: 202,
+      body: {
+        indexed: null,
+        updatedAt: null,
+        segments: 0,
+        documents: 0,
+        bytes: 0,
+        stats: null,
+      } satisfies CodeAnswer<"searchIndex">["value"],
+    };
   if (s.method === "POST" && s.path === "/code/search")
     return {
       status: 200,

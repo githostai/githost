@@ -1211,6 +1211,10 @@ void describe("engine clients", () => {
     const elsewhere = await query("more", ["search/r999/1-x.seg"]);
     assert.ok(elsewhere.status >= 400 && elsewhere.status < 500);
 
+    // One that's gone from storage is the index broken, told apart from a search that failed.
+    const lost = await query("more", [`search/${REPO}/1700000000004-lost.seg`]);
+    assert.equal(lost.status, 410, await lost.clone().text());
+
     // Collection: listed whole under the job grant, and deleted.
     const listed = await client("list", {
       grant: job,

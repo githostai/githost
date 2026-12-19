@@ -1096,7 +1096,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     c !== undefined &&
     indexed !== undefined
   )
-    return await get(() => CodeOps.searchIndex(call, c, indexed));
+    return routing.request.method === "POST"
+      ? await CodeOps.rebuildIndex(call, c, indexed)
+      : await get(() => CodeOps.searchIndex(call, c, indexed));
   if (s.length === 2 && a === "search" && b === "issues")
     return await get(() => CodeOps.searchIssues(call));
   if (s.length === 2 && a === "search" && b === "repositories")

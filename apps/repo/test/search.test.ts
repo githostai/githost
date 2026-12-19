@@ -51,11 +51,18 @@ interface Engine {
   readonly searched: SearchCodeRequest[];
   /** What startJob does: undefined accepts, an Error throws. */
   start: Error | undefined;
+  /** What searchCode does: undefined answers, an Error throws. */
+  search: Error | undefined;
 }
 
 /** A constructed repository with one pack, its engine's startJob and searchCode recorded. */
 async function repository(repoId: number): Promise<Engine> {
-  const engine: Engine = { started: [], searched: [], start: undefined };
+  const engine: Engine = {
+    started: [],
+    searched: [],
+    start: undefined,
+    search: undefined,
+  };
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
       ...instance.portsOf(),
@@ -68,6 +75,7 @@ async function repository(repoId: number): Promise<Engine> {
         },
         searchCode(req) {
           engine.searched.push(req);
+          if (engine.search !== undefined) return Promise.reject(engine.search);
           if (req.q === "((")
             return Promise.reject(
               new HttpError({
@@ -385,6 +393,204 @@ describe("code search's index", () => {
       expect(PacksSql.selectWork(c.sql, "index") ?? 0).toBeGreaterThanOrEqual(
         Date.now() + SearchOps.RETRY_MS - 1000,
       );
+    });
+  });
+});
+
+describe("a broken index", () => {
+  /** main at `tip`, indexed whole as two segments, and nothing wanted. */
+  async function indexed(repoId: number, tip: string): Promise<Engine> {
+    const engine = await repository(repoId);
+    await inRepo(repoId, (c) => {
+      moveMain(c, ZERO_OID, tip, Date.now());
+      PacksSql.clearWork(c.sql, "index");
+      SearchSql.swap(
+        c.sql,
+        null,
+        {
+          indexed: tip,
+          segments: [seg(repoId, "a"), seg(repoId, "b")],
+          stats: {},
+        },
+        Date.now(),
+      );
+    });
+    return engine;
+  }
+
+  const search = (c: Repo.Context) =>
+    readAction(
+      {
+        context: c,
+        forId: null,
+        repo: { owner: "acme", name: "search" },
+        pull: null,
+      },
+      "search",
+      { q: "parseCsv" },
+    );
+
+  const gone = () =>
+    new HttpError({
+      status: 410,
+      message: "This repository's code index is broken",
+    });
+
+  it("starts over when a search finds it, says so until it's built again, and is whole after", async () => {
+    const engine = await indexed(9311, oid(1));
+    await inRepo(9311, async (c) => {
+      engine.search = gone();
+      const unbuilt = {
+        ok: true,
+        value: {
+          total_count: 0,
+          incomplete_results: true,
+          items: [],
+          indexed: null,
+          behind: true,
+        },
+      };
+      expect(await search(c)).toEqual(unbuilt);
+      expect(garbage(c)).toEqual([seg(9311, "a").key, seg(9311, "b").key]);
+      // Until the build ends, a search answers the same and asks the engine nothing.
+      expect(await search(c)).toEqual(unbuilt);
+      expect(engine.searched).toHaveLength(1);
+      engine.search = undefined;
+      await SearchOps.index(c);
+      const { req, job } = indexJob(engine.started[0]);
+      expect(job).toMatchObject({ target: oid(1), base: null, segments: [] });
+      finish(c, req.job_id, {
+        indexed: oid(1),
+        segments: [seg(9311, "fresh")],
+        drop: [],
+        stats: {},
+      });
+      expect(await search(c)).toMatchObject({
+        ok: true,
+        value: { total_count: 1, incomplete_results: false, indexed: oid(1) },
+      });
+      expect(PacksSql.selectWork(c.sql, "index")).toBeUndefined();
+    });
+  });
+
+  it("keeps its index when a read only failed", async () => {
+    const engine = await indexed(9312, oid(1));
+    await inRepo(9312, async (c) => {
+      engine.search = new HttpError({
+        status: 502,
+        message: "The engine's search failed (500)",
+      });
+      await expect(search(c)).rejects.toThrow("search failed");
+      expect(SearchSql.select(c.sql).segments).toHaveLength(2);
+      expect(garbage(c)).toEqual([]);
+      // Nor when another build replaced the index while the search read the old one.
+      SearchOps.foundBroken(c, oid(9), "broken", Date.now());
+      expect(SearchSql.select(c.sql).segments).toHaveLength(2);
+    });
+  });
+
+  it("starts over when a build finds it, once, and tries a build from nothing again later", async () => {
+    const engine = await indexed(9313, oid(1));
+    /** The build that's due: started, and its report is that a segment is broken. */
+    const breaks = async (c: Repo.Context) => {
+      dueNow(c);
+      await SearchOps.index(c);
+      const { req, job } = indexJob(engine.started.at(-1));
+      c.storage.transactionSync(() => {
+        PacksSql.reportJob(
+          c.sql,
+          req.job_id,
+          JSON.stringify({ ok: false, error: "index broken: b is missing" }),
+        );
+      });
+      JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+      return job;
+    };
+    await inRepo(9313, async (c) => {
+      moveMain(c, oid(1), oid(2), Date.now());
+      expect((await breaks(c)).base).toBe(oid(1));
+      expect(SearchSql.select(c.sql)).toMatchObject({
+        indexed: null,
+        segments: [],
+      });
+      expect(garbage(c)).toEqual([seg(9313, "a").key, seg(9313, "b").key]);
+      expect(PacksSql.selectWork(c.sql, "index") ?? 0).toBeLessThanOrEqual(
+        Date.now(),
+      );
+      const t = Date.now();
+      expect((await breaks(c)).base).toBeNull();
+      expect(PacksSql.selectWork(c.sql, "index") ?? 0).toBeGreaterThanOrEqual(
+        t + SearchOps.RETRY_MS,
+      );
+    });
+  });
+
+  it("is built again when an admin asks, and only then", async () => {
+    await indexed(9314, oid(1));
+    // The repository's owner administers it, and everyone else here maintains it.
+    await runInDurableObject(stub(9314), (instance: RepoDomain) => {
+      const ports = instance.portsOf();
+      instance.ports = {
+        ...ports,
+        tenant: {
+          ...ports.tenant,
+          role: (_t, q) =>
+            Promise.resolve({
+              role: q.accountId === 11 ? "admin" : "maintain",
+              inside: true,
+              epoch: 1,
+              refs: [],
+              paths: [],
+              countsAs: null,
+              cappedBy: null,
+              grantVersion: null,
+              grant: null,
+              stopped: null,
+              teams: [],
+            }),
+        },
+      };
+    });
+    const ask = async (accountId: number) =>
+      await stub(9314).fetch("https://repo/code/index/rebuild", {
+        method: "POST",
+        headers: {
+          authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: {
+                kind: "user",
+                id: accountId,
+                login: "u" + String(accountId),
+                owner: null,
+                chain: [],
+                token: null,
+                credential: { kind: "signed-in" },
+                session: null,
+                grantVersion: null,
+              },
+            })),
+        },
+      });
+    expect((await ask(12)).status).toBe(403);
+    await inRepo(9314, (c) => {
+      expect(SearchSql.select(c.sql).indexed).toBe(oid(1));
+    });
+    const r = await ask(11);
+    expect(r.status).toBe(202);
+    expect(await r.json()).toEqual({
+      indexed: null,
+      updatedAt: null,
+      segments: 0,
+      documents: 0,
+      bytes: 0,
+      stats: null,
+    });
+    await inRepo(9314, (c) => {
+      expect(garbage(c)).toEqual([seg(9314, "a").key, seg(9314, "b").key]);
+      expect(queued(c, "packs/index")).toBe(1);
     });
   });
 });

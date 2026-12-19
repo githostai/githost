@@ -640,7 +640,8 @@ const SEARCH_MAX_QUERY = 256;
 /**
  * Code search over HEAD's branch: the index's manifest read, and a build asked for when it's behind
  * (SearchOps.ask, at most once per SEARCH_ASK_MS); then one engine call over its segments, under a
- * code grant. Nothing indexed yet: no call, no matches, `behind`.
+ * code grant. Nothing indexed yet: no call, no matches, `behind`. The engine finds a segment gone or
+ * damaged (410): the index starts over, and the answer is the same as with nothing indexed yet.
  */
 async function search(call: CodeCall, p: Params): Answer<"search"> {
   const q = needString(p, "q").trim();
@@ -685,6 +686,18 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
   } catch (error) {
     if (error instanceof HttpError && error.status === 422)
       return fail(422, error.message);
+    if (error instanceof HttpError && error.status === 410) {
+      const { indexed } = manifest;
+      context.storage.transactionSync(() => {
+        SearchOps.foundBroken(context, indexed, error.message, Date.now());
+      });
+      return {
+        ...empty,
+        incomplete_results: true,
+        indexed: null,
+        behind: true,
+      };
+    }
     throw error;
   }
   return {
@@ -696,16 +709,19 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
 }
 
 /** What the code index holds: the Repo's own manifest (search/search-sql.ts), no engine call. */
-function searchIndex(call: CodeCall): Answer<"searchIndex"> {
-  const m = SearchSql.selectStatus(call.context.sql);
-  return Promise.resolve({
+const searchIndex = (call: CodeCall): Answer<"searchIndex"> =>
+  Promise.resolve(indexHeld(call.context.sql));
+
+function indexHeld(sql: SqlStorage): CodeActions["searchIndex"]["answer"] {
+  const m = SearchSql.selectStatus(sql);
+  return {
     indexed: m.indexed,
     updatedAt: m.updatedAt,
     segments: m.segments.length,
     documents: m.segments.reduce((n, x) => n + x.docs, 0),
     bytes: m.segments.reduce((n, x) => n + x.bytes, 0),
     stats: m.stats,
-  });
+  };
 }
 
 /** Commit search over the Repo's own index of HEAD's branch's history (search/commits-ops.ts). */
@@ -1501,4 +1517,4 @@ async function planStream(
 }
 
 export type { CodeCall };
-export { MAX_TIPS, codeGrant, grantWith, planStream, readAction };
+export { MAX_TIPS, codeGrant, grantWith, indexHeld, planStream, readAction };

@@ -1740,6 +1740,11 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
     "/api/v3/agents/acceptance/w/token",
     undefined,
   ],
+  [
+    "/api/v3/search/index/:owner/:repo",
+    "/api/v3/search/index/acceptance/pin",
+    undefined,
+  ],
   ["/api/v3/users/:agent/retire", "/api/v3/users/acceptance/w/retire", {}],
   [
     "/api/v3/users/:agent/reassign",
@@ -5094,7 +5099,8 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/commits": 3 + Search.BOUNDS.searchCommits,
       "/api/v3/search/issues": 3 + Search.BOUNDS.searchIssues,
       "/api/v3/search/repositories": 3 + Search.BOUNDS.searchRepositories,
-      "/api/v3/search/index/:owner/:repo": 3 + Search.BOUNDS.searchIndex,
+      // The path's last method, POST: the directory, then the Repo.
+      "/api/v3/search/index/:owner/:repo": 3 + 2,
       "/api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
       "/api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
       "/api/repos/:owner/:repo/board/columns":
