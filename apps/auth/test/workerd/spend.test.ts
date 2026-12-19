@@ -576,6 +576,18 @@ describe("usage", () => {
     });
   });
 
+  /** When each message of a type waiting at the agent is due. */
+  const waiting = async (type: string): Promise<number[]> =>
+    await inAgent(ACCOUNTS.agent, (context) =>
+      context.sql
+        .exec<{ scheduled: number }>(
+          "SELECT scheduled FROM actor_queue WHERE type = ? ORDER BY messageId",
+          type,
+        )
+        .toArray()
+        .map((r) => r.scheduled),
+    );
+
   it("tells a goal's repository what was spent on it, and keeps a goal it refuses under its name", async () => {
     await world();
     const REPO = 4242;
@@ -617,8 +629,14 @@ describe("usage", () => {
     await report([turn("t1", 1, 1)]);
     expect(await queued()).toEqual([]);
     await goal({ repo: "mona/notes", number: 7 });
+    const before = Date.now();
     await report([turn("t2", 2, 3)]);
+    const first = await waiting("usage/goal");
+    expect(first).toEqual([anyNumber]);
+    expect(first[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
     await report([turn("t3", 3, 2)]);
+    // It runs five minutes after the first spend it covers, and the next leaves it as it is.
+    expect(await waiting("usage/goal")).toEqual(first);
     expect(await queued()).toEqual([
       {
         type: "usage/goal",
@@ -720,7 +738,11 @@ describe("usage", () => {
       );
     });
     // Queued once however many reports wait on it, and counted after a goal changes too.
+    const before = Date.now();
     await report([turn("t2", 2, 3)]);
+    const first = await waiting("usage/cause");
+    expect(first).toEqual([anyNumber]);
+    expect(first[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
     await inAgent(ACCOUNTS.agent, (context) => {
       context.sql.exec(
         "UPDATE Session SET goal = ? WHERE id = 's1'",
@@ -728,6 +750,7 @@ describe("usage", () => {
       );
     });
     await report([turn("t3", 3, 2)]);
+    expect(await waiting("usage/cause")).toEqual(first);
     expect(await queued()).toEqual([
       {
         type: "usage/cause",
@@ -2342,7 +2365,7 @@ describe("the agent's spend, as its home hears it", () => {
     // Spend soon after: one telling, queued for when it may be, however much is spent.
     expect((await report([turn("t1", at, 50)])).status).toBe(200);
     const [first] = await due(agent);
-    expect(first).toBeGreaterThan(at + BudgetToldOps.SPEND_EVERY_MS / 2);
+    expect(first).toBeGreaterThan(at + Ledger.SPEND_EVERY_MS / 2);
     expect((await report([turn("t2", at + 1, 50)])).status).toBe(200);
     expect(await due(agent)).toEqual([first]);
     // Its session's end brings it forward.
