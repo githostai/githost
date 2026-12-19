@@ -248,7 +248,7 @@ export async function run(t: Helpers): Promise<void> {
     "scoped agents: an organization's teams and agents share one set of names",
     async () => {
       const org = `sco-org-${t.R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(owner),
         body: { login: org },
       });

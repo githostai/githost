@@ -11,7 +11,8 @@ export type ReadyKind =
   | "merge"
   | "mention"
   | "team_mention"
-  | "assign";
+  | "assign"
+  | "approval";
 
 /** The verb after the sender's name, before the item's title. */
 export const READY_WORDS: Readonly<Record<ReadyKind, string>> = {
@@ -20,11 +21,15 @@ export const READY_WORDS: Readonly<Record<ReadyKind, string>> = {
   mention: "mentioned you on",
   team_mention: "mentioned your team on",
   assign: "assigned you to",
+  approval: "has a run waiting for your approval on",
 };
 
-/** The button: Review opens the changes; the rest open the item. */
+/**
+ * The button: Review opens the changes; the rest open the item. With no `kind`, it's for a line that
+ * asks something with no sender's verb of its own (a key, a failed build).
+ */
 export function readyAct(
-  kind: ReadyKind,
+  kind: ReadyKind | undefined,
   number: number | string | null,
 ): string {
   if (kind === "review") return "Review";
@@ -45,6 +50,8 @@ export function readyKindOf(reason: string): ReadyKind | undefined {
       return "team_mention";
     case "assign":
       return "assign";
+    case "approval_requested":
+      return "approval";
     default:
       return undefined;
   }

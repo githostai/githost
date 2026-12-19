@@ -1,6 +1,5 @@
 // Starting an agent from its page (program design picture start-agent.html): what it should do, where
-// it runs (githost's containers on its owner's Claude credential, a Codespaces secret or a Claude key given in Settings,
-// or a computer of the owner's),
+// it runs (githost's containers on its owner's Claude credential, a Codespaces secret, or a computer of the owner's),
 // and the most it may spend. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //
@@ -170,7 +169,7 @@ export async function startPost(
   const goal: Goal | null | undefined = parseGoal(values.goal);
   if (goal === undefined)
     return refuse({
-      why: "An issue is owner/repo#12, an issue file owner/repo/path/to/issue.md, either with words after it; or say what it’s for in words, up to 2,000 characters.",
+      why: "An issue is owner/repo#12, with words after it if you like; or say what it’s for in words, up to 2,000 characters.",
       at: "goal",
     });
   const runsOn = postedRunsOn(form);
