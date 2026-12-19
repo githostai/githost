@@ -2946,7 +2946,6 @@ const REPO_VIEW: Repo.View = {
   openPulls: 0,
   inside: false,
   record: false,
-  issueFiles: false,
   usage: null,
 };
 
@@ -3011,7 +3010,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
     include: [],
     exclude: [],
     branch: "project/{name}",
-    issues: "issues",
   },
   ref: "refs/heads/main",
   builtFrom: "a".repeat(40),

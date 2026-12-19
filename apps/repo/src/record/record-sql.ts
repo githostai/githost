@@ -19,7 +19,6 @@ import migration0013 from "../../migrations/record/0013-unfound.sql";
 import migration0014 from "../../migrations/record/0014-no-decisions.sql";
 import migration0015 from "../../migrations/record/0015-rewritten.sql";
 import credit0001 from "../../migrations/record-credit/0001-credit.sql";
-import credit0002 from "../../migrations/record-credit/0002-no-issue-files.sql";
 import * as Record_ from "./record.ts";
 
 const migrations: readonly Migration[] = [
@@ -47,13 +46,6 @@ const migrations: readonly Migration[] = [
   // an object can hold a record/16 from a history main doesn't have, which a record/16 here would
   // be taken for and skipped. It reads commit_pushes, whose aspect comes before this list.
   { aspect: "record-credit", version: 1, name: "credit", sql: credit0001 },
-  // Here for the same reason, and after the credits, which read the files it drops.
-  {
-    aspect: "record-credit",
-    version: 2,
-    name: "no-issue-files",
-    sql: credit0002,
-  },
 ];
 
 // ---- meta ----

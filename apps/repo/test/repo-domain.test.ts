@@ -174,6 +174,7 @@ function fakes(
             );
           return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
         },
+        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: async (home, { origin, copies }) => {
           if (!tenant.audits) throw new Error("tenant unreachable");
@@ -448,7 +449,6 @@ describe("Repo shell", () => {
     expect(owner).toMatchObject({
       inside: true,
       record: false,
-      issueFiles: false,
     });
     expect(owner.usage?.warnings).toEqual([{ limit: "storage", level: 80 }]);
     // A reader by grant is inside; someone reading only because it's public isn't; neither sees usage.

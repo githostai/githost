@@ -7,9 +7,9 @@ import type {
   CodeActions,
   CodeRecordAnswer,
   CodeRecordCommit,
+  CodeGranted,
   Granted,
 } from "@githost/engine/contract";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it, vi } from "vitest";
 import * as RecordConfig from "../src/record/record-config.ts";
@@ -245,7 +245,11 @@ describe("record: passes", () => {
       const script = scripted([full(A), full(B)], calls);
       const access = withEngine(plain, {
         ...script,
-        async code<T>(g: Granted, action: CodeAction, params: Engine.Params) {
+        async code<T>(
+          g: CodeGranted,
+          action: CodeAction,
+          params: Engine.Params,
+        ) {
           const answer = await script.code<T>(g, action, params);
           if (!moved) {
             moved = true;
@@ -510,55 +514,6 @@ describe("record: the projects a pass stores", () => {
       ]);
       return Promise.resolve();
     });
-  });
-});
-
-describe("record: the migration that drops the issue index", () => {
-  it("takes its tables and marks, in an object that had them and in one that didn't, and keeps the rest", async () => {
-    const out = await withCollab((access) => {
-      const { sql, storage } = access.context;
-      const credit = RecordSql.migrations.filter(
-        (m) => m.aspect === "record-credit",
-      );
-      const tables = () =>
-        sql
-          .exec<{ name: string }>(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'record%' ORDER BY name",
-          )
-          .toArray()
-          .map((r) => r.name);
-      const again = () => {
-        sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'record-credit' AND version = 2",
-        );
-        applyAspectMigrations(storage, credit);
-      };
-      sql.exec(
-        "CREATE TABLE record_files (path TEXT PRIMARY KEY) WITHOUT ROWID",
-      );
-      RecordSql.metaSet(sql, "issues_from", A);
-      RecordSql.metaSet(sql, "places", "{}");
-      again();
-      const had = tables();
-      again();
-      return Promise.resolve({
-        had,
-        hadNot: tables(),
-        marks: [
-          RecordSql.metaGet(sql, "issues_from"),
-          RecordSql.metaGet(sql, "places"),
-        ],
-      });
-    });
-    expect(out.had).toEqual([
-      "record_meta",
-      "record_projects",
-      "record_summary",
-      "record_tips",
-      "record_workers",
-    ]);
-    expect(out.hadNot).toEqual(out.had);
-    expect(out.marks).toEqual([undefined, "{}"]);
   });
 });
 

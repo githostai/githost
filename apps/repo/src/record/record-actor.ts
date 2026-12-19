@@ -11,17 +11,12 @@ interface RecordMessage {
 
 function receiveRecordMessage(
   receive: Queue.ReceiveAccess<Repo.Context>,
-  message: RecordMessage,
+  _message: RecordMessage,
 ): Promise<void> {
-  switch (message.type) {
-    case "record/compute":
-      return RecordOps.compute(
-        { context: receive.context, claims: undefined, iss: undefined },
-        Date.now(),
-      );
-    default:
-      return Queue.unknownMessage(message.type);
-  }
+  return RecordOps.compute(
+    { context: receive.context, claims: undefined, iss: undefined },
+    Date.now(),
+  );
 }
 
 const recordPolicies: Queue.Policies<RecordMessage> = {
