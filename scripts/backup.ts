@@ -1665,6 +1665,7 @@ export async function restoreAccounts(
               baseRole: a.baseRole,
               // None yet: its members come back in a later step, its owners among them.
               owners: [],
+              restore: true,
             })
           : await create(a, "/api/principals", {
               name: a.login,
@@ -1787,6 +1788,7 @@ export async function restoreAccounts(
         bio: ownOrg.bio,
         baseRole: ownOrg.baseRole,
         owners: [],
+        restore: true,
       });
       leftOut.splice(leftOut.indexOf(ownOrg.login), 1);
     });
