@@ -1334,6 +1334,8 @@ void describe("a principal seal carries no authority", () => {
           expiresAt: null,
           madeSignedIn: true,
           opened: true,
+          via: "agent-programs",
+          viaApp: 7,
         },
       },
       signedIn,
