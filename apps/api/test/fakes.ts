@@ -4456,9 +4456,7 @@ function fakeIssues(s: Sent): Answer | undefined {
       status: 201,
       body: {
         ...issue,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (/^\/issues\/\d+$/.test(s.path))
     return {

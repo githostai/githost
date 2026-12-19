@@ -323,16 +323,7 @@ async function routeIssues(
         acting.actor.accountId,
       );
       return json(
-        {
-          ...IssuesOps.openIssue(
-            access,
-            acting,
-            { ...open, teamMentions },
-            now,
-          ),
-          kept: "no-files",
-          refused: null,
-        } satisfies Issues.Opened,
+        IssuesOps.openIssue(access, acting, { ...open, teamMentions }, now),
         201,
       );
     }

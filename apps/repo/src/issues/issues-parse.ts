@@ -263,7 +263,6 @@ function parseIssueOpen(body: unknown): {
     create: {
       title: str(b["title"], "title"),
       body: optStr(b["body"], "body"),
-      project: optStr(b["project"], "project")?.replace(/^\/+|\/+$/g, ""),
       labels: optStrs(b["labels"], "labels"),
       assignees: optIds(b["assignees"], "assignees"),
       milestone: milestone === null ? null : optId(milestone, "milestone"),
@@ -685,7 +684,6 @@ function parseIssueQuery(url: URL): Issues.Query {
     sort: queryOneOf(url, "sort", ["created", "updated", "comments"]),
     direction: queryOneOf(url, "direction", ["asc", "desc"]),
     pulls: q.get("pulls") === "true",
-    files: q.get("files") === "true",
     cursor: q.get("cursor") ?? undefined,
   };
 }

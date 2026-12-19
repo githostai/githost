@@ -83,7 +83,6 @@ async function listIssues(
       sort: q.sort ?? null,
       direction: q.direction ?? null,
       pulls: q.pulls ?? false,
-      files: q.files === true ? true : null,
       cursor: q.cursor ?? null,
       limit: q.limit ?? null,
       skip: skipOf(q),
@@ -109,10 +108,10 @@ async function openIssue(
   access: CollabAccess,
   repoId: number,
   create: Issues.Create & Mentions,
-): Promise<Issues.Opened> {
+): Promise<Issues.Val> {
   return (
     await callRepo(access, repoId, "POST", "/issues", create)
-  ).json<Issues.Opened>();
+  ).json<Issues.Val>();
 }
 
 /** `GET /issues/:n`. */
@@ -758,8 +757,7 @@ async function listTimeline(
 }
 
 /**
- * `GET /issues/comments`: a page of the repository's comments, numbered issues' then issue files',
- * each oldest first; with `since` (epoch ms), only those changed at or after it.
+ * `GET /issues/comments`: a page of the repository's comments, oldest first; with `since` (epoch ms), only those changed at or after it.
  */
 async function listRepoComments(
   access: CollabAccess,
