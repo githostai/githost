@@ -74,12 +74,6 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-stopped", version: 1, name: "stopped", sql: stopped0001 },
   // A column of Session, its own aspect likewise.
   { aspect: "session-woken", version: 1, name: "woken-from", sql: woken0001 },
-  {
-    aspect: "session-overflowed",
-    version: 1,
-    name: "overflowed",
-    sql: overflowed0001,
-  },
   // Columns of Session: an aspect of its own, after the table it adds to.
   {
     aspect: "model-choice",
@@ -111,6 +105,13 @@ const sessionMigrations: readonly Migration[] = [
   },
   // A column of Session, its own aspect likewise.
   { aspect: "session-place", version: 1, name: "place", sql: place0001 },
+  // And why it's on githost when its computer comes first.
+  {
+    aspect: "session-overflowed",
+    version: 1,
+    name: "overflowed",
+    sql: overflowed0001,
+  },
 ];
 
 /**
