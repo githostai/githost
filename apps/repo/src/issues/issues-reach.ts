@@ -74,11 +74,21 @@ const waitingReach = (
   ...payloadReach(c),
 });
 
-/** Whether everyone the stored choices don't name waits (waitingReach). */
-const waitsFor = (stored: string | null | undefined): boolean =>
-  stored !== null &&
-  stored !== undefined &&
-  stored.startsWith(`{"${EVERYONE}":"send"`);
+/**
+ * Whether everyone the stored choices don't name waits (waitingReach). Read, not matched as text: JSON
+ * writes an id below 2^32 before EVERYONE, whatever order they were set in.
+ */
+function waitsFor(stored: string | null | undefined): boolean {
+  if (stored === null || stored === undefined || stored === "") return false;
+  try {
+    const v: unknown = JSON.parse(stored);
+    return (
+      typeof v === "object" && v !== null && Reflect.get(v, EVERYONE) === "send"
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** What a comment's reads return: the agents asked to look now, in the order chosen. */
 function marksOf(stored: string | null | undefined): Issues.ReachMark[] {

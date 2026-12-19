@@ -2379,6 +2379,9 @@ describe("record: writes", () => {
         hookFirst: await pass([true, false]),
         hookLast: await pass([false, true]),
         hookAsks: await pass([true], false, [9]),
+        // The issue's own agent isn't the one named: it waits, whichever way the ids sort.
+        hookAsksOther: await pass([true], false, [AGENT_IDS + 7]),
+        hookAsksOlder: await pass([true], false, [2 ** 40 + 7]),
       };
     });
     expect(told).toEqual({
@@ -2387,6 +2390,8 @@ describe("record: writes", () => {
       hookFirst: [{ accountId: 9, reason: "comment" }],
       hookLast: [{ accountId: 9, reason: "comment" }],
       hookAsks: [{ accountId: 9, reason: "comment", reach: "now" }],
+      hookAsksOther: [{ accountId: 9, reason: "comment", reach: "send" }],
+      hookAsksOlder: [{ accountId: 9, reason: "comment", reach: "send" }],
     });
   });
 });

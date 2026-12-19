@@ -270,19 +270,25 @@ function wakesLately(sql: SqlStorage, hook: string, now: number): number {
     .one().n;
 }
 
-/** `hook` asks `agents` to look now, in the transaction that tells them. Drops what's past an hour. */
+/** `hook`'s run asks `agents` to look now, in the transaction that tells them. Drops its past an hour. */
 function insertWakes(
   sql: SqlStorage,
   hook: string,
+  run: number,
   agents: readonly number[],
   now: number,
 ): void {
-  sql.exec("DELETE FROM push_hook_wakes WHERE at <= ?", now - HOUR_MS);
+  sql.exec(
+    "DELETE FROM push_hook_wakes WHERE hook = ? AND at <= ?",
+    hook,
+    now - HOUR_MS,
+  );
   if (agents.length === 0) return;
   sql.exec(
-    "INSERT INTO push_hook_wakes (hook, agent, at) SELECT ?, value, ? FROM json_each(?)",
+    "INSERT INTO push_hook_wakes (hook, at, run, agent) SELECT ?, ?, ?, value FROM json_each(?)",
     hook,
     now,
+    run,
     JSON.stringify(agents),
   );
 }

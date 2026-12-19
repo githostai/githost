@@ -171,7 +171,7 @@ function wakesOf(
   const wakes = [...new Set(asked)]
     .filter((id) => isAgentId(id) && id !== by)
     .slice(0, Math.max(0, left));
-  PushHooksSql.insertWakes(sql, m.hook, wakes, now);
+  PushHooksSql.insertWakes(sql, m.hook, m.run, wakes, now);
   return new Set(wakes);
 }
 
