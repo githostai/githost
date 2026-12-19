@@ -10,4 +10,7 @@ import { commitPath } from "../../lib/format";
 interface Props { repo: string; base: string; oid: string }
 const { repo, base, oid } = Astro.props;
 ---
-<p class="sec-sub">The branch <span class="ref"><span class="ref-t">{base}</span></span> was deleted. These are compared with <Oid oid={oid} href={commitPath(repo, oid)} />, the last commit this pull request recorded as its base.</p>
+<p class="base-gone">The branch <span class="ref"><span class="ref-t">{base}</span></span> was deleted. These are compared with <Oid oid={oid} href={commitPath(repo, oid)} />, the last commit this pull request recorded as its base.</p>
+<style>
+  .base-gone { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+</style>
