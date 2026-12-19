@@ -128,12 +128,10 @@ export function tooMuch(retryAfter: string | null): string {
   return `you've sent a lot in a short time. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}.`;
 }
 
-/** A save's answer, unless it was refused for coming too soon: said so, and nothing on the page is lost. */
+/** A save's answer, unless it was refused for coming too soon: that's thrown, to be said on the page. */
 export function notTooSoon(r: Response): Response {
   if (r.status === 429)
-    throw new Said(
-      `You${tooMuch(r.headers.get("retry-after")).slice(3)} What you typed and chose is still here.`,
-    );
+    throw new Said(`You${tooMuch(r.headers.get("retry-after")).slice(3)}`);
   return r;
 }
 

@@ -67,7 +67,7 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
       <input type="hidden" name="latest_was" value={was.latest ? "on" : ""} />
     </>}
   </div>
-  <div data-rel-lost hidden><Flash variant="danger" title="Not everything went through."><span data-rel-why></span></Flash></div>
+  <div data-rel-lost hidden><Flash variant="danger" title="Not everything went through."><span data-rel-why></span> What you typed and chose is still here.</Flash></div>
   <div class="rel-refs">
     <div class="field">
       <label for="rel-tag">Tag</label>

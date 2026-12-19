@@ -286,7 +286,7 @@ export function releaseForm(form: HTMLFormElement): void {
         tell(
           fault instanceof Said
             ? fault.message
-            : "Check that you're online and signed in, then try again. What you typed and chose is still here.",
+            : "Check that you're online and signed in, then try again.",
         );
       })
       .finally(() => {

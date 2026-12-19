@@ -26,7 +26,7 @@ void test("a save refused so is said on the page; any other answer is the page's
     (e) =>
       e instanceof Said &&
       e.message ===
-        "You've sent a lot in a short time. Try again in 2 minutes. What you typed and chose is still here.",
+        "You've sent a lot in a short time. Try again in 2 minutes.",
   );
   for (const status of [200, 409, 500])
     assert.equal(notTooSoon(new Response(null, { status })).status, status);
