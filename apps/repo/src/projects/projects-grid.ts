@@ -1066,6 +1066,9 @@ function chart(
 
 export type { ChartInput, GridInput };
 export {
+  ALL,
+  NONE,
+  appliedOf,
   chart,
   datesGuessed,
   grid,

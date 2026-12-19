@@ -2539,6 +2539,248 @@ describe("its items follow their issues", () => {
     expect(at120.read).toBeLessThanOrEqual(at60.read);
   });
 
+  it("draws a board in its own order from its columns, as it draws one from every item", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "A long board");
+    const P = projectOf(p.id);
+    const { view, fields } = await ok(
+      call<Projects.Grid>(P, owner, "GET", "/views/1/grid?layout=board"),
+    );
+    expect(view.number).toBe(1);
+    const status = fields.find((f) => f.name === "Status");
+    const [todo, doing, done] = status?.options ?? [];
+    if (
+      status === undefined ||
+      todo === undefined ||
+      doing === undefined ||
+      done === undefined
+    )
+      throw new Error("no Status");
+    const { field: sprint } = await ok(
+      call<{ field: Projects.FieldVal }>(P, owner, "POST", "/fields", {
+        name: "Sprint",
+        dataType: "ITERATION",
+        iteration: {
+          startDate: "2020-01-06",
+          duration: 7,
+          iterations: [
+            { title: "Long ago", startDate: "2020-01-06", duration: 7 },
+            { title: "Ahead", startDate: "2099-01-05", duration: 7 },
+          ],
+        },
+      }),
+    );
+    const its = await runInDurableObject(P, (_o, state: DurableObjectState) =>
+      state.storage.sql
+        .exec<{ iteration_id: string }>(
+          "SELECT iteration_id FROM field_iterations WHERE field_id = ? ORDER BY start_date",
+          sprint.fieldId,
+        )
+        .toArray()
+        .map((r) => r.iteration_id),
+    );
+    const [old, ahead] = its;
+    const add = (n: number) =>
+      runInDurableObject(P, (_o, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        ProjectsSql.takeItemIds(sql, n).forEach((id, i) => {
+          ProjectsSql.insertItem(
+            sql,
+            id,
+            {
+              type: "DraftIssue",
+              draft: { title: "Card " + String(id), body: "", assignees: [] },
+            },
+            { id: OWNER, login: "p4801", type: "User" },
+            i,
+          );
+          const option = [undefined, todo, doing, done, todo][i % 5];
+          if (option !== undefined)
+            ProjectsSql.setValue(
+              sql,
+              id,
+              status.fieldId,
+              { kind: "option", text: option.id },
+              i,
+            );
+          const it = [undefined, old, ahead][i % 3];
+          if (it !== undefined)
+            ProjectsSql.setValue(
+              sql,
+              id,
+              sprint.fieldId,
+              { kind: "iteration", text: it },
+              i,
+            );
+          if (i % 7 === 6) ProjectsSql.setArchived(sql, id, i, i);
+        });
+        // Some moved, so the order isn't the ids'.
+        const all = ProjectsSql.selectLiveItems(sql).map((i) => i.itemId);
+        for (let i = 0; i < 20; i++)
+          ProjectsSql.moveItem(
+            sql,
+            all[(i * 13) % all.length] ?? 0,
+            all[(i * 29 + 5) % all.length],
+          );
+        while (ProjectsSql.openValuesPending(sql))
+          ProjectsSql.fillOpenValues(sql);
+      });
+    await add(150);
+    const mark = (state: "filled" | "filling") =>
+      runInDurableObject(P, (_o, s: DurableObjectState) => {
+        s.storage.sql.exec("UPDATE open_fields SET state = ?", state);
+      });
+    type Cell = Projects.GridCell;
+    /** The board whole, every cell paged to its end, and its first page without its cursors. */
+    const whole = async (query: string, token = owner) => {
+      const at = "/views/1/grid?layout=board&perCell=7" + query;
+      const first = await ok(call<Projects.Grid>(P, token, "GET", at));
+      const cells: Record<string, number[]> = {};
+      for (const c of first.groups[0]?.cells ?? []) {
+        const ids = c.rows.map((r) => r.itemId);
+        let after = c.after;
+        while (after !== null) {
+          const next: Projects.Grid = await ok(
+            call<Projects.Grid>(
+              P,
+              token,
+              "GET",
+              at +
+                `&group=all&column=${encodeURIComponent(c.column)}&after=${encodeURIComponent(after)}`,
+            ),
+          );
+          expect(next.total).toBe(first.total);
+          expect(next.columns).toEqual(first.columns);
+          expect(next.groups.length).toBe(1);
+          const cell: Cell | undefined = next.groups[0]?.cells[0];
+          expect(cell?.column).toBe(c.column);
+          expect(cell?.count).toBe(c.count);
+          ids.push(...(cell?.rows ?? []).map((r) => r.itemId));
+          after = cell?.after ?? null;
+        }
+        expect(ids.length).toBe(c.count);
+        cells[c.column] = ids;
+      }
+      return {
+        cells,
+        first: {
+          ...first,
+          groups: first.groups.map((g) => ({
+            ...g,
+            cells: g.cells.map((c) => ({ ...c, after: c.after !== null })),
+          })),
+        },
+      };
+    };
+    const same = async (query: string) => {
+      await mark("filling");
+      const fromAll = await whole(query);
+      await mark("filled");
+      const fromColumns = await whole(query);
+      expect(fromColumns).toEqual(fromAll);
+      return fromColumns;
+    };
+    await same("");
+    const sprints = await same("&verticalGroupBy=" + String(sprint.fieldId));
+    expect(sprints.first.columns.map((c) => c.name)).toEqual([
+      "No Sprint",
+      "Long ago",
+      "Ahead",
+    ]);
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE views SET columns = ?",
+        JSON.stringify({ limits: { [todo.id]: 3 }, hidden: [done.id] }),
+      );
+      ProjectsSql.forget(state.storage.sql);
+    });
+    const hiding = await same("");
+    expect(hiding.first.columns.find((c) => c.key === done.id)?.hidden).toBe(
+      true,
+    );
+
+    // An option removed: its items are under No Status at once, before its values are cleared.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      ProjectsSql.setOptions(state.storage.sql, status.fieldId, [todo, done]);
+      expect(ProjectsSql.openValuesPending(state.storage.sql)).toBe(true);
+    });
+    const going = await same("");
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      while (ProjectsSql.openValuesPending(state.storage.sql))
+        ProjectsSql.fillOpenValues(state.storage.sql);
+    });
+    expect((await same("")).cells).toEqual(going.cells);
+
+    // The same rows however many items, read cold.
+    const cold = (query: string) =>
+      rowsOf(P, async () => {
+        await runInDurableObject(P, (_o, state: DurableObjectState) => {
+          ProjectsSql.forget(state.storage.sql);
+        });
+        await ok(
+          call(P, owner, "GET", "/views/1/grid?layout=board&perCell=7" + query),
+        );
+      });
+    const before = await cold("");
+    await add(300);
+    const after = await cold("");
+    // Two columns of 7 and the third's 1: each row shown may hold one more value than the last time.
+    expect(after.read).toBeLessThanOrEqual(before.read + 2 * 15);
+  });
+
+  it("shows an item its caller can't read under No Status, never its column or its count", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Partly seen");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "PATCH", "/", { public: true }));
+    const { fields } = await ok(
+      call<Projects.Grid>(P, owner, "GET", "/views/1/grid?layout=board"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const done = status?.options.at(-1);
+    if (status === undefined || done === undefined)
+      throw new Error("no Status");
+    const repo = await makeRepo(OWNER);
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Private",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        owner: "p4801",
+        repo: repo.name,
+        repoId: repo.id,
+        number,
+      }),
+    );
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      ProjectsSql.setValue(
+        sql,
+        item.itemId,
+        status.fieldId,
+        { kind: "option", text: done.id },
+        1,
+      );
+      while (ProjectsSql.openValuesPending(sql))
+        ProjectsSql.fillOpenValues(sql);
+    });
+    const counts = async (token: string) =>
+      Object.fromEntries(
+        (
+          await ok(
+            call<Projects.Grid>(P, token, "GET", "/views/1/grid?layout=board"),
+          )
+        ).columns
+          .filter((c) => c.count > 0)
+          .map((c) => [c.key, c.count]),
+      );
+    expect(await counts(owner)).toEqual({ [done.id]: 1 });
+    expect(await counts(await sealOf(STRANGER))).toEqual({ none: 1 });
+  });
+
   it("says past 10,000 open items that it can't filter yet, still pages in order, and pauses auto-archive", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Too many");
@@ -2593,6 +2835,31 @@ describe("its items follow their issues", () => {
       ),
     );
     expect(table.total).toBe(open);
+    // A board by Status too, once its columns are filled; with a filter it's refused as a table is.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      while (ProjectsSql.openValuesPending(state.storage.sql))
+        ProjectsSql.fillOpenValues(state.storage.sql);
+    });
+    const board = await ok(
+      call<Projects.Grid>(
+        P,
+        owner,
+        "GET",
+        "/views/1/grid?layout=board&perCell=5",
+      ),
+    );
+    expect([board.total, board.columns[0]?.count]).toEqual([open, open]);
+    expect(board.groups[0]?.cells[0]?.rows.length).toBe(5);
+    expect(
+      (
+        await call(
+          P,
+          owner,
+          "GET",
+          "/views/1/grid?layout=board&filter=" + encodeURIComponent("Item"),
+        )
+      ).status,
+    ).toBe(422);
     expect(await paused()).toContain("10,001 open items");
   });
 
