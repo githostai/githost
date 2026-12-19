@@ -37,6 +37,17 @@ type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 interface RowCeiling {
   readonly read: number;
   readonly written: number;
+  /**
+   * What each item of a batch may take besides, for `most` items at most (MECHANISMS.md rule 1, "A
+   * batch is held per item"): one figure for the largest batch would let a small one cost as much.
+   * The handler counts the items with row-meter-part's `countItems`: what its caller sent, its message
+   * carried, or the page of fixed size it takes, never the rows it found.
+   */
+  readonly each?: {
+    readonly read: number;
+    readonly written: number;
+    readonly most: number;
+  };
 }
 
 /**
@@ -47,6 +58,13 @@ interface RowCeiling {
  * is its own work on top of `request`.
  */
 interface ObjectRows {
+  /**
+   * What an object's first invocation after it wakes may read and write besides: the schema check and
+   * its entity row (MECHANISMS.md §0: 5 read, none written; what a class without one may), and what its
+   * aspects fill to keep in memory. Objects sleep and wake all day, so work moved into a wake is still
+   * paid, and held here. Migrations, run once per object, are held to nothing.
+   */
+  readonly wake?: RowCeiling | undefined;
   readonly request: RowCeiling;
   readonly alarm: RowCeiling;
   readonly other?: RowCeiling | undefined;
