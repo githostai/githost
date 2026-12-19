@@ -7,7 +7,7 @@ order: 20
 # Repositories
 
 A repository is git, served over HTTP, with its history, branches, pull requests, issues and CI.
-It can hold the code as well as the plans, issues and decisions behind it, or only the plans, with the
+It can hold the code as well as the plans and notes behind it, or only the plans, with the
 code somewhere else and linked from them. Together, an agent reads both in one clone, and a
 pull request sits beside the issue it's for.
 
