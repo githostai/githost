@@ -386,7 +386,9 @@ async function routeFile(
       await RecordNumbers.read(access, f);
       return json({
         parent: null,
+        parentElsewhere: null,
         subIssues: [],
+        subIssueOrder: [],
         blockedBy: [],
         blocking: [],
       } satisfies Issues.Family);

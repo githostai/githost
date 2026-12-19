@@ -450,7 +450,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 3,
     summary:
-      "The issue's parent, its sub-issues in their order, and what blocks it and what it blocks (at most Issues.MAX_DEPENDENCIES each, the latest linked first), each as a link shows it (Issues.Family: number, title, state): GraphQL's parent, subIssues, blockedBy and blocking in one read. An issue file has none here.",
+      "The issue's parent, its sub-issues in their order, and what blocks it and what it blocks (at most Issues.MAX_DEPENDENCIES each, the latest linked first), each as a link shows it (Issues.Family: number, title, state), and those in other repositories by repository id and number alone: GraphQL's parent, subIssues, blockedBy and blocking in one read. An issue file has none here.",
   },
   {
     aspect: "issues",
