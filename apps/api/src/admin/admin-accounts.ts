@@ -42,8 +42,24 @@
 // (CALLER_CALLS), auth's site-admin (1), the agent and the chooser on the directory's primary (1),
 // both grants' repositories in one batch (≤1), the agent's GET /tree when a chooser is found (≤1),
 // its Account's PUT /grant (1).
+//
+//   POST /api/admin/accounts/:login/transcripts/rescan {again?} → 200 {startedAt, doneAt, session, at, redacted, ended}
+//   GET  /api/admin/accounts/:login/transcripts/rescan → 200 the same, or null for none; starts nothing
+//
+// A rescan of an agent's stored transcripts for githost credentials (scripts/rescan-transcripts.ts
+// asks it of every agent). The agent (`owner%2Fname`, a retired one too, whose transcripts are kept
+// their days) from the directory's primary, then its Account's POST /transcripts/rescan with
+// S(api, transcript-rescan) for the caller, which starts one when it has none (or its last is done
+// and `again` asks), and answers where it stands. Session ids in the answer are an administrator's
+// to see. Administrators only, never on a fine-grained token (adminCaller). Subrequests: the
+// caller's (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
 import { getTree, revokeAccount, setGrant } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
+import type * as Session from "@githost/auth/session";
+import {
+  getTranscriptsRescan,
+  rescanTranscripts,
+} from "@githost/auth/session-client";
 import { restoreIdentity } from "@githost/auth/service-client";
 import {
   accountsByLoginsQuery,
@@ -64,6 +80,7 @@ import {
   type AdminCall,
 } from "./admin-ops.ts";
 import { ownSeal } from "./instance-export.ts";
+import { serviceClaim } from "../claims/service-claims.ts";
 
 /** The sign-in providers an identity may be from: auth's. */
 const PROVIDERS = ["github", "google", "oidc"] as const;
@@ -471,8 +488,96 @@ async function putAccountGrant(
   });
 }
 
+/** `{again?}`; an empty body is `{}`. 400 for anything else. */
+async function rescanBodyOf(
+  request: Request,
+): Promise<Session.TranscriptRescanBody> {
+  const text = await request.text();
+  if (text.trim() === "") return {};
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return badRequest("body must be a JSON object");
+  }
+  if (!isRecord(v)) return badRequest("body must be a JSON object");
+  const again = v["again"];
+  if (again === undefined) return {};
+  if (typeof again !== "boolean")
+    return badRequest("again must be true or false");
+  return { again };
+}
+
+/** The agent `login` names (`owner/name`, a retired one too) and auth's access to its Account, or 404. */
+async function rescanAccess(
+  call: AdminCall,
+  who: Awaited<ReturnType<typeof siteAdmin>>,
+  login: string,
+): Promise<{
+  readonly access: {
+    AccountDomain: AdminCall["env"]["AccountDomain"];
+    token: string;
+  };
+  readonly accountId: number;
+}> {
+  const slash = login.indexOf("/");
+  if (slash <= 0 || login.length > MAX_NAME) return notFoundAs("no such agent");
+  const [agents] = await primary(reads(call.env.directory), [
+    agentsByLoginsQuery([login], "retired-too"),
+  ] as const);
+  const agent = agents[0];
+  if (agent === undefined) return notFoundAs("no such agent");
+  return {
+    access: {
+      AccountDomain: call.env.AccountDomain,
+      token: await serviceClaim(
+        call.env.SERVICE_KEYS,
+        {
+          callee: "auth",
+          purpose: "transcript-rescan",
+          acting: { kind: "for", id: who.caller.principal.id },
+          rid: who.req.rid,
+        },
+        who.req.now,
+      ),
+    },
+    accountId: agent.id,
+  };
+}
+
+/**
+ * @route POST /api/admin/accounts/:login/transcripts/rescan
+ */
+async function postTranscriptsRescan(
+  call: AdminCall,
+  login: string,
+): Promise<Response> {
+  const who = await siteAdmin(call);
+  const body = await rescanBodyOf(call.request);
+  const { access, accountId } = await rescanAccess(call, who, login);
+  return Response.json(await rescanTranscripts(access, { accountId }, body));
+}
+
+/**
+ * @route GET /api/admin/accounts/:login/transcripts/rescan
+ */
+async function getTranscriptsRescanOf(
+  call: AdminCall,
+  login: string,
+): Promise<Response> {
+  const who = await siteAdmin(call);
+  const { access, accountId } = await rescanAccess(call, who, login);
+  return Response.json(await getTranscriptsRescan(access, { accountId }));
+}
+
 const notFoundAs = (message: string): never => {
   throw new HttpError({ status: 404, type: "not-found", message });
 };
 
-export { deletePrincipalToken, postAccountIdentity, putAccountGrant };
+export {
+  deletePrincipalToken,
+  getTranscriptsRescanOf,
+  postAccountIdentity,
+  postTranscriptsRescan,
+  putAccountGrant,
+};
