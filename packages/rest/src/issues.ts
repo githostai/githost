@@ -1443,11 +1443,7 @@ async function linkedElsewhere(
   const ids = [
     ...new Set(
       events.flatMap((e) =>
-        "repoId" in e.data &&
-        e.data.repoId !== undefined &&
-        e.data.repoId !== repo.id
-          ? [e.data.repoId]
-          : [],
+        "repoId" in e.data && e.data.repoId !== repo.id ? [e.data.repoId] : [],
       ),
     ),
   ].slice(0, MAX_OTHER_REPOS);

@@ -71,7 +71,10 @@ function updateText(
     id,
   );
   if (part !== "issues")
-    sql.exec("UPDATE issues SET version = version + 1 WHERE number = ?", number);
+    sql.exec(
+      "UPDATE issues SET version = version + 1 WHERE number = ?",
+      number,
+    );
 }
 
 export type {
