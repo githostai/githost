@@ -50,7 +50,6 @@ import type {
   Forgotten,
   JobAccepted,
   JobRequest,
-  WarmRequest,
   TipInfo,
   ProtectCheck,
   TipPaths,
@@ -434,7 +433,6 @@ export const engineDomain: Pick<
   | "follow"
   | "code"
   | "searchCode"
-  | "warm"
   | "startJob"
   | "importPack"
   | "adopt"
@@ -626,11 +624,6 @@ export const engineDomain: Pick<
     return { key: req.key, bytes: count(v.bytes), entries: count(v.entries) };
   },
 
-  async warm(access, req: WarmRequest) {
-    const res = await post(domain(access, req), "/warm", JSON.stringify(req));
-    if (!res.ok) throw await fromHttpErrorResponse(res);
-    await res.body?.cancel();
-  },
 };
 
 /** EngineService's client: its pack routes (service.ts). */
