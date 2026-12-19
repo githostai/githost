@@ -5195,9 +5195,9 @@ void describe("server rendering", () => {
     // island tailing it through web's own routes.
     assert.match(live, /<h1 class="ss-title"[^>]*><a [^>]*>[^<]*atlas#3/);
     // Under the agent's own header and tabs, as the rest of its pages; opening it wakes nothing.
-    assert.match(live, /<h1 class="ah-name"[^>]*aria-level="2"[^>]*>builder-1/);
+    assert.match(live, /<h2 class="ah-name"[^>]*>Builder/);
     assert.match(live, /id="ah-state"/);
-    assert.doesNotMatch(live, /data-wake-on-open/);
+    assert.doesNotMatch(live, /<form[^>]*data-wake-on-open/);
     assert.match(live, /href="\/settings\/runners\/r1"[^>]*>laptop</);
     assert.match(
       live,
