@@ -68,11 +68,17 @@ END;
 -- What's held today, carried over in one act with nobody as `by`: each agent keeps the role it had on
 -- each repository here by the rule that ends (the lowest over it and the agents above it, each by its
 -- direct role, membership, the base role, its teams, or an organization's agent's grant), written as
--- rows of its own. The person at its chain's root still caps it on each request, so isn't counted.
+-- rows of its own, with the branch and path limits that held it there, its own and those of the agents
+-- above it. The person at its chain's root still caps it on each request, so isn't counted. An agent
+-- whose makers aren't known here, or whose grant can't be read, is given nothing: what it had was its
+-- own role alone, which its makers or its grant may have held to less.
 
--- Each agent known here, the repositories its grant names where that's known (null: every one), and
--- whether it's an organization's own, whose grant was its role.
-CREATE TABLE access_set_agents (id INTEGER PRIMARY KEY, chain TEXT NOT NULL, names TEXT, own INTEGER NOT NULL);
+-- Each agent known here, the repositories its grant names where that's known (null: every one),
+-- whether it's an organization's own, whose grant was its role, and whether what it had is `known`:
+-- its chain runs to whoever isn't an agent, and at its home its grant has arrived and reads
+-- (reach-grant.ts storedGrant).
+CREATE TABLE access_set_agents (id INTEGER PRIMARY KEY, chain TEXT NOT NULL, names TEXT, own INTEGER NOT NULL,
+  known INTEGER NOT NULL DEFAULT 0);
 INSERT INTO access_set_agents (id, chain, names, own)
 SELECT i.id,
   CASE WHEN json_valid(m.chain) AND json_type(m.chain) = 'array' THEN m.chain
@@ -89,6 +95,19 @@ LEFT JOIN accounts a ON a.account_id = i.id
 LEFT JOIN agent_grants g ON g.account_id = i.id
 LEFT JOIN made_agents m ON m.account_id = i.id
 WHERE i.id >= 1073741824;
+UPDATE access_set_agents SET known = 1
+WHERE NOT EXISTS (SELECT 1 FROM json_each(chain) c WHERE c.type <> 'integer')
+  AND EXISTS (SELECT 1 FROM json_each(chain) c WHERE c.value < 1073741824)
+  AND NOT EXISTS (SELECT 1 FROM accounts a JOIN tenant t ON t.tenant_id = a.owner_id
+    LEFT JOIN agent_grants g ON g.account_id = a.account_id
+    WHERE a.account_id = access_set_agents.id AND a.kind = 'Bot' AND (g.account_id IS NULL
+      OR g.limits IS NOT NULL AND NOT COALESCE(json_type(g.limits) = 'object'
+        AND json_type(g.limits, '$.scopes') = 'object'
+        AND NOT EXISTS (SELECT 1 FROM json_each(g.limits, '$.scopes') s WHERE s.value NOT IN ('read', 'write'))
+        AND (json_type(g.limits, '$.repos') = 'array' OR json_extract(g.limits, '$.repos') = 'all')
+        AND json_type(g.limits, '$.refs') IN ('null', 'array')
+        AND json_type(g.limits, '$.paths') IN ('null', 'array')
+        AND json_type(g.limits, '$.expiresAt') IN ('null', 'integer'), 0)));
 
 -- Each agent (n 0), then the agents above it, its maker first; `last` is the one a person made.
 CREATE TABLE access_set_links (id INTEGER NOT NULL, n INTEGER NOT NULL, link INTEGER NOT NULL,
@@ -106,7 +125,7 @@ WHERE n = (SELECT MAX(x.n) FROM access_set_links x WHERE x.id = access_set_links
 -- its own there (its role was its maker's) or had it from that tree.
 CREATE TABLE access_set_roles (id INTEGER NOT NULL, repo_id INTEGER NOT NULL, rank INTEGER,
   giver INTEGER, PRIMARY KEY (id, repo_id)) WITHOUT ROWID;
-INSERT INTO access_set_roles (id, repo_id) SELECT id, 0 FROM access_set_agents;
+INSERT INTO access_set_roles (id, repo_id) SELECT id, 0 FROM access_set_agents WHERE known = 1;
 INSERT OR IGNORE INTO access_set_roles (id, repo_id)
 SELECT x.id, x.repo_id FROM (
   SELECT l.id, a.repo_id FROM access_set_links l JOIN access a ON a.account_id = l.link
@@ -117,7 +136,8 @@ SELECT x.id, x.repo_id FROM (
   UNION SELECT * FROM (
     SELECT s.id, j.value FROM access_set_agents s JOIN json_each(s.names) j
     UNION SELECT s.id, r.repo_id FROM access_set_agents s JOIN tenant t JOIN repos r ON r.owner_id <> t.tenant_id)
-) x JOIN repos r ON r.repo_id = x.repo_id;
+) x JOIN repos r ON r.repo_id = x.repo_id
+WHERE x.id IN (SELECT id FROM access_set_agents WHERE known = 1);
 
 -- An organization's own agent: its grant's role where the grant names the repository and it isn't kept
 -- out (no grant: read, where the base role reads).
@@ -194,8 +214,43 @@ WHERE EXISTS (SELECT 1 FROM access_set_agents s WHERE s.id = access_set_roles.id
   AND NOT EXISTS (SELECT 1 FROM access a
     WHERE a.account_id = access_set_roles.id AND a.repo_id = access_set_roles.repo_id);
 
+-- The branch and path limits that held it there: its own and each agent's above it, but for one that
+-- had write from elsewhere (its organization's grant, the base role or a team), whose own didn't hold.
+-- Where two differ, no one list says both, so it reads (`differ`).
+CREATE TABLE access_set_limits (id INTEGER NOT NULL, repo_id INTEGER NOT NULL, refs TEXT, paths TEXT,
+  differ INTEGER NOT NULL, PRIMARY KEY (id, repo_id)) WITHOUT ROWID;
+INSERT INTO access_set_limits (id, repo_id, refs, paths, differ)
+SELECT x.id, x.repo_id, MIN(a.refs), MIN(a.paths), COUNT(DISTINCT a.refs) > 1 OR COUNT(DISTINCT a.paths) > 1
+FROM access_set_roles x
+JOIN access_set_links l ON l.id = x.id
+JOIN access a ON a.repo_id = x.repo_id AND a.account_id = l.link
+JOIN repos r ON r.repo_id = x.repo_id
+JOIN tenant t
+WHERE (a.refs IS NOT NULL OR a.paths IS NOT NULL) AND r.owner_id <> l.link
+  AND NOT (t.kind = 'Organization' AND r.owner_id = t.tenant_id AND CASE
+    WHEN EXISTS (SELECT 1 FROM access_set_agents o WHERE o.id = l.link AND o.own = 1) THEN
+      NOT EXISTS (SELECT 1 FROM shut_out s WHERE s.repo_id = x.repo_id AND s.account_id = l.link)
+      AND EXISTS (SELECT 1 FROM agent_grants g WHERE g.account_id = l.link
+        AND (json_extract(g.limits, '$.repos') = 'all' OR EXISTS (
+          SELECT 1 FROM json_each(g.limits, '$.repos') j WHERE j.value = x.repo_id))
+        AND EXISTS (SELECT 1 FROM json_each(g.limits, '$.scopes') s WHERE s.value = 'write'))
+    ELSE EXISTS (SELECT 1 FROM members m LEFT JOIN base b ON b.id = 1
+        WHERE m.account_id = l.link AND (m.role = 'owner' OR b.role IN ('write', 'maintain', 'admin')))
+      OR EXISTS (SELECT 1 FROM team_members tm JOIN team_grants g ON g.team_id = tm.team_id
+        WHERE tm.account_id = l.link AND g.repo_id = x.repo_id AND g.role IN ('write', 'maintain', 'admin'))
+    END)
+GROUP BY x.id, x.repo_id;
+UPDATE access_set_roles SET rank = 1 WHERE rank >= 3 AND EXISTS (SELECT 1 FROM access_set_limits m
+  WHERE m.id = access_set_roles.id AND m.repo_id = access_set_roles.repo_id AND m.differ = 1);
+DELETE FROM access_set_limits WHERE differ = 1;
+
+-- One whose makers or grant aren't known loses the rows it holds.
+INSERT INTO access_set_roles (id, repo_id, rank)
+SELECT a.account_id, a.repo_id, 0 FROM access a
+JOIN access_set_agents s ON s.id = a.account_id AND s.known = 0;
+
 -- What changes: an "all of" row at the role it has everywhere; a collaborator row where it has more or
--- less, which decides there alone; an exception (shut_out) where it has none.
+-- less, or is held to branches or paths, which decides there alone; an exception (shut_out) where it has none.
 CREATE TABLE access_set_moved (id INTEGER NOT NULL, repo_id INTEGER NOT NULL, rank INTEGER NOT NULL,
   everywhere INTEGER NOT NULL, giver INTEGER, all_giver INTEGER,
   PRIMARY KEY (id, repo_id)) WITHOUT ROWID;
@@ -212,20 +267,15 @@ WHERE EXISTS (SELECT 1 FROM access_set_moved);
 INSERT INTO agent_all (account_id, giver_root, role, given_at)
 SELECT id, giver, CASE rank WHEN 1 THEN 'read' WHEN 2 THEN 'triage' WHEN 3 THEN 'write' WHEN 4 THEN 'maintain' ELSE 'admin' END, 0
 FROM access_set_moved WHERE repo_id = 0 AND rank > 0;
--- Its branch and path limits held only where it had no write from elsewhere: they go where it did.
-UPDATE access SET refs = NULL, paths = NULL
-WHERE (refs IS NOT NULL OR paths IS NOT NULL) AND account_id >= 1073741824 AND (
-  account_id IN (SELECT id FROM access_set_agents WHERE own = 1)
-  OR EXISTS (SELECT 1 FROM tenant t JOIN members m ON m.account_id = access.account_id
-    JOIN base b ON b.id = 1 WHERE t.kind = 'Organization' AND b.role IN ('write', 'maintain', 'admin'))
-  OR EXISTS (SELECT 1 FROM tenant t JOIN team_members tm ON tm.account_id = access.account_id
-    JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = access.repo_id
-    WHERE t.kind = 'Organization' AND g.role IN ('write', 'maintain', 'admin')));
-INSERT INTO access (repo_id, account_id, giver_root, role, given_at)
-SELECT repo_id, id, giver, CASE rank WHEN 1 THEN 'read' WHEN 2 THEN 'triage' WHEN 3 THEN 'write' WHEN 4 THEN 'maintain' ELSE 'admin' END, 0
-FROM access_set_moved v WHERE repo_id <> 0 AND rank > 0 AND (rank <> everywhere OR giver IS NOT all_giver
+INSERT INTO access (repo_id, account_id, giver_root, role, given_at, refs, paths)
+SELECT v.repo_id, v.id, v.giver, CASE v.rank WHEN 1 THEN 'read' WHEN 2 THEN 'triage' WHEN 3 THEN 'write' WHEN 4 THEN 'maintain' ELSE 'admin' END, 0,
+  m.refs, m.paths
+FROM access_set_moved v LEFT JOIN access_set_limits m ON m.id = v.id AND m.repo_id = v.repo_id
+WHERE v.repo_id <> 0 AND v.rank > 0 AND (v.rank <> v.everywhere OR v.giver IS NOT v.all_giver
+  OR (v.rank >= 3 AND m.id IS NOT NULL)
   OR EXISTS (SELECT 1 FROM access a WHERE a.account_id = v.id AND a.repo_id = v.repo_id))
-ON CONFLICT (repo_id, account_id) DO UPDATE SET role = excluded.role, giver_root = excluded.giver_root;
+ON CONFLICT (repo_id, account_id) DO UPDATE SET role = excluded.role, giver_root = excluded.giver_root,
+  refs = excluded.refs, paths = excluded.paths;
 DELETE FROM access WHERE EXISTS (SELECT 1 FROM access_set_moved v
   WHERE v.id = access.account_id AND v.repo_id = access.repo_id AND v.rank = 0);
 INSERT OR IGNORE INTO shut_out (repo_id, account_id)
@@ -258,6 +308,7 @@ UPDATE agent_all SET creator_path = (
 UPDATE tenant SET epoch = epoch + 1 WHERE EXISTS (SELECT 1 FROM access_set_moved);
 DELETE FROM audit_act;
 DROP TABLE access_set_moved;
+DROP TABLE access_set_limits;
 DROP TABLE access_set_roles;
 DROP TABLE access_set_links;
 DROP TABLE access_set_agents;

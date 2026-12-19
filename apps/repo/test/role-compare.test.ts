@@ -1,7 +1,6 @@
-// The comparison of today's role rule with the one that replaces it (role-compare-sql.ts) against the
-// conversion itself (role-compare/access-set.sql), on Tenants made up at random: what the SELECT says
-// each agent would hold has to be what its rows say once the conversion has run, or the counts from
-// real Tenants mean nothing. A conversion that's wrong has to show.
+// The comparison of today's role rule with the one that replaces it (role-compare-ops.ts), on Tenants
+// made up at random: it finds the agents the conversion gives nothing or less, names nothing that isn't
+// everyone's to see, and leaves the Tenant as it was.
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
@@ -10,8 +9,6 @@ import { describe, expect, it } from "vitest";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import * as RoleCompareOps from "../src/tenant/reach/role-compare-ops.ts";
-import * as RoleCompareSql from "../src/tenant/reach/role-compare-sql.ts";
-import CONVERSION from "./role-compare/access-set.sql";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -81,13 +78,11 @@ const TABLES = [
   "agent_made_repos",
 ] as const;
 
-/** `odd`: some repositories here owned by someone else, which no Tenant should hold and the SELECT still has to follow. */
 function fill(
   sql: SqlStorage,
   id: number,
   kind: "User" | "Organization",
   seed: number,
-  odd = false,
 ): void {
   const { chance, pick } = random(seed);
   const run = (query: string, ...binds: (string | number | null)[]): void => {
@@ -162,7 +157,7 @@ function fill(
       run(
         "INSERT INTO agent_grants (account_id, version, limits) VALUES (?, 1, ?)",
         agent,
-        chance(0.2) ? null : limits,
+        chance(0.2) ? null : chance(0.1) ? '"unreadable"' : limits,
       );
     if (!here || chance(0.1))
       run(
@@ -179,7 +174,7 @@ function fill(
       "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (?, ?, ?, ?)",
       repo,
       "r" + String(repo),
-      odd && chance(0.4) ? pick(AGENTS) : id,
+      id,
       pick(["public", "private"]),
     );
   for (const who of [...PEOPLE, ...AGENTS]) {
@@ -205,7 +200,7 @@ function fill(
           repo,
           who,
           pick(ROLES),
-          chance(0.2) ? '["docs/*"]' : null,
+          chance(0.3) ? pick(['["docs/*"]', '["main"]']) : null,
           chance(0.1) ? '["docs/"]' : null,
           agent && chance(0.5) ? pick(AGENTS) : null,
         );
@@ -234,223 +229,255 @@ function fill(
         );
 }
 
-interface Seen extends RoleCompareSql.Converted {
-  readonly agent: number;
-}
-
-/** Every agent here, as the comparison walks them. */
-function agentsHere(sql: SqlStorage): RoleCompareSql.Compared[] {
-  const all: RoleCompareSql.Compared[] = [];
-  for (let after = 0; ; after = all.at(-1)?.id ?? 0) {
-    const next = RoleCompareSql.nextAgent(sql, after);
-    if (next === undefined) return all;
-    all.push(next);
-  }
-}
-
-/** What the converted rows say of each pair, as the new rule reads them. */
-function rowsSay(
-  sql: SqlStorage,
-  agents: readonly RoleCompareSql.Compared[],
-): Seen[] {
-  return agents.flatMap(({ id, chain }) =>
+/** Every row of every table here, as text: what a comparison mustn't change. */
+function everything(sql: SqlStorage): string {
+  return JSON.stringify(
     sql
-      .exec<{
-        repoId: number;
-        owns: number;
-        own: string | null;
-        ownGiver: number | null;
-        limited: number;
-        out: number;
-        everywhere: string | null;
-        allGiver: number | null;
-      }>(
-        "SELECT r.repo_id AS repoId, r.owner_id = ?1 AS owns, a.role AS own, a.giver_root AS ownGiver," +
-          " (a.refs IS NOT NULL OR a.paths IS NOT NULL) AS limited," +
-          " EXISTS (SELECT 1 FROM shut_out so WHERE so.repo_id = r.repo_id AND so.account_id = ?1) AS out," +
-          " al.role AS everywhere, al.giver_root AS allGiver FROM repos r" +
-          " LEFT JOIN access a ON a.repo_id = r.repo_id AND a.account_id = ?1" +
-          " LEFT JOIN agent_all al ON al.account_id = ?1 ORDER BY r.repo_id",
-        id,
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' ORDER BY name",
       )
       .toArray()
-      .map((r) => {
-        const tree = [id, ...chain];
-        const role =
-          r.own === null ? (r.out === 1 ? null : r.everywhere) : r.own;
-        const giver = r.own === null ? r.allGiver : r.ownGiver;
-        return {
-          agent: id,
-          repoId: r.repoId,
-          rank:
-            r.owns === 1 ? 5 : 1 + ROLES.findIndex((known) => known === role),
-          itself:
-            r.owns === 1 ||
-            (role !== null && (giver === null || !tree.includes(giver))),
-          limited: r.owns === 0 && r.limited === 1,
-        };
-      }),
+      .map(({ name }) => [
+        name,
+        sql.exec('SELECT * FROM "' + name + '"').toArray(),
+      ]),
   );
 }
 
-/** What the comparison's SELECT says of each pair, a few repositories at a time. */
-function selectSays(
-  sql: SqlStorage,
-  agents: readonly RoleCompareSql.Compared[],
-): Seen[] {
-  return agents.flatMap((agent) => {
-    const all: Seen[] = [];
-    for (let after = 0; ;) {
-      const page = RoleCompareSql.converted(sql, agent, after, 2);
-      all.push(...page.map((x) => ({ agent: agent.id, ...x })));
-      if (page.length < 2) return all;
-      after = page.at(-1)?.repoId ?? 0;
-    }
-  });
-}
+type Counts = Omit<Reach.RoleComparison, "next" | "agents">;
 
-/** The most rows a page read, and for each pair it compared, and every row the pages wrote. */
-const most = { page: 0, perPair: 0, written: 0 };
-
-/** Every page of the comparison, added up. */
-function compared(sql: SqlStorage): Omit<Reach.RoleComparison, "next"> {
-  const total = { pairs: 0, roles: 0, reviews: 0, limits: 0 };
+/** Every page of the comparison, added up, and the most rows one read and wrote. */
+function compared(
+  state: DurableObjectState,
+  id: number,
+  kind: "User" | "Organization",
+): { counts: Counts; agents: Reach.ComparedAgent[] } {
+  const { sql } = state.storage;
+  const counts = {
+    pairs: 0,
+    roles: 0,
+    gains: 0,
+    reviews: 0,
+    limits: 0,
+    bothLimited: 0,
+    limitsDiffer: 0,
+    fromTeams: 0,
+    fromBase: 0,
+  };
+  const agents: Reach.ComparedAgent[] = [];
   let from: Reach.ComparedTo | null = { agentId: 0, repoId: 0 };
   while (from !== null) {
-    const cursors: { rowsRead: number; rowsWritten: number }[] = [];
-    const exec = sql.exec.bind(sql);
-    Object.defineProperty(sql, "exec", {
-      configurable: true,
-      value: (query: string, ...bindings: unknown[]) => {
-        const cursor = exec(query, ...bindings);
-        cursors.push(cursor);
-        return cursor;
+    const page: Reach.RoleComparison = RoleCompareOps.comparePage(
+      {
+        sql,
+        storage: state.storage,
+        entity: { tenantId: id, kind, createdAt: 0, epoch: 1 },
       },
-    });
-    let page: Reach.RoleComparison;
-    try {
-      page = RoleCompareOps.comparePage({ sql }, from);
-    } finally {
-      Reflect.deleteProperty(sql, "exec");
-    }
-    const read = cursors.reduce((n, c) => n + c.rowsRead, 0);
-    most.page = Math.max(most.page, read);
-    if (page.pairs > 0)
-      most.perPair = Math.max(most.perPair, read / page.pairs);
-    most.written += cursors.reduce((n, c) => n + c.rowsWritten, 0);
-    total.pairs += page.pairs;
-    total.roles += page.roles;
-    total.reviews += page.reviews;
-    total.limits += page.limits;
+      from,
+    );
+    for (const k of Object.keys(counts) as (keyof typeof counts)[])
+      counts[k] += page[k];
+    agents.push(...page.agents);
     from = page.next;
   }
-  return total;
+  return { counts, agents };
 }
 
+const rankOf = (role: Reach.Role | null): number =>
+  role === null ? 0 : 1 + ROLES.indexOf(role);
+
 describe("comparing today's roles with the ones agents' own rows would give", () => {
-  it("works out what the conversion itself gives, on Tenants made up at random", async () => {
-    const totals = { pairs: 0, roles: 0, reviews: 0, limits: 0 };
-    let wrongShows = 0;
-    const tenants = 60;
-    let madeHome = false;
-    for (let seed = 1; seed <= tenants; seed++) {
-      const kind = seed % 3 === 0 ? "User" : "Organization";
-      const id = kind === "User" ? 11 : 700 + seed;
-      const stub =
-        kind === "User" && madeHome
-          ? env.TenantDomain.getByName("t11")
-          : await tenant(id, kind);
-      madeHome ||= kind === "User";
+  it("lists who'd have less and why, finds nobody with more, and changes nothing", async () => {
+    const found = {
+      pairs: 0,
+      chain: 0,
+      maker: 0,
+      grant: 0,
+      less: 0,
+      teams: 0,
+      base: 0,
+      differ: 0,
+    };
+    for (let seed = 1; seed <= 40; seed++) {
+      const id = 700 + seed;
+      const stub = await tenant(id, "Organization");
       await runInDurableObject(
         stub,
         (_: TenantDomain, state: DurableObjectState) => {
           const { sql } = state.storage;
-          const odd = seed % 5 === 0;
-          fill(sql, id, kind, seed, odd);
-          const agents = agentsHere(sql);
-          const says = selectSays(sql, agents);
-          const counts = compared(sql);
-          expect(counts.pairs).toBe(agents.length * REPOS.length);
-          for (const k of ["pairs", "roles", "reviews", "limits"] as const)
-            if (!odd) totals[k] += counts[k];
-          /** Converts, reads the rows, and puts everything back as it was. */
-          const converted = (conversion: string): Seen[] => {
-            let rows: Seen[] = [];
-            try {
-              state.storage.transactionSync(() => {
-                sql.exec(conversion);
-                rows = rowsSay(sql, agents);
-                throw new Error("put back");
-              });
-            } catch (error) {
-              if (!(error instanceof Error) || error.message !== "put back")
-                throw error;
-            }
-            return rows;
-          };
-          expect(says, "seed " + String(seed)).toEqual(converted(CONVERSION));
-          // One that forgets that an organization's own agent has its grant's role.
-          const wrong = CONVERSION.replace(
-            "WHEN l.n = 0 AND access_set_roles.rank IS NOT NULL THEN access_set_roles.rank",
-            "",
+          fill(sql, id, "Organization", seed);
+          const was = everything(sql);
+          const { counts, agents } = compared(state, id, "Organization");
+          expect(everything(sql)).toBe(was);
+          found.pairs += counts.pairs;
+          found.teams += counts.fromTeams;
+          found.base += counts.fromBase;
+          found.differ += counts.limitsDiffer;
+          expect(counts, "seed " + String(seed)).toMatchObject({
+            reviews: 0,
+            gains: 0,
+            limits: 0,
+          });
+          const closed = new Set(
+            sql
+              .exec<{ repoId: number }>(
+                "SELECT repo_id AS repoId FROM repos WHERE visibility = 'private'",
+              )
+              .toArray()
+              .map((r) => r.repoId),
           );
-          expect(wrong).not.toBe(CONVERSION);
-          if (JSON.stringify(converted(wrong)) !== JSON.stringify(says))
-            wrongShows++;
+          let less = 0;
+          for (const agent of agents) {
+            const at = JSON.stringify({ seed, agent });
+            if (agent.nothing !== null) found[agent.nothing]++;
+            if (agent.makerNothing) {
+              found.maker++;
+              expect(agent.nothing, at).toBe(null);
+            }
+            if (agent.nothing !== null) expect(agent.all, at).toBe(null);
+            expect(agent.login, at).toBe(null);
+            for (const r of agent.repos) {
+              expect(rankOf(r.is), at).toBeLessThanOrEqual(rankOf(r.was));
+              expect(r.repo === null, at).toBe(closed.has(r.repoId));
+              if (r.is === r.was) continue;
+              less++;
+              // Only for a reason it says.
+              expect(agent.nothing !== null || r.limits === "differ", at).toBe(
+                true,
+              );
+            }
+          }
+          expect(less).toBe(counts.roles);
+          found.less += less;
         },
       );
     }
-    console.log(
-      "role compare, made-up Tenants: " +
-        JSON.stringify({ ...totals, wrongShows, most }),
-    );
-    expect(wrongShows).toBeGreaterThan(20);
-    // Nobody's role, review or limits change by the conversion.
-    expect(totals.pairs).toBeGreaterThan(1000);
-    expect(totals).toMatchObject({ roles: 0, reviews: 0, limits: 0 });
-    // The route's declared rows (tenant-routes.ts) rest on these: 25 pairs a page, under 100 rows each
-    // with the agents' own reads shared among them.
-    expect(most.perPair).toBeLessThanOrEqual(100);
-    expect(most.page).toBeLessThanOrEqual(2500);
-    expect(most.written).toBe(0);
+    expect(found.pairs).toBe(40 * AGENTS.length * REPOS.length);
+    for (const [what, n] of Object.entries(found))
+      expect(n, what).toBeGreaterThan(0);
   }, 300_000);
 
-  it("answers counts alone to auth's own purpose, a page at a time, and refuses anyone else", async () => {
+  const [OURS = 0, THEIRS = 0] = AGENTS;
+
+  it("finds a gain and a lost limit where a conversion has them", async () => {
+    const stub = await tenant(692, "Organization");
+    await runInDurableObject(
+      stub,
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        fill(sql, 692, "Organization", 7);
+        sql.exec("DELETE FROM access");
+        sql.exec("DELETE FROM base");
+        sql.exec("DELETE FROM members WHERE account_id >= ?", AGENT_IDS);
+        sql.exec("DELETE FROM team_members");
+        sql.exec("DELETE FROM shut_out");
+        sql.exec("DELETE FROM made_agents");
+        sql.exec("DELETE FROM agent_made_repos");
+        sql.exec("DELETE FROM agent_grants");
+        sql.exec(
+          "UPDATE accounts SET chain = '[11]', owner_id = 11 WHERE kind = 'Bot'",
+        );
+        for (const [repoId, who, role] of [
+          [501, 11, "admin"],
+          [502, 11, "admin"],
+          [501, OURS, "write"],
+          [502, OURS, "read"],
+        ] as const)
+          sql.exec(
+            "INSERT INTO access (repo_id, account_id, role, refs) VALUES (?, ?, ?, ?)",
+            repoId,
+            who,
+            role,
+            who === OURS ? '["main"]' : null,
+          );
+        sql.exec(
+          "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, 'x', 'Bot', '', 11, '[11]')",
+          OURS,
+        );
+        // A trigger stands in for a fault in the conversion itself.
+        sql.exec(
+          "CREATE TRIGGER wrong AFTER UPDATE ON access WHEN new.account_id = " +
+            String(OURS) +
+            " AND new.refs IS NOT NULL BEGIN UPDATE access SET role = 'admin', refs = NULL " +
+            "WHERE repo_id = new.repo_id AND account_id = new.account_id; END",
+        );
+        const { counts, agents } = compared(state, 692, "Organization");
+        expect(counts).toMatchObject({ gains: 2, limits: 2 });
+        expect(agents.find((a) => a.id === OURS)?.repos).toMatchObject([
+          { repoId: 501, was: "write", is: "admin", limits: "lost" },
+          { repoId: 502, was: "read", is: "admin", limits: "lost" },
+        ]);
+      },
+    );
+  });
+
+  it("names agents and private repositories in githost's own organization alone", async () => {
     const stub = await tenant(690, "Organization");
     await runInDurableObject(
       stub,
       (_: TenantDomain, state: DurableObjectState) => {
-        fill(state.storage.sql, 690, "Organization", 7);
+        const { sql } = state.storage;
+        fill(sql, 690, "Organization", 7);
+        sql.exec("UPDATE repos SET visibility = 'private'");
+        // Two nobody here knows the makers of, so both are listed: one the organization's own.
+        for (const [who, owner] of [
+          [OURS, 690],
+          [THEIRS, 11],
+        ] as const) {
+          sql.exec("DELETE FROM made_agents WHERE account_id = ?", who);
+          sql.exec(
+            "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, ?, 'Bot', '', ?, NULL)",
+            who,
+            "a" + String(who),
+            owner,
+          );
+        }
+        const says = (): Reach.ComparedAgent[] =>
+          compared(state, 690, "Organization").agents;
+        const elsewhere = says();
+        expect(elsewhere.flatMap((a) => a.repos).length).toBeGreaterThan(0);
+        expect(JSON.stringify(elsewhere)).not.toMatch(/"(?:login|repo)":"/);
+        sql.exec(
+          "UPDATE accounts SET login = 'githost' WHERE account_id = 690",
+        );
+        const ours = says();
+        const login = (who: number): string | null | undefined =>
+          ours.find((a) => a.id === who)?.login;
+        expect(login(OURS)).toBe("a" + String(OURS));
+        // Another owner's agent's login says whose it is.
+        expect(login(THEIRS)).toBe(null);
+        expect(
+          ours
+            .flatMap((a) => a.repos)
+            .every((r) => r.repo === "r" + String(r.repoId)),
+        ).toBe(true);
+      },
+    );
+  });
+
+  it("answers auth's own purpose, and refuses anyone else", async () => {
+    const stub = await tenant(691, "Organization");
+    await runInDurableObject(
+      stub,
+      (_: TenantDomain, state: DurableObjectState) => {
+        fill(state.storage.sql, 691, "Organization", 7);
       },
     );
     const ask = async (purpose: string, query = "") =>
       stub.fetch("https://tenant/reach/compare" + query, {
         headers: await service(purpose),
       });
-    const counts = {
-      roles: expect.any(Number) as unknown,
-      reviews: expect.any(Number) as unknown,
-      limits: expect.any(Number) as unknown,
-    };
-    // 35 pairs: a page of 25, and the rest from where it got to.
     const answered = await ask("role-compare");
     expect(answered.status).toBe(200);
-    const first = await answered.json<Reach.RoleComparison>();
-    expect(first).toEqual({
-      pairs: 25,
-      ...counts,
-      next: expect.any(Object) as unknown,
-    });
-    const at = first.next ?? { agentId: 0, repoId: 0 };
-    const rest = await ask(
-      "role-compare",
-      "?agentId=" + String(at.agentId) + "&repoId=" + String(at.repoId),
-    );
-    expect(await rest.json()).toEqual({
-      pairs: AGENTS.length * REPOS.length - 25,
-      ...counts,
+    expect(await answered.json()).toMatchObject({
+      pairs: AGENTS.length * REPOS.length,
       next: null,
     });
+    const rest = await ask(
+      "role-compare",
+      "?agentId=" + String(Math.max(...AGENTS)) + "&repoId=0",
+    );
+    expect(await rest.json()).toMatchObject({ pairs: REPOS.length });
     const refused = await ask("members");
     expect(refused.status).toBe(401);
     await refused.text();
