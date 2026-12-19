@@ -765,7 +765,11 @@ async function commitFiles(
             },
           },
           at,
-          { act: ActsSql.put(sql, write.act) },
+          {
+            act: ActsSql.put(sql, write.act),
+            // Its edits are all it changes from the tip; a branch it made is compared elsewhere.
+            ...(tip === null ? {} : { changed: command.changed?.paths }),
+          },
         );
         // What a push of it would answer on its remote: lines (one page of rows, nothing written).
         const told = OverlapsOps.pushLines(context, [command], actor, at);
