@@ -56,6 +56,7 @@ import * as AnswerActor from "./jobs/answer-actor.ts";
 import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as LinkActor from "./link/link-actor.ts";
+import * as ToldActor from "./link/told-actor.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -78,6 +79,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...SessionsSql.migrations,
   ...OutboxSql.migrations,
   ...OutboxSql.causesMigrations,
+  ...OutboxSql.cutMigrations,
   ...SessionsSql.ranMigrations,
   ...BootSql.migrations,
 ];
@@ -91,7 +93,8 @@ type RunnerQueueMessage =
   | AnswerActor.Message
   | MachineOps.Message
   | UnansweredActor.Message
-  | LinkActor.Message;
+  | LinkActor.Message
+  | ToldActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -114,6 +117,8 @@ async function receive(
       return UnansweredActor.receive(access, message);
     case "link/lost":
       return LinkActor.receive(access, message);
+    case "link/told":
+      return ToldActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -128,6 +133,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...MachineOps.policies,
   ...UnansweredActor.policies,
   ...LinkActor.policies,
+  ...ToldActor.policies,
 };
 
 /** `size` raised to `least`, when either is said. */
@@ -334,6 +340,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
         );
       case "GET /channel":
         return this.channel(request, context);
+      case "GET /placement": {
+        const placement: RunnerQueue.Placement = {
+          online: LinkOps.online(context),
+          room: Math.max(
+            0,
+            context.entity.capacity -
+              JobsSql.busy(context.sql) -
+              JobsSql.countWaiting(context.sql),
+          ),
+        };
+        return json(placement);
+      }
       case "GET /socket":
         return this.socket(request, context);
       case "POST /jobs/take": {
@@ -374,7 +392,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          SessionsOps.sessionState(context, sessionId, body, now),
+          body.machineStopped === true
+            ? CutOps.stopped(context, sessionId, now)
+            : SessionsOps.sessionState(context, sessionId, body, now),
         );
         if (!out.found) return notFound();
         if (out.moved !== undefined) LinkOps.offer(context, Date.now());
@@ -671,6 +691,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
 
   view(context: Ctx.Context): RunnerQueue.ViewAnswer {
     const sql = context.sql;
+    // Asked first: a silent socket found here is closed, and the row then says when it left.
+    const online = LinkOps.online(context);
     return {
       runner: context.entity,
       sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
@@ -679,7 +701,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       openJobs: JobsSql.countOpen(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
-      online: LinkOps.online(context),
+      online,
     };
   }
 

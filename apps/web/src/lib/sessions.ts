@@ -51,6 +51,8 @@ export interface AgentSession {
   agent: string;
   runner: string;
   harness: string;
+  /** Where it runs, githost's own container or a person's computer; null where that isn't known. */
+  place: Ending.Place | null;
   state: SessionState;
   since: number;
   startedAt: number;
@@ -80,6 +82,8 @@ export interface AgentSession {
   /** What they wrote that woke it, read by the viewer (lib/account/sessions.ts wokenFromOf); null when
    *  it wasn't a comment or review, or is where the viewer can't read. */
   wokenFrom: WokenFrom | null;
+  /** On githost because its agent's computer was offline or full; null otherwise. */
+  overflowed: "offline" | "full" | null;
   /** The role it was started in, and the guide githost read for it, pinned to a commit. */
   role: Role | null;
   /** What its harness says it used, turn by turn (docs/api/runners.md "Usage"); null before a report. */
@@ -267,6 +271,8 @@ export interface Runner {
   createdAt: number | null;
   createdBy: string | null;
   lastUsedAt: number | null;
+  /** Whether githost can reach it now. */
+  online: boolean;
   /** The detail's: when it last reported. */
   seenAt: number | null;
   diskFree: number | null;
@@ -292,16 +298,6 @@ export interface Runner {
     error: string | null;
   }[];
 }
-
-/** Reported within this long: online (the runner reports every few minutes). */
-export const ONLINE_MS = 10 * 60_000;
-export const online = (
-  r: Pick<Runner, "seenAt" | "lastUsedAt">,
-  now: number,
-) => {
-  const t = r.seenAt ?? r.lastUsedAt;
-  return t !== null && now - t < ONLINE_MS;
-};
 
 /** Where a goal's issue or file is; null for one in words alone, which has no page. */
 export const goalHref = (g: Goal): string | null =>
@@ -336,12 +332,13 @@ export function shownState(s: AgentSession, budget?: Budget | null): string {
 }
 
 /**
- * How it ended, in a person's words (@githost/auth/ending): "Stopped by ines", "Lost contact with
- * its machine", "Couldn't fetch its repository". Never the runner's text: that's `endedDetail`.
+ * How it ended, in a person's words (@githost/auth/ending): "Ended by ines", "Lost contact with
+ * its codespace", "Couldn't fetch its repository". Never the runner's text: that's `endedDetail`.
  * `renewedBy`: who started the session that renewed it (its newer session's started_by).
  */
 export function endedWords(s: AgentSession, renewedBy: string | null): string {
-  const why = Ending.endedOf(s.endedWhy, s.endedBy, renewedBy)?.why ?? "ended";
+  const why =
+    Ending.endedOf(s.endedWhy, s.endedBy, renewedBy, s.place)?.why ?? "ended";
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 
@@ -362,5 +359,5 @@ export function bytesWords(n: number): string {
 /** What its machine said of how it ended, for whoever asks; null when it said nothing more. */
 export function endedDetail(s: AgentSession): string | null {
   if (s.state !== "ended") return null;
-  return Ending.endedOf(s.endedWhy, s.endedBy, null)?.detail ?? null;
+  return Ending.endedOf(s.endedWhy, s.endedBy, null, s.place)?.detail ?? null;
 }

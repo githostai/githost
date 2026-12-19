@@ -9,6 +9,9 @@ import {
   TEST_SERVICE_PUBLIC_KEYS,
   testServiceKeys,
 } from "../../packages/lib/test/fixtures/keys.ts";
+import { testsTurn } from "../../scripts/turns.ts";
+
+await testsTurn();
 
 export default defineConfig({
   test: {

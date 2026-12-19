@@ -104,7 +104,16 @@ async function restartAccount(
   await Client.callAccount(access, ref, "POST", "/pitr/restart", null);
 }
 
+/** `POST /pitr/ended` (S(api, admin)), after the restart: its running totals end. Safe twice. */
+async function endPitr(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/pitr/ended", null);
+}
+
 export {
+  endPitr,
   createAccount,
   pitrAccount,
   restartAccount,

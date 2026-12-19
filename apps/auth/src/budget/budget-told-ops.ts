@@ -10,9 +10,13 @@ import type * as Account from "../account/account.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
+import * as BudgetSpendOps from "./budget-spend-ops.ts";
 import type * as Budget from "./budget.ts";
 import * as Ledger from "./ledger.ts";
 import * as LedgerSql from "./ledger-sql.ts";
+
+/** How soon what a budget above couldn't be told is sent again; after that, as often as spend is told. */
+const SOON_MS = 5_000;
 
 /** Queue the telling for `at`, unless one is due by then. In the caller's transaction. */
 function queue(context: Account.Context, at: number): void {
@@ -40,6 +44,11 @@ function moved(context: Account.Context): void {
 /** Its session ended: its home hears what it came to. In the transaction of the end. */
 function ended(context: Account.Context): void {
   if (context.entity.type === "Bot") queue(context, Date.now());
+}
+
+/** What it spent didn't reach the budget above: it's sent again shortly. In a transaction. */
+function soon(context: Account.Context): void {
+  if (context.entity.type === "Bot") queue(context, Date.now() + SOON_MS);
 }
 
 /** Whether its home was last told it had spent nothing, or never told. */
@@ -78,8 +87,9 @@ function retell(context: Account.Context): void {
 }
 
 /**
- * The budget/told message: record what stands, unless it's what was told last. Never throws: a budget
- * above that can't be read now is asked again later.
+ * The budget/told message: send the budgets above what they haven't taken of what it spent, then record
+ * what stands, unless it's what was told last. Never throws: a budget above that can't be reached now is
+ * asked again later.
  */
 async function tell(context: Account.Context): Promise<void> {
   const { sql, storage, entity } = context;
@@ -88,8 +98,10 @@ async function tell(context: Account.Context): Promise<void> {
   // Cleared before anything is awaited: a spend meanwhile queues the next.
   LedgerSql.setToldDue(sql, accountId, null);
   let state: Budget.State;
+  const rid = crypto.randomUUID();
   try {
-    state = await BudgetOps.askShownState(context, crypto.randomUUID());
+    await BudgetSpendOps.settleAll(context, rid);
+    state = await BudgetOps.askShownState(context, rid);
   } catch (error) {
     console.error("budget/told:", accountId, error);
     storage.transactionSync(() =>
@@ -126,4 +138,4 @@ async function tell(context: Account.Context): Promise<void> {
   });
 }
 
-export { ended, moved, retell, spent, tell };
+export { ended, moved, retell, soon, spent, tell };

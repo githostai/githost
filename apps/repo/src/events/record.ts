@@ -42,6 +42,7 @@ function recordEvent(
           repo,
           { ...event, seq, at: now },
           before,
+          by.facts === true,
         );
   EventsSql.append(
     context.sql,
