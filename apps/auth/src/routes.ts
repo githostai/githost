@@ -814,22 +814,42 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
   },
   {
+    aspect: "place",
+    method: "GET",
+    path: "/places/:agentId",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 40, written: 0 },
+    summary:
+      "Where an owned agent runs: {chosen, holds}, each {place, runner} or null. `chosen` is its own; `holds` is what a start goes by, its own within what the agents above it have. The runners' readers (whichMembers, 1).",
+  },
+  {
+    aspect: "place",
+    method: "PUT",
+    path: "/places/:agentId",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 50, written: 1 },
+    summary:
+      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start.",
+  },
+  {
     aspect: "runner",
     method: "POST",
     path: "/runners/pick",
     accepts: [service(["auth"], "session")],
     subrequests: 1,
     summary:
-      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, or the owner's pick (its container when the owner's keys object, 1, keeps a Claude credential for the agent), and a computer only for whoever registered it or its list (`not-allowed` with whose it is).",
+      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, or the owner's pick (its container when the owner's keys object, 1, keeps a Claude credential for the agent), and a computer only for whoever registered it or its list (`not-allowed` with whose it is). Where the agent runs, chosen by a person (GET /places/:agentId), comes before that pick and binds an agent that names a runner (`not-there`).",
   },
   {
     aspect: "session",
     method: "POST",
     path: "/session",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 14,
+    subrequests: 16,
     summary:
-      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent's grant must include `agents: write`, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that grant's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list. A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /record/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /record/guide/check 1, which reads no file; 422 no-role). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
+      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent's grant must include `agents: write`, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that grant's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /record/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /record/guide/check 1, which reads no file; 422 no-role). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
   },
   {
     aspect: "session",
@@ -920,7 +940,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, personOnly?, wakeAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -1230,6 +1250,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "session",

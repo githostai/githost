@@ -78,6 +78,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...JobsSql.migrations,
   ...SessionsSql.migrations,
   ...OutboxSql.migrations,
+  ...OutboxSql.cutMigrations,
   ...BootSql.migrations,
 ];
 
@@ -337,6 +338,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
         );
       case "GET /channel":
         return this.channel(request, context);
+      case "GET /placement": {
+        const placement: RunnerQueue.Placement = {
+          online: LinkOps.online(context),
+          room: Math.max(
+            0,
+            context.entity.capacity -
+              JobsSql.busy(context.sql) -
+              JobsSql.countWaiting(context.sql),
+          ),
+        };
+        return json(placement);
+      }
       case "GET /socket":
         return this.socket(request, context);
       case "POST /jobs/take": {
@@ -377,7 +390,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          SessionsOps.sessionState(context, sessionId, body, now),
+          body.machineStopped === true
+            ? CutOps.stopped(context, sessionId, now)
+            : SessionsOps.sessionState(context, sessionId, body, now),
         );
         if (!out.found) return notFound();
         if (out.moved !== undefined) LinkOps.offer(context, Date.now());

@@ -66,8 +66,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
     "pullCommits",
-    4,
-    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits: the code read, the authors' accounts 2, the chains' names)",
+    3,
+    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits without its chains' names: the code read, the authors' accounts 2)",
   ),
   S(
     "pullFiles",

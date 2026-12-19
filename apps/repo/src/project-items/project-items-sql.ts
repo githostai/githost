@@ -274,15 +274,16 @@ function folderOf(sql: SqlStorage, projectId: number): string | undefined {
     .toArray()[0]?.path;
 }
 
-/** The folders of every folder-Project the issue is an item of. */
+/** The folders of every folder-Project the issue is an item of: a row for each of its Projects, and that one's folder. */
 function foldersOf(sql: SqlStorage, number: number): string[] {
-  return sql
+  // Made distinct and sorted here: in SQL either builds a table of its own.
+  const rows = sql
     .exec<{ path: string }>(
-      "SELECT DISTINCT f.path FROM project_items m JOIN folder_projects f ON f.project_id = m.project_id WHERE m.number = ? ORDER BY f.path",
+      "SELECT f.path FROM project_items m JOIN folder_projects f ON f.project_id = m.project_id WHERE m.number = ?",
       number,
     )
-    .toArray()
-    .map((r) => r.path);
+    .toArray();
+  return [...new Set(rows.map((r) => r.path))].sort();
 }
 
 /** Project `projectId` adds from here by itself, or no longer does. */

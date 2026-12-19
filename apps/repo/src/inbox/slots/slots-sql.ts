@@ -428,40 +428,39 @@ type ReadyRow = {
 };
 
 /**
- * The ready slots within the scope, those that wait for a turn last, then oldest first (by the slot's
- * newest event), at most `limit`. Two reads through slots_unacked, in its order: nothing sorts.
+ * The ready slots within the scope that wait for a turn (`waits`), or those that don't: oldest first
+ * (by the slot's newest event), at most `limit`. Read through slots_unacked, in its order: nothing
+ * sorts, and each call walks what's unacknowledged, so the caller reads the waiting ones only when
+ * they'd go.
  */
 function readySlots(
   sql: SqlStorage,
   t: number,
   limit: number,
   scope: Inbox.Scope | null,
+  waits: boolean,
 ): ReadyRow[] {
+  if (limit <= 0) return [];
   const scoped = scopeTerm(scope, "th");
-  const read = (waits: boolean, most: number): ReadyRow[] =>
-    most <= 0
-      ? []
-      : sql
-          .exec<ReadyRow>(
-            "SELECT s.key, s.fired, s.now_facets AS now, " +
-              SAID +
-              " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
-              WAITS_TURN +
-              " AS waits" +
-              READY +
-              " AND " +
-              (waits ? "" : "NOT ") +
-              WAITS_TURN +
-              " AND " +
-              scoped.sql +
-              " ORDER BY s.at, s.key LIMIT ?",
-            t,
-            ...scoped.args,
-            most,
-          )
-          .toArray();
-  const first = read(false, limit);
-  return [...first, ...read(true, limit - first.length)];
+  return sql
+    .exec<ReadyRow>(
+      "SELECT s.key, s.fired, s.now_facets AS now, " +
+        SAID +
+        " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
+        WAITS_TURN +
+        " AS waits" +
+        READY +
+        " AND " +
+        (waits ? "" : "NOT ") +
+        WAITS_TURN +
+        " AND " +
+        scoped.sql +
+        " ORDER BY s.at, s.key LIMIT ?",
+      t,
+      ...scoped.args,
+      limit,
+    )
+    .toArray();
 }
 
 function countReady(

@@ -42,15 +42,15 @@ applies at the agent's next start, as a change to a GitHub codespace applies whe
 
 ## What's honored
 
-| Property                                                       | What it does on githost                                                                                                                                                                       |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `containerEnv`, `remoteEnv`                                    | Set in the agent's environment and its shells. Names githost and Claude Code set themselves are dropped: `PATH`, `HOME` and the like, and names starting `GITHOST`, `CLAUDE` or `ANTHROPIC_`. |
-| `features`                                                     | Each feature is installed, in the spec's order.                                                                                                                                               |
-| `onCreateCommand`, `updateContentCommand`, `postCreateCommand` | Run once, after the repository is cloned, as a new codespace runs them.                                                                                                                       |
-| `postStartCommand`                                             | Run each time the machine starts.                                                                                                                                                             |
-| `postAttachCommand`                                            | Run each time someone opens the machine's shell.                                                                                                                                              |
-| `waitFor`                                                      | When the machine counts as available. By default, after `updateContentCommand`.                                                                                                               |
-| `hostRequirements` (`cpus`, `memory`, `storage`)               | The smallest machine type that meets it. It raises the agent's size, and never lowers one chosen for it.                                                                                      |
+| Property                                                                | What it does on githost                                                                              |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `containerEnv`, `remoteEnv`                                             | Set in the agent's environment and its shells. Names githost and Claude Code set themselves are dropped: `PATH`, `HOME` and the like, and names starting `GITHOST`, `CLAUDE` or `ANTHROPIC_`. |
+| `features`                                                              | Each feature is installed, in the spec's order.                                                       |
+| `onCreateCommand`, `updateContentCommand`, `postCreateCommand`          | Run once, after the repository is cloned, as a new codespace runs them.                               |
+| `postStartCommand`                                                      | Run each time the machine starts.                                                                     |
+| `postAttachCommand`                                                     | Run each time someone opens the machine's shell.                                                      |
+| `waitFor`                                                               | When the machine counts as available. By default, after `updateContentCommand`.                      |
+| `hostRequirements` (`cpus`, `memory`, `storage`)                        | The smallest machine type that meets it. It raises the agent's size, and never lowers one chosen for it. |
 
 The machine types are standard-1 to standard-4, the same list `gh codespace create` offers. A larger machine
 costs more, so `hostRequirements` lets a repository's maintainers set a floor on what an agent working there

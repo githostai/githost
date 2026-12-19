@@ -14,6 +14,7 @@ import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
+import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
@@ -23,6 +24,13 @@ import * as Session from "./session.ts";
 const sessionMigrations: readonly Migration[] = [
   { aspect: "session", version: 13, name: "tables", sql: session0013 },
   { aspect: "model-choice", version: 1, name: "tables", sql: migration0001 },
+  // Why a session is on githost when its computer comes first: a column of Session, an aspect of its own.
+  {
+    aspect: "session-overflowed",
+    version: 1,
+    name: "overflowed",
+    sql: overflowed0001,
+  },
 ];
 
 /**
@@ -36,7 +44,7 @@ const fromMigrations: readonly Migration[] = [
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
-  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
+  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, activity, activitySince, activityAt, metered, " +
   "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place";
 
@@ -289,7 +297,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ") VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -304,6 +312,7 @@ function insertSession(
       def.resumes,
       now,
       def.startedBy,
+      def.overflowed ?? null,
       def.cause === undefined || def.cause === null
         ? null
         : JSON.stringify(def.cause),

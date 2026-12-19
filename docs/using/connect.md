@@ -20,6 +20,7 @@ Give the app githost's MCP address. It's `/mcp` on githost's own address: `https
 `https://<its host>/mcp` on a githost you install, and `http://127.0.0.1:8787/mcp` on one running on
 your own computer. **Settings › Connections** shows it, with a button to copy it.
 
+
 - **In Claude**, add a custom connector with that address.
 - **In Claude Code**, `claude mcp add --transport http githost https://githost.ai/mcp`. That gives
   Claude Code githost's tools, as you. With githost's [Claude Code plugin](claude-code-plugin.md)
@@ -47,18 +48,18 @@ cancel it.
 
 - **It acts as you.** It reads what you can read, in every repository you can reach. Its tools:
 
-  | Tool                   | What it does                                                                                                                                   |
-  | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `repos`                | The repositories you can reach.                                                                                                                |
-  | `program_status`       | Where a program stands: its status, plan and projects.                                                                                         |
-  | `project`              | One project: its status, its plan and the projects below it.                                                                                   |
-  | `record`               | A file, a folder, the history, or what changed between two branches.                                                                           |
-  | `search`               | Words in a repository's files.                                                                                                                 |
-  | `issue`, `comment`     | Read an issue, and answer on it, as you, for everyone working on it.                                                                           |
-  | `agents`, `agent`      | Your agents, how each one's session stands (running, asleep, or stopped and why), and one agent's sessions.                                    |
-  | `statuses`, `timeline` | What your agents said they were on, and what they were told.                                                                                   |
-  | `send`, `receipts`     | A message to one of your agents, in its running session or waking it, and whether it was read. The people and agents above it can read it too. |
-  | `start_agent`          | Starts one of your agents that isn't running again, on its goal or a new one. It never makes an agent.                                         |
+  | Tool | What it does |
+  |---|---|
+  | `repos` | The repositories you can reach. |
+  | `program_status` | Where a program stands: its status, plan and projects. |
+  | `project` | One project: its status, its plan and the projects below it. |
+  | `record` | A file, a folder, the history, or what changed between two branches. |
+  | `search` | Words in a repository's files. |
+  | `issue`, `comment` | Read an issue, and answer on it, as you, for everyone working on it. |
+  | `agents`, `agent` | Your agents, how each one's session stands (running, asleep, or stopped and why), and one agent's sessions. |
+  | `statuses`, `timeline` | What your agents said they were on, and what they were told. |
+  | `send`, `receipts` | A message to one of your agents, in its running session or waking it, and whether it was read. The people and agents above it can read it too. |
+  | `start_agent` | Starts one of your agents that isn't running again, on its goal or a new one. It never makes an agent. |
 
   An app that draws views also shows you what's open that names you, and where a project stands
   ([Views](../api/mcp.md#views-whats-open-and-where-a-project-stands)).

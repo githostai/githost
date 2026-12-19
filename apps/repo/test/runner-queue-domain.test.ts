@@ -1399,6 +1399,98 @@ describe("a wake the runner refused", () => {
   });
 });
 
+describe("a turn its computer stopped under", () => {
+  /** The job githostd is handed next, as it sees it. */
+  const handed = async (): Promise<unknown> =>
+    Reflect.get(Object(await ok(RN1, "POST", "/jobs/take", runnerSeal)), "job");
+  const ackOk = async (job: unknown): Promise<void> => {
+    await ok(
+      RN1,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(job), "id")) + "/ack",
+      runnerSeal,
+      { ok: true, native_id: "n-1" },
+    );
+  };
+  const stopped = async (): Promise<void> => {
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+      machineStopped: true,
+    });
+    await drain();
+  };
+  const HOW = "its machine stopped in the middle of its turn";
+
+  it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    for (let i = 0; i < 2; i++) {
+      await stopped();
+      // The queue wakes nothing itself: only the Account knows what holds the agent.
+      expect(await handed()).toBeNull();
+      expect(f.sent.at(-1)).toMatchObject({
+        session: "s-1",
+        state: "asleep",
+        why: null,
+        cut: HOW,
+      });
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    }
+    await stopped();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why:
+        "failed: stopped 3 times in a row while it worked, the last time because " +
+        HOW,
+    });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+  });
+
+  it("starts the count again once it went to sleep at rest", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    await stopped();
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "running",
+    });
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await drain();
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    for (let i = 0; i < 2; i++) {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+      await stopped();
+      expect(f.sent.at(-1)).toMatchObject({ state: "asleep", cut: HOW });
+    }
+  });
+
+  it("moves nothing for a session that isn't running", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await drain();
+    const told = f.sent.length;
+    await stopped();
+    expect(f.sent.length).toBe(told);
+    expect(
+      (
+        await call(RN1, "PUT", "/sessions/nope/state", runnerSeal, {
+          state: "asleep",
+          machineStopped: true,
+        })
+      ).status,
+    ).toBe(404);
+  });
+});
+
 describe("sessions", () => {
   it("reconciles: unknown reported back, ended told to stop, a running one left out is asleep", async () => {
     const f = await buildWorld();
@@ -1961,6 +2053,49 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     expect(jobIds(back.frames)).toEqual([held]);
     back.ws.close(1000, "shutdown");
     await settle();
+  });
+
+  it("a turn its computer stopped under, off past the grace, is still said cut off when it's back", async () => {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    ws.close(4003, "dropped");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.LOST_WHY,
+    });
+    const told = f.sent.length;
+    const stopped = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        machineStopped: true,
+      });
+      await drain();
+    };
+    await stopped();
+    expect(f.sent.slice(told)).toMatchObject([
+      { session: "s-1", state: "running", why: null },
+      {
+        session: "s-1",
+        state: "asleep",
+        why: null,
+        cut: "its machine stopped in the middle of its turn",
+      },
+    ]);
+    // Said again (an answer lost on the way): settled, so it isn't woken twice.
+    await stopped();
+    expect(f.sent.length).toBe(told + 2);
   });
 
   it("a job taken over HTTP before the socket came up is held, not failed when its lease lapses", async () => {
