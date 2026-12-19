@@ -37,8 +37,7 @@ const isToken = <T extends Token["type"]>(
   type: T,
 ): t is Extract<Token, { type: T }> => t.type === type;
 
-const inner = (t: Token): Token[] =>
-  "tokens" in t && t.tokens !== undefined ? t.tokens : [];
+const inner = (t: Token): Token[] => ("tokens" in t ? t.tokens : []);
 
 /** Prose keeps its entities (`&amp;`), as Markdown does: each is only a character. */
 const prose = (text: string): string =>
@@ -67,16 +66,14 @@ function inline(tokens: readonly Token[], words: Words): string {
       if (isToken(t, "em")) return `<em>${inline(inner(t), words)}</em>`;
       if (isToken(t, "del")) return `<del>${inline(inner(t), words)}</del>`;
       // A link's own words hold no second link.
-      if (isToken(t, "link"))
-        return anchor((t as Tokens.Link).href, inline(inner(t), prose));
+      if (isToken(t, "link")) return anchor(t.href, inline(inner(t), prose));
       if (isToken(t, "image")) {
-        const { href, text } = t as Tokens.Image;
+        const { href, text } = t;
         return anchor(href, escape(text === "" ? "Image" : text));
       }
-      if (isToken(t, "checkbox"))
-        return (t as Tokens.Checkbox).checked ? "☑ " : "☐ ";
+      if (isToken(t, "checkbox")) return t.checked ? "☑ " : "☐ ";
       // An escaped character is itself, never the start of a reference.
-      if (isToken(t, "escape")) return escape((t as Tokens.Escape).text);
+      if (isToken(t, "escape")) return escape(t.text);
       if (inner(t).length > 0) return inline(inner(t), words);
       return words("text" in t ? String(t.text) : t.raw);
     })
@@ -104,7 +101,7 @@ function blocks(tokens: readonly Token[], words: Words): string {
       if (isToken(t, "blockquote"))
         return `<blockquote>${blocks(inner(t), words)}</blockquote>`;
       if (isToken(t, "list")) {
-        const list = t as Tokens.List;
+        const list = t;
         const tag = list.ordered ? "ol" : "ul";
         const start =
           list.ordered && list.start !== "" && list.start !== 1
@@ -113,7 +110,7 @@ function blocks(tokens: readonly Token[], words: Words): string {
         return `<${tag}${start}>${list.items.map((i) => `<li>${blocks(i.tokens, words)}</li>`).join("\n")}</${tag}>`;
       }
       if (isToken(t, "table")) {
-        const table = t as Tokens.Table;
+        const table = t;
         return `<table tabindex="0"><thead>${row(table.header, "th", words)}</thead><tbody>${table.rows.map((r) => row(r, "td", words)).join("\n")}</tbody></table>`;
       }
       if (isToken(t, "html"))
@@ -132,8 +129,7 @@ const seen = (tokens: readonly Token[], mask = false): string =>
       if (isToken(t, "br")) return "\n";
       if (isToken(t, "codespan"))
         return mask ? "x".repeat(t.text.length) : t.text;
-      if (isToken(t, "checkbox"))
-        return (t as Tokens.Checkbox).checked ? "☑ " : "☐ ";
+      if (isToken(t, "checkbox")) return t.checked ? "☑ " : "☐ ";
       if (inner(t).length > 0) return seen(inner(t), mask);
       return "text" in t ? String(t.text) : t.raw;
     })
@@ -153,8 +149,8 @@ function cut(tokens: readonly Token[], at: number): [Token[], Token[]] {
       after.push({ ...t, text: t.text.slice(left) });
     } else if (isToken(t, "strong") || isToken(t, "em") || isToken(t, "del")) {
       const [a, b] = cut(inner(t), left);
-      before.push({ ...t, tokens: a } as Token);
-      after.push({ ...t, tokens: b } as Token);
+      before.push({ ...t, tokens: a });
+      after.push({ ...t, tokens: b });
     } else before.push(t);
     left -= size;
   }
@@ -176,9 +172,38 @@ const wordsOf = (
       .join("");
 };
 
+/**
+ * A line that opens more than 32 quotes and lists, one in another. Nobody writes that to be read, and
+ * marked spends half a second on a status of it before it runs out of stack.
+ */
+const TOO_DEEP = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))){33}/m;
+
+/**
+ * `draw`, or `asTyped` for a text too deep to draw: one text must never take a page of them down, so
+ * one that gets past TOO_DEEP and still runs out of stack is shown as typed too.
+ */
+function orElse<T>(text: string, draw: () => T, asTyped: () => T): T {
+  if (TOO_DEEP.test(text)) return asTyped();
+  try {
+    return draw();
+  } catch {
+    return asTyped();
+  }
+}
+
+/** A text as it was typed, what it names still linked. */
+const typed = (text: string, words: Words): string =>
+  `<p>${words(text.trim()).replaceAll("\n", "<br>")}</p>`;
+
 /** A status as HTML, whole. */
-export const statusHtml = (text: string, o: StatusOptions = {}): string =>
-  blocks(marked.lexer(text), wordsOf(text, o));
+export function statusHtml(text: string, o: StatusOptions = {}): string {
+  const words = wordsOf(text, o);
+  return orElse(
+    text,
+    () => blocks(marked.lexer(text), words),
+    () => typed(text, words),
+  );
+}
 
 /** A status in two: its point (lib/status-lead.ts), to set strong, and the rest. */
 export interface StatusInTwo {
@@ -191,6 +216,14 @@ export interface StatusInTwo {
 
 export function statusInTwo(text: string, o: StatusOptions = {}): StatusInTwo {
   const words = wordsOf(text, o);
+  return orElse(
+    text,
+    () => inTwo(text, words),
+    () => ({ lead: "", rest: typed(text, words), restWords: text.trim() }),
+  );
+}
+
+function inTwo(text: string, words: Words): StatusInTwo {
   const all = marked.lexer(text).filter((t) => t.type !== "space");
   const first = all[0];
   const opens =
@@ -221,11 +254,10 @@ function plain(tokens: readonly Token[]): string {
     .flatMap((t): string[] => {
       if (isToken(t, "space") || isToken(t, "def") || isToken(t, "hr"))
         return [];
-      if (isToken(t, "list"))
-        return (t as Tokens.List).items.map((i) => plain(i.tokens));
+      if (isToken(t, "list")) return t.items.map((i) => plain(i.tokens));
       if (isToken(t, "blockquote")) return [plain(inner(t))];
       if (isToken(t, "table")) {
-        const { header, rows } = t as Tokens.Table;
+        const { header, rows } = t;
         return [header, ...rows].map((r) =>
           r.map((c) => seen(c.tokens)).join(" "),
         );
@@ -240,4 +272,9 @@ function plain(tokens: readonly Token[]): string {
  * A status's words alone, for a row that's one line or a quote: no marks, each block and list item
  * on a line of its own, which a row that doesn't keep line breaks runs together.
  */
-export const statusWords = (text: string): string => plain(marked.lexer(text));
+export const statusWords = (text: string): string =>
+  orElse(
+    text,
+    () => plain(marked.lexer(text)),
+    () => text.trim(),
+  );
