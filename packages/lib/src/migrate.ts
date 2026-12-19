@@ -3,7 +3,7 @@ import type {
   SqlStorage,
 } from "@cloudflare/workers-types";
 /**
- * Schema migrations for Durable Object SQLite (docs/selfhost/upgrading.md).
+ * Schema migrations for Durable Object SQLite (docs/contributing/storage.md).
  *
  * A Durable Object's tables belong to aspects (a Repo DO holds refs, collab, ci, provenance,
  * access, …), and each aspect keeps its own numbered, append-only list of migrations. The object
@@ -15,7 +15,7 @@ import type {
  * every aspect's entries) gives the order, so an entry that needs another aspect's change comes
  * after it.
  *
- * The rules (docs/selfhost/upgrading.md has them with their reasons):
+ * The rules (docs/contributing/storage.md has them with their reasons):
  * - **Append only.** An entry that has shipped is never edited, renumbered or removed: objects
  *   that applied it never run it again, so an edit reaches only new objects and the two drift
  *   apart. A change is a new entry, with the aspect's next version.
@@ -31,7 +31,7 @@ import type {
  * SQL in `migrations/<aspect>/NNNN-<name>.sql`, one file per entry and numbered as its version,
  * imported as text (the Workers' Text rule for .sql files, config/wrangler-config.ts) and listed in
  * its `<aspect>-sql.ts` as `{ aspect, version, name, sql }`. A file is an entry, so it is never
- * edited once shipped either. A `run` entry is for what SQL can't say, and upgrading.md's "schema,
+ * edited once shipped either. A `run` entry is for what SQL can't say, and storage.md's "schema,
  * not data" holds for it as for SQL: githost runs no data migration.
  */
 

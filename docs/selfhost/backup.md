@@ -10,7 +10,7 @@ order: 4
 > new Workers. The new system has the export and restore requests these commands make, but this page
 > hasn't been followed on it from start to finish.
 
-This page is for whoever runs an instance. It covers how to get a repository's data out whole, how to put it back (on the same instance or another one), how to back up every repository, and what to do on a bad day. How githost keeps data through upgrades is in [Upgrading](upgrading.md).
+This page is for whoever runs an instance. It covers how to get a repository's data out whole, how to put it back (on the same instance or another one), how to back up every repository, and what to do on a bad day. Deploying a newer version over an instance is in [Upgrading](upgrading.md).
 
 ## Where the data lives
 

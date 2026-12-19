@@ -6,7 +6,7 @@
 // upgrade is a backup taken before it, restored with the code that runs now. Each aspect it restores
 // is built at the export's own migrations, takes the rows, and is then brought up to this githost's
 // as any object is on its next start (migrations are schema, not data, and run over a populated
-// object: docs/selfhost/upgrading.md). An export naming a migration this githost doesn't know comes
+// object: docs/contributing/storage.md). An export naming a migration this githost doesn't know comes
 // from a newer one and is refused. An aspect that's gone keeps its migrations, ending in one that
 // drops its tables (retired-migrations.ts), so an export from before the drop is built, filled and
 // then dropped like any other older one. The commit, in one transaction: each
