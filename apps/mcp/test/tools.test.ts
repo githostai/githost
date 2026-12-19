@@ -2954,7 +2954,8 @@ describe("the issue tools", () => {
     const file = {
       path: "issues/flaky.md",
       branch: null,
-      author: "Mona L.",
+      author: "ghost",
+      claimed: "Mona L.",
       assignees: ["scout", "someone-else"],
       truncated: true,
     };
@@ -2984,8 +2985,10 @@ describe("the issue tools", () => {
       number: 7,
       file: "issues/flaky.md",
       truncated: true,
-      // Neither the author nor one assignee has an account here: they're named as git and the file do.
-      author: "Mona L.",
+      // githost saw no push of it: nobody's, with the name its commit gives as a claim.
+      author: "ghost",
+      claimed_author: "Mona L.",
+      // One assignee has no account here: named as the file does.
       assignees: ["scout", "someone-else"],
     });
     // What agents said, by its number or its path: an agent may name it either way.
