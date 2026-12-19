@@ -17,7 +17,6 @@
 //
 // Every function runs inside its caller's transaction and reads only this repository's rows.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -36,7 +35,6 @@ const MAX_NAMED = 20;
 const MAX_URL = 2_000;
 
 const SHA = /(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])/gi;
-const FULL_SHA = 40;
 /** A run's page: `…/<owner>/<name>/actions/runs/<id>`, as a link to one of its jobs starts too. */
 const RUN = /\/([\w.-]+)\/actions\/runs\/(\d{1,15})/g;
 
@@ -168,9 +166,7 @@ function begun(context: Context): DefaultChecksSql.Row | undefined {
   const tip = RefsSql.select(sql, ref)?.oid;
   if (tip === undefined) return undefined;
   const oids = [tip, ...DefaultChecksSql.selectTips(sql, ref, MAX_TIPS)];
-  const tips = [
-    ...new Set(oids.map((oid) => ProvenanceSql.codeOf(sql, oid))),
-  ].slice(0, MAX_TIPS);
+  const tips = [...new Set(oids)].slice(0, MAX_TIPS);
   let row: DefaultChecksSql.Row = {
     branch: entity.defaultBranch,
     tips,
@@ -204,9 +200,8 @@ function tipMoved(context: Context, now: number): void {
   }
   const tip = RefsSql.select(sql, "refs/heads/" + was.branch)?.oid;
   if (tip === undefined) return;
-  const code = ProvenanceSql.codeOf(sql, tip);
-  if (was.tips[0] === code) return;
-  const row = { ...was, tips: [code, ...was.tips].slice(0, MAX_TIPS) };
+  if (was.tips[0] === tip) return;
+  const row = { ...was, tips: [tip, ...was.tips].slice(0, MAX_TIPS) };
   keep(context, was, judged(sql, row, 0, now), now);
 }
 
@@ -224,7 +219,7 @@ function checksChanged(context: Context, oid: Repo.Oid, now: number): void {
     tipMoved(context, now);
     return;
   }
-  const i = was.tips.indexOf(ProvenanceSql.codeOf(context.sql, oid));
+  const i = was.tips.indexOf(oid);
   if (i !== -1) keep(context, was, judged(context.sql, was, i, now), now);
 }
 
@@ -242,12 +237,6 @@ function names(
   }
   for (const sha of shas) {
     if (failed.some((oid) => oid.startsWith(sha))) return true;
-    // An issue's own commit, on top of the code that failed.
-    if (
-      sha.length === FULL_SHA &&
-      failed.includes(ProvenanceSql.codeOf(sql, sha))
-    )
-      return true;
   }
   const runs = new Set<number>();
   for (const [, name = "", id = ""] of text.matchAll(RUN)) {
@@ -256,8 +245,7 @@ function names(
   }
   for (const run of runs) {
     const head = DefaultChecksSql.selectRunHead(sql, run);
-    if (head !== undefined && failed.includes(ProvenanceSql.codeOf(sql, head)))
-      return true;
+    if (head !== undefined && failed.includes(head)) return true;
   }
   return false;
 }

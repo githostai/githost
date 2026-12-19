@@ -58,7 +58,7 @@ function kept(sql: SqlStorage): Kept | undefined {
 /** Branches moved, their refs written already: in that transaction. */
 function moved(sql: SqlStorage, moves: readonly Move[]): void {
   const was = kept(sql);
-  const gen = (was?.gen ?? 0) + 1;
+  const gen = generation(sql) + 1;
   const now = was === undefined ? read(sql, gen) : after(was, moves, gen);
   RecordSql.metaSet(
     sql,
@@ -85,8 +85,13 @@ function after(was: Kept, moves: readonly Move[], gen: number): Kept {
   return { gen, total, tips: [...latest, ...tips].slice(0, KEPT) };
 }
 
-/** The ref generation: moved on by every branch update, compared after a pass. */
-const generation = (sql: SqlStorage): number => kept(sql)?.gen ?? 0;
+/**
+ * The ref generation: moved on by every branch update, compared after a pass. Never behind the last
+ * stored pass's, which an earlier counter may have taken far past this row's: a pass that read as older
+ * than what's stored would store nothing.
+ */
+const generation = (sql: SqlStorage): number =>
+  Math.max(kept(sql)?.gen ?? 0, RecordSql.summaryGen(sql));
 
 /**
  * The tips a pass reads, by name, and how many branches there are. `named`: the full names of the

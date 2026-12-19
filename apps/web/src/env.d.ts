@@ -19,8 +19,6 @@ declare namespace App {
       here: string;
       repo: import("./components/RepoHeader.astro").Props;
     };
-    /** Set by issues/[n].astro when it hands an issue file's number on to the file's page, which then shows it there. */
-    issueByNumber?: boolean;
     session: string | null;
     me: import("./lib/api").Me | null;
     /** auth and repo for this request: bindings, the viewer's seal, web's claims (lib/services/request.ts). */

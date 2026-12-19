@@ -381,7 +381,7 @@ function byName(
   const rows = rankedWhere(
     context,
     reader,
-    // One parameter: the reader's rank binds up to 69 of the 100 a statement takes.
+    // One parameter, however many: a statement takes 100.
     "r.name IN (SELECT value FROM json_each(?))",
     [JSON.stringify(names)],
     MAX_SCAN,

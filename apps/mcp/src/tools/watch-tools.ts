@@ -157,7 +157,7 @@ const watch: Tool = {
         type: "integer",
         minimum: 1,
         description:
-          "This issue, by its number. Alone: subscribe to it (a numbered issue only: an issue kept as a file has no subscriptions yet). With `id` and `why`: be told once when it closes.",
+          "This issue, by its number. Alone: subscribe to it. With `id` and `why`: be told once when it closes.",
       },
       pull_request: {
         type: "integer",
