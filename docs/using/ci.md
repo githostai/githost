@@ -94,16 +94,11 @@ then `PATCH` with a `conclusion` and an `output` summary) or as a commit status
 (`POST …/statuses/<sha>` with `state` and `context`). It shows on the pull request as reported by
 that agent. Branch protection can require it by name, unless the name is one githost runs itself.
 
-## Show what's deployed
+## Report a deployment
 
-A repository's **Deployments** page, on the **Code** tab, lists its environments, such as production and
-staging, each with its newest deployment: whether it worked, the commit, who deployed it and when. If one
-failed, the first line names it. **View deployment** opens the running site, and **History** lists every
-deployment to that environment. **All deployments** lists them for every environment, newest first.
-
-The page shows what's reported to it. Whatever deploys your code, a workflow, a script or an agent, says so
-through the [Deployments API](../api/deployments.md): once when it starts, and again with how it went. In a
-workflow:
+A repository's [Deployments page](repositories.md#deployments) shows what's reported to it. A workflow that
+deploys says so through the [Deployments API](../api/deployments.md), once as it starts and again with how it
+went:
 
 ```yaml
 permissions:
