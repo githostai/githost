@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { COMPATIBILITY_DATE } from "../../config/worker-config.ts";
+import { testsTurn } from "../../scripts/turns.ts";
 
 /** Every global src/runtime.d.ts declares as a value: its `var`s and its namespace alias. */
 function declaredGlobals(): string[] {
@@ -34,6 +35,8 @@ function exportedValues(): string[] {
     ),
   ].map((m) => String(m[1]));
 }
+
+await testsTurn();
 
 export default defineConfig({
   test: {

@@ -2767,6 +2767,9 @@ function isOverdue(session: Session.Val, now: number): boolean {
   );
 }
 
+const OVERDUE_WHY =
+  "stopped; its runner didn't finish stopping within the hour";
+
 /** End a session its runner didn't finish stopping in its hour. Call it in a transaction. */
 function endOverdue(
   context: Account.Context,
@@ -2774,7 +2777,7 @@ function endOverdue(
   now: number,
 ): void {
   SessionSql.move(context.sql, session, "ended", now, {
-    why: "stopped; its runner didn't finish stopping within the hour",
+    why: OVERDUE_WHY,
   });
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
@@ -3053,9 +3056,19 @@ async function tellStop(
     console.error("session/stop: failed", error);
   }
   if (overdue) {
-    context.storage.transactionSync(() => {
-      if (stillOpen()) endOverdue(context, session, Date.now());
+    const now = Date.now();
+    const ended = context.storage.transactionSync(() => {
+      if (!stillOpen()) return false;
+      endOverdue(context, session, now);
+      return true;
     });
+    if (ended && context.entity.type === "Bot")
+      await tellStopUnconfirmed(
+        { context, rid: crypto.randomUUID() },
+        context.entity,
+        { moment: "ended", why: "stopped", until: null, detail: OVERDUE_WHY },
+        now,
+      );
     return;
   }
   const attempt = message.attempt ?? 0;
@@ -4385,7 +4398,7 @@ async function detailsOf(
 async function sessionById(
   access: Account.ContextAccess,
   id: string,
-): Promise<Session.Detail> {
+): Promise<Session.ById> {
   await requireReader(access);
   const { context } = access;
   const session =
@@ -4403,7 +4416,10 @@ async function sessionById(
     });
   const [detail] = await detailsOf(access, [session]);
   if (detail === undefined) throw noSession();
-  return withLink(access, detail, session);
+  return {
+    ...withLink(access, detail, session),
+    transcriptDeleted: TranscriptOps.deletionOf(context, id),
+  };
 }
 
 /**
@@ -4798,7 +4814,9 @@ function failure(
         ? page + "?tab=sessions&fund=1#fund"
         : told.act === "billing"
           ? "/settings/billing"
-          : page + "?tab=sessions&start=1";
+          : told.act === "look"
+            ? page + "?tab=sessions"
+            : page + "?tab=sessions&start=1";
   const asked = brought === undefined ? "" : " (" + brought + ")";
   if (told.words !== null)
     return { title: agent.login + " " + told.words + asked, url };
@@ -5504,6 +5522,11 @@ async function sessionMoved(
           }
         : undefined,
     );
+  if (
+    moment !== undefined &&
+    Ending.momentEnding({ ...moment, by: null })?.cause === "stop-unconfirmed"
+  )
+    await tellStopUnconfirmed(access, context.entity, moment, now);
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep) return;
   if (body.why !== null && !backAsleep) {
@@ -5864,6 +5887,33 @@ async function tellUnheard(
         },
       );
     });
+  }
+}
+
+/**
+ * Its stop was asked for and its runner never said it stopped, so it may still be working and
+ * spending: whoever can act on it hears, found as tellUnheard finds them (at most 2). A courtesy: its
+ * page says so too, so a failure is logged.
+ */
+async function tellStopUnconfirmed(
+  access: RunnerAccess,
+  agent: Account.BotDef,
+  moment: Moment,
+  now: number,
+): Promise<void> {
+  try {
+    const to = await hearingAbove(access, agent);
+    if (to !== undefined)
+      await deliverAbout(
+        access,
+        agent,
+        to,
+        failure(access.context, agent, moment),
+        "ended",
+        now,
+      );
+  } catch (error) {
+    console.error("session: telling of a stop nothing confirmed", error);
   }
 }
 
