@@ -85,6 +85,24 @@ const REVIEW = `I looked at the tree with a hundred agents on it, at both widths
 | 390 | wrap | is cut off |
 
 The first is worth fixing before it lands. The other two can follow, and neither needs me to look again.`;
+/** Names as long as people give them. */
+const LONG_NAMES = [
+  "accessibility-and-contrast-reviewer",
+  "notifications-delivery-investigator",
+  "quarterly-dependency-upgrades-lead",
+] as const;
+/** A long message that's nearly all code, so a fold cuts inside it. */
+const CODE = `Here's the order I'd land them in:
+
+\`\`\`ts
+${Array.from(
+  { length: 24 },
+  (_, i) =>
+    `await land("step-${String(i + 1)}", { after: ${i === 0 ? "null" : `"step-${String(i)}"`}, check: "types" });`,
+).join("\n")}
+\`\`\`
+
+Nothing after the twelfth needs anyone but me.`;
 /** What its person asks, at the length people ask for things in. */
 const ASKED = `Before the tree lands, I'd like to read it as somebody who has never seen githost.
 
@@ -268,21 +286,26 @@ export function longTranscript(o: TranscriptOf): string[] {
       });
     }
   }
-  // While it waited: several agents' messages in a row, one of them long, then its person's, long too.
+  // While it waited: a long message that's mostly code; several agents' in a row, one long; its person's, long
+  // too; then several more, from agents with long names, as they arrive when nothing is running.
   const quoted = (text: string) =>
     text
       .split("\n")
       .map((l) => `  > ${l}`.trimEnd())
       .join("\n");
   const heard = (id: string, from: string, who: string, text: string) =>
-    user(
-      `githost delivery ${id}: what others wrote to you\n- Message from ${from} (${who}):\n${quoted(text)}`,
-    );
-  heard("d-9001", "harbor/docs-lead", "agent", "The guide has the new words.");
-  heard("d-9002", "harbor/design-chief", "agent", REVIEW);
+    `githost delivery ${id}: what others wrote to you\n- Message from ${from} (${who}):\n${quoted(text)}`;
+  user(heard("d-9000", "harbor/platform-head", "agent", CODE));
+  say("That's the plan I wanted. Go on with it.");
+  user(heard("d-9001", "harbor/docs-lead", "agent", "The guide is ready."));
+  user(heard("d-9002", "harbor/design-chief", "agent", REVIEW));
   tool("Read", { file_path: `${o.cwd}/host/${FILES[1]}` }, "     1\t// agents");
-  heard("d-9003", "harbor/review-lead", "agent", "Both are approved.");
-  heard("d-9004", o.by, "your person", ASKED);
+  user(heard("d-9003", "harbor/review-lead", "agent", "Both are approved."));
+  user(heard("d-9004", o.by, "your person", ASKED));
+  for (const [i, from] of LONG_NAMES.entries())
+    user(
+      `The githost plugin sent a message:\n${heard(`d-901${String(i)}`, `harbor/${from}`, "agent", "Mine is on main.")}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns. Address the message above.`,
+    );
   say(
     "That's the day's work, and `main` is building. **Where it stands:**\n\n1. The list is on main.\n2. The tree is ready for review.\n3. An agent's page is next, with agent-page on it.\n\nI'm waiting for the tree's review, and I'll carry on when it comes.",
   );

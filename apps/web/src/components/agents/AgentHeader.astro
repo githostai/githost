@@ -91,7 +91,7 @@ const steer = canAct && !gone;
 // For whoever may steer it, the page's script posts the wake as it opens, and Wake beside its state does the same by hand.
 // One whose last turn was refused starts the same way; one out of budget waits to be funded, and nothing
 // here starts one on a person's own machine.
-const asleep = state.live && state.state !== "running" && state.next !== "fund" && live !== undefined && live.state === "asleep" && !closedThere(live);
+const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };

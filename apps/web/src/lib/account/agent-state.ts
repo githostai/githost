@@ -37,8 +37,7 @@ export interface AgentStateFacts {
   /** Retired or revoked: what it is now, whatever its last session was. */
   readonly gone: "Retired" | "Revoked" | null;
   /**
-   * When the viewer just funded it and auth answered `resumed` (the page's own redirect says so), or
-   * when it was woken and hasn't started yet (agent-header.ts),
+   * When the viewer just funded it and auth answered `resumed` (the page's own redirect says so),
    * if that was under FUNDED_WORKING_MS ago: its session is being woken, so it reads Working
    * until it reports in, never Asleep beside a Wake that invites a second press (journey 6).
    * It reads Working: it is, from the person's side (githost#145).

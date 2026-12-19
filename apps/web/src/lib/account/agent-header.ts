@@ -56,6 +56,39 @@ export interface AgentHead {
   readonly goalAt: string | null;
 }
 
+/** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
+const WAKING_MS = 2 * 60_000;
+
+/**
+ * Asleep with a wake asked for and not yet taken: Waking, since it can still fail. Once its runner takes
+ * it, its session is starting, and it reads Working (agent-state.ts). Null: it isn't being woken.
+ */
+function waking(
+  live: AgentSession | undefined,
+  budget: Budget | null,
+  now: number,
+): AgentState | null {
+  if (
+    live === undefined ||
+    live.state !== "asleep" ||
+    live.wokenAt === null ||
+    budget?.exhausted === true ||
+    wokenWhen(live) !== "waking" ||
+    now - live.wokenAt >= WAKING_MS
+  )
+    return null;
+  return {
+    state: "starting",
+    label: "Waking",
+    at: live.wokenAt,
+    live: true,
+    by: null,
+    why: null,
+    session: live.id,
+    next: "none",
+  };
+}
+
 /**
  * The header of the agent `a` for `viewer`. What the viewer may do is auth's to say (`may`, each act's
  * own check); whether there's anything to do it to is weighed here. `fundedAt`: the viewer just funded
@@ -75,10 +108,7 @@ export function headerOf(
   const live = sessions?.live;
   const budget = sessions?.budget ?? null;
   const newest = sessions?.sessions[0];
-  // Asleep with a wake asked for since: it's starting, so it reads Working, as after a resumed fund,
-  // and never Done for now beside another Wake.
-  const wokenAt =
-    live !== undefined && wokenWhen(live) === "waking" ? live.wokenAt : null;
+  const state = !gone && halt === null ? waking(live, budget, at.now) : null;
   const acts = sessions !== null && !isSelf && !retired;
   return {
     login,
@@ -88,7 +118,8 @@ export function headerOf(
     // Stopped (githost#146) is the agent's own state, whatever its machine is doing: "Stopped by <who> ·
     // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
     state:
-      !gone && halt !== null
+      state ??
+      (!gone && halt !== null
         ? {
             state: "none",
             label: "Stopped",
@@ -108,9 +139,9 @@ export function headerOf(
             newest,
             budget,
             gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
-            fundedAt: at.fundedAt ?? wokenAt,
+            fundedAt: at.fundedAt,
             now: at.now,
-          }),
+          })),
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
