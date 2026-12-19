@@ -472,8 +472,6 @@ export const pullCommitsPath = (repo: string, id: string | number) =>
 /** Target: `/<owner>/<repo>/pull/<n>/files`. */
 export const pullFilesPath = (repo: string, id: string | number) =>
   `${pullPath(repo, id)}/files`;
-/** Today's name for a pull request page. */
-export const reviewPath = pullPath;
 /** Target: `/<owner>/<repo>/issues`, with filters. */
 export const repoIssuesPath = (repo: string, f: ListFilter = {}) =>
   `${repoPath(repo)}/issues${query({ ...f })}`;
