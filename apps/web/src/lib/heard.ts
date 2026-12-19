@@ -47,23 +47,45 @@ export function heardRuns<T extends { readonly heard: boolean | null }>(
 const few = (n: number, one: string): string =>
   n === 1 ? `1 ${one}` : `${String(n)} ${one}s`;
 
-/** "5 messages from lead, keys and 2 others, and 3 notices from githost". */
-export function heardWords(parts: readonly DeliveryPart[]): string {
+/** A piece of heardWords: its words, and whether they're a name, which is never broken across lines. */
+export interface HeardPiece {
+  readonly text: string;
+  readonly name: boolean;
+}
+
+/** heardWords in pieces, each sender's name (with the comma after it) one piece. */
+export function heardPieces(
+  parts: readonly DeliveryPart[],
+): readonly HeardPiece[] {
   const from = parts.flatMap((p) => (p.kind === "message" ? [p.from] : []));
   const notices = parts.length - from.length;
   const all = [...new Set(from.map((l) => l.slice(l.indexOf("/") + 1)))];
-  const named = all.length > 4 ? all.slice(0, 3) : all;
-  const rest = all.length - named.length;
-  const last = rest > 0 ? `${String(rest)} others` : named.pop();
-  const senders =
-    named.length > 0 ? `${named.join(", ")} and ${last ?? ""}` : (last ?? "");
-  return [
-    ...(from.length > 0
-      ? [`${few(from.length, "message")} from ${senders}`]
-      : []),
-    ...(notices > 0 ? [`${few(notices, "notice")} from githost`] : []),
-  ].join(", and ");
+  const shown = all.length > 4 ? all.slice(0, 3) : all;
+  const rest = all.length - shown.length;
+  const out: HeardPiece[] = [];
+  const say = (text: string): void => {
+    out.push({ text, name: false });
+  };
+  if (from.length > 0) {
+    say(`${few(from.length, "message")} from `);
+    shown.forEach((n, i) => {
+      const next = i + 1 < shown.length;
+      const and = next && i + 2 === shown.length && rest === 0;
+      out.push({ text: n + (next && !and ? "," : ""), name: true });
+      if (next) say(and ? " and " : " ");
+    });
+    if (rest > 0) say(` and ${String(rest)} others`);
+  }
+  if (from.length > 0 && notices > 0) say(", and ");
+  if (notices > 0) say(`${few(notices, "notice")} from githost`);
+  return out;
 }
+
+/** "5 messages from lead, keys and 2 others, and 3 notices from githost". */
+export const heardWords = (parts: readonly DeliveryPart[]): string =>
+  heardPieces(parts)
+    .map((p) => p.text)
+    .join("");
 
 /** Whether words run well past the lines a folded message shows, so folding it saves some. */
 export const isLong = (text: string): boolean =>
