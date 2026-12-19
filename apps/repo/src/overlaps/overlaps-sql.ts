@@ -1,6 +1,6 @@
 // The overlaps aspect's table (migrations/overlaps): one row per open branch, the paths it changes
-// against its base. Every statement reads or writes one row by a key, or a page of at most PAGE + 1
-// rows by ref.
+// against its base. Every statement reads or writes one row by a key, or reads the PAGE + 1 most
+// recently pushed.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/overlaps/0001-branches.sql";
@@ -185,33 +185,6 @@ function selectByPull(
 }
 
 /**
- * The rows after `after` by ref, at most `limit`: a page of the open branches' rows. From the copy
- * when it holds them all.
- */
-function selectPage(
-  sql: SqlStorage,
-  after: string,
-  limit: number,
-): Overlaps.Row[] {
-  const recent = selectRecent(sql);
-  if (recent.length < KEPT_ROWS)
-    return recent
-      .filter((r) => r.ref > after)
-      .sort((a, b) => (a.ref < b.ref ? -1 : 1))
-      .slice(0, limit);
-  return sql
-    .exec<RowSql>(
-      "SELECT " +
-        COLUMNS +
-        " FROM overlap_branches WHERE ref > ? ORDER BY ref LIMIT ?",
-      after,
-      limit,
-    )
-    .toArray()
-    .map(fromRow);
-}
-
-/**
  * `row.ref`'s measure, keeping what its last check named. Writes only when something it holds
  * changed (rule 3): whether it wrote. A pull request taking a branch's row takes it whole; another
  * row holding that pull request (its head moved to another branch) lets go of it first.
@@ -364,7 +337,6 @@ export {
   backfilled,
   setBackfilled,
   selectByPull,
-  selectPage,
   putMeasure,
   selectBranch,
   selectRecent,

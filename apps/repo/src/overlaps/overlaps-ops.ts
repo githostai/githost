@@ -14,9 +14,8 @@
 // - A push's answer (`pushLines`) reads the PAGE most recently pushed branches, since nobody waits
 //   for more than a page, and says when there were more.
 // - The check is computed right after (`measured`, same transaction), and again when another pull
-//   request's check gains or loses this one: each check compares its row with a page of PAGE
-//   others (≤ PAGE + 1 rows read, whatever the number open); past a page it goes on in an
-//   overlaps/check step, so no step grows with the number of branches. merge/compute runs when a
+//   request's check gains or loses this one (overlaps/check): each compares its row with the same PAGE
+//   most recently pushed branches, so it costs the same however many are open. merge/compute runs when a
 //   pull request opens, its head moves, its base moves, and when the merge gate finds its facts
 //   stale: the times product asks for.
 // - A check whose list of overlapping pull requests changed re-checks the ones that joined or left
@@ -64,9 +63,9 @@ const QUEUE_REFS = "refs/heads/gh-readonly-queue/";
 /** githost itself, as a check run's creator. */
 const GITHOST: Repo.Actor = { accountId: GITHOST_ID, ownerId: null };
 
-/** Where one pull request's check stands partway through the open branches' rows. */
+/** What one pull request's check found. */
 interface Tally {
-  /** The overlapping branches found so far, by ref, at most LISTED. */
+  /** The overlapping branches, by ref, at most LISTED. */
   readonly found: readonly Overlaps.Found[];
   /** Overlapping branches found past LISTED. */
   readonly more: number;
@@ -74,14 +73,12 @@ interface Tally {
 
 const EMPTY: Tally = { found: [], more: 0 };
 
-/** The overlaps/check message: pull request `number`'s check, from rows after ref `after`. */
+/** The overlaps/check message: pull request `number`'s check. */
 interface CheckMessage {
   readonly type: "overlaps/check";
   readonly number: number;
-  /** The head the walk began at; a step finding another head stops (that head has its own). */
+  /** The head it was asked at; one finding another head stops (that head has its own). */
   readonly head: string;
-  readonly after: string;
-  readonly tally: Tally;
 }
 
 /**
@@ -127,16 +124,12 @@ function oneLine(
   return (ab !== null && ab === b.baseRef) || (bb !== null && bb === a.baseRef);
 }
 
-/** `tally` with one page of rows compared against `me`. Pure. */
-function tallied(
-  me: Overlaps.Row,
-  page: readonly Overlaps.Row[],
-  tally: Tally,
-): Tally {
+/** `rows` compared against `me`, by ref, so a push elsewhere doesn't reorder the check's words. Pure. */
+function tallied(me: Overlaps.Row, rows: readonly Overlaps.Row[]): Tally {
   const mine = new Set(me.paths);
-  const found = [...tally.found];
-  let { more } = tally;
-  for (const other of page) {
+  const found: Overlaps.Found[] = [];
+  let more = 0;
+  for (const other of rows.toSorted((a, b) => (a.ref < b.ref ? -1 : 1))) {
     if (other.ref === me.ref) continue;
     if (oneLine(me, other)) continue;
     const both = other.paths.filter((p) => mine.has(p));
@@ -159,10 +152,14 @@ const code = (p: string): string => "`" + p.replaceAll("`", "'") + "`";
 const nameOf = (f: Overlaps.Found): string =>
   f.pull !== null ? "#" + String(f.pull) : (branchOf(f.ref) ?? f.ref);
 
-/** The check run's title and summary. Pure but for `titleOf`, the pull requests' titles. */
+/**
+ * The check run's title and summary; `older`: more branches are open than were compared. Pure but for
+ * `titleOf`, the pull requests' titles.
+ */
 function outputOf(
   me: Overlaps.Row,
   tally: Tally,
+  older: boolean,
   titleOf: (number: number) => string | null,
 ): { readonly title: string; readonly summary: string } {
   if (me.wide === "unrelated")
@@ -179,8 +176,9 @@ function outputOf(
         `${String(Overlaps.CAP_PATHS)} by path are compared.`,
     );
   // Not how many: a branch pushed elsewhere would rewrite every check for a number.
-  const compared =
-    "Compared with every other open branch, each against its own base.";
+  const compared = older
+    ? `Compared with the ${String(Overlaps.PAGE)} branches pushed to most recently.`
+    : "Compared with every other open branch, each against its own base.";
   if (tally.found.length === 0)
     return {
       title: "No other open branch changes these files",
@@ -252,8 +250,6 @@ function requestCheck(
       type: "overlaps/check",
       number,
       head: row.headOid,
-      after: "",
-      tally: EMPTY,
     } satisfies CheckMessage,
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
   );
@@ -271,6 +267,7 @@ function finish(
   access: Repo.ContextAccess,
   me: Overlaps.Row,
   tally: Tally,
+  older: boolean,
   now: number,
 ): void {
   const { context } = access;
@@ -279,6 +276,7 @@ function finish(
   const words = outputOf(
     me,
     tally,
+    older,
     (n) => IssuesSql.selectRow(sql, n)?.title ?? null,
   );
   const output: Ci.CheckOutput = {
@@ -383,44 +381,27 @@ function finish(
 }
 
 /**
- * One step of pull request `number`'s check at `head`: a page of other rows after `after` tallied,
- * then the next page queued, or the check written. Local SQL only: ≤ PAGE + 1 rows read, plus the
- * check's own and at most LISTED titles at the end. In the caller's transaction.
+ * Pull request `number`'s check at `head`, against the PAGE most recently pushed open branches, as the
+ * synchronous reads compare. Local SQL only: the page from memory, plus the check's own rows and at
+ * most LISTED titles. In the caller's transaction. A check outside the page that names a pull request
+ * goes on naming it once it's merged, until its own next push: finding it would take a read of them all.
  */
-function checkStep(
+function check(
   access: Repo.ContextAccess,
   number: number,
   head: string,
-  after: string,
-  tally: Tally,
   now: number,
 ): void {
-  const { sql } = access.context;
-  const me = OverlapsSql.selectByPull(sql, number);
+  const { context } = access;
+  const me = OverlapsSql.selectByPull(context.sql, number);
   if (me === undefined || me.headOid !== head) return;
-  if (openAt(sql, number, head) === undefined) return;
+  if (openAt(context.sql, number, head) === undefined) return;
   if (me.wide === "unrelated") {
-    finish(access, me, EMPTY, now);
+    finish(access, me, EMPTY, false, now);
     return;
   }
-  const page = OverlapsSql.selectPage(sql, after, Overlaps.PAGE + 1);
-  const next = tallied(me, page.slice(0, Overlaps.PAGE), tally);
-  const last = page[Overlaps.PAGE - 1];
-  if (page.length > Overlaps.PAGE && last !== undefined) {
-    QueueSql.enqueue(
-      sql,
-      {
-        type: "overlaps/check",
-        number,
-        head,
-        after: last.ref,
-        tally: next,
-      } satisfies CheckMessage,
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
-    return;
-  }
-  finish(access, me, next, now);
+  const recent = recentOf(context);
+  finish(access, me, tallied(me, recent.rows), recent.older, now);
 }
 
 /** What the engine's mergeability call answers for `paths`. */
@@ -472,7 +453,7 @@ function measured(
       agentId: move === null ? (author?.authorId ?? null) : move.agentId,
       ownerId: move === null ? (author?.authorOwnerId ?? null) : move.ownerId,
     });
-    checkStep(access, number, head, "", EMPTY, now);
+    check(access, number, head, now);
   });
 }
 
@@ -492,21 +473,14 @@ function pullClosed(
     requestCheck(context, n, now);
 }
 
-/** overlaps/check: one step of a pull request's check (checkStep), in a transaction. */
+/** overlaps/check: a pull request's check, in a transaction. */
 function receiveCheck(
   access: Repo.ContextAccess,
   message: CheckMessage,
   now: number,
 ): void {
   access.context.storage.transactionSync(() => {
-    checkStep(
-      access,
-      message.number,
-      message.head,
-      message.after,
-      message.tally,
-      now,
-    );
+    check(access, message.number, message.head, now);
   });
 }
 
@@ -1099,8 +1073,7 @@ function pushLines(
     );
   if (recent.older)
     lines.push(
-      `overlaps: compared with the ${String(Overlaps.PAGE)} most recently pushed open branches; ` +
-        "a pull request's overlaps check compares every one, and is there when it finds any",
+      `overlaps: compared with the ${String(Overlaps.PAGE)} branches pushed to most recently`,
     );
   const first = found[0]?.row;
   if (first === undefined) return { lines, link: null };
