@@ -88,7 +88,7 @@ const reachMigrations: readonly Migration[] = [
     name: "role-givers",
     sql: roleGivers0001,
   },
-  // After both: it fills its rows from theirs.
+  // After both: it adds to `access`.
   {
     aspect: "access-set",
     version: 1,

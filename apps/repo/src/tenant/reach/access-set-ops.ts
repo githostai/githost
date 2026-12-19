@@ -156,8 +156,8 @@ function cascadeFrom(
 const PATHS_PAGE = 4;
 
 /**
- * Before a cascade's page: the paths of agents' rows here that don't carry one yet (the migration knew
- * only this owner's agents'), so a mark reaches them too. One page an alarm, by the agent's id; one
+ * Before a cascade's page: the paths of agents' rows here that don't carry one yet (their makers
+ * weren't known here), so a mark reaches them too. One page an alarm, by the agent's id; one
  * the directory doesn't know stays as it is, and its next request says its makers. The id to go on
  * from, or null when every one has been looked at.
  */

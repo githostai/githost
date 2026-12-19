@@ -120,7 +120,7 @@ function lowerAgentAll(
 }
 
 /**
- * An agent's path on its rows here that don't carry one yet (the migration couldn't fill it), from what
+ * An agent's path on its rows here that don't carry one yet (its makers weren't known), from what
  * its request says: a write only the first time. How many rows took it.
  */
 function fillPath(
