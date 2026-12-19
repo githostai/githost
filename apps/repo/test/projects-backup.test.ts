@@ -322,6 +322,12 @@ describe("a Project's backup", () => {
   it("comes back the same under its number: private, with what isn't here kept out of sight", async () => {
     const { project, here, gone, issue } = await makeFull("Kept whole");
     const owner = await sealOf(OWNER);
+    // It recorded a migration this githost no longer has, which its backup doesn't name.
+    await runInDurableObject(projectDomain(project.id), (_, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO _migrations (aspect, version, name, at) VALUES ('removed', 1, 'removed', 1)",
+      );
+    });
     const copy = await copyOf(project.id);
     // An issue's text is its repository's; a draft's is the Project's.
     const facts = column(copy, "items", "facts").map(String);

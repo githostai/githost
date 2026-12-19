@@ -122,6 +122,16 @@ interface InboxContext {
   entity: Inbox.Val;
   /** Set while a queue message runs (lib/queue.ts). */
   activeStream: AbortController | undefined;
+  /**
+   * When this object's last open channel last closed, in memory only (MECHANISMS.md §6: presence is
+   * never a row). Undefined after an eviction, which takes longer idle than a long-poll's gap.
+   */
+  channelClosedAt?: number;
+  /**
+   * How many times running the judgment has found the agent still listening and judged "gone" again
+   * later (wake-ops.ts GONE_STEPS_MS), in memory only: reset when it listens anew, or is told gone.
+   */
+  goneChecks?: number;
   /** Reassigned on every init, so a test's fakes reach a cached context. */
   ports: InboxPorts;
 }
