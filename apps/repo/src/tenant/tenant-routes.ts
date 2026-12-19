@@ -565,10 +565,11 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/reach/access/:repoId/:accountId",
     accepts: [principal],
-    // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree.
-    subrequests: 2 + TOLD_AT_ONCE,
+    // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree; then
+    // its home, for its grant.
+    subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: up to maintain, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
+      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). An agent whose grant doesn't name the repository, or gives an organization's own agent less, is refused too (422 `outside-grant`, `above-grant`). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: up to maintain, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
   },
   {
     aspect: "reach",

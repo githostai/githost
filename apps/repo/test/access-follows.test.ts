@@ -444,6 +444,29 @@ describe("an organization's agent's grant, cleared or first set", () => {
   });
 });
 
+describe("a role given by hand to an organization's agent", () => {
+  it("is refused where its grant would leave it without effect, and holds once the grant takes it", async () => {
+    const gives = async (repoId: number, to: Reach.Role): Promise<unknown> =>
+      give(MAKER, repoId, to).then(
+        () => "given",
+        (error: unknown) => String(error),
+      );
+    await made(MAKER, grantOf([R1, R2]));
+    expect(await gives(R3, "read")).toMatch(/422 .*outside-grant/);
+    expect(await role(MAKER, R3)).toBe(null);
+    expect(await gives(R1, "admin")).toMatch(
+      /422 .*above-grant.*at most write/,
+    );
+    expect(await role(MAKER, R1)).toBe("write");
+    // Named by its grant now, and lowered by hand: read is what it has, however often the grant is sent.
+    await granted(MAKER, grantOf([R1, R2, R3]));
+    expect(await gives(R3, "read")).toBe("given");
+    await granted(MAKER, grantOf([R1, R2, R3]));
+    expect(await role(MAKER, R3)).toBe("read");
+    expect(await role(MAKER, R1)).toBe("write");
+  });
+});
+
 describe("all of, taken away", () => {
   it("and given again to an agent below, reaches the repositories it had rows on", async () => {
     await made(MAKER, grantOf("all"));

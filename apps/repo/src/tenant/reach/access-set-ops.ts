@@ -1380,6 +1380,7 @@ export {
   copyLike,
   copyStep,
   fillPathOnUse,
+  grantCap,
   left,
   limitBelow,
   limited,

@@ -1426,6 +1426,17 @@ async function putAccess(
     );
   const home = await agentHomeToLearn(context, accountId);
   const path = await AccessSetOps.pathOf(context, accountId);
+  if (isAgentId(accountId)) {
+    const homeId = agentOwner(context, accountId, home);
+    if (homeId !== null)
+      requireGrantTakes(
+        context,
+        await grantAtHome(context, accountId, homeId),
+        homeId,
+        repoId,
+        change.role,
+      );
+  }
   // After the await: the repository and the caller's standing are read again, with the write.
   requireGiver();
   if (isAgentId(accountId)) {
@@ -1443,6 +1454,59 @@ async function putAccess(
       );
   }
   return writeAccess(access, repoId, accountId, change, home, path);
+}
+
+/** An agent's grant at its home; null too where its home holds none yet, which refuses its requests itself. */
+async function grantAtHome(
+  context: Tenant.Context,
+  accountId: number,
+  homeId: number,
+): Promise<AgentGrant | null> {
+  try {
+    return (await TenantAuth.homeGrant(context, accountId, homeId)).grant;
+  } catch (error) {
+    if (error instanceof HttpError && error.type === "no-grant") return null;
+    throw error;
+  }
+}
+
+/**
+ * A role an agent's grant would leave without effect is refused, with what to change: its grant names
+ * the repositories it reaches, and an organization's own agent has at most the role its grant gives
+ * (AccessSetOps.grantCap). One that's revoked or retired has a grant of nothing, and keeps its rows for
+ * when it's back, so it's given one as before. This goes when an agent's access is its rows alone
+ * (MECHANISMS.md §2).
+ */
+function requireGrantTakes(
+  context: Tenant.Context,
+  grant: AgentGrant | null,
+  homeId: number,
+  repoId: number,
+  role: Role,
+): void {
+  if (grant === null || isNoGrant(grant)) return;
+  if (grant.repos !== "all" && !grant.repos.includes(repoId))
+    refuse(
+      422,
+      "outside-grant",
+      "This agent's grant names its repositories, and this isn't one, so a role here would do nothing: add this repository to its grant first",
+    );
+  if (
+    context.entity.kind !== "Organization" ||
+    homeId !== context.entity.tenantId
+  )
+    return;
+  const most = AccessSetOps.grantCap(context, grant);
+  if (ReachSql.rankOf(role) > most)
+    refuse(
+      422,
+      "above-grant",
+      "This agent's grant gives it at most " +
+        String(ReachSql.roleAt(most)) +
+        ", so " +
+        role +
+        " would do nothing more: widen its grant first",
+    );
 }
 
 /**
