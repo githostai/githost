@@ -16106,6 +16106,69 @@ jobs:
   );
 
   await check(
+    "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
+    async () => {
+      await api("POST", "/acceptance/repos", {
+        body: { name: "cvn", writers: ["builder"], readers: ["critic"] },
+      });
+      const epic = await api<Issue>(
+        "POST",
+        "/api/v3/repos/acceptance/cvn/issues",
+        {
+          body: {
+            title: "Get ready",
+            body: "- [ ] Write the `copy` & more\n- [x] Pick a date\n\n```\n- [ ] not a line\n```\n\n- [ ] Book the room\n",
+          },
+        },
+      );
+      const page = `/acceptance/cvn/issues/${String(epic.number)}`;
+      const r = await b.get(page);
+      const offers = (html: string) =>
+        (html.match(/>Convert to sub-issue</g) ?? []).length;
+      expect(
+        r.status === 200 && offers(r.html) === 2,
+        `offered on the two unticked lines, not the ticked one or the one in code: ${r.status} ${offers(r.html)}`,
+      );
+      const v = await audit(page, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      const reader = browser();
+      await reader.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      expect(
+        !(await reader.get(page)).html.includes("Convert to"),
+        "a reader is offered it on someone else's issue",
+      );
+      const item = "Write the `copy` & more";
+      const made = await b.post(page, { action: "promote", item });
+      const back = await b.get(made.location ?? page);
+      const n = /sub-issue #(\d+)\./.exec(back.html)?.[1] ?? "none";
+      expect(
+        made.status === 303 && n !== "none" && offers(back.html) === 1,
+        `the line is converted, with a flash naming its issue: ${made.status} ${made.location}`,
+      );
+      const child = await b.get(`/acceptance/cvn/issues/${n}`);
+      const { body } = await api<{ body: string }>(
+        "GET",
+        `/api/v3/repos/acceptance/cvn/issues/${String(epic.number)}`,
+      );
+      expect(
+        child.html.includes("Sub-issue of") &&
+          child.html.includes("Get ready") &&
+          body.includes(`- ${item} (#${n})`),
+        `the sub-issue, and the line that names it: ${child.status} ${JSON.stringify(body)}`,
+      );
+      // Sent again from a page read before: nothing new is made, and it says why.
+      const again = await b.post(page, { action: "promote", item });
+      expect(
+        decodeURIComponent(again.location ?? "").includes("failed="),
+        `a line that's gone: ${again.status} ${again.location}`,
+      );
+    },
+  );
+
+  await check(
     "issue dependencies: marked on one issue, shown on both, gone from the list when the blocker closes",
     async () => {
       const issues = "/acceptance/atlas/issues";
