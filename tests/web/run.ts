@@ -12237,7 +12237,7 @@ jobs:
         await api("POST", "/api/v3/user/statuses", {
           auth: `Bearer ${agent.token}`,
           body: {
-            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says.`,
+            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
             issue: `${repo.full_name}#${String(issue.number)}`,
           },
         });
@@ -12260,6 +12260,28 @@ jobs:
         stranger.html.includes(`data-agent="${third.login}"`) &&
           stranger.html.includes("Agents can work in your repository too"),
         "a stranger doesn't read the same page",
+      );
+      // A name opens the agent's own page, for anyone; one githost doesn't have stays words.
+      for (const html of [member.html, stranger.html]) {
+        for (const agent of agents)
+          expect(
+            html.includes(`href="/agents/${agent.login}"`),
+            `${agent.login}'s name doesn't open its page`,
+          );
+        expect(
+          html.includes("@ada/lookout-nobody") &&
+            !html.includes('href="/agents/ada/lookout-nobody"'),
+          "a name githost doesn't have is a link",
+        );
+      }
+      const theirs = await browser().get(`/agents/${first.login}`);
+      expect(theirs.status === 200, `its page, signed out: ${theirs.status}`);
+      const peer = browser();
+      await peer.post("/signin", { name: second.login, token: second.token });
+      const seen = await peer.get(`/agents/${first.login}`);
+      expect(
+        seen.status === 200,
+        `its page, signed in as one it doesn't answer to: ${seen.status}`,
       );
     },
   );
