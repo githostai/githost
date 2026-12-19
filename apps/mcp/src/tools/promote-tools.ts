@@ -67,7 +67,7 @@ const promote: Tool = {
         ...mentionsAmong(names, body, full),
       }),
     );
-    const n = made.number ?? 0;
+    const n = made.number;
     return toolResult(
       false,
       {

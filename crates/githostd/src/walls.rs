@@ -196,7 +196,7 @@ impl Walls {
             None => PathBuf::from(p),
         };
         let Some(at) = resolve(cwd, &p) else {
-            return Some("githostd can't tell where this leads");
+            return Some("githost-runner can't tell where this leads");
         };
         let within = |v: &[PathBuf]| v.iter().any(|b| under(&at, b));
         if writes {
@@ -216,10 +216,10 @@ impl Walls {
             return None;
         }
         if within(&self.hidden) {
-            return Some("githostd's own files, and other agents', aren't this session's to read");
+            return Some("githost-runner's own files, and other agents', aren't this session's to read");
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
-            return Some("this folder holds githostd's own files: name one inside it");
+            return Some("this folder holds githost-runner's own files: name one inside it");
         }
         None
     }

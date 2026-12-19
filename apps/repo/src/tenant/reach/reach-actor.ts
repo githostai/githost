@@ -2,6 +2,7 @@
 // one bounded step at a time behind member_logins_state's mark; and telling auth a member left, so
 // the credentials they made for the organization's agents end (rev-authority A2b); and an invitation's
 // notice to the Inbox of whoever answers it (reach-invited-ops.ts).
+import { MAX_LOOKUP } from "@githost/directory/read";
 import type { MemberLeftMessage } from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import type * as Tenant from "../tenant.ts";
@@ -49,16 +50,23 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Scheduled: a new member's login waits for it, and the daily sweep is how a rename reaches the order. The receiver never throws: a failed directory read queues its own successor a minute on, and a mark whose message was lost stops blocking after a day.",
     cost: 1,
+    rows: {
+      read: 18,
+      written: 8,
+      each: { read: 6, written: 3, most: ReachLoginsOps.LOGINS_STEP },
+    },
   },
   "reach/member-left": {
     kind: "must-not-be-lost",
     why: "Queued in the removal's transaction: the only way auth hears that the tokens this member made for the organization's agents must end. A failed send throws, and the drain tries it again.",
     cost: 1,
+    rows: { read: 20, written: 4 },
   },
   "reach/forget": {
     kind: "must-not-be-lost",
     why: "Queued in the change's transaction, one page of repositories a message: until a repository is told, a removed member's reads of it go on for up to a minute. A failed call throws, and the drain tries it again.",
     cost: TOLD_AT_ONCE,
+    rows: { read: 20, written: 4 },
   },
   "reach/withdrawn": {
     kind: "must-not-be-lost",
@@ -92,8 +100,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with a change of owners: until it runs, a revoke may not say it leaves this organization without one. The receiver never throws: a failed write queues the next try a minute on, and one that was lost is queued again when the object next wakes.",
     cost: 1,
-    // The owners, 100 at most (OwnersSql.selectOwnerIds); measured at 111 and 2 with 150.
-    rows: { read: 115, written: 2 },
+    // Its items are the page of owners it sends (OwnersSql.selectOwnerIds): 111 and 2 at a full one.
+    rows: {
+      read: 12,
+      written: 4,
+      each: { read: 2, written: 0, most: MAX_LOOKUP },
+    },
   },
   // Its older name: kept for the ones still waiting (reach-invited-ops.ts).
   "reach/invited": {

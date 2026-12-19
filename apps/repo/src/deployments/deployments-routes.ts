@@ -30,6 +30,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?sha=&ref=&task=&environment=&before=<id>&limit=<1..100>&skip=`: deployments newest first by id, {items: Deployments.Val[], next} (deployments:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "deployments",
@@ -47,6 +48,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     accepts: readers,
     subrequests: 1,
     summary: "A deployment (deployments:read). 404 when there's none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "deployments",
@@ -65,6 +67,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?before=<id>&limit=&skip=`: a deployment's statuses newest first, {items, next} (deployments:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "deployments",
@@ -82,6 +85,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     accepts: readers,
     subrequests: 1,
     summary: "A deployment status (deployments:read). 404 when there's none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "deployments",
@@ -91,6 +95,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?limit=&skip=`: environments by name, {items: EnvironmentVal[], total} (deployments:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "deployments",
@@ -100,6 +105,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "An environment, its name one encoded segment (deployments:read). 404 when there's none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "deployments",

@@ -1,6 +1,7 @@
 // The Inbox's actor queue (backend-actor; ../inbox-domain.md, "The actor queue"): every message type,
-// its receiver and its policy. Each but slots/settle is enqueued behind its aspect's mark (inbox-marks.ts), so at most
-// one per delay class waits, and the alarm's declared cost is 1 + 1 + 8 + 1 (retention's prune is 0;
+// its receiver and its policy. slots/settle, wake/judge and timeline/send each wait as one message, brought
+// forward by what's due sooner; the rest are enqueued behind their aspect's mark (inbox-marks.ts), so at
+// most one per delay class waits. The alarm's declared cost is 1 + 1 + 8 + 1 (retention's prune is 0;
 // timeline/send's is 1). A
 // retired agent's handoff (3) has no mark: each turn queues the next, and one too many finds nothing.
 import * as Queue from "@githost/lib/queue";
@@ -30,7 +31,7 @@ async function receiveInboxMessage(
     case "slots/settle":
       return SlotsOps.settle(access);
     case "wake/judge":
-      return WakeOps.judge(access, message);
+      return WakeOps.judge(access);
     case "push/drain":
       return PushOps.drain(access, message);
     case "retention/prune":
@@ -38,7 +39,7 @@ async function receiveInboxMessage(
     case "heir/handoff":
       return HandoffOps.handoff(access, message);
     case "timeline/send":
-      return TimelineOps.send(access, message);
+      return TimelineOps.send(access);
     case "mentions/send":
       return MentionsOps.send(access, message);
     default:
