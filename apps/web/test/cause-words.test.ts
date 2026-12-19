@@ -26,3 +26,24 @@ void test("one that's working, waiting, or stopped by someone says nothing", () 
     );
   assert.equal(momentWords(null), null);
 });
+
+void test("a failure on the home page says what its agent's page says", () => {
+  const failed = (why: "turn" | "start" | "wake-refused", detail: string) =>
+    momentWords({ moment: "failed", why, until: null, detail });
+  assert.equal(
+    failed("turn", "There's no Claude secret it can use."),
+    causeWords("no-key"),
+  );
+  assert.equal(
+    failed(
+      "turn",
+      "The model refused its last turn, and would refuse it again.",
+    ),
+    causeWords("turn-refused"),
+  );
+  assert.equal(failed("start", "something else"), causeWords("start-failed"));
+  assert.equal(
+    failed("wake-refused", "something else"),
+    causeWords("wake-refused"),
+  );
+});
