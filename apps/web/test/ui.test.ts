@@ -5626,6 +5626,11 @@ void describe("server rendering", () => {
     const agent = await getAs("/agents", AGENT_SESSION);
     assert.match(agent, />Agents<\/h1>/);
     assert.doesNotMatch(agent, /Whose agents/);
+    // Which aren't running, for it: read from itself down (the mock has none below builder-1), so
+    // none of ada's others, and never the refusal its owner's whole tree would be.
+    const itsStopped = await getAs("/agents/stopped", AGENT_SESSION);
+    assert.match(itsStopped, /You haven(?:'|&#39;)t started any agents/);
+    assert.doesNotMatch(itsStopped, /Only those who answer|ledger-bot|helper/);
     // An organization she isn't in is nobody's: 404. (Her own, acceptance, is the one the API hides:
     // ACCEPTANCE_ORG.)
     const org = await fetch(`${base}/agents?org=nobody-here`, {
