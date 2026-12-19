@@ -297,7 +297,7 @@ try {
     `${went === null ? "still up" : "gone"} after ${String(went ?? WATCH_SECS)} s, where the control's went in ${String(slept)} s; its session: ${await sessionOf(stopped)}`,
   );
   if (went === null) {
-    await rest("POST", `/users/${encodeURIComponent(stopped)}/stop`, {});
+    await rest("PUT", `/users/${encodeURIComponent(stopped)}/suspended`, {});
     const gone = await until(GONE_SECS, () => containers(false).length === 0);
     check(
       "and goes once its agent is stopped",
