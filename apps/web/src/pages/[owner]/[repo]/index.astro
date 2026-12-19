@@ -83,11 +83,11 @@ const note = flash(Astro.url);
 ---
 <Layout title={`Overview · ${repo.name}`} repo={{ name, tab: "overview", detail: header, openPulls: found.openPulls, primary: true }}>
   {own !== null ? (
-    <RecordHome repo={name} record={own.record} statusHtml={own.statusHtml} seenAt={own.seenAt} watches={own.watches} planHtml={own.planHtml} board={own.board} canWrite={viewerCan(repo, "contents:write")}>
+    <RecordHome repo={name} record={own.record} statusHtml={own.statusHtml} seenAt={own.seenAt} watches={own.watches} planHtml={own.planHtml}>
       <Fragment slot="before">
         {note !== null && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
         <ForkStanding repo={repo} fork={fork} back={back} />
-        <RecentPushes repo={name} base={repo.defaultBranch} pushes={pushes} />
+        <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
         {missing !== undefined && <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} />}
         {leading !== null && <RepoReadme name={name} ref={ref} readme={leading} fold />}
       </Fragment>
@@ -104,7 +104,7 @@ const note = flash(Astro.url);
       <div class="stack-lg main">
         {note !== null && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
         <ForkStanding repo={repo} fork={fork} back={back} />
-        <RecentPushes repo={name} base={repo.defaultBranch} pushes={pushes} />
+        <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
         {reading && <p class="small muted reading" role="status">Reading the status and projects from the latest push: reload in a moment.</p>}
         {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref={ref} readme={readme} fold /> : (
           <p class="muted no-readme">No README yet. A README.md at the top says what {repo.name} is, and shows here. <a href={treePath(name, ref)}>Browse the files</a></p>

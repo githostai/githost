@@ -14,9 +14,6 @@
 // never runs (GitHub refuses that push): someone could have a job push one and so run as someone
 // else. A public repository nobody
 // touches for 60 days has its scheduled workflows disabled, and so does a new fork.
-//
-// Missing: an issue kept as a file starts nothing here, and no webhook hears of it either. Only the
-// record pass sees what changed in one, and it records an event only when there's someone to tell.
 import { isBuiltinBot } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -135,6 +132,7 @@ function recorded(
     CiDefaultSql.markActive(sql, now);
   if (event.type === "refs.pushed") {
     if (event.payload["ref"] !== refOf(repo)) return;
+    if (readAlready(sql, refOf(repo), event.payload)) return;
     enqueue(sql, { type: "ci/learn" }, now);
     return;
   }
@@ -255,6 +253,33 @@ function nextRead(context: Repo.Context): CiDefaultSql.Unread | undefined {
   )
     CiDefaultSql.setStart(sql, ActsSql.put(sql, ownersOwn(entity)));
   return CiDefaultSql.unread(sql, ref);
+}
+
+/**
+ * Whether a push of `ref`, the default branch, needs no ci/learn, as it's recorded: its tip has no
+ * workflow file and nothing had a schedule, or it left the files as they were at the commit read
+ * last. It's marked read here, so the next push is judged from it. One write, where a message is five
+ * and an engine call.
+ */
+function readAlready(
+  sql: Repo.Context["sql"],
+  ref: string,
+  push: Events.Def["payload"],
+): boolean {
+  const next = CiDefaultSql.unread(sql, ref);
+  if (next === undefined || next.commit !== push["new"]) return false;
+  const { learned, startTo } = CiDefaultSql.state(sql);
+  if (startTo !== null) return false;
+  if (push["workflowsKept"] === true && learned === push["old"]) {
+    CiDefaultSql.setRead(sql, next);
+    return true;
+  }
+  if (push["workflows"] !== false || CiDefaultSql.schedules(sql).length > 0)
+    return false;
+  CiDefaultSql.clearListeners(sql);
+  CiRunsSql.clearAsks(sql);
+  CiDefaultSql.setRead(sql, next);
+  return true;
 }
 
 /**

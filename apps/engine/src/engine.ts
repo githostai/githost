@@ -448,6 +448,7 @@ export type CodeAction =
   | "tags"
   | "mergeability"
   | "overlap-paths"
+  | "base-moved"
   | "hunks"
   | "suggest"
   | "dirs"
@@ -765,86 +766,6 @@ export interface CodeRecordProject {
   status: CodeRecordDoc | null;
 }
 
-/** Front matter as the index reads it: top-level strings and lists. */
-export type CodeRecordFront = Record<string, string | string[]>;
-
-/** One index file (record/issues.rs `file`): gone, or an issue, comment, readme or schema. */
-export type CodeRecordFile =
-  | {
-      path: string;
-      project: string;
-      kind: "issue" | "comment" | "issue_readme" | "issue_schema";
-      deleted: true;
-    }
-  | {
-      path: string;
-      project: string;
-      kind: "issue" | "comment";
-      /** A comment's issue file. */
-      issue?: string;
-      title: string;
-      front: CodeRecordFront;
-      changed_keys?: string[];
-      branch?: string;
-      /** Its blob id (record/issues.rs `file`): what a write's `base` names. */
-      oid: string;
-      body: string;
-      body_truncated: boolean;
-      added_by?: CodeRecordCommit | null;
-      changed_by?: CodeRecordCommit | null;
-      diverged?: boolean;
-    }
-  | {
-      /** A folder's README or schema file: the engine sends no blob id for these. */
-      path: string;
-      project: string;
-      kind: "issue_readme" | "issue_schema";
-      title: string;
-      front: CodeRecordFront;
-      changed_keys?: string[];
-      branch?: string;
-      body: string;
-      body_truncated: boolean;
-      added_by?: CodeRecordCommit | null;
-      changed_by?: CodeRecordCommit | null;
-      diverged?: boolean;
-    };
-
-/** One commit in an issue file's history (record/issues.rs `history`). */
-export interface CodeRecordHistoryEntry {
-  subject: string;
-  sha: string;
-  at: number;
-  author: { name: string; email: string };
-  changed: Record<
-    string,
-    { old: string | string[] | null; new: string | string[] | null }
-  >;
-  body: boolean;
-  comments: string[];
-  created: boolean;
-}
-
-/** The index's part: a diff from the index's tip, or a page of a rebuild. */
-export type CodeRecordIssues = {
-  sig: string;
-  built_from: string;
-  sources: Record<string, string>;
-  at: number;
-  files: CodeRecordFile[];
-  /** The ask's `seek`, found in all of history: each file's adding commit and its version's, or null. */
-  found?: Record<
-    string,
-    { added_by: CodeRecordCommit | null; changed_by: CodeRecordCommit | null }
-  >;
-} & (
-  | {
-      mode: "diff";
-      history?: { entries: CodeRecordHistoryEntry[]; cut: string[] };
-    }
-  | { mode: "page"; next: string | null; truncated: boolean }
-);
-
 /** Where the pass found the projects, sent back with the next pass (opaque to the Repo). */
 export interface CodeRecordPlaces {
   from: string;
@@ -853,7 +774,7 @@ export interface CodeRecordPlaces {
   truncated: boolean;
 }
 
-/** The record pass's answer: nothing to read (no branches), or the summary and the index's part. */
+/** The record pass's answer: nothing to read (no branches), or the summary. */
 export type CodeRecordAnswer =
   | { githost?: undefined; built_from: null; ref: string | null }
   | {
@@ -889,28 +810,6 @@ export type CodeRecordAnswer =
       }[];
       branches_total: number;
       activity: (CodeRecordCommit & { branch: string; project: string })[];
-      issues: CodeRecordIssues | null;
-    }
-  | {
-      githost: true;
-      places: CodeRecordPlaces;
-      built_from: string;
-      issues: CodeRecordIssues | null;
-    };
-
-/** The index's ask: a rebuild, its next page, or a diff from the index's tip. */
-export type CodeRecordIssuesAsk =
-  | Record<string, never>
-  | { cursor: string }
-  | {
-      from: string;
-      sig: string;
-      sources: Record<string, string>;
-      /**
-       * Files the record has no adding commit for (a rebuild's bounded walk missed them), at most
-       * 50: sought in all of history, with the blob when its version's commit is missing too.
-       */
-      seek?: { path: string; oid?: string }[];
     };
 
 /** Each JSON action's parameters (as a surface sends them: refs by name) and its answer. */
@@ -935,18 +834,15 @@ export interface CodeActions {
     };
   };
   /**
-   * The record pass (record.rs): projects, status, activity and the issue index's part, for these
-   * tips (at most 10,000 branches) with `head` the default branch. `summary: false` asks for the
-   * index alone (a rebuild's later pages).
+   * The record pass (record.rs): projects, status and activity, for these tips (at most 10,000
+   * branches) with `head` the default branch.
    */
   record: {
     params: {
       head: string | null;
       tips: [string, string][];
-      issues: CodeRecordIssuesAsk;
       places: CodeRecordPlaces | null;
       links: { blob: string; tree: string; raw: string } | null;
-      summary?: boolean;
     };
     answer: CodeRecordAnswer;
   };
@@ -1373,6 +1269,27 @@ export interface CodeActions {
         | { error: string }
         | null
       )[];
+    };
+  };
+  /**
+   * A branch went from `from` to `to`, and what that can change for the pull requests into it
+   * (crates/engine/src/overlap.rs base_moved). `paths`: every file that differs between the two, ≤ the
+   * `paths` asked for. `forward`: `to` holds `from`; when it doesn't, or `from` is gone, nothing else is
+   * told. `bases`: each of ≤ 100 `heads`' merge base with `to`, null when there's none, it isn't known, or
+   * a rename could change how it merges at either tip, so files that aren't its own decide it.
+   */
+  "base-moved": {
+    params: {
+      from: string;
+      to: string;
+      heads: string[];
+      paths: number;
+    };
+    answer: {
+      forward: boolean;
+      paths: string[];
+      truncated: boolean;
+      bases: (string | null)[];
     };
   };
   /**
@@ -2062,15 +1979,6 @@ export const LARGEST_ENGINE_DISK = 20e9;
 export { MAX_CONCAT, MAX_CONCAT_GETS } from "./routes.ts";
 
 /**
- * Most bytes a clone's tail may be (POST /tail, the engine's tail.rs MAX_TAIL_BYTES): what its
- * wants reach beyond the cover it streams, built by the engine and spliced after the cover by
- * POST /packs/concat. Held once, as the chunks it came in, by RepoService and by EngineService: an
- * isolate serves many requests within one 128 MB, so ten tails at once there stay under 100 MB
- * (rev-eng). A tail is a few pushes between rest renewals; past it the engine builds the clone.
- */
-export const MAX_TAIL_BYTES = 8 * 2 ** 20;
-
-/**
  * Most bytes one POST /packs/concat carries; repo's stream plans send a larger fetch to the
  * engine (packs/plan.ts). A concat is one invocation of EngineService, of RepoService that pipes
  * it, and of git that frames it, so its CPU grows with its bytes in each, and past a Worker's CPU
@@ -2159,13 +2067,28 @@ export interface ConcatRequest extends Granted {
    */
   packs: (string | PartedPack)[];
   objects: number;
+  /**
+   * A clone's tail beyond the cover the packs are (POST /tail): EngineService asks EngineDomain for
+   * it before its first byte and streams its entries first, then the packs', all counted in the header.
+   * `room` is how many bytes the stream may still grow by, MAX_STREAM_BYTES less the packs': the
+   * tail is hashed twice as it passes (its own trailer checked, and the concat's), so a tail of
+   * more than half of it is refused (413) and the engine builds the clone.
+   */
+  tail?: ConcatTail | undefined;
+}
+
+/** ConcatRequest's tail: the request EngineService sends EngineDomain, and the stream's room. */
+export interface ConcatTail {
+  request: TailRequest;
+  room: number;
 }
 
 /**
  * POST /tail (EngineDomain, forwarded to the Container's tail.rs): what `wants` reach beyond a
  * cover's `haves`, less every object the covers `exclude` names hold (their stored indexes), as a
- * whole pack of at most MAX_TAIL_BYTES: 413 `tail-too-large` past it. Built from the grant's packs,
- * which RepoDomain chooses as an ordinary fetch's for the reader, never wider.
+ * whole pack, its length in x-githost-bytes. Built from the grant's packs, which RepoDomain chooses
+ * as an ordinary fetch's for the reader, never wider; written whole before its answer, so it fails
+ * before its first byte or not at all.
  */
 export interface TailRequest extends Granted {
   wants: string[];
@@ -2173,7 +2096,20 @@ export interface TailRequest extends Granted {
   haves: string[];
   /** The covers it streams, base first: 1 or 2 keys under the grant's repository. */
   exclude: string[];
+  /**
+   * Most bytes the tail may be, within MAX_TAIL_BYTES (EngineService's room for it): past it, or
+   * past 25 s of writing, the engine stops and refuses (413 `tail-too-large`).
+   */
+  most?: number | undefined;
 }
+
+/**
+ * Most bytes a clone's tail is written to (the engine's tail.rs MAX_TAIL_BYTES). Nothing holds a
+ * tail whole (EngineService streams it), so this bounds the engine's work, not memory: a tail past
+ * it is a cover fallen far behind, and the engine's build of the clone, its fallback, costs no more
+ * (rev-eng: unbounded, it was written whole and then built again beside the fallback).
+ */
+export const MAX_TAIL_BYTES = 256 * 2 ** 20;
 
 /**
  * POST /packs/delete: collection, of keys under the grant's write prefix only. ≤ 1,000: packs
@@ -2430,10 +2366,10 @@ export interface EngineDomainClient {
     request: ReadableStream<Uint8Array>,
   ): Promise<UploadPackResult & Forgotten>;
   /**
-   * POST /tail: a clone's tail, whole, as the chunks it came in (never joined: one copy), at most
-   * MAX_TAIL_BYTES in all; an HttpError when the engine refused it.
+   * POST /tail: a clone's tail, a whole pack, streamed, and its length; an HttpError when the
+   * engine refused it.
    */
-  tail(access: DomainAccess, req: TailRequest): Promise<Uint8Array[]>;
+  tail(access: DomainAccess, req: TailRequest): Promise<TailPack>;
   /**
    * POST /flight/follow: the flight's events as NDJSON (FlightEvent), under the same grant as the
    * upload-pack that answered it; "unknown" when the engine has no such flight (404).
@@ -2460,19 +2396,25 @@ export interface EngineDomainClient {
   logsZip(access: DomainAccess, req: LogsZipRequest): Promise<LogsZipResult>;
 }
 
+/** POST /tail's answer: the pack, streamed, and its length. */
+export interface TailPack {
+  body: ReadableStream<Uint8Array>;
+  bytes: number;
+}
+
+/** POST /packs/concat's answer: the pack, and how much longer than concatBytes its tail made it. */
+export interface Concatenated {
+  pack: ReadableStream<Uint8Array>;
+  tailBytes: number;
+}
+
 /** EngineService. */
 export interface EngineServiceClient {
   /**
-   * POST /packs/concat: the pack stream; with `tail` (a whole pack from POST /tail), its entries
-   * after the packs', counted in the header: `tailBytes` longer than concatBytes says. The tail's
-   * chunks are taken out of `tail` (it's left empty) once the body holds them, so a tailed clone
-   * holds its tail once while the call waits, not twice.
+   * POST /packs/concat: the pack stream; with `req.tail`, the tail's entries before the packs',
+   * counted in the header, and `tailBytes` (from x-githost-tail-bytes) the length they add.
    */
-  concat(
-    access: ServiceAccess,
-    req: ConcatRequest,
-    tail?: Uint8Array[],
-  ): Promise<ReadableStream<Uint8Array>>;
+  concat(access: ServiceAccess, req: ConcatRequest): Promise<Concatenated>;
   deleteKeys(
     access: ServiceAccess,
     req: DeleteRequest,
@@ -2535,9 +2477,4 @@ export function jobLost(error: string): boolean {
  */
 export function concatBytes(sizes: readonly number[]): number {
   return 12 + sizes.reduce((n, b) => n + b - 32, 0) + 20;
-}
-
-/** What a tail of `bytes` (a whole pack) adds to a concat's length: its entries. */
-export function tailBytes(bytes: number): number {
-  return bytes - 32;
 }

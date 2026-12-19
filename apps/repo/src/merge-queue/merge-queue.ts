@@ -119,8 +119,8 @@ interface HeadPush {
   readonly before: Repo.Oid;
   readonly after: Repo.Oid;
   readonly forced: boolean;
-  /** One commit that changes no code (Refs.Write.standsFor): the pulls follow it, and nothing starts over. */
-  readonly quiet?: boolean | undefined;
+  /** False: the new head has no workflow file (Refs.Command.workflows). */
+  readonly workflows?: boolean | undefined;
   /** The push's act. */
   readonly act: Acts.Def;
 }

@@ -29,7 +29,9 @@ import migration0011 from "../../migrations/session/0011-prepare-grant.sql";
 import migration0012 from "../../migrations/session/0012-listed-folds.sql";
 import migration0013 from "../../migrations/session/0013-activity.sql";
 import stopped0001 from "../../migrations/session-stopped/0001-stopped.sql";
+import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import woken0001 from "../../migrations/session-woken/0001-woken-from.sql";
+import place0001 from "../../migrations/session-place/0001-place.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import causes0001 from "../../migrations/session-causes/0001-failed-causes.sql";
 import codespace0001 from "../../migrations/session-codespace/0001-machine.sql";
@@ -101,6 +103,15 @@ const sessionMigrations: readonly Migration[] = [
     name: "stopping-at",
     sql: canceled0001,
   },
+  // A column of Session, its own aspect likewise.
+  { aspect: "session-place", version: 1, name: "place", sql: place0001 },
+  // And why it's on githost when its computer comes first.
+  {
+    aspect: "session-overflowed",
+    version: 1,
+    name: "overflowed",
+    sql: overflowed0001,
+  },
 ];
 
 /**
@@ -127,9 +138,9 @@ const fromMigrations: readonly Migration[] = [
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
-  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
+  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, activity, activitySince, activityAt, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -380,7 +391,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ") VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -395,6 +406,7 @@ function insertSession(
       def.resumes,
       now,
       def.startedBy,
+      def.overflowed ?? null,
       def.cause === undefined || def.cause === null
         ? null
         : JSON.stringify(def.cause),
@@ -403,6 +415,7 @@ function insertSession(
       def.chosen?.effort ?? null,
       typeof def.chosen?.model === "string" ? "chosen" : null,
       typeof def.chosen?.effort === "string" ? "chosen" : null,
+      def.place,
     )
     .toArray();
   if (def.resumes !== null) goesOnFrom(sql, def, def.resumes);

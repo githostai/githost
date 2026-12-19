@@ -276,7 +276,7 @@ const filling = totals?.stops.filling ?? [];
                     {f !== undefined && <span class="hm-for ink-links">for <a href={`/${f}`}>{f}</a></span>}
                     {st !== null && <span class:list={["hm-state", `tone-${st.tone}`]}>{st.words}</span>}
                   </p>
-                  <p class="hm-said ink-links"><StatusText text={r.said.text} home={r.said.issue?.repo ?? null} /></p>
+                  <div class="hm-said ink-links"><StatusText text={r.said.text} home={r.said.issue?.repo ?? null} /></div>
                   <p class="meta-line ink-links"><Time at={r.said.at} />{r.said.issue !== null && !names(r.said.text, r.said.issue) && <> · on <a href={issueHref(r.said.issue)}>{issueText(r.said.issue)}</a></>}</p>
                 </div>
               </li>

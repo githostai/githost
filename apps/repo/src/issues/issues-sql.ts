@@ -566,16 +566,6 @@ function allocateNumber(
     .one().number;
 }
 
-/** The number an issue file holds, if any. */
-function selectFileNumber(sql: SqlStorage, path: string): number | undefined {
-  return sql
-    .exec<{ number: number }>(
-      "SELECT number FROM issue_numbers WHERE kind = 'file' AND path = ?",
-      path,
-    )
-    .toArray()[0]?.number;
-}
-
 /** The issue file that holds `number`, if one does. */
 function selectFilePath(sql: SqlStorage, number: number): string | undefined {
   return (
@@ -597,37 +587,6 @@ function selectFilePaths(
     .exec<{ number: number; path: string }>(
       "SELECT number, path FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?)) ORDER BY number",
       JSON.stringify(numbers),
-    )
-    .toArray();
-}
-
-/** Which of `numbers` an issue file holds (issue_numbers' kind 'file' with a path). One read. */
-function selectFileNumbers(
-  sql: SqlStorage,
-  numbers: readonly number[],
-): Set<number> {
-  return new Set(
-    sql
-      .exec<{ number: number }>(
-        "SELECT number FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?))",
-        JSON.stringify(numbers),
-      )
-      .toArray()
-      .map((r) => r.number),
-  );
-}
-
-/** An issue file renamed (it keeps its number), or deleted (`to` null frees the path). */
-function moveFileNumber(
-  sql: SqlStorage,
-  from: string,
-  to: string | null,
-): void {
-  sql
-    .exec(
-      "UPDATE issue_numbers SET path = ? WHERE kind = 'file' AND path = ? RETURNING number",
-      to,
-      from,
     )
     .toArray();
 }
@@ -675,6 +634,8 @@ type IssueRowKey = { readonly number: number };
 
 /** The fields of the issue row a write may change; each undefined one is left alone. */
 type IssueUpdate = IssueRowKey & {
+  /** How its author stands, when they rewrote its title or body themselves. */
+  readonly authorRelation?: Issues.AuthorRelation | undefined;
   readonly title?: string | undefined;
   readonly body?: string | undefined;
   readonly state?: Issues.State | undefined;
@@ -727,6 +688,10 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
   if (update.body !== undefined) {
     columns.push("body = ?");
     values.push(update.body);
+  }
+  if (update.authorRelation !== undefined) {
+    columns.push("author_relation = ?");
+    values.push(update.authorRelation);
   }
   if (update.boardState !== undefined) {
     columns.push("board_state = ?");
@@ -833,7 +798,7 @@ function selectHeadlines(
   );
 }
 
-/** Each of `numbers`' title and how it stands, in one read. An issue file's number has no row here. */
+/** Each of `numbers`' title and how it stands, in one read. */
 function selectTitles(
   sql: SqlStorage,
   numbers: readonly number[],
@@ -1255,9 +1220,12 @@ function selectDependenciesAway(
     )
     .toArray()
     .map(fromAwayRow)
-    .sort(
-      (a, b) =>
-        b.addedAt - a.addedAt || b.repoId - a.repoId || b.other - a.other,
+    .sort((a, b) =>
+      a.addedAt !== b.addedAt
+        ? b.addedAt - a.addedAt
+        : a.repoId !== b.repoId
+          ? b.repoId - a.repoId
+          : b.other - a.other,
     );
 }
 
@@ -1947,12 +1915,14 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
     );
     values.push(query.type);
   }
-  for (const name of query.labels ?? []) {
+  // Every label asked, in one parameter however many: no name without its label on the issue.
+  if (query.labels !== undefined && query.labels.length > 0) {
     where.push(
-      "EXISTS (SELECT 1 FROM issue_labels il JOIN labels l ON l.label_id = il.label_id " +
-        "WHERE il.number = i.number AND l.name = ? AND l.deleted_at IS NULL)",
+      "NOT EXISTS (SELECT 1 FROM json_each(?) q WHERE NOT EXISTS (" +
+        "SELECT 1 FROM issue_labels il JOIN labels l ON l.label_id = il.label_id " +
+        "WHERE il.number = i.number AND l.name = q.value AND l.deleted_at IS NULL))",
     );
-    values.push(name);
+    values.push(JSON.stringify(query.labels));
   }
   if (query.since !== undefined) {
     where.push("i.updated_at >= ?");
@@ -2110,9 +2080,7 @@ function selectLinkFacts(
   return {
     issues: sql
       .exec<{ number: number; isPull: number }>(
-        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?1)) " +
-          // An issue file's number links too: its page goes on to the file.
-          "UNION ALL SELECT number, 0 FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?1)) " +
+        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?)) " +
           "ORDER BY number",
         JSON.stringify(wanted),
       )
@@ -2845,7 +2813,7 @@ const REPO_COMMENTS =
 /**
  * One page of the repository's live comments, on every issue and pull request, oldest first, after
  * comment `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`): the
- * comment id's own order. Issue files' comments are the record's (RecordNumbers.repoComments).
+ * comment id's own order.
  */
 function selectRepoComments(
   sql: SqlStorage,
@@ -2921,16 +2889,19 @@ function selectLastComments(
     );
 }
 
+/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE issue_comments SET body = ?, updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE issue_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
       body,
+      relation ?? null,
       now,
       commentId,
     )
@@ -3900,6 +3871,7 @@ export type {
   DependencyAway,
   Assigned,
   SliceFrom,
+  ClosingRange,
   ClosingRow,
   IssueRow,
   IssueInsert as Insert,
@@ -3911,74 +3883,54 @@ export type {
 };
 // ---- closing ranges (issues-closing.ts) ----
 
-type ClosingRow = {
-  readonly id: number;
-  readonly actorId: number | null;
-  readonly actorOwnerId: number | null;
+/** A range of the default branch's commits, read for what they close. */
+interface ClosingRange {
+  /** Its row: null until something of it has to be kept. */
+  readonly id: number | null;
   /** The act that moved the branch (acts). */
-  readonly act: number;
+  readonly act: Acts.Id;
   readonly old: string;
   readonly new: string;
-  readonly started: number;
+  /** Where its page walks from (JSON commit ids): null, `new`. */
+  readonly start: string | null;
+  /** The page's oldest commits handled already. */
+  readonly done: number;
+}
+
+type ClosingRow = {
+  readonly id: number;
+  readonly act: Acts.Id;
+  readonly old: string;
+  readonly new: string;
   readonly start: string | null;
   readonly done: number;
-  readonly attempts: number;
-  readonly failingSince: number | null;
 };
 
-const CLOSING_COLUMNS =
-  "id, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
-  "act, old, new, started, start, done, " +
-  "attempts, failing_since AS failingSince";
-
-/**
- * A range for `act`, which moved the branch from `old` to `new`. When the newest range is that act's
- * and no step has begun reading it, it's widened to `new` (its id returned, nothing to enqueue):
- * widening one being read would lose what it gained, and widening past another pusher's would credit
- * their commits to this one. Else a new range (`created`).
- */
-function putClosing(
+/** Keep a range: its id. */
+function insertClosing(
   sql: SqlStorage,
-  act: Acts.Def,
-  old: string,
-  next: string,
-): { readonly id: number; readonly created: boolean } {
-  const actId = ActsSql.put(sql, act);
-  const newest = sql
-    .exec<{ id: number; act: number; started: number }>(
-      "SELECT id, act, started FROM issue_closing ORDER BY id DESC LIMIT 1",
-    )
-    .toArray()[0];
-  if (newest !== undefined && newest.started === 0 && newest.act === actId) {
-    sql.exec("UPDATE issue_closing SET new = ? WHERE id = ?", next, newest.id);
-    return { id: newest.id, created: false };
-  }
-  const by = Acts.actorOf(act);
-  const id = sql
+  range: Pick<ClosingRange, "act" | "old" | "new">,
+): number {
+  const by = Acts.actorOf(ActsSql.select(sql, range.act));
+  return sql
     .exec<{ id: number }>(
       "INSERT INTO issue_closing (actor_id, actor_owner_id, act, old, new) VALUES (?, ?, ?, ?, ?) RETURNING id",
       by?.accountId ?? null,
       by?.ownerId ?? null,
-      actId,
-      old,
-      next,
+      range.act,
+      range.old,
+      range.new,
     )
     .one().id;
-  return { id, created: true };
 }
 
 function selectClosing(sql: SqlStorage, id: number): ClosingRow | undefined {
   return sql
     .exec<ClosingRow>(
-      "SELECT " + CLOSING_COLUMNS + " FROM issue_closing WHERE id = ?",
+      "SELECT id, act, old, new, start, done FROM issue_closing WHERE id = ?",
       id,
     )
     .toArray()[0];
-}
-
-/** A step begins reading the range: it's no longer widened. */
-function startClosing(sql: SqlStorage, id: number): void {
-  sql.exec("UPDATE issue_closing SET started = 1 WHERE id = ?", id);
 }
 
 /** The next page walks from `start` (JSON commit ids); a read succeeded. */
@@ -4064,8 +4016,7 @@ interface MentionHeard {
 
 /**
  * The agents a comment mentions, not yet heard, and the event `toldSeq` that tells them: its own
- * comment_created (events/record.ts), or for an issue file's comment, the push's record.file_changed
- * (record-ops.ts).
+ * comment_created (events/record.ts).
  */
 function insertMentioned(
   sql: SqlStorage,
@@ -4201,9 +4152,8 @@ export {
   selectHeadlines,
   selectTitles,
   selectOpenTitles,
-  putClosing,
+  insertClosing,
   selectClosing,
-  startClosing,
   pageClosing,
   partClosing,
   failClosing,
@@ -4219,10 +4169,7 @@ export {
   encodeCursor,
   noReactions,
   allocateNumber,
-  selectFileNumber,
   selectFilePath,
-  selectFileNumbers,
-  moveFileNumber,
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,

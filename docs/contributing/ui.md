@@ -72,22 +72,17 @@ each page shows what's there, with a blank slate that says how it starts when no
 - `/<owner>/<repo>`: the Overview. It rolls up the repository's own parts, the most important of
   each: description and README, getting started (empty: the way to a first push, `RepoStart`;
   otherwise a quiet Clone in About), access, recent ref updates and pull requests, and, where the
-  files hold them, the issues assigned to you, the status, projects, latest changes and notes. `?ref=` answers 301
+  files hold them, the status, projects, latest changes and notes. `?ref=` answers 301
   to `/tree?ref=`.
 - `/<owner>/<repo>/tree`: Code's front page, README and all (`CodeHome`).
-- `/projects`: every project's issues as a board (`?view=list` for the list), the project chosen
-  in the picker at the top (`ProjectsPage`, `lib/board-page.ts`). Swimlanes, grouping, sorting and
-  filters are in the URL too.
-- `/projects/<path>`: a project's board, the same page at its scope. `/projects/<path>/overview` is
-  its status, plan, sub-projects and latest changes; the root's is the Overview.
-- `/issues/<path>.md`: an issue file, beside `/issues/<n>` for a database issue. `<path>` leaves out the root's `issues/` folder (`@githost/lib/record-page`); a root file's address is one segment, which `[n].astro` hands to the file's page.
-- `/record`, `/record/<path>`, `/board` and `/board/<path>` answer 301 to where they are now.
+- `/projects`: the Projects linked to the repository, then its project folders (`ProjectFolders`),
+  with New project folder for a writer.
+- `/projects/<path>`: a project folder's status, plan, sub-projects and latest changes, with a button
+  to the Project tied to it, or to the repository's Projects. The root's is the Overview.
+- `/record`, `/record/<path>` and `/projects/<path>/overview` answer 301 to where they are now.
 
-`/projects/<path>/overview` is always an overview, and `/projects/<path>/board` (the older board
-address) answers 301 to `/projects/<path>`. So a project folder named `board` or `overview` has its
-board one step down, at `/projects/<its path>/board`: `boardPath` adds it and `projectRoute` reads
-it back. Every other URL mirrors its folder, `projects/` twice included
-(`/projects/projects/maps`), so an address is predictable from the path.
+A project folder's address mirrors its path, `projects/` twice included
+(`/projects/projects/maps`), so it's predictable from the path.
 
 **Header menus.** The create menu (`createMenu()`) and avatar menu (`avatarMenu()`) in
 `lib/nav.ts` are registries: an entry has `enabled`, and is shown only when its page exists.
@@ -591,7 +586,7 @@ panel; then the viewer's own review. Each piece and why it is the way it is:
 | `MergeBox`                                         | the second landing: a head tinted in the verdict's color with a 20px headline in the state's words ("Review required", "Ready to merge"), a subline saying what's needed, then each requirement as a two-line row on a `.disc`, with the checks folded in as the last row (`ChecksSummary row`). Its state icon also ends the rail                                                                                                                                                                                                                                                                                                                               |
 | `ReviewForm`                                       | **Review**, the page's signature, below the merge panel: "Review on ‹sha›", then three equal answers, Approve, Request changes, Request a review (from someone else, in your place if yours was requested), each named by its effect, by the viewer's role (the author gets "Request a review": no choices, only whom to ask; a reader the reason, and that comments are still open). The sheet has a firmer edge and its head on `--bg-subtle`, so it reads as a different kind of surface, not a louder one. Keys A/R/K show on hover or focus. The act reads "Send", muted, until a choice is made, then names it in the primary: the one primary on the page |
 | `Composer`                                         | the comment box at the end. `quiet` makes Comment secondary when another act leads the view. Give it `here` (the issue or pull request) and it carries the reach line                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `Reach`                                            | the reach line under a comment box (Composer, the issue file's form): a row per agent the draft mentions, its state first, then when it will read the comment: after the step it's on, or woken. There's no choice to make, and it's the same whoever writes. It reads web's `GET /-/read/reach` once per completed mention; the words are `lib/reach.ts`                                                                                                                                                                                                                                                                                                        |
+| `Reach`                                            | the reach line under a comment box (Composer): a row per agent the draft mentions, its state first, then when it will read the comment: after the step it's on, or woken. There's no choice to make, and it's the same whoever writes. It reads web's `GET /-/read/reach` once per completed mention; the words are `lib/reach.ts`                                                                                                                                                                                                                                                                                                                               |
 | `Sidebar`                                          | one sticky sheet beside the conversation: diffstat, reviewers, who's in the conversation (users and agents side by side, with their kind), then assignees, labels and milestone with Edit at the heading's right                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 **StateLabel by kind.** The word defaults to the state (underscores become spaces); pass `label`
@@ -892,7 +887,7 @@ Each page's ceiling (the shell's 2 included), measured at the worst case:
 | `[owner]/[repo]/blob.astro`                     | 7       |
 | `[owner]/[repo]/commit/[oid].astro`             | 10      |
 | `[owner]/[repo]/commits.astro`                  | 8       |
-| `[owner]/[repo]/compare.astro`                  | 7       |
+| `[owner]/[repo]/compare.astro`                  | 18      |
 | `[owner]/[repo]/index.astro`                    | 11      |
 | `[owner]/[repo]/issues/[n].astro`               | 6       |
 | `[owner]/[repo]/issues/index.astro`             | 10      |

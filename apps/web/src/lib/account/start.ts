@@ -3,32 +3,19 @@
 // and the most it may spend. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //
-// Bounds, in subrequests: claudeHere 1; startPost at most 4 (the budget 2; the start 2).
+// Bounds, in subrequests: claudeHere 1; startPost at most 6 (the budget 2; where it runs 2; the start 2).
 
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { postedRunsOn } from "../runs-on";
 import { parseGoal, type Goal } from "../sessions";
-import { agentAct } from "./profile";
+import { choiceOf, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
+import { choosePlace } from "./place";
+import { agentAct, type Acted } from "./profile";
 
-/** "githost": its owner's containers. Otherwise a computer's id. */
-export const ON_GITHOST = "githost";
-
-/** The cookie that remembers where the viewer last started an agent: "githost" or a computer's id. */
+/** The cookie that remembers where the viewer last started an agent, as the form's value. */
 export const START_ON_COOKIE = "githost_start_on";
-
-/**
- * Whether this githost runs agents in its containers and, for one, whether its owner keeps a Claude credential for it.
- * `unsure`: the keys couldn't be read just now, so a start finds out.
- */
-export interface ClaudeHere {
-  readonly containers: boolean;
-  readonly credential:
-    | { readonly state: "kept" | "none" | "unsure" }
-    | { readonly state: "not-chosen"; readonly secret: string }
-    | null;
-}
 
 /** null where auth doesn't show it to the viewer, so the form offers computers only. */
 export async function claudeHere(
@@ -106,6 +93,8 @@ export type StartOutcome =
       readonly started: true;
       readonly session: string | null;
       readonly where: string;
+      /** How it went, for the session's page. */
+      readonly said: string;
     }
   | {
       readonly started: false;
@@ -126,6 +115,22 @@ export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
 /** The amount, as the button names it. */
 export const amountWords = (n: number): string =>
   Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
+
+/** What a start came to: where it is, and when it begins. */
+export function startedWords(
+  agent: string,
+  r: Pick<Acted, "place" | "overflowed" | "waits">,
+): string {
+  if (r.place === "codespace")
+    return r.overflowed === null
+      ? `Started. ${agent} starts on githost in a minute or so.`
+      : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
+  if (r.waits === "offline")
+    return `Its computer is offline. ${agent} starts if it connects within 15 minutes.`;
+  if (r.waits === "full")
+    return `Its computer is full. ${agent} starts when it has room.`;
+  return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
+}
 
 /**
  * The start form's POST: the budget, then the start. Throws what
@@ -169,13 +174,16 @@ export async function startPost(
   const goal: Goal | null | undefined = parseGoal(values.goal);
   if (goal === undefined)
     return refuse({
-      why: "An issue is owner/repo#12, an issue file owner/repo/path/to/issue.md, either with words after it; or say what it’s for in words, up to 2,000 characters.",
+      why: "An issue is owner/repo#12, with words after it if you like; or say what it’s for in words, up to 2,000 characters.",
       at: "goal",
     });
   const runsOn = postedRunsOn(form);
   if (runsOn.wrong !== null)
     return refuse({ why: `${runsOn.wrong}.`, at: "form" });
-  const onGithost = values.where === ON_GITHOST || values.where === "";
+  const where = values.where === "" ? ON_GITHOST : values.where;
+  const choice = choiceOf(where);
+  if (choice === null)
+    return refuse({ why: "Choose where it runs.", at: "form" });
   const didnt = (e: HttpError): StartOutcome =>
     refuse({
       why: `${to.agent} didn’t start: ${e.message.replace(/\.$/, "")}.`,
@@ -189,10 +197,21 @@ export async function startPost(
         kind: "fund",
         dollars: Math.round(more * 100) / 100,
       });
+    // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
+    // it has it for this one, which can name one place and no more.
+    const kept =
+      field("choose") !== "" && (await choosePlace(s, to.agent, choice));
+    if (!kept && choice.place !== "githost" && choice.runner === null)
+      return refuse({
+        why: `Only ${to.agent}’s owner can leave open which place it runs. Choose one computer, or githost.`,
+        at: "form",
+      });
+    // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
+    // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
+    const named = choice.place === "githost" ? ON_GITHOST : choice.runner;
     const r = await agentAct(s, to.agent, {
       kind: "start",
-      // "githost": the agent's own container, or auth's refusal saying why (no credential, none here).
-      runner: onGithost ? ON_GITHOST : values.where,
+      runner: kept ? null : named,
       goal,
       message: values.what === "" ? null : values.what,
       model: runsOn.model,
@@ -201,7 +220,8 @@ export async function startPost(
     return {
       started: true,
       session: r.session,
-      where: onGithost ? ON_GITHOST : values.where,
+      where,
+      said: startedWords(to.agent, r),
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;

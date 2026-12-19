@@ -961,6 +961,7 @@ function fakePitr(s: Sent): Answer | undefined {
   if (s.method !== "POST") return undefined;
   if (s.path === "/pitr/restart")
     return { status: 500, body: { message: "the session ended" } };
+  if (s.path === "/pitr/ended") return { status: 204, body: null };
   if (s.path !== "/pitr") return undefined;
   if (field(s.body, "bookmark") === "gone")
     return {
@@ -2591,7 +2592,12 @@ async function fakeTenant(
       status: 200,
       body: {
         reads: false,
-        named: [501, 502, 503, 504].map((repoId) => ({ repoId, statusId: 4 })),
+        named: [501, 502, 503, 504].map((repoId) => ({
+          repoId,
+          statusId: 4,
+          user: { emoji: null, expiresAt: null, limited: false, scope: null },
+        })),
+        open: null,
       } satisfies Status.Newest,
     };
   // What agents said they were on (statuses-ops.ts): mona/scout's one status.
@@ -2946,7 +2952,6 @@ const REPO_VIEW: Repo.View = {
   openPulls: 0,
   inside: false,
   record: false,
-  issueFiles: false,
   usage: null,
 };
 
@@ -3011,7 +3016,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
     include: [],
     exclude: [],
     branch: "project/{name}",
-    issues: "issues",
   },
   ref: "refs/heads/main",
   builtFrom: "a".repeat(40),
@@ -3042,7 +3046,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
   projectActivity: [],
   activityMore: false,
   workers: [],
-  issues: null,
 };
 
 /** The Repo's projects list: the root and one project below it, a page with more past it. */
@@ -3240,42 +3243,6 @@ async function fakeRepo(
     (s.path === "/record/projects" || s.path.startsWith("/record/projects?"))
   )
     return { status: 200, body: RECORD_PROJECTS };
-  // A project's schema and counts, as the Repo answers them; an unknown project's 404.
-  if (s.method === "GET" && s.path.startsWith("/record/schema"))
-    return s.path.includes("project=nowhere")
-      ? NOT_FOUND
-      : {
-          status: 200,
-          body: {
-            project: "",
-            source: "issues/schema.yaml",
-            text: "",
-            writeTo: "issues",
-            state: {
-              key: "state",
-              values: ["open", "closed"],
-              closed: "closed",
-            },
-            rank: "rank",
-            parent: "parent",
-            due: "due",
-            start: "start",
-            sums: [],
-            warnings: [],
-          } satisfies RecordPage.Schema,
-        };
-  if (s.method === "GET" && s.path.startsWith("/record/counts"))
-    return {
-      status: 200,
-      body: {
-        project: "web",
-        issues: 1,
-        keys: [],
-        keys_complete: true,
-        issues_complete: true,
-        pending: false,
-      } satisfies RecordPage.ValueCounts,
-    };
   if (s.method === "POST" && s.path === "/pulls")
     return { status: 201, body: COLLAB_FIXTURES.anAgentOpensAPull.answer };
   // An administrator's read of reclaim's state: what repo's route answers.
@@ -4141,6 +4108,7 @@ function fakeCi(s: Sent): Answer | undefined {
           linearHistory: false,
           forcePushes: false,
           deletions: false,
+          blockCreations: false,
           lock: false,
           conversationResolution: false,
           bypass: [],

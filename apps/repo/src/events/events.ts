@@ -97,7 +97,7 @@ type CollabEventType =
   | "issues.edited"
   | "issues.renamed"
   | "issues.closed"
-  // An issue file deleted (record-events.ts); `was` holds its last row, since nothing else does.
+  // Kept for the events already recorded, from when an issue could be a file and be deleted.
   | "issues.deleted"
   | "issues.reopened"
   | "issues.labeled"
@@ -235,6 +235,8 @@ interface EventBy {
    * another repository. A hook hears it as a stranger's, whoever the actor is.
    */
   readonly foreign?: boolean | undefined;
+  /** The repository's facts go to its Tenant with this event, on its row (Refs.Write.factsWithEvent). */
+  readonly facts?: boolean | undefined;
   /**
    * A push's: every path it changed between its old tip and its new one, when its writer knows them
    * all, so a register.ts's hook on other paths is never queued. Undefined: unknown. Never a

@@ -54,6 +54,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/budget (is )?spent|out of budget/i, "budget"],
   [/usage limit|weekly limit|hit your .*limit|rate limit/i, "limit"],
   [/not logged in|claude login/i, "credential"],
+  // The engine's keyRefused (agent-githost.ts), as a container starts.
+  [/refused this agent's Claude key/i, "key-refused"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -63,6 +65,7 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/every container is in use|no containers run here/i, "no-machine"],
   [/has used [\d,]+ minutes|minutes are used/i, "machine-minutes"],
   [/never started: no runner took it/i, "never-taken"],
+  [/machine stopped in the middle of its turn/i, "machine-stopped"],
   [
     /^lost: |stopped reporting|container (was ended|stopped)|stopped \d+ times in a row|ended on the runner|runner didn't answer|didn't finish stopping/i,
     "machine-lost",
@@ -84,18 +87,26 @@ const detailOf = (text: string): string | null => {
 const by = (who: string | null): string =>
   who === null || who === "" ? "" : " by " + who;
 
-/** The sentence for a cause, with who asked and whether githost is starting it again. */
+/**
+ * Where a session runs: `codespace` in githost's own container (GitHub's word), `computer` on a
+ * person's. Its sentences name it so, and say "its machine" where that isn't known.
+ */
+type Place = "codespace" | "computer";
+
+/** The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. */
 function sentence(
   cause: Cause,
   who: string | null,
   text: string,
   waking: boolean,
+  place: Place | null,
 ): string {
+  const its = "its " + (place ?? "machine");
   switch (cause) {
     case "stopped":
-      return "stopped" + by(who);
+      return "ended" + by(who);
     case "stop-unconfirmed":
-      return "stopped" + by(who) + "; its machine didn't confirm it";
+      return "ended" + by(who) + "; " + its + " didn't confirm it";
     case "retired":
       return "retired" + by(who);
     case "revoked":
@@ -110,8 +121,12 @@ function sentence(
         : "out of Claude usage, and no longer woken by itself";
     case "machine-lost":
       return waking
-        ? "lost contact with its machine; starting it again"
-        : "lost contact with its machine";
+        ? "lost contact with " + its + "; starting it again"
+        : "lost contact with " + its;
+    case "machine-stopped":
+      return waking
+        ? its + " stopped in the middle of its turn; starting it again"
+        : its + " kept stopping in the middle of its turn";
     case "fetch-failed":
       return "couldn't fetch its repository";
     case "role-unread":
@@ -123,11 +138,13 @@ function sentence(
     case "machine-minutes":
       return "its owner's machine minutes are used up";
     case "never-taken":
-      return "no machine picked it up";
+      return "couldn't start: its computer was off";
     case "credential":
-      return "its machine isn't signed in to Claude";
+      return its + " isn't signed in to Claude";
+    case "key-refused":
+      return "Claude refused its key: save a new one, then start it again";
     case "disk-full":
-      return "its machine's disk is full";
+      return its + "'s disk is full";
     case "memory-failed":
       return "couldn't restore or save its memory";
     case "turn-refused":
@@ -137,18 +154,18 @@ function sentence(
     case "harness-failed":
       return "stopped unexpectedly";
     case "wake-refused":
-      return "its machine wouldn't wake it";
+      return its + " wouldn't wake it";
     case "start-failed":
       return "couldn't start";
     case "closed":
-      return "closed on its machine";
+      return "closed on " + its;
     case "ended":
-      return "its session ended on its machine";
+      return "its session ended on " + its;
   }
 }
 
-/** The one act a failure told to a person asks: start it again, sign in, fund it, or look at billing. */
-type Act = "start" | "login" | "fund" | "billing";
+/** The one act a failure told to a person asks: start it again, sign in, fund it, look at billing, or at its sessions. */
+type Act = "start" | "login" | "fund" | "billing" | "look";
 
 /** A failure as a person is told it (a notice to whoever answers for the agent): its words and its act. */
 interface Told {
@@ -164,12 +181,15 @@ interface Told {
 /**
  * What a person is told of each cause, in words
  * without lease, container or machine in them. A Claude login and a spent budget are theirs to put
- * right; what githost failed at (no runner took it, contact lost) is githost's, said once in the
+ * right, and so is a computer that's off; what githost failed at (contact lost) is githost's, said once in the
  * line's own words. Which cause a moment is stays momentEnding's, read from the same table.
  */
 const TOLD: Readonly<Record<Cause, Told>> = {
   stopped: { words: null, act: "start" },
-  "stop-unconfirmed": { words: null, act: "start" },
+  "stop-unconfirmed": {
+    words: "was stopped, but may still be running: nothing confirmed it ended",
+    act: "look",
+  },
   retired: { words: null, act: "start" },
   revoked: { words: "its access was revoked", act: "start" },
   renewed: { words: null, act: "start" },
@@ -180,6 +200,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     act: "start",
   },
   "machine-lost": { words: null, act: "start" },
+  "machine-stopped": {
+    words: "kept stopping with its machine in the middle of its turn",
+    act: "start",
+  },
   "fetch-failed": {
     words: "couldn't fetch its repository",
     act: "start",
@@ -193,10 +217,18 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "has used up its owner's runner minutes",
     act: "billing",
   },
-  "never-taken": { words: null, act: "start" },
+  "never-taken": {
+    words: "couldn't start: its computer was off",
+    act: "start",
+  },
   credential: {
     words: "can't use your Claude login",
     act: "login",
+  },
+  "key-refused": {
+    words:
+      "couldn't start: Claude refused its key. Save a new one, then start it again",
+    act: "start",
   },
   "disk-full": { words: "ran out of disk space", act: "start" },
   "memory-failed": {
@@ -231,7 +263,8 @@ function nextOf(cause: Cause, waking: boolean): Next {
   return waking && !asked && next !== "fund" ? "wait" : next;
 }
 
-function ending(
+function endingAt(
+  place: Place | null,
   cause: Cause,
   who: string | null,
   text: string,
@@ -240,7 +273,7 @@ function ending(
 ): Ending {
   return {
     cause,
-    why: sentence(cause, who, text, waking),
+    why: sentence(cause, who, text, waking, place),
     until: cause === "limit" && waking ? until : null,
     detail: causeRow(cause).asked && text === "" ? null : detailOf(text),
     next: nextOf(cause, waking),
@@ -259,6 +292,8 @@ interface EndingFacts {
   readonly by: string | null;
   /** The cause its runner reported, when it did; null to read its text. */
   readonly cause?: string | null;
+  /** Where it runs (Session.View.place); left out or null where the reader doesn't know. */
+  readonly place?: Place | null | undefined;
 }
 
 /**
@@ -268,6 +303,7 @@ interface EndingFacts {
  */
 function endingOf(f: EndingFacts): Ending | null {
   const reported = isCause(f.cause) ? f.cause : null;
+  const ending = endingAt.bind(undefined, f.place ?? null);
   if (f.state === "ended") {
     const why = f.endedWhy ?? "";
     if (reported !== null)
@@ -336,8 +372,10 @@ function endedOf(
   endedWhy: string | null,
   endedBy: string | null,
   renewedBy: string | null,
+  place: Place | null,
 ): Ending | null {
   return endingOf({
+    place,
     state: "ended",
     endedWhy,
     wakeRefused: null,
@@ -372,6 +410,8 @@ interface MomentFacts {
  */
 function momentEnding(m: MomentFacts): Ending | null {
   const text = m.detail ?? "";
+  // A moment doesn't say where its session ran.
+  const ending = endingAt.bind(undefined, null);
   const fromText = (fallback: Cause, waking = false): Ending =>
     ending(causeOfText(text) ?? fallback, m.by, text, m.until, waking);
   if (m.moment === "waiting") return ending("limit", null, text, m.until, true);
@@ -408,7 +448,7 @@ function momentEnding(m: MomentFacts): Ending | null {
   }
 }
 
-export type { Act, Cause, Ending, EndingFacts, MomentFacts, Next, Told };
+export type { Act, Cause, Ending, EndingFacts, MomentFacts, Next, Place, Told };
 export {
   CAUSES,
   FOLD_AT,

@@ -8,6 +8,7 @@
 import { isBuiltinBot } from "@githost/directory/read";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
+import { rank, ROLES } from "../repo/actions.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/pulls/0001-pulls.sql";
@@ -155,8 +156,6 @@ type ReviewCommentRow = {
   readonly startLine: number | null;
   readonly startSide: string | null;
   readonly commitOid: string;
-  /** The pull's head, where it holds the code of `commitOid` (only issue commits apart); else null. */
-  readonly headNow: string | null;
   readonly originalCommitOid: string;
   readonly originalLine: number;
   readonly originalStartLine: number | null;
@@ -174,9 +173,6 @@ const COMMENT_COLUMNS =
   "comment_id AS commentId, number, review_id AS reviewId, author_id AS authorId, " +
   "author_owner_id AS authorOwnerId, author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, path, line, side, " +
   "start_line AS startLine, start_side AS startSide, commit_oid AS commitOid, " +
-  "(SELECT p.head_oid FROM pulls p WHERE p.number = review_comments.number AND p.code_oid = " +
-  ProvenanceSql.codeSql("review_comments.commit_oid") +
-  ") AS headNow, " +
   "original_commit_oid AS originalCommitOid, original_line AS originalLine, " +
   "original_start_line AS originalStartLine, diff_hunk AS diffHunk, in_reply_to AS inReplyTo, " +
   "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, " +
@@ -346,8 +342,7 @@ function fromCommentRow(
     startSide: sideOrNull(row.startSide),
     // The latest commit its line applies to (GitHub's commit_id): a comment on an issue since moved
     // the head and not the line. One whose line a push outdated stays where it was.
-    commitOid:
-      row.line === null ? row.commitOid : (row.headNow ?? row.commitOid),
+    commitOid: row.commitOid,
     originalCommitOid: row.originalCommitOid,
     originalLine: row.originalLine,
     originalStartLine: row.originalStartLine,
@@ -397,13 +392,12 @@ type PullInsert = {
 function insertPull(sql: SqlStorage, pull: PullInsert): void {
   sql
     .exec(
-      "INSERT INTO pulls (number, head_ref, head_oid, code_oid, head_repo_id, base_ref, base_oid, draft, " +
+      "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, draft, " +
         "maintainer_can_modify, waiting_on, act, topic) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
       pull.number,
       pull.head.ref,
       pull.head.oid,
-      ProvenanceSql.codeOf(sql, pull.head.oid),
       pull.head.repoId,
       pull.base.ref,
       pull.base.oid,
@@ -468,8 +462,8 @@ function updatePull(sql: SqlStorage, update: PullUpdate): void {
   const columns: string[] = [];
   const values: (string | number | null)[] = [];
   if (update.headOid !== undefined) {
-    columns.push("head_oid = ?", "code_oid = ?");
-    values.push(update.headOid, ProvenanceSql.codeOf(sql, update.headOid));
+    columns.push("head_oid = ?");
+    values.push(update.headOid);
   }
   if (update.headGoneAt !== undefined) {
     columns.push("head_gone_at = ?");
@@ -553,19 +547,6 @@ function updatePull(sql: SqlStorage, update: PullUpdate): void {
       update.number,
     )
     .toArray();
-}
-
-/**
- * The head follows a commit that stands for the same code (Refs.Write.standsFor): no new revision, so
- * what was decided at this one stands. Its size and mergeability are the new head's to compute.
- */
-function followHead(sql: SqlStorage, number: number, head: Repo.Oid): void {
-  sql.exec(
-    "UPDATE pulls SET head_oid = ?, commits = NULL, additions = NULL, deletions = NULL, " +
-      "changed_files = NULL, version = version + 1 WHERE number = ?",
-    head,
-    number,
-  );
 }
 
 function selectPullRow(sql: SqlStorage, number: number): PullRow | undefined {
@@ -880,11 +861,10 @@ function selectOpenPullsForHeads(
   const numbers = sql
     .exec<{ number: number }>(
       "SELECT p.number FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.head_repo_id = ? AND p.head_ref IN (" +
-        refs.map(() => "?").join(", ") +
-        ") AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
+        "WHERE p.head_repo_id = ? AND p.head_ref IN (SELECT value FROM json_each(?)) " +
+        "AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
       repoId,
-      ...refs,
+      JSON.stringify(refs),
       limit,
     )
     .toArray();
@@ -1399,7 +1379,22 @@ function selectReviews(
   };
 }
 
-/** The approvals and change requests standing at `revision`: (review, author) pairs. */
+/**
+ * A verdict (review `r`, given by act `a`) counts only if its giver had write access when they gave
+ * it. A reader's is kept and shown, and decides nothing. An act that names someone and holds no role is
+ * from before acts kept one, when only someone with write access could give a verdict (settleReview
+ * stores none without a role now), so it counts as theirs. The gate asks besides whether its giver can
+ * write still (merge-reviewers.ts).
+ * Asked of each reviewer's latest verdict, never to choose it: otherwise someone who approved as a
+ * writer, then asked for changes as a reader, would go back to approving.
+ */
+const COUNTS = `((a.role IS NULL AND a.account_id IS NOT NULL) OR a.role IN (${ROLES.filter(
+  (role) => rank(role) >= rank("write"),
+)
+  .map((role) => "'" + role + "'")
+  .join(", ")}))`;
+
+/** Each reviewer's latest approval or change request given at `revision`, of those that count (COUNTS). */
 function selectStanding(
   sql: SqlStorage,
   number: number,
@@ -1412,8 +1407,10 @@ function selectStanding(
 }[] {
   return sql
     .exec<{ reviewId: number; authorId: number; state: string; teams: string }>(
-      "SELECT review_id AS reviewId, author_id AS authorId, state, teams FROM reviews " +
-        "WHERE number = ? AND revision = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED') ORDER BY review_id",
+      "SELECT r.review_id AS reviewId, r.author_id AS authorId, r.state, r.teams " +
+        "FROM reviews r JOIN acts a ON a.id = r.act JOIN (SELECT MAX(review_id) AS id FROM reviews " +
+        "WHERE number = ? AND revision = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED') GROUP BY author_id) v " +
+        `ON r.review_id = v.id WHERE ${COUNTS} ORDER BY r.review_id`,
       number,
       revision,
     )
@@ -1424,6 +1421,7 @@ function selectStanding(
 /**
  * Each reviewer's latest verdict, the most recently changed first (a dismissal changes it), at
  * most `limit`: what the Tenant's review list keeps by reviewer, with the revision it was given at.
+ * Whether or not it counts: the list shows each reader only their own.
  */
 function selectLatestVerdicts(
   sql: SqlStorage,
@@ -1483,7 +1481,7 @@ const MAX_VERDICTS = 1000;
 
 /**
  * Whether one more reviewer's verdict would put pull `number` past MAX_VERDICTS reviewers the gate
- * weighs: `authorId` has none there yet, and MAX_VERDICTS others have (one bounded count).
+ * weighs: `authorId` has none there yet, and MAX_VERDICTS others have one that counts (COUNTS).
  */
 function verdictsFull(
   sql: SqlStorage,
@@ -1492,8 +1490,9 @@ function verdictsFull(
 ): boolean {
   const row = sql
     .exec<{ n: number; mine: number }>(
-      "SELECT count(DISTINCT author_id) AS n, count(CASE WHEN author_id = ? THEN 1 END) AS mine " +
-        "FROM reviews WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')",
+      "SELECT count(DISTINCT r.author_id) AS n, count(CASE WHEN r.author_id = ? THEN 1 END) AS mine " +
+        "FROM reviews r JOIN acts a ON a.id = r.act " +
+        `WHERE r.number = ? AND r.state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') AND ${COUNTS}`,
       authorId,
       number,
     )
@@ -1503,7 +1502,7 @@ function verdictsFull(
 
 /**
  * Each reviewer's latest verdict (approve, request changes, or a dismissal of either), at any
- * revision: the gate's input. At most one row per reviewer, and reviewers per pull are bounded by
+ * revision, of those that count (COUNTS): the gate's input. At most one row per reviewer, and reviewers per pull are bounded by
  * submitReview, so this is bounded work.
  */
 function selectVerdicts(
@@ -1533,7 +1532,7 @@ function selectVerdicts(
         "a.role_from AS roleFrom, a.role_from_login AS roleFromLogin, r.state, r.revision, r.teams " +
         "FROM reviews r JOIN acts a ON a.id = r.act JOIN (SELECT MAX(review_id) AS id FROM reviews " +
         "WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') GROUP BY author_id) v " +
-        "ON r.review_id = v.id ORDER BY r.author_id LIMIT ?",
+        `ON r.review_id = v.id WHERE ${COUNTS} ORDER BY r.author_id LIMIT ?`,
       number,
       MAX_VERDICTS + 1,
     )
@@ -1636,18 +1635,21 @@ function baseChangedSince(
   );
 }
 
+/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateReview(
   sql: SqlStorage,
   reviewId: number,
   state: string,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE reviews SET state = ?, body = ?, updated_at = ?, version = version + 1 WHERE review_id = ? RETURNING review_id",
+      "UPDATE reviews SET state = ?, body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE review_id = ? RETURNING review_id",
       state,
       body,
+      relation ?? null,
       now,
       reviewId,
     )
@@ -1928,16 +1930,19 @@ function selectRepoReviewComments(
   return selectCommentPage(sql, repoId, "1 = 1", [], after, limit, skip);
 }
 
+/** `relation`, as updateReview's. */
 function updateReviewCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE review_comments SET body = ?, updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE review_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
       body,
+      relation ?? null,
       now,
       commentId,
     )
@@ -2712,7 +2717,7 @@ function selectHeads(sql: SqlStorage, limit: number): Repo.Oid[] {
     .map((r) => r.oid);
 }
 
-/** The open pulls whose head has `oid`'s code, by number, at most `limit` (the pulls_code_oid index). */
+/** The open pulls whose head is `oid`, by number, at most `limit` (the pulls_head_oid index). */
 function selectOpenAtHead(
   sql: SqlStorage,
   oid: Repo.Oid,
@@ -2721,8 +2726,8 @@ function selectOpenAtHead(
   return sql
     .exec<{ number: number }>(
       "SELECT p.number FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.code_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY p.number LIMIT ?",
-      ProvenanceSql.codeOf(sql, oid),
+        "WHERE p.head_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY p.number LIMIT ?",
+      oid,
       limit,
     )
     .toArray()
@@ -2741,7 +2746,41 @@ function rebuildVerdicts(sql: SqlStorage): void {
   );
 }
 
+/** Open pull requests from `branch` of repository `repoId`, or into it, newest first. */
+function selectOpenAt(
+  sql: SqlStorage,
+  repoId: number,
+  branch: string,
+  limit: number,
+): {
+  readonly number: number;
+  readonly title: string;
+  readonly head_ref: string;
+  readonly base_ref: string;
+  readonly draft: number;
+}[] {
+  return sql
+    .exec<{
+      number: number;
+      title: string;
+      head_ref: string;
+      base_ref: string;
+      draft: number;
+    }>(
+      `SELECT p.number, i.title, p.head_ref, p.base_ref, p.draft
+       FROM pulls p JOIN issues i ON i.number = p.number
+       WHERE i.state = 'open' AND ((p.head_ref = ? AND p.head_repo_id = ?) OR p.base_ref = ?)
+       ORDER BY p.number DESC LIMIT ?`,
+      branch,
+      repoId,
+      branch,
+      limit,
+    )
+    .toArray();
+}
+
 export {
+  selectOpenAt,
   rebuildVerdicts,
   selectOpenRequestsOf,
   selectOpenRequestsOn,
@@ -2771,7 +2810,6 @@ export {
   VERSIONS_TABLE,
   nextId,
   insertPull as insert,
-  followHead,
   selectOpenProposal,
   selectAct,
   updatePull as update,

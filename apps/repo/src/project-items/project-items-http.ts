@@ -7,7 +7,7 @@ import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as IssuesTypes from "../issues/issues-types.ts";
 import * as Projects from "../projects/projects.ts";
-import * as RecordNumbers from "../record/record-numbers.ts";
+import { actingOf } from "../repo/acting.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -142,14 +142,55 @@ async function batchOf(request: Request): Promise<Projects.BatchJoin> {
   };
 }
 
-/** PUT's body: the item and its Status. */
-async function statusOf(request: Request): Promise<{
-  readonly itemId: number;
-  readonly status: ProjectItemsSql.ItemStatus;
-}> {
-  return itemStatusOf(await bodyOf(request));
+/**
+ * The issue closed as the person who set its Status, through the edit its Close button makes, so the
+ * rule for who may is the same one: `refused` when can() or the edit says they may not, with nothing
+ * changed. Null when there's nothing to close: not here, not that Project's item, a pull request, or
+ * closed already.
+ */
+async function autoClose(
+  access: Repo.ContextAccess,
+  number: number,
+  projectId: number,
+  now: number,
+): Promise<Projects.AutoClose | null> {
+  const { sql } = access.context;
+  const open = (): boolean => {
+    const row = IssuesSql.selectRow(sql, number);
+    return (
+      row !== undefined &&
+      row.isPull === 0 &&
+      row.state === "open" &&
+      ProjectItemsSql.memberships(sql, number, {
+        first: 1,
+        after: projectId - 1,
+      }).rows[0]?.projectId === projectId
+    );
+  };
+  if (!open()) return null;
+  try {
+    const acting = actingOf(access, await can(access, "issues:write"));
+    // As it is after can() asked: closed meanwhile, there's nothing to do.
+    if (!open()) return null;
+    IssuesOps.editIssue(
+      access,
+      acting,
+      {
+        number,
+        patch: { state: "closed", stateReason: "completed" },
+        mentions: [],
+      },
+      now,
+    );
+    return "closed";
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+      return "refused";
+    throw e;
+  }
 }
 
+/** PUT's body: the item and its Status. */
 function itemStatusOf(body: object): {
   readonly itemId: number;
   readonly status: ProjectItemsSql.ItemStatus;
@@ -222,17 +263,6 @@ async function routeProjectItems(
   switch (route.method + " " + route.path) {
     case "POST /project-items/:number(\\d+)": {
       const m = await membershipOf(request);
-      // An issue file isn't an item until it's imported as an issue: its front matter and an item's
-      // Status would disagree (projects-ux's wording, product-head agreed).
-      const file = RecordNumbers.fileAt(sql, number());
-      if (file !== undefined)
-        throw new HttpError({
-          status: 422,
-          type: "validation",
-          message:
-            file.path +
-            " is an issue file that isn't imported yet; once it is, add it as an issue",
-        });
       const answer = await can(
         access,
         IssuesSql.selectRow(sql, number())?.isPull === 1
@@ -306,7 +336,6 @@ async function routeProjectItems(
         const row = IssuesSql.selectRow(sql, x.number);
         if (
           row === undefined ||
-          RecordNumbers.fileAt(sql, x.number) !== undefined ||
           !(await may(row.isPull === 1 ? "pulls:read" : "issues:read"))
         )
           unreadable.push(x.number);
@@ -374,14 +403,21 @@ async function routeProjectItems(
       return new Response(null, { status: 204 });
     }
     case "PUT /project-items/:number(\\d+)/:projectId(\\d+)": {
-      const told = await statusOf(request);
+      const body = await bodyOf(request);
+      const told = itemStatusOf(body);
+      const close = "close" in body && body.close === true;
       storage.transactionSync(() => {
         ProjectItemsSql.rejoin(sql, number(), {
           projectId: idParam(params, "projectId"),
           ...told,
         });
       });
-      return new Response(null, { status: 204 });
+      const answer: Projects.StatusTold = {
+        autoClose: close
+          ? await autoClose(access, number(), idParam(params, "projectId"), now)
+          : null,
+      };
+      return json(answer);
     }
     case "DELETE /project-items/:number(\\d+)/:projectId(\\d+)": {
       const projectId = idParam(params, "projectId");

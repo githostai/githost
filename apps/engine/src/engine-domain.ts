@@ -2038,6 +2038,15 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         message:
           "A tail is built beyond one or two of this repository's covers",
       });
+    const most = field("most");
+    if (
+      most !== undefined &&
+      (typeof most !== "number" || !Number.isSafeInteger(most) || most < 0)
+    )
+      throw new HttpError({
+        status: 400,
+        message: "A tail's most is a number of bytes",
+      });
     const egress = await this.egressFor(v, false);
     const headers = new Headers({
       "content-type": "application/json",
@@ -2054,6 +2063,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         wants,
         haves,
         exclude,
+        most,
         egress_grants: Object.fromEntries(egress.grants),
       }),
     );
@@ -2285,7 +2295,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     // the platform refuses is a 503 with Retry-After.
     await readyOrRefused(this.starts, c, this.plan(c));
     // The secret the running Container was started with: derived from the key that was first in the
-    // ring then, which after a rotation's switch is still there, second (scripts/selfhost/rotate-key.ts).
+    // ring then, if the ring still has it.
     headers.set("x-githost-secret", await this.inbound());
     this.quiesce.begin();
     let res: Response;

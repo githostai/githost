@@ -30,7 +30,6 @@ import { recorded } from "../repo/acting.ts";
 import { matchesAny } from "../repo/patterns.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
@@ -557,7 +556,7 @@ function dismissApprovals(
       "base",
       now,
     );
-    PullsSql.updateReview(sql, r.reviewId, "DISMISSED", r.body, now);
+    PullsSql.updateReview(sql, r.reviewId, "DISMISSED", r.body, undefined, now);
   }
   decide(access, row.number);
 }
@@ -733,6 +732,8 @@ interface HeadMove {
   readonly forced: boolean;
   /** The act that moved it: a CI job's too, which `by` isn't. */
   readonly act: Acts.Def;
+  /** False: the new head has no workflow file (Refs.Command.workflows), so its event starts no run of it. */
+  readonly workflows?: boolean | undefined;
   /**
    * It changes files its pusher's credential or grant leaves out, or whose paths weren't read. A
    * proposal's alone: a branch's push of any is refused.
@@ -800,11 +801,13 @@ function moveHead(
           stale.reviewId,
           "DISMISSED",
           stale.body,
+          undefined,
           now,
         );
       }
     // The feed's synchronize names the revision the push made ("revision N").
     const pushed = { before: row.headOid, after: move.head };
+    const none = move.workflows === false ? { workflows: false } : {};
     const event = move.forced ? "head_ref_force_pushed" : "head_ref_pushed";
     // The timeline's row. A head that stays put (only the base moved) has none.
     if (row.headOid !== move.head)
@@ -821,7 +824,7 @@ function moveHead(
         by,
         "pulls.synchronized",
         pullSubject(move.number),
-        { event, ...pushed, revision },
+        { event, ...pushed, revision, ...none },
         now,
       );
     else
@@ -830,27 +833,12 @@ function moveHead(
         by,
         "pulls.synchronized",
         pullSubject(move.number),
-        { ...pushed, revision },
+        { ...pushed, revision, ...none },
         now,
       );
     touch(access, move.number, now);
     refreshWaiting(access, move.number);
   });
-}
-
-/**
- * The head gained a commit that changes no code (Refs.Write.standsFor): the pull follows it at the
- * same revision, so its reviews and its decision stand. No event: the issue's own says what happened.
- */
-function followHead(
-  access: Repo.ContextAccess,
-  number: number,
-  head: Repo.Oid,
-  now: number,
-): void {
-  PullsSql.followHead(access.context.sql, number, head);
-  if (!refreshWaiting(access, number))
-    ReplicationOps.recordReview(access.context, number, now);
 }
 
 /**
@@ -1253,10 +1241,7 @@ function decide(access: Repo.ContextAccess, number: number): void {
     number,
     row.revision,
   );
-  // The latest verdict per reviewer counts.
-  const latest = new Map<number, string>();
-  for (const r of standing) latest.set(r.authorId, r.state);
-  const states = [...latest.values()];
+  const states = standing.map((r) => r.state);
   const decision = states.includes("CHANGES_REQUESTED")
     ? "changes_requested"
     : states.includes("APPROVED")
@@ -1407,6 +1392,9 @@ function settleReview(
   now: number,
 ): void {
   const { sql } = access.context;
+  // can() gives every act a role; one without would read as given when only writers could (COUNTS).
+  if (state !== "COMMENTED" && acting.act.role === null)
+    forbidden("a verdict needs a role on this repository");
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);
@@ -1420,9 +1408,10 @@ function settleReview(
     body,
     // A review of an older head counts at that head's revision, so it never decides the current one
     // (0 for a head no revision recorded).
-    revision: ProvenanceSql.sameCode(sql, commitOid, row.headOid)
-      ? row.revision
-      : (PullsSql.selectRevisionOf(sql, row.number, commitOid) ?? 0),
+    revision:
+      commitOid === row.headOid
+        ? row.revision
+        : (PullsSql.selectRevisionOf(sql, row.number, commitOid) ?? 0),
     commitOid,
     teams,
     act: acting.act,
@@ -1911,7 +1900,14 @@ function editReview(
         "edit",
         now,
       );
-      PullsSql.updateReview(context.sql, reviewId, r.state, text, now);
+      PullsSql.updateReview(
+        context.sql,
+        reviewId,
+        r.state,
+        text,
+        acting.relation,
+        now,
+      );
       IssuesOps.emit(
         access,
         acting,
@@ -1954,7 +1950,14 @@ function dismissReview(
       "dismiss",
       now,
     );
-    PullsSql.updateReview(context.sql, reviewId, "DISMISSED", r.body, now);
+    PullsSql.updateReview(
+      context.sql,
+      reviewId,
+      "DISMISSED",
+      r.body,
+      undefined,
+      now,
+    );
     decide(access, number);
     happened(
       access,
@@ -1992,7 +1995,7 @@ function commentOnLine(
     if (
       comment.inReplyTo === undefined &&
       comment.commitOid !== undefined &&
-      !ProvenanceSql.sameCode(context.sql, comment.commitOid, row.headOid)
+      comment.commitOid !== row.headOid
     )
       conflict(
         "the head has moved since this diff was read: reload it and comment on the new head",
@@ -2160,6 +2163,7 @@ function editLineComment(
         context.sql,
         commentId,
         text,
+        IssuesOps.rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
       IssuesOps.emit(
@@ -2495,6 +2499,7 @@ function restoreVersion(
         id,
         typeof state === "string" ? state : r.state,
         typeof body === "string" ? body : r.body,
+        r.authorId === acting.actor.accountId ? acting.relation : undefined,
         now,
       );
       decide(access, number);
@@ -2523,7 +2528,13 @@ function restoreVersion(
       if (row.deletedAt !== null)
         PullsSql.markReviewCommentDeleted(sql, id, null, null);
       if (typeof prior === "string")
-        PullsSql.updateReviewCommentBody(sql, id, prior, now);
+        PullsSql.updateReviewCommentBody(
+          sql,
+          id,
+          prior,
+          IssuesOps.rewriting(acting, row.authorId),
+          now,
+        );
       IssuesOps.emit(
         access,
         acting,
@@ -2963,7 +2974,6 @@ export {
   editPull,
   mayJudge,
   moveHead,
-  followHead,
   recordFacts,
   turnAt,
   markHeadGone,

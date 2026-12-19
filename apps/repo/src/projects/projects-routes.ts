@@ -50,10 +50,11 @@ const MAX_STANDING_REPOS: typeof Projects.MAX_STANDING_REPOS = 1000;
 const PAGE_ROWS = 5000;
 /**
  * The rows a Project holds at its limits: each item with a value in every field, its kept-from-archive
- * row and its number, and 10,000 for the small tables (fields, their options and iterations, views,
- * collaborators, workflows, charts, auto-adds).
+ * row and its number, four rows of its burn-up history (added, closed, reopened, closed: an allowance,
+ * since nothing caps how often one is reopened), and 10,000 for the small tables (fields, their options
+ * and iterations, views, collaborators, workflows, charts, auto-adds).
  */
-const PROJECT_ROWS = MAX_ITEMS * (MAX_FIELDS + 3) + 10_000;
+const PROJECT_ROWS = MAX_ITEMS * (MAX_FIELDS + 7) + 10_000;
 /** Rows one written row costs at most, its indexes' entries counted: an item and its three indexes. */
 const PER_ROW = 4;
 /** The accounts its rows can name: each item's creator, author and at most 10 assignees. */
@@ -280,7 +281,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 5,
     summary:
-      "Projects.ItemAdd (a writer's, for an issue or pull request the caller reads) → 201 the item, or the one it already is. 422 for an issue file. The Tenant (1), the Repo's POST /project-items/:n, which reads the issue and records the membership (1), the directory's logins (1), its counts (1), its Repo told the Status the \"Item added\" workflow set (1). One it already is: the Tenant (1), the Repo's GET /issues/:n (1).",
+      "Projects.ItemAdd (a writer's, for an issue or pull request the caller reads) → 201 the item, or the one it already is. The Tenant (1), the Repo's POST /project-items/:n, which reads the issue and records the membership (1), the directory's logins (1), its counts (1), its Repo told the Status the \"Item added\" workflow set (1). One it already is: the Tenant (1), the Repo's GET /issues/:n (1).",
   },
   {
     aspect: "projects",
@@ -290,8 +291,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts (1).",
-    // §4's figure: the items counted on the Project's row, so a draft costs the same at any size.
-    rows: { read: 40, written: 15 },
+    // §4's figure: the items counted on the Project's row, so a draft costs the same at any size. Its
+    // burn-up row (item_states and its index) is an allowance in both: 4 read, 2 written.
+    rows: { read: 44, written: 17 },
   },
   {
     aspect: "projects",
@@ -337,6 +339,19 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Projects.Insights: GitHub's Insights (current charts), one chart drawn from the items (`chart`, a saved chart's number, else the first or the default by Status), with unsaved `layout`, `xField`, `groupField`, `sumField` (empty: none) and `filter`; and every saved chart. Redacted before filtering. The Tenant (1), whatever the items.",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/insights/burnup",
+    accepts: READ,
+    subrequests: 1,
+    summary:
+      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max), through `filter`; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), whatever the items.",
+    // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
+    // the Project, its fields and the caller's role. The open items' copy is kept warm, as the
+    // Project page's is (its first read after a wake reads them whole). Estimated from the query.
+    rows: { read: 5_200, written: 0 },
   },
   {
     aspect: "projects",

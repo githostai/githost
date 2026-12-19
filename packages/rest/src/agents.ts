@@ -22,6 +22,8 @@ import { simpleUser } from "@githost/github-shapes/users";
 import { iso, textOrNull } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
 import type { Caps } from "@githost/lib/ratelimit";
+import * as Place from "@githost/auth/place";
+import * as PlaceClient from "@githost/auth/place-client";
 import { setRateCaps } from "@githost/auth/ratelimit-client";
 import * as Tenant from "@githost/repo/tenant";
 import { invalid } from "./body.ts";
@@ -46,6 +48,7 @@ export const BOUNDS = {
   revokeOwnAgent: 3,
   restoreOwnAgent: 3,
   capOwnAgent: 3,
+  placeOwnAgent: 3,
 } as const;
 
 /** An agent's owner as its shape names it. */
@@ -343,6 +346,57 @@ export async function capOwnAgent(
     { caps },
   );
   return ownerCapsShape(key.login, view.caps);
+}
+
+/**
+ * Where an owner has an agent run, from a body's `runs_on`: `{"place", "runner"?}`, or null to take the
+ * choice back. The place is "computer", "githost" or "computer-or-githost"; `runner`, one computer's id,
+ * left out for any of the owner's.
+ */
+export function placeOfBody(runsOn: unknown): Place.Choice | null {
+  if (runsOn === null) return null;
+  if (typeof runsOn !== "object" || Array.isArray(runsOn))
+    throw invalidCaps("runs_on must be {place, runner} or null");
+  const given = new Map<string, unknown>(Object.entries(runsOn));
+  for (const name of given.keys())
+    if (name !== "place" && name !== "runner")
+      throw invalidCaps("runs_on has no field " + name + "; use place, runner");
+  const place = given.get("place");
+  const runner = given.get("runner") ?? null;
+  if (!Place.is(place))
+    throw invalidCaps(
+      "runs_on.place must be one of " + Place.PLACES.join(", "),
+    );
+  if (runner !== null && typeof runner !== "string")
+    throw invalidCaps("runs_on.runner must be a computer's id, or null");
+  return { place, runner };
+}
+
+/** Where an agent runs, as the API answers it: what's chosen for it, and what a start goes by. */
+export const placeShape = (login: string, view: Place.View) => ({
+  login,
+  runs_on: view.chosen,
+  runs_on_now: view.holds,
+});
+
+/**
+ * `PATCH /user/agents/:login {runs_on}`: where one of an owner's agents runs, from its next start. Its
+ * owner's Account decides. Calls: ownAgent (2), auth's PUT /places/:agentId (1).
+ */
+export async function placeOwnAgent(
+  deps: Deps,
+  login: string,
+  runsOn: unknown,
+) {
+  const choice = placeOfBody(runsOn);
+  const { key } = await ownAgent(deps, login);
+  const view = await PlaceClient.set(
+    deps.auth,
+    { accountId: key.ownerId },
+    key.accountId,
+    choice,
+  );
+  return placeShape(key.login, view);
 }
 
 // ---- The listing (MECHANISMS.md §1, "Reading agents as a team")

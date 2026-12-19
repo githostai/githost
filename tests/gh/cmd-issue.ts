@@ -141,6 +141,14 @@ export default async function issue(t: GhCtx) {
       eq(await list(`nothing-${R}`), [], "a word nobody wrote");
     },
   );
+  await check(
+    "gh issue status: what's assigned, mentions and is by me",
+    async () => {
+      const r = await gina.gh(["issue", "status", "-R", full]);
+      const mine = r.stdout.split("Issues opened by you")[1] ?? "";
+      expect(mine.includes("First from gh"), `status:\n${r.stdout}`);
+    },
+  );
   await check("gh issue view: title, state, body", async () => {
     const r = await gina.gh(["issue", "view", String(n), "-R", full]);
     expect(
@@ -355,9 +363,12 @@ export default async function issue(t: GhCtx) {
       );
       const set = async (...ids: string[]): Promise<void> => {
         await call(
-          `mutation($i:ID!){updateIssue(input:{id:$i,assigneeIds:${JSON.stringify(ids)}}){issue{id}}}`,
+          "mutation($i:ID!,$a:[ID!]){updateIssue(input:{id:$i,assigneeIds:$a}){issue{id}}}",
           "-f",
           `i=${repository.issue.id}`,
+          ...(ids.length > 0
+            ? ids.flatMap((id) => ["-f", `a[]=${id}`])
+            : ["-F", "a[]"]),
         );
       };
       await set(me.id);

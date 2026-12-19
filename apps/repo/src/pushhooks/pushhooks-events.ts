@@ -38,6 +38,7 @@ import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import type * as Events from "../events/events.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import * as PullsSql from "../pulls/pulls-sql.ts";
 import { ZERO_OID } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
@@ -134,31 +135,18 @@ function movedBy(ev: Events.Val): Moved | null {
 function pullsOf(context: Repo.Context, ref: string): PushedPull[] {
   if (!ref.startsWith(HEADS)) return [];
   const branch = ref.slice(HEADS.length);
-  return context.sql
-    .exec<{
-      number: number;
-      title: string;
-      head_ref: string;
-      base_ref: string;
-      draft: number;
-    }>(
-      `SELECT p.number, i.title, p.head_ref, p.base_ref, p.draft
-       FROM pulls p JOIN issues i ON i.number = p.number
-       WHERE i.state = 'open' AND ((p.head_ref = ? AND p.head_repo_id = ?) OR p.base_ref = ?)
-       ORDER BY p.number DESC LIMIT ?`,
-      branch,
-      context.entity.repoId,
-      branch,
-      PUSHED_PULLS,
-    )
-    .toArray()
-    .map((p) => ({
-      number: p.number,
-      title: p.title,
-      head: p.head_ref,
-      base: p.base_ref,
-      draft: p.draft === 1,
-    }));
+  return PullsSql.selectOpenAt(
+    context.sql,
+    context.entity.repoId,
+    branch,
+    PUSHED_PULLS,
+  ).map((p) => ({
+    number: p.number,
+    title: p.title,
+    head: p.head_ref,
+    base: p.base_ref,
+    draft: p.draft === 1,
+  }));
 }
 
 interface Changed {
@@ -343,16 +331,6 @@ function isDraft(ev: Events.Val): boolean {
   );
 }
 
-/**
- * What a hook's limits are counted over past this event: all of one commit's builds, or all that one
- * push did to issue files (record-events.ts); null: this event alone.
- */
-function causeOf(ev: Events.Val, about: About): string | null {
-  if (about.build !== null) return `build:${about.build}`;
-  const { push } = ev.payload;
-  return typeof push === "string" ? `push:${push}` : null;
-}
-
 /** pushhooks/event: never lets a throw out. */
 async function receiveEvent(
   access: Repo.ContextAccess,
@@ -490,9 +468,6 @@ async function receiveEvent(
       runs.map((r) => ({ ...of, ...r, bundle })),
       now,
     );
-    const tally = PushHooksEffects.tallyOf(
-      about === null ? null : causeOf(e.ev, about),
-    );
     for (const [i, r] of runs.entries()) {
       const run = seqs[i];
       if (run === undefined || about === null) continue;
@@ -517,9 +492,8 @@ async function receiveEvent(
                 subject: { type: "ref", id: of.ref },
                 by: { accountId: e.by.accountId, login: sender },
               },
-              // A push, or an issue file's change someone pushed: it came in a commit, whose author
-              // line names anyone. One githost committed for an API or MCP act is theirs alone.
-              brought: moved !== null || e.ev.payload["pushed"] === true,
+              // A push: it came in commits, whose author lines name anyone.
+              brought: moved !== null,
             },
             landing,
             now,
@@ -538,7 +512,7 @@ async function receiveEvent(
           landing,
           by: m.act,
         },
-        tally,
+        about.build,
         now,
       );
     }
@@ -556,6 +530,9 @@ const eventPolicies: Queue.Policies<EventMessage> = {
     // A push: the body 3, its changed paths 1, the other work's pushers' logins 1 (a hook with
     // `work: true`, when there's work), the leaf 1.
     cost: 6,
+    // At most 64 hooks (MAX_MATCHERS) hear it: each a run, what it asked for and its start queued, and
+    // its count; with the event's body, and for `work` the open branches' rows.
+    rows: { read: 700, written: 600 },
   },
 };
 

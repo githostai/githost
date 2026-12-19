@@ -660,10 +660,6 @@ async function commitFiles(
             },
           };
         }
-        const under =
-          req.noCode === true && tip !== null
-            ? (ProvenanceSql.standsFor(sql, tip) ?? { oid: tip, since: 0 })
-            : undefined;
         const write: Refs.Write = {
           // githost commits an issue's file for someone who can't push here, as what they are here.
           act: {
@@ -680,10 +676,6 @@ async function commitFiles(
           ...(parent === null || visibleAmong(context, [parent]).has(parent)
             ? { visibleOnly: true }
             : {}),
-          ...(req.as === undefined ? {} : { as: req.as }),
-          ...(under === undefined
-            ? {}
-            : { standsFor: { oid: under.oid, since: under.since + 1 } }),
         };
         const command: Refs.Command = {
           name: ref,
@@ -761,7 +753,6 @@ async function commitFiles(
               session: write.session,
               kind: Acts.kindOf(write.act),
               chain: [...write.act.chain],
-              ...(req.as === undefined ? {} : { as: req.as }),
             },
           },
           at,
@@ -874,7 +865,12 @@ function hold(
     startedAt: now,
   };
   context.storage.transactionSync(() => {
-    if (prior !== undefined) PacksSql.takeReceive(context.sql, prior.id);
+    // Its last try's receive expired, which released the reservation: this pack would go uncounted.
+    if (
+      prior !== undefined &&
+      PacksSql.takeReceive(context.sql, prior.id) === undefined
+    )
+      fail(409, "conflict", "this took too long; try it again");
     PacksSql.insertReceive(context.sql, receive);
     QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
       context.sql,

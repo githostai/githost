@@ -21,7 +21,6 @@ import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Protection from "../protection/protection.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -321,6 +320,8 @@ function said(
 interface Enterer {
   readonly acting: Issues.Acting;
   readonly bypass: boolean;
+  /** The pull's reviewers, as the Tenant just answered (merge-reviewers.ts). */
+  readonly reviewers: Merge.Reviewers;
 }
 
 /**
@@ -357,10 +358,7 @@ function enqueue(
       fail(422, "validation", "this pull request is already merged");
     if (issue?.state !== "open")
       fail(422, "validation", "this pull request is closed");
-    if (
-      ask.expectedHead !== undefined &&
-      !ProvenanceSql.sameCode(sql, ask.expectedHead, pull.headOid)
-    )
+    if (ask.expectedHead !== undefined && ask.expectedHead !== pull.headOid)
       fail(
         409,
         "conflict",
@@ -386,7 +384,7 @@ function enqueue(
       );
     const gate = MergeOps.gate(
       access,
-      { acting: by.acting, bypass: by.bypass },
+      { acting: by.acting, bypass: by.bypass, reviewers: by.reviewers },
       number,
     );
     const blockers = gate.blockers.filter((b) => !QUEUE_DECIDES.has(b.rule));
@@ -1181,7 +1179,11 @@ function landOne(
   // Judged as the enqueuer, with the role and bypass MergePath's can() answered just now.
   const blockers = MergeOps.gate(
     access,
-    { acting: verdict.acting, bypass: verdict.bypass },
+    {
+      acting: verdict.acting,
+      bypass: verdict.bypass,
+      reviewers: verdict.reviewers,
+    },
     e.number,
   ).blockers.filter((b) => !LANDING_SKIPS.has(b.rule));
   // Code owners not worked out for the base's new tip yet (the entry ahead just landed): the first
@@ -1313,30 +1315,6 @@ function headMoved(
 }
 
 /**
- * Pull `number`'s head gained an issue or a comment and no code: its approvals, checks, auto-merge
- * and place in the queue stay. Its group, if it has one, is built again on the new
- * head: landing the old one would leave the comment off the base.
- */
-function headFollowed(
-  access: Repo.ContextAccess,
-  path: Path.Path,
-  number: number,
-  head: Repo.Oid,
-  now: number,
-): void {
-  access.context.storage.transactionSync(() => {
-    const { sql } = access.context;
-    PullsOps.followHead(access, number, head, now);
-    MergeOps.requestCompute(access, number, now);
-    const e = MergeQueueSql.selectEntry(sql, number);
-    if (e === undefined) return;
-    MergeQueueSql.setHead(sql, number, head);
-    invalidateFrom(access, path, e.base, e.seq, now);
-    schedule(access, e.base, now);
-  });
-}
-
-/**
  * A ref write moved branch `branch` (RefsOps.apply, in its transaction): each open pull headed there
  * follows it (headMoved), at most PullsOps.MAX_TRACKING, the most a branch may head. The comments
  * the push outdates wait for the engine's paths, one pulls/outdate message for them all. A deleted
@@ -1364,11 +1342,6 @@ function pushedHead(
     if (follows !== null && !follows.has(number)) continue;
     const row = PullsSql.selectRow(sql, number);
     if (row === undefined || row.headOid === push.after) continue;
-    if (push.quiet === true && row.headOid === push.before) {
-      headFollowed(access, path, number, push.after, now);
-      moved.push(number);
-      continue;
-    }
     headMoved(
       access,
       path,
@@ -1379,6 +1352,7 @@ function pushedHead(
         base: row.baseOid,
         forced: push.forced,
         act: push.act,
+        workflows: push.workflows,
         pastPaths: false,
         changedPaths: [],
         keepApprovals:

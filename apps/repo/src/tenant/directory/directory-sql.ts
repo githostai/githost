@@ -313,11 +313,11 @@ function repoPage(sql: SqlStorage, q: RepoPageQuery): ListedRow[] {
   }
   if (q.repoIds !== null) {
     if (q.repoIds.length === 0 && !q.orPublic) return [];
-    const among = "r.repo_id IN (" + q.repoIds.map(() => "?").join(", ") + ")";
+    const among = "r.repo_id IN (SELECT value FROM json_each(?))";
     where.push(
       q.orPublic ? "(r.visibility = 'public' OR " + among + ")" : among,
     );
-    args.push(...q.repoIds);
+    args.push(JSON.stringify(q.repoIds));
   }
   const order = desc ? " DESC" : "";
   return sql
