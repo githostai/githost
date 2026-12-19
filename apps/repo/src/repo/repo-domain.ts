@@ -350,6 +350,7 @@ class RepoDomain extends DurableObject<Env> {
         // goes last (backend-domain), the alarm and the queue with it.
         await this.ctx.storage.deleteAll();
         QueueOps.forget(context);
+        RefsSql.forget(context.sql);
         this.context = undefined;
         this.schema.forget();
       } else await QueueOps.scheduleNextAlarm(context, Date.now());
