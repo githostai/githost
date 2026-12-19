@@ -89,6 +89,7 @@ const auditPolicies: Queue.Policies<AuditMessage> = {
     why: "The copies wait in audit_out until the home Tenant has them, and nothing else sends them. The receiver never throws: a failed call queues its own successor with backoff. Sent twice, the Tenant keeps one.",
     // The Tenant's one call.
     cost: 1,
+    rows: { read: 40, written: 7 },
   },
 };
 

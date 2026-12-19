@@ -34,8 +34,9 @@
 //!   (walls.rs); exits 2 to refuse it.
 //! - `githostd token --socket <path> --session <nonce>`: the session's MCP `headersHelper`.
 //!
-//! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githostd`) holds config.json, runner-token,
-//! state.json, records.jsonl, sessions/<id>/{settings,mcp}.json and, by default, agents/<login>/.
+//! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githost-runner`, and `~/.githostd` in a container)
+//! holds config.json, runner-token, state.json, records.jsonl, sessions/<id>/{settings,mcp}.json and, by
+//! default, agents/<login>/.
 
 use githostd::{api, config, helper, runner};
 use std::path::PathBuf;
@@ -118,7 +119,7 @@ fn browsers(home: &std::path::Path) {
                 }
                 c.wait()
             });
-            eprintln!("githostd: the browsers ended ({ended:?}); starting them again");
+            eprintln!("githost-runner: the browsers ended ({ended:?}); starting them again");
             // One that ends at once (a broken image) is tried each minute, not in a loop.
             if started.elapsed() < std::time::Duration::from_secs(10) {
                 std::thread::sleep(std::time::Duration::from_secs(60));
@@ -130,7 +131,7 @@ fn browsers(home: &std::path::Path) {
 }
 
 fn die(m: impl std::fmt::Display) -> ! {
-    eprintln!("githostd: {m}");
+    eprintln!("githost-runner: {m}");
     std::process::exit(2)
 }
 
@@ -166,8 +167,8 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     let _lock = match githostd::util::lock_home(home) {
         Ok(Some(l)) => l,
         Ok(None) => die(format!(
-            "githostd is running with {}. Stop it first (Ctrl-C where it runs, or the service that \
-             starts it), then run `githostd leave` again",
+            "githost-runner is running with {}. Stop it first (Ctrl-C where it runs, or the service that \
+             starts it), then run `githost-runner leave` again",
             home.display()
         )),
         Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
@@ -216,15 +217,15 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             eprintln!("  - {u}");
         }
         eprintln!(
-            "\nThis computer is still on githost, and nothing of githostd's was taken off it. Push \
-             that work to githost from each folder above, then run `githostd leave` again. Or run \
-             `githostd leave --without-saving` to leave it where it is and go anyway."
+            "\nThis computer is still on githost, and nothing of githost-runner's was taken off it. Push \
+             that work to githost from each folder above, then run `githost-runner leave` again. Or run \
+             `githost-runner leave --without-saving` to leave it where it is and go anyway."
         );
         std::process::exit(1);
     }
     if let Err(e) = &left.told {
         eprintln!(
-            "githostd: githost didn't hear that these sessions ended ({e}); taking the computer \
+            "githost-runner: githost didn't hear that these sessions ended ({e}); taking the computer \
              off ends them there too"
         );
     }
@@ -238,13 +239,13 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         Err(e) if !without_saving => {
             eprintln!(
                 "\nNot leaving: couldn't take this computer off githost ({e}).\nIts sessions are \
-                 ended, and nothing of githostd's was taken off it. Run `githostd leave` again once \
-                 {host} can be reached. Or run `githostd leave --without-saving`, which leaves \
+                 ended, and nothing of githost-runner's was taken off it. Run `githost-runner leave` again once \
+                 {host} can be reached. Or run `githost-runner leave --without-saving`, which leaves \
                  without telling githost, then remove the computer at {computers}."
             );
             std::process::exit(1);
         }
-        Err(e) => eprintln!("githostd: couldn't take this computer off githost ({e})"),
+        Err(e) => eprintln!("githost-runner: couldn't take this computer off githost ({e})"),
     }
 
     // What githostd put on the computer, but the agents' folders.
@@ -260,7 +261,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         ),
         Ok(githostd::trust::Outcome::Already) => {}
         Err(e) => eprintln!(
-            "githostd: couldn't take back Claude Code's trust of {}: {e}",
+            "githost-runner: couldn't take back Claude Code's trust of {}: {e}",
             root.display()
         ),
     }
@@ -281,7 +282,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     }
     // Where, never a command: the agents' folder is the person's to set, and may be one of their own.
     println!(
-        "\nThe agents' folders are still in {}, and githostd's log in {}. You can delete them once \
+        "\nThe agents' folders are still in {}, and githost-runner's log in {}. You can delete them once \
          you've kept what you want.",
         root.display(),
         home.display()
@@ -293,13 +294,14 @@ fn main() {
     githostd::machine_door::take_key();
     githostd::secrets::take();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let in_container = args.iter().any(|a| a == "container");
     let mut opt = |name: &str| -> Option<String> {
         let i = args.iter().position(|a| a == name)?;
         let v = args.get(i + 1).cloned();
         args.drain(i..(i + 2).min(args.len()));
         v
     };
-    let home = config::home(opt("--home").map(PathBuf::from));
+    let home = config::home(opt("--home").map(PathBuf::from), in_container);
     let socket = opt("--socket");
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
     let rules = opt("--rules").map(PathBuf::from);
@@ -312,11 +314,11 @@ fn main() {
     let trust = |cfg: &config::Config| {
         if no_trust {
             println!(
-                "not changing Claude Code's trust (--no-trust): run `githostd trust` before the first start, or `claude` once in {} and accept its trust prompt",
+                "not changing Claude Code's trust (--no-trust): run `githost-runner trust` before the first start, or `claude` once in {} and accept its trust prompt",
                 cfg.root(&home).display()
             );
         } else if let Err(e) = githostd::trust::trust_root(&cfg.root(&home)) {
-            eprintln!("githostd: trusting the agents' folder: {e}");
+            eprintln!("githost-runner: trusting the agents' folder: {e}");
         }
     };
     let cmd = args.first().cloned().unwrap_or_default();
@@ -382,7 +384,7 @@ fn main() {
                 home.display()
             );
             trust(&cfg);
-            println!("start it with: githostd run");
+            println!("start it with: githost-runner run");
         }
         "register" => {
             let host = host.unwrap_or_else(|| die("register needs --host <githost url>"));
@@ -430,7 +432,7 @@ fn main() {
             let _lock = match githostd::util::lock_home(&home) {
                 Ok(Some(l)) => l,
                 Ok(None) => die(format!(
-                    "another githostd is already running with {}",
+                    "another githost-runner is already running with {}",
                     home.display()
                 )),
                 Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
@@ -441,7 +443,7 @@ fn main() {
                 if let Some(dir) = &cfg.plugin_dir {
                     // Someone who set it before githostd carried a plugin would go on with an old one.
                     eprintln!(
-                        "githostd: using githost's plugin in {}, which config.json names, not the one githostd carries",
+                        "githost-runner: using githost's plugin in {}, which config.json names, not the one githost-runner carries",
                         dir.display()
                     );
                 } else {
@@ -507,7 +509,7 @@ fn main() {
             }
         }
         _ => die(
-            "usage: githostd <register|join|trust|run|container|status|credential|token|guard|--version> [--home dir]; see the source's header",
+            "usage: githost-runner <register|join|leave|trust|run|container|status|credential|token|guard|--version> [--home dir]; see the source's header",
         ),
     }
 }

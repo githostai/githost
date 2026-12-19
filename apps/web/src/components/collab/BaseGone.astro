@@ -1,0 +1,17 @@
+---
+/**
+ * Over an open pull request's files or commits when its base branch was deleted: which commit they're
+ * compared with instead.
+ *
+ * @example <BaseGone repo={name} base={pull.base.ref} oid={stored.base.oid} />
+ */
+import Oid from "../Oid.astro";
+import { commitPath } from "../../lib/format";
+interface Props { repo: string; base: string; oid: string }
+const { repo, base, oid } = Astro.props;
+---
+<p class="base-gone">The branch <span class="ref"><span class="ref-t">{base}</span></span> was deleted. These are compared with <Oid oid={oid} href={commitPath(repo, oid)} />, the last commit this pull request recorded as its base.</p>
+<style>
+  /* The page's stack sets its top margin: none here, or it lands on the tabs' rule. */
+  .base-gone { margin-bottom: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+</style>

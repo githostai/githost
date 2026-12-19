@@ -113,6 +113,27 @@ describe("a message asked for by another request while it runs", () => {
     });
   });
 
+  it("waits while it's queued or asked for again, and not while it runs for the last time", async () => {
+    const name = "queue-rerun-waits";
+    await inObject(name, async (sql, state) => {
+      applyAspectMigrations(state.storage, MIGRATIONS);
+      expect(QueueSql.waits(sql, MESSAGE)).toBe(false);
+      QueueSql.ensure(sql, MESSAGE, ASK);
+      expect(QueueSql.waits(sql, MESSAGE)).toBe(true);
+      const { claimed } = QueueSql.claim(sql, Date.now());
+      if (claimed === undefined) throw new Error("nothing claimed");
+      expect(QueueSql.waits(sql, MESSAGE)).toBe(false);
+      QueueSql.ensure(sql, MESSAGE, {
+        ...ASK,
+        scheduled: Date.now() + HOUR_MS,
+      });
+      expect(QueueSql.waits(sql, MESSAGE)).toBe(true);
+      QueueSql.ack(sql, claimed);
+      expect(QueueSql.waits(sql, MESSAGE)).toBe(true);
+      await state.storage.deleteAlarm();
+    });
+  });
+
   it("runs from its row when the wake ends before the run does", async () => {
     const name = "queue-rerun-evicted";
     await inObject(name, (sql, state) => {

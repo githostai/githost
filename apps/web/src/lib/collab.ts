@@ -230,7 +230,7 @@ export interface Issue {
   comments: number;
   pull_request?: { merged_at: string | null };
   closed_at: string | null;
-  created_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
+  created_at: string | null; // null: not known yet (an import githost couldn't date)
   updated_at: string;
   closed_by: User | null;
   reactions: Reactions;
@@ -276,8 +276,8 @@ export interface IssueComment {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
-  created_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
-  updated_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
+  created_at: string | null; // null: not known yet (an import githost couldn't date)
+  updated_at: string | null; // null: not known yet (an import githost couldn't date)
   reactions: Reactions;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;
@@ -338,16 +338,9 @@ export interface IssueEvent {
   /** Stopping an agent: whose merge this put down, and the login of who stopped it, null when it was revoked or retired (auto_merge_disabled, removed_from_merge_queue). */
   stopped?: { agent: User; by: string | null } | undefined;
   rename?: { from: string; to?: string };
-  /** An issue file's moved (the column) or reordered (the rank): before and after. */
+  /** moved: the board's column before and after. */
   from?: string | null;
   to?: string | null;
-  /** A run of board moves and reorders drawn as one row (lib/entries.ts fileEntries). */
-  run?: {
-    from: string | null;
-    to: string | null;
-    moves: number;
-    reordered: boolean;
-  };
   milestone?: { number: number; title?: string };
   /** The other issue: a sub-issue, the parent, one that blocks this, or one this blocks. */
   related?: {
@@ -370,6 +363,8 @@ export interface IssueEvent {
       title: string;
       html_url: string;
       repository: { full_name: string };
+      /** Who opened it; absent for one in another repository. */
+      user?: User;
       pull_request?: { url: string; merged_at?: string | null };
       state?: "open" | "closed";
       state_reason?: string | null;

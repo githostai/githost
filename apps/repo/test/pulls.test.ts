@@ -129,6 +129,33 @@ describe("pulls: opening", () => {
     expect(out.types).toEqual(["issues.opened", "pulls.opened"]);
   });
 
+  it("keeps the open issues the repository's header counts, and never a pull", async () => {
+    const counts = await withCollab((access) => {
+      const { sql } = access.context;
+      const now = (): number => IssuesSql.selectStateCounts(sql, false).open;
+      const seen: number[] = [now()];
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "An issue" }, mentions: [] },
+        T0,
+      );
+      seen.push(now());
+      open(access, "one");
+      seen.push(now());
+      IssuesOps.editIssue(
+        access,
+        owner,
+        { number: 1, patch: { state: "closed" }, mentions: [] },
+        T0 + 1,
+      );
+      seen.push(now());
+      return seen;
+    });
+    // None; the issue; the pull isn't one; the issue closes.
+    expect(counts).toEqual([0, 1, 1, 0]);
+  });
+
   it("counts open pulls as they open, close, reopen and merge, and never an issue", async () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
@@ -2435,6 +2462,7 @@ describe("pulls: linked pull requests on an issue page", () => {
         number: 2,
         title: "Wrap the header",
         isPull: true,
+        author: AGENT,
         state: "open",
         draft: true,
         mergedAt: null,
@@ -2446,6 +2474,7 @@ describe("pulls: linked pull requests on an issue page", () => {
         number: 7,
         title: null,
         isPull: null,
+        author: null,
         state: null,
         draft: null,
         mergedAt: null,

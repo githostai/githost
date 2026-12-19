@@ -40,6 +40,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?before=<releaseId>&limit=<1..100>` (30 when absent): releases newest first by id, {items: Release.Val[], next, latest}, `next` the last id when the page is full, `latest` the latest release's id, on this page or not. Drafts only to a caller with contents:write (contents:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "releases",
@@ -58,6 +59,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The latest release: the newest published that isn't a draft or a prerelease, or as `makeLatest` said (contents:read). 404 when there's none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "releases",
@@ -76,6 +78,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The release of a tag, the tag one encoded segment (contents:read). 404 when there's none, or it's a draft and the caller may not write.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "releases",
@@ -85,6 +88,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A release (contents:read). 404 when there's none, or it's a draft and the caller may not write.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "releases",
@@ -139,6 +143,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "An asset (contents:read; an uploading one or a draft's, contents:write).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "releases",

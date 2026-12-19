@@ -52,8 +52,6 @@ export interface RepoPermissions {
 export interface RepoDetail {
   /** Has `.githost/config` on the default branch, so a record (the Record tab). Absent until the platform sends it. */
   record?: boolean;
-  /** A new issue here is a file, for someone who may commit: the repository has `.githost/`. */
-  issue_files?: boolean;
   /** What the viewer may do (platform adds it; until then lib/can.ts falls back to role). */
   permissions?: RepoPermissions;
   /** Archived by its owner: read-only for everyone (GitHub's `archived`), so no write is offered. */
@@ -87,6 +85,8 @@ export interface RepoDetail {
     refused_at: number;
     message: string;
   }[];
+  /** Open issues, pull requests left out: the Issues tab's count. */
+  open_issues?: number | undefined;
   /** Its public forks, not deleted (GitHub's forks_count). */
   forks_count?: number;
   /** On a fork's front pages: the repository it was forked from, null where the viewer can't open it. */

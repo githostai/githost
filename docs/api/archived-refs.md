@@ -244,7 +244,9 @@ repository's storage: remove it there.
 ## After 90 days
 
 A kept tip expires 90 days after it was replaced. githost then lets it go. After that, the
-next cleanup of the repository's storage can remove the objects only that tip reached.
+next cleanup of the repository's storage can remove the objects only that tip reached. The instance's
+storage still holds its old copy for a week, for its operator, and no clone or fetch reads it. When
+someone asked for a removal, it doesn't.
 
 The objects a kept tip reaches count toward the repository's storage while it's kept. They stay
 even if nothing else refers to them, which is the point.

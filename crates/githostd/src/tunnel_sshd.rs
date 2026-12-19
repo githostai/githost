@@ -201,7 +201,7 @@ fn own_dir(path: &Path) -> std::io::Result<()> {
                 Ok(())
             } else {
                 Err(std::io::Error::other(
-                    "sshd's folder isn't githostd's own; not using it",
+                    "sshd's folder isn't githost-runner's own; not using it",
                 ))
             }
         }

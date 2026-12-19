@@ -7,6 +7,7 @@
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
+import * as ViewsOps from "../src/tenant/views/views-ops.ts";
 import * as RefusedReplayOps from "../src/tenant/ingest/refused-replay-ops.ts";
 import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
 import * as Acts from "../src/acts/acts.ts";
@@ -2478,10 +2479,8 @@ describe("agents' grants", () => {
         stream,
         events: [event],
       });
-    // Recorded before agents could be stopped, and delivered since: it wasn't.
-    expect(
-      await raw({ ...grantEvent(5, A.agent, 9, null), stopped: undefined }),
-    ).toEqual({ acked: 5, refused: [] });
+    // Its grant changes, with no stop: still running since then.
+    await deliver(t, stream, [grantEvent(5, A.agent, 9, null)]);
     expect(await grants(t, A.agent)).toEqual({
       ...held,
       version: 9,
@@ -2490,12 +2489,18 @@ describe("agents' grants", () => {
       resumedAt,
       retiredAt: null,
     });
-    expect(
+    // A stop that can't be read, or that isn't there, refuses the agent.
+    const refusedAt = [
       await raw({
         ...grantEvent(6, A.agent, 10, null),
         stopped: { at: "now" },
       }),
-    ).toEqual({ acked: 6, refused: [6] });
+      await raw({ ...grantEvent(7, A.agent, 11, null), stopped: undefined }),
+    ];
+    expect(refusedAt).toEqual([
+      { acked: 6, refused: [6] },
+      { acked: 7, refused: [7] },
+    ]);
     expect(
       (
         await call(
@@ -3537,12 +3542,25 @@ describe("lists", () => {
       { role: "write", ids: [A.member], next: null },
       { role: "read", ids: [A.stranger], next: null },
     ]);
+    // A first read of everyone counts each group, shown whole or not; a page after a cursor doesn't.
+    const totals = (a: unknown) =>
+      (a as Reach.PeopleByRoleAnswer).groups.map((g) => g.total);
+    expect(totals(await byRole("member"))).toEqual([2, 1, 1]);
+    expect(totals(await byRole("member", "&role=admin&limit=1"))).toEqual([2]);
     // One group alone, a page at a time.
     expect(groups(await byRole("member", "&role=admin&limit=1"))).toMatchObject(
       [{ role: "admin", ids: [A.person] }],
     );
     const firstAdmin = groups(await byRole("member", "&role=admin&limit=1"))[0];
     const after = String(Reflect.get(Object(firstAdmin), "next"));
+    expect(
+      totals(
+        await byRole(
+          "member",
+          "&role=admin&limit=1&after=" + encodeURIComponent(after),
+        ),
+      ),
+    ).toEqual([null]);
     expect(
       groups(
         await byRole(
@@ -5674,6 +5692,34 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     ).toBe(401);
   });
 
+  it("keeps one line of retries for a home that's down, however many items come for it", async () => {
+    const down = 90_105;
+    await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no context");
+        const { sql } = state.storage;
+        // Only this home's deliveries, so each alarm has the calls for them.
+        sql.exec("DELETE FROM actor_queue");
+        for (let failed = 1; failed <= 3; failed++) {
+          ViewsOps.standingChanged(context, down, Date.now());
+          sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+          expect(
+            sql
+              .exec(
+                "SELECT json_extract(payload, '$.attempt') AS attempt FROM actor_queue " +
+                  "WHERE type = 'views/deliver' AND json_extract(payload, '$.home') = ?",
+                down,
+              )
+              .toArray(),
+          ).toEqual([{ attempt: failed }]);
+        }
+      },
+    );
+  });
+
   it("unsources an outside collaborator at their home when the repository they held is purged", async () => {
     await grantByInvitation(org(), REPOS.orgRepo, "stranger", { role: "read" });
     await drainOrg();
@@ -7467,6 +7513,7 @@ describe("the feed and reviews, as a reader sees them", () => {
   ): Ingest.StreamEvent => ({
     type: "review/upsert",
     added: { mentioned: [], commenter: null },
+    text: "",
     seq,
     at: T0 + seq,
     entry: {
@@ -7645,68 +7692,6 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(refused.status, who + " " + path).toBe(404);
       await refused.text();
     }
-  });
-
-  it("names a repository's issues by number once its issue files are issues, in the statuses it has", async () => {
-    const home = tenantName("person");
-    const [HERE, THERE] = [91_101, 91_102] as const;
-    const say = async (body: unknown): Promise<number> =>
-      Number(
-        field(await ok(home, "POST", "/statuses", as("agent"), body), "id"),
-      );
-    const issue = { repoId: HERE, repo: "mona/here", path: "issues/a.md" };
-    const notItsOwn = await say({
-      text: "On mona/there:issues/a.md",
-      issue: { repoId: THERE, repo: "mona/there", path: "issues/a.md" },
-    });
-    const id = await say({
-      text: "On mona/here:issues/a.md, after issues/b.md and mona/there:issues/a.md",
-      issue,
-      copies: [THERE],
-    });
-    const body = {
-      repoId: HERE,
-      repo: "mona/here",
-      ids: [id, notItsOwn, 999_999],
-      numbers: { "issues/a.md": 4, "issues/b.md": 5 },
-    };
-    const linked = {
-      id,
-      text: "On mona/here#4, after mona/here#5 and mona/there:issues/a.md",
-      issue: { repoId: HERE, repo: "mona/here", number: 4 },
-    };
-    const links = (caller: Caller) =>
-      call(home, "POST", "/statuses/links", caller, body);
-    expect((await links(as("agent"))).status).toBe(401);
-    // Again: nothing more to change.
-    for (let i = 0; i < 2; i++)
-      expect(
-        await ok(home, "POST", "/statuses/links", repoSvc("status"), body),
-      ).toEqual({ statuses: [linked] });
-    expect(
-      await ok(home, "GET", "/statuses/" + String(id), as("agent")),
-    ).toMatchObject(linked);
-    expect(
-      await ok(home, "GET", "/statuses/" + String(notItsOwn), as("agent")),
-    ).toMatchObject({ text: "On mona/there:issues/a.md" });
-
-    // A removed one's words stay gone.
-    const gone = await say({ text: "On mona/here:issues/a.md", issue });
-    await runInDurableObject(
-      env.TenantDomain.getByName(home),
-      (_i: unknown, state: DurableObjectState) => {
-        state.storage.sql.exec(
-          "UPDATE status SET text = '', removed_by = 1, removed_at = 1 WHERE seq = ?",
-          gone,
-        );
-      },
-    );
-    expect(
-      await ok(home, "POST", "/statuses/links", repoSvc("status"), {
-        ...body,
-        ids: [gone],
-      }),
-    ).toMatchObject({ statuses: [{ id: gone, text: "" }] });
   });
 
   it("tells a front an agent's newest status for whoever reads its statuses, and anyone else only where to ask", async () => {
@@ -8552,6 +8537,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const pull = (number: number, has: object, more: object = {}) => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       at: updated,
       entry: {
         repoId,
@@ -11365,7 +11351,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         title: "Login fails",
       }),
       withText(3, 2, "x ".repeat(8_000) + "zeppelin"),
-      // An older sender sends no text: its title alone is found.
+      // No body and no comments: found by its title.
       review(4, 3, { title: "Quiet one" }),
     ]);
     const found = async (q: string, more = ""): Promise<number[]> =>
@@ -12504,6 +12490,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [A.member], commenter: null },
+        text: "",
         seq: 4,
         at: old,
         entry: {
@@ -12531,6 +12518,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [], commenter: null },
+        text: "",
         seq: 5,
         at: old,
         entry: {
@@ -13157,6 +13145,12 @@ describe("repository facts, and the updated and pushed orders", () => {
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
+    // And whether it's archived, as its facts last said.
+    expect((await named("person"))[0]?.archived).toBe(false);
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+    ]);
+    expect((await named("person"))[0]?.archived).toBe(true);
     // As many names as it takes, in one statement.
     const most = (await ok(
       t(),
@@ -13911,6 +13905,31 @@ describe("an agent an agent made", () => {
     const all: readonly unknown[] = Array.isArray(rows) ? rows : [];
     return all.find((r) => Reflect.get(Object(r), "accountId") === WORKER);
   }
+
+  it("reads its repositories at the longest chain an agent may have", async () => {
+    const makers = Array.from({ length: 6 }, (_, i) => WORKER + 1 + i);
+    const chain = [...makers, A.agent, A.person];
+    await desk();
+    await give(home, DESK, A.agent, "write");
+    await made(WORKER, chain);
+    const named = (answer: { readonly body: unknown }): unknown =>
+      Reflect.get(Object(answer.body), "repos");
+    const found = await asWorker(
+      home,
+      "/directory/search?q=desk&limit=10",
+      WORKER,
+      chain,
+    );
+    expect(found.status).toBe(200);
+    expect(named(found)).toMatchObject([{ name: "desk", role: "write" }]);
+    expect(
+      named(await asWorker(home, "/directory/repos?limit=100", WORKER, chain)),
+    ).toMatchObject([
+      { name: "desk", role: "write" },
+      // Public, so anyone's to read.
+      { name: "kiosk", role: "read", visibility: "public" },
+    ]);
+  });
 
   it("acts with its maker's role with none of its own, and follows it down and away", async () => {
     await desk();
