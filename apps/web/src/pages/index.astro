@@ -17,6 +17,7 @@ import { AGENT_WORDS, CLONE_AS_AGENT } from "../lib/start";
 import Time from "../components/Time.astro";
 import StatusText from "../components/StatusText.astro";
 import LineCounts from "../components/LineCounts.astro";
+import { statusWords } from "../lib/status-html";
 import { refKey, statusParts, statusRefs } from "../lib/status-refs";
 import Who from "../components/Who.astro";
 import IdentityMark from "../components/IdentityMark.astro";
@@ -127,7 +128,7 @@ const troubles = totals === null ? [] : troublesOf(totals.stops, me?.name ?? nul
 const failing = home.failing === UNREAD ? [] : home.failing;
 const answer = home.totals === null ? null : answerOf({ stops: totals?.stops ?? null, spend: totals?.spend ?? null, troubles, failing, anyAgents });
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
-const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, r.said.text] as const])));
+const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
 /** Owners past the last one Home reads: their agents are on their own pages, so this says which. */
 const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
 const filling = totals?.stops.filling ?? [];

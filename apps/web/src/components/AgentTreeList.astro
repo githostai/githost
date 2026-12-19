@@ -102,10 +102,9 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
               <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : (
               <span class="at-old">{a.withheld ? "You can't see this agent's statuses" : full ? "It hasn't said anything yet." : "No status yet"}</span>
-            )}
-            {full && a.said !== null && live(a) && why(a) === null && <span class="at-old"> · <Time at={a.said.at} /></span>}
-            {issue !== null && (
-              <span class="at-old"> · on <a href={issuePath(issue.repo, issue.number)}>{`${issue.repo}#${String(issue.number)}`}</a></span>
+            )}{/* Its dot is held to the word before it, with no space between, so a line never begins with one. */
+            full && a.said !== null && live(a) && why(a) === null && <span class="at-old">&nbsp;· <Time at={a.said.at} /></span>}{issue !== null && (
+              <span class="at-old">&nbsp;· on <a href={issuePath(issue.repo, issue.number)}>{`${issue.repo}#${String(issue.number)}`}</a></span>
             )}
           </div>
         </div>

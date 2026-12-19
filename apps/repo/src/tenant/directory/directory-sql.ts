@@ -93,7 +93,8 @@ const REPO_COLUMNS =
   "r.parent_id AS parentId, r.updated_at AS updatedAt, r.pushed_at AS pushedAt, " +
   "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls";
 /** REPO_COLUMNS and what only the read by name shows. */
-const NAMED_COLUMNS = REPO_COLUMNS + ", r.checks AS checks";
+const NAMED_COLUMNS =
+  REPO_COLUMNS + ", r.archived AS archived, r.checks AS checks";
 /** The same columns, unqualified, for RETURNING. */
 const REPO_RETURNING =
   "repo_id AS repoId, name, owner_id AS ownerId, visibility, created_at AS createdAt";
@@ -284,7 +285,10 @@ type ListedRow = RepoFull & {
 };
 
 /** A row of the read by name: whether its default branch passes besides, as JSON (null: not known yet). */
-type NamedRow = ListedRow & { readonly checks: string | null };
+type NamedRow = ListedRow & {
+  readonly archived: number;
+  readonly checks: string | null;
+};
 
 const SORT_COLUMNS: Readonly<Record<Directory.RepoSort, string>> = {
   name: "r.name_lc",

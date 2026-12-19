@@ -129,6 +129,7 @@
     "record/13",
     "record/14",
     "record/15",
+    "record/16",
     "record-credit/1",
     "ci/1",
     "ci/2",
@@ -222,6 +223,7 @@
     "pushhooks/1",
     "pushhooks/10",
     "pushhooks/11",
+    "pushhooks/12",
     "pushhooks/2",
     "pushhooks/3",
     "pushhooks/4",
@@ -237,6 +239,14 @@
     "mirror/1",
     "secret-scanning/1",
     "review-via/1",
-    "approvers/1"
+    "approvers/1",
+    "roots-log/1",
+    "objects/2",
+    "refs/19",
+    "pulls/16",
+    "merge-queue/2",
+    "fork-pull-heads/2",
+    "releases/4",
+    "packs/21"
   ]
 }
