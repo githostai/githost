@@ -877,7 +877,10 @@ void describe("server rendering", () => {
       /Revoke this account[\s\S]*?href="\/grace\?confirm=revoke-person#credentials"/,
     );
     const asked = await (await get("/grace?confirm=revoke-person")).text();
-    assert.match(asked, /It leaves quarry with no owner who can act/);
+    assert.match(
+      asked,
+      /It leaves quarry with no owner who can act\. You can name one straight after/,
+    );
     assert.match(
       asked,
       /every agent those made, including agents made for an organization/,
@@ -898,7 +901,7 @@ void describe("server rendering", () => {
     assert.equal(after.pathname, "/settings/instance/organizations");
     assert.match(
       after.searchParams.get("done")!,
-      /grace is revoked, with every agent they made\. They can't sign in again\. It left 1 organization with no owner who can act/,
+      /grace is revoked, with every agent they made\. They can't sign in again\. It left 1 organization with no owner who can act: name one here\./,
     );
     // Her own notes, which ada reads; her grants elsewhere are hers to see (gap person-repos).
     assert.match(grace, /Repositories<\/dt><dd[^>]*>1</);
