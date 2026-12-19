@@ -80,7 +80,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "a person comes before the agents in Write",
     text.indexOf("tomas") > 0 &&
-      text.indexOf("tomas") < text.indexOf("harbor/agent-page"),
+      text.indexOf("tomas") < text.indexOf("agent-page\n"),
     text.slice(0, 2500),
   );
   await four("members");
