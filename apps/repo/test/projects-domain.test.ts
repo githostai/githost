@@ -3840,12 +3840,13 @@ describe("its items follow their issues", () => {
         "/workflows",
       ),
     );
-    // GitHub's defaults: closed and merged set Done; the rest are off.
+    // GitHub's defaults: closed and merged set Done; the rest, auto-close among them, are off.
     expect(listed.workflows.map((w) => [w.number, w.name, w.enabled])).toEqual([
       [1, "Item added to project", false],
       [2, "Item reopened", false],
       [3, "Item closed", true],
       [4, "Pull request merged", true],
+      [5, "Auto-close issue", false],
     ]);
     const status = listed.fields.find((f) => f.name === "Status");
     const option = (name: string) =>
@@ -3876,6 +3877,7 @@ describe("its items follow their issues", () => {
       true,
       false,
       true,
+      false,
     ]);
     const refused = await call(
       projectOf(p.id),
