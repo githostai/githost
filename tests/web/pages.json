@@ -212,18 +212,10 @@
   "[owner]/[repo]/invitations.astro": [
     "invitations: ada accepts a repository invitation for herself and declines one for her agent; an org's, as its owner; each page axe-clean"
   ],
-  "[owner]/[repo]/issues/[...path].astro": [
-    "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours"
-  ],
   "[owner]/[repo]/issues/[n].astro": [
-    "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
     "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
     "a reader sees issues without triage or close controls, and is told why",
     "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
@@ -238,7 +230,7 @@
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "page /acceptance/atlas/issues renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "the Issues tab lists issue files and database issues together: their states, labels and assignees, each linked, both states counted, filters kept"
+    "the Issues tab lists issues with their labels and assignees, each linked, both states counted, filters kept"
   ],
   "[owner]/[repo]/issues/new.astro": [
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
@@ -254,7 +246,7 @@
   ],
   "[owner]/[repo]/projects/[...path].astro": [
     "Watch: a toggle on a folder, file and project page whose glob comes from the page; Settings › Watching lists it with Unwatch",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
+    "a card whose file its project's branch and main both changed says so, linking main's version",
     "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
   ],

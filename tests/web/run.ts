@@ -8413,28 +8413,6 @@ jobs:
             there.html.search(/board-col-h"[^>]*>Doing </),
         `a move to another column writes its state: ${across.status}`,
       );
-      // The issue's own page tells its history, a run of one person's moves as one row: to the
-      // top, down, up and across, a minute apart at most, are one move from Todo to Doing.
-      // The history is read a moment after the push: read the page until it has the last move.
-      const filePage = "/acceptance/brd/issues/launch/issues/copy.md";
-      const boardRows = (html: string) =>
-        (html.match(/(moved|reordered) this[^<]*/g) ?? []).map((l) => l.trim());
-      let story = await issueAt(b, filePage);
-      for (
-        let i = 0;
-        i < 40 && !boardRows(story.html).some((l) => l.includes("Doing"));
-        i++
-      ) {
-        await new Promise((ok) => setTimeout(ok, 250));
-        story = await issueAt(b, filePage);
-      }
-      expect(
-        story.status === 200 &&
-          boardRows(story.html).length === 1 &&
-          boardRows(story.html)[0] ===
-            "moved this from Todo to Doing, and reordered it",
-        `the issue's history has its run of moves as one row: ${story.status} ${JSON.stringify(boardRows(story.html))}`,
-      );
       const stuck = await b.post(page, {
         path: "launch/issues/old.md",
         to: "down",
@@ -8549,8 +8527,7 @@ jobs:
       // STATUS.md's own "# Launch" stays out of its box: the page has one h1, its own.
       expect(facts.h1s === 1, `the project page has ${facts.h1s} h1s`);
 
-      // An issue file's page: the issue it's part of, its children by state with how many are
-      // done, and, once its assignee closes it with a comment, that comment marked as their account.
+      // A goal and its children, for the board's cards.
       await git(bw, "pull", "-q", "--rebase", bremote, "main");
       writeFileSync(
         join(bw, "launch", "issues", "goal.md"),
@@ -8577,141 +8554,11 @@ jobs:
       await git(bw, "add", ".");
       await git(bw, "commit", "-qm", "Hand the stray to a name nobody has");
       await git(bw, "push", "-q", bremote, "main");
-      const issue = "/acceptance/brd/issues/launch/issues/goal.md";
-      let g = await issueAt(b, issue);
-      for (let i = 0; i < 40 && !g.html.includes("1 of 2 done"); i++) {
+      let fromBoard = await b.get(page);
+      for (let i = 0; i < 40 && !fromBoard.html.includes("gone.md"); i++) {
         await new Promise((ok) => setTimeout(ok, 250));
-        g = await issueAt(b, issue);
+        fromBoard = await b.get(page);
       }
-      expect(
-        g.status === 200 &&
-          /<h1[^>]*>Ship the docs\s*(?:<span[^>]*>#\d+<\/span>)?<\/h1>/.test(
-            g.html,
-          ) &&
-          g.html.includes("1 of 2 done") &&
-          g.html.includes(
-            'href="/acceptance/brd/issues/launch/issues/shots.md"',
-          ) &&
-          g.html.indexOf("Take the screenshots") <
-            g.html.indexOf("Write the start page") &&
-          />Done when</.test(g.html),
-        `the issue page: its title, its text, its children open first with how many are done: ${g.status}`,
-      );
-      const kid = await issueAt(
-        b,
-        "/acceptance/brd/issues/launch/issues/shots.md",
-      );
-      const stray = await issueAt(
-        b,
-        "/acceptance/brd/issues/launch/issues/stray.md",
-      );
-      expect(
-        /Part of\s*<a href="\/acceptance\/brd\/issues\/launch\/issues\/goal\.md"[^>]*>Ship the docs<\/a>/.test(
-          kid.html,
-        ) && />gone\.md<\/code>\s*<span[^>]*>\(not found\)/.test(stray.html),
-        "a child names the issue it's part of; a parent that isn't there reads as written, not found",
-      );
-      // A file can name anyone. A name no account answers to reads as written, with no link to a
-      // page that isn't there, beside the assignees and in the history; a person's still links.
-      const main = stray.html.slice(stray.html.indexOf("<main"));
-      expect(
-        /unassigned(?:(?!<\/li>)[\s\S])*<a href="\/ada"/.test(main) &&
-          (main.match(/>no-such-one</g) ?? []).length >= 2 &&
-          !/href="[^"]*\/no-such-one"/.test(main),
-        `an assignee no account answers to is a name, not a link: ${JSON.stringify(main.match(/.{0,120}no-such-one.{0,40}/g))}`,
-      );
-      const gv = await audit(issue, g.html);
-      expect(gv.length === 0, gv.join("\n    "));
-      // Each write below carries the blob its form on the page shows, as a browser posts it.
-      const baseIn = (html: string, from: string) =>
-        /name="base" value="([0-9a-f]+)"/.exec(
-          html.slice(Math.max(0, html.indexOf(from))),
-        )?.[1] ?? "";
-      const closed = await b.post(issue, {
-        markdown: "Landed the start page; timed it **twice**.",
-        action: "close",
-        base: baseIn(g.html, ">Children</h2>"),
-      });
-      const c = await b.get(closed.location ?? issue);
-      // githost indexes its own commit in the call that makes it (noteCommitted): the page the
-      // Close comes back to already reads the issue closed, with the comment as its assignee's.
-      expect(
-        closed.status === 303 &&
-          c.html.includes("Landed the start page") &&
-          // An issue file's comment is Markdown drawn as HTML, as a database comment's is.
-          c.html.includes("<strong>twice</strong>") &&
-          /The assignee(&#39;|&#x27;|')s account/.test(c.html) &&
-          c.html.includes("githost ran no check named in") &&
-          />Reopen (?:issue|with comment)</.test(c.html),
-        `closed with a comment by its assignee: that comment is their account, and Reopen is offered: ${closed.status} ${closed.location}`,
-      );
-      const cv = await audit(issue, c.html);
-      expect(cv.length === 0, cv.join("\n    "));
-      // A comment's ⋯ menu: Edit opens its text in place, Delete asks first; both post back
-      // here, each a commit to the comment file. No JavaScript needed: links and forms.
-      const anchor = /id="(c-\d{4}-\d{2}-\d{2}-[^"]+)"/.exec(c.html)?.[1] ?? "";
-      const key = `${anchor.slice(2)}.md`;
-      const entry = `launch/issues/goal/${key}`;
-      const ed = await issueAt(
-        b,
-        `${issue}?edit-comment=${encodeURIComponent(key)}`,
-      );
-      expect(
-        anchor !== "" &&
-          /aria-label="Actions on [^"]+(&#39;|&#x27;|')s comment"/.test(
-            c.html,
-          ) &&
-          /<textarea[^>]*name="markdown"[^>]*>Landed the start page/.test(
-            ed.html,
-          ) &&
-          ed.html.includes("Update comment"),
-        `a comment's menu, and its Edit form in place: ${anchor}`,
-      );
-      const ev = await audit(`${issue}?edit-comment`, ed.html);
-      expect(ev.length === 0, ev.join("\n    "));
-      const saved = await b.post(issue, {
-        action: "edit-comment",
-        entry,
-        base: baseIn(ed.html, 'class="comment-edit"'),
-        markdown: "Landed the start page; timed it three times.",
-      });
-      const afterEdit = await issueAt(b, saved.location ?? issue);
-      expect(
-        saved.status === 303 &&
-          afterEdit.html.includes("timed it three times") &&
-          afterEdit.html.includes("· edited"),
-        `an edited comment reads its new text, marked edited: ${saved.status} ${saved.location}`,
-      );
-      const del = await issueAt(
-        b,
-        `${issue}?delete-comment=${encodeURIComponent(key)}`,
-      );
-      expect(
-        del.html.includes("Delete this comment?") &&
-          del.html.includes("Yes, delete the comment"),
-        "Delete asks first",
-      );
-      const dv = await audit(`${issue}?delete-comment`, del.html);
-      expect(dv.length === 0, dv.join("\n    "));
-      const gone = await b.post(issue, {
-        action: "delete-comment",
-        entry,
-        base: baseIn(del.html, "Delete this comment?"),
-      });
-      const afterDelete = await issueAt(b, gone.location ?? issue);
-      expect(
-        gone.status === 303 &&
-          !afterDelete.html.includes("timed it three times") &&
-          afterDelete.html.includes("Comment deleted."),
-        `a deleted comment is gone: ${gone.status} ${gone.location}`,
-      );
-      const fromBoard = await issueAt(b, page);
-      expect(
-        fromBoard.html.includes(
-          'href="/acceptance/brd/issues/launch/issues/tiles.md"',
-        ),
-        "a card on the board opens its issue page",
-      );
       // On the board, a card names the goal it's part of under its title, and a goal says how
       // many of its children are done; a parent that isn't there reads as written, not found.
       const goalCard = fromBoard.html.slice(
@@ -8731,7 +8578,7 @@ jobs:
   );
 
   await check(
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
+    "a card whose file its project's branch and main both changed says so, linking main's version",
     async () => {
       const { url: durl } = await api<{ url: string }>(
         "POST",
@@ -8802,167 +8649,30 @@ jobs:
       );
       const v = await audit("/acceptance/dvg/projects/launch", page.html);
       expect(v.length === 0, v.join("\n    "));
-      // The issue page says it too, beside the file it's read from.
-      const issuePage = await issueAt(
-        b,
-        "/acceptance/dvg/issues/launch/issues/copy.md",
-      );
-      expect(
-        issuePage.status === 200 &&
-          /Changed on (?:project\/launch and on )?main too: <a[^>]*href="\/acceptance\/dvg\/blob\?ref=main&amp;path=launch%2Fissues%2Fcopy\.md"[^>]*>main’s version<\/a>/.test(
-            issuePage.html,
-          ),
-        `the issue page says both sides changed it: ${issuePage.status}`,
-      );
-      const iv = await audit(issuePage.at, issuePage.html);
-      expect(iv.length === 0, iv.join("\n    "));
     },
   );
 
   await check(
-    "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
+    "the Issues tab lists issues with their labels and assignees, each linked, both states counted, filters kept",
     async () => {
-      const { url: curl } = await api<{ url: string }>(
-        "POST",
-        "/acceptance/repos",
-        { body: { name: "cvt", writers: ["builder"], readers: [] } },
-      );
-      const cremote = curl.replace(
-        "://",
-        `://builder:${encodeURIComponent(builder.token)}@`,
-      );
-      const cw = join(tmp, "cvt");
-      await git(tmp, "init", "-q", "-b", "main", cw);
-      for (const d of [".githost", "launch/issues"])
-        mkdirSync(join(cw, d), { recursive: true });
-      writeFileSync(
-        join(cw, ".githost", "config"),
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [todo, doing, done]\n",
-      );
-      writeFileSync(join(cw, "STATUS.md"), "# Status\n\nOne launch.\n");
-      writeFileSync(join(cw, "launch", "STATUS.md"), "# Launch\n\nSoon.\n");
-      writeFileSync(
-        join(cw, "launch", "issues", "epic.md"),
-        "---\nstate: todo\n---\n# Get ready\n\n- [ ] Write the copy\n- [x] Pick a date\n\n```\n- [ ] not a line\n```\n\n- [ ] Book the room\n",
-      );
-      await git(cw, "add", ".");
-      await git(cw, "commit", "-qm", "File the epic");
-      await git(cw, "push", "-q", cremote, "main");
-      for (let i = 0; i < 80; i++) {
-        // The page converts against the record's tip (a mismatch is someone's change: 409), so
-        // wait until the record has read the push.
-        const s = await api<{
-          pending: boolean;
-          activity: { subject: string }[];
-        }>("GET", "/api/repos/acceptance/cvt/record").catch(() => null);
-        if (
-          s !== null &&
-          !s.pending &&
-          s.activity.some((a) => a.subject === "File the epic")
-        )
-          break;
-        await new Promise((ok) => setTimeout(ok, 250));
-      }
-      const page = "/acceptance/cvt/issues/launch/issues/epic.md";
-      const r = await issueAt(b, page);
-      const forms = [...r.html.matchAll(/name="item" value="([^"]*)"/g)].map(
-        (m) => m[1],
-      );
-      expect(
-        r.status === 200 &&
-          forms.join("|") === "Write the copy|Book the room" &&
-          (r.html.match(/>Convert to issue</g) ?? []).length === 2,
-        `a writer gets Convert to issue on the two unticked lines, not the ticked one or the one in code: ${r.status} ${forms.join("|")}`,
-      );
-      const v = await audit(r.at, r.html);
-      expect(v.length === 0, v.join("\n    "));
-      const outsider = await issueAt(browser(), page);
-      expect(
-        !outsider.html.includes("Convert to issue"),
-        "someone signed out gets no Convert to issue",
-      );
-      // As the form posts it: with the blob the page showed, which the page refuses to do without.
-      const base =
-        /<form[^>]*class="convert"[^>]*>[\s\S]*?name="base" value="([0-9a-f]+)"/.exec(
-          r.html,
-        )?.[1];
-      expect(base !== undefined, "the form carries the blob the page showed");
-      const made = await b.post(page, {
-        action: "promote",
-        item: "Write the copy",
-        base,
+      await api("POST", "/acceptance/repos", {
+        body: { name: "isl", writers: ["builder"], readers: [] },
       });
-      const back = await issueAt(b, made.location ?? page);
-      expect(
-        made.status === 303 &&
-          back.html.includes("Made an issue: Write the copy") &&
-          /<a[^>]*href="[^"]*write-the-copy\.md"[^>]*>Write the copy<\/a>/.test(
-            back.html,
-          ) &&
-          (back.html.match(/>Convert to issue</g) ?? []).length === 1,
-        `the line is a link to its new issue, with a flash naming it: ${made.status} ${made.location}`,
-      );
-      const parent = await blobOf("cvt", "launch/issues/epic.md");
-      expect(
-        parent.content.includes("- [Write the copy](write-the-copy.md)\n"),
-        `the parent's line is a plain link: ${JSON.stringify(parent.content)}`,
-      );
-    },
-  );
-
-  await check(
-    "the Issues tab lists issue files and database issues together: their states, labels and assignees, each linked, both states counted, filters kept",
-    async () => {
-      const { url: iurl } = await api<{ url: string }>(
-        "POST",
-        "/acceptance/repos",
-        { body: { name: "isl", writers: ["builder"], readers: [] } },
-      );
-      const iremote = iurl.replace(
-        "://",
-        `://builder:${encodeURIComponent(builder.token)}@`,
-      );
-      const iw = join(tmp, "isl");
-      await git(tmp, "init", "-q", "-b", "main", iw);
-      for (const d of [
-        ".githost",
-        "projects/web/issues",
-        "projects/api/issues",
-      ])
-        mkdirSync(join(iw, d), { recursive: true });
-      // Like the program's repository: issue files under projects, no root folder of them.
-      writeFileSync(
-        join(iw, ".githost", "config"),
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [open, doing, done]\n",
-      );
-      for (const p of ["web", "api"])
-        writeFileSync(join(iw, "projects", p, "STATUS.md"), `# ${p}\n`);
-      writeFileSync(
-        join(iw, "projects", "web", "issues", "tabs.md"),
-        "---\nstate: doing\nassignees: [builder]\nlabels: [ui]\n---\n# Underline the current tab\n",
-      );
-      writeFileSync(
-        join(iw, "projects", "api", "issues", "pages.md"),
-        "---\nstate: open\n---\n# Page the list by cursor\n",
-      );
-      writeFileSync(
-        join(iw, "projects", "api", "issues", "old.md"),
-        "---\nstate: done\n---\n# Pick the routes\n",
-      );
-      await git(iw, "add", ".");
-      await git(iw, "commit", "-qm", "File three issues");
-      await git(iw, "push", "-q", iremote, "main");
-      await api("POST", "/api/v3/repos/acceptance/isl/issues", {
-        body: { title: "A database issue beside them" },
+      const issues = "/api/v3/repos/acceptance/isl/issues";
+      await api("POST", issues, {
+        body: {
+          title: "Underline the current tab",
+          labels: ["ui"],
+          assignees: ["acceptance-agents/builder"],
+        },
       });
-      for (let i = 0; i < 80; i++) {
-        const s = await api<{ pending: boolean; projects: unknown[] }>(
-          "GET",
-          "/api/repos/acceptance/isl/record",
-        ).catch(() => null);
-        if (s !== null && !s.pending && s.projects.length === 2) break;
-        await new Promise((ok) => setTimeout(ok, 250));
-      }
+      await api("POST", issues, { body: { title: "Page the list by cursor" } });
+      const old = await api<Issue>("POST", issues, {
+        body: { title: "Pick the routes" },
+      });
+      await api("PATCH", `${issues}/${String(old.number)}`, {
+        body: { state: "closed" },
+      });
       const counted = (html: string, word: string, n: number) =>
         new RegExp(
           // The label may sit in its own span (ListState reserves its chosen weight with one).
@@ -8972,37 +8682,22 @@ jobs:
       const r = await b.get(page);
       expect(r.status === 200, `the Issues tab: ${r.status}`);
       expect(
-        r.html.includes("Underline the current tab") &&
-          r.html.includes("Page the list by cursor") &&
-          r.html.includes("A database issue beside them") &&
-          !r.html.includes("Pick the routes") &&
-          !r.html.includes("No open issues"),
-        "open issue files under projects and the database issue, the closed file not",
-      );
-      expect(
-        counted(r.html, "Open", 3) && counted(r.html, "Closed", 1),
-        `both states counted: ${(r.html.match(/(Open|Closed)(?:<\/span>)?<span class="counter">.{0,60}/g) ?? []).join(" | ")}`,
-      );
-      // Each issue once, by the number it's reached by, a file's as a database issue's.
-      expect(
         /href="\/acceptance\/isl\/issues\/\d+"[^>]*>Underline the current tab</.test(
           r.html,
         ) &&
-          /href="\/acceptance\/isl\/issues\/\d+"[^>]*>A database issue beside them</.test(
-            r.html,
-          ) &&
-          !r.html.includes("issues/projects/web/issues/tabs.md"),
-        "an issue file links its numbered page, as a database issue does",
+          r.html.includes("Page the list by cursor") &&
+          !r.html.includes("Pick the routes"),
+        "open issues, each linked by its number; the closed one not",
+      );
+      expect(
+        counted(r.html, "Open", 2) && counted(r.html, "Closed", 1),
+        `both states counted: ${(r.html.match(/(Open|Closed)(?:<\/span>)?<span class="counter">.{0,60}/g) ?? []).join(" | ")}`,
       );
       expect(
         /class="label issue-label"[^>]*>(<span[^>]*><\/span>)?ui</.test(
           r.html.replace(/\s+/g, " "),
-        ) && r.html.includes("Assigned to builder"),
-        "a file's labels and assignees show",
-      );
-      expect(
-        /<span[^>]*>#\d+ · Doing\b/.test(r.html.replace(/\s+/g, " ")),
-        `an open issue file says its board column after its number: ${/Underline the current tab[\s\S]{0,400}/.exec(r.html)?.[0] ?? "no row"}`,
+        ) && r.html.includes("Assigned to acceptance-agents/builder"),
+        "labels and assignees show",
       );
       const v = await audit(page, r.html);
       expect(v.length === 0, v.join("\n    "));
@@ -9012,29 +8707,19 @@ jobs:
         for (const t of want) expect(l.html.includes(t), `?${q} lacks ${t}`);
         for (const t of not) expect(!l.html.includes(t), `?${q} has ${t}`);
       };
+      const tab = "Underline the current tab";
+      const list = "Page the list by cursor";
+      await only("label=ui", [tab], [list]);
+      await only("assignee=acceptance-agents/builder", [tab], [list]);
+      await only("assignee=none", [list], [tab]);
+      // An agent's short name finds nothing, and the page says what to type.
       await only(
-        "label=ui",
-        ["Underline the current tab"],
-        ["Page the list by cursor", "A database issue beside them"],
+        "assignee=builder",
+        ["If builder is an agent, use its full name, as in owner/builder."],
+        [tab, list],
       );
-      // By login, as the Assignee menu links it (a bare name is taken as the repository owner's
-      // agent, and builder is acceptance-agents', not acceptance's); the file names it bare.
-      await only(
-        "assignee=acceptance-agents/builder",
-        ["Underline the current tab"],
-        ["Page the list by cursor"],
-      );
-      await only(
-        "assignee=none",
-        ["Page the list by cursor", "A database issue beside them"],
-        ["Underline the current tab"],
-      );
-      await only(
-        "state=closed",
-        ["Pick the routes"],
-        ["Underline the current tab"],
-      );
-      await only("milestone=1", [], ["Underline the current tab"]);
+      await only("state=closed", ["Pick the routes"], [tab]);
+      await only("milestone=1", [], [tab]);
     },
   );
 
@@ -9414,21 +9099,6 @@ jobs:
       );
     },
   );
-
-  /**
-   * GET an issue's page as `client`: an issue file with a number lives at /issues/N, and its file
-   * address answers 301 there (one issue page for both kinds), so a file's address is followed once.
-   */
-  async function issueAt(
-    client: { get(path: string): Promise<Page> },
-    path: string,
-  ): Promise<Page & { at: string }> {
-    const r = await client.get(path);
-    if (r.status !== 301 || r.location === null) return { ...r, at: path };
-    const next = new URL(r.location, BASE);
-    const at = next.pathname + next.search;
-    return { ...(await client.get(at)), at };
-  }
 
   /** GET as `client`, following up to 3 redirects; the final status and the chain. */
   async function resolve(
@@ -16220,6 +15890,105 @@ jobs:
         read.includes("Choose the index") && !read.includes("Mark as blocked"),
         "a reader sees it and can't change it",
       );
+      // Blocked by an issue in another repository: named and linked on the timeline for whoever reads
+      // that one. A reader who can't gets no line: not its title, its number or its repository.
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-elsewhere", writers: ["builder"], readers: [] },
+      });
+      const byBuilder = { auth: `Bearer ${builder.token}` };
+      const away = await api<Issue & { id: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-elsewhere/issues",
+        { ...byBuilder, body: { title: "Settle the archive's license" } },
+      );
+      const deps = `/api/v3/repos/acceptance/atlas/issues/${then}/dependencies/blocked_by`;
+      await api("POST", deps, { ...byBuilder, body: { issue_id: away.id } });
+      const named = `acceptance/deps-elsewhere#${String(away.number)}`;
+      const seen = await b.get(at(then));
+      const line = seen.html.split("marked this as blocked by").at(-1) ?? "";
+      expect(
+        new RegExp(
+          `^ ?<a href="/acceptance/deps-elsewhere/issues/${String(away.number)}"[^>]*>${named}</a>`,
+        ).test(line),
+        `a blocker in another repository is named and linked: ${line.slice(0, 200)}`,
+      );
+      const beside = await side(then);
+      expect(
+        beside.includes(`>${named}</a>`) &&
+          !/An issue you can(?:'|&#39;)t see/.test(beside),
+        `the sidebar names it: ${beside.slice(0, 600)}`,
+      );
+      // And one this repository's issue blocks there.
+      const { id: thirdId } = await api<{ id: number }>(
+        "GET",
+        `/api/v3/repos/acceptance/atlas/issues/${third}`,
+        byBuilder,
+      );
+      const awayDeps = `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}/dependencies/blocked_by`;
+      await api("POST", awayDeps, {
+        ...byBuilder,
+        body: { issue_id: thirdId },
+      });
+      expect(
+        (await side(third)).includes(`>${named}</a>`),
+        "the sidebar names one it blocks in another repository",
+      );
+      const besideReader = await side(then, reader);
+      expect(
+        /An issue you can(?:'|&#39;)t see/.test(besideReader),
+        `a reader is told it's waiting on something: ${besideReader.slice(0, 600)}`,
+      );
+      const blocks = await side(third, reader);
+      expect(
+        !blocks.includes("Blocking") && !/t see/.test(blocks),
+        `a reader is told of one it blocks that they can't open: ${blocks.slice(0, 600)}`,
+      );
+      // It blocks two elsewhere: an open one the reader can open, and a closed one they can't. What
+      // they're shown is the same once the second is gone, so its icon says nothing of it.
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-open", writers: ["builder"], readers: ["critic"] },
+      });
+      const opened = await api<Issue>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-open/issues",
+        { ...byBuilder, body: { title: "List the archive" } },
+      );
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/deps-open/issues/${String(opened.number)}/dependencies/blocked_by`,
+        { ...byBuilder, body: { issue_id: thirdId } },
+      );
+      await api(
+        "PATCH",
+        `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}`,
+        { ...byBuilder, body: { state: "closed" } },
+      );
+      const blocking = async () =>
+        (await side(third, reader)).split("Blocking")[1]?.split("</ul>")[0] ??
+        "";
+      const withHidden = await blocking();
+      await api("DELETE", `${awayDeps}/${String(thirdId)}`, byBuilder);
+      const without = await blocking();
+      expect(
+        withHidden.includes(
+          `>acceptance/deps-open#${String(opened.number)}</a>`,
+        ) && withHidden === without,
+        `what it blocks gives away one the reader can't open: ${withHidden} / ${without}`,
+      );
+      const unseen = await reader.get(at(then));
+      const told = [
+        "deps-elsewhere",
+        "archive's license",
+        "archive&#39;s license",
+        "another repository",
+      ].filter((words) => unseen.html.includes(words));
+      expect(
+        unseen.status === 200 &&
+          unseen.html.includes("marked this as blocked by") &&
+          told.length === 0,
+        `a reader who can't open the other repository is told of it: ${unseen.status} ${told.join(", ")}`,
+      );
+      await api("DELETE", `${deps}/${String(away.id)}`, byBuilder);
       // The blocker closes: still linked, and no longer Blocked.
       await b.post(at(first), { action: "close" });
       expect(!(await row()).includes(">Blocked<"), "closed: still Blocked");

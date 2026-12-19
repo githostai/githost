@@ -240,7 +240,7 @@ export interface Issue {
   comments: number;
   pull_request?: { merged_at: string | null };
   closed_at: string | null;
-  created_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
+  created_at: string | null; // null: not known yet (an import githost couldn't date)
   updated_at: string;
   closed_by: User | null;
   reactions: Reactions;
@@ -255,11 +255,27 @@ export interface IssueDependency {
   state: "open" | "closed";
   state_reason: string | null;
 }
+/** One end of a dependency in another repository the viewer reads, which this one keeps by its number alone. */
+export interface IssueDependencyElsewhere {
+  /** Its `owner/name`. */
+  repo: string;
+  number: number;
+  /** Null where this repository's counts don't say which of several are open, and always for one this issue blocks. */
+  state: "open" | "closed" | null;
+}
 /** What an issue is blocked by and what it blocks, as far as the viewer may know. */
 export interface IssueDependencies {
   blocked_by: IssueDependency[];
   blocking: IssueDependency[];
-  /** It's blocked by an open issue the viewer can't see: said, with nothing of what it is. */
+  /** Those in other repositories the viewer reads. */
+  elsewhere: {
+    blocked_by: IssueDependencyElsewhere[];
+    blocking: IssueDependencyElsewhere[];
+  };
+  /**
+   * It's blocked by an issue the viewer can't see: said, with nothing of what it is, so nobody starts
+   * on it unaware. One it blocks that they can't see isn't said: it gives them nothing to act on.
+   */
   hidden: boolean;
 }
 export interface IssueComment {
@@ -270,8 +286,8 @@ export interface IssueComment {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
-  created_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
-  updated_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
+  created_at: string | null; // null: not known yet (an import githost couldn't date)
+  updated_at: string | null; // null: not known yet (an import githost couldn't date)
   reactions: Reactions;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;
@@ -332,21 +348,16 @@ export interface IssueEvent {
   /** Stopping an agent: whose merge this put down, and the login of who stopped it, null when it was revoked or retired (auto_merge_disabled, removed_from_merge_queue). */
   stopped?: { agent: User; by: string | null } | undefined;
   rename?: { from: string; to?: string };
-  /** An issue file's moved (the column) or reordered (the rank): before and after. */
+  /** moved: the board's column before and after. */
   from?: string | null;
   to?: string | null;
-  /** A run of board moves and reorders drawn as one row (lib/entries.ts fileEntries). */
-  run?: {
-    from: string | null;
-    to: string | null;
-    moves: number;
-    reordered: boolean;
-  };
   milestone?: { number: number; title?: string };
   /** The other issue: a sub-issue, the parent, one that blocks this, or one this blocks. */
-  related?: { number: number };
-  /** The link's other issue is in another repository: the page says so, without naming it. */
-  elsewhere?: boolean;
+  related?: {
+    number: number;
+    /** In another repository the viewer reads: its `owner/name`. Absent: this repository. */
+    repo?: string | undefined;
+  };
   /** issue_type_added, _changed and _removed: the type's name now, and before. */
   issue_type?: { name: string | null; from: string | null };
   state_reason?: string | null;
