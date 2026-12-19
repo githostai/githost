@@ -1000,7 +1000,7 @@ describe("closes #n for issue files", () => {
     ]);
   });
 
-  it("closes as the act that pushed, and starts a new range once what the pusher could do changed", async () => {
+  it("closes as the act that pushed: each push's range has its own, with what its pusher could do then", async () => {
     const out = await withCollab(async (plain) => {
       const { sql } = plain.context;
       const file = sql
@@ -1030,7 +1030,9 @@ describe("closes #n for issue files", () => {
             } = ActsSql.select(sql, r.act);
             return [accountId, above, credential.paths.length];
           });
-      const ranges = acts("act FROM issue_closing ORDER BY id");
+      const ranges = acts(
+        "payload ->> '$.act' AS act FROM actor_queue WHERE type = 'issues/closes' ORDER BY messageId",
+      );
       await drain(access);
       return {
         ranges,
