@@ -332,6 +332,17 @@ export function shownState(s: AgentSession, budget?: Budget | null): string {
 }
 
 /**
+ * Where it ran, after "on": githost, its computer by the name the viewer may read, or a computer; a session somebody
+ * runs in their own Claude Code is on no computer that's registered. Never an id.
+ */
+export function ranOn(s: AgentSession, runner: string | null): string {
+  if (s.place === "codespace") return "githost";
+  if (runner !== null) return runner;
+  if (onMachine(s.runner)) return "a person’s own computer";
+  return s.place === "computer" ? "a computer" : "its machine";
+}
+
+/**
  * How it ended, in a person's words (@githost/auth/ending): "Ended by ines", "Lost contact with
  * its codespace", "Couldn't fetch its repository". Never the runner's text: that's `endedDetail`.
  * `renewedBy`: who started the session that renewed it (its newer session's started_by).
