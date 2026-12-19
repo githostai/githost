@@ -51,7 +51,9 @@ import { StartOnce } from "./container-start.ts";
 import * as ContainerLife from "./container-life.ts";
 import * as MachineDoor from "./machine-door.ts";
 import {
+  ASKED_HEADER,
   type AgentContainerStandIn,
+  HTTPS,
   SECRET_HEADER,
   standInOf,
 } from "./agent-container-stand-in.ts";
@@ -423,12 +425,18 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       throw new HttpError({ status: 403, message: "Not the stand-in's host" });
     const rest = pathname.slice(STAND_IN_EGRESS.length);
     const slash = rest.indexOf("/");
-    const host = slash === -1 ? rest : rest.slice(0, slash);
+    const named = slash === -1 ? rest : rest.slice(0, slash);
     const path = slash === -1 ? "/" : rest.slice(slash);
     const headers = new Headers(request.headers);
+    // Over HTTPS the certificate's name says who answers, and the caller's `Host` is the address it sees.
+    const secure = named.startsWith(HTTPS);
+    const host = secure ? named.slice(HTTPS.length) : named;
+    const scheme = secure ? "https://" : "http://";
+    const asked = (secure ? headers.get(ASKED_HEADER) : null) ?? host;
     headers.delete(SECRET_HEADER);
+    headers.delete(ASKED_HEADER);
     const out = new Request(
-      "http://" + host + path + new URL(request.url).search,
+      scheme + asked + path + new URL(request.url).search,
       {
         method: request.method,
         headers,
@@ -437,7 +445,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         duplex: "half",
       },
     );
-    return await standIn.egress(host, out);
+    return await standIn.egress(scheme + host, out);
   }
 
   /** Whose container the call is about, its seal checked for this call and that agent, and the body. */

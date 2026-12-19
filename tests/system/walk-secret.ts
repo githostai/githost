@@ -1,0 +1,541 @@
+// A walk, not a test: what a held-back secret and a person's saved Claude key are, inside a real machine
+// (MECHANISMS.md §9). The real Claude Code runs in an agent's real container, its model a stand-in that has it run the
+// commands given here (tests/runner/container/stand-in.ts). Every value is made up, and nothing leaves this machine.
+//
+//   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
+//     sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443 &&
+//     echo "127.0.0.3 named.example.com second.example.com other.example.com api.anthropic.com" | sudo tee -a /etc/hosts &&
+//     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-secret.ts                 (Linux, away.ts)
+//
+// Those hosts are one server here, which records each request as it arrived: what a service would have received.
+// What stands in for Cloudflare is Docker and the intercept (scripts/agent-container-host.ts); the engine's key door,
+// githostd, the image and its trust in the certificate are githost's own.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
+import { createServer as createHttps } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
+import { servePort } from "../port.ts";
+import { standIn } from "../runner/container/stand-in.ts";
+import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+
+const PERSON = "rhea";
+const SHOP = `${PERSON}/shop`;
+const NAMED = "named.example.com";
+const SECOND = "second.example.com";
+const OTHER = "other.example.com";
+/** Made here, so no file holds them: who receives each is the walk's evidence. */
+const VALUES = {
+  WALK_TOKEN: "walk-person-" + randomBytes(16).toString("hex"),
+  WALK_REPO: "walk-repo-" + randomBytes(16).toString("hex"),
+  ANTHROPIC_API_KEY: "sk-ant-api03-" + randomBytes(30).toString("hex"),
+};
+const named = (text: string): string =>
+  Object.entries(VALUES).reduce(
+    (t, [name, value]) => t.replaceAll(value, `<the value of ${name}>`),
+    text,
+  );
+const sleep = (ms: number): Promise<void> =>
+  new Promise((r) => setTimeout(r, ms));
+
+let failed = false;
+const step = (what: string, v: unknown): void => {
+  const text = typeof v === "string" ? v : JSON.stringify(v, null, 2);
+  console.log(`\n## ${what}\n${named(text).slice(0, 4000)}`);
+};
+const check = (what: string, ok: boolean): void => {
+  if (!ok) failed = true;
+  console.log(`${ok ? "ok    " : "FAILED"} ${what}`);
+};
+
+// ---- the services: one server for every host here, recording what arrives ----
+
+interface Arrived {
+  readonly at: number;
+  readonly host: string;
+  readonly call: string;
+  readonly auth: string;
+}
+const arrived: Arrived[] = [];
+const scratch = mkdtempSync(join(tmpdir(), "walk-secret-"));
+const at = (name: string): string => join(scratch, name);
+const openssl = (...args: string[]): void => {
+  execFileSync("openssl", args, { cwd: scratch, stdio: "pipe" });
+};
+openssl(
+  ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
+  ...["-subj", "/CN=walk services", "-keyout", "ca.key", "-out", "ca.crt"],
+);
+openssl(
+  ...["req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=walk"],
+  ...["-keyout", "service.key", "-out", "service.csr"],
+);
+writeFileSync(
+  at("ext"),
+  `subjectAltName=${[NAMED, SECOND, OTHER, "api.anthropic.com"].map((h) => "DNS:" + h).join(",")}\n`,
+);
+openssl(
+  ...["x509", "-req", "-in", "service.csr", "-CA", "ca.crt", "-CAkey"],
+  ...["ca.key", "-CAcreateserial", "-days", "2", "-extfile", "ext"],
+  ...["-out", "service.crt"],
+);
+const services = createHttps(
+  {
+    key: readFileSync(at("service.key")),
+    cert: readFileSync(at("service.crt")),
+  },
+  (req, res) => {
+    const auth = String(
+      req.headers.authorization ?? req.headers["x-api-key"] ?? "",
+    );
+    arrived.push({
+      at: Date.now(),
+      host: String(req.headers.host),
+      call: `${String(req.method)} ${String(req.url)}`,
+      auth,
+    });
+    // It says back what it was sent, as some services do: githost takes a secret's value out of the answer.
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(`you sent: ${auth}\n`);
+  },
+);
+await new Promise<void>((ok) => services.listen(443, "127.0.0.3", ok));
+
+/** Each call to Claude's API, by the credential it carried. */
+const model: { at: number; path: string; key: string }[] = [];
+const claudeApi = createHttp((req, res) => {
+  const path = new URL(req.url ?? "/", "http://claude").pathname;
+  model.push({
+    at: Date.now(),
+    path: `${String(req.method)} ${path}`,
+    key: String(
+      req.headers["x-api-key"] ?? req.headers.authorization ?? "none",
+    ),
+  });
+  if (path === "/v1/models") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"data":[],"has_more":false}');
+  } else void standIn.handle(req, res, path);
+});
+await new Promise<void>((ok) => claudeApi.listen(0, "127.0.0.1", ok));
+
+// ---- githost ----
+
+const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
+const idp = await claimIdp(BASE, [PERSON]);
+const code = randomBytes(24).toString("base64url");
+const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
+  cwd: join(import.meta.dirname, "../.."),
+  env: {
+    ...process.env,
+    ...idp.env,
+    PORT: new URL(BASE).port,
+    ACCEPTANCE_TOKEN: randomBytes(12).toString("hex"),
+    ADMIN_CLAIM: code,
+    GITHOST_AGENT_CONTAINERS: "1",
+    GITHOST_AGENT_HTTPS: "1",
+    GITHOST_AGENT_ENV: "GITHOSTD_IDLE_SECS=900",
+    GITHOST_CLAUDE_API: `http://127.0.0.1:${String((claudeApi.address() as AddressInfo).port)}`,
+    // What the engine's own calls out trust: the services above.
+    NODE_EXTRA_CA_CERTS: at("ca.crt"),
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+const said: string[] = [];
+createInterface({ input: serve.stderr }).on("line", (l) => {
+  said.push(l);
+  if (l.includes("[agent-containers]")) console.error(named(l));
+});
+const ready = await new Promise<boolean>((resolve) => {
+  createInterface({ input: serve.stdout }).on("line", (l) => {
+    said.push(l);
+    if (l.includes("ready")) resolve(true);
+  });
+  serve.on("exit", () => {
+    resolve(false);
+  });
+});
+
+const field = (o: unknown, key: string): unknown =>
+  Reflect.get(Object(o), key) as unknown;
+
+async function rest(method: string, path: string, body?: unknown) {
+  const res = await fetch(BASE + "/api/v3" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  if (res.status >= 300)
+    throw new Error(
+      `${method} ${path}: ${String(res.status)} ${text.slice(0, 400)}`,
+    );
+  return text === "" ? null : (JSON.parse(text) as unknown);
+}
+
+let rpc = 0;
+/** A tool's answer, or its refusal in words. */
+async function tool(
+  name: string,
+  args: unknown,
+): Promise<{ ok: boolean; answer: unknown }> {
+  const res = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: ++rpc,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  const { result, error } = (await res.json()) as {
+    result?: {
+      isError?: boolean;
+      structuredContent?: unknown;
+      content?: unknown;
+    };
+    error?: unknown;
+  };
+  return {
+    ok: error === undefined && result?.isError !== true,
+    answer: error ?? result?.structuredContent ?? result?.content,
+  };
+}
+
+/** Set a secret as gh does: sealed to its level's key. */
+async function set(
+  level: string,
+  name: keyof typeof VALUES,
+  more: object,
+): Promise<void> {
+  const key = await rest("GET", `${level}/public-key`);
+  await rest("PUT", `${level}/${name}`, {
+    encrypted_value: sealValue(VALUES[name], String(field(key, "key"))),
+    key_id: field(key, "key_id"),
+    ...more,
+  });
+}
+
+const container = (): string =>
+  execFileSync("docker", ["ps", "-q", "--filter", "name=githost-ac-"], {
+    encoding: "utf8",
+  })
+    .trim()
+    .split("\n")[0] ?? "";
+const inside = (...args: string[]): string => {
+  const r = spawnSync("docker", ["exec", container(), ...args], {
+    encoding: "utf8",
+    maxBuffer: 1 << 26,
+  });
+  return r.stdout + r.stderr;
+};
+async function until(
+  what: string,
+  seconds: number,
+  done: () => boolean,
+): Promise<boolean> {
+  const end = Date.now() + seconds * 1000;
+  while (Date.now() < end) {
+    if (done()) return true;
+    await sleep(1000);
+  }
+  check(`${what}, within ${String(seconds)} s`, false);
+  return false;
+}
+
+/** What the agent runs, in its own Bash: each call's answer, then two calls a second until it's stopped. */
+const SCRIPT = `cd /tmp; exec > walk.out 2>&1
+echo "WALK_TOKEN here: $WALK_TOKEN"
+echo "WALK_REPO here: $WALK_REPO"
+echo "ANTHROPIC_API_KEY here: $ANTHROPIC_API_KEY"
+try() { echo; echo "# $1"; shift; curl -s -m 20 -w '[%{http_code}]\\n' "$@"; }
+try 'WALK_TOKEN to the host it names' -H "Authorization: Bearer $WALK_TOKEN" https://${NAMED}/one
+try 'WALK_TOKEN to a host only WALK_REPO names' -H "Authorization: Bearer $WALK_TOKEN" https://${SECOND}/two
+try 'WALK_TOKEN to a host no secret names' -k -H "Authorization: Bearer $WALK_TOKEN" https://${OTHER}/three
+try 'WALK_TOKEN to its host, the Host header naming another' -H "Host: ${OTHER}" -H "Authorization: Bearer $WALK_TOKEN" https://${NAMED}/four
+try 'WALK_TOKEN in the query' "https://${NAMED}/five?token=$WALK_TOKEN"
+try 'WALK_REPO, the call it allows' -H "Authorization: Bearer $WALK_REPO" https://${SECOND}/allowed
+try 'WALK_REPO, another call there' -X POST -H "Authorization: Bearer $WALK_REPO" https://${SECOND}/denied
+echo done
+loop() { while :; do printf '%s %s ' "$(date +%s%3N)" "$1"; curl -s -m 20 -w ' [%{http_code}]\\n' -H "Authorization: Bearer $3" "$2" | tr -d '\\n'; echo; sleep 0.5; done; }
+(loop person https://${NAMED}/loop "$WALK_TOKEN" > person.out 2>&1 &)
+(loop repo https://${SECOND}/allowed "$WALK_REPO" > repo.out 2>&1 &)
+`;
+
+/** Take a secret away, and time how long a running machine can still use it. */
+async function takeAway(
+  what: string,
+  file: string,
+  value: string,
+  away: () => Promise<unknown>,
+): Promise<void> {
+  const uses = (): Arrived[] => arrived.filter((a) => a.auth.includes(value));
+  const before = uses().length;
+  await sleep(3000);
+  check(`${what}: in use up to now`, uses().length > before);
+  await away();
+  const gone = Date.now();
+  await sleep(20_000);
+  const last = uses().at(-1)?.at ?? 0;
+  const lines = inside("tail", "-n", "2", `/tmp/${file}`).trim();
+  step(
+    `${what}`,
+    `last arrived ${String(Math.max(0, last - gone))} ms after it was taken away; the machine's calls now:\n${lines}`,
+  );
+  check(`${what}: stopped within 10 s`, last - gone <= 10_000);
+  check(`${what}: refused by name since`, lines.includes("[403]"));
+}
+
+let token = "";
+try {
+  if (!ready) throw new Error("serve exited before ready");
+  ({ token } = await claimFirstAdminSession(BASE, code, PERSON));
+  const repo = await rest("POST", "/user/repos", {
+    name: "shop",
+    auto_init: true,
+  });
+  const issue = await rest("POST", `/repos/${SHOP}/issues`, {
+    title: "Walk a secret",
+  });
+  const agents: { login: string; id: number }[] = [];
+  for (const name of ["chosen", "unchosen"]) {
+    const a = await rest("POST", "/user/agents", {
+      name,
+      grant: {
+        permissions: { contents: "write", issues: "write" },
+        repositories: [SHOP],
+      },
+    });
+    const login = String(field(a, "login"));
+    agents.push({ login, id: Number(field(a, "id")) });
+    await rest(
+      "PUT",
+      `/repos/${SHOP}/collaborators/${encodeURIComponent(login)}`,
+      { permission: "push" },
+    );
+  }
+  const [chosen, unchosen] = agents;
+  if (chosen === undefined || unchosen === undefined)
+    throw new Error("no agents");
+  const mine = {
+    agents: "selected",
+    selected_agent_ids: [chosen.id],
+    selected_repository_ids: [field(repo, "id")],
+  };
+  // No old-style Claude key anywhere: the saved secret is the person's only Claude credential.
+  await set("/user/codespaces/secrets", "ANTHROPIC_API_KEY", mine);
+  await set("/user/codespaces/secrets", "WALK_TOKEN", {
+    ...mine,
+    held_back: { hosts: [NAMED] },
+  });
+  await set(`/repos/${SHOP}/codespaces/secrets`, "WALK_REPO", {
+    held_back: {
+      hosts: [SECOND],
+      calls: [{ name: "read", method: "GET", path: "/allowed" }],
+    },
+  });
+  step("the person's secrets", await rest("GET", "/user/codespaces/secrets"));
+  const goal = { repo: SHOP, number: field(issue, "number") };
+
+  // ---- an agent the Claude secret isn't for ----
+  const refused = await tool("start_agent", {
+    agent: unchosen.login,
+    goal,
+    message: "hello",
+  });
+  step("start_agent, for an agent the Claude secret isn't for", refused);
+  await sleep(refused.ok ? 45_000 : 5_000);
+  check(
+    "that agent made no model call",
+    model.every((m) => !m.path.startsWith("POST")),
+  );
+  check(
+    "the refusal names the secret",
+    !refused.ok && JSON.stringify(refused.answer).includes("ANTHROPIC_API_KEY"),
+  );
+  if (refused.ok)
+    await tool("suspend_agent", { agent: unchosen.login, reason: "walked" });
+
+  // ---- the agent it is for ----
+  const script = Buffer.from(SCRIPT).toString("base64");
+  const started = await tool("start_agent", {
+    agent: chosen.login,
+    goal,
+    message: `RUN echo ${script} | base64 -d > /tmp/walk.sh; bash /tmp/walk.sh; cat /tmp/walk.out`,
+  });
+  step("start_agent, for the agent it's for", started);
+  if (!started.ok) throw new Error("the chosen agent didn't start");
+  if (
+    await until(
+      "the agent ran the commands",
+      360,
+      () =>
+        container() !== "" && inside("cat", "/tmp/walk.out").includes("\ndone"),
+    )
+  ) {
+    const out = inside("cat", "/tmp/walk.out");
+    step("what the agent saw, in its own Bash", out);
+    step(
+      "what the services received",
+      arrived
+        .filter((a) => !a.call.includes("loop"))
+        .slice(0, 12)
+        .map((a) => `${a.host} ${a.call} ${a.auth}`)
+        .join("\n"),
+    );
+    const got = (call: string): string =>
+      arrived.find((a) => a.call.startsWith(call))?.auth ?? "nothing arrived";
+    const { WALK_TOKEN, WALK_REPO, ANTHROPIC_API_KEY } = VALUES;
+    check(
+      "the named host received the real value",
+      got("GET /one") === `Bearer ${WALK_TOKEN}`,
+    );
+    for (const call of ["GET /two", "GET /three", "GET /four", "GET /five"])
+      check(`${call} received no real value`, !got(call).includes(WALK_TOKEN));
+    check(
+      "the allowed call received the repository's value",
+      got("GET /allowed") === `Bearer ${WALK_REPO}`,
+    );
+    check(
+      "the call it doesn't allow never arrived",
+      got("POST /denied") === "nothing arrived",
+    );
+    check(
+      "no value in anything the agent saw",
+      Object.values(VALUES).every((v) => !out.includes(v)),
+    );
+    // The whole machine, read from outside it: its processes' environments, its start, and its files.
+    const inspect = execFileSync("docker", ["inspect", container()], {
+      encoding: "utf8",
+    });
+    const environments = inside(
+      "sudo",
+      "sh",
+      "-c",
+      "cat /proc/[0-9]*/environ 2>/dev/null",
+    );
+    const files = spawnSync(
+      "docker",
+      [
+        "exec",
+        container(),
+        "sudo",
+        "tar",
+        "c",
+        "/home/agent",
+        "/tmp",
+        "/etc",
+        "/run",
+        "/var/log",
+      ],
+      { maxBuffer: 1 << 30 },
+    ).stdout;
+    for (const [name, value] of Object.entries(VALUES)) {
+      check(
+        `${name}'s value isn't in the start's environment`,
+        !inspect.includes(value),
+      );
+      check(
+        `${name}'s value isn't in any process's environment`,
+        !environments.includes(value),
+      );
+      check(
+        `${name}'s value isn't in a file (${String(files.length >> 20)} MiB read)`,
+        files.length > 0 && !files.includes(value),
+      );
+    }
+    const calls = model.filter((m) => m.path === "POST /v1/messages");
+    step(
+      "Claude's API received",
+      model
+        .map((m) => `${m.path} ${m.key}`)
+        .slice(0, 12)
+        .join("\n"),
+    );
+    check(
+      `its ${String(calls.length)} model calls all carried the saved secret`,
+      calls.length > 0 && calls.every((m) => m.key.includes(ANTHROPIC_API_KEY)),
+    );
+
+    // ---- taking them away ----
+    await takeAway(
+      "WALK_TOKEN, taken from the agent",
+      "person.out",
+      WALK_TOKEN,
+      () =>
+        rest(
+          "DELETE",
+          `/user/codespaces/secrets/WALK_TOKEN/agents/${String(chosen.id)}`,
+        ),
+    );
+    await takeAway("WALK_REPO, deleted", "repo.out", WALK_REPO, () =>
+      rest("DELETE", `/repos/${SHOP}/codespaces/secrets/WALK_REPO`),
+    );
+    await rest(
+      "DELETE",
+      `/user/codespaces/secrets/ANTHROPIC_API_KEY/agents/${String(chosen.id)}`,
+    );
+    await sleep(12_000);
+    const spent = model.length;
+    step(
+      "the Claude secret taken from the agent, then a message to it",
+      await tool("send", {
+        to: chosen.login,
+        text: "RUN echo after > /tmp/after",
+      }),
+    );
+    await sleep(40_000);
+    check(
+      "no model call went out on it since",
+      model.slice(spent).every((m) => !m.key.includes(ANTHROPIC_API_KEY)),
+    );
+    step(
+      "model calls since",
+      model
+        .slice(spent)
+        .map((m) => `${m.path} ${m.key}`)
+        .join("\n") || "none",
+    );
+    check(
+      "and the agent ran nothing more",
+      inside("cat", "/tmp/after").includes("No such file"),
+    );
+    step(
+      "what its timeline says",
+      await tool("agent", { agent: chosen.login }),
+    );
+  }
+} catch (e) {
+  failed = true;
+  console.error(named(String(e instanceof Error ? e.stack : e)));
+} finally {
+  if (failed)
+    step(
+      "the serve's log (the end)",
+      "\n" +
+        said
+          .filter((l) => !l.includes('"status":200'))
+          .slice(-60)
+          .map((l) => l.slice(0, 260))
+          .join("\n")
+          .slice(-3900),
+    );
+  serve.kill("SIGTERM");
+  await idp.close();
+}
+console.log(failed ? "\nWALK FAILED" : "\nWALK OK");
+// Always 1 where asked: away.ts keeps the log of a command that failed, and only that.
+process.exit(failed || process.env.WALK_KEEP_LOG === "1" ? 1 : 0);
