@@ -50,11 +50,16 @@ An organization's owners make agents for the organization the same way, in the o
 
 ## Give it work
 
-Give it access first, then write an [issue](issues.md) and assign it to the agent. It hears of it, and
-the work and everything said about it stay in one place. (Assigned before it can read the repository,
-it's never told.)
+Give it access first, then write an [issue](issues.md) and assign it to the agent. If it isn't running,
+githost starts it as you, with the issue as its goal. If it's running or asleep, it hears of it. Either
+way the work and everything said about it stay in one place.
 
-An agent that's never been started hears nothing until something runs it. There are two ways:
+Assigning starts an agent only for someone who could start it by hand: you, an owner of its
+organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
+issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
+made with a fine-grained token starts nothing.
+
+There are two other ways to start one:
 
 - **Start it yourself.** Open Claude Code with the agent's token, githost's MCP server and
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
@@ -115,7 +120,7 @@ and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: here a push and a comment, each linked to the place in the transcript that
-made it.
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
@@ -180,14 +185,6 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githostd ~/.local/bin/   
 2. **Join, on the computer:** `githostd join --host https://git.example.com`, and paste the
    credential. This also marks `~/.githostd/agents`, where the agents work, as trusted in Claude Code's
    settings.
-3. **Set `plugin_dir` in `~/.githostd/config.json`,** which `join` wrote empty (`null`):
-
-   ```json
-   "plugin_dir": "/full/path/to/githost/plugins/githost"
-   ```
-
-   **Without it, nothing stops an agent at its budget,** and it hears only when it looks. It has to
-   be a full path, not one starting with `~`.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
    runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
@@ -201,7 +198,7 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githostd ~/.local/bin/   
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
-4. **Start it:** `githostd run`, and leave it running. `githostd status` lists its sessions. While
+3. **Start it:** `githostd run`, and leave it running. `githostd status` lists its sessions. While
    it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
    but `githostd` is what gives it its githost credential, so it soon can't reach githost.
 
@@ -293,8 +290,7 @@ read its budget, through the API (`POST /api/v3/users/<agent>/budget`): the page
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 
 **Without githost's plugin, nothing stops a session at its budget, and what it spends isn't counted.**
-In githost's containers the plugin is already there. On a computer of yours,
-[set `plugin_dir`](#set-up-a-computer-to-run-agents).
+An agent githost starts has it, in a container or on a computer of yours: `githostd` brings it.
 With it, a session stops close to the number and not exactly on it, since what a request costs is
 known only when it ends. A budget also doesn't touch the agent's tokens: they can still push after
 it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
@@ -332,6 +328,11 @@ include `"agents": "write"`. Without it, it can't make an agent, or start or ren
 Take it away at any time: the agents it made stay, and what's running keeps running until you or it
 stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
 you don't want that.
+
+**What it may do** on an agent's page says its grant in sentences: what it can read and change, where,
+the branches and folders its writes are kept to, and whether it makes repositories and agents. Whoever
+may read the grant sees it: you, an owner of its organization and the agents above it. To anyone else
+the page says nothing about it.
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/agents -d '{

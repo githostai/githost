@@ -75,12 +75,13 @@ async function botMay(
   params: { readonly ref?: string } = {},
 ): Promise<CanAnswer | { readonly refused: string }> {
   const { sql } = access.context;
-  const stored = PushHooksSql.selectRegistration(sql);
-  if (stored === null) return { refused: "register.ts isn't here any more" };
+  const registration = PushHooksSql.selectRegistration(sql);
+  if (registration === null)
+    return { refused: "register.ts isn't here any more" };
   const landing = ActsSql.select(sql, h.landing);
   if (landing.accountId === null) return { refused: UNKNOWN_LANDER };
   const mods: CanMods = {
-    perms: permissionsOf(stored.registration),
+    perms: permissionsOf(registration),
     landing,
     hook: h.hook,
     cause: h.by,

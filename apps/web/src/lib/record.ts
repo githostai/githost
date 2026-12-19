@@ -1,11 +1,10 @@
 /**
  * The record home's data: a repository with `.githost/` read as where things stand. The shape is
- * the record summary's, GET /api/repos/:repo/record (docs/api/record.md "The record summary"): computed
- * by the engine after ref updates, read in one bounded request.
+ * the record summary's (docs/api/record.md "The record summary"): computed by the engine after ref
+ * updates, read in one bounded request (lib/repo/record-summary.ts).
  */
 import type { ReachMark } from "./reach";
 import { issueSlug } from "@githost/lib/record-page";
-import { ApiError, type Api } from "./api";
 import { repoPath } from "./format";
 
 export type Who = {
@@ -14,16 +13,12 @@ export type Who = {
   email: string;
   kind: "agent" | "user" | "unknown";
   owner: string | null;
-  /** The name the commit's author line gives, where that isn't who githost saw push it (who this is). */
-  claimed?: string;
 };
 export type Commit = {
   sha: string;
   subject: string;
   date: string;
   author: Who;
-  /** Whom githost saw push it, where that isn't its author (a branch's commits and activity). */
-  pushedBy?: Who;
   merge?: true;
 };
 /** `.githost/config` as githost read it. */
@@ -211,14 +206,6 @@ export type ColumnDetails = {
   description: string | null;
   limit: number | null;
 };
-/** A board's columns changed: the schema file written, the columns now, the issues moved, the commit. */
-export type ColumnChange = {
-  project: string;
-  schema: string;
-  columns: string[];
-  moved: number;
-  commit: string;
-};
 /** One change an issue file's history records: a commit's change to its state, column, rank,
  *  assignees, labels or title (docs/api/issues.md "Conversations"). */
 export type FileEvent = {
@@ -379,32 +366,8 @@ export type Record = {
   issues: { assigned: Card[] } | null;
 };
 
-/** Whether a repository holds any project: a status or plan file at its root or in a folder. Every
- * repository's record answers (projects are found by convention), so this, not a 404, is what
- * says there's something for the Overview to roll up. */
-export const holdsProjects = (r: Record): boolean =>
-  r.project !== null || r.projects.length > 0;
-
-/** The record of the repository's root, or of the project at `project`; null when there's none
- * (no `.githost/` on the default branch, or no project at that path). */
-export async function loadRecord(
-  api: Api,
-  repo: string,
-  project = "",
-): Promise<Record | null> {
-  return api.record(repo, project).catch((e) => {
-    if (e instanceof ApiError && e.status === 404) return null;
-    throw e;
-  });
-}
-
-/** How a record names whoever pushed a commit: their login, else the name kept ("ghost" where githost saw no push). */
+/** How a record names someone: their login where the email claims one, else the commit's name. */
 export const whoName = (w: Who): string => w.login ?? w.name;
-/** Whoever pushed a commit, with whom its author line names instead, where it does. */
-export const whoWhole = (w: Who): string =>
-  w.claimed === undefined
-    ? whoName(w)
-    : `${whoName(w)} pushed it, its commit naming ${w.claimed}`;
 /** A branch's short name: "refs/heads/project/design" → "project/design". */
 export const shortRef = (ref: string): string =>
   ref.replace(/^refs\/heads\//, "");
@@ -473,31 +436,4 @@ export const projectRoute = (
 export function docName(heading: string | null, path: string): string {
   const h = heading !== null && heading !== "" ? plain(heading) : "";
   return h === "" || /^(plan|status|readme|notes?|todo)$/i.test(h) ? path : h;
-}
-
-/**
- * When the viewer last looked at each Record page, by "repo/path": one small cookie (no request
- * of its own), at most 40 pages, the oldest dropped first. A browser's, like the Overview's.
- */
-export const RECORD_SEEN_COOKIE = "githost_record_seen";
-export function readSeen(cookie: string | undefined): Map<string, number> {
-  try {
-    const o = JSON.parse(cookie ?? "{}") as { [page: string]: unknown };
-    return new Map(
-      Object.entries(o).filter(
-        (e): e is [string, number] => typeof e[1] === "number",
-      ),
-    );
-  } catch {
-    return new Map();
-  }
-}
-export function writeSeen(
-  seen: Map<string, number>,
-  key: string,
-  at: number,
-): string {
-  seen.delete(key);
-  seen.set(key, at);
-  return JSON.stringify(Object.fromEntries([...seen].slice(-40)));
 }

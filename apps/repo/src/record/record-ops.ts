@@ -27,6 +27,7 @@ import type {
 } from "@githost/engine/contract";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_NAMED, mentionsOf } from "@githost/lib/mentions";
 import * as NotifyState from "../notify/notify-state.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -64,6 +65,7 @@ const QUEUE_REFS = "refs/heads/gh-readonly-queue/";
 const ARM_STALE_MS = 60_000;
 
 type Tips = [string, string][];
+type Who = (a: RecordPeople.GitAuthor) => Record_.Who;
 type PresentFile = Exclude<CodeRecordFile, { deleted: true }>;
 
 // ---- keeping it current ----
@@ -86,8 +88,7 @@ function arm(sql: SqlStorage, due: number, now: number): void {
 /**
  * A read finds the index owing a rebuild (record migration 7 forgot its tip, so rows written before
  * it get their parents) with nothing armed to do it, as in a repository no one has pushed to since:
- * arm the pass; so too a summary that predates its commits' credit. A local mark that dedupes
- * itself; nothing when the index is empty or a pass is due.
+ * arm the pass. A local mark that dedupes itself; nothing when the index is empty or a pass is due.
  */
 function armOwed(sql: SqlStorage): void {
   if (
@@ -100,11 +101,7 @@ function armOwed(sql: SqlStorage): void {
     ? // Files with no author yet in a repository no one pushes to: the passes that seek them.
       seeking(sql) && RecordSql.metaGet(sql, "armed") === undefined
     : sql.exec("SELECT 1 FROM record_files LIMIT 1").toArray().length > 0;
-  // A summary kept before its commits were credited to their pushers is read again, once.
-  const uncredited =
-    RecordSql.metaGet(sql, "credited") === undefined &&
-    RecordSql.metaGet(sql, "armed") === undefined;
-  if (!owed && !uncredited) return;
+  if (!owed) return;
   const now = Date.now();
   arm(sql, now, now);
 }
@@ -292,11 +289,11 @@ function clearIndexMeta(sql: SqlStorage): void {
     RecordSql.metaSet(sql, k, undefined);
 }
 
-/** Every commit an answer names: the summary's, and those its issue files are credited by. */
-function commitsOf(raw: CodeRecordAnswer): RecordCredit.Authored[] {
-  const out: RecordCredit.Authored[] = [];
-  const c = (x: RecordCredit.Authored | null | undefined): void => {
-    if (x !== null && x !== undefined) out.push(x);
+/** Every author email in an answer. */
+function emailsOf(raw: CodeRecordAnswer): string[] {
+  const out: string[] = [];
+  const c = (x: CodeRecordCommit | null | undefined): void => {
+    if (x !== null && x !== undefined) out.push(x.author.email);
   };
   if (raw.githost !== true) return out;
   if ("config" in raw) {
@@ -305,6 +302,7 @@ function commitsOf(raw: CodeRecordAnswer): RecordCredit.Authored[] {
       c(p.last);
       c(p.branch?.last);
       c(p.status?.last);
+      for (const a of p.authors) out.push(a.email);
       for (const a of p.activity) c(a);
     }
     for (const n of raw.notes) c(n.last);
@@ -317,7 +315,7 @@ function commitsOf(raw: CodeRecordAnswer): RecordCredit.Authored[] {
     c(f.changed_by);
   }
   if (raw.issues?.mode === "diff")
-    for (const e of raw.issues.history?.entries ?? []) c(e);
+    for (const e of raw.issues.history?.entries ?? []) out.push(e.author.email);
   for (const f of Object.values(raw.issues?.found ?? {})) {
     c(f.added_by);
     c(f.changed_by);
@@ -325,75 +323,39 @@ function commitsOf(raw: CodeRecordAnswer): RecordCredit.Authored[] {
   return out;
 }
 
-/** At most this many of a project's authors are kept. */
-const PROJECT_AUTHORS = 5;
-
-/**
- * Whom a project's commits are credited to, newest first, each once: an account by its id with each
- * name its commits claim instead (a mirror's one pusher, with each author it brought), and one githost
- * saw no push of by its claim.
- */
-function authorsOf(
-  commits: readonly CodeRecordCommit[],
-  credit: RecordCredit.Credit,
-): Record_.Who[] {
-  const out = new Map<string, Record_.Who>();
-  for (const c of commits) {
-    if (c.merge === true) continue;
-    const w = credit(c);
-    const k = `${String(w.accountId)}:${(w.claimed?.name ?? "").toLowerCase()}`;
-    if (!out.has(k)) out.set(k, w);
-  }
-  return [...out.values()].slice(0, PROJECT_AUTHORS);
-}
-
-function commitOf(
-  c: CodeRecordCommit,
-  credit: RecordCredit.Credit,
-): Record_.Commit {
-  return {
-    sha: c.sha,
-    subject: c.subject,
-    at: c.at,
-    author: credit(c),
-    ...(c.merge === true ? { merge: true as const } : {}),
+/** Every commit an issues answer credits: its files' adding and changing commits, and its history's. */
+function shasOf(i: CodeRecordIssues): string[] {
+  const out: string[] = [];
+  const c = (x: CodeRecordCommit | null | undefined): void => {
+    if (x !== null && x !== undefined) out.push(x.sha);
   };
+  for (const f of i.files) {
+    if ("deleted" in f) continue;
+    c(f.added_by);
+    c(f.changed_by);
+  }
+  if (i.mode === "diff")
+    for (const e of i.history?.entries ?? []) out.push(e.sha);
+  for (const f of Object.values(i.found ?? {})) {
+    c(f.added_by);
+    c(f.changed_by);
+  }
+  return out;
 }
 
-/**
- * A commit as git names its author (as the record read it before, and as a branch or a log shows it),
- * with whom githost saw push it beside, where that's another account.
- */
-function authoredOf(
-  c: CodeRecordCommit,
-  who: (a: RecordPeople.GitAuthor) => Record_.Who,
-  credit: RecordCredit.Credit,
-): Record_.Commit {
-  const author = who(c.author);
-  const pusher = credit(c);
+function commitOf(c: CodeRecordCommit, who: Who): Record_.Commit {
   return {
     sha: c.sha,
     subject: c.subject,
     at: c.at,
-    author,
-    ...(pusher.accountId === null || pusher.accountId === author.accountId
-      ? {}
-      : {
-          pushedBy: {
-            accountId: pusher.accountId,
-            name: pusher.name,
-            ...(pusher.ownerId === undefined
-              ? {}
-              : { ownerId: pusher.ownerId }),
-          },
-        }),
+    author: who(c.author),
     ...(c.merge === true ? { merge: true as const } : {}),
   };
 }
 
 function docOf(
   d: NonNullable<CodeRecordProject["status"]>,
-  credit: RecordCredit.Credit,
+  who: Who,
 ): Record_.Doc {
   return {
     path: d.path,
@@ -402,23 +364,17 @@ function docOf(
     html: d.html ?? null,
     truncated: d.truncated,
     tooLarge: d.too_large ?? null,
-    last: d.last === null ? null : commitOf(d.last, credit),
+    last: d.last === null ? null : commitOf(d.last, who),
   };
 }
 
-/**
- * The summary and projects one full answer stores. What a status or a note says, and who works on a
- * project, is whoever pushed it (`credit`); a branch's commits and activity are as git names their
- * authors (`who`), with the pusher beside.
- */
+/** The summary and projects one full answer stores. */
 function shape(
   raw: Extract<CodeRecordAnswer, { config: unknown }>,
-  who: (a: RecordPeople.GitAuthor) => Record_.Who,
-  credit: RecordCredit.Credit,
+  who: Who,
 ): { body: Record_.Stored; projects: RecordSql.StoredProject[] } {
   const parsed = raw.config.parsed;
-  const commit = (c: CodeRecordCommit): Record_.Commit =>
-    authoredOf(c, who, credit);
+  const commit = (c: CodeRecordCommit): Record_.Commit => commitOf(c, who);
   const activity = (
     a: CodeRecordCommit & { branch: string; project: string },
   ): Record_.Activity => ({
@@ -440,14 +396,14 @@ function shape(
         "error" in parsed
           ? []
           : [...parsed.warnings, ...settingWarnings(parsed)],
-      status: raw.status === null ? null : docOf(raw.status, credit),
+      status: raw.status === null ? null : docOf(raw.status, who),
       plan: raw.plan,
       projectsTruncated: raw.projects_truncated,
       notes: raw.notes.map((n) => ({
         path: n.path,
         project: top(n.project),
         heading: n.heading,
-        last: commitOf(n.last, credit),
+        last: commit(n.last),
       })),
       branches: raw.branches.map((b) => ({
         name: b.name,
@@ -473,12 +429,7 @@ function shape(
         statusLine: p.status_line,
         plan: p.plan,
         last: p.last === null ? null : commit(p.last),
-        // The engine's activity is the last commits its work comes from; a project with none (a root
-        // whose status alone was found) has its last commit's.
-        authors: authorsOf(
-          p.activity.length > 0 || p.last === null ? p.activity : [p.last],
-          credit,
-        ),
+        authors: p.authors.map(who),
         branch:
           p.branch === null
             ? null
@@ -494,7 +445,7 @@ function shape(
                 statusLine: p.branch.status_line,
               },
       },
-      doc: p.status === null ? null : docOf(p.status, credit),
+      doc: p.status === null ? null : docOf(p.status, who),
       activity: p.activity.map(activity),
     })),
   };
@@ -739,22 +690,6 @@ function put(
 }
 
 // ---- who a diff tells (R2) ----
-
-/** @names a text mentions, GitHub's way: not inside a word, an email or code. At most MAX_NAMED. */
-const MENTION =
-  /(?<![\w@/.`])@([a-z0-9][a-z0-9-]{0,38}(?:\/[a-z0-9][a-z0-9._-]{0,38})?)(?![\w-])/gi;
-const MAX_NAMED = 50;
-
-function mentionsOf(text: string): string[] {
-  const prose = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
-  const out = new Set<string>();
-  for (const m of prose.matchAll(MENTION)) {
-    const name = m[1];
-    if (name !== undefined) out.add(name.toLowerCase());
-    if (out.size >= MAX_NAMED) break;
-  }
-  return [...out];
-}
 
 /** A front matter's assignees: a list or a string of names, `@` optional. */
 function assigneesOf(front: Record_.Front | undefined): string[] {
@@ -1493,12 +1428,17 @@ function applyIssues(
   ask: CodeRecordIssuesAsk,
   i: CodeRecordIssues | null,
   people: RecordPeople.People,
-  credit: RecordCredit.Credit,
   now: number,
   /** `next`'s boards and tops as the pass read them before its directory batch; else read here. */
   before?: NextBefore,
 ): void {
   const { sql } = context;
+  // Each file's commits are its pushers', read once for the answer (RecordCredit).
+  const credit = RecordCredit.creditor(
+    sql,
+    people,
+    i === null ? [] : shasOf(i),
+  );
   // Schemas may have changed since the last pass: parent keys are read again.
   parentKeys.delete(sql);
   if (i === null) {
@@ -1826,8 +1766,6 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
     raw?.githost === true ? raw.issues : null,
     schemaOf,
   );
-  // Every commit the answer names: each is credited to whoever githost saw push it (RecordCredit).
-  const named = raw === null ? [] : commitsOf(raw);
   const people: RecordPeople.People =
     raw === null
       ? {
@@ -1837,10 +1775,19 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
         }
       : await RecordPeople.people(
           context,
-          named.map((c) => c.author.email),
+          emailsOf(raw),
           raw.githost === true ? namesOf(sql, raw.issues, next, schemaOf) : [],
           false,
         );
+  const who = people.who;
+  const workers = new Set(
+    raw === null
+      ? []
+      : emailsOf(raw).flatMap((email) => {
+          const { accountId } = who({ name: "", email });
+          return accountId !== null && isAgentId(accountId) ? [accountId] : [];
+        }),
+  );
   context.storage.transactionSync(() => {
     if (indexBase(sql) !== base) {
       console.info(
@@ -1849,21 +1796,11 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
       arm(sql, now, now);
       return;
     }
-    const credit = RecordCredit.creditor(
-      sql,
-      people,
-      named.map((c) => c.sha),
-    );
-    const agents = named.flatMap((c) => {
-      const { accountId } = credit(c);
-      return accountId !== null && isAgentId(accountId) ? [accountId] : [];
-    });
-    RecordSql.putWorkers(sql, [...new Set(agents)], now);
+    RecordSql.putWorkers(sql, [...workers], now);
     if (raw === null || raw.githost !== true) {
       // No branches, or no default branch: nothing to read. Kept as a row, so a read isn't pending.
       RecordSql.putSummary(sql, false, null, g, now);
       RecordSql.replaceProjects(sql, []);
-      RecordSql.metaSet(sql, "credited", "1");
       RecordSql.metaSet(sql, "places", undefined);
       RecordSql.clearFiles(sql);
       clearIndexMeta(sql);
@@ -1879,10 +1816,9 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
       return;
     }
     if ("config" in raw) {
-      const { body, projects } = shape(raw, people.who, credit);
+      const { body, projects } = shape(raw, who);
       RecordSql.putSummary(sql, true, body, g, now);
       RecordSql.replaceProjects(sql, projects);
-      RecordSql.metaSet(sql, "credited", "1");
     }
     RecordSql.metaSet(sql, "places", JSON.stringify(raw.places));
     // A pass that replaced the config may have moved the issues folder: its tops are read anew.
@@ -1891,7 +1827,6 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
       ask,
       raw.issues,
       people,
-      credit,
       now,
       "config" in raw ? undefined : next,
     );

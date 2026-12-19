@@ -40,15 +40,8 @@ type NotifyItem =
   | NotifyWatchDelete
   | NotifySubscription;
 
-/** A decision held by one principal, or no longer (decisions-feed.ts), on its way to their Inbox. */
-interface DecisionItem {
-  readonly type: "inbox/decision";
-  readonly at: number;
-  readonly decision: Inbox.DecisionEntry;
-}
-
 /** What an Inbox's stream carries. */
-type OutboxItem = NotifyItem | DecisionItem;
+type OutboxItem = NotifyItem;
 
 /**
  * The outbox as the recorder writes it: `dest` is `inbox:<accountId>`. The items go with their
@@ -78,7 +71,6 @@ interface TeamMentions {
 
 export type {
   TeamMentions,
-  DecisionItem,
   NotifyItem as Item,
   NotifyDelivery as DeliveryItem,
   NotifyOutbox as Outbox,

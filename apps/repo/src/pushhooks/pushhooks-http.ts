@@ -70,8 +70,7 @@ async function routePushHooks(
   const writes = await readerMayWrite(access);
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
-  const registration =
-    PushHooksSql.selectRegistration(sql)?.registration ?? null;
+  const registration = PushHooksSql.selectRegistration(sql);
   const listing: Listing = {
     registration,
     permissions:

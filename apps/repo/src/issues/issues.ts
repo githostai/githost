@@ -108,6 +108,12 @@ interface IssueActingFacts {
   /** The caller's relation, kept on what they write. */
   readonly relation: IssueAuthorRelation;
   /**
+   * The caller's credential could start an agent by hand (auth's requireFullCredential): a person's
+   * signed-in session or full-access token, or an agent's own session. Absent for a fine-grained
+   * token, a CI job, a connector, and wherever no can() answered (a ref write's author).
+   */
+  readonly full?: true | undefined;
+  /**
    * can()'s `paths`: the caller's path limits, which the path rule holds an issue's writes to
    * (project-items-gate.ts). Absent where no can() answered: no limit.
    */
@@ -740,27 +746,6 @@ type IssueEventData =
       readonly event: "reviewed";
       readonly reviewId: number;
       readonly state: "COMMENTED" | "APPROVED" | "CHANGES_REQUESTED";
-    }
-  | {
-      /**
-       * A decision on it moved (the decisions aspect's, read by id for its chain): asked of its
-       * holder, handed on (`from` gave it to `holder`), taken back, decided, reopened by a new head,
-       * or withdrawn by its flow (the review request removed, the item closed).
-       */
-      readonly event: "decision";
-      readonly decision: number;
-      readonly action:
-        | "asked"
-        | "delegated"
-        | "taken_back"
-        | "decided"
-        | "reopened"
-        | "withdrawn"
-        | "restored";
-      readonly kind: "review" | "merge" | "run_approval" | "ask";
-      readonly holder: Repo.AccountId;
-      readonly from: Repo.AccountId | null;
-      readonly outcome: "approved" | "feedback" | null;
     }
   | {
       /** Its type set, changed or taken off (GitHub's issue_type_added, _changed, _removed): by name, as it was. */

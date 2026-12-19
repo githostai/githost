@@ -4,6 +4,7 @@
 // (POST /code/:action) in the engine's shapes. A caller with no seal is refused the view as repo
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
 // imports nothing but the runtime and types.
+import { isAgentId } from "@githost/directory/read";
 import type * as Audit from "@githost/lib/audit";
 import type { Listing } from "@githost/repo/tenant";
 
@@ -1255,9 +1256,11 @@ export default {
       const cursor = url.searchParams.get("cursor");
       if (cursor === "c1.more")
         return json({ repos: [], cursor: null, omitted: 2 });
-      // A refusal no page catches (middleware's refusedPage): said as one, never a 500.
+      // A refusal or a miss no page catches (lib/caught-page.ts): said as one, never a 500.
       if (cursor === "c1.refused")
         return json({ type: "forbidden", message: "Forbidden" }, 403);
+      if (cursor === "c1.gone")
+        return json({ type: "not_found", message: "Not Found" }, 404);
       if (cursor === "c1.some")
         return json({ repos: [atlasEntry], cursor: null, omitted: 2 });
       return json({ repos: [atlasEntry], cursor: null });
@@ -2784,15 +2787,6 @@ export class RepoDomain {
       at,
       author: { accountId: ADA, name: "Ada" },
     });
-    // csv's status is Ada's push of a commit naming someone else: the page says both.
-    const relayed = (at: number) => ({
-      ...recordCommit(at),
-      author: {
-        accountId: ADA,
-        name: "ada",
-        claimed: { accountId: null, name: "Lin Q." },
-      },
-    });
     const csvProject = {
       path: "csv",
       name: "csv",
@@ -3065,7 +3059,7 @@ export class RepoDomain {
               html: "<h1>CSV</h1>\n<p>Quoting is next.</p>\n",
               truncated: false,
               tooLarge: null,
-              last: relayed(now - 2 * H),
+              last: recordCommit(now - 2 * H),
             }
           : null,
         plan: null,
@@ -3089,10 +3083,7 @@ export class RepoDomain {
         projectActivity: csv
           ? [
               {
-                // A change reads as its commit names its author, with whoever else pushed it.
                 ...recordCommit(now - 2 * H),
-                author: { accountId: null, name: "Lin Q." },
-                pushedBy: { accountId: ADA, name: "ada" },
                 branch: "refs/heads/main",
                 project: "csv",
               },
@@ -3283,7 +3274,6 @@ export class RepoDomain {
               },
           oid(0xc1),
         ),
-        decision: null,
         comments: [
           file(
             "issues/csv/quoting/1.md",
@@ -3393,9 +3383,6 @@ export class RepoDomain {
         404,
       );
     }
-    // The viewer's open decisions on a subject: none.
-    if (url.pathname === "/decisions")
-      return json({ items: [], total: 0, version: "1" });
     // A review submitted on a pull: review 62, the viewer's.
     if (
       request.method === "POST" &&
@@ -3526,7 +3513,6 @@ export class RepoDomain {
         body: "",
         commitOid: p.head.oid,
         submittedAt: now - H,
-        delegatedBy: [],
         version: "1",
       };
       if (pullRead?.[2] === "reviews")
@@ -4755,82 +4741,107 @@ const TENANTS: Record<
         ],
         next: null,
       });
-    if (method === "GET" && url.pathname === "/reach/people")
-      return url.searchParams.get("repoId") !== "7"
-        ? json(
-            {
-              type: "forbidden",
-              message:
-                "Must have push access to view repository collaborators.",
-            },
-            403,
-          )
-        : json({
-            people: [
-              {
-                accountId: 101,
-                role: "admin",
-                sources: [{ kind: "org", role: "admin" }],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: BUILDER,
-                role: "write",
-                sources: [{ kind: "owner", role: "write" }],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: 102,
-                role: "write",
-                sources: [
-                  { kind: "team", team: "core", role: "write" },
-                  { kind: "org", role: "read" },
-                ],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: SCOUT,
-                role: "write",
-                sources: [{ kind: "direct", role: "write" }],
-                refs: ["refs/heads/feature/*"],
-                paths: ["docs/", "AGENTS.md"],
-                // A stand-in's cap, to show the line: an owner with no role here (hopper).
-                limitedBy: { accountId: 103, role: null },
-              },
-              {
-                accountId: LOOKOUT,
-                role: "write",
-                sources: [{ kind: "maker", maker: SCOUT, role: "write" }],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: TRIAGE,
-                role: "read",
-                sources: [
-                  { kind: "grant", role: "read" },
-                  { kind: "direct", role: "write" },
-                ],
-                teamAbove: { team: "core", role: "maintain" },
-                refs: null,
-                paths: null,
-              },
-            ]
-              .map((p) => ({ limitedBy: null, ...p }))
-              .filter(
-                (p) =>
-                  url.searchParams.get("affiliation") !== "direct" ||
-                  p.sources.some(
-                    (x) => x.kind === "direct" || x.kind === "maker",
-                  ),
-              ),
-            shutOut: [{ accountId: COURIER, maker: SCOUT }],
-            next: null,
-            trimmed: false,
-          });
+    if (
+      method === "GET" &&
+      (url.pathname === "/reach/people" ||
+        url.pathname === "/reach/people/by-role")
+    ) {
+      if (url.searchParams.get("repoId") !== "7")
+        return json(
+          {
+            type: "forbidden",
+            message: "Must have push access to view repository collaborators.",
+          },
+          403,
+        );
+      const answer = {
+        people: [
+          {
+            accountId: 101,
+            role: "admin",
+            sources: [{ kind: "org", role: "admin" }],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: BUILDER,
+            role: "write",
+            sources: [{ kind: "owner", role: "write" }],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: 102,
+            role: "write",
+            sources: [
+              { kind: "team", team: "core", role: "write" },
+              { kind: "org", role: "read" },
+            ],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: SCOUT,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: ["refs/heads/feature/*"],
+            paths: ["docs/", "AGENTS.md"],
+            // A stand-in's cap, to show the line: an owner with no role here (hopper).
+            limitedBy: { accountId: 103, role: null },
+          },
+          {
+            accountId: LOOKOUT,
+            role: "write",
+            sources: [{ kind: "maker", maker: SCOUT, role: "write" }],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: TRIAGE,
+            role: "read",
+            sources: [
+              { kind: "grant", role: "read" },
+              { kind: "direct", role: "write" },
+            ],
+            teamAbove: { team: "core", role: "maintain" },
+            refs: null,
+            paths: null,
+          },
+        ]
+          .map((p) => ({ limitedBy: null, ...p }))
+          .filter(
+            (p) =>
+              url.searchParams.get("affiliation") !== "direct" ||
+              p.sources.some((x) => x.kind === "direct" || x.kind === "maker"),
+          ),
+        shutOut: [{ accountId: COURIER, maker: SCOUT }],
+        next: null,
+        trimmed: false,
+      };
+      if (url.pathname === "/reach/people") return json(answer);
+      // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
+      const asked = url.searchParams.get("role");
+      const roles =
+        asked === null
+          ? ["admin", "maintain", "write", "triage", "read", null]
+          : [asked === "none" ? null : asked];
+      return json({
+        groups: roles.flatMap((role) => {
+          const people = answer.people
+            .filter(
+              (p) => (p.limitedBy?.role === null ? null : p.role) === role,
+            )
+            .sort((a, b) => {
+              const kind =
+                Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
+              return kind !== 0 ? kind : a.accountId - b.accountId;
+            });
+          return people.length === 0 ? [] : [{ role, people, next: null }];
+        }),
+        shutOut: answer.shutOut,
+        trimmed: answer.trimmed,
+      });
+    }
     // The org's audit log: ada accepts an invitation, gives scout Write on one branch, takes it from core.
     if (method === "GET" && url.pathname === "/audit")
       return json(auditPage(now));
@@ -5888,95 +5899,6 @@ export class InboxDomain {
       /^\/mutes\/(repo|thread|subject)\/[^/]+$/.test(path)
     )
       return new Response(null, { status: 204 });
-    // The decisions asked of ada: a decision file's card, which the Inbox may still hold and Home
-    // doesn't show, and a merge, a review and a run the Decisions aspect holds for her.
-    if (request.method === "GET" && path === "/decisions")
-      return json({
-        decisions: [
-          {
-            repoId: 7,
-            path: "decisions/csv-dialect.md",
-            v: 2,
-            open: true,
-            askedAt: now - 5 * 60 * 60 * 1000,
-            card: {
-              kind: "file",
-              title: "Which CSV dialect do we parse?",
-              project: "parser",
-              options: ["RFC 4180", "Excel"],
-              recommend: "RFC 4180",
-              askedBy: { accountId: null, name: "Grace Hopper" },
-              updatedAt: now - 4 * 60 * 60 * 1000,
-            },
-          },
-          {
-            repoId: 7,
-            path: "decision/41",
-            v: 1,
-            open: true,
-            askedAt: now - 60 * 60 * 1000,
-            card: {
-              kind: "merge",
-              title: "Merge Parse quoted fields",
-              question: "Merge it into main?",
-              subject: { kind: "pull", number: 3 },
-              askedBy: { accountId: 2 ** 40 + 1, name: null },
-              handedBy: null,
-              updatedAt: now - 60 * 60 * 1000,
-            },
-          },
-          {
-            repoId: 7,
-            path: "decision/42",
-            v: 1,
-            open: true,
-            askedAt: now - 50 * 60 * 1000,
-            card: {
-              kind: "review",
-              title: "Review Stream large files",
-              question: "Does it stream?",
-              subject: { kind: "pull", number: 4 },
-              askedBy: { accountId: 2 ** 40 + 1, name: null },
-              handedBy: null,
-              updatedAt: now - 50 * 60 * 1000,
-            },
-          },
-          {
-            repoId: 7,
-            path: "decision/43",
-            v: 1,
-            open: true,
-            askedAt: now - 40 * 60 * 1000,
-            card: {
-              kind: "run",
-              title: "Approve the CI run on stream",
-              question: "Run it?",
-              subject: { kind: "run", number: 11 },
-              askedBy: { accountId: 101, name: null },
-              handedBy: null,
-              updatedAt: now - 40 * 60 * 1000,
-            },
-          },
-          // Asked in hopper's diary, which ada no longer reads: the Inbox still holds it.
-          {
-            repoId: 9,
-            path: "decision/44",
-            v: 1,
-            open: true,
-            askedAt: now - 30 * 60 * 1000,
-            card: {
-              kind: "review",
-              title: "Diary: the secret plan",
-              question: "Does it read?",
-              subject: { kind: "pull", number: 1 },
-              askedBy: { accountId: 101, name: null },
-              handedBy: null,
-              updatedAt: now - 30 * 60 * 1000,
-            },
-          },
-        ],
-        total: 5,
-      });
     if (path === "/messages") return json({ messageId: "m2" });
     if (
       request.method === "POST" &&

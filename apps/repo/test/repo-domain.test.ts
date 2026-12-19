@@ -174,6 +174,7 @@ function fakes(
             );
           return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
         },
+        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: async (home, { origin, copies }) => {
           if (!tenant.audits) throw new Error("tenant unreachable");
@@ -233,7 +234,6 @@ function fakes(
             : "moved";
         },
         ids: async () => new Map<string, number>(),
-        ended: async () => new Set<number>(),
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),

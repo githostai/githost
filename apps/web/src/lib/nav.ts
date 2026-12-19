@@ -10,6 +10,7 @@ import {
   agentsPath,
   branchesPath,
   releasesPath,
+  deploymentsPath,
   tagsPath,
   dashboardPath,
   notificationsPath,
@@ -173,7 +174,7 @@ export interface RepoTab {
  */
 export const REPO_TABS: readonly RepoTab[] = [
   /** The repository's front page: what it is, how to start with it, who has access, what happened
-   *  lately, and each part its files hold (a status, a plan, issues, decisions), as far as they go. */
+   *  lately, and each part its files hold (a status, a plan, issues), as far as they go. */
   {
     key: "overview",
     label: "Overview",
@@ -262,6 +263,7 @@ export type CodeViewKey =
   | "branches"
   | "tags"
   | "releases"
+  | "deployments"
   | "commits"
   | "compare"
   | "activity";
@@ -293,6 +295,13 @@ export const CODE_VIEWS: readonly {
     label: "Releases",
     icon: "download",
     href: releasesPath,
+    enabled: true,
+  },
+  {
+    key: "deployments",
+    label: "Deployments",
+    icon: "rocket",
+    href: deploymentsPath,
     enabled: true,
   },
   {

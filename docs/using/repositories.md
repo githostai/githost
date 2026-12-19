@@ -173,6 +173,16 @@ counts as your push, so your grant's ref patterns apply to it.
 
 ![A release](../shots/release.webp)
 
+## Deployments
+
+A repository's **Deployments** page, under **Code**, shows what's running where: each environment,
+with its newest deployment's state, commit, who made it, when, and a link to where it's served.
+**All deployments** lists everything that went out, newest first, and an environment's name lists its
+own. Anyone who can read the repository can see them.
+
+githost doesn't deploy for you. Whatever does, a script or a workflow, records each deployment and
+how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
+
 ## Settings
 
 Under the repository's **Settings**: **General** (its name, visibility, deleting it), **Access** (who may

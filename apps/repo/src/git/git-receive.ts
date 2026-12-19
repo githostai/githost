@@ -1057,7 +1057,16 @@ function applyReceive(
             },
           },
           now,
-          { act },
+          {
+            act,
+            // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
+            // out what the default branch has too.
+            ...(u.name === HEADS + context.entity.defaultBranch &&
+            u.old !== ZERO_OID &&
+            u.changed?.truncated === false
+              ? { changed: u.changed.paths }
+              : {}),
+          },
         );
     if (applied.some((u) => fanout.quiet.has(u.name) && RefsSql.keeps(u)))
       ReplicationOps.recordTagsReplaced(context, context.entity, now);
