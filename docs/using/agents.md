@@ -120,7 +120,7 @@ and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: here a push and a comment, each linked to the place in the transcript that
-made it.
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 

@@ -9,6 +9,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
+  SqlStorage,
   DurableObjectState,
   DurableObjectStub,
   WebSocket,
@@ -1915,6 +1916,60 @@ describe("a Repo's stream of notifications", () => {
       (await ok(name, "GET", "/watches" + q, as(who))) as Inbox.WatchesAnswer;
     const mutes = async (name: string, q = "") =>
       (await ok(name, "GET", "/mutes" + q, as("person"))) as Inbox.MutesAnswer;
+
+    it("waits on a watch that answers once, for a day, and never on one for paths", async () => {
+      const name = await fresh("agent");
+      const at = now();
+      const HOUR = 3600_000;
+      const waits = async () =>
+        (await ok(
+          name,
+          "GET",
+          "/watches/waiting",
+          as("agent"),
+        )) as Inbox.WatchesWaiting;
+      const put = (watchId: string, set: number, expiresAt: number | null) =>
+        runInDurableObject(stubOf(name), (_d, state) => {
+          WatchesSql.put(
+            state.storage.sql,
+            {
+              repoId: REPOS.personRepo,
+              watchId,
+              ref: null,
+              paths: expiresAt === null ? ["**"] : [],
+              ...(expiresAt === null
+                ? {}
+                : { once: { thing: "run/41", why: "to land", expiresAt } }),
+            },
+            set,
+          );
+        });
+      await put("paths", at, null);
+      await put("old", at - 25 * HOUR, at + 600 * HOUR);
+      await put("over", at - 2 * HOUR, at - HOUR);
+      expect(await waits()).toEqual({ waiting: false });
+      await put("build", at - HOUR, at + 600 * HOUR);
+      expect(await waits()).toEqual({ waiting: true });
+
+      // However many have run out, it looks at five.
+      for (let i = 0; i < 40; i++)
+        await put("out" + String(i), at - HOUR - 1 - i, at - 1);
+      const read = await runInDurableObject(stubOf(name), (_d, state) => {
+        const { sql } = state.storage;
+        const exec = sql.exec.bind(sql);
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counted = {
+          exec: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        } as unknown as SqlStorage;
+        expect(WatchesSql.once(counted, at - 24 * HOUR, at, 5)).toHaveLength(1);
+        return cursors.reduce((n, c) => n + c.rowsRead, 0);
+      });
+      expect(read).toBeLessThanOrEqual(12);
+    });
 
     it("leaves out a watch, and doesn't say a mute's repository, once they have no role there", async () => {
       const name = await fresh("person");
