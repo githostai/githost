@@ -112,6 +112,22 @@ const MIGRATIONS: readonly Migration[] = [
   ...CapsSql.migrations,
 ];
 
+/**
+ * What a person does that takes them, not a browser a token opened (AccountOps.refuseTokenOpened),
+ * each said as the refusal's first sentence, with where to do it signed in.
+ */
+const OWN_PRESS = {
+  access:
+    "Changing what an agent may reach takes you, signed in to githost: do it on the agent's page.",
+  budget:
+    "Funding an agent or changing its budget takes you, signed in to githost: do it on the agent's page.",
+  goal: "Setting an agent's goal takes you, signed in to githost: do it on the agent's page.",
+  computer:
+    "Adding a computer takes you, signed in to githost: do it at Settings → Runners.",
+  allow:
+    "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
+} as const;
+
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 
@@ -384,8 +400,10 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /grant":
         return await AgentsDomain.getGrant(access);
       case "PUT /grant":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
       case "POST /runners":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await RunnerDomain.postRunners(access, request);
       case "GET /runners":
         return await RunnerDomain.getRunners(access);
@@ -402,6 +420,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /runners/:id/allowed":
         return await RunnerDomain.getAllowed(access, params["id"] ?? "");
       case "PUT /runners/:id/allowed/:accountId":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.allow);
         return await RunnerDomain.changeAllowed(
           access,
           params["id"] ?? "",
@@ -455,6 +474,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /goal":
         return await GoalDomain.getGoal(access);
       case "PUT /goal":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.goal);
         return await GoalDomain.putGoal(access, request);
       case "GET /goal/history":
         return await GoalDomain.getHistory(access, url);
@@ -593,10 +613,12 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /budget/children/:id":
         return await BudgetDomain.putChild(access, params["id"] ?? "", request);
       case "POST /budget/fund":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.budget);
         return await BudgetDomain.postFund(access, request);
       case "POST /budget/above":
         return await BudgetDomain.postAbove(access, request);
       case "PUT /budget":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.budget);
         return await BudgetDomain.putBudget(access, request);
       case "POST /connector/codes":
         return await ConnectorDomain.postCodes(access, request);
