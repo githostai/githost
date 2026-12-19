@@ -88,7 +88,7 @@ const WHY: Readonly<Record<string, string>> = {
   "no-owner": "as no owner could act",
   "organization-made": "as the organization was made",
   "repository-made": "as the repository was made",
-  // Written by reach's 0019 and 0020 migrations.
+  // In entries reach's 0019 and 0020 migrations wrote; nothing writes it now.
   "chain-roles-removed": "chain roles taken back",
   "repository-purged": "as the repository was purged",
   "repository-transferred": "with a transfer",
