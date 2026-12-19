@@ -255,7 +255,8 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, three of a repository's issues at once",
-      rows: { read: 119, written: 32 },
+      // Each item takes its place in each select field's columns, a row and its count (migration 0017).
+      rows: { read: 119, written: 46 },
       design: {
         read: BATCH.read + 3 * BATCH.perItem.read,
         written: BATCH.written + 3 * BATCH.perItem.written,
