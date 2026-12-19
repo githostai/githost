@@ -304,10 +304,6 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminRestore.postRestore(call)
         : notAllowed();
-  if (s.length === 2 && s[0] === "instance" && s[1] === "deploy")
-    return routing.request.method === "POST"
-      ? await AdminBackup.postDeploy(call)
-      : notAllowed();
   if (s.length === 1 && s[0] === "pitr")
     return routing.request.method === "POST"
       ? await AdminPitr.postPitr(call)

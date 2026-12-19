@@ -3,12 +3,10 @@
 //
 //   GET  /api/admin/backup             → 200 {running, last, report}
 //   POST /api/admin/backup[?force=1]   → 200 {started: true, sha} | {started: false, why}
-//   GET  /api/admin/instance           → 200 {version, deployed_at, backup, backup_running, deploy}
-//   POST /api/admin/instance/deploy    → 201 {version, outcome, why, at}
+//   GET  /api/admin/instance           → 200 {version, deployed_at, backup, backup_running}
 //
-// The instance's two are its line on Home (program#393): what's deployed, the newest backup that
-// verified, in counts, and the last deploy as the deploying tool (scripts/selfhost) recorded it at
-// its end. Home reads it in one call, and a site administrator's deploy records itself the same way.
+// The instance's is its line on Home (program#393): what's deployed and the newest backup that verified,
+// in counts, in one call.
 //
 // The engine's BackupDomain holds both: the latest run, the report its Container sent (repositories by
 // name, with their errors), and the start, which the hourly cron makes too. `force` passes over the
@@ -24,7 +22,6 @@ import {
   BACKUP_PURPOSE,
   type BackupStarted,
   type BackupStatus,
-  type InstanceDeploy,
   type InstanceStatus,
 } from "@githost/lib/backup-run";
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
@@ -72,13 +69,10 @@ async function engine<T>(
 }
 
 const answer = (
-  body: BackupStatus | BackupStarted | InstanceStatus | InstanceDeploy,
+  body: BackupStatus | BackupStarted | InstanceStatus,
   status = 200,
 ): Response =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
-
-/** The most a deploy's record may be, as the engine takes it: a version and a sentence. */
-const DEPLOY_MAX_BYTES = 4096;
 
 /**
  * @route GET /api/admin/backup
@@ -114,30 +108,4 @@ async function getInstance(call: AdminCall): Promise<Response> {
   return answer(await engine<InstanceStatus>(call, "GET", "/instance"));
 }
 
-/**
- * @route POST /api/admin/instance/deploy
- */
-async function postDeploy(call: AdminCall): Promise<Response> {
-  // Bounded before it's read: who's asking is known only at the engine's call.
-  const length = call.request.headers.get("content-length");
-  const stated = length === null || length === "" ? Number.NaN : Number(length);
-  if (
-    !Number.isSafeInteger(stated) ||
-    stated < 0 ||
-    stated > DEPLOY_MAX_BYTES
-  ) {
-    await call.request.body?.cancel();
-    throw new HttpError({
-      status: 413,
-      type: "contract",
-      message: `a deploy's record states its content-length, at most ${String(DEPLOY_MAX_BYTES)} bytes`,
-    });
-  }
-  const body = await call.request.text();
-  return answer(
-    await engine<InstanceDeploy>(call, "POST", "/instance/deploy", body),
-    201,
-  );
-}
-
-export { getBackup, getInstance, postBackup, postDeploy };
+export { getBackup, getInstance, postBackup };

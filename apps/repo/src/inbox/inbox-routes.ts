@@ -15,7 +15,6 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_EVENTS } from "./stream/stream.ts";
 
 /** Tenant calls a page of threads, watches, subscriptions or mutes makes at most, each for up to 20 of one Tenant's repositories. */
 const MAX_ROLE_CALLS = 10;
@@ -32,6 +31,8 @@ const STATS_PURPOSE = "notification-stats";
 /** Threads one delivery carries at most; the rest come in the next. */
 const DELIVERY_LINES = 20;
 
+/** The most events one batch carries (the sender's cap; more is refused 413). */
+const MAX_EVENTS = 100;
 const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "inbox",
@@ -437,6 +438,7 @@ const INBOX_ROUTES: readonly Route[] = [
 ];
 
 export {
+  MAX_EVENTS,
   DELIVERY_LINES,
   INBOX_ROUTES,
   MAX_ROLE_CALLS,
