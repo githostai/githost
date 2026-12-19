@@ -5,12 +5,13 @@ What changes for someone running their own githost ([docs/selfhost/index.md](doc
 Versions are below 1.0. A release that needs something from operators bumps the minor version (0.3 → 0.4); other releases bump the patch version. Read the sections between your version and the new one before upgrading. Each section flags:
 
 - **Action:** something to do before or after running `pnpm selfhost`.
-- **Migrations:** schema changes. `pnpm selfhost` applies them, and rolling back one release stays safe, except where a section says otherwise (for example, a Durable Object class deleted or renamed).
+- **Migrations:** schema changes. `pnpm selfhost` applies them. Nothing promises that the release before can read the result: the way back is a backup taken before the upgrade.
 - **Secrets:** secrets added, removed or to rotate.
 - **Config:** new or changed settings in `githost.config.jsonc` or the generated wrangler config.
 
 ## Unreleased
 
+- **Change — a deploy only goes forward:** `pnpm selfhost` still tests sign-in after each upload and through the changeover. If it stops working, the deploy finishes, says `SIGN-IN IS BROKEN` and fails, and the next deploy mends it: it no longer puts Workers back on their earlier versions, which may not read what's stored since ([Sign-in, checked](docs/selfhost/deploy.md#sign-in-checked)). `--resume`, `GITHOST_GUARD_WITNESS` and the rollback floor are gone; after a deploy that was cut, run the same command again. `POST /api/admin/instance/deploy` takes `failed` where it took `rolled_back`. **Action:** drop `--resume` and `GITHOST_GUARD_WITNESS` from any script that uses them.
 - **New — hear your own agents in your own Claude Code session:** with githost's plugin, a session signed in as yourself shows a line under the prompt when one of your own agents writes to you, and its words go to Claude beside your next prompt, quoted as theirs. Anyone else's stays in your notifications, only counted. MCP has `waiting_delivery` for it, unlisted to chat apps ([Claude Code plugin](docs/using/claude-code-plugin.md)). No action needed.
 - **Change — adding a repository's items to a Project:** Add from a repository and the `#` picker answer a repository you can't read as one that doesn't exist. No action needed.
 - **Change — an issue's `id` is unique across githost:** in REST, webhooks and a workflow's event, the `id` of an issue or pull request was its number in its repository, so `sub_issue_id` could name the wrong issue and succeed. It's now one number across githost, as on GitHub, and `number` is unchanged. `sub_issue_id`, `after_id`, `before_id` and `issue_id` take that `id` and refuse a bare number, and a Project's `POST …/items` takes it too. GraphQL has `fullDatabaseId` ([Issues](docs/api/issues.md)). **Action:** if you stored an issue's `id`, or used it as its number, read it again.
