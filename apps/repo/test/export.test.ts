@@ -1029,6 +1029,8 @@ describe("restore", () => {
     const src = await repository("private");
     const srcKey = "r" + String(src.repoId);
     await sql(src.repoId, (s) => {
+      // What the source's payer was told its pushes stored: the copy counts its own.
+      s.exec("UPDATE repo SET pushed_bytes = 5000");
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1308,7 +1310,9 @@ describe("restore", () => {
         .exec("SELECT home_id, status_id, text FROM said ORDER BY seq")
         .toArray(),
       repo: s
-        .exec("SELECT repo_id, name, description, default_branch FROM repo")
+        .exec(
+          "SELECT repo_id, name, description, default_branch, pushed_bytes FROM repo",
+        )
         .toArray(),
       checks: s
         .exec("SELECT name, check_id, rank FROM ci_check_latest ORDER BY name")
@@ -1349,6 +1353,7 @@ describe("restore", () => {
           name: dst.name,
           description: "restored",
           default_branch: "trunk",
+          pushed_bytes: 0,
         },
       ],
       // Built again, as no export carries them. The job that never ended ends cancelled: failing.
