@@ -62,7 +62,7 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/refused this agent's Claude key/i, "key-refused"],
   // githostd's sentence (cause.rs), or why its container didn't start: none kept, or not for this agent.
   [
-    /no Claude secret it can use|no Claude credential for this agent|isn't for this agent\./i,
+    /no secret for its model|no Claude credential for this agent|isn't for this agent\./i,
     "no-key",
   ],
   // githostd's sentence (cause.rs), with the name the agent was started on (failed-turn.ts).

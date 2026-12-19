@@ -3477,7 +3477,7 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
 
 describe("a turn githost refused for want of a Claude secret", () => {
   const why =
-    "failed: its last turn failed: There's no Claude secret it can use.";
+    "failed: its last turn failed: There's no secret for its model that it can use.";
   const kept = (value: object) =>
     runInDurableObject(
       env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),

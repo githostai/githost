@@ -1811,7 +1811,7 @@ fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
     assert_eq!(said["cause"], "no-key", "{said}");
     assert_eq!(
         said["why"],
-        "its last turn failed: There's no Claude secret it can use."
+        "its last turn failed: There's no secret for its model that it can use."
     );
 }
 

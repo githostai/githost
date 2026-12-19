@@ -383,7 +383,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
   });
   void it("says there's no Claude secret it can use, after a turn, a wake or a start was refused for it", () => {
     for (const why of [
-      "its last turn failed: There's no Claude secret it can use.",
+      "its last turn failed: There's no secret for its model that it can use.",
       "githost couldn't run it: There's no Claude credential for this agent to run on: mona can set ANTHROPIC_API_KEY as a Codespaces secret of mona",
       "githost couldn't run it: ANTHROPIC_API_KEY isn't for this agent. Its person can choose it under “Which of your agents”, on that secret in Settings › Codespaces",
     ]) {
@@ -398,7 +398,8 @@ void describe("ending: a failure in a notice, in plain words", () => {
         moment: "failed",
         why: "wake-refused",
         until: null,
-        detail: "its last turn failed: There's no Claude secret it can use.",
+        detail:
+          "its last turn failed: There's no secret for its model that it can use.",
         by: null,
       }),
       {

@@ -559,18 +559,26 @@ try {
   );
   assert.equal(
     s.states.find((y) => y.session === "s9" && y.state === "asleep")?.why,
-    "its last turn failed: There's no Claude secret it can use.",
+    "its last turn failed: There's no secret for its model that it can use.",
   );
   ask("/test/away", { away: null });
   await ends();
-  earlier = state().answers.length;
   job("j22", "wake", "s9");
   boot();
-  await until("woken, and answered", (x) =>
-    x.answers.slice(earlier).some((a) => a.tools.length > 0),
+  s = await until(
+    "woken, and asleep again",
+    (x) =>
+      x.states.filter((y) => y.session === "s9" && y.state === "asleep")
+        .length > 1,
+  );
+  assert.equal(s.acks.j22?.ok, true, JSON.stringify(s.acks.j22));
+  // The refusal before its wake isn't said again: what comes next stands on its own.
+  assert.equal(
+    s.states.filter((y) => y.session === "s9" && y.state === "asleep")[1]?.why,
+    undefined,
   );
   step(
-    "with no Claude secret it sleeps at once and says so, and a wake carries on",
+    "with no Claude secret it sleeps at once and says so, and a wake starts afresh",
   );
   await ends();
   s = state();

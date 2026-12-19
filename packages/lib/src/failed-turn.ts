@@ -18,7 +18,7 @@ const SENTENCES: ReadonlySet<string> = new Set([
   "The model refused its last turn, and would refuse it again.",
   "Its model wasn't found.",
   // Auth reads these words too, to wake it when it's started again (ending.ts, session.ts waitsOnKey).
-  "There's no Claude secret it can use.",
+  "There's no secret for its model that it can use.",
 ]);
 
 /**
