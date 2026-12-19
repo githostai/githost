@@ -9,15 +9,13 @@ import type { AgentSaid } from "./agents.ts";
 export const ORDER_CARDS = 3;
 
 export interface OrderCard {
-  /** Where the card leads: its issue, or its issue file, or (a draft) its Project. */
+  /** Where the card leads: its issue, or (a draft) its Project. */
   readonly href: string;
   /** Its repository's id and number, to match an agent's words to it; undefined for a draft. */
   readonly repoId: number | undefined;
   readonly number: number | undefined;
-  /** An issue file's path, for the same; undefined for anything else. */
-  readonly path: string | undefined;
   readonly title: string;
-  /** Its column or Status, as the order names it; undefined for none. */
+  /** Its Status, as the order names it; undefined for none. */
   readonly state: string | undefined;
   readonly assignees: readonly string[];
 }
@@ -25,13 +23,43 @@ export interface OrderCard {
 export interface Order {
   /** A stable key for the section's heading id. */
   readonly key: string;
-  /** What the order is: a Project's title, or a repository's name. */
+  /** The Project's title. */
   readonly name: string;
-  /** Where the whole order is: the Project's page, or the repository's Standing. */
+  /** The Project's page, where the whole order is. */
   readonly href: string;
   readonly cards: readonly OrderCard[];
   /** Open cards in the order past those shown; undefined where Home can't tell (a long Project). */
   readonly more: number | undefined;
+}
+
+/**
+ * Why there's no order to show, where every read that should have answered did (one that failed is
+ * Home's UNREAD instead, so nobody is told to make a Project they already have):
+ * - unnamed: no agent's words name an issue the viewer reads;
+ * - no-project: the issues named are on no Project; `repo` is where to look for one;
+ * - nothing-open: they're on a Project, but the viewer may not open it, or the items at its top are all
+ *   closed. One answer for both, so it never says a Project is there that they can't see.
+ */
+export type NoOrder =
+  | { readonly why: "unnamed" }
+  | { readonly why: "no-project"; readonly repo: string }
+  | { readonly why: "nothing-open" };
+
+/** The orders Home shows, or why there are none. */
+export interface Orders {
+  readonly shown: readonly Order[];
+  readonly none?: NoOrder;
+}
+
+/** Why there's none, from the repositories the viewer reads: how many Projects hold the issues named in each. */
+export function noOrder(
+  read: readonly { readonly repo: string; readonly projects: number }[],
+): NoOrder {
+  const first = read.at(0);
+  if (first === undefined) return { why: "unnamed" };
+  return read.every((r) => r.projects === 0)
+    ? { why: "no-project", repo: first.repo }
+    : { why: "nothing-open" };
 }
 
 /** An item's Status, by the Project's field named Status; undefined for none. */
@@ -61,7 +89,6 @@ export function projectOrder(framed: Projects.FramedItems): Order | undefined {
           href,
           repoId: undefined,
           number: undefined,
-          path: undefined,
           title: c.draft.title,
           state: statusOf(framed, item),
           assignees: c.draft.assignees.map((a) => a.login),
@@ -74,7 +101,6 @@ export function projectOrder(framed: Projects.FramedItems): Order | undefined {
         href: issuePath(repo, c.facts.number),
         repoId: c.facts.repoId,
         number: c.facts.number,
-        path: undefined,
         title: c.facts.title,
         state: statusOf(framed, item),
         assignees: c.facts.assignees.map((a) => a.login),
@@ -105,5 +131,5 @@ export function onCard(said: AgentSaid["said"], card: OrderCard): boolean {
     i.repoId !== card.repoId
   )
     return false;
-  return "number" in i ? i.number === card.number : i.path === card.path;
+  return "number" in i && i.number === card.number;
 }

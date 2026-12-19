@@ -1249,13 +1249,16 @@ function selectDependenciesAway(
     .exec<DependencyAwayRow>(
       "SELECT " +
         AWAY_COLUMNS +
-        " FROM issue_dependencies_elsewhere WHERE number = ?1 AND (?2 IS NULL OR side = ?2) " +
-        "ORDER BY added_at DESC, repo_id DESC, other DESC",
+        " FROM issue_dependencies_elsewhere WHERE number = ?1 AND (?2 IS NULL OR side = ?2)",
       number,
       side ?? null,
     )
     .toArray()
-    .map(fromAwayRow);
+    .map(fromAwayRow)
+    .sort(
+      (a, b) =>
+        b.addedAt - a.addedAt || b.repoId - a.repoId || b.other - a.other,
+    );
 }
 
 /** The one end `number` keeps on `side` with `other` of `repoId`, if it keeps it. */

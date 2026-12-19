@@ -1011,8 +1011,12 @@ table.data .row > * {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+/* Each way on is at the side it goes to: back at the left, on at the right, alone or together. */
 .pager {
-  justify-content: flex-end;
+  justify-content: flex-start;
+}
+.pager > [rel="next"] {
+  margin-inline-start: auto;
 }
 .pagination .current {
   display: inline-flex;

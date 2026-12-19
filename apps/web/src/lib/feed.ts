@@ -1,7 +1,7 @@
 // What Activity says about a feed event that isn't a ref update: one sentence about a pull request
 // (or an issue comment), the same in the server-rendered list (components/EventItem.astro) and the
 // live island (islands/ActivityFeed.tsx). Pull requests are named "pull request #n" everywhere.
-import type { Api, EventPage, GitEvent } from "./api";
+import type { GitEvent } from "./api";
 import { issuePath, pullPath } from "./format.ts";
 import { queueRef } from "./queueref.ts";
 export { queueRef };
@@ -101,30 +101,3 @@ export function said(e: Conversation): Said | null {
 /** Whether Activity shows the event at all. */
 export const shown = (e: GitEvent): boolean =>
   e.type === "ref.updated" ? !queueRef(e.ref) : said(e) !== null;
-
-/** What an event counts as in a summary ("2 pull requests opened, 1 merge"), or null if it isn't counted. */
-export function tally(e: GitEvent): [one: string, many: string] | null {
-  if (e.type === "ref.updated") return ["push", "pushes"];
-  if (e.type === "pull_request") {
-    if (e.action === "opened")
-      return ["pull request opened", "pull requests opened"];
-    if (e.action === "synchronize") return ["new revision", "new revisions"];
-    if (e.action === "closed" && e.merged === true) return ["merge", "merges"];
-    return null;
-  }
-  if (e.type === "pull_request_review")
-    return e.action === "submitted" ? ["review", "reviews"] : null;
-  return e.action === "created" ? ["comment", "comments"] : null;
-}
-
-/** The newest `n` events (oldest first) and the cursor to poll from: one call. */
-export async function latest(
-  load: (q: { last: number; limit: number }) => Promise<EventPage>,
-  n: number,
-): Promise<EventPage> {
-  return load({ last: n, limit: n });
-}
-
-export const allEvents =
-  (api: Api) => (q: { last: number; after?: string; limit: number }) =>
-    api.events(q);
