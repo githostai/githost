@@ -1013,9 +1013,8 @@ function pushed(
  * What a push answers on its `remote:` lines (§5): for each branch it moved, others' open work
  * (othersWork) changing the same files, "also changing these files: <branch> (#<pull request>), by <login>, pushed 5 min ago: <path>",
  * from one page of the PAGE most recently pushed open branches (≤ PAGE + 1 rows read ≤ 2 per
- * branch and one per line for its pusher's login, nothing written), then a link to the first, and when there are more open branches than
- * the page, where the whole answer is: the pull request's `overlaps` check. Call it after
- * RefsOps.apply.
+ * branch and one per line for its pusher's login, nothing written), then a link to the first, and, when
+ * there are more open branches than the page, that only those were compared. Call it after RefsOps.apply.
  */
 function pushLines(
   context: Repo.Context,
