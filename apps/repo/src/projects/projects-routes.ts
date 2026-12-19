@@ -145,6 +145,15 @@ const PROJECTS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "projects",
+    method: "PATCH",
+    path: "/fields/:fieldId(\\d+)/option",
+    accepts: WRITE,
+    subrequests: 1,
+    summary:
+      "Projects.OptionPatch {id, name, color, description} (a writer's): one option of a single select, the field's others left as they are → Projects.FramedField. The Tenant (1).",
+  },
+  {
+    aspect: "projects",
     method: "DELETE",
     path: "/fields/:fieldId(\\d+)",
     accepts: WRITE,
@@ -329,6 +338,15 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Projects.ViewPatch (updateProjectV2View, updateProjectV2ViewPosition's `after`, and githost's own settings: slice, sums, roadmap, columns; a writer's) → Projects.FramedView. A move renumbers the views' positions (≤ MAX_VIEWS rows). The Tenant (1).",
+  },
+  {
+    aspect: "projects",
+    method: "PATCH",
+    path: "/views/:viewNumber(\\d+)/column",
+    accepts: WRITE,
+    subrequests: 1,
+    summary:
+      "Projects.ColumnPatch {key, limit?, hidden?} (a writer's): one column of a board, limit null for none, the view's others left as they are → Projects.FramedView. The Tenant (1).",
   },
   {
     aspect: "projects",
