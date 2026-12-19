@@ -392,8 +392,6 @@ async function main(): Promise<void> {
     idle_sleep_secs: 25,
     min_free_bytes: 0,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
-    // githost's plugin, as the person's config names it: the fake takes deliveries as it does.
-    plugin_dir: join(root, "plugins", "githost"),
   });
   writeFileSync(join(home, "config.json"), JSON.stringify(cfg, null, 2));
   const runners = await ok<{ runners: Runner[] }>(
@@ -428,11 +426,18 @@ async function main(): Promise<void> {
     }),
   );
   const log = createWriteStream(join(tmp, "githostd.log"));
+  // As in githostd.ts: on Linux githostd starts no agent unless Claude Code's sandbox can run, and the
+  // fake has none, so these stand in for its two programs.
+  const stand = join(tmp, "stand-ins");
+  mkdirSync(stand, { recursive: true });
+  for (const program of ["bwrap", "socat"])
+    writeFileSync(join(stand, program), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   /** githostd, as the computer starts it: in a group of its own, its output to the log. */
   const startRunner = (): ChildProcess => {
     const c = spawn(githostd, ["run", "--home", home], {
       env: {
         ...process.env,
+        PATH: `${stand}:${process.env.PATH ?? ""}`,
         CLAUDE_CONFIG_DIR: join(home, "claude"),
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_CONFIG_GLOBAL: "/dev/null",
@@ -912,6 +917,14 @@ async function main(): Promise<void> {
       ? "all checks passed"
       : `${failed} check(s) failed; logs in ${tmp}`,
   );
+  // On GitHub's machines the folder goes with the run, so what githostd said goes in the run's own log.
+  if (failed > 0)
+    console.log(
+      readFileSync(join(tmp, "githostd.log"), "utf8")
+        .split("\n")
+        .slice(-80)
+        .join("\n"),
+    );
 }
 
 function must1<T>(v: T | undefined, what: string): T {

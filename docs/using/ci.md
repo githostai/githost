@@ -525,7 +525,7 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   [issues as files](../program/issues.md), `issues: write` is still all an issue or a comment takes: githost
   commits it, as `github-actions[bot]`.
 - It is no account, so it does nothing that takes one: it gets GitHub's 403, "Resource not
-  accessible by integration", for approving or requesting changes on a pull request, deciding,
+  accessible by integration", for approving or requesting changes on a pull request,
   reacting, `GET /user`, notifications, and anything of an account's or organization's. Unlike
   on GitHub, it can't merge a pull request either. A comment it left is any later job's of this
   repository to edit.

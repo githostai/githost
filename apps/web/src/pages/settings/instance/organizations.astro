@@ -43,7 +43,7 @@ const note = flash(Astro.url);
 ---
 <SettingsLayout title="Organizations with no owner" current="instance-organizations">
   <PageHeader title="Organizations with no owner">
-    <Fragment slot="description">Every owner of these organizations has had their account revoked, so nobody in them can change who belongs or their settings. Name someone to run each one.</Fragment>
+    <Fragment slot="description">These organizations have no owner who can sign in, so nobody can change who belongs to them or their settings. Name someone to run each one.</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
@@ -77,7 +77,7 @@ const note = flash(Astro.url);
           </ul>
         )}
       </div>
-      {list.organizations.length > 0 && <p class="owner-note" id="owner-hint">They own it at once, with no invitation to accept. You can name yourself. If a revoked owner's account is restored, they own it again too.</p>}
+      {list.organizations.length > 0 && <p class="owner-note" id="owner-hint">They own it at once, with no invitation to accept. You can name yourself.</p>}
       <Pagination label="Organization pages" previous={links.previous} following={links.next} />
     </section>
   </div>
