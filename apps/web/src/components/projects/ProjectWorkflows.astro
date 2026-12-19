@@ -41,6 +41,7 @@ const WHEN: Record<WorkflowKind, string> = {
   item_reopened: "When an issue or pull request in it is reopened",
   item_closed: "When an issue or pull request in it is closed",
   pull_request_merged: "When a pull request in it is merged",
+  issue_auto_close: "When someone sets an issue's Status to",
 };
 const optionName = (id: string | null) => options.find((o) => o.id === id)?.name;
 ---
@@ -62,7 +63,11 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                   <h2 class="pjw-name" id={`pjw-name-${w.number}`}>{w.name}</h2>
                   <WorkflowSwitch id={`pjw-on-${w.number}`} labelledby={`pjw-name-${w.number}`} checked={w.enabled} />
                 </div>
-                <p class="pjw-when small muted">{WHEN[w.kind]}, set:</p>
+                {w.kind === "issue_auto_close" ? (
+                  <p class="pjw-when small muted">Closes an issue when someone sets its Status to the one below. The issue stays open if they couldn't close it in its repository themselves.</p>
+                ) : (
+                  <p class="pjw-when small muted">{WHEN[w.kind]}, set:</p>
+                )}
                 <div class="pjw-set">
                   <label for={`pjw-opt-${w.number}`} class="pjw-field">Status</label>
                   <select id={`pjw-opt-${w.number}`} name="option">
@@ -79,7 +84,11 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                 <h2 class="pjw-name">{w.name}</h2>
                 <Label variant={w.enabled ? "success" : "default"}>{w.enabled ? "On" : "Off"}</Label>
               </div>
+              {w.kind === "issue_auto_close" ? (
+                <p class="pjw-when small muted">{optionName(w.optionId) === undefined ? "It watches no Status, so it closes nothing." : <>{WHEN[w.kind]} <strong>{optionName(w.optionId)}</strong>, closes it.</>}</p>
+              ) : (
               <p class="pjw-when small muted">{WHEN[w.kind]}, {optionName(w.optionId) === undefined ? "it sets nothing" : <>set Status to <strong>{optionName(w.optionId)}</strong></>}.</p>
+              )}
             </div>
           )}
           </div>

@@ -255,8 +255,9 @@ const SORT_COLUMN = {
  * (public ones, the caller's own, and `seen.insideOf`'s). The page and the counts in one batch: one
  * subrequest, however many there are.
  *
- * Rows read: an owner's counts are one kept row (project_counts) unless the list searches titles;
- * a search's counts, and a repository's, read every row they count (the owner's, or the links). An
+ * Rows read: an owner's counts are one kept row (project_counts) unless the list searches titles or
+ * shows only templates, which that row doesn't count apart; those counts, and a repository's, read
+ * every row they count (the owner's, or the links). An
  * owner's page walks the index for its order (projects_owner_number, _updated, _created, _title:
  * owner_id, the column, then the rowid) from the cursor, so it reads about the page in any order. A repository's page sorts its linked Projects in a
  * temporary b-tree: a repository links few, so no index holds those orders.
@@ -294,10 +295,10 @@ export async function listedProjects(
     seen.insideOf ?? null,
   ];
   const counted: Query<{ n: number; closed: number }[]> =
-    scope.owner !== undefined && q.query === ""
+    scope.owner !== undefined && q.query === "" && q.template !== true
       ? keptCounts(scope.owner, seen, q.visibility)
       : // One aggregate row, not GROUP BY closed: a group needs a temporary b-tree, billed as its
-        // rows again. A repository links few; a title search counts what it matches.
+        // rows again. A repository links few; a title search, or templates, counts what it matches.
         {
           sql:
             "SELECT count(*) AS n, coalesce(sum(p.closed), 0) AS closed FROM " +

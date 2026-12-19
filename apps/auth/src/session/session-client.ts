@@ -31,6 +31,15 @@ async function stopSession(
   await Client.callAccount(access, ref, "DELETE", "/session", null);
 }
 
+/** `DELETE /session?remoteControl=off`: stop it, and its next start isn't under Remote Control either. */
+async function takeLoginBack(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  const path = "/session?remoteControl=off";
+  await Client.callAccount(access, ref, "DELETE", path, null);
+}
+
 /** `PUT /stop`: stop the agent, with a session or without; answers once its home Tenant has it. */
 async function stopAgent(
   access: Client.AccountAccess,
@@ -496,6 +505,24 @@ async function getTranscript(
   return response.json<Session.TranscriptPage>();
 }
 
+/**
+ * `DELETE /transcripts/:session`: the session's transcript deleted for good, by a person who
+ * answers for it (204; 404 to anyone else).
+ */
+async function deleteTranscript(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  session: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "DELETE",
+    "/transcripts/" + segment(session),
+    null,
+  );
+}
+
 /** `PUT /transcripts/:session`: where a transcript part starts (its runner). */
 async function checkTranscript(
   access: Client.AccountAccess,
@@ -716,6 +743,7 @@ export {
   liftStop,
   stopAgent,
   stopSession,
+  takeLoginBack,
   setSessionGoal,
   setSessionRole,
   wakeSession,
@@ -747,5 +775,6 @@ export {
   getUsageDays,
   getTranscript,
   checkTranscript,
+  deleteTranscript,
   appendTranscript,
 };

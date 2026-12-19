@@ -1166,8 +1166,8 @@ legend {
   padding: 0;
   margin-bottom: var(--space-1);
 }
-/* A check or radio and its words: the words (a name, a hint) share a baseline; the box centers on
-   their line, as before. */
+/* A check or radio and its words: the words (a name, a hint) share a baseline, and the box centers on
+   the capitals of their first line, however many lines a hint under them takes. */
 .choice {
   display: flex;
   align-items: baseline;
@@ -1180,7 +1180,10 @@ legend {
   height: 1rem;
   margin: 0;
   flex-shrink: 0;
-  align-self: center;
+  contain: layout; /* its baseline is its own bottom edge, not the drawn tick's, 3px higher */
+  font: inherit;
+  position: relative;
+  top: calc((1rem - 1cap) / 2);
 }
 /* ---- Disclosure. A details' summary is marked with the icon set's chevron, ours in every engine:
    Safari's own triangle was heavier and nearer its words than Chrome's, and CSS can't size either.

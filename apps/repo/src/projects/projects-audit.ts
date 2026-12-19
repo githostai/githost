@@ -20,31 +20,13 @@ import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Projects from "./projects.ts";
+import * as ProjectsAuditSql from "./projects-audit-sql.ts";
 import * as ProjectsSql from "./projects-sql.ts";
 
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 3_600_000;
 /** A Tenant still 404 after this many tries (about a day) is taken as gone, as Repo's copier takes it. */
 const GIVE_UP_ATTEMPTS = 34;
-
-/** Failed sends of the copies in a row. */
-function selectSendFailed(sql: SqlStorage): number {
-  return (
-    sql
-      .exec<{ readonly failed: number }>(
-        "SELECT failed FROM audit_send WHERE id = 1",
-      )
-      .toArray()[0]?.failed ?? 0
-  );
-}
-
-function putSendFailed(sql: SqlStorage, failed: number): void {
-  sql.exec(
-    "INSERT INTO audit_send (id, failed) VALUES (1, ?) " +
-      "ON CONFLICT (id) DO UPDATE SET failed = excluded.failed",
-    failed,
-  );
-}
 
 /** Run `change` in one transaction as `actor`'s act, its entries copied to the owner's Tenant. */
 function act<T>(
@@ -116,7 +98,10 @@ async function ensureSending(storage: DurableObjectStorage): Promise<void> {
   if (AuditSql.drained(storage.sql)) return;
   const now = Date.now();
   const set = await storage.getAlarm();
-  if (set === null || (set > now && selectSendFailed(storage.sql) === 0))
+  if (
+    set === null ||
+    (set > now && ProjectsAuditSql.selectSendFailed(storage.sql) === 0)
+  )
     await storage.setAlarm(now);
 }
 
@@ -151,7 +136,7 @@ async function sendCopies(
       },
     );
   } catch (error) {
-    const failed = selectSendFailed(sql);
+    const failed = ProjectsAuditSql.selectSendFailed(sql);
     const gone =
       error instanceof HttpError &&
       error.status === 404 &&
@@ -162,7 +147,7 @@ async function sendCopies(
       error,
     );
     if (!gone) {
-      putSendFailed(sql, failed + 1);
+      ProjectsAuditSql.putSendFailed(sql, failed + 1);
       await storage.setAlarm(
         Date.now() +
           Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
@@ -172,7 +157,7 @@ async function sendCopies(
   }
   storage.transactionSync(() => {
     AuditSql.ackOut(sql, home, last.seq);
-    putSendFailed(sql, 0);
+    ProjectsAuditSql.putSendFailed(sql, 0);
   });
   if (AuditSql.drained(sql)) return true;
   await storage.setAlarm(Date.now());

@@ -226,6 +226,9 @@ function tips(v: unknown): TipInfo[] {
     oid: str(t.oid, at + ".oid"),
     kind: str(t.kind, at + ".kind"),
     peeled: nullableStr(t.peeled, at + ".peeled"),
+    ...(t.workflows === undefined
+      ? {}
+      : { workflows: bool(t.workflows, at + ".workflows") }),
     ...(t.subject === undefined
       ? {}
       : { subject: str(t.subject, at + ".subject") }),

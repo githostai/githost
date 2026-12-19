@@ -3083,13 +3083,13 @@ describe("goal and role", () => {
       "PUT",
       "/session/goal",
       {
-        goal: { repo: "mona/site", path: "issues/next.md" },
+        goal: { repo: "mona/site", number: 8 },
         message: "this next",
       },
     );
     expect(set.status).toBe(200);
     expect(set.body).toMatchObject({
-      goal: { repo: "mona/site", path: "issues/next.md" },
+      goal: { repo: "mona/site", number: 8 },
       message: "this next",
       goalSetBy: ACCOUNTS.person,
       goalVersion: 1,
@@ -3106,6 +3106,19 @@ describe("goal and role", () => {
       message: null,
     });
     expect(await jobs()).toHaveLength(count);
+  });
+
+  it("refuses a goal that names a file: an issue goes by its number", async () => {
+    await world();
+    await started();
+    const refused = await call(
+      AGENT,
+      await seal("person"),
+      "PUT",
+      "/session/goal",
+      { goal: { repo: "mona/site", path: "issues/next.md" }, message: null },
+    );
+    expect(refused.status).toBe(422);
   });
 
   it("a goal or role set by another is a line in the agent's Inbox, sent from its queue after the request", async () => {
@@ -3127,7 +3140,7 @@ describe("goal and role", () => {
       await seal("person"),
       "PUT",
       "/session/goal",
-      { goal: { repo: "mona/site", path: "issues/next.md" }, message: null },
+      { goal: { repo: "mona/site", number: 8 }, message: null },
     );
     expect(set.status).toBe(200);
     // Not in the request: queued, and sent when the agent's queue runs.
@@ -3140,7 +3153,7 @@ describe("goal and role", () => {
         subject: {
           type: "Session",
           id,
-          title: "Goal: mona/site:issues/next.md",
+          title: "Goal: mona/site#8",
           url: "/agents/mona/scout",
         },
         reason: "goal",
@@ -3150,7 +3163,7 @@ describe("goal and role", () => {
         watch: null,
         state: {
           v: 1,
-          now: { goal: "mona/site:issues/next.md" },
+          now: { goal: "mona/site#8" },
           was: { goal: "mona/site#7" },
         },
         look: false,
@@ -4012,6 +4025,41 @@ describe("a session's moments, for its supervisors", () => {
       ["started", null],
       ["ended", ACCOUNTS.person],
     ]);
+  });
+
+  it("open, when it can't use its Claude login, a page where whoever hears can put it right", async () => {
+    await world();
+    const opens = async (): Promise<unknown> => {
+      const id = await started();
+      await move(moveOf(id, 1, "ended", { why: "failed: Not logged in" }));
+      const last = (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      )
+        .filter((s) => s.path === "/deliver")
+        .at(-1);
+      const subject: unknown = Reflect.get(Object(last?.body), "subject");
+      expect(subject).toMatchObject({
+        title: "mona/scout can't use your Claude login",
+      });
+      return Reflect.get(Object(subject), "url");
+    };
+    expect(await opens()).toBe("/settings/runners");
+    // It answers to someone other than its owner, as an organization's does: they may not be one of its owners.
+    const answersTo = (id: number) =>
+      inAccount(AGENT, (c) =>
+        c.sql.exec("UPDATE AgentTree SET chain = ?", JSON.stringify([id])),
+      );
+    await answersTo(ACCOUNTS.stranger);
+    expect(await opens()).toBe("/agents/mona/scout?tab=sessions&start=1");
+    await answersTo(ACCOUNTS.person);
+    // Under Remote Control it's their own login, kept as their own secret.
+    await inAccount(AGENT, (c) => {
+      SessionSql.setRemoteControl(c.sql, AGENT, {
+        by: ACCOUNTS.person,
+        at: Date.now(),
+      });
+    });
+    expect(await opens()).toBe("/settings/codespaces");
   });
 
   it("are a start that failed, or an end nobody asked for, and its maker hears", async () => {

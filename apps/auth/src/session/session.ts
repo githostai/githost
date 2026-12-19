@@ -772,7 +772,13 @@ interface TranscriptCheckBody {
  * Why a part isn't taken. `not-chosen`: the agent's own session on a person's machine, whose person
  * hasn't said its transcripts go to githost (requirements §7); it stays on the machine.
  */
-type TranscriptRefusal = "closed" | "too-big" | "no-session" | "not-chosen";
+type TranscriptRefusal =
+  | "closed"
+  | "too-big"
+  | "no-session"
+  | "not-chosen"
+  /** A person deleted it for good: nothing more of it is taken. */
+  | "deleted";
 
 /** PUT's answer: go ahead, or the bytes already held. */
 type TranscriptCheck =
@@ -991,6 +997,15 @@ function readGoal(value: unknown): SessionGoal | undefined {
   )
     return { repo, path, ...words };
   return undefined;
+}
+
+/**
+ * A goal someone sets now, or undefined when it isn't one: an issue by its number, or words. One
+ * stored earlier may still name an issue file's path, and readGoal reads it.
+ */
+function readNewGoal(value: unknown): SessionGoal | undefined {
+  const goal = readGoal(value);
+  return goal !== undefined && "path" in goal ? undefined : goal;
 }
 
 /** The repository a goal names; undefined for words alone. */
@@ -1410,6 +1425,7 @@ export {
   listedRetryMs,
   UNHEARD_TOLD_MS,
   readGoal,
+  readNewGoal,
   viewOfSession as viewOf,
   GOALS_TOP,
   HARNESS,
