@@ -377,6 +377,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   wiki_pages_fts_data: "FTS5's own table for wiki_pages_fts",
   wiki_pages_fts_docsize: "FTS5's own table for wiki_pages_fts",
   wiki_pages_fts_idx: "FTS5's own table for wiki_pages_fts",
+  wiki_share_out:
+    "the pages a wiki still has to hand its repository: marked again as a restored wiki indexes its pages",
 
   // Issues: marks, work in flight, derived counts.
   issues_sweep:
@@ -495,6 +497,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   acts: {
     chain: "array of account ids (an agent's chain, its maker first)",
+  },
+  ci_runs: {
+    approvers:
+      "array of account ids (whom a run held for approval told), or null",
   },
   // ? Payloads differ by type and are untyped (Events.Def payload). Known: {askedBy, holder, from}
   //   on decisions.*, {assignee, handedFrom: {accountId, ownerId}} on *.assigned, {reviewer, team}

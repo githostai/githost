@@ -1427,6 +1427,7 @@ impl Runner {
         };
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
         let git_http: ureq::Agent = ureq::Agent::config_builder()
+            .user_agent(crate::util::USER_AGENT)
             .timeout_global(Some(Duration::from_secs(600)))
             .http_status_as_error(false)
             .build()
@@ -1836,6 +1837,15 @@ impl Runner {
         ) else {
             return;
         };
+        // What an earlier githostd's tunnels left (tunnel_sshd.rs): their sshds died with it.
+        crate::tunnel_sshd::sweep();
+        if !crate::tunnel_sshd::root().1 {
+            let w =
+                "no tmpfs at /dev/shm: `gh codespace ssh` sessions here get no codespace secrets"
+                    .to_string();
+            record(&self.home, json!({ "warning": w }));
+            self.warnings.lock().unwrap().push(w);
+        }
         match crate::machine_door::serve(door.clone(), crate::machine_door::PORT) {
             Ok(_) => *self.machine_door.lock().unwrap() = Some(door),
             Err(e) => {
