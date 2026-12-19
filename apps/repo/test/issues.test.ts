@@ -114,7 +114,7 @@ describe("issues: promoting a checklist item", () => {
           T0 + 1,
         );
       const made = promote(person, { item: " Ship it " });
-      const child = IssuesOps.mustIssue(access, made.number ?? 0);
+      const child = IssuesOps.mustIssue(access, made.number);
       const after = IssuesOps.mustIssue(access, n).body;
       const types = eventTypes(access);
       const refused = [

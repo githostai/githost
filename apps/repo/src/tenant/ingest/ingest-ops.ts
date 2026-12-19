@@ -35,7 +35,6 @@ import { isAgentSize } from "@githost/lib/agent-size";
 import { isIdleMinutes, isMachineState } from "@githost/lib/machine-state";
 import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
-import { withoutSentence } from "../../events/words.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -656,7 +655,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             actorId: v.actorId,
             actorHome: v.actorHome,
             kind: v.kind,
-            payload: withoutSentence(v.payload),
+            payload: v.payload,
             involved: v.involved,
             subject: parseSubject(v.subject),
             title: isStr(v.title) ? v.title : null,
@@ -684,17 +683,15 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "review/upsert": {
       const entry = parseReview(v.entry);
       const added = addedOf(v.added);
-      if (entry === null || added === null) return null;
+      if (entry === null || added === null || !isStr(v.text)) return null;
       // Bounded here too: what a sender sends is never more than the index keeps.
-      return isStr(v.text)
-        ? {
-            ...base,
-            type: v.type,
-            entry,
-            added,
-            text: v.text.slice(0, SEARCH_TEXT),
-          }
-        : { ...base, type: v.type, entry, added };
+      return {
+        ...base,
+        type: v.type,
+        entry,
+        added,
+        text: v.text.slice(0, SEARCH_TEXT),
+      };
     }
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
@@ -1148,7 +1145,7 @@ function applyEvent(
         );
       return true;
     case "review/upsert":
-      ReviewsSql.upsertReview(sql, e.entry, e.text ?? "", e.at);
+      ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);

@@ -9,7 +9,6 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
-import { withoutSentence } from "../../events/words.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as AuditActs from "../audit-acts.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -317,7 +316,7 @@ function feedItemOf(v: unknown): Feed.Item | null {
     repoId,
     actorId,
     kind,
-    payload: withoutSentence(Object.fromEntries(Object.entries(payload))),
+    payload: Object.fromEntries(Object.entries(payload)),
     subject: about,
     title,
   };

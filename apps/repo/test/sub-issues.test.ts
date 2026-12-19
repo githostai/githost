@@ -74,7 +74,7 @@ describe("sub-issues", () => {
         );
       const one = promote("one");
       const under = order(access, p);
-      const parentOf = IssuesOps.mustIssue(access, one.number ?? 0).parent;
+      const parentOf = IssuesOps.mustIssue(access, one.number).parent;
       // Up to the most an issue has, then one more.
       for (let i = under.length; i < Issues.MAX_SUB_ISSUES; i += 1)
         add(access, p, open(access, "filler " + String(i)));
@@ -87,7 +87,7 @@ describe("sub-issues", () => {
         two,
         full: order(access, p).length,
         body: IssuesOps.mustIssue(access, p).body,
-        opened: IssuesOps.mustIssue(access, two.number ?? 0),
+        opened: IssuesOps.mustIssue(access, two.number),
       };
     });
     expect(out.one).toEqual({

@@ -535,13 +535,12 @@ void describe("the API's lists: open and closed in one, in number order", () => 
     );
   });
 
-  void it("names a page by an opaque cursor, and refuses an older list's", () => {
+  void it("names a page by an opaque cursor, and refuses anything else", () => {
     const c = listCursor(1234);
     assert.doesNotMatch(c, /^\d+$/);
     assert.equal(listAfter(c), 1234);
-    // REST's and mcp's bare Project number, and GraphQL's `P` and a number.
-    assert.equal(listAfter("7"), "older");
-    assert.equal(listAfter(btoa("P7").replace(/=+$/, "")), "older");
+    // A Project's number isn't one.
+    assert.equal(listAfter("7"), "invalid");
     assert.equal(listAfter("not a cursor!"), "invalid");
     assert.equal(listAfter(btoa("I0")), "invalid");
   });

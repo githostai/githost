@@ -793,6 +793,8 @@ interface IssueSource {
   readonly number: number;
   readonly title: string | null;
   readonly isPull: boolean | null;
+  /** Who opened it; null for one in another repository, or one the caller may not read. */
+  readonly author: Repo.AccountId | null;
   readonly state: IssueState | null;
   readonly draft: boolean | null;
   readonly mergedAt: Repo.Millis | null;

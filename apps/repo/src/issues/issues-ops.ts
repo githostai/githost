@@ -2202,6 +2202,7 @@ function withhold(
         number: source.number,
         title: null,
         isPull: null,
+        author: null,
         state: null,
         draft: null,
         mergedAt: null,
