@@ -282,6 +282,7 @@ export function releaseForm(form: HTMLFormElement): void {
     const did = looking ? preview(by) : save(by);
     did
       .catch((fault: unknown) => {
+        if (!(fault instanceof Said)) console.error("release form:", fault);
         tell(
           fault instanceof Said
             ? fault.message
