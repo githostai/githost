@@ -336,8 +336,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   }
   /* A run of what it heard: one line with who wrote, until it's opened. */
   .tx-heard { min-width: 0; }
-  .tx-heard > details > summary { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: center; cursor: pointer; list-style: none; color: var(--fg-muted); font-size: var(--text-sm); }
-  .tx-heard > details > summary::-webkit-details-marker { display: none; }
+  .tx-heard > details > summary { --line-top: calc((1.75rem - 1lh) / 2); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: start; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* The mark in the gutter, then the disclosure's chevron (components.css) beside the first line of words, as on a line of steps. */
+  .tx-heard > details > summary > .tx-disc { order: -1; margin-right: var(--space-3); }
+  .tx-heard > details > summary::before { margin-top: calc((1.75rem - var(--chevron)) / 2); }
+  .tx-heard > details > summary > :is(.tx-heard-words, .tx-when) { padding-top: var(--line-top); }
+  .tx-heard > details > summary > .tx-when { margin-left: var(--space-3); }
   .tx-heard > details > summary:hover .tx-heard-words { color: var(--fg-default); text-decoration: underline; }
   .tx-heard-words { min-width: 0; overflow-wrap: anywhere; }
   .tx-heard-list { margin-top: var(--space-4); padding-left: var(--space-4); border-left: 2px solid var(--border-muted); }
