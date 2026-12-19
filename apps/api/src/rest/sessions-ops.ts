@@ -235,7 +235,8 @@ function endingOut(
 /**
  * What set it off when nobody started it by hand, in a workflow run's names (GitHub's `event` and
  * `triggering_actor`), with the rule that started it as a run names its workflow. Null fields for a
- * start by hand. docs/api/runners.md, "What started it".
+ * start by hand. An assignment is GitHub's `issues` (or `pull_request`) event, its assigner the actor;
+ * the issue is the session's goal. docs/api/runners.md, "What started it".
  */
 function causeOut(c: Session.Cause | null): {
   event: string | null;
@@ -243,7 +244,12 @@ function causeOut(c: Session.Cause | null): {
   rule: { repository: string; name: string } | null;
 } {
   if (c === null) return { event: null, triggering_actor: null, rule: null };
-  // Only a mod starts one by a cause today; an assignment adds its own branch.
+  if (c.kind === "assignment")
+    return {
+      event: c.pull === true ? "pull_request" : "issues",
+      triggering_actor: c.by.login,
+      rule: null,
+    };
   return {
     event: c.event,
     triggering_actor: c.by.login,
@@ -1427,6 +1433,7 @@ export {
   ref,
   resolve,
   budgetOut,
+  causeOut,
   personWebSession,
   budgetRoute,
   ownUsage,

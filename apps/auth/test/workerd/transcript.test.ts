@@ -420,6 +420,35 @@ describe("reading", () => {
     }
     expect([read, reads]).toEqual([size, 7]);
   });
+
+  it("starts the latest page at the first whole line of the last PAGE_BYTES, and reads on to the end", async () => {
+    await world();
+    const get = async (q: string) =>
+      (
+        await call(
+          await principalSeal("person", "session"),
+          "GET",
+          "/transcripts/s1?" + q,
+          null,
+        )
+      ).body as { from: number; text: string; next: number | null };
+    // Shorter than a page: all of it, its first line too.
+    await append(0, LINE1);
+    expect(await get("latest=1")).toMatchObject({ from: 0, text: LINE1 });
+    // Lines of 1,001 bytes ("é" is two), so the last PAGE_BYTES start inside one, and may start inside a character.
+    const line = "é".repeat(500) + "\n";
+    const lines = line.repeat(2_000);
+    const start = new TextEncoder().encode(LINE1).length;
+    await append(start, lines, true);
+    const size = start + 2_000 * 1_001;
+    const page = await get("latest=1");
+    expect(page.from).toBeGreaterThanOrEqual(size - Transcript.PAGE_BYTES);
+    expect(page.from).toBeLessThan(size - Transcript.PAGE_BYTES + 1_001);
+    expect((page.from - start) % 1_001).toBe(0);
+    expect(page.text.startsWith("é".repeat(500) + "\n")).toBe(true);
+    expect(page.next).toBeNull();
+    expect(page.from + new TextEncoder().encode(page.text).length).toBe(size);
+  });
 });
 
 describe("retention", () => {

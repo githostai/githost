@@ -8,8 +8,6 @@
 //   GET  /api/repos/:owner/:repo/imports/:id/parts/:n    → {partNumber, method, bytes, url, expires}
 //   PUT  /api/repos/:owner/:repo/imports/:id/parts/:n    the part → {partNumber, etag}
 //   POST /api/repos/:owner/:repo/imports/:id/complete    {parts, updates?} → {results}
-//
-// The flat form, /api/repos/:repo/imports/…, names an acceptance repository, as git's does.
 import { HttpError } from "@githost/lib/http-error";
 import * as ImportsClient from "@githost/repo/imports-client";
 import { serviceClaim } from "../claims/service-claims.ts";
