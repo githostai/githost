@@ -61,6 +61,12 @@ const GROUP = "queue/group";
 /** At most this many steps a group: past it, another. */
 const GROUP_STEPS_MAX = 32;
 
+/**
+ * At most this many waiting groups are looked through for a message like one asked for: past it, it has
+ * a row of its own, and runs once more than it would have.
+ */
+const JOIN_GROUPS_MAX = 8;
+
 /** One message of a group. */
 interface QueueStep {
   readonly message: Queue.Message;
@@ -299,7 +305,6 @@ function joinQueueMessage<M extends Queue.Message>(
     return;
   }
   if (scheduled <= now) {
-    if (joinsStep(sql, key, params.priority)) return;
     if (memory.together !== undefined && params.priority !== PRIORITY_IDLE) {
       gather(memory.together, {
         message,
@@ -310,22 +315,34 @@ function joinQueueMessage<M extends Queue.Message>(
       });
       return;
     }
+    if (
+      joinsStep(sql, selectGroups(sql, JOIN_GROUPS_MAX), key, params.priority)
+    )
+      return;
   }
   writeQueueMessage(sql, message, key, { ...params, scheduled }, keepLatest);
 }
 
 /**
- * Whether a group holds the message at `key`, waiting, at `priority` or a more urgent one: it runs
- * then. One that waits at a less urgent one is taken out, for a row of its own.
+ * Whether a group the drain has begun, or one of `waiting`, holds the message at `key`, yet to run: it
+ * covers a trigger at `priority` then. Wanted sooner than it waits, it's moved up in a group begun (in
+ * memory, which a transaction rolled back leaves so: it only runs sooner), and taken out of one
+ * waiting, for a row of its own.
  */
 function joinsStep(
   sql: SqlStorage,
+  waiting: readonly QueueGroup[],
   key: string,
   priority: Queue.Priority,
 ): boolean {
-  const step = [...queueMemory(sql).groups, ...selectGroups(sql)]
-    .flatMap((g) => g.left)
-    .find((s) => s.key === key);
+  for (const group of queueMemory(sql).groups) {
+    if (!group.left.some((s) => s.key === key)) continue;
+    group.left = group.left.map((s) =>
+      s.key === key && s.priority > priority ? { ...s, priority } : s,
+    );
+    return true;
+  }
+  const step = waiting.flatMap((g) => g.left).find((s) => s.key === key);
   if (step === undefined) return false;
   if (step.priority <= priority) return true;
   takeOut(sql, key);
@@ -406,7 +423,8 @@ function ensureQueueMessage<M extends Queue.Message>(
 
 /**
  * Queue `message` for exactly `scheduled`, in place of one like it waiting (and in a new message's
- * place in line), in the caller's transaction: for an aspect whose mark says when the next is due,
+ * place in line), in the caller's transaction (one in a group the drain has begun runs there too):
+ * for an aspect whose mark says when the next is due,
  * where it may be later than the one waiting. One that failed keeps its backoff, and runs once more
  * if it's dropped.
  */
@@ -462,7 +480,8 @@ function replaceQueueMessage<M extends Queue.Message>(
 /**
  * Run `write` in one transaction, and queue what it queues for now in one row, a group: for a write
  * that sets several things off. Each step runs as its own message would; what's queued for later, or to wait for a burst to settle, has its own row still.
- * Inside another `together`, its messages join the outer one's. `write` is synchronous: a
+ * Inside another `together`, its messages join the outer one's. A transaction inside it that may throw
+ * and be caught is `together` too: what a plain one queued would outlast its undoing, and run. `write` is synchronous: a
  * transaction's. If it throws, nothing it queued is.
  */
 function togetherInQueue<T>(
@@ -507,13 +526,18 @@ function stepsOf(payload: string): QueueStep[] {
   }));
 }
 
-/** The groups waiting: not those the drain has begun, whose rows say more than what's left of them. */
-function selectGroups(sql: SqlStorage): QueueGroup[] {
+/**
+ * The groups waiting: not those the drain has begun, whose rows say more than what's left of them.
+ * `due`: at most so many, and only those due, as one put off covers no trigger for now.
+ */
+function selectGroups(sql: SqlStorage, due?: number): QueueGroup[] {
   const begun = new Set(queueMemory(sql).groups.map((g) => g.key));
   return sql
     .exec<{ payload: string; scheduled: number }>(
-      "SELECT payload, scheduled FROM actor_queue WHERE type = ?",
+      "SELECT payload, scheduled FROM actor_queue WHERE type = ?1 AND (?2 IS NULL OR scheduled <= ?2) LIMIT ?3",
       GROUP,
+      due === undefined ? null : Date.now(),
+      due === undefined ? -1 : due + begun.size,
     )
     .toArray()
     .filter((r) => !begun.has(r.payload))
@@ -582,9 +606,12 @@ function queueGathered(
   gathered: readonly QueueStep[],
   now: number,
 ): void {
+  if (gathered.length === 0) return;
   const memory = queueMemory(sql);
+  const waiting = selectGroups(sql, JOIN_GROUPS_MAX);
   const fresh: QueueStep[] = [];
   for (const g of gathered) {
+    if (joinsStep(sql, waiting, g.key, g.priority)) continue;
     const step = { ...g, messageId: nextMessageId(memory, now) };
     const waits =
       sql
@@ -601,7 +628,11 @@ function queueGathered(
     writeSteps(sql, fresh.slice(i, i + GROUP_STEPS_MAX), now);
 }
 
-/** Take the message at `key` out of whatever group holds it, unrun. */
+/**
+ * Take the message at `key` out of whatever waiting group holds it, unrun. One in a group the drain
+ * has begun still runs, as one that's running does: what's left of such a group is in memory, where
+ * taking a step out would outlast a transaction that's rolled back, and lose it.
+ */
 function takeOut(sql: SqlStorage, key: string): void {
   const memory = queueMemory(sql);
   const without = (steps: readonly QueueStep[]): QueueStep[] =>
@@ -609,13 +640,6 @@ function takeOut(sql: SqlStorage, key: string): void {
   if (memory.together !== undefined) {
     const kept = without(memory.together);
     memory.together.splice(0, memory.together.length, ...kept);
-  }
-  for (const group of memory.groups) {
-    const kept = without(group.left);
-    if (kept.length === group.left.length) continue;
-    group.left = kept;
-    group.changed = true;
-    endGroup(sql, group);
   }
   for (const { key: row, left, scheduled } of selectGroups(sql)) {
     const kept = without(left);
@@ -911,11 +935,21 @@ function ackQueueMessage(
   const rerun = rerunOf(memory, claimed);
   const { running } = memory;
   memory.running = undefined;
-  if (running?.of !== undefined && rerun === undefined) {
+  if (running?.of !== undefined) {
+    const { message, key } = running.of.step;
+    // Each time asked joins the row it may have by now, one asked for later among them.
+    if (rerun !== undefined)
+      for (const scheduled of new Set([rerun.scheduled, rerun.latest]))
+        writeQueueMessage(
+          sql,
+          message,
+          key,
+          { priority: rerun.priority, scheduled },
+          true,
+        );
     endStep(sql, running.of);
     return;
   }
-  ownRow(sql, running);
   if (claimed.heldUntil !== null) memory.held = undefined;
   if (rerun === undefined) {
     sql.exec(
@@ -1107,7 +1141,7 @@ export type {
 };
 /**
  * Take `message` back, if it waits: what it was for is over. Named by itself, as it was queued. One
- * that's running finishes, and what was asked of it meanwhile goes: its row stays until then, since a
+ * that's running, or comes later in a group the drain has begun, finishes, and what was asked of it meanwhile goes: its row stays until then, since a
  * trigger after this one is kept on it (should the invocation die first, a later time asked before
  * this runs it once for nothing). The alarm isn't moved: at worst it finds nothing due.
  */

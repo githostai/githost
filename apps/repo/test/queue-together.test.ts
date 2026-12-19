@@ -244,6 +244,52 @@ describe("a step that can't run now", () => {
   });
 });
 
+describe("a drain that ends in the middle of a group", () => {
+  it("at its cap leaves the rest, without the steps that ended", async () => {
+    await withQueue("cap", async (context) => {
+      for (let n = 0; n < 48; n++)
+        QueueSql.enqueue<Message>(context.sql, { type: "a/two", n }, THEN);
+      write(context, "a/one", "b/one", "c/one");
+      const ran: string[] = [];
+      expect(await drain(context, { ran })).toEqual({
+        done: 50,
+        dropped: 0,
+        more: true,
+      });
+      expect(waiting(context)).toEqual(["c/one"]);
+    });
+  });
+
+  it("by throwing keeps its row and an alarm for it", async () => {
+    await withQueue("thrown", async (context) => {
+      write(context, "a/one", "b/one");
+      const ran: string[] = [];
+      let left = 1;
+      await expect(
+        QueueOps.drain<Queue.Context, Message>(context, {
+          entity: "test",
+          receive: async (_access, message) => {
+            ran.push(message.type);
+            await Promise.resolve();
+          },
+          policies: POLICIES,
+          budgetLeft: () => {
+            if (left-- === 0) throw new Error("lost");
+            return 100;
+          },
+          retryAfter: () => HOUR_MS,
+        }),
+      ).rejects.toThrow("lost");
+      expect(ran).toEqual(["a/one"]);
+      await QueueOps.scheduleNextAlarm(context, Date.now());
+      expect(await context.storage.getAlarm()).not.toBeNull();
+      await drain(context, { ran, retrying: true });
+      expect(ran).toEqual(["a/one", "a/one", "b/one"]);
+      expect(waiting(context)).toEqual([]);
+    });
+  });
+});
+
 describe("an object that goes away in the middle of a group", () => {
   it("loses no step: each runs, those that ended once more, and one that kills its run is counted alone", async () => {
     await withQueue("evicted", async (context) => {
@@ -316,6 +362,30 @@ describe("a message asked for again", () => {
     });
   });
 
+  it("for later and for now, as it runs: it runs again now, and at the later time", async () => {
+    await withQueue("later-and-now", async (context) => {
+      write(context, "a/one", "b/one");
+      const at = Date.now();
+      const ran: string[] = [];
+      await drain(context, {
+        ran,
+        during: ({ type }) => {
+          if (type !== "a/one" || ran.length > 0) return;
+          for (const scheduled of [at + HOUR_MS, at])
+            QueueSql.enqueue<Message>(
+              context.sql,
+              { type },
+              { ...THEN, scheduled },
+            );
+        },
+      });
+      expect(ran).toEqual(["a/one", "b/one", "a/one"]);
+      expect(
+        context.sql.exec("SELECT type, scheduled FROM actor_queue").toArray(),
+      ).toEqual([{ type: "a/one", scheduled: at + HOUR_MS }]);
+    });
+  });
+
   it("for later, as it runs: the time is in a row of its own at once", async () => {
     await withQueue("later", async (context) => {
       write(context, "a/one", "b/one");
@@ -384,13 +454,44 @@ describe("what asks about, moves or takes back one message", () => {
             QueueSql.pending(sql, "a/one"),
             QueueSql.pending(sql, "b/one"),
           );
-          QueueSql.delete<Message>(sql, { type: "b/one" });
-          seen.push(QueueSql.pending(sql, "b/one"));
+          seen.push(QueueSql.pending(sql, "a/two"));
         },
       });
       expect(seen).toEqual([true, true, false]);
-      expect(ran).toEqual(["a/one", "c/one"]);
       expect(waiting(context)).toEqual([]);
+    });
+  });
+
+  it("loses no step to a transaction rolled back as its group runs", async () => {
+    await withQueue("rolled-back", async (context) => {
+      const { sql, storage } = context;
+      for (const undone of [
+        () => QueueSql.enqueue<Message>(sql, { type: "b/one" }, FIRST),
+        () => QueueSql.delete<Message>(sql, { type: "b/one" }),
+        () =>
+          QueueSql.replace<Message>(
+            sql,
+            { type: "b/one" },
+            { ...THEN, scheduled: Date.now() + HOUR_MS },
+          ),
+      ]) {
+        write(context, "a/one", "c/one", "b/one");
+        const ran: string[] = [];
+        await drain(context, {
+          ran,
+          during: ({ type }) => {
+            if (type !== "a/one") return;
+            expect(() =>
+              storage.transactionSync(() => {
+                undone();
+                throw new Error("refused");
+              }),
+            ).toThrow("refused");
+          },
+        });
+        expect([...ran].sort()).toEqual(["a/one", "b/one", "c/one"]);
+        expect(waiting(context)).toEqual([]);
+      }
     });
   });
 });

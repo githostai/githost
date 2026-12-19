@@ -200,8 +200,6 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
   // The alarm that runs this is spent: what's stored after it is what this drain's tail sets.
   memory.armed = null;
   memory.draining = true;
-  // Any that a drain before this threw in: their rows are whole, and run again from the start.
-  memory.groups = [];
   let done = 0;
   let dropped = 0;
   try {
@@ -211,7 +209,10 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
         now(),
         params.retrying === true,
       );
-      if (message === undefined) return { done, dropped, more: false };
+      if (message === undefined) {
+        QueueSql.leaveGroups(context.sql);
+        return { done, dropped, more: false };
+      }
       // A stored type this code doesn't know (rolled back, or written by a newer version) has no
       // policy: it's kept for code that does, never dropped, and holds nothing else up.
       const policy = policyOf(message.type);
@@ -315,6 +316,8 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
     throw error;
   } finally {
     memory.draining = false;
+    // Begun and not left, as when this throws: their rows are whole, and run again from the start.
+    memory.groups = [];
   }
 }
 
