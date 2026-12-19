@@ -19,15 +19,17 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_DELIVER_EVENTS } from "./ingest/ingest.ts";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
-import { MAX_RECEIVE_ITEMS } from "./views/views.ts";
 
 /** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
 
+/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
+const MAX_DELIVER_EVENTS = 100;
+/** Most items one receive carries. */
+const MAX_RECEIVE_ITEMS = 100;
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
   {
@@ -1231,4 +1233,4 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, TENANT_ROUTES };
+export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };

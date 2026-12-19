@@ -23,7 +23,6 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_REVIEW_COMMENTS } from "./pulls.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -31,6 +30,8 @@ const COLLAB = service(FRONTS, "collab");
 const read = [anonymous, principal, job, COLLAB];
 const write = [principal, job, COLLAB];
 
+/** The most line comments one review submits at once. */
+const MAX_REVIEW_COMMENTS = 100;
 const PULLS_ROUTES: readonly Route[] = [
   {
     aspect: "pulls",
@@ -387,4 +388,4 @@ const PULLS_ROUTES: readonly Route[] = [
   },
 ];
 
-export { PULLS_ROUTES };
+export { MAX_REVIEW_COMMENTS, PULLS_ROUTES };
