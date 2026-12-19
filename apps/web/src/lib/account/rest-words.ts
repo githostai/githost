@@ -1,0 +1,183 @@
+// Why an agent is resting, in words for whoever it answers to (AgentHeader, beside its state): what it
+// said it waits on as its turn ended (auth's GoalRest, on GET /goal as `rest`), with who and what each is
+// for where its rest says, linked where there's something to open. A kind this doesn't know says
+// nothing, and nor does a rest with none it knows: nothing beside "Asleep" beats a general guess.
+import { commitPath, issuePath, pullPath, repoPath, runPath } from "../format.ts";
+
+/** One thing it waits on, by id, as auth keeps it (hooks-goal, githost/githost#155). */
+export interface RestWhat {
+  readonly on: string;
+  /** Whose answer or review; null for checks, a merge or none known. */
+  readonly account: number | null;
+  /** Where; null for a message, or none known. */
+  readonly repoId: number | null;
+  /** `issue/12`, `pull/142`, `run/41` or `commit/<sha>`; null for none. */
+  readonly thing: string | null;
+}
+
+/** What the page reads of a rest. A rest kept before `what` was has none. */
+export interface RestRead {
+  readonly as: "waiting" | "idle" | "stalled";
+  readonly on: readonly string[];
+  readonly at: number;
+  readonly wakeAt: number | null;
+  readonly what?: readonly RestWhat[];
+}
+
+/** A link in a clause. */
+export interface RestLink {
+  readonly text: string;
+  readonly href: string;
+}
+
+/**
+ * A clause after "Waiting": `words`, then "from" whom where it's someone's answer or review, then `pre`
+ * and what it's on, linked, then `after`; for a wake it set, when.
+ */
+export interface RestClause {
+  readonly words: string;
+  readonly from: RestLink | null;
+  readonly pre: string;
+  readonly on: RestLink | null;
+  readonly after: string;
+  readonly at: number | null;
+}
+
+export type RestShown =
+  | {
+      readonly kind: "waiting";
+      readonly clauses: readonly RestClause[];
+      readonly since: number;
+    }
+  | { readonly kind: "idle" | "stalled"; readonly since: number };
+
+/** The order its waits are said in: people first, then its own work, then the rest. */
+const ORDER = [
+  "call",
+  "review",
+  "mention",
+  "message",
+  "check",
+  "merge",
+  "watch",
+  "background",
+  "wake",
+] as const;
+
+/**
+ * Why it rests, as the reader may be told: `who` names an account (its login and its page), `repo` a
+ * repository the reader can read (undefined for one they can't, which is then not named at all).
+ * Null where there's nothing to say.
+ */
+export function restWords(
+  rest: RestRead,
+  who: (
+    id: number,
+  ) => { readonly login: string; readonly href: string } | undefined,
+  repo: (id: number) => string | undefined,
+): RestShown | null {
+  if (rest.as !== "waiting") return { kind: rest.as, since: rest.at };
+  const what = rest.what ?? [];
+  const clauses = ORDER.filter((k) => rest.on.includes(k)).map((k) => {
+    const w = what.find((x) => x.on === k);
+    const person = w?.account == null ? undefined : who(w.account);
+    const from =
+      person === undefined ? null : { text: person.login, href: person.href };
+    const name = w?.repoId == null ? undefined : repo(w.repoId);
+    const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
+    return clauseOf(k, from, thing, rest.wakeAt);
+  });
+  return clauses.length === 0
+    ? null
+    : { kind: "waiting", clauses, since: rest.at };
+}
+
+interface Thing {
+  readonly kind: "issue" | "pull" | "run" | "commit" | "repo";
+  readonly link: RestLink;
+}
+
+function thingOf(repo: string, thing: string | null): Thing {
+  const [kind = "", id = ""] = (thing ?? "").split("/");
+  if ((kind === "issue" || kind === "pull") && /^\d+$/.test(id))
+    return {
+      kind,
+      link: {
+        text: `${repo}#${id}`,
+        href: (kind === "pull" ? pullPath : issuePath)(repo, id),
+      },
+    };
+  if (kind === "run" && /^\d+$/.test(id))
+    return {
+      kind,
+      link: {
+        text: `a run in ${repo}`,
+        href: runPath(repo, id),
+      },
+    };
+  if (kind === "commit" && /^[0-9a-f]{7,64}$/.test(id))
+    return {
+      kind,
+      link: {
+        text: `${id.slice(0, 7)} in ${repo}`,
+        href: commitPath(repo, id),
+      },
+    };
+  return { kind: "repo", link: { text: repo, href: repoPath(repo) } };
+}
+
+function clauseOf(
+  k: (typeof ORDER)[number],
+  from: RestLink | null,
+  thing: Thing | null,
+  wakeAt: number | null,
+): RestClause {
+  const on = thing?.link ?? null;
+  const c = (
+    words: string,
+    f: RestLink | null = null,
+    o: { pre: string; on: RestLink | null; after?: string } = {
+      pre: " on ",
+      on,
+    },
+  ): RestClause => ({
+    words,
+    from: f,
+    pre: o.pre,
+    on: o.on,
+    after: o.after ?? "",
+    at: null,
+  });
+  switch (k) {
+    case "call":
+      return c("for an answer about its goal", from, { pre: "", on: null });
+    case "review":
+      return c("for a review", from);
+    case "mention":
+    case "message":
+      return from !== null
+        ? c("for an answer", from)
+        : c(
+            k === "message"
+              ? "for an answer to a message"
+              : "for an answer to a mention",
+          );
+    case "check":
+      return c("for checks to finish");
+    case "merge":
+      return c("in the merge queue", null, { pre: " with ", on });
+    case "watch":
+      return thing?.kind === "run"
+        ? c("for", null, { pre: " ", on, after: " to finish" })
+        : thing?.kind === "issue" || thing?.kind === "pull"
+          ? c("for", null, { pre: " ", on, after: " to close" })
+          : c("on something it's watching", null, { pre: ": ", on });
+    case "background":
+      return c("for a task of its own to finish", null, { pre: "", on: null });
+    case "wake":
+      return {
+        ...c("to wake itself", null, { pre: "", on: null }),
+        at: wakeAt,
+      };
+  }
+}
