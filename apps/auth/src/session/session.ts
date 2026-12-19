@@ -768,6 +768,19 @@ interface TranscriptRescanState {
   readonly ended: number;
 }
 
+/**
+ * GET /transcripts/rescan: where it stands, and whose credentials (account id, kind letter) it found
+ * outside the agent's chain, ended or already written over: at most 1000, by id and kind;
+ * `holders_more` when there may be others.
+ */
+interface TranscriptRescanRead extends TranscriptRescanState {
+  readonly holders: readonly {
+    readonly id: number;
+    readonly kind: string;
+  }[];
+  readonly holders_more: boolean;
+}
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -1359,6 +1372,7 @@ export type {
   TranscriptAppended,
   TranscriptPage,
   TranscriptRescanBody,
+  TranscriptRescanRead,
   TranscriptRescanState,
   TranscriptWholeState,
 };
