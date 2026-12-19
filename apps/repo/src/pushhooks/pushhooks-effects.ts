@@ -295,7 +295,7 @@ function notify(
     },
     subject: {
       type: "Hook",
-      path: `${m.hook}|${e.key}`,
+      id: `${m.hook}|${e.key}`,
       title: e.text,
       url: m.url,
     },

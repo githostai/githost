@@ -504,9 +504,9 @@ const STRUCTURE: ReadonlySet<string> = new Set([
 /**
  * A kept line as a person's session may have it: their agents' words and its structure, nothing
  * else anyone wrote. A subject's title can be a stranger's (an issue they opened that the agent
- * commented on), so a line names its subject by number; a message's is its sender's own. A file's
- * path, and a watch's, and a page named by words, are kept only in a repository the person owns,
- * since anyone can name a file or a tag.
+ * commented on), so a line names its subject by number; a message's is its sender's own. A watch's
+ * paths, and a page named by words, are kept only in a repository the person owns, since anyone can
+ * name a file or a tag.
  * A reference's title, a goal and who put a merge down go, and with them the summary that could
  * quote them. The repository's `owner/name` stays: a name can't carry an instruction.
  */
@@ -514,13 +514,12 @@ function structureOnly(t: Thread, person: number): Thread {
   const items = t.change?.items ?? [];
   const plain = items.filter((c) => STRUCTURE.has(c.kind));
   const theirs = t.repo !== null && t.repo.tenantId === person;
-  const path = theirs ? t.subject.path : undefined;
   const title =
     t.subject.type === "Message"
       ? t.subject.title
       : t.subject.number !== undefined
         ? "#" + String(t.subject.number)
-        : (path ?? "");
+        : "";
   // A page named by anything but a number (a file, a tag) is named by words: off their own
   // repositories, the line points at their notifications instead.
   const url =
@@ -529,7 +528,7 @@ function structureOnly(t: Thread, person: number): Thread {
       : "/notifications";
   return {
     ...t,
-    subject: { ...t.subject, title, path, url },
+    subject: { ...t.subject, title, url },
     watch: t.watch === null || theirs ? t.watch : { ...t.watch, paths: [] },
     change:
       t.change === null
@@ -630,11 +629,8 @@ export async function ackDelivery(
 export interface ReadSubjectBody {
   /** `owner/name`. */
   readonly repo: string;
-  readonly type: "Issue" | "PullRequest" | "File";
-  /** An issue's or pull request's number. */
-  readonly number: number | null;
-  /** An issue file's path. */
-  readonly path: string | null;
+  readonly type: "Issue" | "PullRequest";
+  readonly number: number;
 }
 
 /**
@@ -655,13 +651,6 @@ export async function readSubject(
   );
   if (d === undefined) throw notFound();
   await markSubjectsRead(deps.inbox, ref, {
-    subjects: [
-      {
-        repoId: d.id,
-        type: body.type,
-        number: body.number,
-        path: body.path,
-      },
-    ],
+    subjects: [{ repoId: d.id, type: body.type, number: body.number }],
   });
 }

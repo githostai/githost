@@ -2782,7 +2782,7 @@ describe("the issue tools", () => {
       ["inbox", "i101", "POST"],
     ]);
     expect(w.repoCalls()[4]?.body).toEqual({
-      subjects: [{ repoId: 501, type: "Issue", number: 7, path: null }],
+      subjects: [{ repoId: 501, type: "Issue", number: 7 }],
     });
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "issue", "author")).toBe("mona");

@@ -230,35 +230,13 @@ void describe("threads", () => {
       url: ORIGIN + "/api/v3/repos/octo/cat/compare/a1...b2",
       html_url: ORIGIN + "/octo/cat/compare/a1...b2",
     });
-    // An overlap and an issue file have a page and no API resource.
+    // An overlap has a page and no API resource.
     assert.deepEqual(links("Commit", "/repos/42/overlaps?ref=feature"), {
       url: null,
       html_url: ORIGIN + "/octo/cat/overlaps?ref=feature",
     });
-    // An issue file is the issue: by its number when it has one, else at its path under Issues.
-    assert.deepEqual(
-      links("File", "/repos/42/record/file?path=issues%2Fa.md"),
-      {
-        url: null,
-        html_url: ORIGIN + "/octo/cat/issues/a.md",
-      },
-    );
-    assert.deepEqual(
-      subjectLinks(
-        ORIGIN,
-        "octo/cat",
-        "File",
-        "/repos/42/record/file?path=issues%2Fa.md",
-        396,
-      ),
-      { url: null, html_url: ORIGIN + "/octo/cat/issues/396" },
-    );
     // A repository with no name here has no page: the link is the reader's notifications, never a
     // by-id path nobody can open.
-    assert.deepEqual(
-      links("File", "/repos/42/record/file?path=issues%2Fa.md", null),
-      { url: null, html_url: ORIGIN + "/notifications" },
-    );
     assert.deepEqual(links("PullRequest", "/repos/42/pulls/7", null), {
       url: null,
       html_url: ORIGIN + "/notifications",
