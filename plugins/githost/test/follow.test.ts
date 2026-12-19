@@ -118,7 +118,8 @@ void test("a conversation opened with /clear has its own run and transcript, the
     },
     ui: {
       log: (text: string) => void logged.push(text),
-      status: () => undefined,
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
     },
     store: {
       get: async (k: string) => store.get(k),

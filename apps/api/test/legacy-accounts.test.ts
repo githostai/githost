@@ -1,7 +1,12 @@
 // main's account-making routes at main's paths, as scripts/backup.ts's restore calls them
 // (src/rest/legacy-accounts-ops.ts; program tests/parity/backup.ts B-25).
 import { describe, expect, it } from "vitest";
-import { MADE_ACCOUNT_ID, claimAt, fakeWorld } from "./fakes.ts";
+import {
+  MADE_ACCOUNT_ID,
+  claimAt,
+  fakeWorld,
+  instanceExportSeal,
+} from "./fakes.ts";
 import { call } from "./http.ts";
 
 /** What POST /api/principals says with a person: how they get in. */
@@ -315,6 +320,33 @@ describe("POST /api/principals", () => {
       purpose: "admin",
       acting: "for",
     });
+  });
+
+  it("never gives the instance's restore an agent's token, though it asks for one", async () => {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const run = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    for (const asked of [{ token: true }, {}]) {
+      const r = await call(w, "POST", "/api/principals", {
+        auth: "Bearer " + run,
+        body: { name: "mona/builder", owner: "mona", ...asked },
+      });
+      expect([r.status, r.body]).toMatchObject([201, { token: null }]);
+      expect(w.sent.at(-1)?.body).toMatchObject({ token: false });
+    }
+    // The same request from the administrator themselves is answered one.
+    const own = await call(w, "POST", "/api/principals", {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { name: "mona/builder", owner: "mona", token: true },
+    });
+    expect(own.body).toMatchObject({ token: expect.any(String) });
   });
 
   it("names a retired agent of an organization for a backup's history: a placeholder, with S(api, admin) and no token", async () => {

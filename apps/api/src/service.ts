@@ -13,6 +13,7 @@ import * as AdminAccounts from "./admin/admin-accounts.ts";
 import * as LegacyAccounts from "./rest/legacy-accounts-ops.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
 import * as AdminBackup from "./admin/admin-backup.ts";
+import * as AdminRestore from "./admin/admin-restore.ts";
 import * as AdminPitr from "./admin/admin-pitr.ts";
 import * as AdminCaps from "./admin/admin-caps.ts";
 import * as AdminRefused from "./admin/admin-refused.ts";
@@ -88,6 +89,7 @@ import { postGraphql } from "./graphql/graphql-ops.ts";
 import type { Bindings, Env } from "./cloudflare.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { exportReader } from "./admin/instance-export.ts";
+import { restoreWriter } from "./admin/instance-restore.ts";
 import { apiMaxSubrequests } from "./routes.ts";
 import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
@@ -295,6 +297,12 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       ? await AdminBackup.getBackup(call)
       : routing.request.method === "POST"
         ? await AdminBackup.postBackup(call)
+        : notAllowed();
+  if (s.length === 1 && s[0] === "restore")
+    return get
+      ? await AdminRestore.getRestore(call)
+      : routing.request.method === "POST"
+        ? await AdminRestore.postRestore(call)
         : notAllowed();
   if (s.length === 2 && s[0] === "instance" && s[1] === "deploy")
     return routing.request.method === "POST"
@@ -2199,8 +2207,6 @@ async function routeIssues(
       CollaboratorOps.getAssignee(call, owner, name, b),
     );
   if (a !== "issues" || b === undefined) return notFound();
-  if (s.length === 2 && b === "import")
-    return await only("POST", () => IssuesOps.importRoute(call, owner, name));
   // /issues/comments…: the repository's comments, one by id, and its reactions.
   if (b === "comments") {
     if (s.length === 2)
@@ -2728,6 +2734,8 @@ async function answerApiRequest(
     // The scheduled backup's claim reaches its own reads alone (admin/instance-export.ts): anything
     // else it asks for is refused here, before any route, so no route needs to know of it.
     await exportReader({ env, request });
+    // The restore's claim too, to its own requests (admin/instance-restore.ts).
+    await restoreWriter({ env, request });
     // A stranger's JSON leaves out what's about people (rest/strangers.ts), for every route.
     return settleRate(
       request,

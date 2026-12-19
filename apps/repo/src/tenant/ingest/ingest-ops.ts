@@ -33,6 +33,7 @@ import * as UsageOps from "../usage/usage-ops.ts";
 import { isAgentId } from "@githost/directory/read";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isIdleMinutes, isMachineState } from "@githost/lib/machine-state";
+import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
@@ -1324,6 +1325,7 @@ function failClosed(
  */
 function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
   const batch = parseDeliver(body);
+  countItems(batch.events.length);
   try {
     return applyBatch(context, batch);
   } catch (error) {

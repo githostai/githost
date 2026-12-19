@@ -773,7 +773,7 @@ const AUTO_CLOSE: Readonly<Record<Projects.AutoClose | "none", string>> = {
   refused:
     " The issue is still open: you can't close issues in its repository.",
   failed:
-    " The issue is still open: its repository didn't answer, so close it there.",
+    " The issue may still be open: its repository didn't answer, so check there.",
 };
 
 // ---- project_add_field ----

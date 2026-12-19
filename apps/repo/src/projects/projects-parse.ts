@@ -560,7 +560,16 @@ function parseItemPatch(b: Json): Projects.ItemPatch {
     position: positionOf(b["position"]),
     expect: expectOf(b["expect"]),
     assignees: assigneesOf(b["assignees"]),
+    reopen: reopenOf(b["reopen"]),
   };
+}
+
+/** ItemPatch's `reopen`: the time of the close it takes back. */
+function reopenOf(v: unknown): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  return typeof v === "number" && Number.isSafeInteger(v) && v > 0
+    ? v
+    : contract("reopen must be the issue's closedAt");
 }
 
 /** The most people one write puts on an issue or takes off it: an issue's own limit. */
