@@ -675,6 +675,11 @@ interface SubscriptionsAnswer {
   readonly next: string | null;
 }
 
+/** `GET /watches/waiting`: whether the principal waits on a watch that answers once. */
+interface WatchesWaiting {
+  readonly waiting: boolean;
+}
+
 interface WatchesAnswer {
   readonly watches: readonly Watch[];
   readonly next: string | null;
@@ -788,6 +793,7 @@ export type {
   RepoSubscription,
   SubscriptionsAnswer,
   WatchesAnswer,
+  WatchesWaiting,
   MutesAnswer,
   MutePut,
   DevicesAnswer,

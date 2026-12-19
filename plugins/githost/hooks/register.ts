@@ -1473,10 +1473,19 @@ export class Nudge {
 export interface TurnEnd {
   /** Undefined when it has none: never set, cleared, or called done. */
   goal:
-    /** `saysDone`: it waits on an answer to what it said of its goal (done, or a new one offered). */
-    | { sentence: string; url: string; version: number; saysDone: boolean }
+    /**
+     * `saysDone`: it waits on an answer to what it said of its goal (done, or a new one offered).
+     * `idle`: it was nudged and rested, and no work of its own has moved since.
+     */
+    | {
+        sentence: string;
+        url: string;
+        version: number;
+        saysDone: boolean;
+        idle: boolean;
+      }
     | undefined;
-  /** What of its own is pending on githost: a review, a check, a merge, a mention. */
+  /** What of its own is pending on githost: a review, a check, a merge, a mention, a watch. */
   waiting: readonly Pending[];
 }
 
@@ -1507,9 +1516,10 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
       sentence,
       url: str(x.goal, "url") ?? "",
       version,
-      // Any state but working waits on someone's answer: "says_done" today, an offered goal next, and
+      idle: x.goal.state === "idle",
+      // Any other state but working waits on someone's answer: "says_done" today, an offered goal next, and
       // whatever comes after, so a new one needs no new plugin.
-      saysDone: x.goal.state !== "working",
+      saysDone: x.goal.state !== "working" && x.goal.state !== "idle",
     },
     waiting,
   };
@@ -1624,7 +1634,8 @@ export type Rest = "waiting" | "idle" | "stalled";
 /**
  * Continue or rest (MECHANISMS.md, "The goal"). Facts only: what the agent said never counts, and
  * whether the goal is met is its supervisor's to say. An agent waiting on something is left alone;
- * any other is nudged once, and rests if it stops again.
+ * any other is nudged once, and rests if it stops again. githost keeps that it's idle, so a message
+ * that needs a line, or nothing, brings no second nudge: work of its own moving does.
  */
 export function continueOrRest(e: Ending): Verdict {
   if (e.goal === undefined) return "none";
@@ -1636,7 +1647,7 @@ export function continueOrRest(e: Ending): Verdict {
   )
     return "waiting";
   if (e.toolless >= STALLED_AFTER) return "stalled";
-  return e.nudged ? "idle" : "continue";
+  return e.nudged || e.goal.idle ? "idle" : "continue";
 }
 
 /** The nudge, the goal quoted so it reads as the words of whoever set it. */
@@ -1645,7 +1656,8 @@ export function renderNudge(goal: NonNullable<TurnEnd["goal"]>): string {
   return [
     "githost: you stopped with your goal not yet called done, and githost sees nothing pending on it. Your goal:",
     `${quoteWords(goal.sentence)}${at}`,
-    "If it's met, say so with `goal_done` and what shows it. Otherwise keep going, or ask whoever you're waiting on, with a mention or a review request on githost: then you can rest until they answer.",
+    "If it's met, say so with `goal_done` and what shows it. Otherwise keep going.",
+    "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what in your status and stop. You won't be asked again about the same wait.",
   ].join("\n");
 }
 
@@ -1693,7 +1705,6 @@ export class GoalCheck {
   private nudged = false;
   private usedTool = false;
   private toolless = 0;
-
   private readonly ask: (args: Obj) => Promise<unknown>;
   private readonly rest: (args: Obj) => Promise<unknown>;
 

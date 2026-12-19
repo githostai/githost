@@ -1976,6 +1976,41 @@ describe("a Repo's stream of notifications", () => {
     const mutes = async (name: string, q = "") =>
       (await ok(name, "GET", "/mutes" + q, as("person"))) as Inbox.MutesAnswer;
 
+    it("waits on a watch that answers once, for a day, and never on one for paths", async () => {
+      const name = await fresh("agent");
+      const at = now();
+      const HOUR = 3600_000;
+      const waits = async () =>
+        (await ok(
+          name,
+          "GET",
+          "/watches/waiting",
+          as("agent"),
+        )) as Inbox.WatchesWaiting;
+      const put = (watchId: string, set: number, expiresAt: number | null) =>
+        runInDurableObject(stubOf(name), (_d, state) => {
+          WatchesSql.put(
+            state.storage.sql,
+            {
+              repoId: REPOS.personRepo,
+              watchId,
+              ref: null,
+              paths: expiresAt === null ? ["**"] : [],
+              ...(expiresAt === null
+                ? {}
+                : { once: { thing: "run/41", why: "to land", expiresAt } }),
+            },
+            set,
+          );
+        });
+      await put("paths", at, null);
+      await put("old", at - 25 * HOUR, at + 600 * HOUR);
+      await put("over", at - 2 * HOUR, at - HOUR);
+      expect(await waits()).toEqual({ waiting: false });
+      await put("build", at - HOUR, at + 600 * HOUR);
+      expect(await waits()).toEqual({ waiting: true });
+    });
+
     it("leaves out a watch, and doesn't say a mute's repository, once they have no role there", async () => {
       const name = await fresh("person");
       const [kept, lost, gone] = [7001, 7002, 7003];

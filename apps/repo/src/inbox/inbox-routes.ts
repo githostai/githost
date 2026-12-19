@@ -273,6 +273,16 @@ const INBOX_ROUTES: readonly Route[] = [
       "The principal's watches, paged: those of repositories they read now (the directory's Tenants, then at most 10 calls to them; the page ends where an eleventh would start).",
   },
   {
+    aspect: "watches",
+    method: "GET",
+    path: "/watches/waiting",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 1,
+    summary:
+      "Whether the principal waits on a watch that answers once (a build, a commit, an issue or pull request closing), set in the last day: for the goal check at an agent's turn's end. Within a narrowed token's repositories.",
+    rows: { read: 10, written: 0 },
+  },
+  {
     aspect: "subscriptions",
     method: "GET",
     path: "/subscriptions",
