@@ -343,6 +343,11 @@ function isDraft(ev: Events.Val): boolean {
   );
 }
 
+/** What only those who can write here may see, so a hook's run on it is listed for them alone. */
+function isWritersOnly(ev: Events.Val): boolean {
+  return isDraft(ev) || ev.subject.kind === "member";
+}
+
 /**
  * What a hook's limits are counted over past this event: all of one commit's builds, or all that one
  * push did to issue files (record-events.ts); null: this event alone.
@@ -401,16 +406,25 @@ async function receiveEvent(
     );
     sender = senderOf(payload);
     about = aboutOf(e.w, payload, isDraft(e.ev));
-    mod = modOf(nameOf(e.w), payload, sender, landed);
+    // What it writes may be anyone's to read: pushhooks-about.ts, `member`.
+    mod = modOf(
+      nameOf(e.w),
+      payload,
+      e.ev.subject.kind === "member" ? null : sender,
+      landed,
+    );
     const stranger = skip(
       deaf,
-      about.build === null
-        ? `${sender} can't write here, so this hook didn't hear of it: add from: "anyone" to hear of what anyone does`
-        : `this build runs code from someone who can't write here, so this hook didn't hear of it: add from: "anyone" to hear of anyone's`,
+      e.ev.subject.kind === "member"
+        ? `a collaborator's change is heard only by a hook that hears anyone: add from: "anyone"`
+        : about.build === null
+          ? `${sender} can't write here, so this hook didn't hear of it: add from: "anyone" to hear of what anyone does`
+          : `this build runs code from someone who can't write here, so this hook didn't hear of it: add from: "anyone" to hear of anyone's`,
     );
     const hidden =
-      isDraft(e.ev) && PushHooksLanding.permissionsOf(reg).contents !== "write"
-        ? "only those who can write here see a draft release, and register.ts's permissions don't include contents: write"
+      isWritersOnly(e.ev) &&
+      PushHooksLanding.permissionsOf(reg).contents !== "write"
+        ? `only those who can write here see ${isDraft(e.ev) ? "a draft release" : "who collaborates here"}, and register.ts's permissions don't include contents: write`
         : null;
     if (hidden !== null) runs = [...stranger, ...skip(hooks, hidden)];
     else {
@@ -473,7 +487,7 @@ async function receiveEvent(
           old: "",
           new: "",
           event: name,
-          draft: isDraft(e.ev),
+          draft: isWritersOnly(e.ev),
           cause: {
             event: name,
             subject: about?.subject ?? {

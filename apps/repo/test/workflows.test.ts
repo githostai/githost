@@ -493,14 +493,32 @@ const comments = (w: World): { by: number | null; body: string }[] =>
     )
     .toArray();
 
-const runs = (w: World) =>
-  PushHooksSql.selectRuns(w.access.context.sql, 100, null, true).map((r) => ({
+const runs = (w: World) => {
+  // Every run, newest first, paging past RUNS_PAGE_MAX: a test that fires one event of each kind
+  // (see "everything a webhook is told") now runs more than one page's worth.
+  const all: ReturnType<typeof PushHooksSql.selectRuns> = [];
+  let before: number | null = null;
+  for (;;) {
+    const page = PushHooksSql.selectRuns(
+      w.access.context.sql,
+      100,
+      before,
+      true,
+    );
+    const more = page.length > 100;
+    const rows = more ? page.slice(0, 100) : page;
+    all.push(...rows);
+    if (!more || rows.length === 0) break;
+    before = rows[rows.length - 1]!.seq;
+  }
+  return all.map((r) => ({
     hook: r.hook,
     event: r.event,
     outcome: r.outcome,
     message: r.message,
     cause: r.cause,
   }));
+};
 
 describe("a hook on an issue", () => {
   it("comments as the repository's mods, saying why and who answers, once however often it runs", async () => {
@@ -1274,6 +1292,10 @@ const HAPPENINGS: readonly (readonly [
       WEBHOOK_EVENTS.milestone.map((a) => "milestone_" + a),
     ),
     ...each("protection", "protection", WEBHOOK_EVENTS.branch_protection_rule),
+    ...each("members", "member", WEBHOOK_EVENTS.member, {
+      from: "read",
+      to: "write",
+    }),
     [
       "provenance.session_attached",
       "commit",
@@ -1733,6 +1755,93 @@ describe("a build", () => {
       "threw",
       expect.stringContaining("at most 50 times about one commit's builds"),
     ]);
+  });
+});
+
+describe("a collaborator's change", () => {
+  const onMember =
+    (from: "anyone" | undefined): Register =>
+    (on) => {
+      const seen = ($: Dollar, e: { readonly action: string }) => {
+        $.log(e.action);
+      };
+      if (from === undefined) on("member", { name: "seen" }, seen);
+      else on("member", { name: "seen", from }, seen);
+    };
+  const told = (
+    from: "anyone" | undefined,
+    permissions?: unknown,
+  ): Promise<{ readonly all: unknown[]; readonly listed: number }> =>
+    inWorld(onMember(from), async (w) => {
+      await land(w, onMember(from), LANDED, permissions);
+      happen(
+        w,
+        "members.added",
+        { kind: "member", id: String(WRITER) },
+        { from: null, to: "read" },
+        WRITER,
+        // As members-ops.ts records it: nobody's act.
+        "stranger",
+      );
+      await react(w);
+      return {
+        all: runs(w).map((r) => [r.outcome, r.message, r.cause?.subject.id]),
+        // What a reader who can't write is listed.
+        listed: PushHooksSql.selectRuns(w.access.context.sql, 100, null, false)
+          .length,
+      };
+    });
+
+  it("has its runs listed only for those who can write, naming nobody it's about", async () => {
+    expect(await told("anyone")).toEqual({
+      all: [["pass", "seen: added", ""]],
+      listed: 0,
+    });
+  });
+
+  it("names nobody in what its hook writes", async () => {
+    const says: Register = (on) => {
+      on("member", { name: "tell", from: "anyone" }, ($: Dollar) => {
+        $.comment({ issue: 1 }, "Noted");
+      });
+    };
+    const said = await inWorld(says, async (w) => {
+      await land(w, says);
+      bug(w, WRITER);
+      happen(
+        w,
+        "members.added",
+        { kind: "member", id: String(WRITER) },
+        { from: null, to: "read" },
+        WRITER,
+        "stranger",
+      );
+      await react(w);
+      return comments(w).map((c) => c.body);
+    });
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("on member.added ");
+    expect(said[0]).not.toContain("wren");
+  });
+
+  it("says why a hook that hears only writers didn't hear it, to those who can write", async () => {
+    expect(await told(undefined)).toEqual({
+      all: [["skipped", expect.stringContaining('add from: "anyone"'), ""]],
+      listed: 0,
+    });
+  });
+
+  it("leaves nothing for other readers where a hook skips it either", async () => {
+    expect(await told("anyone", { issues: "write" })).toEqual({
+      all: [
+        [
+          "skipped",
+          expect.stringContaining("permissions don't include contents: write"),
+          "",
+        ],
+      ],
+      listed: 0,
+    });
   });
 });
 

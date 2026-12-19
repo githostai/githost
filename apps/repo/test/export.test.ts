@@ -1,6 +1,7 @@
 // A repository's export (design/export-restore.md; parity B-1..B-5): every table classified, the
 // snapshot's moment held while writes go on, the people its rows name, and its objects by path,
 // all through RepoService as api calls it.
+import { remapRow } from "../src/export/restore-remap.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -1759,6 +1760,24 @@ describe("restore", () => {
     it("refuses one never restored", async () => {
       expect(await publish((await repository("private")).name)).toBe(409);
     });
+  });
+
+  it("rewrites whom a collaborator's change was about, as any account", () => {
+    const remap = {
+      account: (id: number) => id + 1_000,
+      sourceRepo: 1,
+      targetRepo: 2,
+    };
+    const columns = ["type", "subject_kind", "subject_id", "payload"];
+    for (const id of [7, "7"])
+      expect(
+        remapRow(remap, "repo_events", columns, {}, [
+          "members.added",
+          "member",
+          id,
+          "{}",
+        ]),
+      ).toEqual(["members.added", "member", 1_007, "{}"]);
   });
 
   it("takes rows before the ones they reference, and refuses one whose reference never comes", async () => {

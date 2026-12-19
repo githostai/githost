@@ -142,8 +142,8 @@ const ALARM_BUDGETS = {
    * (pushhooks-effects.ts). Then record/close and merge/auto; the rest wait for the next alarm.
    */
   RepoDomain: 30,
-  /** Its views' deliveries (1 each). */
-  TenantDomain: 4,
+  /** reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1). */
+  TenantDomain: 5,
   /** Its outbox's sends (1 each). */
   RunnerQueueDomain: 4,
   /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
