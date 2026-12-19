@@ -11,12 +11,14 @@
 //
 // Bounds, in subrequests: orgsWithoutOwner and ownsAlone 2 (auth, the directory), and while some haven't
 // told, 2 + ASKED more (which they are, those few, the list again); nameOwner 3 (auth, the directory, the
-// Tenant); revokePerson 3 (the directory, the caller's seal, the person's Account).
+// Tenant); agentsStopped 1 (the directory), beside ownsAlone, which asks auth; revokePerson 4 (the directory twice, the caller's seal, the person's Account).
 import * as ServiceClient from "@githost/auth/service-client";
 import {
+  agentsBelow,
   orgsUntold,
   orgsWithoutOwner as listed,
   ownedAlone,
+  type AgentsOf,
   type OrgsWithoutOwner,
 } from "@githost/directory/org-owners";
 import * as AgentsClient from "@githost/auth/agents-client";
@@ -96,14 +98,27 @@ export async function ownsAlone(
 }
 
 /**
+ * The agents revoking the person `personId` would stop, counted by whose they are. For a page that
+ * has asked ownsAlone, whose word from auth says the viewer is a site administrator.
+ */
+export async function agentsStopped(
+  s: Services,
+  personId: number,
+): Promise<readonly AgentsOf[]> {
+  s.budget.spend("directory agents below a person");
+  return agentsBelow(await s.directory(), personId);
+}
+
+/**
  * Revoke the person `login` and every agent they made, on the administrator's own sign-in (their
  * Account asks the caller's whether they administer, and records the revoke as an administrator's).
- * Its answer names the organizations it left with no owner who can act.
+ * Its answer names the organizations it left with no owner who can act, and counts the agents it
+ * stopped, as they stood just before it: a stopped one isn't counted after.
  */
 export async function revokePerson(
   s: Services,
   login: string,
-): Promise<OrgsWithoutOwner> {
+): Promise<OrgsWithoutOwner & { readonly agents: number }> {
   s.budget.spend("directory account by login");
   const person = await accountByLogin(await s.directory(), login);
   if (person === undefined || person.type !== "User")
@@ -112,13 +127,20 @@ export async function revokePerson(
       type: "not-found",
       message: "no such person",
     });
+  const agents = (await agentsStopped(s, person.id)).reduce(
+    (n, o) => n + o.n,
+    0,
+  );
   const r = await s.withSeal(async (on) => {
     s.budget.spend("auth revoke account");
     return AgentsClient.revokeAccount(await accountAccess(s, on), {
       accountId: person.id,
     });
   });
-  return r.withoutOwner ?? { organizations: [], more: false, complete: true };
+  return {
+    ...(r.withoutOwner ?? { organizations: [], more: false, complete: true }),
+    agents,
+  };
 }
 
 /** What naming an owner came to: done, or why not, in words for the page. */

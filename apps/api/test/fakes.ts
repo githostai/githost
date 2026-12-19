@@ -2592,7 +2592,12 @@ async function fakeTenant(
       status: 200,
       body: {
         reads: false,
-        named: [501, 502, 503, 504].map((repoId) => ({ repoId, statusId: 4 })),
+        named: [501, 502, 503, 504].map((repoId) => ({
+          repoId,
+          statusId: 4,
+          user: { emoji: null, expiresAt: null, limited: false, scope: null },
+        })),
+        open: null,
       } satisfies Status.Newest,
     };
   // What agents said they were on (statuses-ops.ts): mona/scout's one status.
