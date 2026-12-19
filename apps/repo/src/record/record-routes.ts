@@ -69,15 +69,6 @@ const RECORD_ROUTES: readonly Route[] = [
   {
     aspect: "record",
     method: "GET",
-    path: "/record/files",
-    accepts: read,
-    subrequests: 1,
-    summary:
-      "Issue files (contents:read): ?kind=issue, project=<path> (the root: all), state, is=open|closed (closed: `state:` is the closed state), after=<path>, per_page (≤100); by path, `next` the cursor, with the open and closed counts. Record.FilesPage.",
-  },
-  {
-    aspect: "record",
-    method: "GET",
     path: "/record/projects",
     accepts: read,
     subrequests: 1,
@@ -105,33 +96,6 @@ const RECORD_ROUTES: readonly Route[] = [
   },
   {
     aspect: "record",
-    method: "GET",
-    path: "/record/board",
-    accepts: read,
-    subrequests: 3,
-    summary:
-      "A project's board (contents:read), ?project=<path> (the root: all), ?due=YYYY-MM-DD (only cards due by then), ?q=<a view's query> (@githost/lib/view-query; `@me` the viewer's login, one directory read when the credential doesn't carry it): its schema's state values as columns, each with its count, sums and first 50 cards by rank, among the first 2,000 issue files. 404 for no such project. Record.Board. With ?layout=list, a roadmap's list instead: the dated cards by start, then due, then path, 200 a page (?after=<next>), and with ?include=undated the open cards with neither date after them; each card's parent, children and whether the viewer can move it (contents:write, one more permission check). Record.BoardList.",
-  },
-  {
-    aspect: "record",
-    method: "GET",
-    path: "/record/schema",
-    accepts: read,
-    subrequests: 1,
-    summary:
-      "The schema a project's issues follow (contents:read), ?project=<path>: its issue folder's schema file, or the nearest above it, else githost's default; its text, and writeTo, where the project's own file goes. 404 for no such project. Record.Schema. can() 1, then local reads.",
-  },
-  {
-    aspect: "record",
-    method: "GET",
-    path: "/record/counts",
-    accepts: read,
-    subrequests: 1,
-    summary:
-      "What a project's issues' front matter holds, counted (contents:read), ?project=<path>: {project, issues, keys: [{key, count, types, values: [{value, count}] ≤50, values_complete}] ≤50, keys_complete, issues_complete, pending}, from the issue index's first 2,000 issue files by path (main's readValueCounts). 404 for no such project, or issues turned off. can() 1, then one local read.",
-  },
-  {
-    aspect: "record",
     method: "POST",
     path: "/record/issues",
     accepts: write,
@@ -150,51 +114,6 @@ const RECORD_ROUTES: readonly Route[] = [
   },
   {
     aspect: "record",
-    method: "GET",
-    path: "/record/views",
-    accepts: read,
-    subrequests: 2,
-    summary:
-      "A project's saved views (contents:read), ?project=<path>: the nearest <issues>/views.yaml up the project tree, read whole (one engine read). {project, source, own, views, warnings}.",
-  },
-  {
-    aspect: "record",
-    method: "POST",
-    path: "/record/views",
-    accepts: write,
-    subrequests: WRITE_SUBREQUESTS,
-    summary:
-      "Change a project's saved views (contents:write), ?project=<path>, {op: save|add|rename|move|delete, …}: one commit to the project's own views.yaml (started from the views it inherits), against the blob read. A save whose view changed since `was` is a 409; others' changes to other views merge. 201 with {path, commit, slug}.",
-  },
-  {
-    aspect: "record",
-    method: "POST",
-    path: "/record/board/columns",
-    accepts: write,
-    subrequests: WRITE_SUBREQUESTS,
-    summary:
-      "Add a board column (contents:write), ?project=<path>, {value, before?}: one commit writing the project's schema file with the state value added before `before` (else before the last, which closes). 201 with Record.ColumnsWritten.",
-  },
-  {
-    aspect: "record",
-    method: "PATCH",
-    path: "/record/board/columns",
-    accepts: write,
-    subrequests: WRITE_SUBREQUESTS,
-    summary:
-      "Edit a board column (contents:write), ?project=<path>, {from, to?, color?, description? (≤200), limit? (1 to 10,000)}, null clearing a detail: one commit writing the schema file (its x-githost.columns look) and, for a rename, moving the issue files in it that the schema governs (at most 50, within the board's read: past that, 422, git's to do). Record.ColumnsWritten.",
-  },
-  {
-    aspect: "record",
-    method: "DELETE",
-    path: "/record/board/columns",
-    accepts: write,
-    subrequests: WRITE_SUBREQUESTS,
-    summary:
-      "Delete a board column (contents:write), ?project=<path>&value=<column>: one commit writing the schema file without it and its look. 404 no such column; 422 the last (closed) column, or any issue file in it on any branch. Record.ColumnsWritten.",
-  },
-  {
-    aspect: "record",
     method: "POST",
     path: "/record/promote",
     accepts: write,
@@ -210,15 +129,6 @@ const RECORD_ROUTES: readonly Route[] = [
     subrequests: WRITE_SUBREQUESTS,
     summary:
       "Edit an issue or comment file (contents:write), {path, base: <blob read>, state?, assignees?, labels? (null removes), body?}: an issue's front matter in place (state under its schema's key), every other line as it was; a comment's body only (422 for anything else, or an empty body). 409 when it changed since `base`. Record.Written.",
-  },
-  {
-    aspect: "record",
-    method: "PATCH",
-    path: "/record/cards",
-    accepts: write,
-    subrequests: WRITE_SUBREQUESTS,
-    summary:
-      "Move a card on its board, in one commit on the branch its file is on: {said, cards: [{path, column?, rank?, start?, due?, assignees?}]}, the card first and then any renumbered to make room (1 to 50, all on one branch); each value set under its issue's schema's key, null removing it, and nothing else of the file. By one who may push there, or by githost for someone with triage here, a protected branch or not; 403 on a locked one, 409 when a file changed meanwhile. Record.Written.",
   },
   {
     aspect: "record",

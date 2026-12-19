@@ -44,10 +44,7 @@ interface SeenMark {
 /** A project page's marker (web's project-overview.ts names it the same): `record:<repoId>/<project>`. */
 const PROJECT_MARK = /^record:\d{1,15}\/[^\p{Cc}]{1,250}$/u;
 
-/** The board's column for work under way. */
-const DOING = /^(doing|in progress|in-progress|wip)$/i;
-/** Doing cards and unseen changes the project view lists; it counts the rest. */
-const DOING_SHOWN = 5;
+/** Unseen changes the project view lists; it counts the rest. */
 const CHANGED_SHOWN = 10;
 
 /** A status document's opening: its first paragraph that isn't a heading, at most 600 characters. */
@@ -73,7 +70,7 @@ const showProject: Tool = {
   name: "show_project",
   title: "Show a project",
   description:
-    "Shows where a project stands as a view: its status's opening, its plan's outline, its board's counts with what's in Doing and who has it, and what changed since you last looked. Read-only, with links to the project and its board. Showing it doesn't mark it seen: that's the view's Mark seen.",
+    "Shows where a project stands as a view: its status's opening, its plan's outline, and what changed since you last looked. Read-only, with a link to the project. Showing it doesn't mark it seen: that's the view's Mark seen.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -87,8 +84,8 @@ const showProject: Tool = {
   annotations: { title: "Show a project", ...READ },
   purpose: COLLAB_PURPOSE,
   otherPurposes: [CODE_PURPOSE, INBOX_PURPOSE],
-  // The directory batch, the project's page, its plan, its board, the marker.
-  bound: 5,
+  // The directory batch, the project's page, its plan, the marker.
+  bound: 4,
   write: false,
   view: "show",
   resource: PROJECT_VIEW,
@@ -114,11 +111,6 @@ const showProject: Tool = {
       planPath === undefined
         ? undefined
         : await readText(ctx, names.repo, planPath, "show_project");
-    const board = await ctx
-      .call("repo", (token) =>
-        RecordClient.readBoard(collab(ctx, token), repoId, { project }),
-      )
-      .catch(() => undefined);
     // The reader's marker for this page, read (at 0 never moves it), as web's project page reads it.
     const thing = "record:" + String(repoId) + "/" + project;
     const mark = await ctx.call(
@@ -145,9 +137,6 @@ const showProject: Tool = {
     // Mark seen moves the reader's marker to the newest change this view showed, and no further.
     const mark_seen: SeenMark | null =
       newest > 0 ? { thing, at: newest } : null;
-    const doingCol = board?.columns.find(
-      (c) => c.value !== null && DOING.test(c.value),
-    );
     const repoPage = ctx.links + "/" + names.repo.owner + "/" + names.repo.name;
     const pageUrl =
       repoPage +
@@ -158,10 +147,6 @@ const showProject: Tool = {
       repo: names.repo.owner + "/" + names.repo.name,
       project,
       page: pageUrl,
-      board_page:
-        repoPage +
-        "/board/" +
-        project.split("/").map(encodeURIComponent).join("/"),
       status: {
         path: page.status?.path ?? null,
         opening: opening !== "" ? opening : (page.project?.statusLine ?? ""),
@@ -171,27 +156,6 @@ const showProject: Tool = {
         outline:
           plan !== undefined && "text" in plan ? outlineOf(plan.text) : [],
       },
-      board:
-        board === undefined
-          ? null
-          : {
-              columns: board.columns.map((c) => ({
-                value: c.value,
-                count: c.count,
-              })),
-              doing_more: Math.max(0, (doingCol?.count ?? 0) - DOING_SHOWN),
-              doing: (doingCol?.cards ?? []).slice(0, DOING_SHOWN).map((c) => ({
-                title: c.title,
-                assignees: c.assignees,
-                page:
-                  repoPage +
-                  "/issues/" +
-                  issueSlug(c.path)
-                    .split("/")
-                    .map(encodeURIComponent)
-                    .join("/"),
-              })),
-            },
       changed,
       changed_more: unseen.length - changed.length,
       seen_at: seen === null ? null : iso(seen),

@@ -21,9 +21,6 @@ export const BOUNDS = {
   getRecord: 3,
   getProjects: 3,
   createProject: 2,
-  changeColumns: 2,
-  getIssueSchema: 2,
-  getValueCounts: 2,
   openConversations: 2,
 } as const;
 
@@ -257,43 +254,6 @@ export async function getRecord(
   return recordShape(summary, named, pageOf(deps.origin, repo, project), brief);
 }
 
-/**
- * `GET /api/repos/:owner/:repo/issues/schema?project=`: the schema a project's issues follow, its
- * text, and where the project's own file goes (the Repo's GET /record/schema, contents:read there).
- * 2 calls: the repository, the schema.
- */
-export async function getIssueSchema(
-  deps: Deps,
-  owner: string,
-  name: string,
-  project: string,
-): Promise<Readonly<Record<string, unknown>>> {
-  const repo = await repoByName(deps.directory, owner, name);
-  if (repo === undefined) throw notFound();
-  const { writeTo, ...schema } = await RecordClient.readSchema(
-    deps.collab,
-    repo.id,
-    project,
-  );
-  return { ...schema, write_to: writeTo };
-}
-
-/**
- * `GET /api/repos/:owner/:repo/issues/counts?project=`: what a project's issues' front matter
- * holds, counted (the Repo's GET /record/counts, contents:read there). 2 calls: the repository,
- * the counts.
- */
-export async function getValueCounts(
-  deps: Deps,
-  owner: string,
-  name: string,
-  project: string,
-): Promise<Record_.ValueCounts> {
-  const repo = await repoByName(deps.directory, owner, name);
-  if (repo === undefined) throw notFound();
-  return RecordClient.readCounts(deps.collab, repo.id, project);
-}
-
 /** A record page's URL: the repository's Record tab, or a project's. */
 export function pageOf(
   origin: string,
@@ -393,52 +353,6 @@ export async function createProject(
   return RecordClient.createProject(deps.collab, repo.id, {
     name: project,
     parent,
-  });
-}
-
-/**
- * A board's columns changed (main's /api/repos/:repo/board/columns[/:value]): POST adds `value`
- * (before `before`, else the closed one); PATCH …/<value> renames it (`value`, its issues moved)
- * or sets its color, description and limit (null clears one); DELETE …/<value> deletes an empty
- * column. One commit as the caller; the Repo object decides contents:write and checks the details.
- * The repository's row 1, the Repo 1.
- */
-export async function changeColumns(
-  deps: Deps,
-  owner: string,
-  name: string,
-  project: string,
-  change:
-    | { readonly op: "add"; readonly body: Readonly<Record<string, unknown>> }
-    | {
-        readonly op: "edit";
-        readonly value: string;
-        readonly body: Readonly<Record<string, unknown>>;
-      }
-    | { readonly op: "delete"; readonly value: string },
-): Promise<Record_.ColumnsWritten> {
-  signedIn(deps);
-  const repo = await repoByName(deps.directory, owner, name);
-  if (repo === undefined) throw notFound();
-  if (change.op === "delete")
-    return RecordClient.deleteBoardColumn(
-      deps.collab,
-      repo.id,
-      project,
-      change.value,
-    );
-  const { value, before, color, description, limit } = change.body;
-  if (change.op === "add")
-    return RecordClient.addBoardColumn(deps.collab, repo.id, project, {
-      value: typeof value === "string" ? value : "",
-      ...(typeof before === "string" ? { before } : {}),
-    });
-  return RecordClient.editBoardColumn(deps.collab, repo.id, project, {
-    from: change.value,
-    ...(value !== undefined ? { to: value } : {}),
-    ...(color !== undefined ? { color } : {}),
-    ...(description !== undefined ? { description } : {}),
-    ...(limit !== undefined ? { limit } : {}),
   });
 }
 

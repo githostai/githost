@@ -110,7 +110,7 @@ export interface Linkable {
 }
 
 /** Which private Projects the viewer sees: their own, and the owner's when not outside it. */
-async function seenBy(
+export async function seenBy(
   s: Services,
   ownerId: number,
 ): Promise<{ viewerId: number | undefined; insideOf: number | undefined }> {

@@ -2108,31 +2108,6 @@ function projects(
   };
 }
 
-/** GET /record/files: a page of issue files under a project. */
-function files(
-  access: Repo.ContextAccess,
-  q: Record_.FilesQuery,
-): Record_.FilesPage {
-  const sql = access.context.sql;
-  const rows = RecordSql.selectFiles(
-    sql,
-    { ...q, limit: q.limit + 1 },
-    Record_.CLOSED_STATE,
-  );
-  const items = rows.slice(0, q.limit).map(fileOf);
-  return {
-    items,
-    next: rows.length > q.limit ? (items.at(-1)?.path ?? null) : null,
-    counts: RecordSql.countFiles(
-      sql,
-      q.kind,
-      q.project,
-      Record_.CLOSED_STATE,
-      q,
-    ),
-  };
-}
-
 /** GET /record/file?path=: a file, and an issue's comments and history. 404 when absent. */
 function conversation(
   access: Repo.ContextAccess,
@@ -2383,112 +2358,8 @@ function changesNoCode(sql: SqlStorage, paths: readonly string[]): boolean {
   );
 }
 
-/** GET /record/board: 404 for a project the record doesn't have. */
-function board(
-  access: Repo.ContextAccess,
-  project: string,
-  due: string | null,
-  now: number,
-  /** A view's query, and the viewer's login for `@me`. */
-  view: RecordBoard.View | null = null,
-  /** Why the viewer can't move a card; null when they move none. */
-  writes: RecordBoard.Writes | null = null,
-  /** Whether they may push a path on the default branch. */
-  pushes: ((path: string) => boolean) | null = null,
-  /** One column's cards from an offset (an agent paging it), instead of every column's first page. */
-  page: RecordBoard.Page | null = null,
-): Record_.Board {
-  const { sql } = access.context;
-  if (project !== "" && RecordSql.selectProject(sql, project) === undefined)
-    throw new HttpError({
-      status: 404,
-      type: "not-found",
-      message: `no project at ${project}`,
-    });
-  const read = RecordBoard.readBoard(
-    sql,
-    project,
-    due,
-    issuesFolderOf(sql),
-    now,
-    view,
-    writes,
-    pushes,
-    page,
-  );
-  // Pending while the index is behind the default branch's tip too, not only while it rebuilds: a
-  // page drawn straight after a commit (a card moved) shows what that commit wrote until the index
-  // reads it (old main's issuesBuilding || recordStale).
-  const tip = RefsSql.select(
-    sql,
-    "refs/heads/" + access.context.entity.defaultBranch,
-  )?.oid;
-  const behind =
-    read.builtFrom !== null && tip !== undefined && read.builtFrom !== tip;
-  // A column is written in the issue folder's schema, which only a repository that keeps issue files
-  // (a `.githost/` folder) reads: elsewhere Add column would write a file nothing reads (design-head).
-  const columns = read.columnsEditable && keepsIssueFiles(sql);
-  return {
-    ...read,
-    pending: read.pending || behind,
-    columnsEditable: columns,
-  };
-}
-
 /** The issue folder when the repository names none: the default's. */
 const DEFAULT_ISSUES = "issues";
-
-/** GET /record/schema: 404 for a project the record doesn't have. */
-function schema(access: Repo.ContextAccess, project: string): Record_.Schema {
-  const { sql } = access.context;
-  if (project !== "" && RecordSql.selectProject(sql, project) === undefined)
-    throw new HttpError({
-      status: 404,
-      type: "not-found",
-      message: `no project at ${project}`,
-    });
-  const s = RecordSchema.effectiveSchema(
-    sql,
-    project,
-    issuesFolderOf(sql) ?? DEFAULT_ISSUES,
-  );
-  return {
-    project,
-    source: s.source,
-    text: s.text,
-    writeTo: s.writeTo,
-    state: s.state,
-    rank: s.rank,
-    parent: s.parent,
-    due: s.due,
-    start: s.start,
-    sums: s.sums,
-    warnings: s.warnings,
-  };
-}
-
-/** GET /record/board?layout=list: a roadmap's list of the project's cards (record-list.ts). */
-function list(
-  access: Repo.ContextAccess,
-  project: string,
-  now: number,
-  ask: RecordList.ListAsk,
-): Record_.BoardList {
-  const { sql } = access.context;
-  if (project !== "" && RecordSql.selectProject(sql, project) === undefined)
-    throw new HttpError({
-      status: 404,
-      type: "not-found",
-      message: `no project at ${project}`,
-    });
-  return RecordList.readList(
-    sql,
-    project,
-    issuesFolderOf(sql) ?? DEFAULT_ISSUES,
-    now,
-    ask,
-  );
-}
 
 /** The issue files at `paths`: each one's title, and whether it's open by its project's schema. */
 function titles(
@@ -2523,16 +2394,12 @@ export {
   quietPaths,
   put,
   issuesFolderOf,
-  board,
-  schema,
-  list,
   titles,
   refsMoved,
   compute,
   summary,
   transcripts,
   projects,
-  files,
   conversation,
   applyIssues,
 };
