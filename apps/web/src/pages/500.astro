@@ -35,9 +35,7 @@ const referer = Astro.request.headers.get("referer");
 const from = referer !== null && URL.canParse(referer) && new URL(referer).origin === Astro.url.origin
   ? new URL(referer).pathname + new URL(referer).search
   : undefined;
-// A page that refuses a form with the not-found page can't hand it on: its body is read (Astro's error).
-const refusedForm = error instanceof Error && error.name === "RewriteWithBodyUsed";
-const status = updating ? 503 : refusedForm ? 404 : error instanceof HttpError && (error.status === 403 || error.status === 404) ? error.status : 500;
+const status = updating ? 503 : error instanceof HttpError && (error.status === 403 || error.status === 404) ? error.status : 500;
 Astro.response.status = status;
 if (updating) {
   Astro.response.headers.set("retry-after", String(UPDATING_RELOAD_S));
