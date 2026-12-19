@@ -50,6 +50,7 @@ import * as ForgetActor from "./boot/forget-actor.ts";
 import * as BootSql from "./boot/boot-sql.ts";
 import * as JobsOps from "./jobs/jobs-ops.ts";
 import * as JobsSql from "./jobs/jobs-sql.ts";
+import * as RemovedOps from "./jobs/removed-ops.ts";
 import * as UnansweredActor from "./jobs/unanswered-actor.ts";
 import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
@@ -293,6 +294,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (entity !== undefined)
           context.entity = SessionsOps.withHeard(entity, context.heard);
         LinkOps.removed(context, now);
+        storage.transactionSync(() => RemovedOps.endAll(context, now));
         return noContent();
       }
       case "PUT /capacity": {
@@ -307,6 +309,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
+        // A removed computer's: the job is refused below, and what it still holds ends first.
+        if (context.entity.revokedAt !== null)
+          storage.transactionSync(() => RemovedOps.endAll(context, now));
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
           BootActor.queueAsk(context, now);

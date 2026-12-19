@@ -117,6 +117,18 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "its computer was removed",
+    "computer-removed",
+    "its computer was removed",
+    "restart",
+  ],
+  [
+    "failed: Its computer was removed: start it on another one",
+    "computer-removed",
+    "its computer was removed",
+    "restart",
+  ],
+  [
     "failed: the disk is nearly full",
     "disk-full",
     "its machine's disk is full",

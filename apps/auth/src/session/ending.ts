@@ -51,6 +51,8 @@ const folds = (cause: Cause): boolean => !causeRow(cause).asked;
 const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   // session-ops.ts ENDED_THERE: its person closed it on their own machine.
   [/^ended on its machine$/, "closed"],
+  // removed-ops.ts REMOVED_WHY, in the runner's queue.
+  [/\bcomputer was removed\b/i, "computer-removed"],
   [/budget (is )?spent|out of budget/i, "budget"],
   [/usage limit|weekly limit|hit your .*limit|rate limit/i, "limit"],
   [/not logged in|claude login/i, "credential"],
@@ -112,6 +114,8 @@ function sentence(
       return waking
         ? "lost contact with its machine; starting it again"
         : "lost contact with its machine";
+    case "computer-removed":
+      return "its computer was removed";
     case "fetch-failed":
       return "couldn't fetch its repository";
     case "role-unread":
@@ -180,6 +184,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     act: "start",
   },
   "machine-lost": { words: null, act: "start" },
+  "computer-removed": {
+    words: "ended: its computer was removed",
+    act: "start",
+  },
   "fetch-failed": {
     words: "couldn't fetch its repository",
     act: "start",

@@ -2088,6 +2088,146 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     expect(now).toEqual({ online: false, how: "shutdown" });
   });
 
+  /** What was told of each session, newest last. */
+  const toldOf = (f: ReturnType<typeof fakes>) =>
+    f.sent.map(({ session: s, state, why, incident }) => ({
+      session: s,
+      state,
+      why,
+      incident,
+    }));
+  const incident = "computer-removed:rn1";
+  const why = "its computer was removed";
+
+  it("a computer removed ends every session on it at once: running, asleep and not yet started", async () => {
+    const f = await buildWorld();
+    // s-1 runs with a wake queued; two more wait to start, and one sleeps.
+    await ok(RN1, "POST", "/jobs", person, start("a-1", 901, "ann"));
+    await ok(RN1, "POST", "/jobs", person, start("b-1", 902, "bob"));
+    await inside((_instance, state) => {
+      SessionsSql.insertSession(state.storage.sql, {
+        id: "c-1",
+        agentId: 903,
+        agentLogin: "cat",
+        state: "asleep",
+        since: 1,
+        why: null,
+      });
+    });
+    await ok(RN1, "POST", "/revoke", person);
+    await drain();
+    expect(
+      toldOf(f).toSorted((a, b) => a.session.localeCompare(b.session)),
+    ).toEqual(
+      ["a-1", "b-1", "c-1", "s-1"].map((s) => ({
+        session: s,
+        state: "ended",
+        why,
+        incident,
+      })),
+    );
+    expect(await ok(RN1, "GET", "/", person)).toMatchObject({
+      sessions: [],
+      openJobs: 0,
+    });
+    // Asked again, as auth's queue may: nobody hears twice.
+    const told = f.sent.length;
+    await ok(RN1, "POST", "/revoke", person);
+    await drain();
+    expect(f.sent).toHaveLength(told);
+  });
+
+  it("a stop waiting on a removed computer stays the stop someone asked for, and a renewal's old session renewed", async () => {
+    const f = await buildWorld();
+    await ok(RN1, "POST", "/jobs", person, start("a-1", 901, "ann"));
+    await ok(RN1, "POST", "/jobs", person, {
+      ...start("s-2", A.agent, "mona-agent"),
+      spec: { kind: "fresh", agent, session: "s-2", ends: "s-1" },
+    });
+    await inside((_instance, state) => {
+      SessionsSql.insertSession(state.storage.sql, {
+        id: "c-1",
+        agentId: 903,
+        agentLogin: "cat",
+        state: "running",
+        since: 1,
+        why: null,
+      });
+    });
+    await ok(RN1, "POST", "/jobs", person, {
+      ...start("c-1", 903, "cat"),
+      spec: {
+        kind: "stop",
+        agent: { ...agent, login: "cat", name: "cat" },
+        session: "c-1",
+      },
+    });
+    await ok(RN1, "POST", "/revoke", person);
+    await drain();
+    const ended = new Map(
+      toldOf(f)
+        .filter((m) => m.state === "ended")
+        .map((m) => [m.session, m.why]),
+    );
+    expect(Object.fromEntries(ended)).toEqual({
+      "a-1": why,
+      "c-1": "stopped, not confirmed: " + why,
+      "s-1": "renewed",
+      "s-2": why,
+    });
+  });
+
+  it("a wake on a computer removed before sessions ended with it is refused, and ends them", async () => {
+    const f = await buildWorld();
+    // Removed as it was before: the row alone, its session left as it stood.
+    await inside((instance) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("not constructed");
+      const entity = RunnerQueueSql.revoke(context.sql, Date.now());
+      if (entity !== undefined) context.entity = entity;
+    });
+    const res = await call(RN1, "POST", "/jobs", person, {
+      ...start("s-1", A.agent, "mona-agent"),
+      spec: { kind: "wake", agent, session: "s-1" },
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      type: "revoked",
+      message: "Its computer was removed",
+    });
+    await drain();
+    expect(toldOf(f)).toEqual([
+      { session: "s-1", state: "ended", why, incident },
+    ]);
+  });
+
+  it("a computer that ended its sessions as it left has nothing more told when it's removed", async () => {
+    const f = await buildWorld();
+    await inside((instance) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("not constructed");
+      JobsSql.markDone(context.sql, "j-1", { ok: true }, Date.now());
+    });
+    await ok(RN1, "POST", "/report", runnerSeal, {
+      budgets: true,
+      folders: [],
+      sessions: [
+        {
+          session: "s-1",
+          agent: "mona-agent",
+          state: "ended",
+          why: "ended: its computer left githost",
+        },
+      ],
+    });
+    await drain();
+    const told = f.sent.length;
+    expect(told).toBeGreaterThan(0);
+    await ok(RN1, "POST", "/revoke", runnerSeal);
+    await drain();
+    expect(f.sent).toHaveLength(told);
+  });
+
   it("a removed computer reconnecting on its seal is refused, and handed nothing it held", async () => {
     await buildWorld();
     const first = await connect();

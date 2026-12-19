@@ -1410,6 +1410,78 @@ describe("starting", () => {
     });
   });
 
+  /** The person's r1 taken off githost, and another computer of theirs, r3, registered. */
+  const laptopReplaced = (): Promise<void> =>
+    inAccount(ACCOUNTS.person, (context) => {
+      const { person } = ACCOUNTS;
+      RunnerSql.revoke(
+        context.sql,
+        { accountId: person, id: "r1" },
+        Date.now(),
+        "owner",
+      );
+      RunnerSql.insert(context.sql, {
+        accountId: person,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: person,
+      });
+    });
+
+  it("a start after its computer was removed begins a new conversation on another, with its goal and role", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      role: { role: "lead", program: "mona/program" },
+    });
+    await move(moveOf(first, 1, "running"));
+    await laptopReplaced();
+    await move(
+      moveOf(first, 2, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    const next = await start({ resume: true, goal: null });
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({
+      runner: "r3",
+      resumes: null,
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect(await newest()).toMatchObject({
+      guide: { role: "lead", program: "mona/program" },
+    });
+  });
+
+  it("a stopped session's computer removed since is passed over, unless it's the one asked for", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      role: { role: "lead", program: "mona/program" },
+    });
+    await move(moveOf(first, 1, "running"));
+    expect(
+      (await call(AGENT, await seal("person"), "DELETE", "/session", null))
+        .status,
+    ).toBe(204);
+    await move(moveOf(first, 2, "ended", { why: "stopped" }));
+    await laptopReplaced();
+    const there = await start({ resume: true, runner: "r1" });
+    expect(there.status).toBe(422);
+    expect(there.body).toMatchObject({ type: "no-runner" });
+    const next = await start({ resume: true });
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({ runner: "r3", resumes: null });
+    expect(await newest()).toMatchObject({
+      guide: { role: "lead", program: "mona/program" },
+    });
+  });
+
   it("an undo of a renew's start puts the renewed session back, asleep; twice changes nothing", async () => {
     await world();
     const first = await started();
@@ -4023,6 +4095,27 @@ describe("a session's moments, for its supervisors", () => {
     expect((await toMaker()).slice(1)).toEqual([
       "mona/scout stopped without being asked",
     ]);
+    // Its computer taken off githost, before this one ran: one line with the others it ended.
+    const removed = await started();
+    await move(
+      moveOf(removed, 1, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    const lines = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver");
+    expect(lines.at(-1)?.body).toMatchObject({
+      subject: {
+        id: "computer-removed:r1",
+        title: "mona/scout ended: its computer was removed",
+        many: {
+          title: "{n} of your agents ended: their computer was removed",
+          uncounted: "Some of your agents ended: their computer was removed",
+        },
+      },
+    });
     // Its runner refuses a wake: failed, said once.
     const third = await started();
     const since = await mark();

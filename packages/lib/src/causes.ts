@@ -62,6 +62,8 @@ const CAUSE_TABLE = {
   limit: waits,
   /** Its machine stopped answering, or lost its session (a replaced or restarted machine). */
   "machine-lost": failed,
+  /** The computer it was on was taken off githost: its folder and conversation stay there. */
+  "computer-removed": failed,
   /** It couldn't fetch a repository it works from. */
   "fetch-failed": failed,
   /** Its role's guide couldn't be read. */

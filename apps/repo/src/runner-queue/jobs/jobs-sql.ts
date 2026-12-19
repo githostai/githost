@@ -81,6 +81,15 @@ function selectRecent(sql: SqlStorage, limit: number): JobRow[] {
     .toArray();
 }
 
+/** Every job not done, oldest first: all of them, since a queue takes no more than MAX_OPEN_JOBS. */
+function selectOpen(sql: SqlStorage): JobRow[] {
+  return sql
+    .exec<JobRow>(
+      "SELECT " + COLUMNS + " FROM jobs WHERE state != 'done' ORDER BY seq",
+    )
+    .toArray();
+}
+
 function countOpen(sql: SqlStorage): number {
   return sql
     .exec<{ readonly n: number }>(
@@ -429,6 +438,7 @@ export {
   selectNextLapse,
   selectTakeable,
   selectWaiting,
+  selectOpen,
   selectOpening,
   selectUntaken,
   selectPrunedBefore,

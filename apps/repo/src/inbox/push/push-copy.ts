@@ -14,11 +14,19 @@ const BODY_MAX = 140;
 const cut = (s: string, n: number): string =>
   s.length <= n ? s : s.slice(0, Math.max(1, n - 1)).trimEnd() + "…";
 
-/** "#12 Cache lookups for an hour"; a subject with no number, its title alone. */
+/**
+ * "#12 Cache lookups for an hour"; a subject with no number, its title alone. A notice for several
+ * agents leaves out how many, where it has words for that: more may come once the push is sent.
+ */
 function titleOf(s: Settled): string {
   const head =
     s.subject.number === undefined ? "" : "#" + String(s.subject.number) + " ";
-  return head + cut(s.subject.title, Math.max(12, TITLE_MAX - head.length));
+  const { many, folded } = s.subject;
+  const title =
+    folded !== undefined && folded.length > 1
+      ? (many?.uncounted ?? s.subject.title)
+      : s.subject.title;
+  return head + cut(title, Math.max(12, TITLE_MAX - head.length));
 }
 
 /** Why it's yours, in GitHub's words for the reason. */

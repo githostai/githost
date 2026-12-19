@@ -98,6 +98,14 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
             ? { kind: "restart", agent: bot }
             : many,
       };
+    case "computer-removed":
+      return {
+        ...base,
+        title: `${who} ended with ${n === 1 ? "its" : "their"} computer`,
+        detail: `It was removed from githost. Start ${n === 1 ? "it" : "them"} on another one.`,
+        agent: n === 1 ? bot : null,
+        act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,
+      };
     case "credential":
       return {
         ...base,

@@ -6093,7 +6093,8 @@ export class RunnerQueueDomain {
         capacity: 4,
         createdAt: now - 900 * H,
         revokedAt: null,
-        seenAt: now - H,
+        // The rack reports still; the laptop has been off an hour.
+        seenAt: this.name === "rr2" ? Date.now() : now - H,
         diskFree: 120e9,
         conditions: [],
       },
@@ -6106,6 +6107,18 @@ export class RunnerQueueDomain {
           since: now - 2 * H,
           why: null,
         },
+        ...(this.name === "rr2"
+          ? [
+              {
+                id: "s2",
+                agentId: BUILDER,
+                state: "asleep",
+                nativeId: null,
+                since: now - 3 * H,
+                why: null,
+              },
+            ]
+          : []),
       ],
       folders: [{ agent: "acceptance/scout", bytes: 3 * 2 ** 20, at: now - H }],
       jobs: [

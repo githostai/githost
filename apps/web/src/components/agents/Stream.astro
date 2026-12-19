@@ -77,7 +77,7 @@ const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "a
         : e.why === "budget"
           ? { icon: "stop", words: "Stopped: its budget ran out", tone: "attention" }
           : e.why === "runner-lost"
-            ? { icon: "stop", words: "Its session ended: its computer stopped answering", tone: "attention" }
+            ? { icon: "stop", words: Ending.causeOfText(e.detail ?? "") === "computer-removed" ? "Its session ended: its computer was removed" : "Its session ended: its computer stopped answering", tone: "attention" }
             : e.why === "renewed"
               ? { icon: "history", words: "Renewed: a fresh session took over", tone: "quiet" }
               : e.why === "retired"
