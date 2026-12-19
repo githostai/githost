@@ -128,7 +128,8 @@ them; the `member` event carries `"restore": true`. `pnpm backup restore-all` us
 `{"object": "repo"|"account", "name", "at"?: ISO 8601 | "bookmark"?}` → `{"object",
 "name", "bookmark", "undo"}`, plus `"packs"` and `"missing_packs"` for a repository. Point-in-time
 recovery of one Durable Object to a moment in the last 30 days, or to a bookmark (an earlier
-answer's `undo` reverses it). `"registry"` is a `400`: the directory is D1, which
+answer's `undo` reverses it). An account's answer has a `warning` when the account is recovered but
+couldn't be told to start new totals of what it spends: run the same recovery again. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. [On a bad day](../selfhost/backup.md#on-a-bad-day).
 

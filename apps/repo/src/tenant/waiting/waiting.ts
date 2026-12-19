@@ -8,6 +8,8 @@ interface WaitingFact {
   readonly on: WaitingOn;
   /** Only people can move it. */
   readonly person: boolean;
+  /** When it stops counting, in ms, where words to agents are all of it; null: no time is kept. */
+  readonly until: number | null;
 }
 
 /** `GET /waiting`: one fact of each kind at most; none when nothing is pending. */

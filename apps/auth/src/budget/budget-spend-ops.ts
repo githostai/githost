@@ -8,6 +8,13 @@
 // What an agent kept can be out of date: the budget's agent retired, or an agent between them was
 // given a share of its own. Whoever is asked knows better, and answers who to ask instead; the agent
 // asks them, and keeps the one that answered.
+//
+// What a call cost is added to what's there, never written as a row of its own. Spent from its own budget,
+// it's added to that ledger's entry for the day, session, goal, rule and model. Spent from one above, it's
+// added to a running total here (Ledger.Run), and that budget is sent the whole total and keeps the
+// larger. So a total that didn't get there goes with the next, or within five minutes with budget/told,
+// and one sent twice changes nothing. A budget that says who to ask instead says what it has of each total
+// too, and only the rest goes on to the other.
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -112,13 +119,25 @@ async function askBudget<A extends object>(
     return { at: asked.at, answer: asked.answer };
   }
   const { open } = asked;
-  if (stands()) {
-    if (open === undefined) throw unreachable();
-    context.storage.transactionSync(() =>
-      BudgetMoneyOps.receive(context, open, Date.now()),
-    );
-  }
+  if (stands()) context.storage.transactionSync(() => landShare(context, open));
   return undefined;
+}
+
+/**
+ * This agent's own share, as the budget above says it, in the caller's transaction. One that closed as the
+ * agent retired isn't opened again: the budget above hasn't heard yet, and takes what's spent once it has.
+ */
+function landShare(
+  context: Account.Context,
+  open: Ledger.Entry | undefined,
+): void {
+  const { money, self } = LedgerSql.booksOf(context);
+  if (
+    open === undefined ||
+    money.some((e) => e.kind === "close" && e.agentId === self)
+  )
+    throw unreachable();
+  BudgetMoneyOps.receive(context, open, Date.now());
 }
 
 /** What entries cost, added up (spends are negative). */
@@ -225,19 +244,103 @@ function askBelow(
   );
 }
 
+/** The four counts alone. */
+const use4 = ({
+  microUsd,
+  uncached,
+  cached,
+  output,
+}: Budget.Use): Budget.Use => ({
+  microUsd,
+  uncached,
+  cached,
+  output,
+});
+
+/** The entry here of a running total of `agentId`'s. */
+const runEntry = (agentId: number, run: Ledger.Run): string =>
+  Ledger.CLOSED + "run:" + String(agentId) + ":" + run.id;
+
+/** What a total has beyond `had`: nothing is ever taken off. */
+const beyond = (run: Budget.Use, had: Budget.Use): Budget.Use => ({
+  microUsd: Math.max(0, run.microUsd - had.microUsd),
+  uncached: Math.max(0, run.uncached - had.uncached),
+  cached: Math.max(0, run.cached - had.cached),
+  output: Math.max(0, run.output - had.output),
+});
+
+const isNothing = (u: Budget.Use): boolean =>
+  u.microUsd === 0 && u.uncached === 0 && u.cached === 0 && u.output === 0;
+
+/** What this ledger has of a running total. */
+function hadOf(
+  context: Account.Context,
+  agentId: number,
+  run: Ledger.Run,
+): Budget.Use {
+  const e = LedgerSql.selectEntry(context, runEntry(agentId, run));
+  return e === undefined ? NO_USE : use4({ ...e, microUsd: -e.microUsd });
+}
+
+/** `use` of a running total, as an entry: spent by `agentId`, the last of it at the total's last. */
+const entryOf = (
+  agentId: number,
+  run: Ledger.Run,
+  use: Budget.Use,
+): Ledger.Entry => ({
+  id: run.id,
+  kind: "spend",
+  at: run.lastAt,
+  agentId,
+  otherId: null,
+  byId: null,
+  session: run.session,
+  goal: run.goal,
+  rule: run.rule,
+  model: run.model,
+  uncached: use.uncached,
+  cached: use.cached,
+  output: use.output,
+  microUsd: -use.microUsd,
+});
+
 /** POST /budget/below/spend: what an agent spent from this budget, or who takes it instead. */
 function spendBelow(
   access: Account.ContextAccess,
   body: Budget.BelowSpendBody,
   now: number,
-): Budget.BelowAnswer {
+): Budget.BelowSpendAnswer {
   BudgetOps.requireBudgetOf(access, body.agentId);
   const { context } = access;
+  const { agentId, chain } = body;
   const on =
     passesOn(context) ?? (body.letGo ? undefined : nearer(context, body));
-  if (on !== undefined) return on;
-  spendHere(context, body.entries, body.chain, now);
-  return standingHere(context, body.agentId);
+  if ("entries" in body) {
+    if (on !== undefined) return { ...on, had: [] };
+    spendCalls(context, body.entries, chain, now);
+    return standingHere(context, agentId);
+  }
+  const had = body.runs.map((run) => hadOf(context, agentId, run));
+  if (on !== undefined)
+    return {
+      ...on,
+      had: body.runs.map(({ id }, i) => ({ ...(had[i] ?? NO_USE), id })),
+    };
+  const more = body.runs.flatMap((run, i) => {
+    const use = beyond(run, had[i] ?? NO_USE);
+    return isNothing(use)
+      ? []
+      : [
+          {
+            id: runEntry(agentId, run),
+            since: run.at,
+            e: entryOf(agentId, run, use),
+          },
+        ];
+  });
+  if (more.length > 0)
+    context.storage.transactionSync(() => add(context, more, chain, now));
+  return standingHere(context, agentId);
 }
 
 /** How long after a call its cost may still come and count when it was: later, it counts as it comes. */
@@ -245,63 +348,104 @@ const LATE_MS = Ledger.DAY_MS;
 /** How long a spend stays by itself before it's closed into its day: past any retry of it. */
 const CLOSE_AFTER_MS = 2 * Ledger.DAY_MS;
 
+/** When a call counts. */
+const countsAt = (at: number, now: number): number =>
+  at <= now && at > now - LATE_MS ? at : now;
+
+/** A spend, and the entry of many calls it's added to, begun at `since`. */
+interface Added {
+  readonly id: string;
+  readonly since: number;
+  readonly e: Ledger.Entry;
+}
+
+/** Add spends to this account's own ledger, with `change` on its row. In the caller's transaction. */
+function add(
+  context: Account.Context,
+  added: readonly Added[],
+  chain: readonly number[],
+  now: number,
+  change: LedgerSql.Change = {},
+): void {
+  const books = LedgerSql.booksOf(context);
+  const wasSpent = books.exhaustedAt !== null;
+  for (const { id, since, e } of added)
+    LedgerSql.merge(context, books, id, since, e);
+  LedgerSql.save(context, books, change);
+  spentMore(
+    context,
+    wasSpent,
+    added.map(({ e }) => e),
+    chain,
+    now,
+  );
+}
+
 /**
- * Write what calls cost to this account's own ledger: each once, however often it's told. The one that
- * uses the budget up queues the telling, in the same transaction, so it's said once.
+ * What spends set off, in their transaction. The one that uses the budget up queues the telling, so it's
+ * said once.
  */
-function spendHere(
+function spentMore(
+  context: Account.Context,
+  wasSpent: boolean,
+  spends: readonly Ledger.Entry[],
+  chain: readonly number[],
+  now: number,
+): void {
+  const last = spends.at(-1);
+  if (last === undefined) return;
+  const books = LedgerSql.booksOf(context);
+  if (!wasSpent && books.exhaustedAt !== null)
+    BudgetLowOps.noteSpent(context, books, { entry: last, chain });
+  else BudgetLowOps.noteLow(context, books, now);
+  for (const e of spends) {
+    if (e.goal !== null)
+      UsageGoalOps.noteGoal(
+        context,
+        e.goal,
+        e.agentId,
+        chain,
+        isFirst(books, spends, e, "goal"),
+      );
+    if (e.rule !== null)
+      UsageCauseOps.noteCause(
+        context,
+        e.rule,
+        e.agentId,
+        isFirst(books, spends, e, "rule"),
+      );
+  }
+  if (books.openSince !== null && books.openSince < closesBefore(now))
+    QueueSql.ensure<Budget.CloseMessage>(
+      context.sql,
+      { type: "budget/close" },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+  if (wasSpent === (books.exhaustedAt !== null)) BudgetToldOps.spent(context);
+  else BudgetToldOps.moved(context);
+}
+
+/**
+ * Calls as they were told before running totals, an entry each, once by its id: from a budget/spend
+ * message queued then. It goes, with receiveSpend's part, once none is left.
+ */
+function spendCalls(
   context: Account.Context,
   entries: readonly Ledger.Entry[],
   chain: readonly number[],
   now: number,
 ): void {
   context.storage.transactionSync(() => {
-    const was = LedgerSql.booksOf(context);
-    const wasSpent = was.exhaustedAt !== null;
+    const wasSpent = LedgerSql.booksOf(context).exhaustedAt !== null;
     const written = entries.filter((e) =>
-      LedgerSql.append(context, {
-        ...e,
-        at: e.at <= now && e.at > now - LATE_MS ? e.at : now,
-      }),
+      LedgerSql.append(context, { ...e, at: countsAt(e.at, now) }),
     );
-    const last = written.at(-1);
-    if (last === undefined) return;
     LedgerSql.addOwn(
       context.sql,
       context.entity.accountId,
-      -written
-        .filter((e) => e.agentId === context.entity.accountId)
-        .reduce((sum, e) => sum + e.microUsd, 0),
+      -sumOf(written.filter((e) => e.agentId === context.entity.accountId)),
     );
-    const books = LedgerSql.booksOf(context);
-    if (!wasSpent && books.exhaustedAt !== null)
-      BudgetLowOps.noteSpent(context, books, { entry: last, chain });
-    else BudgetLowOps.noteLow(context, books, now);
-    for (const e of written) {
-      if (e.goal !== null)
-        UsageGoalOps.noteGoal(
-          context,
-          e.goal,
-          e.agentId,
-          chain,
-          isFirst(books, written, e, "goal"),
-        );
-      if (e.rule !== null)
-        UsageCauseOps.noteCause(
-          context,
-          e.rule,
-          e.agentId,
-          isFirst(books, written, e, "rule"),
-        );
-    }
-    if (books.openSince !== null && books.openSince < closesBefore(now))
-      QueueSql.ensure<Budget.CloseMessage>(
-        context.sql,
-        { type: "budget/close" },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
-    if (wasSpent === (books.exhaustedAt !== null)) BudgetToldOps.spent(context);
-    else BudgetToldOps.moved(context);
+    spentMore(context, wasSpent, written, chain, now);
   });
 }
 
@@ -328,10 +472,300 @@ function receiveClose(context: Account.Context): void {
   LedgerSql.closeDays(context, closesBefore(Date.now()));
 }
 
+/** The entry of this agent's own ledger a spend is added to: closeDays' own. */
+const dayEntry = (e: Ledger.Entry): string =>
+  Ledger.CLOSED +
+  JSON.stringify([
+    Ledger.dayOf(e.at),
+    e.agentId,
+    e.session,
+    e.goal,
+    e.rule,
+    e.model,
+  ]);
+
+/** The running totals a new one is made beside, in case the next call adds to one of them. */
+const KEPT_RUNS = 8;
+/** The turns and calls remembered, beside those of the last report: what's told again was told lately. */
+const KEPT_COUNTED = 64;
+
+/** What each running total was when its budget last took it, by the object's storage. */
+const taken = new WeakMap<object, Map<string, number>>();
+
+/** The size of a total, which only grows. */
+const sizeOf = (u: Budget.Use): number =>
+  u.microUsd + u.uncached + u.cached + u.output;
+
+const isTaken = (context: Account.Context, run: Ledger.Run): boolean =>
+  taken.get(context.storage)?.get(run.id) === sizeOf(run);
+
+function noteTaken(
+  context: Account.Context,
+  runs: readonly Ledger.Run[],
+): void {
+  const sizes = taken.get(context.storage) ?? new Map<string, number>();
+  for (const run of runs) sizes.set(run.id, sizeOf(run));
+  taken.set(context.storage, sizes);
+}
+
+/** Add a spend to the running total it belongs to, or begin one. */
+function addToRuns(
+  runs: readonly Ledger.Run[],
+  budgetId: number,
+  letGo: boolean,
+  e: Ledger.Entry,
+): Ledger.Run[] {
+  const use: Budget.Use = { ...e, microUsd: -e.microUsd };
+  const model = e.model ?? "";
+  const was = runs.find(
+    (r) =>
+      r.ended !== true &&
+      r.budgetId === budgetId &&
+      r.letGo === letGo &&
+      r.session === e.session &&
+      r.goal === e.goal &&
+      r.rule === e.rule &&
+      r.model === model &&
+      Ledger.dayOf(r.at) === Ledger.dayOf(e.at),
+  );
+  const run: Ledger.Run =
+    was === undefined
+      ? {
+          id: crypto.randomUUID(),
+          budgetId,
+          letGo,
+          at: e.at,
+          lastAt: e.at,
+          session: e.session,
+          goal: e.goal,
+          rule: e.rule,
+          model,
+          ...use4(use),
+        }
+      : { ...was, ...plus(was, use), lastAt: Math.max(was.lastAt, e.at) };
+  return [...runs.filter((r) => r !== was), run];
+}
+
+/** The totals worth keeping: those a budget hasn't taken, and the last few added to. */
+const keptRuns = (
+  context: Account.Context,
+  runs: readonly Ledger.Run[],
+): Ledger.Run[] =>
+  runs.filter((r, i) => i >= runs.length - KEPT_RUNS || !isTaken(context, r));
+
+/**
+ * Count what this agent's calls cost, each once, however often it's told: here, if it's from its own
+ * budget, else in the running totals of the budget above. What's counted is safe from then on: a budget
+ * that can't be reached gets it later. One transaction.
+ */
+function count(
+  context: Account.Context,
+  entries: readonly Ledger.Entry[],
+  to: number,
+  letGo: boolean,
+  now: number,
+): void {
+  const self = context.entity.accountId;
+  context.storage.transactionSync(() => {
+    const { runs, counted } = LedgerSql.selectCounting(context.sql, self);
+    const fresh = entries
+      .filter(
+        (e) =>
+          counted?.includes(e.id) !== true &&
+          // Told before totals were kept.
+          LedgerSql.selectEntry(context, e.id) === undefined,
+      )
+      .map((e) => ({ ...e, at: countsAt(e.at, now) }));
+    if (fresh.length === 0) return;
+    const change = {
+      own: -sumOf(fresh),
+      counted: [
+        ...(counted ?? []).slice(-KEPT_COUNTED),
+        ...fresh.map((e) => e.id),
+      ],
+    };
+    if (to === self) {
+      add(
+        context,
+        fresh.map((e) => ({ id: dayEntry(e), since: e.at, e })),
+        BudgetOps.treeOf(context).chain,
+        now,
+        change,
+      );
+      return;
+    }
+    LedgerSql.save(context, LedgerSql.booksOf(context), {
+      ...change,
+      runs: fresh.reduce(
+        (all, e) => addToRuns(all, to, letGo, e),
+        keptRuns(context, runs),
+      ),
+    });
+    BudgetToldOps.spent(context);
+  });
+}
+
+/** The running totals of one budget that it hasn't taken: as many as one request carries. */
+const untaken = (
+  context: Account.Context,
+  to: number,
+  letGo: boolean,
+): Ledger.Run[] =>
+  LedgerSql.selectCounting(context.sql, context.entity.accountId)
+    .runs.filter(
+      (r) => r.budgetId === to && r.letGo === letGo && !isTaken(context, r),
+    )
+    .slice(0, Ledger.MAX_RUNS);
+
+/**
+ * What a budget said it has of these totals is all it will have: they end there, and the rest goes to the
+ * budget `next`, or, where that's this agent's own, the one it spends from: its own may have closed
+ * meanwhile. As they stand now, since calls went on too. Answers the budget the rest went to.
+ */
+function passOn(
+  context: Account.Context,
+  sent: readonly Ledger.Run[],
+  had: readonly Budget.Had[],
+  next: number,
+  now: number,
+): number {
+  const self = context.entity.accountId;
+  return context.storage.transactionSync(() => {
+    const to = next === self ? LedgerSql.from(context) : next;
+    const { runs } = LedgerSql.selectCounting(context.sql, self);
+    let left = runs.filter((r) => !sent.some(({ id }) => id === r.id));
+    const here: Added[] = [];
+    // One that's gone was passed on by another call's answer.
+    for (const run of runs.filter((r) => !left.includes(r))) {
+      const use = beyond(run, had.find(({ id }) => id === run.id) ?? NO_USE);
+      if (isNothing(use)) continue;
+      const e = entryOf(self, run, use);
+      if (to === self) here.push({ id: dayEntry(e), since: e.at, e });
+      else left = addToRuns(left, to, run.letGo, e);
+    }
+    if (here.length > 0)
+      add(context, here, BudgetOps.treeOf(context).chain, now, { runs: left });
+    else LedgerSql.save(context, LedgerSql.booksOf(context), { runs: left });
+    return to;
+  });
+}
+
+/**
+ * Send a budget above the running totals it hasn't taken (1 call): how it stands, or, once the rest is
+ * passed on to it, who takes them instead. undefined: there was nothing to send. Throws when it can't be
+ * reached: what it hasn't taken stays in the totals.
+ */
+async function sendRuns(
+  context: Account.Context,
+  access: Client.AccountAccess,
+  to: number,
+  letGo: boolean,
+): Promise<Budget.Standing | number | undefined> {
+  const self = context.entity.accountId;
+  const runs = untaken(context, to, letGo);
+  if (runs.length === 0) return undefined;
+  const { chain } = BudgetOps.treeOf(context);
+  const answer = await BudgetClient.spendBelow(
+    access,
+    { accountId: to },
+    { agentId: self, chain, letGo, runs },
+  );
+  if (!("ask" in answer)) {
+    noteTaken(context, runs);
+    return answer;
+  }
+  const { ask: next, open, had } = answer;
+  // It spends from whoever took over from the one it knew, or its own share, which lands if it hadn't.
+  if (!letGo && LedgerSql.from(context) === to) {
+    if (next !== self) LedgerSql.setFrom(context.sql, self, next, Date.now());
+    else context.storage.transactionSync(() => landShare(context, open));
+  }
+  return passOn(context, runs, had, next, Date.now());
+}
+
+/**
+ * Send every budget above what it hasn't taken (at most MAX_PASSES calls): with budget/told, so a total
+ * that didn't get there is never more than that behind. Throws when one is left.
+ */
+async function settleAll(context: Account.Context, rid: string): Promise<void> {
+  const self = context.entity.accountId;
+  const { sql } = context;
+  const due = (): Ledger.Run | undefined =>
+    LedgerSql.selectCounting(sql, self).runs.find((r) => !isTaken(context, r));
+  if (due() === undefined) return;
+  const access = await BudgetOps.budgetAccess(context, self, rid);
+  for (let calls = 0; calls < MAX_PASSES; calls++) {
+    const run = due();
+    if (run === undefined) break;
+    await sendRuns(context, access, run.budgetId, run.letGo);
+  }
+  // Of the totals taken, only the last budget's stay: after a wake each is sent again, and those of
+  // many budgets would never all be.
+  context.storage.transactionSync(() => {
+    const { runs } = LedgerSql.selectCounting(sql, self);
+    const last = runs.at(-1);
+    const left = runs.filter(
+      (r) =>
+        !isTaken(context, r) ||
+        (r.ended !== true &&
+          r.budgetId === last?.budgetId &&
+          r.letGo === last.letGo),
+    );
+    if (left.length < runs.length)
+      LedgerSql.save(context, LedgerSql.booksOf(context), { runs: left });
+  });
+  if (due() !== undefined) throw unreachable();
+}
+
+/**
+ * POST /pitr/ended, after this object went back to a moment before: nothing more is added to its running
+ * totals, since one that went back and grew again would hide what was spent between. They're still sent,
+ * for what their budgets never had, and the next spend begins new ones. Again, it changes nothing.
+ */
+function endRuns(context: Account.Context): void {
+  context.storage.transactionSync(() => {
+    const { runs } = LedgerSql.selectCounting(
+      context.sql,
+      context.entity.accountId,
+    );
+    if (runs.every((r) => r.ended === true)) return;
+    LedgerSql.save(context, LedgerSql.booksOf(context), {
+      runs: runs.map((r) => ({ ...r, ended: true as const })),
+    });
+    BudgetToldOps.soon(context);
+  });
+}
+
+/** The budget that takes a call `budgetId` let go, or, with none named, the one it spends from now. */
+function takerOf(
+  context: Account.Context,
+  budgetId: number | null,
+): { readonly to: number; readonly letGo: boolean } {
+  const self = context.entity.accountId;
+  const from = LedgerSql.from(context);
+  // Its own, gone on since (it retired): the one it went to takes it.
+  const letGo =
+    budgetId !== null &&
+    (budgetId !== self || from === self) &&
+    LedgerSql.selectAllFrom(context.sql, self).includes(budgetId);
+  return { to: letGo ? budgetId : from, letGo };
+}
+
+/**
+ * Whether a budget above may have these already, told before this agent kept totals: the first turns it
+ * counts may be ones the plugin had no answer for then. Goes with tellCalls.
+ */
+const mayBeTold = (
+  context: Account.Context,
+  entries: readonly Ledger.Entry[],
+): boolean =>
+  LedgerSql.selectCounting(context.sql, context.entity.accountId).counted ===
+    undefined && entries.every((e) => e.id.startsWith("turn:"));
+
 /**
  * Write what this agent's calls cost, to the budget that let them go (`budgetId`, as POST /budget/ask
  * named it), or, with none named, the one it spends from now (1 call, and 1 for each passed on to).
- * Throws when it can't be reached: nothing was written, or the same entries again change nothing.
+ * Throws when that can't be reached, once it's counted here: told again, it isn't counted again.
  */
 async function spend(
   context: Account.Context,
@@ -340,43 +774,34 @@ async function spend(
   budgetId: number | null,
 ): Promise<Budget.Standing> {
   const self = context.entity.accountId;
-  const { chain } = BudgetOps.treeOf(context);
-  const from = LedgerSql.from(context);
-  const tell =
-    (letGo: boolean): Parameters<typeof follow<Budget.Standing>>[3] =>
-    (access, ref) =>
-      BudgetClient.spendBelow(access, ref, {
-        agentId: self,
-        chain,
-        letGo,
-        entries,
-      });
-  // Its own, gone on since (it retired): the one it went to takes it.
-  const letGo =
-    budgetId !== null &&
-    (budgetId !== self || from === self) &&
-    LedgerSql.selectAllFrom(context.sql, self).includes(budgetId);
-  if (letGo && budgetId !== self) {
-    const told = await follow(context, rid, budgetId, tell(true));
-    if (told.at !== "here") {
-      context.storage.transactionSync(() => {
-        LedgerSql.addOwn(context.sql, self, -sumOf(entries));
-        BudgetToldOps.spent(context);
-      });
-      return told.answer;
-    }
-  } else if (!letGo) {
-    const told = await askBudget(context, rid, tell(false));
-    if (told !== undefined) {
-      context.storage.transactionSync(() => {
-        LedgerSql.addOwn(context.sql, self, -sumOf(entries));
-        BudgetToldOps.spent(context);
-      });
-      return told.answer;
-    }
+  const { to, letGo } = takerOf(context, budgetId);
+  if (to !== self && mayBeTold(context, entries)) {
+    await tellCalls(context, entries, budgetId);
+    context.storage.transactionSync(() =>
+      LedgerSql.save(context, LedgerSql.booksOf(context), {
+        counted: entries.map((e) => e.id),
+      }),
+    );
+    return await standing(context, rid, 1);
   }
-  spendHere(context, entries, chain, Date.now());
-  return standingHere(context, self);
+  count(context, entries, to, letGo, Date.now());
+  if (to === self) return standingHere(context, self);
+  try {
+    const access = await BudgetOps.budgetAccess(context, self, rid);
+    let at = to;
+    for (let passes = 0; passes < MAX_PASSES; passes++) {
+      const sent = await sendRuns(context, access, at, letGo);
+      if (sent === undefined)
+        return await standing(context, rid, MAX_PASSES - passes);
+      if (typeof sent !== "number") return sent;
+      if (sent === self) return standingHere(context, self);
+      at = sent;
+    }
+    throw unreachable();
+  } catch (error) {
+    context.storage.transactionSync(() => BudgetToldOps.soon(context));
+    throw error;
+  }
 }
 
 const RETRY_MS = 5_000;
@@ -384,16 +809,15 @@ const MAX_RETRY_MS = 600_000;
 /** Tries of a cost over about two days, past which its budget may have closed the day it was in. */
 const SPEND_TRIES = 290;
 
-/** A budget that can't be written to now gets what was spent from the queue, until it has it. */
+/** What an agent spent before its budget was set up waits in its queue until it is. */
 function queueSpend(
   context: Account.Context,
-  entries: readonly Ledger.Entry[],
-  budgetId: number | null,
-  tries = 0,
+  message: Omit<Budget.SpendMessage, "type">,
 ): void {
+  const { tries = 0 } = message;
   QueueSql.enqueue<Budget.SpendMessage>(
     context.sql,
-    { type: "budget/spend", budgetId, entries, tries },
+    { type: "budget/spend", ...message },
     {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled:
@@ -402,24 +826,55 @@ function queueSpend(
   );
 }
 
-/** The budget/spend message: never throws; what fails is queued again. */
+/**
+ * The budget/spend message: never throws; what fails is queued again. One that isn't `uncounted` is from
+ * before running totals: its budget may have it already, so it's told as it was then, by each call's id.
+ */
 async function receiveSpend(
   context: Account.Context,
   message: Budget.SpendMessage,
 ): Promise<void> {
+  const { entries, budgetId } = message;
   try {
-    await spend(
-      context,
-      crypto.randomUUID(),
-      message.entries,
-      message.budgetId,
-    );
+    if (message.uncounted === true) {
+      // Counted here, and sent with budget/told.
+      const { to, letGo } = takerOf(context, budgetId);
+      count(context, entries, to, letGo, Date.now());
+      context.storage.transactionSync(() => BudgetToldOps.soon(context));
+    } else await tellCalls(context, entries, budgetId);
   } catch (error) {
     console.error("budget/spend:", context.entity.accountId, error);
     const tries = (message.tries ?? 0) + 1;
-    if (tries < SPEND_TRIES)
-      queueSpend(context, message.entries, message.budgetId, tries);
+    if (tries < SPEND_TRIES) queueSpend(context, { ...message, tries });
   }
+}
+
+/** Tell a budget of calls by each one's id, as spendCalls takes them. */
+async function tellCalls(
+  context: Account.Context,
+  entries: readonly Ledger.Entry[],
+  budgetId: number | null,
+): Promise<void> {
+  const self = context.entity.accountId;
+  const { chain } = BudgetOps.treeOf(context);
+  const rid = crypto.randomUUID();
+  const { to, letGo } = takerOf(context, budgetId);
+  const tell: Parameters<typeof follow<Budget.Standing>>[3] = (access, ref) =>
+    BudgetClient.spendBelow(access, ref, {
+      agentId: self,
+      chain,
+      letGo,
+      entries,
+    });
+  const above = letGo
+    ? to !== self && (await follow(context, rid, to, tell)).at !== "here"
+    : (await askBudget(context, rid, tell)) !== undefined;
+  if (!above) spendCalls(context, entries, chain, Date.now());
+  else
+    context.storage.transactionSync(() => {
+      LedgerSql.addOwn(context.sql, self, -sumOf(entries));
+      BudgetToldOps.spent(context);
+    });
 }
 
 /**
@@ -684,6 +1139,8 @@ async function raised(
 
 export type { UsedQuery };
 export {
+  endRuns,
+  settleAll,
   MAX_USED_BUDGETS,
   MAX_PASSES,
   again,

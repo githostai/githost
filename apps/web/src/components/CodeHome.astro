@@ -58,7 +58,7 @@ const note = flash(Astro.url);
         <>
           {note && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
           <ForkStanding repo={repo} fork={fork} back={Astro.url.pathname + Astro.url.search} />
-          <RecentPushes repo={name} base={repo.defaultBranch} pushes={pushes} />
+          <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
           <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={ref} branches={branches.map((b) => refName(b.name))} tags={tags.map((t) => shortRef(t.name))} defaultBranch={repo.defaultBranch} href={(r) => `${Astro.url.pathname}?${new URLSearchParams({ ref: r })}`} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped}>
             {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir="" />}
             <CloneMenu url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />

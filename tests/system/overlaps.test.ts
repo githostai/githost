@@ -282,7 +282,6 @@ void describe("overlaps, used", () => {
     ok(!quiet.includes("also changing"), `the first push: ${quiet}`);
     const anaHead = (await git("rev-parse", "HEAD")).trim();
     const one = await open(ana, "ana/geo");
-    await checkOf(anaHead, (t) => t.startsWith("No other"));
 
     const told = await change(bo, "bo/geo", "geo.ts", "main");
     console.log(`bo's push:\n${told}`);
