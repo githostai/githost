@@ -91,7 +91,8 @@ const summary =
       {ticks.map((t) => <span class="bu-hline" style={`bottom: ${pct(t)}`} aria-hidden="true"></span>)}
       <svg class="bu-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         {bands.map((b) => b.shown && <polygon points={b.area} style={`--c: ${b.color}`} />)}
-        {bands.map((b) => b.shown && <polyline points={b.line} style={`--c: ${b.color}`} />)}
+        {/* Lowest last: where a state has nothing, its line lies on the one below, which is the one to see. */}
+        {bands.toReversed().map((b) => b.shown && <polyline points={b.line} style={`--c: ${b.color}`} />)}
       </svg>
       {sinceAt !== undefined && since !== undefined && (
         <span class:list={["bu-since", { "bu-since-left": sinceAt > 50 }]} style={`left: ${String(sinceAt)}%`} aria-hidden="true">
