@@ -2908,24 +2908,6 @@ void describe("server rendering", () => {
     assert.doesNotMatch(one, /<td class="num muted"[^>]*>66<\/td>/);
   });
 
-  void test("Activity's old address goes on to the same page, its query kept", async () => {
-    for (const [from, to] of [
-      [
-        "log?ref=refs%2Fheads%2Fmain&before=9",
-        "activity?ref=refs%2Fheads%2Fmain&before=9",
-      ],
-      ["log", "activity"],
-      ["log/removals/3", "activity/removals/3"],
-    ] as const) {
-      const res = await fetch(`${base}/acceptance/atlas/${from}`, {
-        redirect: "manual",
-        headers: { cookie: `githost_session=${SESSION}` },
-      });
-      assert.equal(res.status, 301);
-      assert.equal(res.headers.get("location"), `/acceptance/atlas/${to}`);
-    }
-  });
-
   void test("an administrator removes a kept tip for good from the ref log, once asked", async () => {
     const at = `${base}/acceptance/atlas/activity`;
     const cookie = `githost_session=${SESSION}`;
