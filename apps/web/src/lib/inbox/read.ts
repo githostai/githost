@@ -12,6 +12,7 @@
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
+import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
 import * as Notifications from "@githost/rest/notifications";
 import {
@@ -219,6 +220,26 @@ export async function threads(
     s.budget.spend("directory names");
     return Notifications.repoNotifications(deps, owner, name, query);
   });
+}
+
+/**
+ * Which of `ids` (the first MAX_READABLE) are archived: 1 call, none for none. One that couldn't be read isn't
+ * in it, so what waits there still shows.
+ */
+export async function archivedAmong(
+  s: Services,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  const asked = [...new Set(ids)].slice(0, ReadsClient.MAX_READABLE);
+  if (asked.length === 0) return new Set();
+  const { found } = await s.withSeal(async (on) => {
+    const { reads } = await s.rest(on);
+    s.budget.spend("repo reads readable");
+    return ReadsClient.readable(reads, { names: [], ids: asked });
+  });
+  return new Set(
+    found.flatMap((f) => (f.repo.archived ? [f.repo.repoId] : [])),
+  );
 }
 
 /** One thread; 404 when the Inbox hasn't it. */
