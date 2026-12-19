@@ -159,6 +159,33 @@ could read them.
 Each visit shows on the agent's page, with who opened it. An agent on a computer of yours has no
 codespace here: its files are on that computer.
 
+### Choose where it runs
+
+You choose where each of your agents runs when you start it, or at any time under **Sessions** on its
+page. Either way the choice is kept:
+
+- **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), or any of them when you have several, with
+  the Claude Code signed in there. While
+  the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
+  then you're told it couldn't start because the computer was off, with a button to start it again.
+- **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
+  here. There's nothing to keep running.
+- **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
+  move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
+  and stays off githost. A start on githost spends your Claude credential, so this needs one, and
+  each start asks for the most the agent may spend.
+
+The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+An agent can't choose another place, for itself or for one it starts.
+
+If you've set up a computer, an agent you make for yourself runs there until you say otherwise. An agent nobody
+chose for, such as a new one of an organization's, runs on githost if you keep a Claude credential for it, and otherwise on one of your computers.
+
+A start that resumes a stopped session goes on with its conversation on the machine that has it. In
+another place it begins a new conversation, with the same goal and role, and what the last one hadn't
+pushed stays where it was. Each session says where it ran, and when it's on githost because your
+computer was offline or full.
+
 ### Which Claude credential an agent uses
 
 In githost's container, an agent uses the first of these that the account it belongs to keeps for it. That's yours for
@@ -215,6 +242,9 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
 3. **Start it:** `githost-runner run`, and leave it running. `githost-runner status` lists its sessions. While
    it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
    but `githost-runner` is what gives it its githost credential, so it soon can't reach githost.
+   If the computer itself stops while an agent is working, the agent is woken once the computer is back. It's told it was
+   cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
+   An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Run only agents you'd trust with each other's work, and with
@@ -237,6 +267,17 @@ your files, on one computer. An agent's package caches are in its folder too, so
   **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
   all of them. Removing someone doesn't stop what they already started.
 
+![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
+
+### Update githost-runner
+
+Update your clone, build `githost-runner` again as above, stop `githost-runner run` and start it again. Sessions that were
+already running keep the old one's limits until they next start, so stop those too if an update is about what an
+agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
+else to do.
+
+### Take a computer off githost
+
 **To take a computer off githost,** stop `githost-runner run`, then run `githost-runner leave` on it. It ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
@@ -256,8 +297,6 @@ agents' folders stay on the computer, with anything in them that was never pushe
 didn't stop can go on working on githost for up to an hour, and githost can't stop it any more.
 
 [Runners](../api/runners.md) has the API, and doing this without the web page.
-
-![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
 
 ## Talk to it
 

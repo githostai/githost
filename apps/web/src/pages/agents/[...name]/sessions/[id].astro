@@ -21,6 +21,7 @@ import { PROFILE_TABS } from "../../../../lib/nav";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
+import { overflowWords } from "../../../../lib/where";
 import { agentPath, blobPath, commitPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, budgetWords, goalHref, goalWords, keptWords, usageWords, usd, shownState } from "../../../../lib/sessions";
@@ -120,7 +121,7 @@ const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
-const canDelete = me !== null && me.kind !== "agent" && !deleted && read.transcript !== null;
+const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
@@ -213,7 +214,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.model !== null && s.effort !== null && <><dt>Model</dt><dd>{modelLabel(s.model)}, {s.effort} effort</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>Computer</dt><dd>{runner !== null ? <a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a> : <span class="mono">{s.runner.slice(0, 8)}</span>}</dd>
+        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a> : <span class="mono">{s.runner.slice(0, 8)}</span>}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>Renewed from</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
@@ -224,8 +225,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 
     <section aria-labelledby="tx-h" class="ss-conv">
       <h2 id="tx-h" class="sr-only">Conversation</h2>
-      {read.transcriptDeleted ? (
-        <p class="ss-deleted">Its transcript was deleted for good. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
+      {deleted !== null ? (
+        <p class="ss-deleted">{deleted.by === me?.name ? "You" : deleted.by} deleted this transcript for good{deleted.at !== null && <> <Time at={deleted.at} /></>}. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
       ) : first === null ? (
         <p class="tx-empty">
           {read.answersSince

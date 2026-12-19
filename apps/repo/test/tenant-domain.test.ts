@@ -40,6 +40,7 @@ import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
 import * as Feed from "../src/tenant/feed/feed.ts";
 import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
+import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ReachAskersOps from "../src/tenant/reach/reach-askers-ops.ts";
 import * as ReachInvitedOps from "../src/tenant/reach/reach-invited-ops.ts";
@@ -2222,6 +2223,29 @@ describe("usage notices", () => {
     await wrong.text();
   });
 
+  it("tells auth when the bytes a repository's pushes counted cross 80% of the plan", async () => {
+    await deliver(t(), { kind: "repo", id: REPOS.personRepo }, [
+      {
+        type: "repo/facts",
+        seq: 2,
+        at: 0,
+        repoId: REPOS.personRepo,
+        description: null,
+        defaultBranch: "main",
+        parentId: null,
+        updatedAt: 1,
+        pushedAt: 1,
+        pushedBytes: 850_000_000,
+        lastPush: null,
+        refs: 1,
+        openPulls: 0,
+      },
+    ]);
+    expect(await noticesQueued()).toMatchObject([
+      { metric: "storage", level: 80 },
+    ]);
+  });
+
   it("tells auth when stored bytes cross 80% of the plan", async () => {
     await ok(t(), "POST", "/usage/settle", repoSvc("usage"), {
       repoId: REPOS.personRepo,
@@ -3121,10 +3145,21 @@ describe("lists", () => {
     const narrowedAnswer: unknown = await narrowed.json();
     if (!isListed(narrowedAnswer)) throw new Error("not a list");
     expect(names(narrowedAnswer)).toEqual(["Bravo", "charlie"]);
+    // A grant of as many repositories as one may name (MAX_GRANT_REPOS).
     await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(4, A.agent, 5, { ...AGENT_GRANT, expiresAt: 1 }),
+      grantEvent(4, A.agent, 5, {
+        ...AGENT_GRANT,
+        repos: [601, 603, ...Array.from({ length: 98 }, (_, i) => 9_000 + i)],
+      }),
     ]);
-    const expired = await listSealed(principal("agent", 5), "limit=100");
+    const widest = await listSealed(principal("agent", 5), "limit=100");
+    const widestAnswer: unknown = await widest.json();
+    if (!isListed(widestAnswer)) throw new Error("not a list");
+    expect(names(widestAnswer)).toEqual(["Bravo", "charlie"]);
+    await deliver(t, { kind: "account", id: A.agent }, [
+      grantEvent(5, A.agent, 6, { ...AGENT_GRANT, expiresAt: 1 }),
+    ]);
+    const expired = await listSealed(principal("agent", 6), "limit=100");
     expect(await expired.json()).toEqual({
       repos: [],
       next: null,
@@ -7539,7 +7574,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       call(home, "POST", "/statuses", as(who), body);
     const issue = { repoId: REPOS.personRepo, repo: "mona/kiosk", number: 12 };
     const first = await say("agent", {
-      text: "  Moving the   carriers\n first ",
+      // Its list is kept; space nobody sees isn't.
+      text: "  Moving the carriers:  \r\n\r\n\r\n\r\n- first\r\n  - then `a  b`\n ",
       issue,
     });
     expect(first.status).toBe(201);
@@ -7547,7 +7583,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(said).toMatchObject({
       agentId: A.agent,
       session: null,
-      text: "Moving the carriers first",
+      text: "Moving the carriers:\n\n- first\n  - then `a  b`",
       issue,
     });
     // The words are enough.
@@ -7569,7 +7605,10 @@ describe("the feed and reviews, as a reader sees them", () => {
       };
     };
     const both = {
-      texts: ["Writing the guide", "Moving the carriers first"],
+      texts: [
+        "Writing the guide",
+        "Moving the carriers:\n\n- first\n  - then `a  b`",
+      ],
       next: null,
     };
     const ofAgent = "?accountId=" + String(A.agent);
@@ -7583,7 +7622,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     expect(
       await texts("person", ofAgent + "&limit=1&before=" + String(id + 1)),
-    ).toEqual({ texts: ["Moving the carriers first"], next: null });
+    ).toEqual({
+      texts: ["Moving the carriers:\n\n- first\n  - then `a  b`"],
+      next: null,
+    });
     expect(
       await ok(home, "GET", "/statuses/" + String(id), as("person")),
     ).toEqual(said);
@@ -8581,11 +8623,18 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("agent", 9, [A.person], hours(25)));
     expect(await waits()).toEqual([]);
     // A person and an agent asked: not people's alone to move, until the agent has written.
-    await tell(wrote("agent", 10, [A.person, A.orgAgent], hours(1)));
+    await tell(wrote("agent", 10, [A.person, A.orgAgent], hours(0.9)));
     expect(await waits()).toEqual([{ on: "mention", person: false }]);
     await tell(wrote("orgAgent", 10, [], hours(1)));
     expect(await waits()).toEqual([{ on: "mention", person: true }]);
     await tell(wrote("person", 10, [], hours(1)));
+    expect(await waits()).toEqual([]);
+    // An agent is waited for an hour, a person a day: past the hour, only the person is left.
+    await tell(wrote("agent", 11, [A.orgAgent], hours(1.1)));
+    expect(await waits()).toEqual([]);
+    await tell(wrote("agent", 12, [A.person, A.orgAgent], hours(1.1)));
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
+    await tell(wrote("person", 12, [], hours(1)));
     expect(await waits()).toEqual([]);
     // Closed, nobody is waited for there.
     await tell(wrote("agent", 3, [A.person], hours(1)));
@@ -8593,7 +8642,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(pull(3, {}, { state: "merged" }));
     expect(await waits()).toEqual([]);
 
-    // A message: while the agent had the last word, a day at most.
+    // A message: while the agent had the last word, to a person a day at most, to an agent an hour.
     const say = (id: string, at: number, sent: boolean, other: Account) =>
       ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
         messages: [
@@ -8617,9 +8666,11 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await waits()).toEqual([]);
     await say("w2", hours(3), true, "person");
     expect(await waits()).toEqual([{ on: "message", person: true }]);
-    await say("w3", hours(2), true, "orgAgent");
+    await say("w3", hours(1.1), true, "orgAgent");
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
+    await say("w3b", hours(0.9), true, "orgAgent");
     expect(await waits()).toEqual([{ on: "message", person: false }]);
-    await say("w4", hours(1), false, "orgAgent");
+    await say("w4", hours(0.8), false, "orgAgent");
     expect(await waits()).toEqual([{ on: "message", person: true }]);
     await say("w5", hours(1), false, "person");
     expect(await waits()).toEqual([]);
@@ -13065,6 +13116,55 @@ describe("repository facts, and the updated and pushed orders", () => {
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
+    // As many names as it takes, in one statement.
+    const most = (await ok(
+      t(),
+      "POST",
+      "/directory/repos/by-name",
+      as("person"),
+      {
+        names: [
+          "vault",
+          ...Array.from({ length: 99 }, (_, i) => "none-" + String(i)),
+        ],
+      },
+    )) as Directory.ByNameAnswer;
+    expect(most.repos.map((r) => r.repoId)).toEqual([REPOS.orgRepo]);
+  });
+
+  it("adds what's new in a repository's count of pushed bytes, and after a restore only what wasn't heard", async () => {
+    const stream = { kind: "repo" as const, id: OTHER };
+    const listed = (seq: number): Ingest.StreamEvent => ({
+      type: "repo/created",
+      seq,
+      at: 5,
+      repoId: OTHER,
+      name: "atlas",
+      ownerId: A.org,
+      visibility: "private",
+    });
+    const pushed = (seq: number, pushedBytes: number) => ({
+      ...facts(seq, OTHER, 100, 300),
+      pushedBytes,
+    });
+    const stored = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: unknown, state: DurableObjectState) =>
+          UsageOps.usage(state.storage.sql, Date.now()).usage.storageBytes,
+      );
+    const before = await stored();
+    await deliver(t(), stream, [listed(1), pushed(2, 700)]);
+    // Delivered again, as a delivery whose answer was lost is.
+    await deliver(t(), stream, [listed(1), pushed(2, 700)]);
+    expect((await stored()) - before).toBe(700);
+    await deliver(t(), stream, [
+      { type: "repo/deleted", seq: 3, at: 7, repoId: OTHER },
+      pushed(4, 800),
+    ]);
+    expect((await stored()) - before).toBe(700);
+    await deliver(t(), stream, [listed(5), pushed(6, 800)]);
+    expect((await stored()) - before).toBe(800);
   });
 
   it("answers null for a push that hasn't happened, and keeps no facts for a repository it doesn't list", async () => {

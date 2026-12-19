@@ -62,6 +62,7 @@ const start = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
   },
@@ -158,13 +159,15 @@ const sessionById = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
     usage: null,
     renewedBy: null,
+    transcriptDeleted: null,
   },
-  match: ["id", "startedBy", "usage", "renewedBy"],
-} satisfies Fixture<null, Session.Detail>;
+  match: ["id", "startedBy", "usage", "renewedBy", "transcriptDeleted"],
+} satisfies Fixture<null, Session.ById>;
 
 const startStranger = {
   name: "a stranger can't start someone's agent",
