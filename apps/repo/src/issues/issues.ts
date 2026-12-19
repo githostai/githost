@@ -77,7 +77,10 @@ type IssueLockReason = "off-topic" | "too heated" | "resolved" | "spam";
 
 /**
  * The author's relation to the repository when they wrote it (GitHub's author_association), kept at
- * write. Display and payloads only, never a trust decision.
+ * write, and again when the author rewrites it (issues-ops.ts `rewriting`): people gate workflows on
+ * it, so someone since removed mustn't pass on new words. Display and payloads only, never a trust
+ * decision here. An import says "contributor" for whoever it could name: git shows their commit, not the
+ * role they had.
  */
 type IssueAuthorRelation =
   | "owner"
