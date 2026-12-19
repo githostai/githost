@@ -350,8 +350,9 @@ its own calls to the others. If one of those keys leaks, replace them all, from 
 pnpm selfhost --host git.example.com --prefix gh --new-signing-keys
 ```
 
-Use it without `--keep-live`, which keeps the keys that are live. The other keys stay: new ones couldn't open what they
-sealed. If the run stops after it has kept the new keys, run it again without `--new-signing-keys` to finish.
+Use it without `--keep-live`, which keeps the keys that are live. It replaces signing keys and nothing else. The keys
+that saved keys and secrets are sealed to stay, since nothing could open those again with new ones, and so does the key
+for push notifications, so every device stays subscribed. If the run stops after it has kept the new keys, run it again without `--new-signing-keys` to finish.
 
 It's a hard change, so expect some minutes of failures:
 
