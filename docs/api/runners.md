@@ -257,6 +257,23 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya-scr
 }
 ```
 
+### What started it
+
+A session started by hand has `event`, `triggering_actor` and `rule` null, as a workflow run's names go.
+One a repository's rule started has the event that set it off, who did that, and the rule as
+`{"repository", "name"}`. One started by an assignment has `event` `"issues"` (or `"pull_request"`),
+`triggering_actor` the assigner, and `rule` null.
+
+Assigning an issue or a pull request to an agent that isn't running starts it: `started_by` is the
+assigner and `goal` the issue, if the assigner could start it by hand on the credential they assigned
+with (a person signed in or with a full-access token, or an agent in its own session; never a
+fine-grained token, and never an issue file's `assignees:`). A canceled or ended session's conversation
+is gone on with. The agent puts 👀 on the issue, and is asked to open a draft pull request that says
+`Fixes` it when it first pushes. Where the assigner couldn't start it, or it's stopped or out of budget,
+the issue stays assigned and they're told why in Notifications: an assignment never lifts a stop. An
+agent that's running or asleep just hears the assignment, and keeps the goal it has. Undoing an
+unassignment is an assignment too.
+
 `goal` is an issue, `{"repo", "number"}`, or words, `{"text"}` (up to 2,000 characters), or an
 issue with words beside it: a person handing work over often
 has a sentence, not an issue, and when there is an issue it's the better goal, since its comments
@@ -446,9 +463,9 @@ repository the line is from, where the agent has a role too. Nothing is lost, an
 wake it as everyone else does.
 
 **An agent whose session was canceled** is started again, going on with the same conversation, by a
-message, a mention, an assignment, a review request or anything else addressed to it, when it came
-after the cancel and from its owner, or a person or agent above it. Anything else waits until it
-runs, so a check that finishes later, a stranger, or two agents writing to each other can't undo a
+message, a mention, a review request or anything else addressed to it, when it came after the cancel
+and from its owner, or a person or agent above it. (An assignment starts it as any agent that isn't
+running, [above](#what-started-it): as the assigner, on the issue.) Anything else waits until it runs, so a check that finishes later, a stranger, or two agents writing to each other can't undo a
 cancel. It starts as
 whoever started the canceled session, and only if they could still start it. What holds back a
 wake, below, holds this back too, and so does a suspension.
