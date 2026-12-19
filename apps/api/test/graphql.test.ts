@@ -2689,7 +2689,9 @@ describe("links to issues in other repositories", () => {
             parent: {
               number: 9,
               title: "601#9",
-              url: expect.stringMatching(/\/acceptance\/o601\/issues\/9$/),
+              url: expect.stringMatching(
+                /\/acceptance\/o601\/issues\/9$/,
+              ) as unknown,
               repository: { nameWithOwner: "acceptance/o601", isPrivate: true },
             },
             subIssues: {
@@ -2806,7 +2808,7 @@ describe("links to issues in other repositories", () => {
       errors: [
         expect.objectContaining({
           type: "UNPROCESSABLE",
-          message: expect.stringContaining("ask for it by itself"),
+          message: expect.stringContaining("ask for it by itself") as unknown,
         }),
       ],
     });
