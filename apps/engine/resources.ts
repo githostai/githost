@@ -48,14 +48,6 @@ export const resources: ResourcesOf = (mode) => ({
             buildContext: "../..",
           },
           {
-            // Retired (runner-domain.ts): kept, as it was, for the one release that ends it.
-            name: "githost-runner",
-            className: "RunnerDomain",
-            key: "runner",
-            dockerfile: "../../crates/runner/Dockerfile",
-            buildContext: "../..",
-          },
-          {
             // One for each CI job (job-domain.ts).
             name: "githost-job",
             className: "JobDomain",

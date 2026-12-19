@@ -1255,9 +1255,12 @@ function selectDependenciesAway(
     )
     .toArray()
     .map(fromAwayRow)
-    .sort(
-      (a, b) =>
-        b.addedAt - a.addedAt || b.repoId - a.repoId || b.other - a.other,
+    .sort((a, b) =>
+      a.addedAt !== b.addedAt
+        ? b.addedAt - a.addedAt
+        : a.repoId !== b.repoId
+          ? b.repoId - a.repoId
+          : b.other - a.other,
     );
 }
 

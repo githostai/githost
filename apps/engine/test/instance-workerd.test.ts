@@ -96,7 +96,7 @@ void describe("the instance's line in workerd", () => {
       admin,
       JSON.stringify({
         version: "17f0fb9baddb",
-        outcome: "rolled_back",
+        outcome: "failed",
         why: "gh-repo didn't answer its health check in 5 minutes",
       }),
     );
@@ -112,7 +112,7 @@ void describe("the instance's line in workerd", () => {
       ],
       [
         "17f0fb9baddb",
-        "rolled_back",
+        "failed",
         "gh-repo didn't answer its health check in 5 minutes",
       ],
     );
@@ -123,7 +123,7 @@ void describe("the instance's line in workerd", () => {
   void it("refuses a deploy of another shape: a rollback says why, a hold says nothing", async () => {
     const admin = await seal("api", "backup");
     for (const body of [
-      { version: "17f0fb9baddb", outcome: "rolled_back", why: null },
+      { version: "17f0fb9baddb", outcome: "failed", why: null },
       { version: "17f0fb9baddb", outcome: "held", why: 3 },
       { version: "", outcome: "held", why: null },
       { version: "ad6", outcome: "kept", why: null },

@@ -1256,10 +1256,7 @@ function decide(access: Repo.ContextAccess, number: number): void {
     number,
     row.revision,
   );
-  // The latest verdict per reviewer counts.
-  const latest = new Map<number, string>();
-  for (const r of standing) latest.set(r.authorId, r.state);
-  const states = [...latest.values()];
+  const states = standing.map((r) => r.state);
   const decision = states.includes("CHANGES_REQUESTED")
     ? "changes_requested"
     : states.includes("APPROVED")
@@ -1410,6 +1407,9 @@ function settleReview(
   now: number,
 ): void {
   const { sql } = access.context;
+  // can() gives every act a role; one without would read as given when only writers could (COUNTS).
+  if (state !== "COMMENTED" && acting.act.role === null)
+    forbidden("a verdict needs a role on this repository");
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);

@@ -272,7 +272,9 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Whether the principal waits on a watch that answers once (a build, a commit, an issue or pull request closing), set in the last day: for the goal check at an agent's turn's end. Within a narrowed token's repositories.",
-    rows: { read: 20, written: 0 },
+    // The write: an agent's first call to its Inbox keeps its chain and its scope, a row each, and a
+    // class's request allows one. This can be that call; from then on it writes nothing.
+    rows: { read: 20, written: 1 },
   },
   {
     aspect: "subscriptions",
