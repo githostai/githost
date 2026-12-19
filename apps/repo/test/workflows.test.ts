@@ -1436,11 +1436,13 @@ describe("an event no hook would run on", () => {
         pushed(["README.md", "docs/src/a.ts"]),
         pushed(["README.md", "src/a.ts"]),
         pushed([]),
+        // Moved out of src/: it's at both its paths.
+        pushed(["lib/a.ts", "src/a.ts"]),
         // Unknown: the reaction asks the engine.
         pushed(undefined),
       ];
     });
-    expect(got).toEqual([0, 1, 0, 1]);
+    expect(got).toEqual([0, 1, 0, 1, 1]);
   });
 
   it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
