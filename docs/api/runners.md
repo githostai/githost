@@ -851,7 +851,7 @@ the session it was used in.
   a retry, or a resumed session's plugin sending again, adds nothing.
 - The session's `activity` is the `state` of its latest turn by `at`, with `activity_since`.
 - The sessions list shows each session's `reported_usage` (`activity`, `activity_since`,
-  `reported_at` and `models`, each with its tokens by what they cost: `uncached_input_tokens`, read
+  `reported_at`, which can be a minute behind, and `models`, each with its tokens by what they cost: `uncached_input_tokens`, read
   afresh or written to the cache, `cached_input_tokens`, read from it, and `output_tokens`), or null
   before it has used anything.
 

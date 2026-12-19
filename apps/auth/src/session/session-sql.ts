@@ -290,9 +290,13 @@ function selectLastMetered(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
+/** The same activity said again is written at most this often: every call to Claude says one. */
+const ACTIVITY_MS = 60_000;
+
 /**
  * What a session was doing at `at`, by its own clock: nothing changes when something newer said
- * otherwise, and since when moves only when the activity does. Whether it did.
+ * otherwise, and since when moves only when the activity does. Whether it did. The same again within
+ * ACTIVITY_MS of the last written isn't written (0 W), so `activityAt` can be that much behind.
  */
 function setActivity(
   sql: SqlStorage,
@@ -304,12 +308,14 @@ function setActivity(
     .exec<{ moved: number }>(
       "UPDATE Session SET activitySince = CASE WHEN activity IS ?1 THEN activitySince ELSE ?2 END, " +
         "activity = ?1, activityAt = ?3 " +
-        "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) RETURNING activitySince = ?2 AS moved",
+        "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
+        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) RETURNING activitySince = ?2 AS moved",
       said.state,
       now,
       said.at,
       ref.accountId,
       ref.id,
+      ACTIVITY_MS,
     )
     .toArray();
   return moved?.moved === 1;

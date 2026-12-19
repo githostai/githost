@@ -197,6 +197,28 @@ function entriesOf(
 }
 
 /**
+ * When each account's session last heard from was doing something, by its own clock: what's stored can
+ * be a minute behind (SessionSql.setActivity), and a late report must not pass for newer. Gone when the
+ * object restarts, and right again at the session's next call.
+ */
+const heard = new WeakMap<
+  object,
+  { readonly id: string; readonly at: number }
+>();
+
+/** Whether a report of `ref` at `at` is the newest heard, and remember it if so. */
+function isNewest(
+  context: Account.Context,
+  ref: Session.Ref,
+  at: number,
+): boolean {
+  const last = heard.get(context.storage);
+  if (last !== undefined && last.id === ref.id && last.at > at) return false;
+  heard.set(context.storage, { id: ref.id, at });
+  return true;
+}
+
+/**
  * What a session is doing, from a turn or a call at `at`, in one transaction. One Claude answered,
  * after the session failed, says it's back at work (session-ops.ts turnRan).
  */
@@ -207,7 +229,8 @@ function noteTurn(
   now: number,
 ): void {
   context.storage.transactionSync(() => {
-    SessionSql.setActivity(context.sql, ref, turn, now);
+    if (isNewest(context, ref, turn.at))
+      SessionSql.setActivity(context.sql, ref, turn, now);
     if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
   });
 }
