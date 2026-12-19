@@ -2741,7 +2741,41 @@ function rebuildVerdicts(sql: SqlStorage): void {
   );
 }
 
+/** Open pull requests from `branch` of repository `repoId`, or into it, newest first. */
+function selectOpenAt(
+  sql: SqlStorage,
+  repoId: number,
+  branch: string,
+  limit: number,
+): {
+  readonly number: number;
+  readonly title: string;
+  readonly head_ref: string;
+  readonly base_ref: string;
+  readonly draft: number;
+}[] {
+  return sql
+    .exec<{
+      number: number;
+      title: string;
+      head_ref: string;
+      base_ref: string;
+      draft: number;
+    }>(
+      `SELECT p.number, i.title, p.head_ref, p.base_ref, p.draft
+       FROM pulls p JOIN issues i ON i.number = p.number
+       WHERE i.state = 'open' AND ((p.head_ref = ? AND p.head_repo_id = ?) OR p.base_ref = ?)
+       ORDER BY p.number DESC LIMIT ?`,
+      branch,
+      repoId,
+      branch,
+      limit,
+    )
+    .toArray();
+}
+
 export {
+  selectOpenAt,
   rebuildVerdicts,
   selectOpenRequestsOf,
   selectOpenRequestsOn,
