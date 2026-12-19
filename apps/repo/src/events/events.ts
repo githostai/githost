@@ -242,6 +242,8 @@ interface EventBy {
    * another repository. A hook hears it as a stranger's, whoever the actor is.
    */
   readonly foreign?: boolean | undefined;
+  /** The repository's facts go to its Tenant with this event, on its row (Refs.Write.factsWithEvent). */
+  readonly facts?: boolean | undefined;
 }
 
 /**

@@ -356,6 +356,8 @@ function dispatchFor(event: Events.Def): Dispatch.Body | undefined {
   if (!OID.test(after) || after === ZERO_OID) return undefined;
   // Past the push's first MAX_PUSH_WORKFLOWS refs (git-receive.ts pushFanout): an event, no run.
   if (p.workflowsSkipped === true) return undefined;
+  // The engine found no workflow file at the new tip.
+  if (p.workflows === false) return undefined;
   // An issue or a comment githost wrote as a commit (Refs.Write.as): not a push to run for.
   if (p.as === "issue") return undefined;
   // A new ref has no `before`, as the runner reads it (github.event.before is then the zero oid).
@@ -383,11 +385,13 @@ function recordDispatch(
   const pull = pullDispatchFor(context.sql, repo.repoId, event);
   const target =
     pull === undefined ? undefined : targetDispatchFor(context.sql, repo, pull);
-  const one = dispatchFor(event) ?? pull;
+  // A pull's own workflows are its head's: none there, and only a target's, the default branch's, may run.
+  const own = event.payload.workflows === false ? undefined : pull;
+  const one = dispatchFor(event) ?? own;
   const asked =
-    one !== undefined
+    one !== undefined || pull !== undefined
       ? [
-          { eventId, body: one },
+          ...(one === undefined ? [] : [{ eventId, body: one }]),
           ...(target === undefined
             ? []
             : [{ eventId: eventId + "." + target.event, body: target }]),
