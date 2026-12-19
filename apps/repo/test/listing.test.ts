@@ -1469,6 +1469,7 @@ describe("the owner's listing row", () => {
       const say = (agentId: number, text: string, at: number): number => {
         const { id } = StatusSql.insert(sql, {
           text,
+          copies: [],
           issue: null,
           at,
           agentId,
