@@ -6,6 +6,7 @@
 // Tenant's, on the viewer's seal (lib/account/org-settings.ts); its refusals become Flashes.
 // Subrequests: the org; a member reads a page of members (named in one directory call); an owner
 // reads members and invitations side by side, named in one call, and how many owners there are.
+import AgentAccessNote from "../../../components/AgentAccessNote.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
@@ -34,6 +35,9 @@ const at = keyAt(Astro.url, loginKey);
 const here = orgPeoplePath(o.login);
 const back = (q: Record<string, string>) => `${here}?${new URLSearchParams({ ...keyQuery(at), ...q })}`;
 
+/** One the organization owns: leaving the members takes nothing it was given. */
+const ownAgent = (login: string) => login.toLowerCase().startsWith(`${o.login.toLowerCase()}/`);
+
 if (Astro.request.method === "POST") {
   if (!owner) return Astro.rewrite("/404");
   const form = await Astro.request.formData();
@@ -56,7 +60,7 @@ if (Astro.request.method === "POST") {
         return go(`${login}'s invitation is canceled.`);
       case "remove-member":
         await removeMember(services, o, login);
-        return go(`${login} is no longer a member, and has left its teams.`);
+        return go(`${login} is no longer a member, and has left its teams. ${ownAgent(login) ? "It keeps what it was given." : login.includes("/") ? `It and the agents it made lost everything they were given in ${o.login}.` : `Any agents of theirs lost everything they were given in ${o.login}.`}`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -129,8 +133,12 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             </Confirm>
           )}
           {removing === m && (
-            <Confirm id="remove-member" title={`Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm="Yes, remove them" cancel={back({})}>
-              They lose what membership gave them at once: the base permissions and their teams. Direct access to repositories stays.
+            <Confirm id="remove-member" title={`Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? "Yes, remove it" : "Yes, remove them"} cancel={back({})}>
+              {m.type !== "Bot"
+                ? `They lose what membership gave them at once: the base permissions and their teams. Their direct access to repositories stays. Any agents of theirs, and the agents those made, lose everything they were given in ${o.login}, repositories they were added to included. ${o.login}’s own agents keep what they were given.`
+                : ownAgent(m.login)
+                  ? `It leaves the members and its teams. It’s ${o.login}’s own agent, so it keeps what it was given.`
+                  : `It leaves the members and its teams. It and the agents it made lose everything they were given in ${o.login}, repositories they were added to included.`}
               <input slot="fields" type="hidden" name="login" value={m.login} />
             </Confirm>
           )}
@@ -167,7 +175,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}’s joins at once, as a member: owners are people.</p>
+        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}’s joins at once, as a member: owners are people. Joining gives an agent no access. <AgentAccessNote /></p>
       </form>
     </section>
   )}

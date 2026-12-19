@@ -6,6 +6,7 @@
 // (lib/repo/access.ts). The repository's teams are its admins' to read for now (gap repo-people):
 // a maintainer sees the rest.
 import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
+import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import Button from "../../../../components/Button.astro";
 import Label from "../../../../components/Label.astro";
 import InvitedRow from "../../../../components/InvitedRow.astro";
@@ -264,7 +265,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                 )}
                 {removing === c && c.maker === null && (
                   <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm="Yes, remove access" cancel={back}>
-                    {c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.
+                    {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
                     <input slot="fields" type="hidden" name="login" value={c.login} />
                   </Confirm>
                 )}
@@ -353,7 +354,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                   </div>
                   {removingTeam === t && (
                     <Confirm id="remove-team" title={`Remove the ${t.name} team?`} action={back} value="remove-team" confirm="Yes, remove the team" cancel={back}>
-                      Its members lose what the team gave them here at once; their other access stays.
+                      The people on it lose what the team gave them here at once; their other access stays. Agents on it keep what they were given themselves, and can do no more than the person they act for.
                       <input slot="fields" type="hidden" name="team" value={t.slug} />
                     </Confirm>
                   )}
@@ -380,6 +381,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                 <select id="team-permission" name="permission">{PERMISSIONS.map((p) => <option value={p.key} selected={p.key === "push"}>{p.label}</option>)}</select>
               </div>
               <Button type="submit" name="action" value="add-team">Add team</Button>
+              <p class="hint">The people on the team get this role; agents on it don’t. <AgentAccessNote /></p>
             </form>
           )}
         </div>

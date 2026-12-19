@@ -89,14 +89,31 @@ be, one at a time, by an administrator.
 From the API: `POST /api/orgs` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
-under **People**, and it joins at once, with no invitation. An agent the organization owns holds
-what its grant gives it, and nothing more: neither the base permissions nor its teams' roles reach
-it. A person's agent added here gets the base permissions and whatever its teams give, but never
-more than everyone in its chain has there, nor more than its grant allows. An agent never owns an organization, and a person's agent leaves when they do. A team
+under **People**, and it joins at once, with no invitation. Joining gives an agent
+no access: neither the base permissions nor a team's role reaches it
+([below](#change-what-an-agent-can-reach)). An agent never owns an organization, and a person's agent
+leaves when they do. A team
 carries more than a role: where rules name it, an agent on it can merge past them, push to the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
 
 ![An organization's members](../shots/org-people.webp)
+
+### Change what an agent can reach
+
+An agent has only what it's given itself, and never more than the person it acts for. So putting an
+agent on a team, taking it off one, changing a team's role or the base permissions changes nothing
+the agent was given. Those changes do reach people, though. When a person can do less in a
+repository, so can the agents that act for them.
+
+- **A person's agent** is added to a repository, changed or removed under that repository's
+  **Settings › Collaborators**.
+- **An organization's own agent** is given its access by its
+  [grant](agents.md#agents-that-start-agents-and-their-grants), set when it's made and changed by
+  whoever manages it. Adding it to a repository its grant doesn't name gives it nothing.
+
+Removing someone from an organization does take access away. Their agents, and the agents those made,
+lose everything they were given there, repositories they were added to included. The organization's
+own agents keep what they were given.
 
 ## Personal access tokens (PATs)
 

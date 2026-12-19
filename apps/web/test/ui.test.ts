@@ -4869,6 +4869,11 @@ void describe("server rendering", () => {
       /href="\/orgs\/acceptance\/settings\/member-privileges" aria-current="page"/,
     );
     assert.match(privileges, /href="\/orgs\/acceptance\/settings\/audit-log"/);
+    // Agents get nothing from it, and the page leads to where an agent's access is changed.
+    const agentsNote =
+      /An agent has only what it’s given itself, and never more than the person it acts for\.\s*<a href="\/docs\/using\/access#change-what-an-agent-can-reach"/;
+    assert.match(privileges, /Agents get nothing from it, even as members/);
+    assert.match(privileges, agentsNote);
     // The audit log: everyone and every team by name, and only what moved, in words.
     const log = await get("/orgs/acceptance/settings/audit-log");
     for (const said of [
@@ -4897,6 +4902,17 @@ void describe("server rendering", () => {
       /Make owner<span class="sr-only"[^>]*>: acceptance\/scout</,
     );
     const P = "/orgs/acceptance/people";
+    // Removing someone says what their agents lose; the organization's own agent loses nothing given to it.
+    const removing = async (login: string) =>
+      get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
+    assert.match(
+      await removing("grace"),
+      /Any agents of theirs, and the agents those made, lose everything they were given in acceptance/,
+    );
+    assert.match(
+      await removing("acceptance/scout"),
+      /It’s acceptance’s own agent, so it keeps what it was given/,
+    );
     await done(
       await post(P, { action: "member", login: "grace", role: "owner" }),
       /grace is an owner/,
@@ -4907,7 +4923,7 @@ void describe("server rendering", () => {
     );
     await done(
       await post(P, { action: "remove-member", login: "grace" }),
-      /grace is no longer a member/,
+      /grace is no longer a member.*Any agents of theirs lost everything/,
     );
     await done(
       await post(P, { action: "cancel-invite", id: "7", login: "hopper" }),
@@ -4948,6 +4964,9 @@ void describe("server rendering", () => {
     const core = await get("/orgs/acceptance/teams/core");
     assert.match(core, /Core/);
     assert.match(core, /Add to team/);
+    assert.match(core, /gets no access from it/);
+    assert.match(core, /agents on it don’t/);
+    assert.match(core, agentsNote);
     // Its repositories, each with the team's role there.
     assert.match(core, /acceptance\/atlas<\/a>/);
     assert.match(core, /Write/);
