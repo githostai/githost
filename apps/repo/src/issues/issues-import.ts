@@ -10,9 +10,10 @@
 // - Each comment file becomes a comment, at the time the commit that added it was made.
 // - Each change the record's history keeps to the state, labels or assignees becomes that event.
 // - Each part is credited by the commit it came from. A real account is credited only when the
-//   commit's verified pusher (provenance) is the account its author email names, which a history
-//   push of others' commits never is. Otherwise the part is ghost's (account 0), and the identity
-//   the commit names is kept beside it. Every part's commit, identity and credit are in
+//   commit's verified pusher (provenance) is the account its author email names, or when it names
+//   one of the owner's agents and the owner's own side pushed it: the owner, a person who owns the
+//   organization, or another of its agents. Otherwise the part is ghost's (account 0), and the
+//   identity the commit names is kept beside it. Every part's commit, identity and credit are in
 //   issue_import_credits, and the issue's import in issue_imports.
 // - Nothing is announced: no subscription, notification, webhook or feed entry. An assignee is
 //   history, as the file named them, and nobody is asked to act.
@@ -22,7 +23,8 @@
 // number (tested). That such a merge isn't announced as a new issue file is not tested: if one ever
 // is, the fix is in the record's events path, not here.
 //
-// Idempotent by number: importing a file already imported answers the issue and writes nothing.
+// Idempotent by number: importing a file already imported brings in what the file gained since
+// (`update`), and answers the issue.
 // Only a repository admin may import. Bounds: can() 1, then for a file not yet imported its history
 // (1 engine read) and its comment folder's (1, when it has comments), its text when it was added
 // (1), and the people its front matter names (≤ 2): 6 subrequests. A file whose history and
@@ -173,17 +175,18 @@ function creditor(
         push.ownerId === placeholders.ownerId ||
         (push.agentId !== null && placeholders.owners.has(push.agentId)));
     // What one of the owner's agents wrote is that agent's, whoever of the owner's pushed it: its own
-    // noreply address, by id and login, on a commit the owner, an owner of the organization or
+    // noreply address, by id and login, or its name at agents.invalid, on a commit the owner, an owner of the organization or
     // another of its agents pushed.
     const agent = ownAgentOf(c, placeholders.host);
-    if (
-      agent !== undefined &&
-      push !== undefined &&
-      ownPush &&
-      placeholders.agents.get(agent.login) === agent.id
-    )
+    const its =
+      agent !== undefined && placeholders.agents.get(agent.login) === agent.id
+        ? agent.id
+        : name !== undefined
+          ? placeholders.named.get(name)
+          : undefined;
+    if (its !== undefined && push !== undefined && ownPush)
       return {
-        actor: { accountId: agent.id, ownerId: placeholders.ownerId },
+        actor: { accountId: its, ownerId: placeholders.ownerId },
         credit: "push",
         source,
         sha: c.oid,
@@ -240,6 +243,8 @@ interface Placeholders {
   readonly host: string;
   /** The owner's agents the commits' authors name, by login. */
   readonly agents: ReadonlyMap<string, Repo.AccountId>;
+  /** The owner's agents a legacy address names, where the name is no placeholder's, by bare name. */
+  readonly named: ReadonlyMap<string, Repo.AccountId>;
   /** The people among the commits' pushers who own the organization that owns the repository. */
   readonly owners: ReadonlySet<Repo.AccountId>;
 }
@@ -249,13 +254,14 @@ const MAX_PUSHERS = 3;
 
 /**
  * The owner's agents that commits someone else pushed name as author, and which of the people who
- * pushed them own the organization: one directory read and at most MAX_PUSHERS ownership reads, none
- * when every commit was pushed by its author.
+ * pushed them own the organization. `names` are the legacy names no placeholder has. At most two
+ * directory reads and MAX_PUSHERS ownership reads, none when every commit was pushed by its author.
  */
 async function ownAgents(
   context: Repo.Context,
   commits: readonly CodeEngineCommit[],
-): Promise<Pick<Placeholders, "host" | "agents" | "owners">> {
+  names: readonly string[],
+): Promise<Pick<Placeholders, "host" | "agents" | "named" | "owners">> {
   const { ownerId } = context.entity;
   const host = noreplyHost(context.env.PUBLIC_ORIGIN);
   const pushes = ProvenanceSql.selectCommitPushes(
@@ -275,6 +281,14 @@ async function ownAgents(
     if (push.ownerId === null && push.agentId !== ownerId)
       people.add(push.agentId);
   }
+  // A legacy address has only the agent's name: the owner's login makes it whole.
+  const home =
+    names.length === 0
+      ? undefined
+      : (await context.ports.directory.logins([ownerId]))
+          .get(ownerId)
+          ?.toLowerCase();
+  if (home !== undefined) for (const n of names) logins.add(home + "/" + n);
   if (logins.size > DirectoryPort.MAX_OWNER_NAMES)
     fail(413, "too-large", "more agents wrote it than one read can name");
   const found =
@@ -289,12 +303,19 @@ async function ownAgents(
         (await context.ports.tenant.owns(ownerId, id)) ? [id] : [],
       ),
   );
+  const agents = new Map(
+    [...(found?.ids ?? [])].filter(
+      ([login]) => owner !== undefined && login.startsWith(owner + "/"),
+    ),
+  );
   return {
     host,
-    agents: new Map(
-      [...(found?.ids ?? [])].filter(
-        ([login]) => owner !== undefined && login.startsWith(owner + "/"),
-      ),
+    agents,
+    named: new Map(
+      names.flatMap((n) => {
+        const id = agents.get((owner ?? "") + "/" + n);
+        return id === undefined ? [] : [[n, id] as const];
+      }),
     ),
     owners: new Set(owns.flat()),
   };
@@ -333,7 +354,16 @@ async function placeholdersOf(
     names.length === 0
       ? new Map<string, Repo.AccountId>()
       : await context.ports.directory.placeholders(ownerId, names);
-  return { ownerId, to, before, ...(await ownAgents(context, commits)) };
+  return {
+    ownerId,
+    to,
+    before,
+    ...(await ownAgents(
+      context,
+      commits,
+      names.filter((n) => !to.has(n)),
+    )),
+  };
 }
 
 /**
@@ -360,9 +390,8 @@ function tipOf(context: Repo.Context, branch: string | null): string {
 
 /**
  * The owner's identity mapping at the default branch's tip, verified, or none when there's no file
- * (resolver step 2: rev-auth, 2026-12-16). Its last commit must be a person's own, by its verified
- * pusher whose noreply id its author email names, and that person must be the repository's owner or
- * an owner of the organization that is, as it stands. A file that fails that, or names what isn't the
+ * (resolver step 2). Its last commit must have been pushed by a person, as githost saw it, and that
+ * person must be the repository's owner or an owner of the organization that is, as it stands. A file that fails that, or names what isn't the
  * owner's agent, refuses the import (409): an import is final, so a mapping is never half taken. The
  * history 1, the text 1, ownership 1, the names 1: 4 subrequests, none without a file.
  */
@@ -386,18 +415,11 @@ async function mappingOf(
   const refuse = (why: string): never =>
     fail(409, "conflict", MAPPING_PATH + " at " + last.oid + " " + why);
   const push = ProvenanceSql.selectCommitPushes(sql, [last.oid]).get(last.oid);
-  const id = NOREPLY_ID.exec(last.author.email.trim())?.[1];
-  if (
-    push === undefined ||
-    push.agentId === null ||
-    push.ownerId !== null ||
-    id === undefined ||
-    push.agentId !== Number(id)
-  )
-    return refuse("isn't a person's own commit, pushed by them");
+  if (push === undefined || push.agentId === null || push.ownerId !== null)
+    return refuse("wasn't pushed by a person");
   const by = push.agentId;
   if (by !== entity.ownerId && !(await ports.tenant.owns(entity.ownerId, by)))
-    return refuse("was committed by someone who doesn't own this repository");
+    return refuse("was pushed by someone who doesn't own this repository");
   const b = await ports.engine.code<CodeActions["blobs"]["answer"]>(
     await codeGrant(context, null),
     "blobs",

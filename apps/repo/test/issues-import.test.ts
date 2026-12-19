@@ -168,6 +168,7 @@ function withDirectory(
         directory: {
           ...ports.directory,
           placeholders: () => Promise.resolve(new Map()),
+          logins: () => Promise.resolve(new Map([[OWNER, "acme"]])),
           codeOwners: () =>
             Promise.resolve({
               owner: { login: "acme", organization: true },
@@ -578,7 +579,6 @@ describe("issues import", () => {
 
   it("credits a noreply address the mapping names to that account only, and finds a comment's commit the record has stale", async () => {
     const MAP = "9".repeat(40);
-    const LEAD = 66;
     // This deployment's own noreply address for the builder, on its commits here.
     const host = new URL(env.PUBLIC_ORIGIN).hostname;
     const builder = String(AGENT) + "+acme.builder@noreply." + host;
@@ -608,14 +608,14 @@ describe("issues import", () => {
         const access = withDirectory(withEngine(plain, [], story), agents);
         const number = seed(access);
         const { sql } = access.context;
-        // Another of the owner's agents re-pushed the builder's commits (a history push): no
-        // verified push of the builder's own.
+        // Someone outside the owner's side pushed the builder's commits: only the mapping says
+        // whose they are.
         sql.exec("DELETE FROM commit_pushes WHERE oid IN (?, ?)", ADD, CLOSE);
         ProvenanceSql.recordCommits(
           sql,
           [ADD, CLOSE],
           {
-            act: actOf(LEAD, OWNER),
+            act: actOf(OTHER),
             reason: "push",
             session: null,
           },
@@ -1043,13 +1043,13 @@ describe("issues import", () => {
         const mapped = withDirectory(withEngine(plain, [], after), agents);
         const number = seed(unmapped);
         const { sql } = plain.context;
-        // lead's history push carried the builder's commits; the record's comment row is stale.
+        // Someone outside carried in the builder's commits; the record's comment row is stale.
         sql.exec("DELETE FROM commit_pushes WHERE oid IN (?, ?)", ADD, CLOSE);
         ProvenanceSql.recordCommits(
           sql,
           [ADD, CLOSE],
           {
-            act: actOf(LEAD, OWNER),
+            act: actOf(OTHER),
             reason: "push",
             session: null,
           },
@@ -1193,15 +1193,27 @@ describe("issues import", () => {
       },
     });
     const story: Story = { ...PLAIN, history: [own(closed), own(added)] };
-    for (const [pusher, owner, author] of [
-      [OWNER, null, AGENT],
-      [LEAD, OWNER, AGENT],
-      // A person who owns the organization that owns the repository.
-      [PERSON, null, AGENT],
-      [OTHER, null, 0],
-    ] as const)
+    const legacyName = (c: CodeEngineCommit): CodeEngineCommit => ({
+      ...c,
+      author: { ...c.author, email: "builder@agents.invalid" },
+    });
+    const named: Story = {
+      ...PLAIN,
+      history: [legacyName(closed), legacyName(added)],
+    };
+    const cases: readonly (readonly [number, number | null, number, Story?])[] =
+      [
+        [OWNER, null, AGENT],
+        [LEAD, OWNER, AGENT, named],
+        [OTHER, null, 0, named],
+        [LEAD, OWNER, AGENT],
+        // A person who owns the organization that owns the repository.
+        [PERSON, null, AGENT],
+        [OTHER, null, 0],
+      ];
+    for (const [pusher, owner, author, says = story] of cases)
       await withCollab(async (plain) => {
-        const known = withDirectory(withEngine(plain, [], story), {
+        const known = withDirectory(withEngine(plain, [], says), {
           "acme/builder": AGENT,
         });
         const { ports } = known.context;
@@ -1310,7 +1322,7 @@ describe("issues import", () => {
         );
         const after = withEngine(plain, [], {
           history: [edit, closed, added],
-          texts: new Map([...PLAIN.texts, [EDIT, later]]),
+          texts: new Map([...PLAIN.texts, [CLOSE, TEXT], [EDIT, later]]),
           folder: [said, note, legacy],
         });
 
