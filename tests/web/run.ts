@@ -3465,6 +3465,31 @@ jobs:
           card.html.includes(at),
         "the card's count opens the parent's comparison",
       );
+      // A branch just pushed to the fork is offered to the repository it was forked from.
+      const main = await api<{ object: { sha: string } }>(
+        "GET",
+        "/api/v3/repos/ada/crossed-copy/git/ref/heads/main",
+        { auth: `Bearer ${ada.token}` },
+      );
+      await api("POST", "/api/v3/repos/ada/crossed-copy/git/refs", {
+        auth: `Bearer ${ada.token}`,
+        body: { ref: "refs/heads/offer-two", sha: main.object.sha },
+      });
+      await api("PUT", "/api/v3/repos/ada/crossed-copy/contents/TWO.md", {
+        auth: `Bearer ${ada.token}`,
+        body: {
+          message: "Offer another",
+          content: btoa("two\n"),
+          branch: "offer-two",
+        },
+      });
+      const prompted = await b.get("/ada/crossed-copy");
+      expect(
+        prompted.html.includes(
+          `${parent}/compare?head=${encodeURIComponent("ada:crossed-copy:offer-two")}`,
+        ),
+        "a branch pushed to the fork is compared in the parent",
+      );
       const page = await b.get(at);
       expect(
         page.status === 200 &&

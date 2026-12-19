@@ -157,7 +157,7 @@ if (base && head) {
     const e = c.reason;
     if (!(e instanceof ApiError) || e.status >= 500) throw e;
     if (overCap(e)) tooFar = true;
-    else error = from.elsewhere !== null && e.status === 404 && !(there?.branches?.names ?? []).includes(refName(from.ref)) ? `There's no branch ${refName(from.ref)} in ${from.elsewhere} that you can read, or it isn't a fork of the same repository.` : e.message;
+    else error = from.elsewhere !== null && e.status === 404 && !(there?.branches?.names ?? []).includes(refName(from.ref)) ? `There's no branch “${refName(from.ref)}” in ${from.elsewhere} that you can read, or it isn't a fork of the same repository.` : e.message;
   }
   if (open.status === "fulfilled") {
     const p = open.value?.items[0];

@@ -139,7 +139,8 @@ API it's `POST /api/v3/repos/<owner>/<repo>/forks`, and from a terminal `gh repo
 Forking copies nothing, so it's instant at any size. A fork keeps the original's visibility.
 Beside **Fork** is how many forks of it you can see, as its forks list shows them: the public ones and
 your own (the API's `forks_count`). A deleted fork leaves the count, and comes back to it if it's restored.
-Propose changes back with a pull request: on either **Compare** page, **Compare across forks** chooses
+Propose changes back with a pull request: **Compare & pull request**, on your fork after you push a
+branch, opens the comparison with the original. Or on either **Compare** page, **Compare across forks** chooses
 the repository the changes are in, or name it in the address as `<owner>:<branch>`, or
 `<owner>:<repo>:<branch>` where the two names differ.
 

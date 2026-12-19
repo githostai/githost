@@ -39,9 +39,9 @@ const canSync = at !== null && at.behind > 0 && !repo.archived && viewerCan(repo
       <Ref name={at.branch} max={40} />
       {at.ahead === 0 && at.behind === 0 ? <> is up to date with </> : <>
         {" is "}
-        {at.ahead > 0 && <strong><a href={comparePath(fork.parent, at.branch, headSpec({ ref: at.branch, elsewhere: name }, fork.parent))}>{plural(at.ahead, "commit")} ahead of</a></strong>}
+        {at.ahead > 0 && <strong><a class="link" href={comparePath(fork.parent, at.branch, headSpec({ ref: at.branch, elsewhere: name }, fork.parent))}>{plural(at.ahead, "commit")} ahead of</a></strong>}
         {at.ahead > 0 && at.behind > 0 && " and "}
-        {at.behind > 0 && <strong><a href={comparePath(name, at.branch, headSpec({ ref: at.branch, elsewhere: fork.parent }, name))}>{plural(at.behind, "commit")} behind</a></strong>}
+        {at.behind > 0 && <strong><a class="link" href={comparePath(name, at.branch, headSpec({ ref: at.branch, elsewhere: fork.parent }, name))}>{plural(at.behind, "commit")} behind</a></strong>}
         {" "}
       </>}
       <a href={repoPath(fork.parent)}>{fork.parent}</a>.
