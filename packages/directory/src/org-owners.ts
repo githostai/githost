@@ -180,7 +180,8 @@ const MAX_DOWN = 64;
  * The agents a revoke of the person `personId` stops: every working one they made, and those those
  * made, whoever owns them, counted by owner, the person's own first and then the most. Those
  * already revoked or retired aren't counted, and what they made is. An agent from before the
- * directory kept makers is its owner's.
+ * directory kept makers is its owner's. CROSS JOIN keeps SQLite from starting at the accounts, which
+ * would read every one.
  */
 export function agentsBelowQuery(personId: number): Query<AgentsOf[]> {
   return {
@@ -190,8 +191,8 @@ export function agentsBelowQuery(personId: number): Query<AgentsOf[]> {
       "UNION ALL SELECT id, 1 FROM agents WHERE owner_id = ?1 AND maker_id IS NULL " +
       "UNION ALL SELECT g.id, down.depth + 1 FROM down JOIN agents g ON g.maker_id = down.id " +
       "WHERE down.depth < ?2) " +
-      "SELECT o.login AS owner, o.type, count(*) AS n FROM down JOIN agents g ON g.id = down.id " +
-      "JOIN accounts o ON o.id = g.owner_id " +
+      "SELECT o.login AS owner, o.type, count(*) AS n FROM down CROSS JOIN agents g ON g.id = down.id " +
+      "CROSS JOIN accounts o ON o.id = g.owner_id " +
       "WHERE g.retired_at IS NULL AND g.revoked = 0 AND g.placeholder = 0 " +
       "GROUP BY o.id ORDER BY (o.id = ?1) DESC, n DESC, o.login_lc",
     params: [personId, MAX_DOWN],

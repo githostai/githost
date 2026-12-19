@@ -175,6 +175,13 @@ void describe("organizations' owners in the directory", () => {
       .map((row) => String(row["detail"]))
       .join("; ");
     assert.match(plan, /agents_maker/);
-    assert.doesNotMatch(plan, /SCAN g\b|SCAN agents/);
+    // Only what's below is read whole: neither table, however many accounts and agents there are.
+    assert.deepEqual(
+      [...plan.matchAll(/SCAN (\w+)/g)]
+        .map((m) => m[1])
+        .filter((t) => t !== "down"),
+      [],
+      plan,
+    );
   });
 });
