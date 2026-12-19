@@ -543,7 +543,7 @@ class ProjectDomain extends DurableObject<Env> {
       case "POST /export":
         requireAdministrator(opened);
         return json(
-          await ProjectsExport.start(this.env, this.ctx.storage),
+          await ProjectsExport.start(this.env, this.ctx.storage, MIGRATIONS),
           201,
         );
       case "GET /export/:export":
