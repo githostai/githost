@@ -62,6 +62,12 @@ const overlapsPolicies: Queue.Policies<OverlapsMessage> = {
     cost: 1,
     rows: { read: 250, written: 40 },
   },
+  "overlaps/moved": {
+    kind: "may-be-dropped",
+    why: "One engine call (base-moved), and the page of branches read once a wake. A lost one leaves a branch the default branch took in showing until a push changes one of its files again.",
+    cost: 1,
+    rows: { read: 250, written: 10 },
+  },
   "overlaps/touched": {
     kind: "may-be-dropped",
     why: "One engine call (overlap-paths) for at most SWEEP_PAGE branches, and their rows. A lost step leaves a branch the default branch took in showing until a push changes one of its files again.",

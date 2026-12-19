@@ -2234,7 +2234,7 @@ describe("RepoService POST /git/receive", () => {
       return sql(r.repoId, (s) => ({
         queued: s
           .exec<{ type: string }>(
-            "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'ci/learn', 'merge/base', 'overlaps/sweep', 'overlaps/touched') ORDER BY type",
+            "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'ci/learn', 'merge/base', 'overlaps/sweep', 'overlaps/moved', 'overlaps/touched') ORDER BY type",
           )
           .toArray()
           .map((q) => q.type),

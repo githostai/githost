@@ -84,7 +84,9 @@ interface CheckMessage {
 }
 
 /**
- * overlaps/sweep: the default branch moved, so each branch that isn't a pull request's is measured
+ * overlaps/moved: the default branch moved and its write doesn't say which files that changed (a
+ * merge's doesn't), so the engine is asked (one call), and only the branches that change one of them are
+ * measured again. overlaps/sweep: what that can't tell (a rewrite, or more files than it lists), so each branch that isn't a pull request's is measured
  * again against it, SWEEP_PAGE per step (one engine call), from ref `after`; a branch whose work the
  * default branch now holds loses its row. overlaps/touched: the same for `refs` alone, at most
  * SWEEP_PAGE of them, whose files the move changed. overlaps/measure: one branch measured whole (a
@@ -93,6 +95,11 @@ interface CheckMessage {
  */
 type SweepMessage =
   | { readonly type: "overlaps/sweep"; readonly after: string }
+  | {
+      readonly type: "overlaps/moved";
+      readonly from: string;
+      readonly to: string;
+    }
   | { readonly type: "overlaps/touched"; readonly refs: readonly string[] }
   | { readonly type: "overlaps/pulls"; readonly after: number }
   | {
@@ -599,8 +606,8 @@ function joined(
  * its own row, against its merge base with the default branch (`joined`). A force-push, or a push
  * whose paths aren't known, is measured whole in a queued step. A pull request's branch is its
  * merge/compute's to measure. A deleted branch's row goes. The default branch moving measures again
- * the branches whose files it changed, or every one where that isn't known (a merge's write doesn't
- * say) or it was written over, which can bring back work it had taken in.
+ * the branches whose files it changed, which the engine says where the write doesn't
+ * (overlaps/moved), or every one where it was written over, which can bring back work it had taken in.
  */
 function refMoved(
   access: Repo.ContextAccess,
@@ -614,18 +621,26 @@ function refMoved(
   if (ref === HEADS + context.entity.defaultBranch) {
     if (command.new === ZERO_OID) return;
     const changed = command.changed ?? null;
-    if (
-      changed !== null &&
-      !changed.truncated &&
-      command.forced === false &&
-      command.old !== ZERO_OID
-    )
+    const forward = command.forced === false && command.old !== ZERO_OID;
+    if (forward && changed !== null && !changed.truncated)
       requestTouched(
         context,
         new Set([...changed.paths, ...changed.reverted]),
         now,
       );
-    else if (othersOpen(context)) requestSweep(context, now);
+    else if (othersOpen(context)) {
+      if (forward)
+        QueueSql.ensure(
+          sql,
+          {
+            type: "overlaps/moved",
+            from: command.old,
+            to: command.new,
+          } satisfies SweepMessage,
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        );
+      else requestSweep(context, now);
+    }
     // A merge's write doesn't say what it changed: pullMerged tells of those.
     if (changed !== null) {
       const reverted = new Set(changed.reverted);
@@ -1280,6 +1295,36 @@ const headsPull = (context: Repo.Context, ref: string): boolean =>
     1,
   ).length > 0;
 
+/** Files one move of the default branch is asked for; past it every branch is measured again. */
+const MOVED_PATHS = 3000;
+
+/**
+ * overlaps/moved: one engine call for what the default branch's move changed, then the branches it
+ * touched are asked for. Every branch where that can't be told: the move was no step forward, changed
+ * more than MOVED_PATHS files, or the engine refuses it.
+ */
+async function movedStep(
+  context: Repo.Context,
+  move: { readonly from: string; readonly to: string },
+  now: number,
+): Promise<void> {
+  const a = await context.ports.engine.code<
+    CodeActions["base-moved"]["answer"]
+  >(await codeGrant(context, null), "base-moved", {
+    from: move.from,
+    to: move.to,
+    heads: [],
+    paths: MOVED_PATHS,
+  });
+  if (!a.ok && a.status >= 500)
+    throw new Error("base-moved answered " + String(a.status));
+  context.storage.transactionSync(() => {
+    if (a.ok && a.value.forward && !a.value.truncated)
+      requestTouched(context, new Set(a.value.paths), now);
+    else requestSweep(context, now);
+  });
+}
+
 /**
  * One step of overlaps/sweep, overlaps/touched or overlaps/measure: a page of ≤ SWEEP_PAGE branch refs and their rows
  * read (one row for a measure), one engine call (none when nothing is asked), then each answer
@@ -1297,6 +1342,8 @@ async function sweepStep(
     return;
   }
   const { context } = access;
+  if (message.type === "overlaps/moved")
+    return movedStep(context, message, now);
   const { sql } = context;
   const tip = RefsSql.select(sql, HEADS + context.entity.defaultBranch)?.oid;
   if (tip === undefined) return;
