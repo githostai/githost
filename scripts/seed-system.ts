@@ -1,5 +1,6 @@
-// `pnpm demo:seed:system <workdir>`: seeds a githost (pnpm serve:system) with a story for UI review and the docs'
-// pictures, through its REST v3 alone (GitHub's paths and bodies).
+// `pnpm demo:seed:system <workdir>`: seed a running githost (pnpm serve:system) with realistic data for UI review
+// and screenshots, through its REST v3 (GitHub's paths and bodies).
+//
 // Its center is a program's repository, orbit: a small team launching reverse geocoding with its agents, over a week
 // (program repo projects/product/notebooks/demo-seed-2026-12-13.md). Code lives in atlas, where the agents' pull requests
 // go; it also carries the breadth UI review needs (reviews in every state, a merge queue, long names, a busy
@@ -900,7 +901,7 @@ await api(
   { labels: ["geocoding"], milestone: m1.number },
   human.token,
 );
-// Its session is named in its trailer.
+// The commit names its session in its trailer; nothing attaches the session itself yet.
 const rc = await api(
   "POST",
   `${AT}/pulls/${pr.number}/reviews`,
@@ -937,8 +938,8 @@ await api(
   },
   planner.token,
 );
-// An agent's lint check run. It has no annotations: the system refuses
-// them until it stores them.
+// An agent's lint check run. (No annotation on the diff: githost refuses
+// them until it stores them.)
 await api(
   "POST",
   AT + "/check-runs",
@@ -1062,8 +1063,7 @@ await api(
   },
   builder.token,
 );
-// And one into stable that is ready: its gate run by githost (scripts/seed-ci.ts runs the job on
-// its head), its license scan reported (any source counts), approved.
+// And one into stable that is ready: its license scan reported (any source counts), approved.
 git(A, "checkout", "-q", "-B", "perf/labels", "stable");
 commit(
   A,
@@ -2016,8 +2016,7 @@ orbit(
   },
   D + 17 * H,
 );
-// 5. builder-7's note has a broken link; the links check fails on project/geocoding (scripts/seed-ci.ts
-// runs it), then builder-7 fixes the link.
+// 5. builder-7's note has a broken link; the links check fails on project/geocoding, then builder-7 fixes the link.
 orbit(
   builder,
   "project/geocoding",
@@ -2028,7 +2027,7 @@ orbit(
   },
   D + 12 * H,
 );
-// builder-7 also reports "links" passed on that commit itself: the run githost makes (seed-ci) says otherwise.
+// builder-7 also reports "links" passed on that commit itself.
 git(O, "fetch", "-q", "origin", "project/geocoding");
 await api(
   "POST",

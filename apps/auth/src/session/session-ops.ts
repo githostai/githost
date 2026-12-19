@@ -133,10 +133,10 @@ const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
 
 function parseGoal(value: unknown): Session.Goal | null {
   if (value === null) return null;
-  const goal = Session.readGoal(value);
+  const goal = Session.readNewGoal(value);
   if (goal === undefined)
     throw invalid(
-      'goal: an issue {"repo": "owner/name", "number"}, an issue file {"repo", "path"}, or null',
+      'goal: an issue {"repo": "owner/name", "number"}, words {"text"}, or null',
     );
   return goal;
 }
@@ -2129,6 +2129,7 @@ async function failPrepare(
       access,
       agent,
       failure(
+        context,
         agent,
         moment,
         session.cause === null ? undefined : broughtBy(session.cause),
@@ -2786,19 +2787,33 @@ interface SessionStopParams {
  * it's ended here. The agent isn't suspended: its other tokens, wherever it runs, go on as before,
  * and the agents it made stay its own. Whoever may suspend it may (StopOps.standingOf). A retired
  * agent is refused (422), as a suspension is.
+ *
+ * `remoteControlOff`: its Remote Control goes off in the same write, by a person (requireMaySetRemoteControl). Ending
+ * the session alone leaves it on, and the agent's next start is given the person's Claude login again. With no open
+ * session that's all it does.
  */
 async function endSession(
   access: Account.ContextAccess,
   now: number,
+  remoteControlOff = false,
 ): Promise<void> {
   const by = await StopOps.standingOf(access, "stop", now);
+  if (remoteControlOff) requireMaySetRemoteControl(access, by, false);
   const { context } = access;
   const agent = refreshAgent(context);
   requireNotRetired(agent);
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
-  if (open === undefined) throw noSession();
+  if (open === undefined) {
+    if (!remoteControlOff) throw noSession();
+    AuditActs.byCaller(access, now, () => {
+      SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
+    });
+    return;
+  }
   const overdue = isOverdue(open, now);
   const changed = AuditActs.byCaller(access, now, () => {
+    if (remoteControlOff)
+      SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
     const stopping = open.state !== "stopping";
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
@@ -4514,7 +4529,7 @@ async function tellWakeRefused(
   await tellMaker(
     access,
     agent,
-    failure(agent, {
+    failure(access.context, agent, {
       moment: "failed",
       why: "wake-refused",
       until: null,
@@ -4736,12 +4751,13 @@ interface Line {
 
 /**
  * What went wrong, told to whoever answers for the agent: one line in plain words, opening its one
- * act (program#393). "scout can't use your Claude login" opens the Claude login to sign it in again;
+ * act (program#393). "scout can't use your Claude login" opens where it's signed in again;
  * "scout ran out of budget", its fund box; a cause of githost's own, or one nobody named, "planner
  * didn't start: githost couldn't run it just now", its start. The runner's own text never reaches
  * the line: it stays on the agent's session.
  */
 function failure(
+  context: Account.Context,
   agent: Account.BotDef,
   moment: Moment,
   /** What brought on the start, when it wasn't by hand: "hook triage in mona/site asked". */
@@ -4758,7 +4774,7 @@ function failure(
   const page = agentPage(agent.login);
   const url =
     told.act === "login"
-      ? CLAUDE_LOGIN_PAGE
+      ? claudeSignInPage(context, agent)
       : told.act === "fund"
         ? page + "?tab=sessions&fund=1#fund"
         : told.act === "billing"
@@ -4777,8 +4793,22 @@ function failure(
   return { title, url };
 }
 
-/** Where a person signs their Claude login in for their agents (settings/runners, #116's door). */
-const CLAUDE_LOGIN_PAGE = "/settings/runners#claude";
+/**
+ * Where what the agent calls Claude with is put right: under Remote Control its person's login, one of their own
+ * Codespaces secrets; else its person's Where agents run, with their computers and a way to the secret it runs on.
+ * An organization's only its owners may open, and whoever hears this may not be one, so for its agent it's the agent's
+ * start form, which says who may set the secret.
+ */
+function claudeSignInPage(
+  context: Account.Context,
+  agent: Account.BotDef,
+): string {
+  if (SessionSql.selectRemoteControl(context.sql, agent.accountId))
+    return "/settings/codespaces";
+  return EndingOps.personOf(context, agent) === agent.ownerId
+    ? "/settings/runners"
+    : agentPage(agent.login) + "?tab=sessions&start=1";
+}
 
 /** One delivery to `to` about the agent: its maker, or the agent itself (1); a failure is logged. */
 async function tellAbout(
@@ -5393,7 +5423,7 @@ async function sessionMoved(
     await tellMaker(
       access,
       context.entity,
-      failure(context.entity, moment),
+      failure(context, context.entity, moment),
       "ended",
       now,
       // One runner's report that ended several sessions at once: their maker hears one line.

@@ -8,16 +8,9 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
 import type * as Inbox from "../inbox/inbox.ts";
-import {
-  APPROVAL,
-  facetsOf,
-  wroteKey,
-  type Facets,
-} from "../inbox/inbox-json.ts";
+import { APPROVAL, wroteKey, type Facets } from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import * as RecordSql from "../record/record-sql.ts";
-import { excerptOf, passagesOf } from "../events/excerpt.ts";
 
 interface NotifyChange {
   readonly now: Facets;
@@ -113,90 +106,6 @@ function rewroteFacet(
     "",
     w === undefined || w.excerpt.text === "" ? "" : quoted(w, w.at),
   );
-}
-
-/**
- * What a record file's event wrote: the comments it added (`wrote`: ids and paths, never words), each
- * quoted from its row as it stands now, so one deleted since says nothing. At most WROTE_MAX rows.
- */
-const fileWrote = (sql: SqlStorage, event: Events.Val): NotifyChange =>
-  quotedFiles(sql, event, event.payload.wrote);
-
-/**
- * The comments a record file's event edited (`rewrote`), as they stand, and those it deleted
- * (`unwrote`), "": for whoever already holds them. `gone` takes back the edited ones too.
- */
-function fileRewrote(
-  sql: SqlStorage,
-  event: Events.Val,
-  gone: boolean,
-): NotifyChange {
-  const { rewrote, unwrote } = event.payload;
-  let out = UNCHANGED;
-  const edited: readonly unknown[] = Array.isArray(rewrote) ? rewrote : [];
-  const deleted: readonly unknown[] = Array.isArray(unwrote) ? unwrote : [];
-  for (const id of [
-    ...deleted,
-    ...edited.map((w): unknown =>
-      typeof w === "object" && w !== null ? Reflect.get(w, "id") : undefined,
-    ),
-  ])
-    if (typeof id === "number")
-      out = both(out, facet(wroteKey("comment", id), "", ""));
-  // An edited one with words says them; one with none left stays taken back.
-  return gone ? out : both(out, quotedFiles(sql, event, rewrote));
-}
-
-/** Whether a record file's event edited or deleted comments. */
-const editsFile = (event: Events.Val): boolean =>
-  Array.isArray(event.payload.rewrote) || Array.isArray(event.payload.unwrote);
-
-function quotedFiles(
-  sql: SqlStorage,
-  event: Events.Val,
-  wrote: unknown,
-): NotifyChange {
-  let out = UNCHANGED;
-  for (const w of Array.isArray(wrote) ? wrote : []) {
-    if (typeof w !== "object" || w === null) continue;
-    const id: unknown = Reflect.get(w, "id");
-    const path: unknown = Reflect.get(w, "path");
-    if (typeof id !== "number" || typeof path !== "string") continue;
-    const row = RecordSql.selectFileRow(sql, "record_files", path);
-    const by = whoOf(row?.added_by ?? null);
-    if (row === undefined || by === undefined) continue;
-    const excerpt = excerptOf(row.body);
-    if (excerpt.text === "") continue;
-    out = both(
-      out,
-      facet(
-        wroteKey("comment", id),
-        "",
-        JSON.stringify({
-          by,
-          at: row.added_at ?? event.at,
-          words: excerpt.text,
-          more: excerpt.truncated || row.body_truncated !== 0,
-          passages: passagesOf(row.body),
-        }),
-      ),
-    );
-  }
-  return out;
-}
-
-/**
- * A record row's author (record.ts RecordWho as JSON): their account, or 0 for a git author who is
- * nobody here, whom a line says without a name; undefined when the row has none.
- */
-function whoOf(json: string | null): number | undefined {
-  if (json === null) return undefined;
-  const v: unknown = JSON.parse(json);
-  const id: unknown =
-    typeof v === "object" && v !== null
-      ? Reflect.get(v, "accountId")
-      : undefined;
-  return typeof id === "number" ? id : 0;
 }
 
 /** An edit's earlier title (`changes: {title?: {from}}`), when it changed. */
@@ -404,28 +313,6 @@ const payloadOf = (c: NotifyChange): Events.Json => ({
   was: { ...c.was },
 });
 
-function changeIn(v: unknown): NotifyChange {
-  if (typeof v !== "object" || v === null) return UNCHANGED;
-  const now = facetsOf(Reflect.get(v, "now"));
-  const was = facetsOf(Reflect.get(v, "was"));
-  return now === undefined || was === undefined ? UNCHANGED : { now, was };
-}
-
-/** A record file's event (record-ops.ts): what it changed for everyone told, and one account's own. */
-function fileChange(
-  event: Events.Val,
-  accountId: number,
-): { readonly subject: NotifyChange | null; readonly own: NotifyChange } {
-  const { change, own } = event.payload;
-  return {
-    subject: change === undefined ? null : changeIn(change),
-    own:
-      typeof own === "object" && own !== null
-        ? changeIn(Reflect.get(own, String(accountId)))
-        : UNCHANGED,
-  };
-}
-
 /** What the account an event names hears of its own: assigned or not, asked to review or not. */
 function namedChange(type: Events.Type): NotifyChange {
   switch (type) {
@@ -472,11 +359,7 @@ export {
   approvalChange,
   approvalsOver,
   both,
-  editsFile,
   facet,
-  fileChange,
-  fileRewrote,
-  fileWrote,
   flag,
   namedChange,
   payloadOf,

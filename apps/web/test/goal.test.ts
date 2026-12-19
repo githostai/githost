@@ -11,24 +11,17 @@ import {
 } from "../src/lib/goal.ts";
 
 void describe("a goal typed in a form", () => {
-  void test("is an issue, an issue file, either with words, or words alone", () => {
+  void test("is an issue, with words or without, or words alone", () => {
     assert.deepEqual(parseGoal(" mona/site#12 "), {
       repo: "mona/site",
       number: 12,
     });
-    assert.deepEqual(parseGoal("mona/site/issues/next.md"), {
-      repo: "mona/site",
-      path: "issues/next.md",
-    });
+    // A file isn't a goal: an issue goes by its number.
+    assert.equal(parseGoal("mona/site/issues/next.md"), undefined);
     assert.deepEqual(parseGoal("mona/site#12: only the mobile half"), {
       repo: "mona/site",
       number: 12,
       text: "only the mobile half",
-    });
-    assert.deepEqual(parseGoal("mona/site/issues/next.md — the first part"), {
-      repo: "mona/site",
-      path: "issues/next.md",
-      text: "the first part",
     });
     assert.deepEqual(parseGoal("Make the login page load in under a second"), {
       text: "Make the login page load in under a second",
@@ -45,7 +38,6 @@ void describe("a goal typed in a form", () => {
   void test("shows again as it was typed", () => {
     for (const typed of [
       "mona/site#12",
-      "mona/site/issues/next.md",
       "mona/site#12: only the mobile half",
       "Make the login page load in under a second",
     ])

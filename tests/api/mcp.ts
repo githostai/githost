@@ -491,14 +491,8 @@ export async function run(t: Helpers): Promise<void> {
     );
   });
 
-  await check("mcp: project and board are their routes", async () => {
+  await check("mcp: a project is its route; an issue is opened, spoken on and its comments edited", async () => {
     // The shapes this check reads (docs/api/record.md, docs/api/mcp.md).
-    type Read = { sha: string; content: string };
-    type Card = { title: string };
-    type Board = {
-      updating: boolean;
-      columns: { count: number; top: Card[] }[];
-    };
     type Page = {
       built_from: string | null;
       project: { path: string } | null;
@@ -520,54 +514,26 @@ export async function run(t: Helpers): Promise<void> {
         await new Promise((r) => setTimeout(r, 100));
       }
     };
-    // Places for issues, a board, and an issue: every edit based, so no `expect`.
-    const config = (
-      await tool<Read>(w, "read_file", { repo, path: ".githost/config" })
-    ).out.structuredContent.sha;
-    const { out: c0 } = await tool<Committed>(w, "commit_files", {
+    // Issues: list, comment as the agent, read it back; a reader may speak, and not delete another's.
+    const { out: first } = await tool<{ number: number }>(w, "open_issue", {
       repo,
-      message: "a board",
-      edits: [
-        {
-          path: ".githost/config",
-          base: config,
-          content:
-            "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [todo, done]\n",
-        },
-        {
-          path: "projects/alpha/issues/first.md",
-          base: null,
-          content: "---\ntitle: The first card\nstate: todo\nrank: a0\n---\n",
-        },
-      ],
+      title: "The first card",
     });
-    expect(c0.isError !== true, `config: ${c0.content[0]?.text}`);
-
-    // The board is MCP's to read (docs/api/issues.md): its tool, as the reader.
-    await poll(
-      async () => (await tool<Board>(rd, "board", { repo })).out,
-      (o) =>
-        o.isError !== true &&
-        o.structuredContent.updating === false &&
-        o.structuredContent.columns.some((c) => c.count > 0),
-      "the board",
+    expect(first.isError !== true, `open_issue: ${first.content[0]?.text}`);
+    const firstNo = first.structuredContent.number;
+    const { out: listed } = await tool<{ issues: { number: number }[] }>(
+      rd,
+      "issues",
+      { repo, state: "all" },
     );
-
-    // Conversations: list, comment as the agent (a file beside the issue), read it back; a reader can't.
-    // Issue tools name an issue by its number (an issue file has one too: `issues` lists its path).
-    const firstPath = "projects/alpha/issues/first.md";
-    const { out: listed } = await tool<{
-      issues: { number: number; file?: string }[];
-    }>(w, "issues", { repo, state: "all" });
-    const firstNo =
-      listed.isError === true
-        ? undefined
-        : listed.structuredContent.issues.find((x) => x.file === firstPath)
-            ?.number;
-    expect(firstNo !== undefined, `issues: ${listed.content[0]?.text}`);
+    expect(
+      listed.isError !== true &&
+        listed.structuredContent.issues.some((x) => x.number === firstNo),
+      `issues: ${listed.content[0]?.text}`,
+    );
     type Timeline = {
       timeline: {
-        items: { kind: string; id?: number; body?: string; file?: string }[];
+        items: { kind: string; id?: number; body?: string }[];
       };
     };
     const comments = async (as: Principal) =>
@@ -589,13 +555,7 @@ export async function run(t: Helpers): Promise<void> {
       (o) => commentsOf(o).length === 1,
       "the comment read back",
     );
-    expect(
-      /^projects\/alpha\/issues\/first\/\d{4}-\d{2}-\d{2}-/.test(
-        commentsOf(await comments(rd))[0]?.file ?? "",
-      ),
-      `comment file ${JSON.stringify(commentsOf(await comments(rd)))}`,
-    );
-    // edit_comment, then delete_comment: the comment file, by the id `comment` answered.
+    // edit_comment, then delete_comment, by the id `comment` answered.
     const { out: edited } = await tool<{ id: number }>(w, "edit_comment", {
       repo,
       comment: said.structuredContent.id,
@@ -622,40 +582,26 @@ export async function run(t: Helpers): Promise<void> {
     });
     expect(
       notYours.isError === true,
-      "a reader may not delete a comment on a file",
+      "a reader may not delete another's comment",
     );
-    // The edit's file keeps its old blob in the index until the pass reads the new one, so a delete
-    // based on it is a 409 "changed since you read it", never a wrong merge (record-writes.ts note):
-    // ask again until the pass has run.
-    const gone = await poll(
-      async () =>
-        (
-          await tool(w, "delete_comment", {
-            repo,
-            comment: said.structuredContent.id,
-          })
-        ).out,
-      (o) =>
-        o.isError !== true ||
-        !(o.content[0]?.text ?? "").includes("changed since you read it"),
-      "delete_comment after the edit",
-    );
+    const { out: gone } = await tool(w, "delete_comment", {
+      repo,
+      comment: said.structuredContent.id,
+    });
     expect(gone.isError !== true, `delete_comment: ${gone.content[0]?.text}`);
     await poll(
       () => comments(rd),
       (o) => commentsOf(o).length === 0,
       "the deletion read back",
     );
-    const { out: refused } = await tool(rd, "comment", {
+    const { out: heard } = await tool(rd, "comment", {
       repo,
       number: firstNo,
       markdown: "Me too.",
     });
-    // A reader may comment on an issue file, as on a database issue: githost writes the file for
-    // someone who can't push (apps/repo/src/record/record-numbers.ts onlyPath, speakerOf).
     expect(
-      refused.isError !== true,
-      `a reader's comment on a file: ${refused.content[0]?.text}`,
+      heard.isError !== true,
+      `a reader's comment: ${heard.content[0]?.text}`,
     );
     // promote: a checklist item the issue doesn't have is refused, naming it.
     const { out: noItem } = await tool(w, "promote", {
@@ -670,36 +616,12 @@ export async function run(t: Helpers): Promise<void> {
         ),
       `promote: ${noItem.content[0]?.text}`,
     );
-    const { out: opened } = await tool<{ number: number; file?: string }>(
-      w,
-      "open_issue",
-      { repo, title: "Second card", project: "projects/alpha" },
-    );
-    expect(
-      opened.isError !== true &&
-        opened.structuredContent.file ===
-          "projects/alpha/issues/second-card.md",
-      `open_issue: ${opened.content[0]?.text}`,
-    );
-
     await same(
       "project",
       { repo, path: "projects/alpha" },
       `${R}/record?project=projects/alpha`,
       (o: Page) => [o.project?.path, o.status?.markdown],
       (j: Page) => [j.project?.path, j.status?.markdown],
-    );
-    // The board is read by MCP's tool (docs/api/issues.md), not a record route.
-    const titles = (b: Board) =>
-      b.columns.flatMap((c) => c.top.map((k) => k.title));
-    const alpha = await tool<Board>(rd, "board", {
-      repo,
-      path: "projects/alpha",
-    });
-    expect(
-      alpha.out.isError !== true &&
-        titles(alpha.out.structuredContent).includes("Second card"),
-      `the project's board: ${alpha.out.content[0]?.text?.slice(0, 300)}`,
     );
     const pj = (await tool<Page>(rd, "project", { repo, path: "" })).out
       .structuredContent;

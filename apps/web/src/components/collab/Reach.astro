@@ -15,7 +15,7 @@ import type { ReachHere } from "../../lib/reach";
 interface Props {
   /** The repository the comment is in, for the read. */
   repo: string;
-  /** The page's own issue, issue file or pull request, so an agent working on it reads "this issue". */
+  /** The page's own issue or pull request, so an agent working on it reads "this issue". */
   here: ReachHere;
 }
 const { repo, here } = Astro.props;

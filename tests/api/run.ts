@@ -230,7 +230,6 @@ const PARTS = [
   "goal",
   "agent-browser",
   "record",
-  "conversations",
   "files",
   "paths",
   "scoped",
@@ -241,10 +240,8 @@ const PARTS = [
   "messages",
   "oauth",
   "hooks",
-  "settle",
   "fetch",
   "own-hosts",
-  "repo-hooks",
 ];
 // No part reads what an earlier one left: v3 makes its own repository's events.
 // search needs accounts no more: its old checks read accounts' 60 repositories (rita past search's
@@ -682,50 +679,6 @@ async function main() {
             ),
           `re-push: ${again.stderr}`,
         );
-      },
-    );
-    // /api/pulls (the cross-repository pull request index) went with the old /api/repos shapes
-    // (tests/parity G-464): the open pull requests are GitHub's GET …/pulls above, and search's
-    // is:pr. What stays checked: the removed routes answer 404, not a deprecation.
-    await check(
-      "the removed /api/pulls, /api/reviews and /api/repos/:repo/reviews answer 404, not deprecated",
-      async () => {
-        // Asked with fetch, not call(): these aren't routes, so no audit should count them.
-        const gone: [string, string, unknown?][] = [
-          ["GET", `/api/pulls?state=open&repo=${R}`],
-          ["GET", `/api/reviews?state=open&repo=${R}`],
-          ["GET", `/api/repos/${R}/reviews`],
-          ["GET", `/api/repos/${R}/reviews?state=open`],
-          ["GET", `/api/repos/${R}/reviews/${rid}`],
-          ["GET", `/api/repos/${R}/reviews/999999`],
-          ["POST", `/api/repos/${R}/reviews`, { head: c1, target: "main" }],
-          ["PATCH", `/api/repos/${R}/reviews/${rid}`, { title: "x" }],
-          ["POST", `/api/repos/${R}/reviews/${rid}/comments`, { body: "x" }],
-          [
-            "POST",
-            `/api/repos/${R}/reviews/${rid}/verdicts`,
-            { verdict: "approve" },
-          ],
-          ["POST", `/api/repos/${R}/reviews/${rid}/merge`, {}],
-        ];
-        for (const [method, path, body] of gone)
-          for (const who of [rita, alice]) {
-            const r = await fetch(BASE + path, {
-              method,
-              headers: {
-                authorization: bearer(who),
-                ...(body !== undefined
-                  ? { "content-type": "application/json" }
-                  : {}),
-              },
-              body: body !== undefined ? JSON.stringify(body) : null,
-            });
-            const text = await r.text();
-            expect(
-              r.status === 404 && !r.headers.has("deprecation"),
-              `${method} ${path} as ${who.name}: ${r.status} ${r.headers.get("deprecation")} ${text.slice(0, 200)}`,
-            );
-          }
       },
     );
     await check(
@@ -1803,7 +1756,7 @@ async function main() {
       async () => {
         const pla = await mk("planless", "user");
         const org = `porg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(pla),
           body: { login: org },
         });
@@ -1852,9 +1805,13 @@ async function main() {
         const uma = await mk("uma", "user");
         const mo = await mk("orgmo", "user");
         const org = `org-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(uma),
-          body: { login: org, baseRole: "none" },
+          body: { login: org },
+        });
+        await ok("PATCH", `/api/v3/orgs/${org}`, {
+          auth: bearer(uma),
+          body: { default_repository_permission: "none" },
         });
         await ok("PUT", `/api/v3/orgs/${org}/memberships/${enc(mo.name)}`, {
           auth: bearer(uma),
@@ -1987,7 +1944,7 @@ async function main() {
         const quinn = await mk("quinn", "user");
         const ray = await mk("ray", "user");
         const org = `qorg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(quinn),
           body: { login: org },
         });
@@ -2808,8 +2765,6 @@ async function main() {
   // The conversation: @org/team mentions and GitHub-shaped comment webhooks (tests/api/conversation.ts).
   if (part("conversation"))
     await (await import("./conversation.ts")).run(helpers);
-  // A repository's own webhooks: labels, milestones, branch rules and collaborators (tests/api/repo-hooks.ts).
-  if (part("repo-hooks")) await (await import("./repo-hooks.ts")).run(helpers);
   // Retiring an agent: the four-level tree hands a worker's open work to its project lead (tests/api/retire.ts).
   if (part("retire")) await (await import("./retire.ts")).run(helpers);
   // An agent's goal: set, claimed, called and overruled (tests/api/goal.ts).
@@ -2819,9 +2774,6 @@ async function main() {
     await (await import("./agent-browser.ts")).run(helpers);
   // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
   if (part("record")) await (await import("./record.ts")).run(helpers);
-  // Conversations: issue files and database issues through one read layer, written as the caller.
-  if (part("conversations"))
-    await (await import("./conversations.ts")).run(helpers);
   // Server-side commits: POST /files and GitHub's contents writes (tests/api/files.ts).
   if (part("files")) await (await import("./files.ts")).run(helpers);
   if (part("paths")) await (await import("./path-grants.ts")).run(helpers);
@@ -2848,43 +2800,6 @@ async function main() {
   }
   // githost as the OAuth authorization server for /mcp: the owner's connector (tests/api/oauth.ts).
   if (part("oauth")) await (await import("./oauth.ts")).run(helpers);
-  // Notifications settle, through real pushes: it serves its own host with the waits a tenth of
-  // production's, since this host fires everything at once (tests/api/settle.ts).
-  if (part("settle"))
-    await check(
-      'settle: a card dragged to the top and back tells no one; left there, "you\'re next" once (own host, NOTIFY_SETTLE=0.1)',
-      async () => {
-        const r = await new Promise<{ code: number | null; out: string }>(
-          (resolve) => {
-            const c = spawn(
-              process.execPath,
-              [join(root, "tests/api/settle.ts"), "--serve"],
-              {
-                cwd: root,
-                env: {
-                  ...process.env,
-                  PORT: "",
-                  ACCEPTANCE_TOKEN,
-                  GITHOST_NOTIFY_SETTLE: "",
-                },
-                stdio: ["ignore", "pipe", "pipe"],
-              },
-            );
-            let out = "";
-            c.stdout.on("data", (d: Buffer) => (out += d));
-            c.stderr.on("data", (d: Buffer) => (out += d));
-            c.on("exit", (code) => resolve({ code, out }));
-          },
-        );
-        expect(
-          r.code === 0,
-          `settle.ts exited ${r.code}:\n${r.out
-            .split("\n")
-            .filter((l) => /PASS|FAIL|Error/.test(l))
-            .join("\n")}`,
-        );
-      },
-    );
   if (part("forks")) {
     await (await import("./forks.ts")).run(helpers);
     // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
@@ -4166,7 +4081,7 @@ async function main() {
         const nm = await mk("tgn", "user"); // in the org, not on the team
         const org = `tgorg-${R}`;
         const as = (u: Principal) => ({ auth: bearer(u) });
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           ...as(owner),
           body: { login: org },
         });

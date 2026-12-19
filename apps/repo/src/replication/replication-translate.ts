@@ -3,11 +3,11 @@
 // It reads only this repository's rows (the repository, an issue or pull request), never a call.
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
+import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as PullsChecks from "../pulls/pulls-checks.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import * as RecordSql from "../record/record-sql.ts";
 import * as Refs from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Events from "../events/events.ts";
@@ -161,11 +161,12 @@ function verdictsOf(
 const SEARCH_COMMENTS = 100;
 
 /**
- * What the Tenant's search finds words in: the body, then the comments oldest first, to
- * SEARCH_TEXT characters (never half a surrogate pair).
+ * What the Tenant's search finds words in: the body, the file an imported issue came from, so its
+ * old path still finds it, then the comments oldest first, to SEARCH_TEXT characters (never half a surrogate pair).
  */
 function searchText(sql: SqlStorage, number: number, body: string): string {
-  let text = body;
+  const path = IssuesImportSql.selectPath(sql, number);
+  let text = path === undefined ? body : body + "\n" + path;
   for (const c of IssuesSql.selectCommentBodies(sql, number, SEARCH_COMMENTS)) {
     if (text.length >= SEARCH_TEXT) break;
     text += "\n" + c;
@@ -332,11 +333,6 @@ function translate(
       // hooks read their own events, never the feed.
       if (!feedRef(event.payload["ref"])) return [];
       break;
-    // Who collaborates here is for those with a role here, and a public repository's feed is anyone's.
-    case "members.added":
-    case "members.edited":
-    case "members.removed":
-      return [];
     default:
       break;
   }
@@ -359,12 +355,7 @@ function translate(
   // restore sends that row its words as they stand now, ahead of its own.
   const wrote = Words.wrote(event);
   const words = wrote === null ? undefined : Words.written(sql, event);
-  // An issue that's a file: its title is its file's, and the Tenant keeps no entry of it.
-  const file = about ? IssuesSql.selectFilePath(sql, number) : undefined;
-  const titled =
-    file === undefined
-      ? IssuesSql.selectRow(sql, number)
-      : RecordSql.selectFileRow(sql, "record_files", file);
+  const titled = about ? IssuesSql.selectRow(sql, number) : undefined;
   const feed: Outgoing = {
     type: "feed/event",
     repoId,
@@ -380,7 +371,7 @@ function translate(
     involved: event.mentions ?? [],
     subject: { kind: event.subject.kind, id: event.subject.id },
     // The title as it stands at the event, so every row names what it's about.
-    title: about ? (titled?.title ?? null) : null,
+    title: titled?.title ?? null,
   };
   // What this event adds to the entry's people: its mentions, and a new comment's author.
   const added: Reviews.PeopleAdded = {
@@ -392,9 +383,7 @@ function translate(
   };
   const labelId = Number(event.subject.id);
   const out: Outgoing[] = about
-    ? file === undefined
-      ? [feed, review(sql, repoId, number, added)]
-      : [feed]
+    ? [feed, review(sql, repoId, number, added)]
     : event.subject.kind === "label" &&
         Number.isSafeInteger(labelId) &&
         labelId > 0

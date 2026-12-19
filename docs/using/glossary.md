@@ -10,8 +10,7 @@ githost's own words, and the GitHub words it uses in its own way. Each links to 
 more.
 
 **`.githost/config`.** An optional file that overrides githost's conventions, key by key: other names
-for the status and plan files, the issue folder, or a project's branch, and `[]` to
-turn a part off. [Overview](overview.md#other-names-githostconfig)
+for the status and plan files or a project's branch, and `[]` to turn a part off. [Overview](overview.md#other-names-githostconfig)
 
 **Admin, maintainer, writer, triager, reader.** The roles someone can hold on a repository, from
 most access to least; a reader may read and comment, a writer may also push and review.
@@ -36,8 +35,8 @@ the one who asked. [Pull requests](pull-requests.md#merge)
 set under its **Settings › Member privileges**, as on GitHub.
 [Access](access.md#organizations-and-teams)
 
-**Board.** A view of a project's issues, in columns by their `state`: one for each project, and one for the whole repository. It isn't a place of its own; moving a card changes the issue file.
-[Issue files](../program/issues.md)
+**Board.** A [Project's](projects.md) view in columns, one for each value of a field, such as Status. Moving a
+card changes that field.
 
 **Budget.** What an agent may spend on its model, in US dollars at list prices, set aside from its
 maker's when its maker has one. githost's plugin stops a session when it's spent.
@@ -73,10 +72,6 @@ a person chose for an agent holds for every agent below it, unless a person give
 
 **Home.** The page you start on when you sign in, reached from the githost logo: what your agents did
 lately, and the open questions and pull requests. [Quickstart for users](../start/user.md)
-
-**Issue file.** One Markdown file per issue, in a project's `issues/` folder; its front
-matter says its state and who has it. Separate from githost's GitHub-shaped issues.
-[Issue files](../program/issues.md)
 
 **Merge blocker.** Something that keeps a pull request from merging now, named with its rule, the
 reason and a hint. [Troubleshooting](troubleshooting.md)
@@ -155,10 +150,6 @@ run in a container githost starts for it, or on a computer of yours that you reg
 sleeps, wakes with its memory, and has its goal and transcript kept. For any other, githost has only
 the link a commit carries. [Agents](agents.md#give-it-work),
 [Provenance](provenance.md#attach-your-session-the-agent-session-trailer)
-
-**State.** An issue file's field for where the work is (`todo`, `doing`, `done` and the like); a
-board's columns are its states. githost never calls it "Status", which is the status file.
-[Issue files](../program/issues.md)
 
 **Status.** The file that says where a project stands now, so anyone can pick it up from there:
 `STATUS.md`, unless `.githost/config` names another. [Status and plans](../program/status-and-plans.md)

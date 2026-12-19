@@ -15,7 +15,6 @@ type Parsed =
 const CONVENTION: Readonly<Record<string, string>> = {
   status: "STATUS.md",
   plan: "PLAN.md",
-  issues: "issues",
 };
 
 function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
@@ -44,15 +43,6 @@ function branchOf(p: Parsed): string | null {
   return b?.includes("{name}") === true ? b : null;
 }
 
-/** An index folder as record.rs reads it: the first non-empty name, slashes trimmed; null without one. */
-function folderOf(p: Parsed, key: "issues"): string | null {
-  return (
-    listOf(p, key)
-      .map((f) => f.replace(/^\/+|\/+$/g, ""))
-      .find((f) => f !== "") ?? null
-  );
-}
-
 /** The record's `config`: what githost read from `.githost/config` (empty lists: none, or it failed). */
 function configOf(p: Parsed): Record_.Config {
   return {
@@ -61,7 +51,6 @@ function configOf(p: Parsed): Record_.Config {
     include: listOf(p, "projects.include"),
     exclude: listOf(p, "projects.exclude"),
     branch: branchOf(p),
-    issues: folderOf(p, "issues"),
   };
 }
 

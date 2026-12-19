@@ -93,7 +93,9 @@ async function run(system: System): Promise<void> {
   const oona = await system.person("oona");
   const milo = await system.person("milo");
   const org = "geo";
-  await want(201, ines.token, "POST", "/api/orgs", { login: org });
+  await want(201, ines.token, "POST", "/api/v3/admin/organizations", {
+    login: org,
+  });
   // oona an owner (GitHub's "admin") who didn't make the organization, milo a member.
   for (const [who, role] of [
     [oona, "admin"],

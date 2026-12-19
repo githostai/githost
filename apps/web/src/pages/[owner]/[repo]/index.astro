@@ -86,7 +86,7 @@ const note = flash(Astro.url);
 ---
 <Layout title={`Overview · ${repo.name}`} repo={{ name, tab: "overview", detail: header, openPulls: found.openPulls, primary: true }}>
   {own !== null ? (
-    <RecordHome repo={name} record={own.record} statusHtml={own.statusHtml} seenAt={own.seenAt} watches={own.watches} planHtml={own.planHtml} board={own.board} canWrite={viewerCan(repo, "contents:write")}>
+    <RecordHome repo={name} record={own.record} statusHtml={own.statusHtml} seenAt={own.seenAt} watches={own.watches} planHtml={own.planHtml}>
       <Fragment slot="before">
         {note !== null && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
         <ForkStanding repo={repo} fork={fork} back={back} />

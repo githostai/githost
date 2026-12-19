@@ -148,8 +148,7 @@ repository (422 otherwise); at most 10.
 {"total_count", "+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes"}}`.
 
 Bodies are Markdown. `Accept: application/vnd.github.html+json` (or `full+json`) on this read, on
-the comments list, on one comment (`GET …/issues/comments/:id`, a database comment or an issue
-file's) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
+the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
 
 #### `PATCH /api/v3/repos/:owner/:repo/issues/:number`
 
@@ -172,7 +171,7 @@ an @-mention asks the agent to look now. A working one hears it after the step i
 asleep one wakes for it ([Waking](runners.md#waking)). Naming an agent (`@owner/name`) doesn't
 mention its owner. Each mention participant of the `issue_comment` event carries `reach: "now"` when it
 was asked to look now. The comment and its every read (`GET …/comments`, `…/comments/:id`, the
-timeline, `…/conversations`) carry `reach: [{"agent", "act": "now"}]` for the agents its
+timeline) carry `reach: [{"agent", "act": "now"}]` for the agents its
 commenter asked to look now ("ines commented and asked builder-7 to look now"): the first 5 the
 body mentions are marked, and any past them hear it the same way. That's what the commenter did. What happened to the agent shows on the agent's own
 pages. Edits never wake or interrupt anyone. Without the field, a comment is as on GitHub.

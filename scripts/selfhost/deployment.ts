@@ -11,7 +11,7 @@
 // A deploy ends in many places (every `fail`, a crash), so its end is recorded as the process exits,
 // where every one of them passes. Nothing asynchronous runs then, so a child makes the calls: this file,
 // run with what to send on its standard input (a token in its arguments could be read by others).
-// A deploy killed outright records no end and stays in_progress: `--resume` finds it and ends it.
+// A deploy killed outright records no end and stays in_progress.
 import { spawnSync } from "node:child_process";
 
 /** Which deploy, and where it's recorded. */
@@ -34,9 +34,6 @@ export interface Ending {
   readonly description: string;
 }
 
-/** GitHub's limit on a status's description, and githost's. */
-const MAX_DESCRIPTION = 140;
-
 export const ENDINGS = {
   untouched: {
     state: "error",
@@ -46,6 +43,10 @@ export const ENDINGS = {
     state: "failure",
     description:
       "Stopped partway: some Workers may be on this commit, some not",
+  },
+  signIn: {
+    state: "failure",
+    description: "Live, and sign-in stopped working",
   },
   unchecked: {
     state: "failure",
@@ -60,26 +61,6 @@ export const heldEnding = (pushChecked: boolean): Ending => ({
     ? "Live. Sign-in held, and a push and MCP worked"
     : "Live. Sign-in held; pushing wasn't checked",
 });
-
-/** The end of a deploy that was rolled back, naming any Worker that stayed on it. */
-export function rolledBackEnding({
-  wentBack,
-  stayed,
-}: {
-  readonly wentBack: readonly string[];
-  readonly stayed: readonly string[];
-}): Ending {
-  const description =
-    stayed.length === 0
-      ? "Rolled back: sign-in stopped working"
-      : wentBack.length === 0
-        ? "Live, and sign-in stopped working: it couldn't be rolled back"
-        : `Sign-in stopped working. Rolled back, except ${stayed.join(", ")}, still on this commit`;
-  return {
-    state: "failure",
-    description: description.slice(0, MAX_DESCRIPTION),
-  };
-}
 
 type Answer = { readonly body: unknown } | { readonly problem: string };
 
@@ -161,16 +142,6 @@ export async function begin(t: Target): Promise<Recorded> {
         ? `deployment ${made.id} on ${t.repo}, but not that it's under way (${r.problem})`
         : `recorded on ${t.repo} as deployment ${made.id}`,
   };
-}
-
-/** The deployment a cut deploy of this commit began, for `--resume` to end; undefined when there's none. */
-export async function find(t: Target): Promise<number | undefined> {
-  const r = await call(
-    t,
-    "GET",
-    `deployments?sha=${t.sha}&environment=${t.environment}&per_page=1`,
-  );
-  return "problem" in r || !Array.isArray(r.body) ? undefined : idOf(r.body[0]);
 }
 
 /** Records how it ended, making the deployment first when the start couldn't. */

@@ -33,6 +33,7 @@ import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -41,7 +42,6 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
-import * as RecordText from "../record/record-text.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
@@ -853,7 +853,7 @@ function promoteItem(
     );
     // Either refusal below takes the new issue back with it.
     const body =
-      RecordText.numberItem(row.body, item, child.number) ??
+      IssuesChecklist.numberItem(row.body, item, child.number) ??
       invalid(name + ' has no unticked checklist item "' + item + '"');
     applyIssueEdit(
       access,
@@ -1208,8 +1208,8 @@ interface CommentPost {
   readonly number: number;
   readonly body: string;
   readonly mentions: readonly Repo.AccountId[];
-  /** Every agent it tells hears it at its next pause, and none wakes for it: a hook's. */
-  readonly waits?: boolean;
+  /** The only ones asked to look now, and everyone else hears it at their next pause: a mod's. */
+  readonly now?: readonly Repo.AccountId[];
   /** The members of the teams the comment mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
@@ -1228,7 +1228,7 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
-    const reach = IssuesReach.judgeReach(post.mentions);
+    const reach = IssuesReach.judgeReach(post.now ?? post.mentions);
     const comment = IssuesSql.insertComment(
       context.sql,
       context.entity.repoId,
@@ -1269,9 +1269,9 @@ function commentOn(
         issue: post.number,
         isPull: row.isPull !== 0,
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
-        // One "send" for everyone when it waits, whomever it mentions.
-        ...(post.waits === true
-          ? { reach: "send" }
+        // A mod's says how everyone else does too.
+        ...(post.now !== undefined
+          ? { reach: IssuesReach.waitingReach(reach) }
           : told === undefined
             ? {}
             : { reach: told }),

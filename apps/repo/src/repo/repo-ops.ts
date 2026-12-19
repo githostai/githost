@@ -24,7 +24,6 @@ import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import * as RecordSql from "../record/record-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
@@ -199,7 +198,6 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     inside: answer.inside,
     ...(answer.visitor === true ? { visitor: true } : {}),
     record: RecordSql.hasRecord(sql),
-    issueFiles: RecordOps.keepsIssueFiles(sql),
     usage,
     ...sourceOf(sql, entity.parentId),
   };

@@ -449,7 +449,6 @@ describe("Repo shell", () => {
     expect(owner).toMatchObject({
       inside: true,
       record: false,
-      issueFiles: false,
     });
     expect(owner.usage?.warnings).toEqual([{ limit: "storage", level: 80 }]);
     // A reader by grant is inside; someone reading only because it's public isn't; neither sees usage.
