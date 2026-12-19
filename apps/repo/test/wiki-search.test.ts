@@ -31,6 +31,10 @@ interface World {
   fail: CodeAction | undefined;
   visibility: "public" | "private";
   tip: string;
+  /** What the wiki handed its repository, call by call. */
+  readonly shared: Wiki.Shared[];
+  /** Whether the repository refuses what it's handed. */
+  refuseShare: boolean;
 }
 
 const domain = (w: World): DurableObjectStub<RepoDomain> =>
@@ -86,6 +90,8 @@ async function wiki(): Promise<World> {
     fail: undefined,
     visibility: "public",
     tip: ZERO_OID,
+    shared: [],
+    refuseShare: false,
   };
   const parentId = w.wikiId + 100_000;
   const name = "searched" + String(w.wikiId) + ".wiki";
@@ -109,6 +115,12 @@ async function wiki(): Promise<World> {
         construct: () => Promise.reject(new Error("unexpected construct")),
         sync: () => Promise.reject(new Error("unexpected sync")),
         purge: () => Promise.reject(new Error("unexpected purge")),
+        share: async (to, s) => {
+          if (to !== parentId)
+            throw new Error("shared with another repository");
+          if (w.refuseShare) throw new Error("refused, by this test");
+          w.shared.push(s);
+        },
         state: async () => ({
           parentId,
           version: 1,
@@ -404,6 +416,7 @@ describe("a wiki's search", () => {
     const measured = (): Promise<{
       read: number;
       written: number;
+      changed: number;
       done: boolean;
     }> =>
       runInDurableObject(domain(w), async (instance: RepoDomain) => {
@@ -420,10 +433,15 @@ describe("a wiki's search", () => {
             };
           },
         });
+        // FTS5's own writes to its tables are in no cursor's count: total_changes() has them.
+        const changes = (): number =>
+          c.sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
+        const before = changes();
         const done = await WikiIndexOps.step({ ...c, sql });
         return {
           read: cursors.reduce((n, k) => n + k.rowsRead, 0),
           written: cursors.reduce((n, k) => n + k.rowsWritten, 0),
+          changed: changes() - before,
           done,
         };
       });
@@ -439,16 +457,50 @@ describe("a wiki's search", () => {
     );
     expect(first.done).toBe(false);
     expect(rest.map((s) => s.done)).toEqual([false, false, true]);
-    // A step reads a row for each page indexed already, and writes about 3 a page it indexes (its row
-    // and the index's): 9 read and 300 written for the first 100 of these, on GitHub's machines.
+    // A step reads a row for each page indexed already, and writes about 5 a page it indexes (its row,
+    // the index's, and its mark to hand its repository): 9 read and 500 written for the first 100 of
+    // these, on GitHub's machines (300 before the marks).
     expect(first.read).toBeLessThan(100);
-    expect(first.written).toBeLessThan(100 * 4);
+    expect(first.written).toBeLessThan(100 * 6);
     // Two pages changed: a row read for each page there, and only those two rewritten.
     expect(two.done).toBe(true);
     expect(two.read).toBeLessThan(400 + 200);
     expect(two.written).toBeLessThan(400);
     // Nothing moved: the tip and the index's own row, and nothing written.
-    expect(idle).toEqual({ read: 3, written: 0, done: true });
+    expect(idle).toEqual({ read: 3, written: 0, changed: 0, done: true });
+  });
+
+  it("writes a long page's words in few rows: 100 pages of 16 KiB in one step", async () => {
+    const w = await wiki();
+    await commit(
+      w,
+      Object.fromEntries(
+        Array.from({ length: 100 }, (_, i) => [
+          "Long-" + String(i) + ".md",
+          Array.from(
+            { length: 1_700 },
+            (_, j) => "w" + String(i) + "x" + String(j),
+          ).join(" ") + "\n",
+        ]),
+      ),
+    );
+    const changed = await runInDurableObject(
+      domain(w),
+      async (instance: RepoDomain) => {
+        const c = instance.initContext();
+        if (c === undefined) throw new Error("not constructed");
+        const n = (): number =>
+          c.sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
+        const before = n();
+        expect(await WikiIndexOps.step(c)).toBe(true);
+        return n() - before;
+      },
+    );
+    console.log(
+      "wiki index rows, 100 pages of 16 KiB: " + JSON.stringify({ changed }),
+    );
+    // About 10 rows a page at FTS5's page size of 64,000 (0002-page-size.sql); about 60 at its default.
+    expect(changed).toBeLessThan(100 * 20);
   });
 
   it("finds a page too long to index by its title", async () => {
@@ -561,5 +613,78 @@ describe("a page's lines", () => {
       ok: true,
       match: '(("a b")) OR (("title:c"))',
     });
+  });
+});
+
+describe("pages handed to the repository for searches across wikis", () => {
+  /** One wiki/share, as the queue runs it, and whether another is queued. */
+  async function share(w: World): Promise<boolean> {
+    return runInDurableObject(domain(w), async (instance: RepoDomain) => {
+      const c = instance.initContext();
+      if (c === undefined) throw new Error("not constructed");
+      // As the queue runs it: the message it runs is gone first.
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'wiki/share'");
+      await WikiIndexOps.share(c);
+      return (
+        c.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'wiki/share'")
+          .toArray().length > 0
+      );
+    });
+  }
+  const sent = (w: World): string[] =>
+    w.shared
+      .flatMap((s) => s.pages)
+      .map((p) => (p.page === null ? "-" : "+") + p.path);
+
+  it("hands over each page that changed or went, once, and tries again after a refusal", async () => {
+    const w = await wiki();
+    await commit(w, { "Home.md": "# Home\nDeploying", "Old.md": "old words" });
+    await search(w, "deploying");
+    expect(await share(w)).toBe(false);
+    expect(sent(w).sort()).toEqual(["+Home.md", "+Old.md"]);
+    expect(w.shared[0]?.wikiId).toBe(w.wikiId);
+    const home = w.shared[0]?.pages.find((p) => p.path === "Home.md")?.page;
+    expect(home).toMatchObject({
+      title: "Home",
+      updatedAt: null,
+      updatedBy: null,
+    });
+    expect(home?.text).toContain("Deploying");
+    // Nothing changed: nothing to send.
+    w.shared.length = 0;
+    expect(await share(w)).toBe(false);
+    expect(w.shared).toEqual([]);
+    // One page changes and one goes; a refusal keeps both for the next try, a minute on.
+    await commit(w, { "Home.md": "# Home\nReleasing" });
+    await search(w, "releasing");
+    w.refuseShare = true;
+    expect(await share(w)).toBe(true);
+    expect(w.shared).toEqual([]);
+    w.refuseShare = false;
+    await share(w);
+    expect(sent(w).sort()).toEqual(["+Home.md", "-Old.md"]);
+    expect(
+      w.shared[0]?.pages.find((p) => p.path === "Home.md")?.page?.text,
+    ).toContain("Releasing");
+  });
+
+  it("hands over a large wiki twenty pages a call, queuing the next", async () => {
+    const w = await wiki();
+    await commit(
+      w,
+      Object.fromEntries(
+        Array.from({ length: 45 }, (_, i) => [
+          "P" + String(i) + ".md",
+          "page " + String(i),
+        ]),
+      ),
+    );
+    await search(w, "page");
+    expect(await share(w)).toBe(true);
+    expect(await share(w)).toBe(true);
+    expect(await share(w)).toBe(false);
+    expect(w.shared.map((s) => s.pages.length)).toEqual([20, 20, 5]);
+    expect(new Set(sent(w)).size).toBe(45);
   });
 });

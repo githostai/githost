@@ -7,6 +7,7 @@
 import type * as Shapes from "@githost/github-shapes/notifications";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
 import type { StandIn } from "@githost/directory/read";
+import type * as Inbound from "@githost/lib/inbound";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { Role } from "../repo/actions.ts";
 
@@ -46,6 +47,11 @@ interface ActorRef {
    * they may ask whether it was read. Absent for anyone else's line.
    */
   readonly above?: readonly number[];
+  /**
+   * The program a person's message was sent through: their token's name, "mona via agent-programs"
+   * (githost#112), as it was then. Absent for anything a person did themselves, and for an agent's.
+   */
+  readonly via?: string;
 }
 
 type SubjectType =
@@ -163,6 +169,8 @@ type Change =
   | ({ readonly kind: "referenced" } & Referenced)
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
+  /** Workflow runs here wait for approval. */
+  | { readonly kind: "approval_requested" }
   | { readonly kind: "comments"; readonly count: number }
   | { readonly kind: "mentioned" }
   /**
@@ -250,6 +258,12 @@ interface Delivery {
   readonly state: SlotState | null;
   /** The actor's own change: a look at the subject, never a notification. */
   readonly look: boolean;
+  /**
+   * The words of something already told were edited or deleted: each facet in `state.now` replaces the
+   * one held under its name ("" takes it back), wherever this Inbox keeps it. It tells nobody
+   * anything: a facet that isn't held is left alone, and nothing rings.
+   */
+  readonly rewrite?: boolean | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -613,6 +627,10 @@ type WakeMessage =
       readonly agentId: number;
       /** ≤ 100 ids. */
       readonly authors: readonly number[];
+      /** What its first author wrote that waits (lib's Inbound.WakeMessage, as `asked` is). */
+      readonly from?: Inbound.WakeFrom | undefined;
+      /** The newest its owner, or someone in its chain, addressed to it. */
+      readonly asked?: Inbound.WakeAsked | undefined;
       readonly reasons: readonly string[];
       readonly at: number;
     }
@@ -693,6 +711,8 @@ interface MessageBody {
 
 interface MessageAnswer {
   readonly messageId: string;
+  /** It may not be read right away: to an agent, from outside its tree. Absent otherwise. */
+  readonly uncertain?: true;
   /** Who has it, where the recipient is a retired agent; absent when the recipient does. */
   readonly to?: StandIn;
   /** Sent while the sender's other acts are refused (held-ops.ts): what it can't do, and why. */
@@ -718,11 +738,14 @@ interface MessageState {
   readonly readAt?: number | null;
 }
 
-/** Who sends a message, as their credential says. */
+/**
+ * Who sends a message, as their credential says, and the program a person sent it through (lib's
+ * viaOf), if any.
+ */
 type Sender = Pick<
   ClaimsPrincipal,
   "kind" | "id" | "login" | "owner" | "chain" | "session"
->;
+> & { readonly via?: string | undefined };
 
 /** `POST /forwarded/deliveries`: what was addressed to a retired agent, for who stands in for it. */
 interface ForwardedDeliveries {

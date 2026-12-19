@@ -148,6 +148,12 @@ async function routeForks(
         );
       return json(await ForksOps.readersOf(access.context, readers, branch));
     }
+    case "/forks/upstream": {
+      const branch = url.searchParams.get("branch");
+      if (branch === null || branch === "")
+        return Parse.contract("branch is required");
+      return json(await ForksUpstream.standing(access, branch));
+    }
     case "/forks/merge-upstream": {
       const body = await readObject(request);
       const branch = body["branch"];
@@ -161,6 +167,7 @@ async function routeForks(
       const packs = body["packs"] ?? [];
       const live = body["live"];
       const seq = body["seq"];
+      const pulls = body["pulls"];
       // Who did it: null when not known (a head-gone queued before it was kept).
       const by = (body["by"] ?? null) === null ? null : actorOf(body["by"]);
       if (
@@ -169,11 +176,25 @@ async function routeForks(
         typeof live !== "boolean" ||
         typeof seq !== "number" ||
         !Number.isSafeInteger(seq) ||
-        by === undefined
+        by === undefined ||
+        (pulls !== undefined && pulls !== false)
       )
-        return Parse.contract("head-gone takes {head, live, seq, packs?, by?}");
+        return Parse.contract(
+          "head-gone takes {head, live, seq, packs?, by?, pulls?: false}",
+        );
       return json(
-        ForksOps.headGone(access, { head, live, seq, packs, by }, now),
+        ForksOps.headGone(
+          access,
+          {
+            head,
+            live,
+            seq,
+            packs,
+            by,
+            ...(pulls === false ? { pulls } : {}),
+          },
+          now,
+        ),
       );
     }
     case "/forks/synchronized": {

@@ -61,7 +61,8 @@ export default {
         batch.retryAll();
     }
   },
-  // resources.ts `crons`: the sweep of abandoned joins, and a page of expired device grants.
+  // resources.ts `crons`: the sweep of abandoned joins, a page of expired device grants, and the next
+  // pages of the role rules' comparison, last, so nothing waits on it.
   async scheduled(_controller, env): Promise<void> {
     const now = Date.now();
     const freed = await sweepJoins(env, now);

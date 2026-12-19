@@ -230,10 +230,86 @@ function mayCall(
 
 // ---- Routes at the agent
 
-/** GET /goal (whoever may read its sessions). */
+/**
+ * GET /goal: whoever may read its sessions reads it whole, the brief as readsBrief says. Anyone else
+ * in the organization that owns it (a member, or another of its agents whose person is still one)
+ * reads the sentence alone, as it reads the agent's status on the organization's Agents tab: no
+ * brief, which is for its chain, and no issue, claim or last call, which may be about a repository
+ * it doesn't read. Everyone else, 404.
+ */
 async function read(access: Account.ContextAccess): Promise<Goal.View> {
-  await SessionOps.requireReader(access);
-  return viewFor(access);
+  if (await SessionOps.isReader(access)) return viewFor(access);
+  if (!(await isColleague(access)))
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  const { goal } = viewFor(access);
+  return {
+    goal:
+      goal === null
+        ? null
+        : {
+            ...goal,
+            sentence: sentenceBeyond(goal.sentence, goal.issue),
+            body: null,
+            issue: null,
+            claim: null,
+          },
+    lastCall: null,
+    mayCall: false,
+  };
+}
+
+/**
+ * A goal's sentence for someone who isn't told its issue: without the issue's reference where the
+ * sentence is that reference or starts with it (a goal set as an issue alone, or by assigning one, has
+ * it for its sentence), so a repository they may not read isn't named to them; null when nothing else
+ * is left. Words someone wrote that mention a repository elsewhere stay as written.
+ */
+function sentenceBeyond(
+  sentence: string | null,
+  issue: Goal.Issue | null,
+): string | null {
+  if (sentence === null || issue === null) return sentence;
+  const ref = Session.goalKey(
+    "number" in issue
+      ? { repo: issue.repository, number: issue.number }
+      : { repo: issue.repository, path: issue.path },
+  ).toLowerCase();
+  const said = sentence.trim();
+  if (!said.toLowerCase().startsWith(ref)) return sentence;
+  const rest = said.slice(ref.length);
+  // `owner/name#3` doesn't lead `owner/name#34`, nor `owner/name:a.md` lead `owner/name:a.md.bak`.
+  if (rest !== "" && !/^[\s:;,.!?)\]—–-]/.test(rest)) return sentence;
+  const words = rest.replace(/^[\s:;,.!?)\]—–-]+/, "").trim();
+  return words === "" ? null : words;
+}
+
+/**
+ * Whether the caller is in the organization that owns this agent: a person who is a member of it, or
+ * one of its agents whose person is (1 call to its Tenant, none for anyone else). A token narrowed to
+ * some repositories isn't, as it reads no agent's statuses at the agent's home.
+ */
+async function isColleague(access: Account.ContextAccess): Promise<boolean> {
+  const { entity } = access.context;
+  const p = AccountOps.principalOf(access);
+  if (
+    entity.type !== "Bot" ||
+    p === undefined ||
+    (p.token !== null && p.token.repos !== "all")
+  )
+    return false;
+  const person =
+    p.kind === "agent"
+      ? p.owner === entity.ownerId
+        ? p.chain.find((id) => !isAgentId(id))
+        : undefined
+      : p.id;
+  if (person === undefined) return false;
+  return (await AccountOps.orgStandingOf(access, entity.ownerId, person))
+    .member;
 }
 
 function viewFor(access: Account.ContextAccess): Goal.View {

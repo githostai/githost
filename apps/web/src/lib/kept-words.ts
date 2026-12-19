@@ -16,7 +16,9 @@ export const PROSE: ReadonlySet<string> = new Set([
   "message",
   "note",
   "readme",
+  "reason",
   "requests",
+  "sentence",
   "text",
   "why",
 ]);
@@ -30,6 +32,7 @@ export const KEPT_AS = "kept_as";
 export const NOT_PROSE: ReadonlySet<string> = new Set([
   "domains",
   "hosts",
+  "options",
   "paths",
   "patterns",
   "repos",

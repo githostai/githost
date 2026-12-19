@@ -53,13 +53,13 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S(
     "changeBlockedBy",
-    2,
-    "Repo POST or DELETE /issues/:n/dependencies/blocked_by, names",
+    4,
+    "Repo POST or DELETE /issues/:n/dependencies/blocked_by, names; for a blocker in another repository, its end's PUT …/dependencies-elsewhere, the blocked end's, and the first undone if the second refuses",
   ),
   S(
     "changeSubIssues",
-    2,
-    "Repo POST /issues/:n/sub_issues, DELETE …/sub_issue or PATCH …/sub_issues/priority, names",
+    4,
+    "Repo POST /issues/:n/sub_issues, DELETE …/sub_issue or PATCH …/sub_issues/priority, names; for a sub-issue in another repository, its end's PUT …/parent-elsewhere, the parent's POST …/sub-issues-elsewhere, and the first undone if the second refuses",
   ),
   S("commentsLast", 2, "Repo GET /issues/:n/comments?last=, names"),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
@@ -148,6 +148,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S("deleteIssueComment", 1, "Repo DELETE /issues/comments/:id"),
   S("addLabelsToLabelable", 2, "Repo POST /issues/:n/labels, names"),
+  S(
+    "lockLockable",
+    3,
+    "Repo PUT or DELETE /issues/:n/lock, GET /issues/:n, names",
+  ),
   // Read, then replace: one PATCH whatever the number of labels removed.
   S(
     "removeLabelsFromLabelable",
@@ -437,6 +442,8 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   // An item's issue or pull request is the facts it copied, what a board shows, with no read; its
   // body isn't among them (PAGE_CALLS).
   ["ProjectV2Item.content", ["issue", "itemContent"]],
+  // A Linked pull requests value: each pull's number, title and state as its Repo last told them.
+  ["ProjectV2ItemFieldPullRequestValue.pullRequests", ["linkedPull"]],
   // The Projects an issue is an item of, as its Repo keeps them (issueProjectItems).
   ["Issue.projectItems", ["projectMembership"]],
   ["PullRequest.projectItems", ["projectMembership"]],
@@ -490,6 +497,8 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.updateIssueComment", "updateIssueComment"],
   ["Mutation.deleteIssueComment", "deleteIssueComment"],
   ["Mutation.addLabelsToLabelable", "addLabelsToLabelable"],
+  ["Mutation.lockLockable", "lockLockable"],
+  ["Mutation.unlockLockable", "lockLockable"],
   ["Mutation.removeLabelsFromLabelable", "removeLabelsFromLabelable"],
   ["Mutation.replaceActorsForAssignable", "replaceActorsForAssignable"],
   ["Mutation.reopenPullRequest", "reopenPullRequest"],
@@ -568,9 +577,11 @@ const ZERO_FREE: ReadonlyMap<string, string> = new Map([
  * Fields a level answers in place of the one NEEDS names: an issue reached as a parent or a
  * sub-issue (`issueHead`) has its title and state from issueFamily, and loads `issue` only for more.
  */
-const NEEDED_UNLESS: ReadonlyMap<string, string> = new Map(
-  fields("Issue", "title state closed stateReason", "issueHead"),
-);
+const NEEDED_UNLESS: ReadonlyMap<string, string> = new Map([
+  ...fields("Issue", "title state closed stateReason", "issueHead"),
+  // A Project item's linked pull requests are what its Repo last told of them (linkedPull).
+  ...fields("PullRequest", "title state closed merged isDraft", "linkedPull"),
+]);
 
 /**
  * What `gh pr status` asks of each pull in a list: the list's own read answers them all at once

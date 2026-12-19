@@ -144,6 +144,11 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.endSession(access, ref);
   },
+  "GET /apps/:appId": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.getApp(access, ref, 4242);
+  },
   "GET /tokens": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -579,6 +584,8 @@ const CALLS = {
     const ref = refOf(f);
     return RunnerClient.verifyRunner(access, ref);
   },
+  "POST /runner/leave": (f: AnyFixture, sent: Sent[]) =>
+    RunnerClient.leaveRunner(account(f, sent), refOf(f)),
   "POST /runner/container": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.verifyContainer(account(f, sent), refOf(f)),
   "POST /codespaces/claim": (
@@ -601,6 +608,8 @@ const CALLS = {
   ) => ClaudeClient.loginStanding(account(f, sent), refOf(f), f.body),
   "DELETE /claude-login/old": (f: AnyFixture, sent: Sent[]) =>
     ClaudeClient.forgetOldLogin(account(f, sent), refOf(f)),
+  "GET /claude": (f: AnyFixture, sent: Sent[]) =>
+    ClaudeClient.here(account(f, sent), refOf(f)),
   "POST /claude/spend": (f: AnyFixture, sent: Sent[]) =>
     ClaudeClient.spend(account(f, sent), refOf(f)),
   "POST /runners/pick": (

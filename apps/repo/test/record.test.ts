@@ -27,9 +27,11 @@ import * as RecordGuide from "../src/record/record-guide.ts";
 import * as RecordCounts from "../src/record/record-counts.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
+import * as NotifyActor from "../src/notify/notify-actor.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as RecordCredit from "../src/record/record-credit.ts";
 import * as RecordNumbers from "../src/record/record-numbers.ts";
+import * as RecordGridRead from "../src/record/record-grid-read.ts";
 import * as RecordOps from "../src/record/record-ops.ts";
 import * as RecordSchema from "../src/record/record-schema.ts";
 import * as RecordSql from "../src/record/record-sql.ts";
@@ -40,6 +42,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { OWNER, T0, queued, withCollab } from "./fixtures/collab-world.ts";
 import { recorded } from "../src/repo/acting.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 const ZERO = "0".repeat(40);
 const A = "a".repeat(40);
@@ -1438,6 +1441,22 @@ describe("record: whose words a file is", () => {
       expect(now).toEqual([3, 3, 3, 3, 11, 3, 11, 12]);
     }));
 });
+/** Run the pages of an item's people that wait on the queue (notify-actor.ts), as its alarm would. */
+async function tellPages(access: Repo.ContextAccess): Promise<void> {
+  for (;;) {
+    const rows = access.context.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'notify/participant-page' RETURNING payload",
+      )
+      .toArray();
+    if (rows.length === 0) return;
+    for (const r of rows)
+      await NotifyActor.receive(
+        access,
+        JSON.parse(r.payload) as NotifyActor.Message,
+      );
+  }
+}
 
 describe("record: whom a diff tells", () => {
   const DIRECTORY: Record<string, number> = {
@@ -1495,12 +1514,12 @@ describe("record: whom a diff tells", () => {
       push(access, ZERO, A, T0);
       pushedBy(access, { [B]: 7, [P]: 11 });
       for (let i = 0; i < 4; i += 1) await RecordOps.compute(access, T0 + i);
-      return access.context.sql
-        .exec<{ event: string }>(
-          "SELECT event FROM replication_out WHERE dest LIKE ? AND event LIKE '%inbox/delivery%' ORDER BY seq",
-          `inbox:${String(AGENT_IDS + 5)}%`,
+      return ReplicationOps.pending(access.context)
+        .filter(
+          (r) =>
+            r.dest === `inbox:${String(AGENT_IDS + 5)}` &&
+            r.event.includes("inbox/delivery"),
         )
-        .toArray()
         .map((r) => {
           const { delivery: d } = JSON.parse(r.event) as {
             delivery: Inbox.Delivery;
@@ -2016,13 +2035,12 @@ describe("record: whom a diff tells", () => {
         access,
         Object.fromEntries(shas.map((sha, i) => [sha, i === 0 ? 7 : 12])),
       );
-      for (let i = 0; i <= steps.length; i += 1)
+      for (let i = 0; i <= steps.length; i += 1) {
         await RecordOps.compute(access, T0 + i);
-      return access.context.sql
-        .exec<{ dest: string; event: string }>(
-          "SELECT dest, event FROM replication_out WHERE event LIKE '%inbox/delivery%' ORDER BY seq",
-        )
-        .toArray()
+        await tellPages(access);
+      }
+      return ReplicationOps.pending(access.context)
+        .filter((r) => r.event.includes("inbox/delivery"))
         .map((r) => {
           const { delivery: d } = JSON.parse(r.event) as {
             delivery: Inbox.Delivery;
@@ -2048,23 +2066,98 @@ describe("record: whom a diff tells", () => {
       { comments: "0", [said]: "" },
       { comments: "1", [said]: words },
     ];
-    const deleted = [
-      { comments: "1", [said]: "" },
-      { comments: "0", [said]: "" },
-    ];
+    const deleted = [{ comments: "1" }, { comments: "0" }];
+    // Its words go by themselves, to whoever may hold them: nobody's news.
+    const unsaid = [null, { [said]: "" }, { [said]: "" }];
     expect(out.filter(([id]) => id === "13")).toEqual([
       // Assigned, and the only card in its column.
       ["13", "assign", { assigned: "0" }, { assigned: "1" }],
       ["13", "comment", ...posted],
       ["13", "comment", ...deleted],
+      ["13", ...unsaid],
       ["13", "assign", { assigned: "1" }, { assigned: "0" }],
     ]);
     // Its filer: the same comment and its undoing, then the goal, closed with nobody on it.
     expect(out.filter(([id]) => id === "7")).toEqual([
       ["7", "comment", ...posted],
       ["7", "comment", ...deleted],
+      ["7", ...unsaid],
       ["7", "goal_closed", { state: "open" }, { state: "closed" }],
     ]);
+  });
+
+  it("sends a file comment's edited words to whoever may hold the old ones, and takes them back from whom it names no more", async () => {
+    const CAROL = "12+carol@noreply.127.0.0.1";
+    const C = "c".repeat(40);
+    const D = "d".repeat(40);
+    const reply = (sha: string, body: string): CodeRecordFile => ({
+      path: "issues/wrap/reply.md",
+      project: "",
+      kind: "comment",
+      issue: "issues/wrap.md",
+      title: "",
+      front: {},
+      body,
+      body_truncated: false,
+      oid: sha,
+      added_by: commit(C, SECOND, CAROL),
+      changed_by: commit(sha, SECOND, CAROL),
+    });
+    const out = await withCollab(async (plain) => {
+      const access = withEngine(
+        plain,
+        scripted(
+          [
+            full(A, index(A, [])),
+            full(
+              B,
+              index(
+                B,
+                [
+                  issue("issues/wrap.md", {
+                    front: { state: "todo", assignees: [] },
+                    added_by: commit(B, SECOND),
+                    changed_by: commit(B, SECOND),
+                  }),
+                ],
+                "diff",
+              ),
+            ),
+            full(C, index(C, [reply(C, "@dave the old secret")], "diff")),
+            full(D, index(D, [reply(D, "Never mind.")], "diff")),
+          ],
+          [],
+        ),
+        directory,
+      );
+      push(access, ZERO, A, T0);
+      // Alice (7) filed it; Carol (12) pushed the reply and its edit.
+      pushedBy(access, { [B]: 7, [C]: 12, [D]: 12 });
+      for (let i = 0; i < 4; i += 1) await RecordOps.compute(access, T0 + i);
+      await tellPages(access);
+      return ReplicationOps.pending(access.context)
+        .filter((r) => r.event.includes("inbox/delivery"))
+        .flatMap((r) => {
+          const { delivery: d } = JSON.parse(r.event) as {
+            delivery: Inbox.Delivery;
+          };
+          if (d.rewrite !== true) return [];
+          return [
+            [
+              Number(/^inbox:(\d+)/.exec(r.dest)?.[1]),
+              Object.values(d.state?.now ?? {}).map((v) =>
+                v === "" ? "" : (JSON.parse(v) as { words: string }).words,
+              ),
+            ],
+          ];
+        });
+    });
+    // Its filer and its author; then Dave, whom only the old words named.
+    expect(Object.fromEntries(out)).toEqual({
+      7: ["Never mind."],
+      12: ["Never mind."],
+      13: [""],
+    });
   });
 
   it("tells whom an issue file newly names (an edit only whom it adds), its new assignees, and a comment's issue's people", async () => {
@@ -2184,11 +2277,8 @@ describe("record: whom a diff tells", () => {
           )
           .toArray()
           .map((r) => (JSON.parse(r.payload) as { tell: unknown }).tell),
-        delivered: sql
-          .exec<{ dest: string; event: string }>(
-            "SELECT dest, event FROM replication_out WHERE event LIKE '%inbox/delivery%' ORDER BY seq",
-          )
-          .toArray()
+        delivered: ReplicationOps.pending(access.context)
+          .filter((r) => r.event.includes("inbox/delivery"))
           .map((r) => {
             const d = (
               JSON.parse(r.event) as {
@@ -2227,14 +2317,12 @@ describe("record: whom a diff tells", () => {
     ]);
     // Carol hears Erin's comment, as on GitHub (her only `comment`); Erin doesn't hear her own.
     expect(
-      out.delivered.filter(
-        (d) => String(d[0]).startsWith("inbox:12@") && d[1] === "comment",
-      ).length,
+      out.delivered.filter((d) => d[0] === "inbox:12" && d[1] === "comment")
+        .length,
     ).toBe(1);
     expect(
-      out.delivered.filter(
-        (d) => String(d[0]).startsWith("inbox:14@") && d[1] === "comment",
-      ).length,
+      out.delivered.filter((d) => d[0] === "inbox:14" && d[1] === "comment")
+        .length,
     ).toBe(0);
     expect(out.delivered[0]).toEqual([
       expect.stringContaining("90"),
@@ -3008,6 +3096,83 @@ describe("record: the board", () => {
         ["issues/b.md", null, null, {}],
       ],
     );
+  });
+
+  it("reads the board once for the Projects grid: files and numbered issues, states, sums, parents and children", async () => {
+    const fields: CodeRecordFile = {
+      ...schemaFile,
+      body:
+        "type: object\n" +
+        "x-githost:\n" +
+        "  columns:\n" +
+        "    doing: {color: yellow, limit: 2}\n" +
+        "properties:\n" +
+        "  state:\n    enum: [todo, doing, done]\n" +
+        "  estimate:\n    type: number\n",
+    };
+    const out = await withCollab(async (plain) => {
+      const cards = [
+        fields,
+        card("issues/a.md", "Wrap the header", {
+          state: "doing",
+          estimate: "2.5",
+          assignees: ["ines"],
+          due: "2026-12-20",
+        }),
+        card("issues/b.md", "Fix the footer", {
+          state: "Closed",
+          estimate: "lots",
+          parent: "a.md",
+        }),
+        card("issues/c.md", "Draw the icon", { state: "todo", parent: "a.md" }),
+      ];
+      const access = withEngine(
+        plain,
+        scripted([full(A, index(A, cards))], []),
+      );
+      push(access, ZERO, A, T0);
+      await RecordOps.compute(access, T0);
+      const { sql } = access.context;
+      const n = IssuesSql.allocateNumber(sql, "issue", null, T0);
+      sql.exec(
+        "INSERT INTO issues (number, title, author_id, author_relation, created_at, updated_at) VALUES (?, 'Reported here', 1, 'owner', ?, ?)",
+        n,
+        T0,
+        T0,
+      );
+      sql.exec(
+        "INSERT INTO issue_assignees (number, account_id, act) VALUES (?, 7, 0)",
+        n,
+      );
+      const read = RecordGridRead.readCards(sql, "", "issues");
+      return {
+        ids: RecordGridRead.accountIds(read),
+        facts: RecordGridRead.factsOf(read, new Map([[7, "mona"]])),
+        truncated: read.truncated,
+      };
+    });
+    expect(out.ids).toEqual([7]);
+    expect(out.truncated).toBe(false);
+    const by = new Map(out.facts.map((f) => [f.title, f]));
+    expect(by.get("Wrap the header")).toMatchObject({
+      state: "doing",
+      assignees: ["ines"],
+      due: "2026-12-20",
+      numbers: { estimate: 2.5 },
+      parent: null,
+      children: { total: 2, closed: 1 },
+    });
+    // GitHub's closed is the schema's closed column; a number field that isn't one isn't summed.
+    expect(by.get("Fix the footer")).toMatchObject({
+      state: "done",
+      numbers: {},
+    });
+    expect(by.get("Fix the footer")?.parent?.title).toBe("Wrap the header");
+    expect(by.get("Reported here")).toMatchObject({
+      assignees: ["mona"],
+      children: null,
+    });
+    expect(out.facts.every((f) => f.number !== null)).toBe(true);
   });
 
   it("filters by a view's query within the board's read, sums what matched, and says what it didn't apply", async () => {

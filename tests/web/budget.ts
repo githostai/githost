@@ -87,6 +87,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tree/[...path].ts": 5,
   "[owner]/[repo]/edit.astro": 10, // the repository (2), then the branch's tip and the file (2); a post saves instead (1) and asks who else did when the edits overlap (1); a preview renders (≤3); plus the shell's fixed calls
   "[owner]/[repo]/upload.astro": 12, // the repository (2), then the branch's tip and the folder (2); a post reads the folder as it was opened (1) and commits (1), and only when it's refused the tip and folder again (2) and who changed the file meanwhile (1); plus the shell's fixed calls
+  "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2
   "[owner]/[repo]/agents.astro": 8, // the repository (2), what agents said and their merged pull requests (2), the names (1), what the words point to (1), plus the shell's 2
   "[owner]/[repo]/branches.astro": 12, // 6 with the deleted branches (…/archived-refs?deleted=1); a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 6, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
@@ -101,7 +102,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/commit/[oid].astro": 11, // +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
   "[owner]/[repo]/commits.astro": 9, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 9, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls
-  "[owner]/[repo]/index.astro": 15, // the Overview: who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the status-and-projects summary, the status rendered, the read marker, the watches, plus the shell's fixed calls (was 10, when a root was one or the other)
+  "[owner]/[repo]/index.astro": 18, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the status-and-projects summary, the status rendered, the read marker, the watches, plus the shell's fixed calls (was 10, when a root was one or the other)
   "[owner]/[repo]/record/[...path].astro": 3, // where the Record tab's pages were: a 301, past the shell's fixed calls
   // The Projects tab (lib/projects/repo-projects.ts): the repository's linked Projects. The shell's 2,
   // the repository (2), the caller's standing with its owner (1, signed in and not the owner: whether
@@ -110,9 +111,10 @@ export const CEILINGS: Record<string, number> = {
   // and, for a writer, the owner's Projects Link a project offers (1): 8 whatever the number linked.
   // A link that's refused draws the page after its write (+1); one that's made redirects first. New
   // project makes the Project at the owner's Tenant (1) and links it (1), then redirects to it before
-  // any read (6); refused, the page after the make (+1). The
+  // any read (6); refused, the page after the make (+1). An organization's templates, for New project
+  // (1). The
   // board's old posts and view keys here redirect (307, 301) to /projects/board before any read.
-  "[owner]/[repo]/projects/index.astro": 9,
+  "[owner]/[repo]/projects/index.astro": 10,
   "[owner]/[repo]/projects/[...path].astro": 11, // a project's board (9, below), or its overview: repo, its record summary (one Repo DO read), the status rendered, the read marker, the watches, its plan rendered, its board, plus the shell's fixed calls
   // An issue file (…/issues/<path>.md): repo, its conversation, who has worked here (whose agent a bare
   // assignee is), the file rendered, what agents said they're on about it (1) and their names (1, when
@@ -164,10 +166,14 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/mirror.astro": 9, // the mirror, then the keys and the names (or, with none, the keys to choose from), plus the shell's; a change one more
   "[owner]/[repo]/settings/keys/new.astro": 6, // a save, and the list once more when its name is taken
   "[owner]/[repo]/settings/keys/[number].astro": 10, // the key and its names; giving it, the agent by login and the write; and once that's refused, the agents to choose from and their names
+  "[owner]/[repo]/fork.astro": 13, // the repository (2), the owners you may fork into (2), and making it: rest's createFork (7), plus the shell's
+  "[owner]/[repo]/forks.astro": 8, // the repository (2) and a page of its forks (4: its name, the list, which the viewer reads, their names), plus the shell's
+  "[owner]/[repo]/rules/[...id].astro": 5, // the repository (2) and its rules (1), plus the shell's
+  "[owner]/[repo]/sync.ts": 5, // Sync fork: the repository (2) and the sync (1), plus the shell's
   // Watch or Unwatch: the session's calls, then at most your watches here and one write.
   "[owner]/[repo]/watch.ts": 6,
   "[owner]/[repo]/wiki/[...page].astro": 13, // a wiki page (lib/wiki.ts): the repository (2), its wiki's (2), the wiki's file list (1: where the page's file is), then at once the page rendered, _Sidebar.md, _Footer.md rendered and the page's last edit (4), plus the shell's fixed calls (2); the worst case is a page deleted from a folder, below; a save that overlaps: the first five, the save and whose the other was (7); one edit: the first five, its history, then the page before and after, rendered, and _Sidebar.md (9); two versions compared: those, and the edit the older one was (10); undoing one: the first five, the edit, the page before and after, and the save (9); a page that isn't there (no footer, as it shows under a page's text): the first five, _Renamed.md, _Sidebar.md, then at once the file's history at the root, the latest edits and commit search for its deletion, then, for a page that was in a folder, the deletion's files to find its path (11); renaming one: the first five, the save, the page read back if it was merged, _Sidebar.md, _Renamed.md, and the move (10)
-  "[owner]/[repo]/tree.astro": 14, // the root lists who is added directly (+1); at the top, Code's front page: repo, refs, the ref log, open pulls, the tree, the latest commit, each entry's last commit (one tree/commits walk), README, plus the shell's; below it repo, refs (the branch picker), the tree, each entry's last commit (which names the folder's latest too) and the viewer's watches, plus the shell's
+  "[owner]/[repo]/tree.astro": 17, // on a fork, at the top, its parent and how the branch stands (3, lib/repo/forks.ts); the root lists who is added directly (+1); at the top, Code's front page: repo, refs, the ref log, open pulls, the tree, the latest commit, each entry's last commit (one tree/commits walk), README, plus the shell's; below it repo, refs (the branch picker), the tree, each entry's last commit (which names the folder's latest too) and the viewer's watches, plus the shell's
   "activity.astro": 5,
   "agents/[...name].astro": 21, // what its statuses name (1), so 21 is web's limit (lib/budget.ts) until the owner's Claude login is no longer read here and it goes back to 20; what it may use, its keys and its owner's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2)
   // An agent's codespace: the shell's alone; its island reads the codespace itself, through -/machine/[op].ts.
@@ -185,7 +191,7 @@ export const CEILINGS: Record<string, number> = {
   "settings/runners/[id].astro": 7, // the runner, who may start agents on it, plus the shell's (a write redirects before it)
   "index.astro": 21, // web's whole budget, by design (lib/budget.ts BUDGET): the shell's 2; the review index three ways (open, requesting your review, mentioning you), when you were last caught up, and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people and repositories named (2) and which of the ones agents name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
   "new.astro": 6,
-  "notifications/index.astro": 14, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), and the reader's orgs (2), so their agents go by their own names
+  "notifications/index.astro": 17, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
   "orgs/[org]/agents.astro": 15, // the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), for its owners what stopped by itself (6), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
@@ -203,9 +209,9 @@ export const CEILINGS: Record<string, number> = {
   // the GET's ceiling: drawing it there would add the page (and a Load more's cell) to the write.
   // An owner's Projects (lib/projects/project-lists.ts): the shell's 2, the owner (an organization's
   // profile 3, a person's login 1), then the page with both counts (1), whatever the number of
-  // Projects. New project makes it at the owner's Tenant (+1) and redirects. An owner of the other
+  // Projects, and an organization's templates for New project (1). New project makes it at the owner's Tenant (+1) and redirects. An owner of the other
   // kind redirects after one more lookup.
-  "orgs/[org]/projects/index.astro": 7,
+  "orgs/[org]/projects/index.astro": 8,
   "users/[user]/projects/index.astro": 5,
   "orgs/[org]/projects/[n]/index.astro": 4,
   "orgs/[org]/projects/[n]/views/[v].astro": 9,
@@ -235,6 +241,13 @@ export const CEILINGS: Record<string, number> = {
   // (1), its access (1). A form also names the account in the directory (1), then one PUT.
   "orgs/[org]/projects/[n]/settings/access.astro": 5,
   "users/[user]/projects/[n]/settings/access.astro": 5,
+  // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
+  // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);
+  // a new field is one POST, and refused reads the Project (1).
+  "orgs/[org]/projects/[n]/settings/fields/new.astro": 5,
+  "users/[user]/projects/[n]/settings/fields/new.astro": 5,
+  "orgs/[org]/projects/[n]/settings/fields/[field].astro": 5,
+  "users/[user]/projects/[n]/settings/fields/[field].astro": 5,
   // A Project's insights (lib/projects/project-insights.ts): the shell's 2, the directory's number
   // (1), the chart (1), and the chart as saved (1) when the query asks for one that can't be drawn.
   "orgs/[org]/projects/[n]/insights.astro": 5,
@@ -266,6 +279,9 @@ export const CEILINGS: Record<string, number> = {
   "settings/agents.astro": 9, // the viewer's agents (with stats), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,
+  "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
+  "orgs/[org]/settings/secrets/[kind]/[...path].astro": 14, // the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
+  "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 8, // the repository's page reads; a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
   // The shell's 2, then the sealed request's view; an answer that's refused, then shows it again (+1).
   "connect.astro": 4,
   // gh's device flow: the shell's 2, then a look (the address's charge, auth's look), or an approve
@@ -276,6 +292,10 @@ export const CEILINGS: Record<string, number> = {
   // Sign-in (src/signin/): the shell's 2, the instance's settings and who its invites and links
   // name; a new sign-in link is made, then shown on the page itself (+1).
   "settings/instance/sign-in.astro": 6,
+  // The shell's 2 and the sign-in info, auth's word that they administer, and the list; a name
+  // refused (auth, the directory, the Tenant: 3) draws the list again. While some organizations haven't
+  // told their owners, the list asks four of them and is read again (+6).
+  "settings/instance/organizations.astro": 14,
   // The shell's 2, the person's identities, the enabled providers.
   "settings/sign-in.astro": 4,
   "settings/index.astro": 2,
@@ -431,13 +451,21 @@ export function budgetRecorder(pagesDir: string) {
   const over: string[] = []; // responses past their page's ceiling
   const unknown = new Set<string>(); // paths no page matches (404s from the catch-all are "404.astro")
   const max = new Map<string, number>(); // page file → most seen
-  const byUrl = new Map<string, number>(); // "METHOD url" → most seen, before the worst case
+  // "METHOD url" as one viewer asked it → most seen, before the worst case. By viewer (their session, "" signed
+  // out), so the worst case's pass compares a page with itself as the same viewer read it: a visitor's page
+  // and a member's make different calls whatever the data (pl-org's project settings, 0 then 4).
+  const byUrl = new Map<string, number>();
+  const asked = new Set<string>(); // "METHOD url", whoever asked: what the worst case asks again
   let phase = "before";
   const grew: string[] = [];
   /** Page file → the checks that requested it (tests/web/pages.json): what a change to a page should run. */
   const checks = new Map<string, Set<string>>();
   let checking = "";
   return {
+    /** The page file a URL is served by, as the map names it; null where none is. */
+    pageOf(url: string): string | null {
+      return match(url);
+    },
     /** The check now running, whose requests are its own; "" between checks (the suite's setup). */
     checking(name: string) {
       checking = name;
@@ -454,6 +482,7 @@ export function budgetRecorder(pagesDir: string) {
       method: string,
       url: string,
       res: { headers: Headers; status: number },
+      viewer = "",
     ) {
       if (
         url.startsWith("/_astro/") ||
@@ -523,20 +552,23 @@ export function budgetRecorder(pagesDir: string) {
       if (CEILINGS[file] !== undefined && n > CEILINGS[file])
         over.push(`${method} ${url}: ${n} > ${CEILINGS[file]} (${file})`);
       const k = `${method} ${url}`;
-      if (phase === "before") byUrl.set(k, Math.max(byUrl.get(k) ?? 0, n));
-      else if (byUrl.has(k) && n > byUrl.get(k)! + MORE_TO_SHOW)
-        grew.push(`${k}: ${byUrl.get(k)} → ${n} with more data (${file})`);
+      const seen = `${viewer}\n${k}`;
+      if (phase === "before") {
+        byUrl.set(seen, Math.max(byUrl.get(seen) ?? 0, n));
+        asked.add(k);
+      } else if (byUrl.has(seen) && n > byUrl.get(seen)! + MORE_TO_SHOW)
+        grew.push(`${k}: ${byUrl.get(seen)} → ${n} with more data (${file})`);
     },
     /** GET URLs seen so far, to request again after the worst-case seeding. */
     urls() {
-      return [...byUrl.keys()]
+      return [...asked]
         .filter((k) => k.startsWith("GET "))
         .map((k) => k.slice(4));
     },
     worstCase() {
       phase = "after";
     },
-    /** `whole`: every check ran, so every page should have been requested. */
+    /** `whole`: every check ran, so every page should have been requested, and what grew is growth. */
     report(whole: boolean) {
       const problems: string[] = [];
       for (const m of missing) problems.push(`no ${HEADER} header: ${m}`);
@@ -564,7 +596,10 @@ export function budgetRecorder(pagesDir: string) {
           problems.push(
             `never requested: ${f} (request it at its worst case in tests/web/run.ts)`,
           );
-      problems.push(...over, ...grew);
+      // Growth with data is measured against what the whole suite made before the worst case: run alone, a page
+      // first read with whole kinds of data missing (no queue, no runs) grows by reading them, which says nothing
+      // about how it scales. Its ceiling still binds.
+      problems.push(...over, ...(whole ? grew : []));
       for (const u of unknown) problems.push(`no page matches ${u}`);
       const table = files
         .map(

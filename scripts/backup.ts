@@ -1806,7 +1806,7 @@ export async function restoreAccounts(
         c.req(
           "DELETE",
           `/api/principals/${encodeURIComponent(a.login)}/token`,
-          { ok: [204] },
+          { ok: [200] },
         ),
       );
   }

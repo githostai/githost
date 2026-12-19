@@ -538,31 +538,32 @@ describe("a token with an end", () => {
         new Date(at).toISOString(),
       );
     }
-    // In a web session it opens with it, and in one's agents, too.
+    // In one's agents, too.
+    const child = await call(
+      ACCOUNTS.org,
+      own,
+      "POST",
+      "/agents",
+      agentBody("child"),
+    );
+    expect(child.status).toBe(201);
+    expect(endOf(child, "token")).toBe(at);
+    // A web session it opens makes no token, nor an agent with one.
     const opened = await call(id, token, "POST", "/sessions");
     const session = await sealFor(id, text(opened.body, "session"));
-    expect(
-      endOf(
-        await call(id, session, "POST", "/tokens", {
-          ...FINE,
-          expires: { kind: "default" },
-        }),
-      ),
-    ).toBe(at);
-    for (const [name, by] of [
-      ["child", own],
-      ["other", session],
-    ] as const) {
-      const child = await call(
-        ACCOUNTS.org,
-        by,
-        "POST",
-        "/agents",
-        agentBody(name),
-      );
-      expect(child.status).toBe(201);
-      expect(endOf(child, "token")).toBe(at);
-    }
+    const minted = await call(id, session, "POST", "/tokens", {
+      ...FINE,
+      expires: { kind: "default" },
+    });
+    expect(minted.status).toBe(403);
+    const other = await call(
+      ACCOUNTS.org,
+      session,
+      "POST",
+      "/agents",
+      agentBody("other"),
+    );
+    expect(other.status).toBe(403);
     // Its own rotation, last: the token goes on with the same end.
     const verified = await runInDurableObject(
       stubOfId(id),
@@ -1206,7 +1207,7 @@ describe("revoking on agents: write", () => {
 });
 
 describe("the agents a token made or issued a token for", () => {
-  it("are recorded for a full token and the sessions it opened too, and paged by id", async () => {
+  it("are recorded for a full token, which a session it opened can't make one for, and paged by id", async () => {
     const person = ACCOUNTS.person;
     const session = await signedIn("person");
     const { token, tokenId } = await fullToken();
@@ -1214,10 +1215,19 @@ describe("the agents a token made or issued a token for", () => {
     const byToken = await sealFor(person, token);
     const bySession = await sealFor(person, text(opened.body, "session"));
 
-    const ids = [
-      (await makeAgent(byToken, "one")).id,
-      (await makeAgent(bySession, "two")).id,
-    ];
+    const ids = [(await makeAgent(byToken, "one")).id];
+    // A session the token opened makes no agent: that takes the person, signed in (OWN_PRESS).
+    const refused = await call(
+      ACCOUNTS.org,
+      bySession,
+      "POST",
+      "/agents",
+      agentBody("two", GRANT),
+    );
+    expect([refused.status, field(refused.body, "type")]).toEqual([
+      403,
+      "sign-in-required",
+    ]);
     // One made signed in, whose token this one later replaces; another it restores.
     const three = await makeAgent(session, "three");
     const four = await makeAgent(session, "four");
@@ -1323,14 +1333,22 @@ describe("the runners a token registered", () => {
     };
   };
 
-  it("are recorded for the person and an organization, a session's too, and outlive it", async () => {
+  it("are recorded for the person and an organization, never a session a token opened, and outlive it", async () => {
     const person = ACCOUNTS.person;
     const { token, tokenId } = await fullToken();
     const opened = await call(person, token, "POST", "/sessions");
     const byToken = await sealFor(person, token);
     const bySession = await sealFor(person, text(opened.body, "session"));
     const mine = await register(person, byToken, "laptop");
-    const orgs = await register(ACCOUNTS.org, bySession, "ci");
+    // A session the token opened adds no computer (OWN_PRESS); the token itself still may.
+    const refused = await call(ACCOUNTS.org, bySession, "POST", "/runners", {
+      name: "ci",
+    });
+    expect([refused.status, field(refused.body, "type")]).toEqual([
+      403,
+      "sign-in-required",
+    ]);
+    const orgs = await register(ACCOUNTS.org, byToken, "ci");
     // Signed in: no token's.
     await register(person, await signedIn("person"), "desk");
     await register(ACCOUNTS.org, await signedIn("person"), "rack");

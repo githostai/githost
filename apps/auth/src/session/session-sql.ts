@@ -14,6 +14,7 @@ import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import modelChoice0001 from "../../migrations/model-choice/0001-model-choice.sql";
 import ran0001 from "../../migrations/ran/0001-ran.sql";
+import modelLimit0001 from "../../migrations/model-limit/0001-prepare-limit.sql";
 import migration0001 from "../../migrations/session/0001-initial.sql";
 import migration0002 from "../../migrations/session/0002-renewed-by.sql";
 import migration0003 from "../../migrations/session/0003-wake-refused.sql";
@@ -34,6 +35,7 @@ import causes0001 from "../../migrations/session-causes/0001-failed-causes.sql";
 import codespace0001 from "../../migrations/session-codespace/0001-machine.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import canceled0001 from "../../migrations/session-canceled/0001-stopping-at.sql";
 import * as Session from "./session.ts";
 
 /** The session aspect's migrations, spread into the Domain's list. Append only. */
@@ -84,6 +86,20 @@ const sessionMigrations: readonly Migration[] = [
     version: 1,
     name: "machine",
     sql: codespace0001,
+  },
+  // Columns of SessionPrepare: an aspect of its own, after the table it adds to.
+  {
+    aspect: "model-limit",
+    version: 1,
+    name: "prepare-limit",
+    sql: modelLimit0001,
+  },
+  // A column of Session, its own aspect likewise.
+  {
+    aspect: "session-canceled",
+    version: 1,
+    name: "stopping-at",
+    sql: canceled0001,
   },
 ];
 
@@ -189,6 +205,22 @@ function selectOpen(
     )
     .toArray()[0];
   return row === undefined ? undefined : Session.fromRow(row);
+}
+
+/** When someone asked this ended session to stop; when it ended, for one stopped before that was kept. */
+function selectStoppedAt(
+  sql: SqlStorage,
+  ref: Session.Ref,
+): number | undefined {
+  return (
+    sql
+      .exec<{ at: number | null }>(
+        "SELECT coalesce(stoppingAt, endedAt) AS at FROM Session WHERE accountId = ? AND id = ?",
+        ref.accountId,
+        ref.id,
+      )
+      .toArray()[0]?.at ?? undefined
+  );
 }
 
 /** The agent's newest session, of those kept, whatever its state. */
@@ -488,7 +520,8 @@ function moveSession(
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
         "endedAt = CASE WHEN ? = 'ended' THEN ? ELSE endedAt END, " +
         "endedWhy = CASE WHEN ? = 'ended' THEN ? ELSE endedWhy END, " +
-        "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept) " +
+        "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept), " +
+        "stoppingAt = CASE WHEN ? = 'stopping' THEN coalesce(stoppingAt, ?) ELSE stoppingAt END " +
         "WHERE accountId = ? AND id = ? RETURNING id",
       to,
       to,
@@ -502,6 +535,8 @@ function moveSession(
       move.why ?? null,
       move.by ?? null,
       kept,
+      to,
+      now,
       ref.accountId,
       ref.id,
     )
@@ -681,7 +716,9 @@ function markWoken(
     sql
       .exec(
         "UPDATE Session SET wokenBy = ?, wokenAt = ?, wokenFrom = ? WHERE accountId = ? AND id = ? " +
-          "AND state IN ('running', 'asleep') RETURNING id",
+          "AND state IN " +
+          LIVE +
+          " RETURNING id",
         by,
         now,
         from === null ? null : JSON.stringify(from),
@@ -768,7 +805,7 @@ function revertSession(
 ): void {
   sql
     .exec(
-      "UPDATE Session SET state = ?, since = ?, endedBy = NULL WHERE accountId = ? AND id = ? " +
+      "UPDATE Session SET state = ?, since = ?, endedBy = NULL, stoppingAt = NULL WHERE accountId = ? AND id = ? " +
         "AND state = 'stopping' RETURNING id",
       state,
       since,
@@ -839,6 +876,11 @@ interface SessionPrepare {
   readonly job: string | undefined;
   /** A recast asked at this time, whose line and wake follow its guide; undefined for a start. */
   readonly recast: { readonly at: number; readonly was: string } | undefined;
+  /**
+   * What the agent that started it may start agents on (its grant's `models` and `effort`), for what
+   * the start is filled in with; undefined where nothing limits it, as for a person's start.
+   */
+  readonly limit?: Session.ModelLimit | undefined;
   readonly askedAt: number;
   readonly giveUpAt: number;
 }
@@ -853,6 +895,8 @@ type SessionPrepareRow = {
   readonly job: string | null;
   readonly recastAt: number | null;
   readonly recastWas: string | null;
+  readonly limitModels: string | null;
+  readonly limitEffort: string | null;
   readonly askedAt: number;
   readonly giveUpAt: number;
 };
@@ -865,7 +909,7 @@ function selectPrepare(
   const row = sql
     .exec<SessionPrepareRow>(
       "SELECT session, byId, byLogin, byOwner, role, program, job, recastAt, recastWas, " +
-        "askedAt, giveUpAt " +
+        "limitModels, limitEffort, askedAt, giveUpAt " +
         "FROM SessionPrepare WHERE accountId = ? AND session = ?",
       ref.accountId,
       ref.id,
@@ -886,6 +930,16 @@ function selectPrepare(
       row.recastAt === null
         ? undefined
         : { at: row.recastAt, was: row.recastWas ?? "" },
+    limit:
+      row.limitModels === null && row.limitEffort === null
+        ? undefined
+        : {
+            models:
+              row.limitModels === null
+                ? null
+                : (JSON.parse(row.limitModels) as string[]),
+            effort: row.limitEffort,
+          },
     askedAt: row.askedAt,
     giveUpAt: row.giveUpAt,
   };
@@ -899,11 +953,13 @@ function upsertPrepare(
 ): void {
   sql.exec(
     "INSERT INTO SessionPrepare (accountId, session, byId, byLogin, byOwner, role, program, " +
-      "job, recastAt, recastWas, askedAt, giveUpAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "job, recastAt, recastWas, limitModels, limitEffort, askedAt, giveUpAt) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (accountId, session) DO UPDATE SET byId = excluded.byId, byLogin = excluded.byLogin, " +
       "byOwner = excluded.byOwner, " +
       "role = excluded.role, program = excluded.program, job = excluded.job, " +
-      "recastAt = excluded.recastAt, recastWas = excluded.recastWas, askedAt = excluded.askedAt, " +
+      "recastAt = excluded.recastAt, recastWas = excluded.recastWas, " +
+      "limitModels = excluded.limitModels, limitEffort = excluded.limitEffort, askedAt = excluded.askedAt, " +
       "giveUpAt = excluded.giveUpAt",
     ref.accountId,
     ref.id,
@@ -915,6 +971,10 @@ function upsertPrepare(
     p.job ?? null,
     p.recast?.at ?? null,
     p.recast?.was ?? null,
+    p.limit?.models === null || p.limit?.models === undefined
+      ? null
+      : JSON.stringify(p.limit.models),
+    p.limit?.effort ?? null,
     p.askedAt,
     p.giveUpAt,
   );
@@ -1486,6 +1546,7 @@ export {
   revertSession as revert,
   selectLastEnded,
   selectNewest,
+  selectStoppedAt,
   selectNewestOnRunner,
   selectLastGoal,
   selectLastRan,

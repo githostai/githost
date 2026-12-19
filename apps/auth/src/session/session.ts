@@ -331,6 +331,15 @@ interface SessionStartBody {
   readonly effort?: string | null | undefined;
 }
 
+/**
+ * What an agent may start agents on, from its grant (#236): model names matched exactly, and the most
+ * effort; null in either: any.
+ */
+interface SessionModelLimit {
+  readonly models: readonly string[] | null;
+  readonly effort: string | null;
+}
+
 /** PUT /session/model: choose either for its next session; null: choose nothing. Left out: as it was. */
 interface SessionModelBody {
   readonly model?: string | null | undefined;
@@ -517,6 +526,8 @@ interface SessionWakeCheckBody {
   readonly authors: readonly number[];
   /** What the first of them wrote, when it was a comment or review. */
   readonly from?: Inbound.WakeFrom | undefined;
+  /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
+  readonly asked?: Inbound.WakeAsked | undefined;
   readonly at: number;
 }
 
@@ -549,8 +560,10 @@ type SessionWakeCheck =
       /**
        * `running`: nothing takes its deliveries, so it's marked unheard; never woken twice.
        * `waiting`: asleep on its owner's Claude limit, until githost wakes it when that resets.
+       * `started`: its session was canceled, and a new one goes on with the conversation: its start
+       * queues its own runner's job.
        */
-      readonly why: "no-session" | "budget" | "running" | "waiting";
+      readonly why: "no-session" | "budget" | "running" | "waiting" | "started";
     };
 
 /** POST /session/covered's answer: whether a budget with something left covers the agent. */
@@ -1298,6 +1311,7 @@ export type {
   SessionPending as Pending,
   SessionGoalBody as GoalBody,
   SessionModelBody as ModelBody,
+  SessionModelLimit as ModelLimit,
   SessionRoleBody as RoleBody,
   SessionLine as Line,
   SessionUndoBody as UndoBody,

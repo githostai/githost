@@ -96,10 +96,13 @@ that agent. Branch protection can require it by name, unless the name is one git
 
 ## Secrets and forks
 
-Set secrets under **Settings › Actions**, with `gh secret set`, or with
-`PUT …/actions/secrets/<NAME>` `{"value": "…"}`. Nobody can read a value back, and logs mask it.
-Settings that aren't secret go beside them as variables. It takes write access; the **Actions** tab
-links there too.
+Set a repository's secrets under **Settings › Secrets and variables › Actions**, with `gh secret set`, or
+with `PUT …/actions/secrets/<NAME>`. Nobody can read a value back, and logs mask it. Settings that aren't
+secret are variables, under **Settings › Actions**.
+
+An organization's owners set secrets for several repositories at once, in the organization's settings or with
+`gh secret set --org`: for all of them, its private ones, or the ones they select. Where a repository has a
+secret of the same name, its own is used.
 
 A pull request from a fork runs code its author controls, so its runs get no secrets and a
 read-only token, and when its author can't write to the repository, the runs wait until someone
@@ -506,6 +509,8 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   live there), `actions` and `metadata`. GitHub's other scopes (`packages`, `id-token`,
   `deployments`, ...) grant nothing here; no job token can reach secrets, webhooks or
   administration.
+- It works on issues kept as files as it does on numbered ones: it can comment on, label, open and
+  close them, as `github-actions[bot]`.
 - It can't create or change a file in `.github/workflows/`, whatever `permissions:` gives it, as on
   GitHub, nor `.githost/register.ts`, the hooks that judge pushes, nor `.githost/config`, the
   repository's own settings (as on GitHub, changing them takes `administration`): not with a push, a commit through the API, or a merge. Merging a branch whose workflow
@@ -735,6 +740,12 @@ within 6 hours fails, saying why.
   for a pull request's run too; "failed" for a run that timed out as well). Its `subject.url` is
   null, as GitHub sends a check suite's, and `subject.html_url` is the run's page. Successful and cancelled runs notify nobody.
 
+- **A run held for approval notifies** (reason `approval_requested`) the people who administer the
+  repository: its owner, an organization's owners, and anyone with admin there. Never the change's
+  author. The thread's subject is the pull request, where **Approve and run** is, so several workflows
+  or pushes are one line; a run of no pull request is its own. Once someone approves it, or
+  the pull request closes, the line no longer waits for anyone.
+
 ### Logs
 
 The runner masks every secret value (and `::add-mask::` values) before log bytes leave it.
@@ -751,8 +762,10 @@ summary and annotations ([Data retention](../selfhost/retention.md)).
 
 ### Secrets
 
-Write-only, per repository: GitHub's sealed-box protocol (`actions/secrets/public-key`, then
-`encrypted_value`), or a plain `value` over HTTPS. Values go only to the runner for the run.
+Write-only, for a repository or for an organization's repositories: GitHub's sealed-box protocol
+(`actions/secrets/public-key`, then `encrypted_value`), or a plain `value` over HTTPS. Values go only to the
+runner for the run. A run gets its organization's secrets on the same terms as its repository's own, and the
+repository's wins a name both have.
 
 **Pull requests from forks get no secrets**, as on GitHub: a pull request whose head is in
 another repository runs code its author controls, so its run sees an empty `secrets` context
