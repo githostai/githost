@@ -533,7 +533,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/git.ts:810",
     check:
       "Push hooks judge each update: the registration's verdicts, a broken registration fails closed, matcher caps of 64 hooks, 32 globs and 4 KiB, and a daily registration cap.",
-    system: "apps/repo/src/pushhooks/pushhooks-judge.ts:324",
+    system: "apps/repo/src/pushhooks/pushhooks-judge.ts:386",
     anchor: "async function judge(",
     status: "same",
     how: "Judged in RepoService between the engine's answer and commit (git-service.ts judgePush), by main's judge() over the hooks leaf; commit applies the verdict in its transaction and asks for the push again if the registration changed since start. Caps, broken-registration refusal and the admin's way out as main.",
@@ -2482,7 +2482,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/repo.ts:750",
     check: "At most 20 refs of one push start runs.",
-    system: "apps/repo/src/git/git-receive.ts:1334",
+    system: "apps/repo/src/git/git-receive.ts:1345",
     anchor: "let left = MAX_PUSH_WORKFLOWS;",
     status: "same",
     how: "[G-ci-39] Same since push-fanout-2 (e9bae55b7): past a push's first 20 refs (the default branch apart) refs.pushed carries workflowsSkipped and ci-dispatch-ops dispatchFor starts no run for it.",
@@ -4902,7 +4902,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pushhooks/store.ts:175",
     check:
       "At most REGISTERING_PER_DAY=100 new register.ts registrations a day, reachable through a REST commit to .githost/register.ts.",
-    system: "apps/repo/src/pushhooks/pushhooks-judge.ts:230",
+    system: "apps/repo/src/pushhooks/pushhooks-judge.ts:294",
     anchor: "if (registering.count >= registering.limit)",
     status: "same",
     how: "Admitted from the day's count (start's, or judgeWrite's read for the Repo's own writes) before the leaf loads register.ts, and counted in the write's transaction. Every write route that commits through judgeWrite (pushhooks-write.ts) passes it, the REST commit included once commitFiles is wired to it (G-395).",
@@ -5690,7 +5690,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pulls/protection.ts:928",
     check:
       "Branch/pattern path parameter: `*rest` captures slashes, so `branches/release/*/protection` names pattern release/*.",
-    system: "apps/api/src/service.ts:1797",
+    system: "apps/api/src/service.ts:1793",
     anchor:
       "// A branch may hold slashes, plain or encoded: …/branches/<b…>/protection, …/branches/<b…>.",
     status: "same",
