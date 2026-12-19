@@ -288,7 +288,7 @@ pub fn pack_unpushed(git_dir: &Path) -> Res<()> {
         &[],
         Some(tips.as_bytes()),
     )?;
-    let listed = format!("{:x}\n", Sha256::digest(&objects));
+    let listed = format!("{}\n", crate::util::hex(&Sha256::digest(&objects)));
     let pack = git_dir.join(UNPUSHED);
     let list = git_dir.join(LISTED);
     if pack.is_file() && fs::read_to_string(&list).is_ok_and(|l| l == listed) {
