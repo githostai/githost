@@ -2573,10 +2573,11 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
+              // ada sends through her token, so the message names it (githost#112).
               porter.transcript[0]!.includes(
-                // ada sends through her token, so the message names it (githost#112).
-                "Message from ada via first administrator (a program, for your person):\n  > Open the gates.",
-              ),
+                "Message from ada via first administrator (a program, for your person), sent ",
+              ) &&
+              porter.transcript[0]!.includes("\n  > Open the gates."),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
           );
         } finally {
@@ -12184,15 +12185,15 @@ jobs:
     },
   );
 
-  // What agents spent on a repository's issues (program #389), at its worst case: the Project's island
-  // (components/spend/Spent.astro) and the issue's (IssueSpent.astro) read the Repo's rows, ask
+  // What agents spent on a repository's issues (program #389), at its worst case: the issue's island
+  // (components/spend/IssueSpent.astro) reads the Repo's rows, asks
   // auth once per owner of the agents that spent, and name the agents, so two owners' agents spend on
   // one issue: ada's own, and one of an organization she owns, so she reads both budgets. Each starts
   // a session on its owner's runner with the issue as its goal and reports usage on that session's
   // token, as githostd's plugin does; auth tells the issue's Repo. Its own runners and agents: the
   // check above removes its runner.
   await check(
-    "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it",
+    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it",
     async () => {
       // The issue's repository is neither owner's: the Repo asks whether each agent reads there as
       // its grant stands, with no seal, and an organization's agent on its own organization's
@@ -12293,8 +12294,14 @@ jobs:
         );
       };
       // auth tells the Repo from its queue, after the report answers.
-      const side = await b.get(
-        await islandOf(`/${repo}/issues/${issue.number}`, "IssueSpent"),
+      const spentAt = await islandOf(
+        `/${repo}/issues/${issue.number}`,
+        "IssueSpent",
+      );
+      const side = await until(
+        () => b.get(spentAt),
+        (p) => shows(p.html, "tally-ada") && shows(p.html, "clerk"),
+        "the issue's IssueSpent island",
       );
       expect(
         side.status === 200 &&
