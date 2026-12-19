@@ -45,6 +45,14 @@ impl Readable {
     }
 }
 
+impl Readable {
+    /// What an id was refused by, for the log: whether a listed pack holds it, and what was asked.
+    pub(crate) fn says(&self, stored: bool) -> String {
+        let held = if stored { "though a listed pack holds it" } else { "and no listed pack holds it" };
+        format!("{held} (reachable set {}, {} packs listed since)", self.reach.as_deref().unwrap_or("none"), self.fresh.len())
+    }
+}
+
 /// The check, ready: the reachable set mapped, and the fresh packs' indices.
 pub(crate) struct Judge {
     reach: Option<Set>,

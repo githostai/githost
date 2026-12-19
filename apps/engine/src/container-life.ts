@@ -376,6 +376,12 @@ class ContainerLife {
               // When it ran: its minutes, charged to its owner's once.
               {
                 ...(cut ? { cut: how } : {}),
+                // Only one seen to end says how: `failed` is the last start's until then.
+                ...(cut &&
+                record.endedAt !== undefined &&
+                record.failed !== null
+                  ? { failed: true }
+                  : {}),
                 ran_start: record.at,
                 ran_from: record.chargedTo ?? record.at,
                 ran_to: record.endedAt ?? ports.now(),
