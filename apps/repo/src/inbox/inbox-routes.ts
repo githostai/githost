@@ -28,6 +28,11 @@ const READABLE_CALLS = 1 + MAX_ROLE_CALLS;
  */
 const STATS_PURPOSE = "notification-stats";
 
+/** Threads one delivery carries at most; the rest come in the next. */
+const DELIVERY_LINES = 20;
+
+/** The most events one batch carries (the sender's cap; more is refused 413). */
+const MAX_EVENTS = 100;
 const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "inbox",
@@ -62,6 +67,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A notification arriving (the notify-deliver consumer, invitations, messages; auth's account notices). Idempotent by event; sets marks, and settling runs on the queue. A retired agent's goes on to who stands in for it: the directory and their Inbox.",
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "inbox",
@@ -71,6 +77,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The agent is retired (its Account's tree/step). Idempotent. From then on this Inbox passes on what's addressed to it, and keeps nothing; what it hadn't heard goes the same way, a page at a time on its queue.",
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "heir",
@@ -89,6 +96,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 9,
     summary:
       "From a retired agent's Inbox: a message to it. Whether its sender may message this account is asked as of one sent here (the directory, and an organization's Tenant).",
+    rows: { read: 25, written: 14 },
   },
   {
     aspect: "held",
@@ -107,7 +115,12 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A Repo's notifications for this principal, in increasing seq order from its log's fan-out: applied in one transaction and acked, a resend acked again. A retired agent's goes on to who stands in for it, before the ack: the directory and their Inbox.",
-    rows: { read: 30, written: 26 },
+    // Measured at 14 and 25 for one event, 33 and 38 for two. The design's event is 8 and 6.
+    rows: {
+      read: 10,
+      written: 12,
+      each: { read: 13, written: 14, most: MAX_EVENTS },
+    },
   },
   {
     aspect: "threads",
@@ -118,7 +131,7 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "The thread list (?all=&participating=&since=&before=&repoId=&place=&reason=&ready=&cursor=&limit=), each repository it names one the owner reads now.",
     // Done with up to 10 threads its reader can't read now (threads-named.ts FORGET_AT_ONCE), 8 rows each.
-    rows: { read: 10, written: 80 },
+    rows: { read: 14, written: 80 },
   },
   {
     aspect: "threads",
@@ -127,6 +140,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: 'The unread count, to at most 100 (the header\'s dot and "99+").',
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "threads",
@@ -135,6 +149,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1 + READABLE_CALLS,
     summary: "One thread, naming only repositories the owner reads now.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "threads",
@@ -215,7 +230,13 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "Lease what's ready now and return it, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
-    rows: { read: 20, written: 11 },
+    // Its items are the lines that go. What's ready is read to clear it and again to lease it, with
+    // the lines that wait for a turn beside it, so a take of one reads about 36.
+    rows: {
+      read: 28,
+      written: 8,
+      each: { read: 12, written: 3, most: DELIVERY_LINES },
+    },
   },
   {
     aspect: "slots",
@@ -263,6 +284,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "The principal's watches, paged: those of repositories they read now (the directory's Tenants, then at most 10 calls to them; the page ends where an eleventh would start).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "watches",
@@ -309,6 +331,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Open work the principal is involved in (Account's retire reads it).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "mutes",
@@ -318,6 +341,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "Mutes, paged (100), each with its repository when the principal reads it now (asked as GET /watches asks).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "mutes",
@@ -335,6 +359,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Mute a repository, thread or subject, optionally until a time.",
+    rows: { read: 20, written: 6 },
   },
   {
     aspect: "mutes",
@@ -343,6 +368,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Unmute.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "push",
@@ -351,6 +377,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Push devices.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "push",
@@ -410,4 +437,11 @@ const INBOX_ROUTES: readonly Route[] = [
   },
 ];
 
-export { INBOX_ROUTES, MAX_ROLE_CALLS, READABLE_CALLS, STATS_PURPOSE };
+export {
+  MAX_EVENTS,
+  DELIVERY_LINES,
+  INBOX_ROUTES,
+  MAX_ROLE_CALLS,
+  READABLE_CALLS,
+  STATS_PURPOSE,
+};

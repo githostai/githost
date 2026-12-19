@@ -24,6 +24,7 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.RuntimeAsk: whether /runtime would answer that agent a credential, for auth's pick of where its session starts: CodespacesClaude.RuntimeKept, never a box.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "codespaces-claude",

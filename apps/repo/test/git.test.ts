@@ -209,9 +209,14 @@ describe("RepoService POST /git/refs", () => {
       refsRequest("widgets", "receive-pack", { protocol: 0, unborn: false }),
     );
     expect(got.status).toBe(200);
-    expect(got.body).toMatchObject({
+    expect(got.body).toEqual({
+      head: { target: "refs/heads/main", oid: MAIN },
+      refs: [
+        { name: "refs/heads/main", oid: MAIN },
+        { name: "refs/tags/v1", oid: TAG, peeled: TAGGED },
+      ],
       capabilities: ["atomic", "push-options"],
-    });
+    } satisfies RefsResult);
   });
 
   it("answers an empty repository's unborn HEAD", async () => {

@@ -5,7 +5,7 @@
 //
 // A pass doesn't mean every request meets the new code: for about five minutes after an upload, isolates and
 // Durable Objects still on the earlier code answer beside it, so versions have to read each other's seals and wire.
-import { jsonOf, said, type CfResult } from "./cf.ts";
+import { isNotFound, jsonOf, said, type CfResult } from "./cf.ts";
 
 /** One version a Worker's traffic goes to. */
 export interface ServedVersion {
@@ -68,6 +68,20 @@ function answer<T>(r: CfResult, what: string): T {
 interface Annotated {
   annotations?: Record<string, string>;
   created_on?: string;
+}
+
+/** Whether `worker` is deployed. Throws when Cloudflare can't say. */
+export async function isLive(
+  run: (args: string[]) => Promise<CfResult>,
+  worker: string,
+): Promise<boolean> {
+  const r = await run(["workers", "deployments", "list", "--worker", worker]);
+  if (isNotFound(r)) return false;
+  const list = answer<{ deployments?: unknown[] }>(
+    r,
+    `${worker}'s deployments`,
+  );
+  return (list.deployments ?? []).length > 0;
 }
 
 /** What `worker` serves now, from its newest deployment: one `cf` call, and one per version in it. */

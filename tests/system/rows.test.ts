@@ -2,14 +2,15 @@
 // counting serve, two acceptance agents on a repository, a runner and two agents a person made in
 // running sessions) does a round of what a program's agents and their runners do all day: every
 // action rows-world.ts lists, once each. The round runs on a fresh repository, then again after the
-// repository's history, its issues and its wiki have grown, and each use is held two ways:
+// repository's history, issues, branches, pull requests and wiki have grown, and each use is held two ways:
 //
 // - **Within its ceiling** (projects/architecture MECHANISMS.md, rule 1). A route declares its
 //   rows (`rows`, beside `subrequests`), a queued message type its policy's `rows` per message,
 //   and a Domain class its own (OBJECT_ROWS in its Worker's routes.ts): what each request pays
 //   before its route's share, and an alarm's rows outside its messages. On the fresh repository,
 //   its first uses included (a Container's start, a session's), a use over its ceiling, or
-//   reached with none declared, fails. A change that adds rows raises a ceiling in the same diff,
+//   reached with none declared, fails; rows-over.json lists those over theirs today, with a figure
+//   each is still held to, a list that only shrinks. A change that adds rows raises a ceiling in the same diff,
 //   where a reviewer reads it. ROWS_CEILINGS=1 prints what each use reached would declare, from
 //   the run. What the round doesn't reach isn't held, and most routes declare nothing yet: the
 //   suite prints how many do.
@@ -49,10 +50,12 @@ import {
   findGrowth,
   formatFinding,
   formatSkipped,
+  growthUntested,
   holdCeilings,
   ownCost,
   planKeys,
   planProblems,
+  statementName,
   suggestCeilings,
   summarize,
   table,
@@ -62,6 +65,7 @@ import {
   traceNow,
   useKey,
   wholeRows,
+  wholeShares,
 } from "./rows.ts";
 import { startWorld, type World } from "./rows-world.ts";
 
@@ -70,6 +74,9 @@ const TABLE = join(import.meta.dirname, "rows.json");
 const PLANS = join(import.meta.dirname, "rows-plans.json");
 /** Pushes and issues between the two rounds: history a use mustn't scale with. */
 const HISTORY = 24;
+/** Pull requests opened each step of history, and the branches pushed for each: 48 and 144 by the grown round. */
+const WORKS = 2;
+const BRANCHES = 3;
 /** Drafts with values added to the Project each step of history: 288 open items by the grown round. */
 const PROJECT_ITEMS = 12;
 /** How long the receiver's long-poll waits for nothing, in the round (the plugin's waits 25 s). */
@@ -85,10 +92,9 @@ const LISTENS = 3;
 const WHOLE_RUNS = 3;
 
 /** The run that read and wrote least, together. */
-function cheapest(runs: readonly { read: number; written: number }[]): {
-  read: number;
-  written: number;
-} {
+function cheapest<T extends { read: number; written: number }>(
+  runs: readonly T[],
+): T {
   return runs.reduce((a, b) =>
     b.read + b.written < a.read + a.written ? b : a,
   );
@@ -161,13 +167,14 @@ void describe("rows read and written per use", () => {
         markdown: `history ${String(i)}`,
       });
       await w.saveWiki();
+      for (let k = 0; k < WORKS; k++) await w.growWork(BRANCHES);
       await w.growProject(PROJECT_ITEMS);
     }
     await alarmsQuiet(w.base);
     grownUses = (await measure(w, 3)).held;
     grown = summarize(ownCost(grownUses));
     console.log(
-      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves, and ${String(HISTORY * PROJECT_ITEMS)} Project items:\n${table(grown)}`,
+      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests, ${String(HISTORY * WORKS * BRANCHES)} branches and ${String(HISTORY * PROJECT_ITEMS)} Project items:\n${table(grown)}`,
     );
     console.log(`routes declaring rows:\n${declaredRoutes().join("\n")}`);
     if (process.env.ROWS_CEILINGS === "1")
@@ -240,17 +247,21 @@ void describe("rows read and written per use", () => {
     const w = world;
     ok(w !== undefined && fresh.length > 0, "nothing was measured");
     const costs: ActionCost[] = [];
-    for (const { name, act, rows, design } of w.actions(LONG_POLL_S)) {
+    for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
       if (rows === undefined) continue;
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
       await act();
-      const runs: { read: number; written: number }[] = [];
+      const runs: Pick<ActionCost, "read" | "written" | "shares">[] = [];
       for (let i = 0; i < WHOLE_RUNS; i++) {
         await alarmsQuiet(w.base);
         const since = await traceNow(w.base);
         await act();
         await alarmsQuiet(w.base);
-        runs.push(wholeRows(await readRows(w.base, since)));
+        const uses = await readRows(w.base, since);
+        runs.push({
+          ...wholeRows(uses, apart),
+          shares: wholeShares(uses, apart),
+        });
       }
       costs.push({ name, ...cheapest(runs), rows, design });
     }
@@ -279,12 +290,16 @@ void describe("rows read and written per use", () => {
     console.log(
       `known growth, skipped (rows.json, pack upkeep):\n${skipped.length === 0 ? "none" : skipped.map(formatSkipped).join("\n")}`,
     );
+    const untested = growthUntested(grownUses);
+    console.log(
+      `growth untested: ${String(untested.length)} routes declare rows and the round on the grown repository doesn't reach them (an action in rows-world.ts would):\n${untested.length === 0 ? "none" : untested.join("\n")}`,
+    );
     if (process.env.ROWS_UPDATE === "1") {
       const found = grew.map((g): [string, string] => {
         const most = g.top[0];
         return [
           g.key,
-          `+${String(g.read - (g.was?.read ?? 0))} read, +${String(g.written - (g.was?.written ?? 0))} written over ${String(HISTORY)} pushes, issues, comments and wiki saves; most in ${most === undefined ? "?" : `+${String(most.read + most.written)} ${most.sql}`}`,
+          `+${String(g.read - (g.was?.read ?? 0))} read, +${String(g.written - (g.was?.written ?? 0))} written over ${String(HISTORY)} pushes, issues, comments and wiki saves; most in ${most === undefined ? "?" : `+${String(most.read + most.written)} ${statementName(most)}`}`,
         ];
       });
       writeFileSync(
@@ -305,7 +320,7 @@ void describe("rows read and written per use", () => {
     }
     ok(
       grew.length === 0,
-      `rows per use grew with ${String(HISTORY)} more pushes, issues, comments and wiki saves:\n${grew.map(formatFinding).join("\n")}`,
+      `rows per use grew with ${String(HISTORY)} more pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests and ${String(HISTORY * WORKS * BRANCHES)} branches:\n${grew.map(formatFinding).join("\n")}`,
     );
   });
 });

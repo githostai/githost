@@ -1373,6 +1373,39 @@
         "pr_number": 1,
         "repo": "pr-ghmxi9caid"
       }
+    },
+    {
+      "operation": "IssueByNumber",
+      "sha256": "eb1a55c2102abfe8",
+      "commands": ["gh issue view"],
+      "query": "query IssueByNumber($owner: String!, $repo: String!, $number: Int!) {\n    repository(owner: $owner, name: $repo) {\n      hasIssuesEnabled\n      issue: issueOrPullRequest(number: $number) {\n        __typename\n        ...on Issue{parent{id,number,title,url,state,repository{nameWithOwner}},subIssues(first:100){nodes{id,number,title,url,state,repository{nameWithOwner}},totalCount},id}\n        ...on PullRequest{id}\n      }\n    }\n  }",
+      "variables": {
+        "number": 1,
+        "owner": "acceptance",
+        "repo": "issue-ghmxi9caid"
+      }
+    },
+    {
+      "operation": "IssueByNumber",
+      "sha256": "3bcdc80ea145043a",
+      "commands": ["gh issue view"],
+      "query": "query IssueByNumber($owner: String!, $repo: String!, $number: Int!) {\n    repository(owner: $owner, name: $repo) {\n      hasIssuesEnabled\n      issue: issueOrPullRequest(number: $number) {\n        __typename\n        ...on Issue{blockedBy(first:50){nodes{id,number,title,url,state,repository{nameWithOwner}},totalCount},id}\n        ...on PullRequest{id}\n      }\n    }\n  }",
+      "variables": {
+        "number": 1,
+        "owner": "acceptance",
+        "repo": "issue-ghmxi9caid"
+      }
+    },
+    {
+      "operation": "IssueByNumber",
+      "sha256": "320a3caf84c8f3d1",
+      "commands": ["gh issue view"],
+      "query": "query IssueByNumber($owner: String!, $repo: String!, $number: Int!) {\n    repository(owner: $owner, name: $repo) {\n      hasIssuesEnabled\n      issue: issueOrPullRequest(number: $number) {\n        __typename\n        ...on Issue{assignees(first:100){nodes{id,login,name,databaseId},totalCount},author{login,...on User{id,name}},blockedBy(first:50){nodes{id,number,title,url,state,repository{nameWithOwner}},totalCount},blocking(first:50){nodes{id,number,title,url,state,repository{nameWithOwner}},totalCount},body,comments(first: 100) {nodes {id,author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}},url,viewerDidAuthor},pageInfo{hasNextPage,endCursor},totalCount},issueType{id,name,description,color},labels(first:100){nodes{id,name,description,color},totalCount},milestone{number,title,description,dueOn},parent{id,number,title,url,state,repository{nameWithOwner}},state,subIssues(first:100){nodes{id,number,title,url,state,repository{nameWithOwner}},totalCount},subIssuesSummary{total,completed,percentCompleted},title,id,number}\n        ...on PullRequest{assignees(first:100){nodes{id,login,name,databaseId},totalCount},author{login,...on User{id,name}},body,comments(first: 100) {nodes {id,author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}},url,viewerDidAuthor},pageInfo{hasNextPage,endCursor},totalCount},labels(first:100){nodes{id,name,description,color},totalCount},milestone{number,title,description,dueOn},state,title,id,number}\n      }\n    }\n  }",
+      "variables": {
+        "number": 1,
+        "owner": "acceptance",
+        "repo": "issue-ghmxi9caid"
+      }
     }
   ],
   "rest": [

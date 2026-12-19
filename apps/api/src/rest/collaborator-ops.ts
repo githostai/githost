@@ -449,7 +449,7 @@ async function teamRepo(
     throw notFound();
   }
   // The caller's own seal: the Tenant's team-slug routes take a principal, and decide (an org
-  // owner writes; anyone inside reads), as PUT /api/repos/:repo/teams/:slug asks them.
+  // owner writes; anyone inside reads).
   const access = { TenantDomain: call.env.TenantDomain, token: seal };
   const ref = { tenantId: repo.ownerId };
   if (method === "GET")

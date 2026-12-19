@@ -1,4 +1,5 @@
-// The backup image carries every file its entry point imports. scripts/backup.Dockerfile copies files by
+// The backup image carries every file its two entry points import: the backup's, and the restore's, which
+// the engine starts in its place (restore-start.ts). scripts/backup.Dockerfile copies files by
 // name, and .dockerignore lets them into the build's context by name, so a script the backup starts
 // importing is missing from the image until both list it. Neither the change's check nor the backup
 // suites build the image, so without this the miss shows only when a deploy builds it.
@@ -8,7 +9,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { it } from "node:test";
 
 const ROOT = resolve(import.meta.dirname, "../..");
-const ENTRY = "scripts/backup-scheduled.ts";
+const ENTRIES = ["scripts/backup-scheduled.ts", "scripts/restore-run.ts"];
 
 /** Every file reachable from `entry` by relative imports, as paths from the repository's root. */
 function imported(entry: string): string[] {
@@ -59,8 +60,8 @@ function admitted(file: string): boolean {
   return inside;
 }
 
-void it("the backup image copies, and its context lets in, every file its entry point imports", () => {
-  const files = imported(ENTRY);
+void it("the backup image copies, and its context lets in, every file its entry points import", () => {
+  const files = [...new Set(ENTRIES.flatMap(imported))].sort();
   assert.ok(files.includes("scripts/backup.ts"), "the walk reaches backup.ts");
   const copies = copied();
   assert.deepEqual(
