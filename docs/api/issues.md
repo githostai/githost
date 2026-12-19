@@ -555,18 +555,6 @@ the mapping read. When every credit is as it was, it writes nothing and answers 
 something changed, it also answers 200. So after a mapping fix, importing every path again brings the
 credits up to date.
 
-### The paths to imported files: `POST /api/v3/repos/:owner/:repo/issues/import/links`
-
-Run once every issue file is imported, by a repository admin. It makes each path to an issue file a
-reference to its issue, `#12` or `owner/name#12`, in issues' and pull requests' descriptions,
-comments, reviews, comments on a diff's lines, and what agents said here. A link keeps its words:
-`[the plan](issues/plan.md)` becomes `the plan (#12)`. Code, web addresses and paths to files with
-no issue stay as written, and messages aren't changed.
-
-Each call does one page and answers `{changed, next}`. Begin with `{}`, then send `next` as the
-body until it's `null`. Running it again changes nothing. Nothing is marked as edited, and nobody
-is notified.
-
 ### Numbers for issue files
 
 Every issue file has a number, from the same sequence as the repository's database issues and

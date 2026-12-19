@@ -77,7 +77,6 @@ export const BOUNDS = {
   removeBlockedBy: 3,
   reprioritizeSubIssue: 3,
   importIssue: 3,
-  linkImported: 2,
   lockIssue: 2,
   listEvents: 3 + 5,
   listTimeline: 3 + 5,
@@ -1096,21 +1095,6 @@ export async function importIssue(
     path,
   );
   return { issue: await shapedIssue(deps, repo, issue), status };
-}
-
-/**
- * `POST /repos/:owner/:repo/issues/import/links {part, after}` (githost's): a page of paths to issue
- * files made references, by a repository admin. 2 calls.
- */
-export async function linkImported(
-  deps: Deps,
-  owner: string,
-  name: string,
-  b: Body,
-) {
-  const repo = await repoByName(deps.directory, owner, name);
-  if (repo === undefined) throw notFound();
-  return await IssuesClient.linkImported(collab(deps), repo.id, b);
 }
 
 /**
