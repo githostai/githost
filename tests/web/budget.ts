@@ -200,10 +200,13 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/projects/[n]/settings.astro": 4,
   "users/[user]/projects/[n]/settings.astro": 4,
   // An item's writes from its panel (lib/projects/item-pane.ts): the shell's 2, the directory's
-  // number (1), a draft's PATCH (1); a convert names the repository (1) and converts (1). A view with
-  // the panel open reads the item (1) in place of a Load more's cell, so its ceiling holds.
-  "orgs/[org]/projects/[n]/items/[item].astro": 5,
-  "users/[user]/projects/[n]/items/[item].astro": 5,
+  // number (1), a draft's PATCH (1, or 2 when only something else about the item changed meanwhile);
+  // a convert saves the draft's unsaved text first (the same), names the repository (1) and converts
+  // (1). Then it redirects. Refused, it draws the view with what was typed instead of redirecting,
+  // which would lose it: the number, the page and the item (3). A view with the panel open reads the
+  // item (1) in place of a Load more's cell, so its ceiling holds.
+  "orgs/[org]/projects/[n]/items/[item].astro": 10,
+  "users/[user]/projects/[n]/items/[item].astro": 10,
   // A Project's workflows (lib/projects/project-workflows.ts): the shell's 2, the directory's number
   // (1), the workflows (1). A form posts one PATCH in its place, then redirects.
   "orgs/[org]/projects/[n]/workflows.astro": 4,
