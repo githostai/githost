@@ -9,8 +9,9 @@
 // - The Container's calls out reach the host, which hands each to the engine's AgentContainerDoor
 //   (index.ts), which hands it here: `egress` answers it with whatever was intercepted for its host, as
 //   the platform's intercept does. A call to any other host goes straight out (the internet).
-// - HTTPS intercepts (saved keys' hosts) are kept but not reached: the container's HTTPS goes straight
-//   out. A walk of key swapping needs the platform.
+// - HTTPS intercepts (saved keys' and held-back secrets' hosts) are answered only where the host was started with
+//   GITHOST_AGENT_HTTPS=1 (Linux): it ends the container's TLS for those hosts, with a certificate the image's own
+//   trust-intercept.sh trusts. Otherwise the container's HTTPS goes straight out.
 // - `running` is the platform's synchronous property, so it's what this object last heard: true from
 //   start() until monitor() sees the exit, and asked of the host when the object wakes (`refresh`).
 // - Its image is the host's (one of the githost-agent images already built), with the checkout's own
@@ -26,6 +27,10 @@ interface StandInHost {
   readonly secret: string;
 }
 
+/** An HTTPS call's own `Host`, which its caller chose: the platform builds the address from it, not the certificate. */
+const ASKED_HEADER = "x-githost-asked-host";
+/** Before a host in the door's path: the call came over HTTPS. */
+const HTTPS = "https:";
 /** The header the host and the door take the secret in. */
 const SECRET_HEADER = "x-githost-stand-in";
 
@@ -50,6 +55,7 @@ class AgentContainerStandIn {
   #running = false;
   /** The current start's exit, as the host reports it; null before any start. */
   #exit: Promise<void> | null = null;
+  /** What answers for each host, by `http://<host>` or `https://<host>`. */
   readonly #out = new Map<string, Fetcher>();
   /** No named images: imageOf answers undefined, and the host starts its own. */
   readonly images: Readonly<Record<string, string | undefined>> = {};
@@ -81,6 +87,9 @@ class AgentContainerStandIn {
       env: options?.env ?? {},
       instance: options?.instance ?? null,
       internet: options?.enableInternet ?? false,
+      https: [...this.#out.keys()].flatMap((o) =>
+        o.startsWith("https://") ? [o.slice("https://".length)] : [],
+      ),
     }).then(() => undefined);
     // The exit follows the start; a start the host refused is an exit with its reason.
     this.#exit = started.then(() => this.#wait());
@@ -117,12 +126,12 @@ class AgentContainerStandIn {
   }
 
   interceptOutboundHttp(host: string, fetcher: Fetcher): Promise<void> {
-    this.#out.set(host, fetcher);
+    this.#out.set("http://" + host, fetcher);
     return Promise.resolve();
   }
 
   interceptOutboundHttps(host: string, fetcher: Fetcher): Promise<void> {
-    this.#out.set(host, fetcher);
+    this.#out.set("https://" + host, fetcher);
     return Promise.resolve();
   }
 
@@ -145,13 +154,13 @@ class AgentContainerStandIn {
 
   /**
    * One of the container's calls out, as the host received it: answered by what was intercepted for
-   * `host`, or 502 when nothing was (the platform would have sent it to the internet, which the host
+   * `origin`, or 502 when nothing was (the platform would have sent it to the internet, which the host
    * does itself for any host it wasn't told to bring here).
    */
-  async egress(host: string, request: Request): Promise<Response> {
-    const out = this.#out.get(host);
+  async egress(origin: string, request: Request): Promise<Response> {
+    const out = this.#out.get(origin);
     if (out === undefined)
-      return new Response(`nothing intercepts ${host} for this container`, {
+      return new Response(`nothing intercepts ${origin} for this container`, {
         status: 502,
       });
     return await out.fetch(request);
@@ -184,4 +193,11 @@ class AgentContainerStandIn {
   }
 }
 
-export { AgentContainerStandIn, SECRET_HEADER, standInOf, type StandInHost };
+export {
+  ASKED_HEADER,
+  AgentContainerStandIn,
+  HTTPS,
+  SECRET_HEADER,
+  standInOf,
+  type StandInHost,
+};
