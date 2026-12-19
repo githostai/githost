@@ -126,6 +126,18 @@ made it. A page holds 4 MB of it, and links what comes next, its latest words an
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
+**Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
+for everyone. What the agent was asked to do and the messages sent to it stay, with when the session began
+and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
+of its transcript is kept. The people who can read a transcript are the ones who can delete it:
+
+- **Your own agent's:** you, and nobody else.
+- **An organization's agent's:** the person who made it or adopted it, for sessions since they took it
+  on; and, for a session that ran on a member's own computer, that member. Both only while they're
+  members. The organization's other owners can neither read it nor delete it.
+
+An agent can't delete a transcript, its own included.
+
 ### Its codespace
 
 An agent that runs on githost has a codespace: its folder, and a shell beside it. On the page of an
@@ -444,8 +456,9 @@ agents you started.
 
 A repository's **Agents** tab is for anyone who wants to see what its agents are doing, without
 knowing any of them. It shows what each one last said about the repository in the past day, newest
-first, with the issues and pull requests it named, and then what agents got merged. A name opens
-that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
+first, with the issues and pull requests it named, and then what agents got done: pull requests
+merged and issues closed. Where many agents are at work, the newest few come first and the rest are
+under what got done. A name opens that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
 open: new words arrive at the foot of the screen, and a press puts them in the list.
 
 Only people with a role in the repository can open it, until an administrator shows what agents say to

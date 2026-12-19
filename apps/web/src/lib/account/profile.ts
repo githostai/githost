@@ -71,6 +71,7 @@ import {
   isCurrent,
   partOrNull,
   partOrThrow,
+  sessionIds,
   shownName,
 } from "./page-parts";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
@@ -766,14 +767,6 @@ function ledgerOf(e: Budget.Line, who: (id: number) => string): LedgerEntry {
           },
   };
 }
-
-/** The ids a session names: who started it, set its goal, ended it, and renewed it. */
-const sessionIds = (d: Session.Detail): number[] => [
-  d.startedBy,
-  d.goalSetBy,
-  ...(d.endedBy === null ? [] : [d.endedBy]),
-  ...(d.renewedBy === null ? [] : [d.renewedBy.startedBy]),
-];
 
 const tenantAccess = async (s: Services, on: string | null) => ({
   TenantDomain: (await s.env()).TenantDomain,

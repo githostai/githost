@@ -4,7 +4,6 @@
 import type * as Budget from "@githost/auth/budget";
 import * as Ending from "@githost/auth/ending";
 import * as BudgetClient from "@githost/auth/budget-client";
-import * as PageClient from "@githost/auth/page-client";
 import type * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import {
@@ -39,14 +38,8 @@ import {
 import type { Services } from "../services/request";
 import type { StartCause } from "../started";
 import type { HeaderFacts } from "./agent-header";
-import { readAgentKeys } from "./agent-keys";
-import {
-  compactOf,
-  isCurrent,
-  partOrNull,
-  partOrThrow,
-  shownName,
-} from "./page-parts";
+import { aboutIds, aboutOf, readAbout } from "./agent-about";
+import { isCurrent, sessionIds } from "./page-parts";
 import { listRunners } from "./runners";
 import { wokenFromOf, wokenOn } from "./woken-from";
 
@@ -144,7 +137,7 @@ export async function transcriptChunk(
 }
 
 /** The agent's Account, on the viewer's seal. */
-const onAccount = <T>(
+export const onAccount = <T>(
   s: Services,
   why: string,
   f: (a: Awaited<ReturnType<typeof accountAccess>>) => Promise<T>,
@@ -213,6 +206,7 @@ export function sessionFrom(
     agent,
     runner: d.runner,
     harness: d.harness,
+    place: d.place,
     state: d.state,
     since: d.since,
     startedAt: d.startedAt,
@@ -239,6 +233,7 @@ export function sessionFrom(
             waitsUntil: d.waitsUntil,
             exhausted: false,
             by: null,
+            place: d.place,
           }),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
@@ -299,14 +294,13 @@ export interface SessionPage {
   readonly transcript: TranscriptChunk | null;
   /** With no transcript: the agent answers to the viewer, and only since the conversation began. */
   readonly answersSince: boolean;
+  /** With no transcript: a person deleted it for good. */
+  readonly transcriptDeleted: boolean;
   readonly runners: readonly Runner[];
   readonly events: readonly GitEvent[];
   /** The agent itself, for the header its page has (agent-header.ts). */
   readonly about: HeaderFacts;
 }
-
-/** How many of its newest sessions say how the agent stands now: the current one and how the newest started. */
-const NEWEST = 5;
 
 /**
  * Agent `login`'s session `id` with what its page shows, its transcript from byte `from`. 404
@@ -335,59 +329,47 @@ export async function sessionPage(
             SessionClient.getSessionById(a, ref, other),
           ),
         );
-  const [older, resumed, page, uses, transcript, runners, feed, on] =
-    await Promise.all([
-      byId(d.renews),
-      d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
-      onAccount(s, "auth page", (a) =>
-        PageClient.getPage(a, ref, {
-          sessions: NEWEST,
-          ledger: 1,
-          tokens: false,
-        }),
+  const [older, resumed, self, read, runners, feed, on] = await Promise.all([
+    byId(d.renews),
+    d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
+    readAbout(s, agent),
+    transcriptPage(s, agent.id, id, from).catch(
+      (e: unknown): TranscriptChunk | null | "deleted" => {
+        if (e instanceof HttpError && e.status === 404) return null;
+        // Deleted for good by a person (requirements §7): said as that, not as unreadable.
+        if (e instanceof HttpError && e.status === 410) return "deleted";
+        throw e;
+      },
+    ),
+    listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
+      (e: unknown): Runner[] => {
+        // Another owner's runners aren't the viewer's to list: the page names the runner by id.
+        if (e instanceof HttpError && e.status < 500) return [];
+        throw e;
+      },
+    ),
+    // Its acts, wherever it acted, in repositories the viewer reads.
+    agentActivity(s, agent, null, ACTS_SHOWN),
+    wokenOn(d.wokenFrom, agent.id, (from) =>
+      onRepo(s, "repo issue", (a) =>
+        IssuesClient.get(a, from.repoId, from.number),
       ),
-      readAgentKeys(s, { id: agent.id, ownerId: agent.ownerId }),
-      transcriptPage(s, agent.id, id, from).catch(
-        (e: unknown): TranscriptChunk | null => {
-          if (e instanceof HttpError && e.status === 404) return null;
-          throw e;
-        },
-      ),
-      listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
-        (e: unknown): Runner[] => {
-          // Another owner's runners aren't the viewer's to list: the page names the runner by id.
-          if (e instanceof HttpError && e.status < 500) return [];
-          throw e;
-        },
-      ),
-      // Its acts, wherever it acted, in repositories the viewer reads.
-      agentActivity(s, agent, null, ACTS_SHOWN),
-      wokenOn(d.wokenFrom, agent.id, (from) =>
-        onRepo(s, "repo issue", (a) =>
-          IssuesClient.get(a, from.repoId, from.number),
-        ),
-      ),
-    ]);
-  const account = partOrThrow(page.account);
-  const tree = partOrThrow(page.tree);
-  const newest = partOrNull(page.sessions)?.sessions ?? null;
-  const spend = partOrNull(page.budget);
+    ),
+  ]);
+  const deleted = read === "deleted";
+  const transcript = deleted ? null : read;
   const viewer = s.viewerId;
   const answersSince =
-    transcript === null && viewer !== null && tree.chain.includes(viewer);
+    transcript === null &&
+    !deleted &&
+    viewer !== null &&
+    "value" in self.page.tree &&
+    self.page.tree.value.chain.includes(viewer);
   const followed = d.resumes === d.renews ? older : resumed;
   const ids = [
-    ...tree.chain,
-    ...(tree.creatorId === null ? [] : [tree.creatorId]),
-    ...[d, older, followed, ...(newest ?? [])].flatMap((x) =>
-      x === undefined
-        ? []
-        : [
-            x.startedBy,
-            x.goalSetBy,
-            ...(x.endedBy === null ? [] : [x.endedBy]),
-            ...(x.wokenBy === null ? [] : [x.wokenBy]),
-          ],
+    ...aboutIds(self),
+    ...[d, older, followed].flatMap((x) =>
+      x === undefined ? [] : sessionIds(x),
     ),
     ...(d.renewedBy === null ? [] : [d.renewedBy.startedBy]),
   ];
@@ -402,33 +384,10 @@ export async function sessionPage(
     (isAgentId(n)
       ? named.agents.get(n)?.login
       : named.accounts.get(n)?.login) ?? "someone";
-  const budget = spend === null ? null : budgetFrom(spend.state);
-  const current = newest?.find(isCurrent);
-  const shown = newest?.map((x) => sessionFrom(x, agent.login, who)) ?? null;
+  const about = aboutOf(self, who);
   return {
     agent,
-    about: {
-      agent,
-      name: shownName(account.name, agent.login),
-      revoked: account.revokedAt !== null,
-      siteAdmin: account.siteAdmin,
-      creator: tree.creatorId === null ? null : who(tree.creatorId),
-      chain: tree.chain.map(who),
-      may: page.may,
-      uses,
-      goal: partOrNull(page.goal)?.goal ?? null,
-      halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
-      retired: tree.retired,
-      sessions:
-        shown === null
-          ? null
-          : {
-              sessions: shown,
-              compact: compactOf(current),
-              live: shown.find((x) => x.id === current?.id),
-              budget,
-            },
-    },
+    about,
     session: {
       ...sessionFrom(d, agent.login, who),
       wokenFrom: wokenFromOf(
@@ -452,12 +411,28 @@ export async function sessionPage(
         ? undefined
         : sessionFrom(followed, agent.login, who),
     // The agent's, so it tells how its current session stands, and no other.
-    budget: isCurrent(d) ? budget : null,
+    budget: isCurrent(d) ? (about.sessions?.budget ?? null) : null,
     transcript,
     answersSince,
+    transcriptDeleted: deleted,
     runners,
     events: feed.events,
   };
+}
+
+/**
+ * Delete agent `login`'s session `id`'s transcript for good, as the viewer: auth decides who may
+ * (a person who answers for it), and 404s anyone else. 2 subrequests: the directory, then auth.
+ */
+export async function deleteTranscript(
+  s: Services,
+  login: string,
+  id: string,
+): Promise<void> {
+  const agent = await agentNamed(s, login, "retired-too");
+  await onAccount(s, "auth delete transcript", (a) =>
+    SessionClient.deleteTranscript(a, { accountId: agent.id }, id),
+  );
 }
 
 /** What a live session page polls besides its transcript: its state and the agent's latest acts. */

@@ -53,6 +53,7 @@ async function world(): Promise<void> {
           renews: null,
           resumes: null,
           metered: false,
+          place: "computer",
         },
         at,
       );
