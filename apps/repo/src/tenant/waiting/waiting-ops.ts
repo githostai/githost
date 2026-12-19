@@ -105,14 +105,37 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     since,
     MAX_ASKED,
   ))
-    if (counts(accountId, at))
-      facts.push({ on: "mention", person: !isAgentId(accountId) });
+    if (counts(accountId, at)) facts.push(word("mention", accountId, at));
   // One of each kind, and people's alone only if every one of that kind is.
-  const byKind = new Map<Waiting.On, boolean>();
-  for (const f of facts)
-    byKind.set(f.on, f.person && (byKind.get(f.on) ?? true));
-  return { waiting: [...byKind].map(([on, person]) => ({ on, person })) };
+  const byKind = new Map<Waiting.On, Waiting.Fact>();
+  for (const f of facts) {
+    const was = byKind.get(f.on);
+    byKind.set(
+      f.on,
+      was === undefined
+        ? f
+        : {
+            on: f.on,
+            person: f.person && was.person,
+            until:
+              f.until === null || was.until === null
+                ? null
+                : Math.max(f.until, was.until),
+          },
+    );
+  }
+  return { waiting: [...byKind.values()] };
 }
+
+/** An unanswered word to `to`, said at `at`. To an agent, it has a time it stops counting. */
+const word = (
+  on: "mention" | "message",
+  to: number,
+  at: number,
+): Waiting.Fact =>
+  isAgentId(to)
+    ? { on, person: false, until: at + AGENT_ANSWERS_MS + 1 }
+    : { on, person: true, until: null };
 
 /** What's pending on one open pull request of the agent's. */
 function pending(
@@ -124,11 +147,13 @@ function pending(
     facts.push({
       on: "review",
       person: !reviewers.some(isAgentId),
+      until: null,
     });
-  if (pull.checks === "pending") facts.push({ on: "check", person: false });
+  if (pull.checks === "pending")
+    facts.push({ on: "check", person: false, until: null });
   // A failed entry is the agent's to look at.
   if (pull.queue !== null && pull.queue !== "failed")
-    facts.push({ on: "merge", person: false });
+    facts.push({ on: "merge", person: false, until: null });
   return facts;
 }
 
@@ -151,7 +176,7 @@ function spoken(
   for (const r of rows) if (!last.has(r.otherId)) last.set(r.otherId, r);
   return [...last].flatMap(([other, { direction, at }]) =>
     direction === "sent" && counts(other, at)
-      ? [{ on: "message" as const, person: !isAgentId(other) }]
+      ? [word("message", other, at)]
       : [],
   );
 }

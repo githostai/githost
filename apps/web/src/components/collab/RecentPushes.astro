@@ -3,7 +3,8 @@
  * "Compare & pull request" for the viewer's recently pushed branches (lib/propose.ts picks them),
  * as GitHub offers it on a repository's code and pull request pages. An invitation, not a
  * warning: a plain sheet, one row per branch, a default button each (the page keeps its one
- * primary). Renders nothing when there's nothing to offer.
+ * primary). Renders nothing when there's nothing to offer. In a fork whose parent the viewer reads
+ * (`parent`), they're compared there, as on GitHub: a fork's branch is mostly for the original.
  *
  * @example <RecentPushes repo={name} base={repo.defaultBranch} pushes={recentPushes(me?.name, log, refs, heads, repo.defaultBranch)} viewer={me?.name} />
  */
@@ -14,14 +15,20 @@ import Time from "../Time.astro";
 import Who from "../Who.astro";
 import type { RecentPush } from "../../lib/propose";
 import { branchesPath, comparePath, plural } from "../../lib/format";
+import { headSpec } from "../../lib/repo/compare-forks";
 
 interface Props {
   repo: string;
   base: string | null | undefined;
+  /** The repository this one was forked from (`owner/name`), where the viewer can open it. */
+  parent?: string | null | undefined;
   pushes: { shown: RecentPush[]; more: number };
 }
-const { repo, pushes } = Astro.props;
+const { repo, pushes, parent } = Astro.props;
 const base = Astro.props.base?.replace(/^refs\/heads\//, "");
+// The parent's comparison starts from its own default branch.
+const propose = (branch: string) =>
+  parent ? comparePath(parent, null, headSpec({ ref: branch, elsewhere: repo }, parent)) : comparePath(repo, base, branch);
 ---
 {pushes.shown.length > 0 && (
   <section class="box recent-pushes" aria-labelledby="recent-pushes-h">
@@ -33,7 +40,7 @@ const base = Astro.props.base?.replace(/^refs\/heads\//, "");
           <p class="box-row-main recent-text">
             <Ref name={p.branch} max={40} /> <span class="muted">· pushed <Time at={p.at} /> by {p.forViewer ? <><Who name={p.agent} kind={p.kind as never} size={16} /> for you</> : "you"}</span>
           </p>
-          <Button size="sm" href={comparePath(repo, base, p.branch)} icon="git-pull-request" aria-label={`Compare & pull request: ${p.branch}`}>Compare &amp; pull request</Button>
+          <Button size="sm" href={propose(p.branch)} icon="git-pull-request" aria-label={`Compare & pull request: ${p.branch}`}>Compare &amp; pull request</Button>
         </li>
       ))}
       {pushes.more > 0 && (

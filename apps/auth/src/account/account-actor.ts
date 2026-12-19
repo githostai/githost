@@ -70,6 +70,7 @@ async function receiveAccountMessage(
     case "budget/told":
       return await BudgetActor.receive(access, message);
     case "goal/message":
+    case "goal/look":
       return await GoalActor.receive(access, message);
     case "notice/page":
       return await NoticeActor.receive(access, message);
