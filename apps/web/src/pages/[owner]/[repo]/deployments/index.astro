@@ -25,6 +25,9 @@ if (found instanceof Response) return found;
 const data = await load(Astro, () => readEnvironments(Astro.locals.services, found));
 if (data instanceof Response) return data;
 const { items, total } = data;
+// Whoever comes because something broke finds it in the first line; the list stays by name.
+const failed = items.filter((e) => e.newest?.state === "failure" || e.newest?.state === "error");
+const [broken] = failed;
 ---
 <Layout title={`Deployments · ${name}`} repo={{ name, tab: "code", code: "deployments", detail: found.detail, openPulls: found.openPulls }}>
   {items.length === 0 ? (
@@ -36,7 +39,7 @@ const { items, total } = data;
     </>
   ) : (
     <>
-    <PageHeader title="Deployments" named><Fragment slot="description">{plural(total, "environment")} · <a href={`${deploymentsPath(name)}/activity_log`}>All deployments</a></Fragment></PageHeader>
+    <PageHeader title="Deployments" named><Fragment slot="description">{plural(total, "environment")} · {broken !== undefined && (failed.length === 1 ? <><a href={environmentPath(name, broken.name)}>{broken.name} failed</a> · </> : <>{failed.length} failed · </>)}<a href={`${deploymentsPath(name)}/activity_log`}>All deployments</a></Fragment></PageHeader>
     <DataTable caption="Environments, each with its newest deployment" captionHidden>
       <thead><tr><th scope="col">Environment</th><th scope="col">State</th><th scope="col">Commit</th><th scope="col">Deployed</th><th scope="col"><span class="sr-only">Links</span></th></tr></thead>
       <tbody>
