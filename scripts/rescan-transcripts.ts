@@ -58,15 +58,45 @@ async function call(
   path: string,
   body?: unknown,
 ): Promise<Response> {
-  return await fetch(new URL(path, base), {
-    method,
-    headers: {
-      Authorization: "Bearer " + token,
-      Accept: "application/json",
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  // A 429 (githost's rate limits) waits as long as Retry-After says, then asks again.
+  for (let tries = 1; ; tries++) {
+    await paced();
+    const r = await fetch(new URL(path, base), {
+      method,
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/json",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (r.status !== 429 || tries >= MAX_TRIES) return r;
+    await r.body?.cancel();
+    await waitOut(r);
+  }
+}
+
+/**
+ * One request a PACE_MS across every worker: under githost's secondary rate limit (about 80 a
+ * minute measured on githost.ai, 2026-12-19), so 429s are rare rather than the rule.
+ */
+const PACE_MS = 1000;
+let nextAt = 0;
+async function paced(): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, nextAt);
+  nextAt = at + PACE_MS;
+  if (at > now) await new Promise((done) => setTimeout(done, at - now));
+}
+
+/** How many times one request is asked, past 429s. */
+const MAX_TRIES = 30;
+
+/** Wait out a 429's Retry-After (seconds), 1 to 60. */
+async function waitOut(r: Response): Promise<void> {
+  const after = Number(r.headers.get("Retry-After") ?? "1");
+  const s = Number.isFinite(after) ? Math.min(60, Math.max(1, after)) : 1;
+  await new Promise((done) => setTimeout(done, s * 1000));
 }
 
 /** Every account the export lists, page by page (Link: rel="next"). */
