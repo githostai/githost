@@ -24,10 +24,10 @@ If the new version turns out wrong, deploy the version the backup records, and
 
 Two things can:
 
-- **Cloudflare would refuse an upload.** The deploy checks every Worker's upload against what's
-  live, and stops before anything is uploaded if one would be refused. It means the new version
-  stops using a [Durable Object class](../contributing/storage.md#durable-object-classes) that the
-  one you run still uses. Deploy the releases between them in order.
+- **Cloudflare refuses an upload.** It means the new version stops using a
+  [Durable Object class](../contributing/storage.md#durable-object-classes) that the one you run
+  still uses. The deploy stops there, with the Workers before it on the new version and the rest on
+  the old. Deploy the releases between them in order.
 - **An account's home refused an event** the version before couldn't apply. Nothing is lost: once a
   deploy has fixed what refused it, [apply it again](../api/accounts.md#events-an-accounts-home-refused).
 

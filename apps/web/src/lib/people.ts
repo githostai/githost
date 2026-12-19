@@ -47,6 +47,8 @@ export interface PeopleGroup {
   people: Person[];
   /** The cursor for more of this group, as `after` with `role` (its key); undefined: no more. */
   next?: string | undefined;
+  /** How many hold this role; undefined where they weren't all read, or the viewer sees a part. */
+  total?: number | undefined;
 }
 export interface PeoplePage {
   groups: PeopleGroup[];

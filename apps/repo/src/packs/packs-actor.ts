@@ -455,11 +455,11 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; every failure is recorded as a refusal.",
     cost: 0,
     // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
-    // through its pack_garbage row. A hidden merge takes at most MAX_HIDDEN_MERGE.
+    // through its pack_garbage row. A merge takes at most MAX_MERGE.
     rows: {
       read: 170,
       written: 21,
-      each: { read: 4, written: 3, most: JobsOps.MAX_HIDDEN_MERGE },
+      each: { read: 4, written: 3, most: JobsOps.MAX_MERGE },
     },
   },
 };

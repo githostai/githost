@@ -46,7 +46,7 @@ import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import { portsFromEnv } from "../repo/ports.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
-import { wakeBy, withoutContentText } from "./projects-export.ts";
+import { wakeBy } from "./projects-export.ts";
 import { REPOSITORIES } from "./projects-export-sql.ts";
 import * as ProjectsRestoreSql from "./projects-restore-sql.ts";
 import type * as Projects from "./projects.ts";
@@ -256,9 +256,8 @@ function rowHere(
   to: Restoring,
   table: string,
   columns: readonly string[],
-  given: readonly unknown[],
+  row: readonly unknown[],
 ): readonly unknown[] | undefined {
-  const row = table === "items" ? withoutContentText(columns, given) : given;
   const is = Object.fromEntries(columns.map((c, i) => [c, row[i]]));
   const set: Record<string, unknown> = {};
   if (typeof is["creator"] === "string")

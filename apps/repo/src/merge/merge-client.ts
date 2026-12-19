@@ -71,13 +71,7 @@ async function mergePull(
       body: JSON.stringify(req),
     },
   );
-  if (response.ok) {
-    // A Repo on code from before `bypass` was answered leaves it out: it said nothing skipped.
-    const done = await response.json<
-      Omit<Merge.Done, "bypass"> & Partial<Pick<Merge.Done, "bypass">>
-    >();
-    return { ...done, bypass: done.bypass ?? null };
-  }
+  if (response.ok) return response.json<Merge.Done>();
   if (response.status !== 405) throw await fromHttpErrorResponse(response);
   // Read once, for both the error and what it carries (merge-http.ts mergeAnswer's body).
   const body = await response.json<Partial<Merge.Refused>>();

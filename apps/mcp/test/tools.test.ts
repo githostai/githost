@@ -7714,7 +7714,7 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
     expect(two.next).toBeNull();
   });
 
-  it("refuses an older list's before, a Project's number, rather than answer another page", async () => {
+  it("refuses a Project's number as `before`, rather than answer another page", async () => {
     const w = outside();
     for (const before of [2, "2"]) {
       const r = await callTool(w, w.accounts.person.token, "projects", {
@@ -7723,7 +7723,7 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
       });
       expect(at(r.body, "result", "isError")).toBe(true);
       expect(String(at(r.body, "result", "content", 0, "text"))).toContain(
-        "older list of Projects",
+        "before must be the `next` of the page before",
       );
     }
   });

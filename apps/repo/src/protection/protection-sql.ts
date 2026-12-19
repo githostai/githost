@@ -33,8 +33,8 @@ function fromProtectionRow(r: ProtectionRow): Protection.Val {
     : {
         pattern: r.pattern,
         number: r.number,
-        // Written only by putRule from a typed Rule; the migrated rule fills what an older one lacks.
-        rule: { ...MIGRATED, ...(JSON.parse(r.rule) as Protection.Rule) },
+        // Written only by putRule, from a typed Rule.
+        rule: JSON.parse(r.rule) as Protection.Rule,
         migrated: false,
         updatedBy: r.updatedBy,
         updatedAt: r.updatedAt,

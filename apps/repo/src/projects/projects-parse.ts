@@ -402,11 +402,8 @@ function parseFolder(b: Json): {
   return { repoId: id(b["repoId"], "repoId"), path };
 }
 
-/** PUT /items/facts, from an item's Repo (project-items-ops.ts). */
-/** An item's extras; a Repo from before them sends none, read as none. */
+/** An item's extras, as its Repo sends them. */
 function extrasOf(v: unknown): Projects.ContentExtras {
-  if (v === undefined)
-    return { parentTitle: null, draft: false, linkedPulls: [], reviewers: [] };
   if (!isObject(v)) return contract("extras must be an object");
   return {
     parentTitle: strOrNull(v["parentTitle"], "extras.parentTitle"),

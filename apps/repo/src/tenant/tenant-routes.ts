@@ -19,15 +19,17 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_DELIVER_EVENTS } from "./ingest/ingest.ts";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
-import { MAX_RECEIVE_ITEMS } from "./views/views.ts";
 
 /** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
 
+/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
+const MAX_DELIVER_EVENTS = 100;
+/** Most items one receive carries. */
+const MAX_RECEIVE_ITEMS = 100;
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
   {
@@ -57,17 +59,6 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Delete (a step of Account's deletion saga): deleteAll, which also ends the alarm. Idempotent.",
-  },
-  {
-    aspect: "tenant",
-    method: "GET",
-    path: "/version",
-    // Anyone the binding reaches: no seal to mint or open, and it tells only a commit prefix, which
-    // web's /healthz/version tells the world anyway.
-    accepts: [anonymous],
-    subrequests: 0,
-    summary:
-      "Which upload of the repo Worker this object runs: {tag, id} from its version metadata, null where there is none. Answered constructed or not, before anything is read; code older than this route answers 404, which the deploy reads as not yet.",
   },
   // ingest
   {
@@ -1242,4 +1233,4 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, TENANT_ROUTES };
+export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };
