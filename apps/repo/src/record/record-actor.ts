@@ -1,7 +1,7 @@
 // The record aspect's actor message (queue.ts's conventions): record/compute, one record pass. Armed by
 // a branch update (RecordOps.refsMoved) through the aspect's mark, so a burst of pushes is one pass,
 // and by a pass whose branches moved meanwhile.
-import * as Queue from "@githost/lib/queue";
+import type * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
 import * as RecordOps from "./record-ops.ts";
 
