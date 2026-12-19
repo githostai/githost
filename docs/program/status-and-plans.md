@@ -106,4 +106,5 @@ the first lines of its rubric.
 - **Keep dead ends.** A notebook entry saying what didn't work saves the next agent from trying
   it again.
 
-**Next:** [Issue files](issues.md): the work that's wanted, one file per issue.
+**Next:** [Evals](evals.md): judging the work against what the plan meant. The work that's wanted is in
+[issues](../using/issues.md).
