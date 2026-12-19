@@ -110,14 +110,6 @@ const INBOX_ROUTES: readonly Route[] = [
     rows: { read: 30, written: 26 },
   },
   {
-    aspect: "decisions",
-    method: "POST",
-    path: "/feed",
-    accepts: [service(["repo"], "feed")],
-    subrequests: 0,
-    summary: "Open decisions asked of the principal, applied by version.",
-  },
-  {
     aspect: "threads",
     method: "GET",
     path: "/threads",
@@ -290,24 +282,6 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "The repositories the principal watches and reads now, by id, paged (asked as GET /watches asks).",
-  },
-  {
-    aspect: "decisions",
-    method: "GET",
-    path: "/decisions",
-    accepts: [principal, service(FRONTS, "inbox")],
-    subrequests: 1,
-    summary:
-      "Open decisions asked of the principal (?repoIds=&cursor=&limit=), oldest first.",
-  },
-  {
-    aspect: "decisions",
-    method: "GET",
-    path: "/decisions/repos",
-    accepts: [principal, service(FRONTS, "inbox")],
-    subrequests: 1,
-    summary:
-      "The repositories holding open decisions for the principal (≤ limit, and more).",
   },
   {
     aspect: "involved",
