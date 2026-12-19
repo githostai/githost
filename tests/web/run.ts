@@ -13060,7 +13060,7 @@ jobs:
       r = await b.get(page);
       expect(
         r.status === 200 &&
-          r.html.includes("Running") &&
+          r.html.includes("Working") &&
           r.html.includes("Reading the index.") &&
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,
