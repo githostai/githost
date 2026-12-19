@@ -405,7 +405,7 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
     // The names 1, the leaf 1.
     cost: 3,
     // At most 64 hooks due together: each a run, its schedule's row, and what it asked for queued.
-    rows: { read: 600, written: 900 },
+    rows: { read: 600, written: 700 },
   },
 };
 
