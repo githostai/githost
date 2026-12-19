@@ -92,8 +92,8 @@ export interface IndexEntry {
 interface FileList {
   sha: string;
   at: string;
-  /** `sha256`: hex; absent in a list written before 2026-12-17. */
-  files: { path: string; key: string; size: number; sha256?: string }[];
+  /** `sha256`: hex. */
+  files: { path: string; key: string; size: number; sha256: string }[];
 }
 
 /** A file's sha256, as hex, read from disk. */
@@ -849,8 +849,8 @@ export async function addToIndex(
 
 /**
  * One listed file brought out of the bucket into `file` and checked against the sha256 files.json
- * gives it, fetched again if it arrives changed, up to three times: its bytes. A list from before
- * sha256s (2026-12-17) is checked by size alone, as download() always did.
+ * gives it, fetched again if it arrives changed, up to three times: its bytes. A backup made before
+ * files.json gave sha256s fails here, and is read by the version of githost it records.
  */
 async function fetchListed(
   target: Target,
@@ -860,12 +860,12 @@ async function fetchListed(
   let bytes = 0;
   for (let attempt = 1; ; attempt++) {
     bytes += await target.download(f.key, file, f.size);
-    if (f.sha256 === undefined) return bytes;
     const got = await sha256File(file);
     if (got === f.sha256) return bytes;
     if (attempt >= 3)
       throw new Error(
-        `${f.key}: arrived as sha256 ${got} three times, not the ${f.sha256} it was stored as`,
+        `${f.key}: arrived as sha256 ${got} three times, not the ${f.sha256} files.json gives ` +
+          "(undefined: the backup is from before it gave one, so download it with the githost that made it)",
       );
   }
 }
@@ -882,7 +882,7 @@ export interface Downloaded {
  * Bring a backup out of `target` into `dir`: the newest verified one, or the one whose folder is
  * `chosen`. One in which some repositories failed is still the newest copy of every other one, so it
  * isn't passed over for an older one; `entry.failed` says how many it lacks, named in its backup.json. A file already in `dir` that is
- * the listed one (its sha256, or its size in a list from before sha256s) is kept, so an interrupted download resumes.
+ * the listed one (by its sha256) is kept, so an interrupted download resumes.
  * Each file fetched is checked against its listed sha256, and fetched again if it arrived changed. Every repository is checked with `verify` after; restore it on githost `entry.sha`.
  */
 export async function download(
@@ -916,16 +916,19 @@ export async function download(
   const out = { fetched: 0, held: 0, bytes: 0 };
   await pool(list.files, 8, async (f) => {
     const file = join(dir, ...f.path.split("/"));
-    // A file already here is kept only if it's this one: by its sha256 where the list gives it.
+    // A file already here is kept only if it's this one.
     if (
       existsSync(file) &&
       statSync(file).size === f.size &&
-      (f.sha256 === undefined || (await sha256File(file)) === f.sha256)
+      (await sha256File(file)) === f.sha256
     ) {
       out.held++;
       return;
     }
-    out.bytes += await fetchListed(target, f, file);
+    // Awaited first: `out.bytes += await …` would read the total before the fetch, and lose every one
+    // that ended meanwhile.
+    const bytes = await fetchListed(target, f, file);
+    out.bytes += bytes;
     out.fetched++;
   });
   const repositories = [
@@ -962,7 +965,7 @@ export interface ReadBack {
   verified: number;
   files: number;
   bytes: number;
-  /** By repository (owner/name), or `(other files)`, what didn't verify or didn't come back. Never logged: it names them. */
+  /** By repository (owner/name), `(other files)` or `(bytes)`, what didn't verify or didn't come back. Never logged: it names them. */
   problems: Record<string, string[]>;
 }
 
@@ -1008,11 +1011,13 @@ export async function readBack(
   };
   const fetch = (fs: FileList["files"], into: string): Promise<void> =>
     pool(fs, 8, async (f) => {
-      out.bytes += await fetchListed(
+      // Awaited first, as in download: several end at once.
+      const bytes = await fetchListed(
         target,
         f,
         join(into, ...f.path.split("/")),
       );
+      out.bytes += bytes;
       out.files++;
     });
   let n = 0;
@@ -1043,5 +1048,12 @@ export async function readBack(
     out.problems["(other files)"] = [(e as Error).message];
   }
   rmSync(scratch, { recursive: true, force: true });
+  // With every file back, at least the bytes the list gives came (more where one was fetched again):
+  // fewer means something here claims what it didn't read.
+  const listed = list.files.reduce((n, f) => n + f.size, 0);
+  if (Object.keys(out.problems).length === 0 && out.bytes < listed)
+    out.problems["(bytes)"] = [
+      `${String(out.bytes)} bytes read back of the ${String(listed)} files.json lists`,
+    ];
   return out;
 }

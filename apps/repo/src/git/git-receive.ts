@@ -40,6 +40,7 @@ import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
@@ -450,6 +451,7 @@ async function openReceive(
     bytes: reserved,
     use: "push",
     deletes,
+    counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
 
@@ -630,15 +632,17 @@ async function commitReceive(
     repoId: repo.repoId,
     bytes: o.bytes - reserved,
     use: "push",
+    counted: ReplicationOps.streams(repo),
   });
   if (!more.ok) return applyReceive(access, req, sent, overLimitWords(more));
   const report = applyReceive(access, req, sent);
-  PacksActor.enqueueSettleOf(
-    context.sql,
-    "receive-more:" + req.id,
-    more.reservationId,
-    0,
-  );
+  if (more.reservationId !== "")
+    PacksActor.enqueueSettleOf(
+      context.sql,
+      "receive-more:" + req.id,
+      more.reservationId,
+      0,
+    );
   return report;
 }
 
@@ -659,7 +663,8 @@ function applyReceive(
   const subject = subjectOf(access);
   /** The receive's pack key, once it's taken. */
   let stagedKey: string | undefined;
-  return context.storage.transactionSync((): Report => {
+  // What it sets off waits in one row (queue-sql.ts together).
+  return QueueSql.together(context.storage, (): Report => {
     const report = applyIn();
     // A pack written to R2 before the engine saw it is there whatever the engine answered: garbage
     // unless this commit listed it, in this same transaction, so no refusal, duplicate or early end
@@ -893,6 +898,7 @@ function applyReceive(
           ...(bypass.has(c.ref) ? { reason: "bypass" as const } : {}),
           skipped: skippedRules(c, facts, rules, bypass.has(c.ref), req.admin),
           changed: changed.get(c.ref) ?? null,
+          workflows: facts.tips.get(c.new)?.workflows,
         });
     }
     if (
@@ -924,6 +930,8 @@ function applyReceive(
       act: req.act,
       reason: "push",
       session,
+      factsWithEvent: true,
+      pushedBytes: o.stored && PacksActor.countsPushed(receive) ? o.bytes : 0,
       // Not when a ref was refused: it may be the one that would have been chosen, and the engine
       // looked for the hooks there.
       choosesDefault:
@@ -1031,43 +1039,49 @@ function applyReceive(
       "refs/heads/" + context.entity.defaultBranch,
     );
     const act = ActsSql.put(sql, write.act);
-    for (const u of applied)
-      if (!fanout.quiet.has(u.name))
-        RecordEvent.event(
-          context,
-          {
-            type: "refs.pushed",
-            actor,
-            subject: { kind: "ref", id: u.name },
-            payload: {
-              ref: u.name,
-              old: u.old,
-              new: u.new,
-              forced: u.forced ?? null,
-              // Why it moved, as the ref log says it (the feed reads it).
-              reason: write.reason,
-              session,
-              // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
-              // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
-              kind: Acts.kindOf(write.act),
-              chain: [...write.act.chain],
-              ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
-              ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
-              ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
-            },
+    const loud = applied.filter((u) => !fanout.quiet.has(u.name));
+    // The repository's facts go with the first event, on its row, rather than as a row of their own.
+    if (loud.length === 0 && applied.length > 0)
+      ReplicationOps.recordFacts(context, now);
+    for (const [i, u] of loud.entries())
+      RecordEvent.event(
+        context,
+        {
+          type: "refs.pushed",
+          actor,
+          subject: { kind: "ref", id: u.name },
+          payload: {
+            ref: u.name,
+            old: u.old,
+            new: u.new,
+            forced: u.forced ?? null,
+            // Why it moved, as the ref log says it (the feed reads it).
+            reason: write.reason,
+            session,
+            // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
+            // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
+            kind: Acts.kindOf(write.act),
+            chain: [...write.act.chain],
+            ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
+            ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
+            ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
+            ...(u.workflows === false ? { workflows: false } : {}),
+            ...(keepsWorkflows(u) ? { workflowsKept: true } : {}),
           },
-          now,
-          {
-            act,
-            // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
-            // out what the default branch has too.
-            ...(u.name === HEADS + context.entity.defaultBranch &&
-            u.old !== ZERO_OID &&
-            u.changed?.truncated === false
-              ? { changed: u.changed.paths }
-              : {}),
-          },
-        );
+        },
+        now,
+        {
+          act,
+          facts: i === 0,
+          // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
+          // out what the default branch has too.
+          ...(u.name === HEADS + context.entity.defaultBranch &&
+          u.old !== ZERO_OID &&
+          u.changed?.truncated === false
+            ? { changed: u.changed.paths }
+            : {}),
+        },
+      );
     if (applied.some((u) => fanout.quiet.has(u.name) && RefsSql.keeps(u)))
       ReplicationOps.recordTagsReplaced(context, context.entity, now);
     // Pulls' provenance: the open pulls a pushed branch heads keep the push's session option and
@@ -1128,6 +1142,12 @@ function applyReceive(
       );
       JobsOps.noteInsert(sql, now);
       PacksActor.enqueueSettle(context, receive, o.bytes);
+      // Counted with the refs it moved (write.pushedBytes); a push that only opened a pull request
+      // moved none.
+      if (applied.length === 0 && PacksActor.countsPushed(receive)) {
+        RepoSql.addPushedBytes(sql, o.bytes);
+        ReplicationOps.recordFacts(context, now);
+      }
     } else {
       if (o.stored)
         PacksSql.insertGarbage(sql, receive.packKey, "no ref applied", now);
@@ -1182,6 +1202,13 @@ function applyReceive(
     };
   }
 }
+
+/** Whether the update is known to leave every workflow file as it was: all its paths are listed, and none is one. */
+const keepsWorkflows = (u: Refs.Command): boolean =>
+  u.changed !== undefined &&
+  u.changed !== null &&
+  !u.changed.truncated &&
+  !u.changed.paths.some((p) => p.startsWith(".github/workflows/"));
 
 /**
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have

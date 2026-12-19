@@ -243,6 +243,27 @@ export default async function pr(t: GhCtx) {
       "files",
     );
   });
+  await check("gh pr view --json commits,files: both at once", async () => {
+    const r = await gina.gh([
+      "pr",
+      "view",
+      String(n),
+      "-R",
+      full,
+      "--json",
+      "commits,files",
+    ]);
+    const j = JSON.parse(r.stdout) as {
+      commits: { oid: string }[];
+      files: { path: string }[];
+    };
+    expect(j.commits.length > 0, `commits: ${r.stdout}`);
+    eq(
+      j.files.map((f) => f.path),
+      ["b.txt"],
+      "files",
+    );
+  });
   await check(
     "gh pr status: the branch's PR, the ones I opened, and the ones asking me",
     async () => {

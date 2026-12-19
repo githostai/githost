@@ -7,6 +7,7 @@ import migration0002 from "../../../migrations/threads/0002-who.sql";
 import migration0003 from "../../../migrations/threads/0003-unread.sql";
 import migration0004 from "../../../migrations/threads/0004-retired.sql";
 import migration0005 from "../../../migrations/threads/0005-seen.sql";
+import migration0006 from "../../../migrations/threads/0006-updated.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -29,6 +30,7 @@ const threadsMigrations: readonly Migration[] = [
   { aspect: "threads", version: 3, name: "unread", sql: migration0003 },
   { aspect: "threads", version: 4, name: "retired", sql: migration0004 },
   { aspect: "threads", version: 5, name: "seen", sql: migration0005 },
+  { aspect: "threads", version: 6, name: "updated", sql: migration0006 },
 ];
 
 /** The most the unread count counts (countUnread): past it, the header says "99+". */
@@ -556,23 +558,26 @@ function moveMark(sql: SqlStorage, thing: string, at: number): number | null {
 function pruneThreads(sql: SqlStorage, before: number, limit: number): number {
   return sql
     .exec<{ readonly key: string }>(
-      "DELETE FROM threads WHERE thread_id IN (SELECT thread_id FROM threads " +
-        "WHERE updated_at < ? ORDER BY updated_at LIMIT ?) RETURNING key",
+      "DELETE FROM threads WHERE thread_id IN (SELECT thread_id FROM (" +
+        "SELECT * FROM (SELECT thread_id, updated_at FROM threads WHERE done = 0 AND updated_at < ?1 ORDER BY updated_at LIMIT ?2) " +
+        "UNION ALL " +
+        "SELECT * FROM (SELECT thread_id, updated_at FROM threads WHERE done = 1 AND updated_at < ?1 ORDER BY updated_at LIMIT ?2)" +
+        ") ORDER BY updated_at LIMIT ?2) RETURNING key",
       before,
       limit,
     )
     .toArray().length;
 }
 
-/** When the oldest thread was last updated; null with none. */
+/** When the oldest thread was last updated, open or done; null with none. */
 function oldestThread(sql: SqlStorage): number | null {
-  return (
-    sql
-      .exec<{ readonly updatedAt: number }>(
-        "SELECT updated_at AS updatedAt FROM threads ORDER BY updated_at LIMIT 1",
-      )
-      .toArray()[0]?.updatedAt ?? null
-  );
+  return sql
+    .exec<{ readonly updatedAt: number | null }>(
+      "SELECT MIN(at) AS updatedAt FROM (" +
+        "SELECT MIN(updated_at) AS at FROM threads WHERE done = 0 " +
+        "UNION ALL SELECT MIN(updated_at) FROM threads WHERE done = 1)",
+    )
+    .one().updatedAt;
 }
 
 export type { ThreadState, ThreadWrite };
