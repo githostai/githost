@@ -1,6 +1,6 @@
 // Possible duplicates: which open issues' titles are like one, by the words they share.
 
-/** An open issue, pull request or numbered issue file. */
+/** An open issue or pull request. */
 interface Titled {
   readonly number: number;
   readonly title: string;
