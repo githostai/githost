@@ -65,6 +65,7 @@ import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import * as TranscriptDomain from "../transcript/transcript-domain.ts";
+import * as TranscriptRescanSql from "../transcript/transcript-rescan-sql.ts";
 import * as TranscriptSql from "../transcript/transcript-sql.ts";
 import * as TreeDomain from "../tree/tree-domain.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
@@ -101,6 +102,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...StopSql.migrations,
   ...GoalSql.migrations,
   ...TranscriptSql.migrations,
+  ...TranscriptRescanSql.migrations,
   ...MachineSql.migrations,
   ...TreeSql.migrations,
   ...PlanSql.migrations,
@@ -306,6 +308,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /credential/leaked":
         return await CredentialDomain.postLeaked(access, request);
+      case "POST /credentials/end-before":
+        return await CredentialDomain.postEndBefore(access, request);
       case "POST /tokens/made-by":
         return await CredentialDomain.postTokensMadeBy(access, request);
       case "POST /agents/member-left":
@@ -478,8 +482,18 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.machine(access, params["op"] ?? "", request);
       case "PUT /machine/file":
         return await SessionDomain.machine(access, "file", request);
+      case "GET /codespace/relay":
+        return await SessionDomain.codespaceRelay(access, request);
       case "POST /machine/wake":
         return await SessionDomain.postMachineWake(access);
+      case "GET /codespace":
+        return await SessionDomain.getCodespace(access, url);
+      case "POST /codespace/tunnel":
+        return await SessionDomain.postCodespaceTunnel(access, request);
+      case "POST /codespace/start":
+        return await SessionDomain.postCodespaceStart(access);
+      case "POST /codespace/stop":
+        return await SessionDomain.postCodespaceStop(access);
       case "POST /session/wake":
         return await SessionDomain.postWake(access);
       case "POST /session/undo":
@@ -504,6 +518,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMoved(access, request);
       case "POST /session/disk":
         return await SessionDomain.postDisk(access, request);
+      case "POST /session/codespace":
+        return await SessionDomain.postMachineState(access, request);
       case "POST /session/removed":
         return await SessionDomain.postRemoved(access, request);
       case "POST /remove":
@@ -533,6 +549,10 @@ class AccountDomain extends DurableObject<Env> {
           params["session"] ?? "",
           request,
         );
+      case "GET /transcripts/rescan":
+        return TranscriptDomain.getRescan(access);
+      case "POST /transcripts/rescan":
+        return await TranscriptDomain.postRescan(access, request);
       case "POST /transcripts/:session":
         return await TranscriptDomain.postTranscript(
           access,
