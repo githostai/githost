@@ -1,8 +1,5 @@
-// `pnpm demo:seed:system <workdir>`: scripts/seed-demo.ts's story, on the split system (pnpm serve:system) and
-// its REST v3 alone (GitHub's paths and bodies; program repo projects/platform/notebooks/design/api.md "demo:seed
-// onto REST v3"). It replaces seed-demo.ts at the switch; until then seed-demo.ts seeds the gateway, whose v3
-// differs (its accounts routes, and the legacy /api/* this one doesn't use).
-//
+// `pnpm demo:seed:system <workdir>`: seeds a githost (pnpm serve:system) with a story for UI review and the docs'
+// pictures, through its REST v3 alone (GitHub's paths and bodies).
 // Its center is a program's repository, orbit: a small team launching reverse geocoding with its agents, over a week
 // (program repo projects/product/notebooks/demo-seed-2026-12-13.md). Code lives in atlas, where the agents' pull requests
 // go; it also carries the breadth UI review needs (reviews in every state, a merge queue, long names, a busy
@@ -897,8 +894,7 @@ await api(
   { labels: ["geocoding"], milestone: m1.number },
   human.token,
 );
-// (seed-demo.ts attaches the head's session here, POST provenance/sessions: not on the system yet.
-// The commit still names it in its trailer.)
+// Its session is named in its trailer.
 const rc = await api(
   "POST",
   `${AT}/pulls/${pr.number}/reviews`,
@@ -935,8 +931,8 @@ await api(
   },
   planner.token,
 );
-// An agent's lint check run. (seed-demo.ts gives it an annotation on the diff; the system refuses
-// annotations until it stores them.)
+// An agent's lint check run. It has no annotations: the system refuses
+// them until it stores them.
 await api(
   "POST",
   AT + "/check-runs",
@@ -2332,8 +2328,6 @@ await says(
     message: "Say what a miss answers, and where to read next",
   });
 }
-// (seed-demo.ts waits here for orbit's record summary and warms the Overview as ines, through the
-// gateway's /api/repos/orbit/record and /api/session; web's own reads take their place at the switch.)
 // Last: ines's runners and her agents' sessions, one of them running with a live transcript
 // (scripts/seed-runners.ts), for the agent and session pages and their live views. The story's end is
 // here: the runners report and their sessions run on the host's own clock, as live ones do.

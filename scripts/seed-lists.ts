@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// `node scripts/seed-lists.ts <workdir>`: after scripts/seed-demo.ts (its <workdir>/seed.json), make
+// `node scripts/seed-lists.ts <workdir>`: after scripts/seed-system.ts (its <workdir>/seed.json), make
 // lists longer than a page, to see paging, "N more" rows and bounded counts work (docs/contributing/
-// ui.md "Long lists"). BASE and ACCEPTANCE_TOKEN as seed-demo's. Idempotent enough to run twice
+// ui.md "Long lists"). BASE and ACCEPTANCE_TOKEN as seed-system's. Idempotent enough to run twice
 // (creations that exist already are skipped). What it makes, each past the page that shows it:
 // - the org `routing`: 130 members (agents it owns), 60 teams, the first team with 120 members;
 // - atlas: 130 labels, 250 comments on issue 1, a pull request of 230 commits (branch lists/long)

@@ -9,7 +9,7 @@ export interface Seed {
   pulls?: Record<string, string | number>;
   commits: Record<string, string>;
   merged: { oid: string; method: string };
-  /** Kept tips (seed-demo): spike/tile-shapes's force-pushed tip, and deleted spike/hex-index's. */
+  /** Kept tips: spike/tile-shapes's force-pushed tip, and deleted spike/hex-index's. */
   kept?: { tip: string; deleted: string };
   ci?: {
     main: string;
