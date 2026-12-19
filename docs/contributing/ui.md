@@ -755,6 +755,10 @@ to its page list. Beyond what axe catches:
   a browser sends and shows the words on a page of their own, finding them by field name: a new text
   area's name goes in `PROSE`, or in `NOT_PROSE` if it doesn't hold someone's writing. That's the
   net, not the design: a page whose main job is one form redraws itself.
+- **Text typed and not sent stays in its box:** a comment, a line comment, a reply, an edit or a
+  review's note carries `data-keep="<its name on the page>"`, and the header's script
+  (`lib/box-keep.ts`) keeps it in the browser tab and fills it in again, after another line's number, a link or a
+  reload. Cancel carries `data-keep-cancel` and lets it go, and so do sending it and signing out.
 - **Two people may be editing it:** send what the form was based on in a hidden field, and have the
   write answer 409 if that has changed. Show both versions, with the new one as the form's base, so
   saving again replaces theirs on purpose. `lib/projects/project-settings.ts` (`RefusedSave`) does
