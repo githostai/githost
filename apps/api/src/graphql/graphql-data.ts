@@ -473,7 +473,7 @@ class GraphqlData {
 
   /**
    * `pullCommits` source: a pull request's commits, oldest first, every one its Commits tab lists
-   * (at most RestCommits.PULL_COMMITS_MAX) in one page, with their authors' accounts (4).
+   * (at most RestCommits.PULL_COMMITS_MAX) in one page, with their authors' accounts (3).
    */
   pullCommits(r: GraphqlRepo, number: number): Promise<GraphqlPullCommits> {
     return this.commitLists.once(
@@ -485,6 +485,7 @@ class GraphqlData {
           r.dir.name,
           number,
           { page: 1, perPage: RestCommits.PULL_COMMITS_MAX },
+          false,
         ),
     );
   }

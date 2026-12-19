@@ -23,6 +23,8 @@ import type * as Rate from "@githost/lib/ratelimit";
 import * as RateClient from "../../src/ratelimit/ratelimit-client.ts";
 import * as CapsClient from "../../src/caps/caps-client.ts";
 import type * as Caps from "../../src/caps/caps.ts";
+import type * as Place from "../../src/place/place.ts";
+import * as PlaceClient from "../../src/place/place-client.ts";
 import type * as Runner from "../../src/runner/runner.ts";
 import * as ClaudeClient from "../../src/claude/claude-client.ts";
 import * as RunnerClient from "../../src/runner/runner-client.ts";
@@ -606,6 +608,12 @@ const CALLS = {
     ClaudeClient.here(account(f, sent), refOf(f)),
   "POST /claude/spend": (f: AnyFixture, sent: Sent[]) =>
     ClaudeClient.spend(account(f, sent), refOf(f)),
+  "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>
+    PlaceClient.get(account(f, sent), refOf(f), Number(arg(f, 0))),
+  "PUT /places/:agentId": (
+    f: Fixture<Place.Choice | null, unknown>,
+    sent: Sent[],
+  ) => PlaceClient.set(account(f, sent), refOf(f), Number(arg(f, 0)), f.body),
   "POST /runners/pick": (
     f: Fixture<Runner.PickBody, unknown>,
     sent: Sent[],

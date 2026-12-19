@@ -1362,6 +1362,17 @@
         "repo": "issue-ghmxi9caid",
         "viewer": "gina"
       }
+    },
+    {
+      "operation": "PullRequestByNumber",
+      "sha256": "29f6f5b08273838e",
+      "commands": ["gh pr view"],
+      "query": "query PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) {\n    repository(owner: $owner, name: $repo) {\n      pullRequest(number: $pr_number) {commits(first: 100) {nodes {commit {authors(first:100) {nodes {name,email,user{id,login}}},messageHeadline,messageBody,oid,committedDate,authoredDate}}},files(first: 100) {nodes {additions,deletions,path,changeType}},id,number}\n    }\n  }",
+      "variables": {
+        "owner": "acceptance",
+        "pr_number": 1,
+        "repo": "pr-ghmxi9caid"
+      }
     }
   ],
   "rest": [

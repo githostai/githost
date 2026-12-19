@@ -1,5 +1,5 @@
 // A Container keeps the secrets it was started with, derived from the key first in the engine's ring
-// then; after a rotation's switch (scripts/selfhost/rotate-key.ts) that key is second, and EngineDomain
+// then; while the ring still has that key, EngineDomain
 // still sends what the running Container knows (secretsFrom with the kid it kept), while a new start
 // takes the new key.
 import assert from "node:assert/strict";
