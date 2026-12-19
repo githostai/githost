@@ -5307,6 +5307,27 @@ void describe("server rendering", () => {
         end: 47,
       },
     );
+    // A long one: from its start, the way on and the way to its latest words; there, the way back.
+    const fromStart = await (
+      await get("/agents/ada/builder-1/sessions/s3")
+    ).text();
+    assert.match(
+      fromStart,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=47[^"]*">More of the conversation</,
+    );
+    assert.match(
+      fromStart,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?latest=1">Its latest words</,
+    );
+    assert.doesNotMatch(fromStart, />From the start of the conversation</);
+    const newest = await (
+      await get("/agents/ada/builder-1/sessions/s3?latest=1")
+    ).text();
+    assert.match(newest, /The newest words\./);
+    assert.match(
+      newest,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
+    );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as { state: string; events: { repo: string }[] };
