@@ -4,15 +4,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sealBox } from "@githost/lib/sealed-box";
 import { makeKeys } from "../../../config/keys.ts";
-import { boxContext } from "../src/agent-githost.ts";
+import { secretContext } from "../src/agent-githost.ts";
 import * as Life from "../src/container-life.ts";
 
 const keys = makeKeys();
 const OF = { runnerId: "runner-a", ownerId: 101, agentId: 7 };
 const ring = keys.service.engine ?? "";
 const box = await sealBox(
-  keys.shared["CLAUDE_PUBLIC_KEYS"] ?? "",
-  boxContext(OF.ownerId),
+  keys.shared["KEYS_PUBLIC_KEYS"] ?? "",
+  secretContext(OF.ownerId, "ANTHROPIC_API_KEY"),
   "sk-ant-not-a-real-key",
 );
 
@@ -48,7 +48,12 @@ class World {
   seen: number | null | "now" = "now";
   /** When githostd last asked for work, as /api/runner says; "seen": the same as `seen`. */
   asked: number | null | "now" | "seen" = "seen";
-  spend: unknown = { may: true, ownerId: OF.ownerId, box };
+  spend: unknown = {
+    may: true,
+    ownerId: OF.ownerId,
+    name: "ANTHROPIC_API_KEY",
+    box,
+  };
   /** Paths githost doesn't answer. */
   away = new Set<string>();
   /** The owner's account is closed: every call is refused. */
@@ -101,9 +106,7 @@ class World {
         origin: "https://githost.example",
         serviceKeys: ring,
         claudeApi: "https://api.anthropic.com",
-        claudeToken: { account: "", token: undefined },
-        keys: { open: undefined, seal: "" },
-        claudeKeys: keys.shared["CLAUDE_KEYS"] ?? "",
+        keys: { open: keys.shared["KEYS_PRIVATE_KEYS"] ?? "", seal: "" },
         send: (request) => {
           const { pathname } = new URL(request.url);
           this.calls.push(`${request.method} ${pathname}`);
@@ -288,6 +291,34 @@ void describe("an agent's container", () => {
       JSON.stringify(w.reports),
       /"cut":"its container stopped \(.*137/,
     );
+    assert.equal(Reflect.get(Object(w.reports.at(-1)), "failed"), true);
+    // That was the last one's: the next, gone while this object was away, isn't said to have failed.
+    w.running = false;
+    await w.restart().resume();
+    await w.tick();
+    assert.deepEqual(w.reports.at(-1), { cut: "its container stopped" });
+  });
+
+  void it("doesn't say it failed when githostd went idle and exited", async () => {
+    const w = new World();
+    await w.life.boot(OF);
+    w.exit();
+    await settle();
+    assert.deepEqual(w.reports, [{ cut: "its container stopped" }]);
+  });
+
+  void it("still says it failed when githost hears only the second time", async () => {
+    const w = new World();
+    await w.life.boot(OF);
+    w.away.add("/api/runner/ended");
+    w.exit(new Error("exited with code 137"));
+    await settle();
+    w.away.clear();
+    await w.tick();
+    assert.deepEqual(w.reports.at(-1), {
+      cut: "its container stopped",
+      failed: true,
+    });
   });
 
   void it("tells the end again until githost hears, and before another starts", async () => {
@@ -447,6 +478,7 @@ void describe("an agent's container", () => {
     assert.equal(w.destroyed, 1);
     assert.deepEqual(w.reports.at(-1), {
       cut: "githostd stopped reporting, and its container was ended",
+      failed: true,
     });
     assert.equal(w.alarm, null);
   });

@@ -8,6 +8,7 @@ import type { HooksService } from "@githost/hooks/client";
 import { nextDue, type RegisteredHook } from "@githost/hooks/types";
 import type { Account } from "@githost/github-shapes/users";
 import { applyAspectMigrations } from "@githost/lib/migrate";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { MIGRATIONS } from "../src/repo/repo-domain.ts";
 import { describe, expect, it } from "vitest";
 import * as PushHooksOps from "../src/pushhooks/pushhooks-ops.ts";
@@ -288,6 +289,9 @@ describe("schedule hooks", () => {
         queued(access).filter((q) => q.type === "pushhooks/schedule"),
       ).toHaveLength(1);
 
+      sql.exec("DELETE FROM actor_queue WHERE type <> 'pushhooks/schedule'");
+      const { claimed } = QueueSql.claim(sql, Date.now());
+      expect(claimed?.type).toBe("pushhooks/schedule");
       await PushHooksSchedule.receiveSchedule(access, m);
       // Whether the lander can push (1), the names (1) and the leaf (1).
       // The bot needs no one's role.
@@ -329,8 +333,11 @@ describe("schedule hooks", () => {
           outcome: "pass",
         });
 
-      // Run again (an alarm that died after the leaf answered): nothing is recorded twice.
-      await PushHooksSchedule.receiveSchedule(access, m);
+      // An alarm that died before the drain took it off: it went with its runs, so never runs again.
+      QueueSql.unclaim(sql);
+      expect(
+        queued(access).filter((q) => q.type === "pushhooks/schedule"),
+      ).toEqual([]);
       expect(PushHooksSql.selectRuns(sql, 10, null, true)).toHaveLength(2);
       expect(leaf).toHaveLength(1);
 
@@ -562,6 +569,118 @@ describe("a schedule runs as the repository's mods", () => {
         "has no record of who put register.ts in place",
       );
       expect(wrote(access)).toEqual([]);
+    });
+  });
+});
+
+describe("a repository whose mods' tables are as version 9 left them", () => {
+  it("keeps its registration, runs, schedules, waiting tick, and the counts still in their time", async () => {
+    await withCollab(async (access0) => {
+      const { access, leaf } = standingWorld(access0, {
+        role: "write",
+        stopped: null,
+      });
+      const { sql, storage } = access.context;
+      const m = landByAgent(access);
+      const now = Date.now();
+      const before = {
+        landing: PushHooksSql.selectLanding(sql),
+        registration: PushHooksSql.selectRegistration(sql),
+        code: PushHooksSql.selectCode(sql),
+        schedules: PushHooksSchedule.scheduled(sql),
+        queue: queued(access),
+      };
+      const reg = sql
+        .exec("SELECT * FROM push_hook_registration")
+        .one() as Record<string, string | number | null>;
+      const plans = sql
+        .exec("SELECT * FROM push_hook_schedules")
+        .toArray() as Record<string, string | number | null>[];
+      for (const { name } of sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'push_hook_%'",
+        )
+        .toArray())
+        sql.exec(`DROP TABLE ${name}`);
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'pushhooks'");
+      applyAspectMigrations(
+        storage,
+        MIGRATIONS.filter((x) => x.aspect !== "pushhooks" || x.version < 10),
+      );
+      const put = (
+        table: string,
+        row: Record<string, string | number | null>,
+      ): unknown =>
+        sql.exec(
+          `INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(
+            row,
+          )
+            .map(() => "?")
+            .join(", ")})`,
+          ...Object.values(row),
+        );
+      put("push_hook_registration", { ...reg, agent: "ann/bot" });
+      for (const p of plans) put("push_hook_schedules", p);
+      for (const seq of [7, 41])
+        put("push_hook_runs", {
+          seq,
+          agent: "ann/bot",
+          ref: "",
+          old: "",
+          new: "",
+          hook: "daily",
+          event: "schedule",
+          outcome: "pass",
+          message: `run ${String(seq)}`,
+          ms: 3,
+          bundle: "b1",
+          at: now,
+          cause: null,
+          draft: 0,
+        });
+      put("push_hook_pushed", { event: "1:schedule", hook: "daily", at: now });
+      put("push_hook_starts", {
+        key: "r1.41",
+        run: 41,
+        hook: "daily",
+        agent: "acme/clerk",
+        at: now,
+        answered: null,
+      });
+      const spent = { hook: "daily", effects: 4, commits: 2 };
+      put("push_hook_spent", { cause: "build:abc", ...spent, at: now });
+      put("push_hook_spent", { cause: "push:old", ...spent, at: 1 });
+      put("push_hook_spent", { cause: "9:issues", ...spent, at: now });
+      put("push_hook_wakes", { hook: "daily", at: now, run: 41, agent: 5 });
+
+      applyAspectMigrations(storage, MIGRATIONS);
+
+      expect({
+        landing: PushHooksSql.selectLanding(sql),
+        registration: PushHooksSql.selectRegistration(sql),
+        code: PushHooksSql.selectCode(sql),
+        schedules: PushHooksSchedule.scheduled(sql),
+        queue: queued(access),
+      }).toEqual(before);
+      expect(
+        PushHooksSql.selectRuns(sql, 10, null, true).map((r) => r.message),
+      ).toEqual(["run 41", "run 7"]);
+      // An answer still to come finds its start, once.
+      expect(PushHooksSql.startsSince(sql, "daily", now - 1)).toBe(1);
+      expect(PushHooksSql.answerStart(sql, 41, now)).toBe("acme/clerk");
+      expect(PushHooksSql.answerStart(sql, 41, now)).toBeUndefined();
+      expect(
+        sql
+          .exec("SELECT cause, effects, commits FROM push_hook_spent")
+          .toArray(),
+      ).toEqual([{ cause: "build:abc", effects: 4, commits: 2 }]);
+      expect(
+        sql.exec("SELECT count(*) AS n FROM push_hook_wakes").one(),
+      ).toEqual({ n: 1 });
+      // The schedule that was waiting runs, and its run follows the newest one kept.
+      await PushHooksSchedule.receiveSchedule(access, m);
+      expect(leaf).toHaveLength(1);
+      expect(PushHooksSchedule.scheduled(sql)[0]?.last?.run).toBe(42);
     });
   });
 });
