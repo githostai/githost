@@ -156,6 +156,16 @@ async function client(
   });
 }
 
+/**
+ * The engine refused the call's grant: its client says that's the engine's failure (granted.ts), and
+ * says so for nothing else.
+ */
+async function assertGrantRefused(res: Response): Promise<void> {
+  const text = await res.text();
+  assert.equal(res.status, 502, text);
+  assert.equal(record(JSON.parse(text)).type, "engine-grant", text);
+}
+
 /** git's own check of a pack: index-pack reads it whole and verifies its trailer (`strict`: and that no object is in it twice). */
 function indexPack(pack: Uint8Array, strict = false): string {
   const file = join(tmp, `check-${String(Date.now())}.pack`);
@@ -714,7 +724,7 @@ void describe("engine clients", () => {
       packs: [`${REPO}/other.pack`],
       objects: 1,
     });
-    assert.equal(refused.status, 403);
+    await assertGrantRefused(refused);
   });
 
   void it("runs a scan and a repack as jobs, each reported on githost-pack-jobs", async () => {
@@ -1050,7 +1060,7 @@ void describe("engine clients", () => {
       job_id: "nope",
       job: { kind: "scan", rootsKey },
     });
-    assert.equal(refused.status, 403);
+    await assertGrantRefused(refused);
     const elsewhere = await client("startJob", {
       grant: job,
       scope,
@@ -1236,7 +1246,7 @@ void describe("engine clients", () => {
       scope,
       keys: ["search/r999/1-x.seg"],
     });
-    assert.equal(outside.status, 403);
+    await assertGrantRefused(outside);
   });
 
   void it("lists its flights' parts whole and deletes them under a job grant, never another repository's", async () => {
@@ -1270,7 +1280,7 @@ void describe("engine clients", () => {
       scope,
       keys: [other],
     });
-    assert.equal(outside.status, 403);
+    await assertGrantRefused(outside);
     const deleted = await client("deleteKeys", {
       grant: job,
       scope,
@@ -1306,7 +1316,7 @@ void describe("engine clients", () => {
       scope,
       keys: [second],
     });
-    assert.equal(refused.status, 403);
+    await assertGrantRefused(refused);
     const res = await client("deleteKeys", {
       grant: job,
       scope,
@@ -1345,11 +1355,10 @@ void describe("engine clients", () => {
     assert.ok(stored !== null);
     assert.deepEqual(new Uint8Array(await stored.arrayBuffer()), pack);
     assert.equal((await put(push, key)).status, 409);
-    assert.equal(
-      (await put(await grant("fetch", scope), `${REPO}/other.pack`)).status,
-      403,
+    await assertGrantRefused(
+      await put(await grant("fetch", scope), `${REPO}/other.pack`),
     );
-    assert.equal((await put(push, "r999999/other.pack")).status, 403);
+    await assertGrantRefused(await put(push, "r999999/other.pack"));
     // A body shorter or longer than its head says fails the put, and stores nothing.
     for (const bytes of [pack.byteLength + 1, pack.byteLength - 1]) {
       const wrong = `${REPO}/1700000000999-wrong-${String(bytes)}.pack`;
@@ -1637,8 +1646,7 @@ void describe("engine clients", () => {
       { ref: "refs/heads/main", forced: false, merges: false },
     ]);
     const other = await call("r999999/00000000-0000-4000-8000-000000000001");
-    assert.equal(other.status, 403);
-    await other.body?.cancel();
+    await assertGrantRefused(other);
     await r2.delete(`tmp/imports/${object}`);
   });
 
@@ -1781,10 +1789,8 @@ void describe("engine clients", () => {
     assert.ok((await bucket.head(`packs/${again}`)) !== null, "stored again");
     // A source pack the grant doesn't name, and a grant that writes nothing, are refused.
     const outside = await adopt(none, [], [`${REPO}/1-unnamed.pack`]);
-    assert.equal(outside.status, 403);
-    await outside.body?.cancel();
+    await assertGrantRefused(outside);
     const reading = await adopt(none, [], [source], "code");
-    assert.equal(reading.status, 403);
-    await reading.body?.cancel();
+    await assertGrantRefused(reading);
   });
 });
