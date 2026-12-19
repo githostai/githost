@@ -9,7 +9,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
-  SqlStorage,
   DurableObjectState,
   DurableObjectStub,
   WebSocket,
@@ -30,6 +29,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import { rowsOf } from "./rows-of.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import * as RetentionOps from "../src/inbox/retention/retention-ops.ts";
@@ -1954,21 +1954,9 @@ describe("a Repo's stream of notifications", () => {
       // However many have run out, it looks at five.
       for (let i = 0; i < 40; i++)
         await put("out" + String(i), at - HOUR - 1 - i, at - 1);
-      const read = await runInDurableObject(stubOf(name), (_d, state) => {
-        const { sql } = state.storage;
-        const exec = sql.exec.bind(sql);
-        const cursors: { readonly rowsRead: number }[] = [];
-        const counted = {
-          exec: (query: string, ...bindings: unknown[]) => {
-            const cursor = exec(query, ...bindings);
-            cursors.push(cursor);
-            return cursor;
-          },
-        } as unknown as SqlStorage;
-        expect(WatchesSql.once(counted, at - 24 * HOUR, at, 5)).toHaveLength(1);
-        return cursors.reduce((n, c) => n + c.rowsRead, 0);
-      });
+      const { read, written } = await rowsOf(stubOf(name), waits);
       expect(read).toBeLessThanOrEqual(12);
+      expect(written).toBe(0);
     });
 
     it("leaves out a watch, and doesn't say a mute's repository, once they have no role there", async () => {
