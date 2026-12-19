@@ -372,6 +372,7 @@ try {
     await go(a.page, `/${H}/upload?ref=main&path=charts`);
     await a.page.locator("#up-files").setInputFiles([bin("too-big.bin", 26 * 2 ** 20)]);
     check("a file past 25 MiB is said so before anything is sent", (await a.page.locator(".up-sum[data-over]").innerText()).includes("25 MiB"));
+    check("its row is marked, and Commit waits with the reason", (await a.page.locator(".up-list li[data-over] .up-over:visible").count()) === 1 && (await a.page.locator("[data-commit-go]").isDisabled()) && (await a.page.locator("#up-blocked").innerText()).includes("25 MiB"));
     await shot(a, "upload-6-too-big");
     await a.page.getByRole("button", { name: "Remove too-big.bin" }).click();
     await a.page.locator("#up-files").setInputFiles(files);
@@ -381,6 +382,8 @@ try {
     });
     await a.page.locator("[data-commit-go]").click();
     await a.page.locator("[data-up-sending]:visible").waitFor({ timeout: 20_000 }).catch(() => undefined);
+    await a.page.waitForFunction(() => /of .*MiB/.test(document.querySelector(".up-list .up-sent")?.textContent ?? ""), null, { timeout: 20_000 }).catch(() => undefined);
+    check("the row being sent says how much has gone", /MiB/.test((await a.page.locator(".up-list .up-sent").first().textContent()) ?? ""));
     await shot(a, "upload-7-sending");
     await a.page.waitForURL(/\/tree\?/, { timeout: 120_000 });
     await shot(a, "upload-8-large-committed");
