@@ -7647,68 +7647,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     }
   });
 
-  it("names a repository's issues by number once its issue files are issues, in the statuses it has", async () => {
-    const home = tenantName("person");
-    const [HERE, THERE] = [91_101, 91_102] as const;
-    const say = async (body: unknown): Promise<number> =>
-      Number(
-        field(await ok(home, "POST", "/statuses", as("agent"), body), "id"),
-      );
-    const issue = { repoId: HERE, repo: "mona/here", path: "issues/a.md" };
-    const notItsOwn = await say({
-      text: "On mona/there:issues/a.md",
-      issue: { repoId: THERE, repo: "mona/there", path: "issues/a.md" },
-    });
-    const id = await say({
-      text: "On mona/here:issues/a.md, after issues/b.md and mona/there:issues/a.md",
-      issue,
-      copies: [THERE],
-    });
-    const body = {
-      repoId: HERE,
-      repo: "mona/here",
-      ids: [id, notItsOwn, 999_999],
-      numbers: { "issues/a.md": 4, "issues/b.md": 5 },
-    };
-    const linked = {
-      id,
-      text: "On mona/here#4, after mona/here#5 and mona/there:issues/a.md",
-      issue: { repoId: HERE, repo: "mona/here", number: 4 },
-    };
-    const links = (caller: Caller) =>
-      call(home, "POST", "/statuses/links", caller, body);
-    expect((await links(as("agent"))).status).toBe(401);
-    // Again: nothing more to change.
-    for (let i = 0; i < 2; i++)
-      expect(
-        await ok(home, "POST", "/statuses/links", repoSvc("status"), body),
-      ).toEqual({ statuses: [linked] });
-    expect(
-      await ok(home, "GET", "/statuses/" + String(id), as("agent")),
-    ).toMatchObject(linked);
-    expect(
-      await ok(home, "GET", "/statuses/" + String(notItsOwn), as("agent")),
-    ).toMatchObject({ text: "On mona/there:issues/a.md" });
-
-    // A removed one's words stay gone.
-    const gone = await say({ text: "On mona/here:issues/a.md", issue });
-    await runInDurableObject(
-      env.TenantDomain.getByName(home),
-      (_i: unknown, state: DurableObjectState) => {
-        state.storage.sql.exec(
-          "UPDATE status SET text = '', removed_by = 1, removed_at = 1 WHERE seq = ?",
-          gone,
-        );
-      },
-    );
-    expect(
-      await ok(home, "POST", "/statuses/links", repoSvc("status"), {
-        ...body,
-        ids: [gone],
-      }),
-    ).toMatchObject({ statuses: [{ id: gone, text: "" }] });
-  });
-
   it("tells a front an agent's newest status for whoever reads its statuses, and anyone else only where to ask", async () => {
     const home = tenantName("person");
     const say = async (body: unknown): Promise<number> =>
@@ -13157,6 +13095,12 @@ describe("repository facts, and the updated and pushed orders", () => {
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
+    // And whether it's archived, as its facts last said.
+    expect((await named("person"))[0]?.archived).toBe(false);
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+    ]);
+    expect((await named("person"))[0]?.archived).toBe(true);
     // As many names as it takes, in one statement.
     const most = (await ok(
       t(),

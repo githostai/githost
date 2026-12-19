@@ -571,6 +571,27 @@ describe("a repository's Codespaces secrets in its export and restore", () => {
     expect(await refused.json()).toMatchObject({ type: "secrets-here" });
   });
 
+  it("come back with the plain stand-in when the backup has no shape for one, and don't stop the rest", async () => {
+    const out = await secretsOut();
+    const { dst, send } = await into(OWNER, out);
+    expect(
+      await body<Restored>(
+        await send(
+          out.page.rows.map((r) =>
+            r.name === "HELD" ? { ...r, shape: null } : r,
+          ),
+        ),
+      ),
+    ).toEqual({ restored: 2, skipped: 0, dropped: [] });
+    const [held, plain] = await start(dst.repoId);
+    expect(held).toMatchObject({
+      name: "HELD",
+      place: WHERE,
+      shape: Codespaces.UNKNOWN_SHAPE,
+    });
+    expect(plain).toMatchObject({ name: "PLAIN" });
+  });
+
   it("come back in a site administrator's restore, not in the repository administrator's own", async () => {
     const out = await secretsOut();
     const { dst, send } = await into(OWNER, out, false);
