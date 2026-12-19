@@ -157,7 +157,7 @@ if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 ```
 
 `viewerCan(repo, action)` answers **repository-level** abilities. It reads `repo.permissions`
-(`{admin, maintain, push, triage, pull}`, sent by `/api/repos/:repo` and `/api/v3/repos/:o/:r`)
+(`{admin, maintain, push, triage, pull}`, sent by `/api/v3/repos/:o/:r`)
 and falls back to `repo.role` while a server doesn't send them. Actions and the permission each
 needs are the `NEEDS` map in `can.ts`; add an action there rather than testing a role in a page.
 `viewerCanPushRef` uses the ref's `viewerCanPush` (v3: `viewer_can_push`) and falls back to
@@ -758,12 +758,18 @@ to its page list. Beyond what axe catches:
   a browser sends and shows the words on a page of their own, finding them by field name: a new text
   area's name goes in `PROSE`, or in `NOT_PROSE` if it doesn't hold someone's writing. That's the
   net, not the design: a page whose main job is one form redraws itself.
+- **Text typed and not sent stays in its box:** a comment, a line comment, a reply, an edit or a
+  review's note carries `data-keep="<its name on the page>"`, and the header's script
+  (`lib/box-keep.ts`) keeps it in the browser tab and fills it in again, after another line's number, a link or a
+  reload. Cancel carries `data-keep-cancel` and lets it go, and so do sending it and signing out.
 - **Two people may be editing it:** send what the form was based on in a hidden field, and have the
   write answer 409 if that has changed. Show both versions, with the new one as the form's base, so
   saving again replaces theirs on purpose. `lib/projects/project-settings.ts` (`RefusedSave`) does
   both, and so does `lib/edit-conflict.ts` for an issue's or pull request's title and description,
   comments, line comments and reviews: each field carries `<field>_was`, and the object that stores
-  the text compares it in its own transaction. The second read counts toward the page's ceiling in `tests/web/budget.ts`.
+  the text compares it in its own transaction. The page says who changed it and when, from the newest
+  kept version of what clashed, in the shared `OverlapNotice`. Those reads (the text, its version, the
+  person) count toward the page's ceiling in `tests/web/budget.ts`.
 - **Landmarks and names:** one `<main>`; each `<nav>` and `role="search"` has a unique
   `aria-label`; icon-only controls carry `aria-label` with the visible meaning; decorative icons
   are `aria-hidden`.
