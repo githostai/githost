@@ -109,7 +109,7 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
     GITHOST_AGENT_KEEP: "1",
     GITHOST_AGENT_CLAUDE: claude,
     GITHOST_AGENT_ENV:
-      "GITHOSTD_IDLE_SECS=20 CLAUDE_CONFIG_DIR=/home/agent/.claude",
+      "GITHOSTD_IDLE_SECS=20 CLAUDE_CONFIG_DIR=/home/agent/.claude", // paths-ok
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -258,7 +258,7 @@ const recordOf = (id: string): string => {
   const to = join(tmp, "records.jsonl");
   const r = spawnSync(
     "docker",
-    ["cp", `${id}:/home/agent/.githostd/records.jsonl`, to],
+    ["cp", `${id}:/home/agent/.githostd/records.jsonl`, to], // paths-ok
     { encoding: "utf8" },
   );
   if (r.status !== 0) return r.stderr;
