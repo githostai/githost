@@ -254,7 +254,6 @@ async function repository(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
-        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
         unlist: async () => {},
@@ -796,7 +795,7 @@ describe("RepoService POST /git/receive", () => {
     // Which kinds are being revoked, and that a computer's key isn't: the push names no token's kind.
     expect(words.slice(-2)).toEqual([
       "      If it's a live ghp_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
-      "      If it's a computer's key (ghn_), it still works: end it by running `githostd leave` on that computer.",
+      "      If it's a computer's key (ghn_), it still works: end it by running `githost-runner leave` on that computer.",
     ]);
     const placeholders = unblock.map((w) => w.split("/").at(-1) ?? "");
     for (const p of placeholders) expect(p).toMatch(/^[0-9A-Za-z]{27}$/);

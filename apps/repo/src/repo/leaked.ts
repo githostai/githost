@@ -174,7 +174,7 @@ function places(tokens: readonly TokensFound[]): string[] {
  */
 const WHAT_ENDS: readonly string[] = [
   "If it's a live ghp_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
-  "If it's a computer's key (ghn_), it still works: end it by running `githostd leave` on that computer.",
+  "If it's a computer's key (ghn_), it still works: end it by running `githost-runner leave` on that computer.",
 ];
 
 /**

@@ -33,9 +33,11 @@ const INSTANCE_EXPORT = service(["engine"], "instance-export");
 
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
- * past it before any call), the caller's three and opening its repositories included.
+ * past it before any call), the caller's three and opening its repositories included. 11 for what a
+ * request asks about the repositories it names, and 9 for its issues' links to others
+ * (graphql-sources.ts LINKS_ELSEWHERE), which almost none has.
  */
-const GRAPHQL_SUBREQUESTS = 11;
+const GRAPHQL_SUBREQUESTS = 11 + 9;
 
 /** GET /api/runner/keys with no repository: the keys objects of this many repositories, at most. */
 const SESSION_REPOS = 8;
@@ -4005,47 +4007,11 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
-    path: "/api/repos/:owner/:repo/conversations",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "The gateway's new conversation: {project?, title, markdown, assignees?, labels?, state?, parent?} opens one issue file, {project?, issues: [...]} 1 to 20 in one commit, by the caller on the default branch (Repo POST /record/issues): rest openConversations (≤2). 201 {subject, commit, similar} or {subjects, commit, similar}; 401 anonymous; 403 no push there; 404 no repository or project; 422 a blank title, past 20, or issue files off.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
     path: "/api/repos/:owner/:repo/projects",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
       '{name, parent?}: a new project, <parent>/<slug(name)>/STATUS.md (the status file\'s name) holding "# <name>", one commit by the caller on the default branch: rest createProject (≤2). 201 {path, commit}; 401 anonymous; 403 no push there; 409 no commits yet or a status file already there; 422 the name, the parent, or status files off.',
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:owner/:repo/board/columns",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value, before?}: a board column added before `before` (else before the closed one), one commit of the project's schema file by the caller: rest changeColumns (≤2), the Repo's POST /record/board/columns. 201 Record.ColumnsWritten; 401 anonymous; 403 no push there; 404 no project; 409 the record catching up; 422 a value taken or not a word. Also at /record/board/columns, main's older path.",
-  },
-  {
-    aspect: "rest",
-    method: "PATCH",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value?, color?, description? (≤200), limit? (1 to 10,000)}, null clearing a detail: the column renamed (its issues moved, ≤50) and its details set, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 invalid details, or issues of the column on other branches. Also at /record/board/columns/:value.",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: an empty column deleted, with its look, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 the last (closed) column, or an issue file in it on any branch. Also at /record/board/columns/:value.",
   },
   {
     aspect: "rest",
@@ -4112,24 +4078,6 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 5,
     summary:
       "{role} (read, triage, write, maintain, admin; pull and push too): a team's grant on an org's repository, as a restore's regrant puts it back (the repository as owner%2Fname): the directory's primary (1), the caller's standing (Tenant membersWhich 1, auth's site-admin 1 for someone not an owner), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). The org's owners and site administrators; a member 403, anyone else 404, a team that isn't one 404; 422 for a repository no org owns, to its owner. {slug, role}.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/schema",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: the schema a project's issues follow (its issue folder's schema file, the nearest above, or githost's default), its text, and write_to, where the project's own file goes; contents:read in the Repo object: rest getIssueSchema (≤2). 404 for an unknown project.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/counts",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: what a project's issues' front matter holds, counted (keys by use, their types, their most used values; main's readValueCounts); contents:read in the Repo object: rest getValueCounts (≤2). 404 for an unknown project, or issues turned off.",
   },
   {
     aspect: "rest",
@@ -4381,7 +4329,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of the repository's comments, numbered issues' then issue files', oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
+      "A page of the repository's comments, oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4390,7 +4338,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "A comment, a database one or an issue file's, and with Accept: …html+json its body as body_html (≤3): rest getComment (≤6).",
+      "A comment, and with Accept: …html+json its body as body_html (≤3): rest getComment (≤6).",
   },
   {
     aspect: "rest",
@@ -4505,7 +4453,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "{sub_issue_id, replace_parent?}: that issue (by its id, here or in another repository of this owner) made the last sub-issue, the parent after (201): rest addSubIssue (≤5). 422 for a pull request, an issue file, one that has a parent without replace_parent, a loop, past 100 sub-issues or 8 levels, a chain crossing repositories twice, or an issue elsewhere the caller can't read.",
+      "{sub_issue_id, replace_parent?}: that issue (by its id, here or in another repository of this owner) made the last sub-issue, the parent after (201): rest addSubIssue (≤5). 422 for a pull request, one that has a parent without replace_parent, a loop, past 100 sub-issues or 8 levels, a chain crossing repositories twice, or an issue elsewhere the caller can't read.",
   },
   {
     aspect: "rest",
@@ -4550,7 +4498,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "{issue_id}: that issue (by its id, here, in another repository of this owner, or in another owner's public one) blocks this one, this one after (201): rest addBlockedBy (≤5). 422 for a pull request, an issue file, the issue itself, the direct loop, past 50 each way, or an issue elsewhere the caller can't read or another owner's private one.",
+      "{issue_id}: that issue (by its id, here, in another repository of this owner, or in another owner's public one) blocks this one, this one after (201): rest addBlockedBy (≤5). 422 for a pull request, the issue itself, the direct loop, past 50 each way, or an issue elsewhere the caller can't read or another owner's private one.",
   },
   {
     aspect: "rest",
@@ -4586,26 +4534,6 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary: "{assignees}: removed, the issue after: rest assignIssue (≤3).",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/v3/repos/:owner/:repo/issues/import",
-    accepts: [raw],
-    // The directory's repository 1, the Repo's import 1, the issue's people named 1.
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{path, partial} (githost's): the issue file made a numbered issue by a repository admin, keeping its number (201; 200 when imported already): rest importIssue (≤3).",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/v3/repos/:owner/:repo/issues/import/links",
-    accepts: [raw],
-    // The directory's repository 1, the Repo's page 1.
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{part, after} (githost's): once the issue files are issues, a page of the paths to them made references by a repository admin, {changed, next}: rest linkImported (≤2).",
   },
   {
     aspect: "rest",

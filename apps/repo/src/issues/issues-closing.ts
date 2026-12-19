@@ -35,8 +35,6 @@ import * as ProjectItemsSql from "../project-items/project-items-sql.ts";
 import { type PathGate } from "../repo/path-gate.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import type * as RecordActor from "../record/record-actor.ts";
-import * as Record_ from "../record/record.ts";
 import { recorded } from "../repo/acting.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesOps from "./issues-ops.ts";
@@ -334,44 +332,6 @@ async function heldOpen(
   return out;
 }
 
-/**
- * The issue files among one commit's references, closed as `act`: record/close jobs of at most
- * CLOSE_BATCH, each one commit (RecordWrites.closeFiles). Nobody to commit as (a move with no
- * account), and they stay open, logged.
- */
-function closeFiles(
-  access: Repo.ContextAccess,
-  act: Acts.Def,
-  numbers: readonly number[],
-  commit: Repo.Oid,
-  pull: number | null,
-): void {
-  if (numbers.length === 0) return;
-  if (Acts.actorOf(act) === null) {
-    console.error(
-      "issues/closes: nobody to close issue files " +
-        numbers.join(", ") +
-        " as; left open",
-    );
-    return;
-  }
-  const { sql } = access.context;
-  const id = ActsSql.put(sql, act);
-  for (let i = 0; i < numbers.length; i += Record_.CLOSE_BATCH)
-    QueueSql.enqueue(
-      sql,
-      {
-        type: "record/close",
-        numbers: numbers.slice(i, i + Record_.CLOSE_BATCH),
-        pull,
-        commit,
-        act: id,
-        tries: 0,
-      } satisfies RecordActor.CloseMessage,
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
-}
-
 /** A failed read: tried again later, backing off, or the range dropped once it has failed too long. */
 function retry(
   access: Repo.ContextAccess,
@@ -491,9 +451,6 @@ async function closesStep(
     .reverse()
     .slice(range.done)
     .map((c) => {
-      // An issue or a comment githost wrote, which a force-push brought back: not the pusher's words.
-      if (pushes.get(c.oid)?.as === "issue")
-        return { commit: c, pull: undefined, refs: [], mentions: [] };
       const pull = merged.get(c.oid);
       return {
         commit: c,
@@ -548,11 +505,6 @@ async function closesStep(
     }
   }
   const moved = ActsSql.select(sql, range.act);
-  // The numbers issue files hold: closed by a commit as the closer, which the record aspect makes.
-  const files = IssuesSql.selectFileNumbers(
-    sql,
-    handled.flatMap((n) => n.refs.map((r) => r.number)),
-  );
   const closerOf = ({ pull, commit }: (typeof handled)[number]): Acts.Def => {
     if (pull === undefined || pull.mergedById === moved.accountId) return moved;
     // Merged into another branch, which this push brought: the merge's own act, where githost made it.
@@ -572,8 +524,7 @@ async function closesStep(
       act: closerOf(n),
       numbers: n.refs
         .filter((ref) => isLocal(ref, context, ownerLogin))
-        .map((ref) => ref.number)
-        .filter((x) => !files.has(x)),
+        .map((ref) => ref.number),
     })),
   );
   context.storage.transactionSync(() => {
@@ -585,7 +536,7 @@ async function closesStep(
         const why = held.get(n.commit.oid + "#" + String(ref.number));
         if (why !== undefined)
           reference(sql, by, ref.number, n.commit.oid, now, why);
-        else if (!files.has(ref.number))
+        else
           closeOne(
             access,
             act,
@@ -598,13 +549,6 @@ async function closesStep(
       for (const ref of n.mentions)
         if (isLocal(ref, context, ownerLogin) && ref.number !== n.pull?.number)
           reference(sql, by, ref.number, n.commit.oid, now);
-      closeFiles(
-        access,
-        act,
-        [...new Set(local.map((r) => r.number))].filter((x) => files.has(x)),
-        n.commit.oid,
-        n.pull?.number ?? null,
-      );
       // A squash merge: the pull's own commits never reach the branch, so their words are read apart.
       const onto = n.commit.parents[0];
       if (n.pull?.mergeMethod === "squash" && by !== null && onto !== undefined)
@@ -718,30 +662,21 @@ async function pullClosesStep(
         .map((ref) => ref.number),
     ),
   ];
-  const files = IssuesSql.selectFileNumbers(sql, numbers);
   const act = ActsSql.select(sql, message.act);
   const held = await heldOpen(access, [
     {
       oid: message.oid,
       act,
-      numbers: numbers.filter((x) => !files.has(x)),
+      numbers,
     },
   ]);
   context.storage.transactionSync(() => {
     for (const number of numbers) {
-      if (files.has(number)) continue;
       const why = held.get(message.oid + "#" + String(number));
       if (why !== undefined)
         reference(sql, Acts.actorOf(act), number, message.oid, now, why);
       else closeOne(access, act, number, message.oid, message.number, now);
     }
-    closeFiles(
-      access,
-      act,
-      numbers.filter((x) => files.has(x)),
-      message.oid,
-      message.number,
-    );
     if (fit < named.length) {
       QueueSql.enqueue(
         sql,

@@ -54,13 +54,13 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
   {r.keyFound !== null && (
     <div class="flash flash-danger rv-key">
       <p><strong>The key for {r.name} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
-      <p><strong>To end it,</strong> run <code>githostd leave</code> on that computer. It saves your agents’ unpushed work first. If you can’t get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn’t pushed stays on that computer. Then register it again if you still want it.</p>
+      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents’ unpushed work first. If you can’t get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn’t pushed stays on that computer. Then register it again if you still want it.</p>
       <p><strong>Afterward, look through your agents,</strong> and at what they’ve done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
   )}
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
-      <p><strong>githostd on this computer says:</strong></p>
+      <p><strong>githost-runner on this computer says:</strong></p>
       <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}

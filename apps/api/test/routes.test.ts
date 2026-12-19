@@ -239,7 +239,7 @@ const pullsRoute = (path: string): boolean =>
 
 /** A write of the accounts and repositories area: its key is `METHOD path`. */
 const accountRoute = (key: string): boolean =>
-  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path|POST \/api\/repos\/:owner\/:repo\/(projects|conversations))$/.test(
+  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path|POST \/api\/repos\/:owner\/:repo\/projects)$/.test(
     key,
   );
 
@@ -1655,13 +1655,6 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   ["GET", R_ + "/issues/:number/parent", PIN_ + "/issues/2/parent", undefined],
   [
-    "POST",
-    R_ + "/issues/import",
-    PIN_ + "/issues/import",
-    { path: "issues/fix-it.md" },
-  ],
-  ["POST", R_ + "/issues/import/links", PIN_ + "/issues/import/links", {}],
-  [
     "PUT",
     R_ + "/issues/:number/lock",
     PIN_ + "/issues/1/lock",
@@ -2467,20 +2460,6 @@ const CASES: readonly Case[] = [
   ),
   {
     method: "POST",
-    route: "/api/repos/:owner/:repo/conversations",
-    name: "a signed-in caller opens issue files in one commit",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "POST", "/api/repos/acceptance/pin/conversations", {
-        auth: "Bearer " + w.accounts.person.token,
-        body: { issues: [{ title: "One" }, { title: "Two" }] },
-      });
-      return w;
-    },
-  },
-  {
-    method: "POST",
     route: "/api/repos/:owner/:repo/projects",
     name: "a signed-in caller makes a project",
     exact: false,
@@ -2493,33 +2472,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
-  ...(
-    [
-      ["POST", "/board/columns", "", { value: "review" }],
-      ["POST", "/record/board/columns", "", { value: "review" }],
-      ["PATCH", "/board/columns", "/doing", { limit: 3 }],
-      ["DELETE", "/board/columns", "/todo", undefined],
-    ] as const
-  ).map(([method, path, value, body]): Case => ({
-    method,
-    route:
-      "/api/repos/:owner/:repo/board/columns" + (value === "" ? "" : "/:value"),
-    name:
-      "a signed-in caller changes a board's columns: " +
-      method +
-      " " +
-      path +
-      value,
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, method, "/api/repos/acceptance/pin" + path + value, {
-        auth: "Bearer " + w.accounts.person.token,
-        ...(body === undefined ? {} : { body }),
-      });
-      return w;
-    },
-  })),
   ...(
     [
       ["GET", "", undefined],
@@ -2616,19 +2568,6 @@ const CASES: readonly Case[] = [
     async run() {
       const w = fakeWorld();
       await call(w, "GET", path, {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  })),
-  ...(["schema", "counts"] as const).map((what) => ({
-    method: "GET",
-    route: "/api/repos/:owner/:repo/issues/" + what,
-    name: "a signed-in caller's project issue " + what,
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", "/api/repos/acceptance/pin/issues/" + what, {
         auth: "Bearer " + w.accounts.person.token,
       });
       return w;
@@ -5097,10 +5036,6 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/index/:owner/:repo": 3 + Search.BOUNDS.searchIndex,
       "/api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
       "/api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
-      "/api/repos/:owner/:repo/board/columns":
-        3 + RecordRest.BOUNDS.changeColumns,
-      "/api/repos/:owner/:repo/board/columns/:value":
-        3 + RecordRest.BOUNDS.changeColumns,
       "/api/repos/:owner/:repo/keys/:name": 3 + 2,
       "/api/repos/:owner/:repo/keys/:name/uses": 3 + 2,
       "/api/repos/:owner/:repo/keys/asks": 3 + 2,
@@ -5398,8 +5333,6 @@ describe("each route's subrequest bound", () => {
         3 + PushHooksRest.BOUNDS.listPushHooks,
       "POST /api/repos/:owner/:repo/projects":
         3 + RecordRest.BOUNDS.createProject,
-      "POST /api/repos/:owner/:repo/conversations":
-        3 + RecordRest.BOUNDS.openConversations,
       "GET /api/v3/repos/:owner/:repo/commits":
         3 + CommitsRest.BOUNDS.listCommits,
       "GET /api/v3/repos/:owner/:repo/compare/*basehead":
@@ -5465,10 +5398,6 @@ describe("each route's subrequest bound", () => {
       "POST /api/v3/repos/:owner/:repo/labels": 3 + Issues.BOUNDS.createLabel,
       "POST /api/v3/repos/:owner/:repo/milestones":
         3 + Issues.BOUNDS.createMilestone,
-      "GET /api/repos/:owner/:repo/issues/schema":
-        3 + RecordRest.BOUNDS.getIssueSchema,
-      "GET /api/repos/:owner/:repo/issues/counts":
-        3 + RecordRest.BOUNDS.getValueCounts,
       "GET /api/v3/repos/:owner/:repo/issues": 3 + Issues.BOUNDS.listIssues,
       "GET /api/v3/repos/:owner/:repo/issues/comments":
         3 + Issues.BOUNDS.listRepoComments,
@@ -5518,10 +5447,6 @@ describe("each route's subrequest bound", () => {
         3 + Issues.BOUNDS.removeBlockedBy,
       "GET /api/v3/repos/:owner/:repo/issues/:number/parent":
         3 + Issues.BOUNDS.getParent,
-      "POST /api/v3/repos/:owner/:repo/issues/import":
-        3 + Issues.BOUNDS.importIssue,
-      "POST /api/v3/repos/:owner/:repo/issues/import/links":
-        3 + Issues.BOUNDS.linkImported,
       "PUT /api/v3/repos/:owner/:repo/issues/:number/lock":
         3 + Issues.BOUNDS.lockIssue,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/lock":
@@ -5551,7 +5476,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 11; a pull request with its body rendered is api's most", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, api's most; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -5633,19 +5558,9 @@ describe("each route's subrequest bound", () => {
       "GET /api/events": 3 + Events.BOUNDS.feed,
       "GET /api/admin/accounts/:name": 10,
       "GET /api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
-      "GET /api/repos/:owner/:repo/issues/schema":
-        3 + RecordRest.BOUNDS.getIssueSchema,
-      "GET /api/repos/:owner/:repo/issues/counts":
-        3 + RecordRest.BOUNDS.getValueCounts,
       "GET /api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
       "POST /api/repos/:owner/:repo/projects":
         3 + RecordRest.BOUNDS.createProject,
-      "POST /api/repos/:owner/:repo/board/columns":
-        3 + RecordRest.BOUNDS.changeColumns,
-      "PATCH /api/repos/:owner/:repo/board/columns/:value":
-        3 + RecordRest.BOUNDS.changeColumns,
-      "DELETE /api/repos/:owner/:repo/board/columns/:value":
-        3 + RecordRest.BOUNDS.changeColumns,
       "GET /api/repos/:owner/:repo/keys/:name": 3 + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": 3 + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": 3 + 2,
@@ -5664,8 +5579,6 @@ describe("each route's subrequest bound", () => {
       "PUT /api/repos/:owner/:repo/mirror": 3 + 2,
       "DELETE /api/repos/:owner/:repo/mirror": 3 + 2,
       "POST /api/repos/:owner/:repo/mirror/push": 3 + 2,
-      "POST /api/repos/:owner/:repo/conversations":
-        3 + RecordRest.BOUNDS.openConversations,
       "GET /api/runner": 4,
       "GET /api/runner/channel": 2,
       "POST /api/runner/claude": 2,
@@ -5710,7 +5623,7 @@ describe("each route's subrequest bound", () => {
           return [m + " /api/runner/ci/jobs/:repoId/:jobId" + suffix, 1];
         }),
       ),
-      "POST /api/graphql": 11,
+      "POST /api/graphql": 20,
       ...Object.fromEntries(
         ["/api/repos/:owner/:repo/imports"].flatMap((p) => [
           ["POST " + p, 3 + 1],
@@ -5757,7 +5670,9 @@ describe("each route's subrequest bound", () => {
       "POST /api/repos/:owner/:repo/restore/publish": 3 + 2,
     });
     // GET /pulls/:number with Accept: …html+json: the merge gate's reads and one body's render.
-    expect(apiMaxSubrequests()).toBe(CALLER_CALLS + Pulls.BOUNDS.getPull);
-    expect(apiMaxSubrequests()).toBeGreaterThanOrEqual(GRAPHQL_SUBREQUESTS);
+    expect(CALLER_CALLS + Pulls.BOUNDS.getPull).toBeLessThan(
+      GRAPHQL_SUBREQUESTS,
+    );
+    expect(apiMaxSubrequests()).toBe(GRAPHQL_SUBREQUESTS);
   });
 });

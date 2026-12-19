@@ -670,10 +670,8 @@ describe("a repository whose mods' tables are as version 9 left them", () => {
       expect(PushHooksSql.answerStart(sql, 41, now)).toBe("acme/clerk");
       expect(PushHooksSql.answerStart(sql, 41, now)).toBeUndefined();
       expect(
-        sql
-          .exec("SELECT cause, effects, commits FROM push_hook_spent")
-          .toArray(),
-      ).toEqual([{ cause: "build:abc", effects: 4, commits: 2 }]);
+        sql.exec("SELECT cause, effects FROM push_hook_spent").toArray(),
+      ).toEqual([{ cause: "build:abc", effects: 4 }]);
       expect(
         sql.exec("SELECT count(*) AS n FROM push_hook_wakes").one(),
       ).toEqual({ n: 1 });

@@ -444,7 +444,7 @@ async function runnerRoutes(
     const choice: unknown = await request.json();
     return json(JSON.stringify({ chosen: choice, holds: choice }));
   }
-  // ada's old laptop took itself off two hours ago (githostd leave).
+  // ada's old laptop took itself off two hours ago (githost-runner leave).
   if (method === "GET" && path === "/runners")
     return json(
       JSON.stringify({
