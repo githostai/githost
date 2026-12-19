@@ -96,8 +96,10 @@ interface ProjectPorts {
       readonly status: Projects.ItemStatus;
       /** The Status is the one "Auto-close issue" closes at: close the issue, as the person may. */
       readonly close: boolean;
+      /** Reopen the issue this closed at this time, as the person may (ItemPatch.reopen). */
+      readonly reopen: number | null;
     },
-  ) => Promise<Projects.AutoClose | null>;
+  ) => Promise<Projects.StatusTold>;
   /** Its Repo forgets that it's an item here (DELETE /project-items/:n/:projectId). */
   readonly leave: (
     repoId: number,
@@ -2488,15 +2490,22 @@ async function patchItem(
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   if (p.archived !== null && p.archived !== (had.archivedAt !== null))
     await recount(ctx);
-  const now = itemAfter(ctx, had, sets);
+  let now = itemAfter(ctx, had, sets);
   const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
+  const reopen = p.reopen ?? null;
   let autoClose: Projects.AutoClose | null = null;
-  if (statusId !== undefined && sets.some((x) => x.fieldId === statusId)) {
+  let reopened: Projects.Reopened | null = null;
+  if (
+    reopen !== null ||
+    (statusId !== undefined && sets.some((x) => x.fieldId === statusId))
+  ) {
     const facts = Projects.contentFacts(had.content);
     if (facts !== undefined) {
       const status = statusIn(ctx, now.values);
-      autoClose = await tellStatus(ctx, facts, itemId, status, {
+      const told = await tellStatus(ctx, facts, itemId, status, {
+        reopen,
         close:
+          reopen === null &&
           status !== null &&
           status.optionId !== statusIn(ctx, had.values)?.optionId &&
           !facts.isPull &&
@@ -2504,7 +2513,8 @@ async function patchItem(
           status.optionId === autoCloseAt(ctx),
       });
       // An issue they can't read is hidden from them (seen), so nothing says it's one, or open.
-      if (!readable.has(facts.repoId)) autoClose = null;
+      if (readable.has(facts.repoId)) ({ autoClose, reopened } = told);
+      if (told.issue !== null) now = restated(ctx, now, told.issue);
     }
   }
   const item = seen(readable, now);
@@ -2514,7 +2524,27 @@ async function patchItem(
     before:
       p.assignees === undefined ? before : { ...before, assignees: people },
     autoClose,
+    reopened,
   };
+}
+
+/**
+ * The item with its issue's state as this write just left it in its Repo. Its copy takes it at once, so
+ * when the Repo tells it too (contentChanged) nothing has changed: no workflow answers the person's own
+ * close or reopen with another Status, and the time Undo expects the item at still holds. Written
+ * meanwhile, or gone, it's left for the Repo to tell.
+ */
+function restated(
+  ctx: ProjectContext,
+  now: Projects.ItemVal,
+  issue: Projects.IssueState,
+): Projects.ItemVal {
+  const kept = ProjectsSql.selectItemRow(ctx.sql, now.itemId);
+  if (kept?.content.type !== "Issue" || kept.updatedAt !== now.updatedAt)
+    return now;
+  const facts = { ...kept.content.facts, ...issue };
+  ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
+  return { ...now, content: { type: "Issue", facts } };
 }
 
 /** The item's Status option now, by its id and name; null for none. */
@@ -2544,8 +2574,8 @@ function autoCloseAt(ctx: ProjectContext): string | null {
 }
 
 /**
- * An issue's Repo told its item's new Status, for the issue's `projectItems` (1), and, with `close`,
- * to close the issue as the person who set it: only a person's write asks (patchItem), never a
+ * An issue's Repo told its item's new Status, for the issue's `projectItems` (1), and, with `close`
+ * or `reopen`, to close the issue or take that close back, as the person who set it: only a person's write asks (patchItem), never a
  * workflow's own Status, so closing and setting Done can't chase each other. If that call fails, the
  * write stands, and the Repo learns the Status at the issue's next change (contentChanged).
  */
@@ -2554,21 +2584,32 @@ async function tellStatus(
   facts: Projects.ContentFacts,
   itemId: number,
   status: Projects.ItemStatus = statusOf(ctx, itemId),
-  { close }: { readonly close: boolean } = { close: false },
-): Promise<Projects.AutoClose | null> {
+  {
+    close,
+    reopen,
+  }: { readonly close: boolean; readonly reopen: number | null } = {
+    close: false,
+    reopen: null,
+  },
+): Promise<Projects.StatusTold> {
   return ctx.ports
     .status(facts.repoId, facts.number, {
       projectId: projectOf(ctx).id,
       itemId,
       status,
       close,
+      reopen,
     })
     .catch((error: unknown) => {
       console.error(
         "project-items status failed; the Repo learns it at its next change:",
         error instanceof Error ? error.message : String(error),
       );
-      return close ? "failed" : null;
+      return {
+        autoClose: close ? "failed" : null,
+        reopened: reopen === null ? null : "failed",
+        issue: null,
+      };
     });
 }
 
@@ -2591,7 +2632,13 @@ async function moveItem(
   ProjectsSql.touchItem(ctx.sql, itemId, ctx.now);
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   const item = seen(readable, itemAfter(ctx, had, []));
-  return { ...framed(ctx, [item]), item, before, autoClose: null };
+  return {
+    ...framed(ctx, [item]),
+    item,
+    before,
+    autoClose: null,
+    reopened: null,
+  };
 }
 
 /**

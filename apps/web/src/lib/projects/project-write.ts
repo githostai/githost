@@ -94,7 +94,7 @@ const patchOf = (
   sets: readonly ValueSet[],
   position: ItemPatch["position"],
   expect: number | undefined,
-  assignees?: ItemPatch["assignees"],
+  { assignees, reopen }: Pick<ItemPatch, "assignees" | "reopen"> = {},
 ): ItemPatch => ({
   values: sets,
   named: [],
@@ -103,6 +103,7 @@ const patchOf = (
   position,
   expect: expect ?? null,
   assignees,
+  reopen,
 });
 
 /** Who a write put on the item's issue and who it took off, from what the Project answered. */
@@ -227,7 +228,10 @@ async function move(
       a,
       projectId,
       form.item,
-      patchOf(v.sets, position, form.expect, form.assign),
+      patchOf(v.sets, position, form.expect, {
+        assignees: form.assign,
+        reopen: form.reopen,
+      }),
     ),
   );
   const ids = [
@@ -240,7 +244,8 @@ async function move(
   return {
     kind: "moved",
     item: form.item,
-    said: movedSaid(form, w.changed) + closeSaid(w.changed),
+    said:
+      movedSaid(form, w.changed) + closeSaid(w.changed) + reopenSaid(w.changed),
     undo: form.undo ? undefined : undoOf(w.changed),
   };
 }
@@ -259,6 +264,22 @@ function closeSaid(c: ChangedItem): string {
   }
 }
 
+/** What Undo did with the issue the move had closed, after where it put the item. */
+function reopenSaid(c: ChangedItem): string {
+  switch (c.reopened) {
+    case "reopened":
+      return " That reopened the issue.";
+    case "changed":
+      return " The issue is still closed: it has changed since. Reopen it from its own page.";
+    case "refused":
+      return " The issue is still closed: you can't reopen it.";
+    case "failed":
+      return " The issue is still closed: its repository didn't answer. Reopen it from its own page.";
+    case null:
+      return "";
+  }
+}
+
 /** What Undo posts: the place and values the item had, and its time now as Undo's `expect`. */
 const undoOf = (c: ChangedItem): Outcome["undo"] => ({
   after: c.before.after,
@@ -268,6 +289,10 @@ const undoOf = (c: ChangedItem): Outcome["undo"] => ({
     key: keyOfValue(b.value),
   })),
   assign: backOf(c),
+  reopen:
+    c.autoClose === "closed"
+      ? (contentFacts(c.item.content)?.closedAt ?? undefined)
+      : undefined,
 });
 
 /** Those a write took off, put back, and those it put on, taken off; undefined when it changed no one. */
