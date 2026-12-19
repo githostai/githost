@@ -268,8 +268,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "an export in progress: whom its rows name, exported as its people page",
   push_hook_registering:
     "push hooks' registrations per day: a rate limit's count, started afresh on the target",
-  push_hook_pushed:
-    "which hooks have acted on which of the source's events: delivery bookkeeping for events the target never saw",
   push_hook_spent:
     "what each hook has done about one cause lately: a limit's count, started afresh on the target",
   push_hook_schedules:
