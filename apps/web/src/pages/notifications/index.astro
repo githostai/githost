@@ -102,7 +102,7 @@ const data = await load(Astro, () =>
       waiting:
         cursor === undefined && view !== "ready" && view !== "participating"
           ? await Inbox.waitingOnYou(s, new Set([Astro.locals.me?.name ?? "", ...orgs.map((o) => o.org)].map((x) => x.toLowerCase())))
-          : [],
+          : { items: [], full: false },
     })),
   ]),
 );
@@ -205,7 +205,9 @@ function fold(list: readonly Inbox.Thread[]): [Inbox.Thread, Inbox.Thread[]][] {
 const readyLines = fold(ready);
 /** Each subject once: a pull request a notification already names isn't listed again from the index. */
 const notified = new Set(ready.flatMap((t) => (t.repository === null ? [] : [`${t.repository.full_name}#${Inbox.numberOf(t) ?? ""}`])));
-const waiting = (waitingRead ?? []).filter((w) => !notified.has(`${w.repo}#${String(w.number)}`));
+/** The read stopped at its size: a folded line's count is then only a floor, and says so. */
+const waitingFull = waitingRead?.full ?? false;
+const waiting = (waitingRead?.items ?? []).filter((w) => !notified.has(`${w.repo}#${String(w.number)}`));
 /**
  * Folded by repository and act, as repeats are: a run of agents' trials in one repository is one line
  * that opens its pull requests, not a screen of them. The longest waiting leads its line.
@@ -324,7 +326,7 @@ const self = here();
                 <li class="nt-row nt-waiting">
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
-                    <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
+                    <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
                     <p class="n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span class="n-dot"><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
@@ -564,8 +566,10 @@ const self = here();
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }
-  .nt-waiting .n-dot::before {
-    content: "· ";
+  /* The dot ends the item it follows, so a wrapped line ends with one and never starts with one. */
+  .nt-waiting .n-meta > :has(+ .n-dot)::after {
+    content: "·" / "";
+    margin-inline-start: var(--space-2);
     color: var(--fg-subtle);
   }
   .nt-waiting .n-actions :global(.n-ask) {
