@@ -6,6 +6,7 @@
 //   person made do (messages between agents, usage reports, the runner's polls, reports and
 //   transcript appends) is in the round too;
 // - a database Project of the person's (rows-projects.ts);
+// - a repository with mods (rows-mods.ts), and the rest without any;
 // - an agent in githost's own container and two held-back secrets it may use (rows-held.ts).
 // `actions` lists what an agent and its runner do, by name, each one use. SYSTEM_LOG=1 shows the
 // serve's log.
@@ -22,6 +23,7 @@ import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field } from "./rows.ts";
 import { heldActions } from "./rows-held.ts";
+import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -415,6 +417,24 @@ export async function startWorld(): Promise<World> {
       log: () => tail,
     });
 
+    const mods = await modsActions({
+      writer,
+      reader,
+      dir: tmp,
+      makeRepo: async (name) =>
+        String(
+          field(
+            await admin("repos", {
+              name,
+              writers: [writer.name, reader.name],
+            }),
+            "url",
+          ),
+        ),
+      git,
+      rest,
+    });
+
     const actions = (longPollS: number): readonly Action[] => [
       { name: "git push, one commit", act: push },
       {
@@ -631,6 +651,7 @@ export async function startWorld(): Promise<World> {
       },
       ...projects.actions,
       ...held,
+      ...mods,
     ];
     return {
       base,
