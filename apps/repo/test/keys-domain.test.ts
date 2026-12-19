@@ -3693,6 +3693,8 @@ describe("a key an agent saved", () => {
     expect(await asWriter(true)).toMatchObject({ status: 200 });
     const narrow = await makeAgent(repoId, {
       grant: grantOn([repoId + 1_000_000]),
+      // A role its grant doesn't name this repository for is refused.
+      role: null,
     });
     expect(await giveAs(repoId, key, narrow, person(OWNER))).toMatchObject({
       status: 422,
