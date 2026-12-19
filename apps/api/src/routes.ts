@@ -641,7 +641,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS,
     summary:
-      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, and githost's own githost_version (the commit deployed, VERSION's tag, no call), never GHES's installed_version, which clients parse as a release. GitHub.com's address ranges and SSH keys have no counterpart here.",
+      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, installed_version the GHES release clients may take it for (gh needs one), and githost's own githost_version (the commit deployed, VERSION's tag, no call). GitHub.com's address ranges and SSH keys have no counterpart here.",
   },
   {
     aspect: "rest",
