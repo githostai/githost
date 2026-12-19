@@ -11,6 +11,7 @@ pub mod disk;
 pub mod ended;
 pub mod harness;
 pub mod helper;
+pub mod join;
 pub mod kit;
 pub mod machine_door;
 pub mod memory;

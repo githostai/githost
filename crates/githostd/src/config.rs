@@ -1,4 +1,4 @@
-//! The runner's configuration: `<home>/config.json`, written by `githostd register` and edited by
+//! The runner's configuration: `<home>/config.json`, written by `githostd join` and edited by
 //! the person. Every field but `host` has a default.
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     /// githost's base URL.
     pub host: String,
+    /// Whose computer it is on githost, as `join` was told it. For the person to read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -102,6 +105,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             host: String::new(),
+            account: None,
             capacity: 4,
             root: None,
             helper: None,

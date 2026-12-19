@@ -100,7 +100,7 @@ fn start_program(
     std::fs::create_dir_all(home.join("claude/fake")).unwrap();
     std::fs::write(home.join("claude/fake/knobs.json"), knobs.to_string()).unwrap();
     // A Claude Code login that has run once; `githostd trust` marks the agents' folder trusted,
-    // as register and join do (the fake refuses an untrusted folder, as `claude --bg` does).
+    // as join does (the fake refuses an untrusted folder, as `claude --bg` does).
     std::fs::write(home.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
     // `"untrusted": true` among the knobs is a computer whose folder nobody has trusted yet.
     if knobs["untrusted"] != true {
@@ -160,7 +160,7 @@ fn start_program(
     Runner { child, home }
 }
 
-/// `githostd trust`, as register and join run it.
+/// `githostd trust`, as join runs it.
 fn trust(home: &Path) {
     let t = Command::new(program())
         .args(["trust", "--home"])
@@ -1648,59 +1648,6 @@ fn a_runner_that_lost_its_record_takes_back_asleep_sessions_from_githost() {
             .unwrap();
     assert_eq!(roster.as_array().unwrap().len(), 1, "{roster}");
     assert_eq!(roster[0]["runs"], 2, "{roster}");
-}
-
-#[test]
-fn joins_with_a_runner_token_from_the_web_read_from_stdin() {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let fake = Fake::start();
-    let h = home();
-    let join = |token: &str| {
-        let mut c = Command::new(program())
-            .args(["join", "--host", &fake.url, "--home"])
-            .arg(&h)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        c.stdin
-            .take()
-            .unwrap()
-            .write_all(format!("{token}\n").as_bytes())
-            .unwrap();
-        c.wait_with_output().unwrap()
-    };
-    // A token githost doesn't accept writes nothing.
-    let o = join("not-a-runner-token");
-    assert!(!o.status.success());
-    assert!(
-        String::from_utf8_lossy(&o.stderr).contains("didn't accept"),
-        "{o:?}"
-    );
-    assert!(!h.join("runner-token").exists());
-    // The real one: checked, then saved readable only by this user, with githost's capacity.
-    let o = join(&fake.runner_token);
-    assert!(o.status.success(), "{o:?}");
-    assert!(String::from_utf8_lossy(&o.stdout).contains("githost-runner run"));
-    assert_eq!(
-        std::fs::read_to_string(h.join("runner-token")).unwrap(),
-        fake.runner_token
-    );
-    assert_eq!(
-        std::fs::metadata(h.join("runner-token"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
-        0o600
-    );
-    let cfg: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(h.join("config.json")).unwrap()).unwrap();
-    assert_eq!(cfg["host"], fake.url.as_str());
-    assert_eq!(cfg["capacity"], 2);
-    let _ = std::fs::remove_dir_all(&h);
 }
 
 #[test]

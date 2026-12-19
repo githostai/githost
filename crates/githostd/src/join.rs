@@ -1,0 +1,272 @@
+//! `githost-runner join <code>`: put this computer on githost, for the account whose page made the code
+//! (program: projects/runner/plans/join-with-code.md).
+//!
+//! The person says yes twice: here, to letting that account's agents run on this computer, and on the
+//! page, to adding this computer to the account. Between them the computer holds a secret it made,
+//! which is what collects its credential once both are said.
+//!
+//! **The question here is what protects a person told to run somebody else's code.** The account's
+//! agents would run commands as them. So it's asked only where a person can answer: with no terminal,
+//! or under Claude Code, `join` refuses, and no flag says yes for them. Whoever wrote the command would
+//! have written the flag too.
+//!
+//! Nothing is written before both have said yes.
+
+use crate::api::{Client, Collected};
+use crate::{config, util};
+use std::io::Write;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// How often the computer asks whether the page has said yes.
+const EVERY: Duration = Duration::from_secs(3);
+
+/// Whether a person can be asked something here.
+pub fn at_a_terminal() -> bool {
+    let both = unsafe { libc::isatty(0) == 1 && libc::isatty(2) == 1 };
+    both && std::env::var_os("CLAUDECODE").is_none_or(|v| v.is_empty())
+}
+
+/// A question at a terminal, answered no by anything but a yes. Not asked elsewhere, which is a no.
+pub fn yes(question: &str) -> bool {
+    if !at_a_terminal() {
+        return false;
+    }
+    // What was typed or pasted before the question doesn't answer it.
+    unsafe { libc::tcflush(0, libc::TCIFLUSH) };
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+    matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+/// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
+/// what to do next.
+pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, String> {
+    let site = site(host)?;
+    if home.join("runner-token").exists() {
+        let on = config::Config::load(home)
+            .map(|c| match &c.account {
+                Some(a) => format!(" on {}, for {a}", c.host()),
+                None => format!(" on {}", c.host()),
+            })
+            .unwrap_or_default();
+        return Err(format!(
+            "this computer is already{on}. To join again, run `githost-runner leave` first, which \
+             saves the agents' work"
+        ));
+    }
+    if !at_a_terminal() {
+        return Err(
+            "type this in a terminal yourself. It has to ask you something first".to_string(),
+        );
+    }
+    let code = plain_code(code);
+    let secret = util::hex(&util::rand_bytes::<32>());
+    let (name, system) = (name(), system());
+    let capacity = config::Config::default().capacity;
+    let http = Client::new(host, "");
+
+    let offer = http
+        .join(&serde_json::json!({
+            "code": code, "secret": secret, "name": name, "system": system, "capacity": capacity,
+        }))
+        .map_err(|e| format!("couldn't ask {site}: {e}"))?
+        .ok_or_else(|| {
+            format!(
+                "that code doesn't work. It may have run out or been used. Get a new one at \
+                 {}/settings/runners",
+                host.trim_end_matches('/')
+            )
+        })?;
+    let account = shown(&offer.account);
+    let words = shown(&offer.words.join(" "));
+    let until = Instant::now() + Duration::from_secs(offer.expires_in);
+
+    eprintln!(
+        "\nThis code is {account}'s, on {site}.\n\n\
+         If you say yes, agents that {account} starts can run commands on this computer as you. They can \
+         read what you can, such as your files, keys and saved sign-ins. Say yes only if you got the \
+         code from {site} yourself.\n"
+    );
+    let said = yes(&format!(
+        "Let {account} start agents on this computer ({name})?"
+    ));
+    let told = http.join_answer(&offer.join, &secret, said);
+    if !said {
+        return Err("not joined, and nothing on this computer has changed".to_string());
+    }
+    told.map_err(|e| format!("couldn't tell {site}: {e}. Nothing on this computer has changed"))?;
+
+    eprintln!(
+        "\nNow add it on the page where you got the code. The page shows the same three words:\n\n    {words}\n\n\
+         If they're different, choose \"Not this computer\" there.\nWaiting for the page (Ctrl-C to give up)"
+    );
+    let token = loop {
+        match http.join_collect(&offer.join, &secret) {
+            Ok(Collected::Joined(token)) => break token,
+            Ok(Collected::Refused) => {
+                return Err(
+                    "the page said no to this computer. Nothing here has changed".to_string(),
+                );
+            }
+            Ok(Collected::Waiting) | Err(_) if Instant::now() < until => std::thread::sleep(EVERY),
+            Ok(Collected::Waiting) => {
+                return Err(
+                    "the code ran out before the page said yes. Get a new one there and join \
+                     again. Nothing here has changed"
+                        .to_string(),
+                );
+            }
+            Err(e) => return Err(format!("couldn't ask {site}: {e}")),
+        }
+    };
+
+    let save = || -> Result<config::Config, String> {
+        std::fs::create_dir_all(home).map_err(|e| e.to_string())?;
+        let mut cfg = config::Config::load(home).unwrap_or_default();
+        cfg.host = host.to_string();
+        cfg.account = Some(account.clone());
+        cfg.capacity = capacity;
+        let text = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
+        util::write_private(&home.join("config.json"), &text).map_err(|e| e.to_string())?;
+        util::write_private(&home.join("runner-token"), token.as_bytes())
+            .map_err(|e| e.to_string())?;
+        Ok(cfg)
+    };
+    let cfg = save().map_err(|e| {
+        format!(
+            "githost added this computer, but its credential couldn't be kept in {} ({e}). Remove the \
+             computer on the page, then join again",
+            home.display()
+        )
+    })?;
+    println!(
+        "\nThis computer is on {site}, for {account}, as {name}. Its settings and credential are in {}. \
+         `githost-runner leave` takes it off.",
+        home.display()
+    );
+    Ok(cfg)
+}
+
+/// A code as githost made it, from how a person types one: in either case, with or without dashes.
+fn plain_code(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// What the person is asked about: the host this computer really talks to, from the address it uses
+/// and never from what's answered. An address that reads as another host's is refused.
+fn site(host: &str) -> Result<&str, String> {
+    let rest = host.trim_end_matches('/');
+    let name = rest
+        .strip_prefix("https://")
+        .or_else(|| rest.strip_prefix("http://"))
+        .filter(|n| {
+            !n.is_empty()
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
+        });
+    name.ok_or_else(|| "--host takes githost's address, such as https://githost.ai".to_string())
+}
+
+/// githost's words, fit for a terminal: nothing that could move the cursor or rewrite the question,
+/// and no more than a name is long.
+fn shown(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(80)
+        .collect()
+}
+
+fn said(program: &str, args: &[&str]) -> Option<String> {
+    let o = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    (o.status.success() && !s.is_empty()).then_some(s)
+}
+
+/// What this computer is called, as its person would say it.
+fn name() -> String {
+    let mac = cfg!(target_os = "macos")
+        .then(|| said("scutil", &["--get", "ComputerName"]))
+        .flatten();
+    mac.or_else(|| said("hostname", &[]))
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "a computer".to_string())
+}
+
+/// What kind of computer it is, such as "macOS 26.1 (arm64)".
+fn system() -> String {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        a => a,
+    };
+    let os = if cfg!(target_os = "macos") {
+        said("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}"))
+    } else {
+        std::fs::read_to_string("/etc/os-release")
+            .ok()
+            .and_then(|s| pretty_name(&s))
+    };
+    let os = os.unwrap_or_else(|| std::env::consts::OS.to_string());
+    format!("{os} ({arch})")
+}
+
+fn pretty_name(os_release: &str) -> Option<String> {
+    os_release
+        .lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|v| v.trim_matches('"').to_string())
+        .filter(|v| !v.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_is_the_same_however_its_typed() {
+        for typed in ["7QK2-M4XD-9TWH", "7qk2m4xd9twh", " 7qk2 M4XD 9twh\n"] {
+            assert_eq!(plain_code(typed), "7QK2M4XD9TWH");
+        }
+    }
+
+    #[test]
+    fn what_githost_answers_cant_rewrite_the_question() {
+        assert_eq!(shown("ada\x1b[2K\rmallory\n\u{202e}x"), "ada[2Kmalloryx");
+        assert_eq!(shown("acme-org_1"), "acme-org_1");
+        assert_eq!(shown(&"a".repeat(500)).len(), 80);
+    }
+
+    #[test]
+    fn the_host_named_is_the_one_talked_to() {
+        assert_eq!(site("https://githost.ai/"), Ok("githost.ai"));
+        assert_eq!(site("http://127.0.0.1:7979"), Ok("127.0.0.1:7979"));
+        for reads_as_another in [
+            "https://githost.ai@evil.example",
+            "https://evil.example/githost.ai",
+            "https://evil.example?githost.ai",
+            "https://gith\u{43e}st.ai",
+            "githost.ai",
+            "https://",
+        ] {
+            assert!(site(reads_as_another).is_err(), "{reads_as_another}");
+        }
+    }
+
+    #[test]
+    fn a_linux_says_which_it_is() {
+        let file = "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\n";
+        assert_eq!(pretty_name(file).as_deref(), Some("Ubuntu 24.04.3 LTS"));
+        assert_eq!(pretty_name("ID=x\n"), None);
+    }
+}
