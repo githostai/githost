@@ -242,6 +242,13 @@ interface EventBy {
    * another repository. A hook hears it as a stranger's, whoever the actor is.
    */
   readonly foreign?: boolean | undefined;
+  /**
+   * A push's: every path it changed between its old tip and its new one, when its writer knows them
+   * all, so a register.ts's hook on other paths is never queued. Undefined: unknown. Never a
+   * branch's own work alone (Refs.Changed of a branch that merged the default one leaves out what
+   * that brought in).
+   */
+  readonly changed?: readonly string[] | undefined;
 }
 
 /**
