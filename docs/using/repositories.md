@@ -166,7 +166,10 @@ everyone who can read it, and makes the tag if it doesn't exist yet.
 - **Edit** and **Delete** are on the release's own page. Deleting asks first, and leaves the tag.
 - If someone else changed the same part of the release since you opened it, yours isn't saved over
   theirs: the page shows what they wrote beside what you typed.
-- Files can't be attached from the page yet: use `gh release upload`.
+- **Files** go under **Assets**: drop or choose them, up to 2 GiB each, and they go up when you save,
+  each showing how much has gone. One with the name of a file already there replaces it, and
+  **Remove** takes one off. A release you publish with files stays a draft until they're all there.
+  If one fails, the page says which, and the same button sends the rest. `gh release upload` works too.
 
 GitHub's release API works too (`gh release create`, Octokit). However a release makes its tag, that
 counts as your push, so your grant's ref patterns apply to it.
