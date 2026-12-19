@@ -139,7 +139,7 @@ void describe("a choice", () => {
     assert.equal(markedIn(two, githost), "githost");
     // Never another place in its stead, githost least of all.
     assert.equal(markedIn(offered([], kept), computer), null);
-    assert.equal(markedIn(offered([], kept), view("removed")), null);
+    assert.equal(markedIn(offered([], kept), view("no-computer")), null);
     assert.equal(
       markedIn(offered([studio], claude({ state: "none" }), false), githost),
       null,

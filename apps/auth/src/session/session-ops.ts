@@ -2684,17 +2684,23 @@ async function pickRunner(
     throw new HttpError({
       status: 422,
       type: "not-there",
-      message: picked.chosen
-        ? `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
-          "can't start it anywhere else. Leave the runner out, and it starts there"
-        : `Nobody has chosen githost for ${agent.login}. Ask whoever it answers to to choose it on its page, ` +
-          "or leave the runner out, and it starts on its owner's computers",
+      message:
+        picked.chosen && picked.place !== null
+          ? `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
+            "can't start it anywhere else. Leave the runner out, and it starts there"
+          : `Nobody has chosen githost for ${agent.login}. Ask whoever it answers to to choose it on its page` +
+            (picked.place === null
+              ? ""
+              : ", or leave the runner out, and it starts on its owner's computers"),
     });
-  if (!picked.picked && picked.why === "removed")
+  if (!picked.picked && picked.why === "no-computer")
     throw new HttpError({
       status: 422,
-      type: "runner-removed",
-      message: "The computer it ran on was removed. Choose where it runs",
+      type: "no-computer",
+      message:
+        (picked.chosen
+          ? `${agent.login} runs on a computer, and its owner has none now`
+          : "The computer it ran on was removed") + ". Choose where it runs",
     });
   if (!picked.picked && picked.why === "not-allowed") {
     // Said so it can be passed on in a sentence: whose computer, who adds, and whom.

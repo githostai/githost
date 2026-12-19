@@ -14,7 +14,7 @@ import Button from "../Button.astro";
 import type * as Place from "@githost/auth/place";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WhereFields from "../agents/WhereFields.astro";
-import { markedIn, ON_GITHOST, REMOVED_WORDS, whereChoices, type ClaudeHere } from "../../lib/where";
+import { markedIn, ON_GITHOST, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
 import type { NextRunsOn } from "../../lib/runs-on";
 import type { Runner } from "../../lib/sessions";
 import { amountWords, centsUp, claudeKeyPath, dollars, secretPath, type StartRefusal, type StartValues } from "../../lib/account/start";
@@ -87,7 +87,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
 
     {asks ? (
       <div>
-        {place?.next === "removed" && <p class="sf-kept">{REMOVED_WORDS} Choose where it runs.</p>}
+        {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
         <WhereFields choices={choices} chosen={chosen} />
         <input type="hidden" name="choose" value="1" />
         <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.</p>

@@ -55,7 +55,7 @@ import { atLeast, exactly, withParam, type Tally } from "../../lib/paging";
 import { expiresSoon } from "../../lib/tokens";
 import { claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
-import { choiceOf, markedIn, placeWords, REMOVED_WORDS, whereChoices } from "../../lib/where";
+import { choiceOf, markedIn, noComputerWords, placeWords, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -811,7 +811,7 @@ const haltRunner = live === undefined ? null : (() => {
         <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place} runsOn={runsOn} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
-        <p class="pf-where">{place.next === "removed" ? REMOVED_WORDS : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, whose)}.` : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}
+        <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, whose)}.` : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}
           {place.chosen === null && place.holds !== null && "Chosen for an agent above it. "}
           {signedIn && (startOwner?.mine === true || startOwner?.org === true) && <a href={sessionsPath(name, { where: "1" })}>{place.holds === null ? "Choose" : "Change"}</a>}</p>
       )}
@@ -821,7 +821,7 @@ const haltRunner = live === undefined ? null : (() => {
             <h3 id="where-h" class="sess-form-h">Choose where {name} runs</h3>
             {whereShown.length > 0 ? (
               <>
-                {place.next === "removed" && <p class="where-now">{REMOVED_WORDS} It starts nowhere until you choose.</p>}
+                {place.next === "no-computer" && <p class="where-now">{noComputerWords(place)} It starts nowhere until you choose.</p>}
                 {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, whose)}.</p>}
                 <WhereFields choices={whereShown} chosen={whereNext} headed />
                 <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is" : ""}. The agents it starts run there too.</p>

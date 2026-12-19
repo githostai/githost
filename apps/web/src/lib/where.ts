@@ -158,16 +158,21 @@ export function heldIn(
 
 /**
  * The line both forms mark: where its next start goes, as its owner's account says it (Place.nextOf), chosen or not. Null
- * where the viewer can't read that, its computer was removed, or the form has no such line: the form then asks.
+ * where the viewer can't read that, it runs on a computer and there's none, or the form has no such line: the form then asks.
  */
 export const markedIn = (
   choices: readonly WhereChoice[],
   view: Place.View | null,
 ): string | null =>
-  view === null || view.next === "removed" ? null : heldIn(choices, view.next);
+  view === null || view.next === "no-computer"
+    ? null
+    : heldIn(choices, view.next);
 
-/** Said where its last computer is gone and its owner has no other: only a person sends it to githost. */
-export const REMOVED_WORDS = "The computer it ran on was removed.";
+/** Said where it runs on a computer and its owner has none now: only a person sends it to githost. */
+export const noComputerWords = (view: Place.View): string =>
+  view.holds === null
+    ? "The computer it ran on was removed."
+    : "It runs on a computer, and there are none now.";
 
 /** Where it runs, after "Runs". */
 export function placeWords(

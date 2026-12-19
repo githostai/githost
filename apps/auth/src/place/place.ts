@@ -23,8 +23,8 @@ interface PlaceChoice {
 /** Where an agent last ran: on a computer of its owner's, or in githost's container. */
 type PlaceRan = "computer" | "githost";
 
-/** Nowhere to start: it ran on a computer, and its owner has none now. Going to githost is a person's to say. */
-const REMOVED = "removed";
+/** Nowhere to start: it runs on a computer, and its owner has none now. Going to githost is a person's to say. */
+const NO_COMPUTER = "no-computer";
 
 /**
  * An agent's own choice, and what holds for it once those above it are counted (null: nobody chose); and where
@@ -33,7 +33,7 @@ const REMOVED = "removed";
 interface PlaceView {
   readonly chosen: PlaceChoice | null;
   readonly holds: PlaceChoice | null;
-  readonly next: PlaceChoice | typeof REMOVED;
+  readonly next: PlaceChoice | typeof NO_COMPUTER;
 }
 
 const onComputer = (place: Place): boolean => place !== "githost";
@@ -76,17 +76,15 @@ function nextOf(of: {
   readonly ran: PlaceRan | null;
   /** Whether its owner has a computer joined. */
   readonly computers: boolean;
-}): PlaceChoice | typeof REMOVED {
+}): PlaceChoice | typeof NO_COMPUTER {
   const { holds, ran, computers } = of;
   const computer: PlaceChoice = { place: "computer", runner: null };
   const githost: PlaceChoice = { place: "githost", runner: null };
   if (holds !== null)
-    return holds.place === "computer" && !computers && ran === "computer"
-      ? REMOVED
-      : holds;
+    return holds.place === "computer" && !computers ? NO_COMPUTER : holds;
   if (ran === "githost") return githost;
   if (computers) return computer;
-  return ran === null ? githost : REMOVED;
+  return ran === null ? githost : NO_COMPUTER;
 }
 
 export type {
@@ -95,4 +93,12 @@ export type {
   PlaceRan as Ran,
   PlaceView as View,
 };
-export { PLACES, REMOVED, holds, isPlace as is, nextOf, onComputer, onGithost };
+export {
+  PLACES,
+  NO_COMPUTER,
+  holds,
+  isPlace as is,
+  nextOf,
+  onComputer,
+  onGithost,
+};

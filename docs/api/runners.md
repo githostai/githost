@@ -349,8 +349,8 @@ of your agents runs, from its next start. An organization's owners use
 - `"runs_on": null` takes the choice back.
 
 The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and where its next start
-goes, chosen or not. `runs_on_now` is null when the agent ran on a computer and its owner has none now: a start is
-refused, 422 `runner-removed`, until a person chooses. An agent runs only where the one that made it may, so a choice
+goes, chosen or not. `runs_on_now` is null when the agent runs on a computer and its owner has none now: a start is
+refused, 422 `no-computer`, until a person chooses. An agent runs only where the one that made it may, so a choice
 holds for every agent below. Only a person makes it, with a session or a full-access token.
 
 A person may still name another `runner` for one start. An agent that names one outside the choice is

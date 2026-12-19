@@ -725,8 +725,9 @@ async function pickRunner(
   const isContained = (): boolean =>
     runner === Runner.CONTAINER_RUNNER || ownContainer(runner);
   const next = () => nextPlace(context, body.agentId, body.ran ?? null);
-  const goesToGithost = (to: Place.Choice | typeof Place.REMOVED): boolean =>
-    to !== Place.REMOVED && Place.onGithost(to.place);
+  const goesToGithost = (
+    to: Place.Choice | typeof Place.NO_COMPUTER,
+  ): boolean => to !== Place.NO_COMPUTER && Place.onGithost(to.place);
   // Asked only where the answer could be the container; a computer named runs on the Claude signed in there.
   const credential =
     Claude.containersOn(context.env.AGENT_CONTAINERS) &&
@@ -783,14 +784,14 @@ async function pickRunner(
       picked: false,
       why: "not-there",
       chosen: false,
-      place: "computer",
+      place: to === Place.NO_COMPUTER ? null : "computer",
       name: null,
     };
-  if (runner === null && to === Place.REMOVED)
-    return { picked: false, why: "removed" };
+  if (runner === null && to === Place.NO_COMPUTER)
+    return { picked: false, why: "no-computer", chosen: holds !== null };
   if (
     contained ||
-    (runner === null && to !== Place.REMOVED && to.place === "githost")
+    (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
   ) {
     if (container) return pickContainer(context, body, now);
     // Its first start, with neither a computer nor a credential: nowhere yet, whichever they set up.
@@ -889,7 +890,7 @@ function nextPlace(
 ): {
   readonly holds: Place.Choice | null;
   readonly ran: Place.Ran | null;
-  readonly next: Place.Choice | typeof Place.REMOVED;
+  readonly next: Place.Choice | typeof Place.NO_COMPUTER;
 } {
   const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId));
   const ran = ranOn(context, agentId, last);

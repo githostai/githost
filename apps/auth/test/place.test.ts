@@ -49,7 +49,7 @@ void describe("where the next start goes", () => {
     assert.deepEqual(next(null, null, true), of("computer"));
     assert.deepEqual(next(null, null, false), of("githost"));
     assert.deepEqual(next(null, "githost", false), of("githost"));
-    assert.equal(next(null, "computer", false), Place.REMOVED);
+    assert.equal(next(null, "computer", false), Place.NO_COMPUTER);
   });
 
   void it("is what a person chose, whatever it ran on", () => {
@@ -61,7 +61,8 @@ void describe("where the next start goes", () => {
     for (const choice of choices)
       for (const ran of ["githost", "computer", null] as const)
         assert.deepEqual(next(choice, ran, true), choice);
-    assert.equal(next(of("computer"), "computer", false), Place.REMOVED);
+    for (const ran of ["githost", "computer", null] as const)
+      assert.equal(next(of("computer"), ran, false), Place.NO_COMPUTER);
   });
 
   // It spends its owner's money: every other way there is a fault.
@@ -70,7 +71,7 @@ void describe("where the next start goes", () => {
       for (const computers of [true, false])
         for (const holds of [null, of("computer"), of("computer", "r1")]) {
           const to = next(holds, ran, computers);
-          const there = to !== Place.REMOVED && Place.onGithost(to.place);
+          const there = to !== Place.NO_COMPUTER && Place.onGithost(to.place);
           const allowed =
             holds === null &&
             (ran === "githost" || (ran === null && !computers));

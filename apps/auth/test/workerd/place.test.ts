@@ -320,13 +320,20 @@ describe("with nobody having chosen, the page and the start agree", () => {
     await keep(true);
     await ranOn("r1", "computer");
     await takeOff();
-    expect(await view()).toMatchObject({ next: "removed" });
+    expect(await view()).toMatchObject({ next: "no-computer" });
     const refused = await start();
     expect(refused.status).toBe(422);
     expect(refused.body).toMatchObject({
-      type: "runner-removed",
+      type: "no-computer",
       message: "The computer it ran on was removed. Choose where it runs",
     });
+    // Chosen to run on a computer, it's told so: the one it ran on isn't what's missing.
+    expect((await choose(on("computer"))).body).toMatchObject({
+      next: "no-computer",
+    });
+    expect(String(field((await start()).body, "message"))).toContain(
+      "runs on a computer, and its owner has none now. Choose where it runs",
+    );
     expect((await choose(on("githost"))).body).toMatchObject({
       next: on("githost"),
     });

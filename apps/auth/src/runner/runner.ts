@@ -348,8 +348,12 @@ type RunnerPick =
       readonly overflows?: boolean;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
-  /** It ran on a computer, and its owner has none now: a person chooses where it goes. */
-  | { readonly picked: false; readonly why: "removed" }
+  | {
+      /** It runs on a computer, as a person chose or it last ran, and its owner has none now. */
+      readonly picked: false;
+      readonly why: "no-computer";
+      readonly chosen: boolean;
+    }
   | {
       /** The runner named is none of the owner's, by id or by name. */
       readonly picked: false;
@@ -387,7 +391,8 @@ type RunnerPick =
        */
       readonly why: "not-there";
       readonly chosen: boolean;
-      readonly place: Place.Place;
+      /** Where it starts with no runner named; null: nowhere, until a person chooses. */
+      readonly place: Place.Place | null;
       /** The computer it runs on, when one is chosen. */
       readonly name: string | null;
     }
