@@ -276,6 +276,14 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.postLeaked(access, ref, f.body);
   },
+  "POST /credentials/end-before": (
+    f: Fixture<Credential.EndBeforeBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.postEndBefore(access, ref, f.body);
+  },
   "POST /tokens/made-by": (
     f: Fixture<{ readonly memberId: number }, unknown>,
     sent: Sent[],
@@ -579,6 +587,8 @@ const CALLS = {
     const ref = refOf(f);
     return RunnerClient.verifyRunner(access, ref);
   },
+  "POST /runner/leave": (f: AnyFixture, sent: Sent[]) =>
+    RunnerClient.leaveRunner(account(f, sent), refOf(f)),
   "POST /runner/container": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.verifyContainer(account(f, sent), refOf(f)),
   "POST /codespaces/claim": (
@@ -692,6 +702,16 @@ const CALLS = {
     ),
   "POST /machine/wake": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.wakeMachine(account(f, sent), refOf(f)),
+  "GET /codespace": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getCodespace(account(f, sent), refOf(f)),
+  "GET /codespace/relay": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.codespaceRelay(machineAccount(f, sent), refOf(f), "ght1.x.y"),
+  "POST /codespace/tunnel": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.codespaceTunnel(account(f, sent), refOf(f), "ght1.x.y"),
+  "POST /codespace/start": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.codespaceAct(account(f, sent), refOf(f), "start"),
+  "POST /codespace/stop": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.codespaceAct(account(f, sent), refOf(f), "stop"),
   "POST /session/wake": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -787,6 +807,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerDiskMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.runnerDisk(account(f, sent), refOf(f), f.body),
+  "POST /session/codespace": (
+    f: Fixture<Inbound.RunnerMachineMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.runnerMachine(account(f, sent), refOf(f), f.body),
   "POST /session/wake-check": (
     f: Fixture<Session.WakeCheckBody, unknown>,
     sent: Sent[],
