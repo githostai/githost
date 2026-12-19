@@ -23,9 +23,9 @@ repositories it reaches, and what it may do in them.
 
 | Role     | May                                                                    |
 | -------- | ---------------------------------------------------------------------- |
-| Read     | clone, fetch, read everything, open issues and pull requests, comment  |
+| Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
 | Triage   | also label, assign and close issues and pull requests                  |
-| Write    | also push, review and merge, within its ref patterns                   |
+| Write    | also push and merge, within its ref patterns, and have reviews count   |
 | Maintain | also manage the repository's settings                                  |
 | Admin    | everything, including branch rules, access and deleting the repository |
 

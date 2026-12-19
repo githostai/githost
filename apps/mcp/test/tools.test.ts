@@ -1145,6 +1145,7 @@ function repoAnswer(s: Sent): Answer {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        notCounted: [],
       } satisfies Merge.MergeBox,
     };
   if (s.path === "/pulls/7/queue" && s.method === "PUT")
