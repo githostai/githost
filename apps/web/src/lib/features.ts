@@ -193,18 +193,15 @@ export const FEATURES: readonly Section[] = [
         "using/overview",
         "front",
       ],
+      ["Plan work from many repositories in one Project", "using/projects"],
       [
         "Move issues across a board, from your phone too",
-        "program/issues",
+        "using/projects",
         "front",
       ],
       [
-        "See the same issues as a board, a table or a roadmap",
-        "program/issues",
-      ],
-      [
-        "Plan work from many repositories in one Project, as a table or a board",
-        "using/projects",
+        "See the same issues as a table, a board or a roadmap",
+        "using/projects#see-it-your-way",
       ],
       [
         "Keep plans and status beside the code, so a clone brings them too",
