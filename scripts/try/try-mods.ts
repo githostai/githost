@@ -48,7 +48,14 @@ async function down(): Promise<void> {
   demo?.kill("SIGTERM");
   await gone;
 }
-const use = (...a: string[]): void => {
+/** `use`, again until what it prints matches `ok` (the engine starts after the web does). */
+const until = async (ok: RegExp, ...a: string[]): Promise<void> => {
+  for (let i = 0; i < 12; i++) {
+    if (ok.test(use(...a))) return;
+    await new Promise((d) => setTimeout(d, 5000));
+  }
+};
+const use = (...a: string[]): string => {
   console.log(`\n### ${a.join(" ")} (AGENT=${env.AGENT ?? ""})`);
   const r = spawnSync(process.execPath, [USE, ...a], {
     cwd: root,
@@ -56,6 +63,7 @@ const use = (...a: string[]): void => {
     encoding: "utf8",
   });
   console.log(r.stdout.slice(0, 6000), r.stderr.slice(0, 2000));
+  return r.stdout;
 };
 let shot = 0;
 /** The page as mara sees it in Chrome: the text around `words`, the bot's link, and shots in .web-logs/shots. */
@@ -139,7 +147,8 @@ const sleep = (s: number) => new Promise((d) => setTimeout(d, s * 1000));
 try {
   await up();
   env.AGENT = process.env.AGENT ?? "harbor/bounds-audit";
-  use("land");
+  await until(/^200 /m, "get", "/api/v3/repos/harbor/host/contents/README.md");
+  await until(/^land 20[01]/m, "land");
   use("label");
   await sleep(20);
   use("look", "3");
@@ -154,13 +163,13 @@ try {
     "overview",
   );
   // A job's comment that mentions a sleeping agent, then a mod's comment and notice.
-  use("workflow");
+  await until(/^put \S+ 20[01]/m, "workflow");
   use("issue", "job");
   await sleep(90);
   use("look", "1");
   use("get", "/api/v3/repos/harbor/host/actions/runs?per_page=3");
   use("run", "0");
-  use("mod-mention");
+  await until(/^put \S+ 20[01]/m, "mod-mention");
   use("issue", "mod");
   use("issue", "tell");
   await sleep(30);
@@ -201,6 +210,11 @@ try {
         }).stdout,
       );
       await up();
+      await until(
+        /^200 /m,
+        "get",
+        "/api/v3/repos/harbor/host/contents/README.md",
+      );
       use("get", "/api/v3/repos/harbor/host/issues?state=all&per_page=6");
       use("get", "/api/v3/repos/harbor/host/push-hooks?per_page=4");
       use("issue", "mod");
