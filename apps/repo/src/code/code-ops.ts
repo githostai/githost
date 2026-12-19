@@ -687,9 +687,13 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
     if (error instanceof HttpError && error.status === 422)
       return fail(422, error.message);
     if (error instanceof HttpError && error.status === 410) {
-      const { indexed } = manifest;
       context.storage.transactionSync(() => {
-        SearchOps.foundBroken(context, indexed, error.message, Date.now());
+        SearchOps.foundBroken(
+          context,
+          manifest.segments,
+          error.message,
+          Date.now(),
+        );
       });
       return {
         ...empty,

@@ -238,16 +238,20 @@ function startOver(sql: SqlStorage, now: number): void {
 }
 
 /**
- * A query read a broken segment of the index of `indexed`: start over, unless another query or a
- * build replaced that index meanwhile. In the caller's transaction.
+ * A query found a broken segment among those it read: start over, unless another query or a build
+ * replaced them meanwhile. By their keys, since a build from nothing is usually of the same commit.
+ * In the caller's transaction.
  */
 function foundBroken(
   context: Repo.Context,
-  indexed: string,
+  read: SearchSql.Manifest["segments"],
   reason: string,
   now: number,
 ): void {
-  if (SearchSql.select(context.sql).indexed !== indexed) return;
+  const keys = new Set(
+    SearchSql.select(context.sql).segments.map((s) => s.key),
+  );
+  if (!read.every((s) => keys.has(s.key))) return;
   console.warn(
     `search: r${String(context.entity.repoId)} starts its index over: ${reason}`,
   );

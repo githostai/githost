@@ -152,7 +152,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
         {waiting.length > 0 && pages !== null && <Flash variant="attention" title="Not ready yet.">This wiki is being read so it can be searched. Reload in a moment.</Flash>}
         {waiting.length > 0 && pages === null && (
           <Flash variant="attention" title="Still being indexed.">
-            The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. Reload in a moment.
+            The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. It will be once that's done.
           </Flash>
         )}
         {result?.incomplete_results && waiting.length === 0 && (

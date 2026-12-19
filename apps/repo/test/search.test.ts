@@ -483,9 +483,31 @@ describe("a broken index", () => {
       await expect(search(c)).rejects.toThrow("search failed");
       expect(SearchSql.select(c.sql).segments).toHaveLength(2);
       expect(garbage(c)).toEqual([]);
-      // Nor when another build replaced the index while the search read the old one.
-      SearchOps.foundBroken(c, oid(9), "broken", Date.now());
-      expect(SearchSql.select(c.sql).segments).toHaveLength(2);
+    });
+  });
+
+  it("keeps the index built since, when a search that read the broken one answers late", async () => {
+    const engine = await indexed(9315, oid(1));
+    await inRepo(9315, async (c) => {
+      engine.search = gone();
+      const old = SearchSql.select(c.sql).segments;
+      await search(c);
+      await SearchOps.index(c);
+      const { req } = indexJob(engine.started[0]);
+      // The same commit, built again.
+      finish(c, req.job_id, {
+        indexed: oid(1),
+        segments: [seg(9315, "fresh")],
+        drop: [],
+        stats: {},
+      });
+      c.storage.transactionSync(() => {
+        SearchOps.foundBroken(c, old, "broken", Date.now());
+      });
+      expect(SearchSql.select(c.sql)).toMatchObject({
+        indexed: oid(1),
+        segments: [seg(9315, "fresh")],
+      });
     });
   });
 
