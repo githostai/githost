@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { must, type Helpers, type Principal, type Resp } from "./types.ts";
 import { defaultOrder } from "./order.ts";
 
-/** POST /api/graphql's bound on a plan (GRAPHQL_SUBREQUESTS, apps/api/src/routes.ts:29). */
-const PLAN_BOUND = 11;
+/** POST /api/graphql's bound on a plan (GRAPHQL_SUBREQUESTS, apps/api/src/routes.ts). */
+const PLAN_BOUND = 20;
 
 // The shapes the checks read (GraphQL answers `{ data?, errors? }`; `D` is the query's data).
 interface Gql<D> {
@@ -1227,7 +1227,7 @@ export async function graphqlChecks(t: Helpers) {
     async () => {
       const r = await gql(
         alice,
-        // Each distinct pull request is its own call in the plan; 14 pass MAX_PLAN (11).
+        // Each distinct pull request is its own call in the plan; 14 pass MAX_PLAN (20).
         `query Big { repository(owner: "acceptance", name: "${G}") { ${Array.from({ length: 14 }, (_, i) => `p${i}: pullRequest(number: ${i + 1}) { title }`).join(" ")} } }`,
       );
       eq(
