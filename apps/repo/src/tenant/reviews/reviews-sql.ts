@@ -48,7 +48,8 @@ function addPeople(
     "INSERT INTO review_people (repo_id, number, account_id, roles) " +
       "SELECT ?, ?, value, ? FROM json_each(?) " +
       "WHERE EXISTS (SELECT 1 FROM reviews WHERE repo_id = ? AND number = ?) " +
-      "ON CONFLICT (repo_id, number, account_id) DO UPDATE SET roles = roles | excluded.roles",
+      "ON CONFLICT (repo_id, number, account_id) DO UPDATE SET roles = roles | excluded.roles " +
+      "WHERE roles <> roles | excluded.roles",
     repoId,
     number,
     role,
@@ -91,56 +92,99 @@ function putLabel(sql: SqlStorage, repoId: number, l: Reviews.Label): void {
   );
 }
 
+/** An entry's columns in `reviews` beside its key, as they're stored. */
+type EntryColumns = Readonly<Record<string, string | number | null>>;
+
 /**
- * Write an entry unless a newer one is already here (deliveries may arrive late), and index its
- * title and `text` (its body and comments) for search.
+ * The entry's row, written only where it differs: its rowid, or undefined when the one held is newer.
+ * A pull's wait keeps its start while whom it waits on (`waiting`) stays the same.
  */
-function upsertReview(
+function putEntry(
   sql: SqlStorage,
   e: Reviews.Entry,
-  text: string,
+  waiting: string | null,
   at: number,
-): void {
-  // A pull's wait restarts at `at` (the event's time) when whom it waits on changes.
-  const waiting = e.pull === null ? null : JSON.stringify(e.pull.waitingOn);
-  const row = sql
-    .exec<{ readonly rowid: number }>(
-      "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, comments, pull, " +
-        "waiting_key, waiting_since, created_at, closed_at, merged_at, parent, type_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repo_id, number) DO UPDATE SET " +
-        "kind = excluded.kind, state = excluded.state, title = excluded.title, " +
-        "author_id = excluded.author_id, involved = excluded.involved, updated_at = excluded.updated_at, " +
-        "created_at = excluded.created_at, closed_at = excluded.closed_at, merged_at = excluded.merged_at, " +
-        "comments = excluded.comments, pull = excluded.pull, waiting_key = excluded.waiting_key, " +
-        "parent = excluded.parent, type_id = excluded.type_id, " +
-        "waiting_since = CASE WHEN reviews.waiting_key IS excluded.waiting_key THEN reviews.waiting_since " +
-        "ELSE excluded.waiting_since END " +
-        "WHERE excluded.updated_at >= reviews.updated_at RETURNING rowid",
+): number | undefined {
+  const next: EntryColumns = {
+    kind: e.kind,
+    state: e.state,
+    title: e.title,
+    author_id: e.authorId,
+    involved: JSON.stringify(e.involved),
+    updated_at: e.updatedAt,
+    comments: e.comments,
+    pull: e.pull === null ? null : JSON.stringify({ ...e.pull, verdicts: [] }),
+    waiting_key: waiting,
+    waiting_since: at,
+    created_at: e.createdAt,
+    closed_at: e.closedAt,
+    merged_at: e.mergedAt,
+    parent: e.parent,
+    type_id: e.typeId,
+  };
+  const names = Object.keys(next);
+  const held = sql
+    .exec<Record<string, string | number | null>>(
+      "SELECT rowid AS id, " +
+        names.join(", ") +
+        " FROM reviews WHERE repo_id = ? AND number = ?",
       e.repoId,
       e.number,
-      e.kind,
-      e.state,
-      e.title,
-      e.authorId,
-      JSON.stringify(e.involved),
-      e.updatedAt,
-      e.comments,
-      e.pull === null ? null : JSON.stringify({ ...e.pull, verdicts: [] }),
-      waiting,
-      at,
-      e.createdAt,
-      e.closedAt,
-      e.mergedAt,
-      e.parent,
-      e.typeId,
     )
-    .toArray()[0]?.rowid;
-  // The index entry follows the row it indexes (an older delivery wrote nothing).
-  if (row === undefined) return;
-  // Its assignees and requested reviewers are its whole lists: what this entry says, replaced.
+    .toArray()[0];
+  if (held === undefined)
+    return sql
+      .exec<{ readonly id: number }>(
+        "INSERT INTO reviews (repo_id, number, " +
+          names.join(", ") +
+          ") VALUES (?, ?, " +
+          names.map(() => "?").join(", ") +
+          ") RETURNING rowid AS id",
+        e.repoId,
+        e.number,
+        ...Object.values(next),
+      )
+      .one().id;
+  const id = Number(held["id"]);
+  if (e.updatedAt < Number(held["updated_at"])) return undefined;
+  const changed = names.filter(
+    (name) =>
+      held[name] !== next[name] &&
+      (name !== "waiting_since" || held["waiting_key"] !== waiting),
+  );
+  if (changed.length > 0)
+    sql.exec(
+      "UPDATE reviews SET " +
+        changed.map((name) => name + " = ?").join(", ") +
+        " WHERE rowid = ?",
+      ...changed.map((name) => next[name] ?? null),
+      id,
+    );
+  return id;
+}
+
+/** Its assignees and requested reviewers are its whole lists: what this entry says, where it differs. */
+function putAsked(sql: SqlStorage, e: Reviews.Entry): void {
+  const asked = ASSIGNED | REQUESTED;
+  const next = new Map<number, number>();
+  for (const id of e.assignees) next.set(id, ASSIGNED);
+  for (const id of e.requested) next.set(id, (next.get(id) ?? 0) | REQUESTED);
+  const held = sql
+    .exec<{ readonly id: number; readonly roles: number }>(
+      "SELECT account_id AS id, roles FROM review_people WHERE repo_id = ? AND number = ? AND roles & ? <> 0",
+      e.repoId,
+      e.number,
+      asked,
+    )
+    .toArray();
+  if (
+    held.length === next.size &&
+    held.every((p) => (p.roles & asked) === next.get(p.id))
+  )
+    return;
   sql.exec(
     "UPDATE review_people SET roles = roles & ? WHERE repo_id = ? AND number = ?",
-    ~(ASSIGNED | REQUESTED),
+    ~asked,
     e.repoId,
     e.number,
   );
@@ -151,6 +195,26 @@ function upsertReview(
     e.repoId,
     e.number,
   );
+}
+
+/**
+ * Write an entry unless a newer one is already here (deliveries may arrive late), and index its
+ * title and `text` (its body and comments) for search. Only what differs is written: SQLite writes an
+ * index again for every column an UPDATE names, changed or not, and a push to a pull request sends its
+ * entry twice with the same title, text and people.
+ */
+function upsertReview(
+  sql: SqlStorage,
+  e: Reviews.Entry,
+  text: string,
+  at: number,
+): void {
+  // A pull's wait restarts at `at` (the event's time) when whom it waits on changes.
+  const waiting = e.pull === null ? null : JSON.stringify(e.pull.waitingOn);
+  const row = putEntry(sql, e, waiting, at);
+  // The index entry follows the row it indexes (an older delivery wrote nothing).
+  if (row === undefined) return;
+  putAsked(sql, e);
   // Its labels are its live ones, replaced; a deleted label's row stays, as the Repo keeps it, for
   // a restore to show again.
   const labelIds = JSON.stringify(e.labelIds);
@@ -188,18 +252,27 @@ function upsertReview(
       e.queue.state,
       e.queue.enqueuedAt,
     );
-  sql.exec("DELETE FROM reviews_fts WHERE rowid = ?", row);
-  sql.exec(
-    "INSERT INTO reviews_fts (rowid, title, text) VALUES (?, ?, ?)",
-    row,
-    e.title,
-    text,
-  );
+  const indexed = sql
+    .exec<{ readonly title: string; readonly text: string }>(
+      "SELECT title, text FROM reviews_fts WHERE rowid = ?",
+      row,
+    )
+    .toArray()[0];
+  if (indexed?.title !== e.title || indexed.text !== text) {
+    sql.exec("DELETE FROM reviews_fts WHERE rowid = ?", row);
+    sql.exec(
+      "INSERT INTO reviews_fts (rowid, title, text) VALUES (?, ?, ?)",
+      row,
+      e.title,
+      text,
+    );
+  }
   // The verdicts that changed most recently; the rest are held from earlier entries.
   for (const v of e.pull?.verdicts ?? [])
     sql.exec(
       "INSERT INTO review_verdicts (repo_id, number, account_id, state, revision) VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT (repo_id, number, account_id) DO UPDATE SET state = excluded.state, revision = excluded.revision",
+        "ON CONFLICT (repo_id, number, account_id) DO UPDATE SET state = excluded.state, revision = excluded.revision " +
+        "WHERE state <> excluded.state OR revision <> excluded.revision",
       e.repoId,
       e.number,
       v.accountId,
