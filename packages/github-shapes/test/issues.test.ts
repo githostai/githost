@@ -65,6 +65,7 @@ const issue: IssueFacts = {
   title: "The header overlaps on narrow screens",
   body: "Steps: open on a phone.",
   author: CONTRIBUTOR,
+  authorRelation: "none",
   isPull: false,
   state: "open",
   stateReason: null,
@@ -100,6 +101,7 @@ const comment: CommentFacts = {
   commentId: 1,
   issue: 1,
   author: AGENT,
+  authorRelation: "member",
   body: "Reproduced on 390 px.",
   reactions: none,
   createdAt: T0 + 100,
@@ -178,6 +180,20 @@ void describe("issues", () => {
     assert.equal(
       issueShape(s, { ...locked, locked: false }).active_lock_reason,
       null,
+    );
+  });
+
+  void it("says how the author stood to the repository, a stranger too", () => {
+    assert.equal(issueShape(s, issue).author_association, "NONE");
+    assert.equal(
+      issueShape(s, { ...issue, authorRelation: "owner" }).author_association,
+      "OWNER",
+    );
+    assert.equal(commentShape(s, comment).author_association, "MEMBER");
+    assert.equal(
+      commentShape(s, { ...comment, authorRelation: "none" })
+        .author_association,
+      "NONE",
     );
   });
 

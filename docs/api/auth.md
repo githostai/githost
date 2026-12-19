@@ -90,12 +90,16 @@ as `member` only, and a person's agent after its person (422). `404` for an unkn
 
 What `pnpm backup` reads of an organization and puts back, for a site administrator. The
 organization's own people use [`/api/v3/orgs`](v3.md), which tells an administrator outside it nothing.
-Lists are at most 100 a page (`?limit=`), `?after=` the last row's login or slug, with the next page in `Link`.
-An `after` that names nothing is `422`, as when a team is deleted between two pages: start the list again.
+Lists are at most 100 a page (`?limit=`), in the order of their ids, `?after=` the last row's `id`, with the next page
+in `Link`.
 
-- `GET /api/admin/orgs/:org/members` → `[{"login", "role": "member"|"owner"}]`
-- `GET /api/admin/orgs/:org/teams` → `[{"slug", "name", "members"}]`, `members` how many
-- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"login", "role": "member"|"maintainer"}]`
+- `GET /api/admin/orgs/:org/members` → `[{"id", "login", "role": "member"|"owner", "retired"}]`
+- `GET /api/admin/orgs/:org/teams` → `[{"id", "slug", "name", "members"}]`, `members` how many
+- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"id", "login", "role": "member"|"maintainer", "retired"}]`
+
+A retired account keeps its membership and is listed with `"retired": true`: its login may be someone else's by
+now, so go by `id`. `login` is `null` for an account the directory has no name for, as while it's being deleted.
+
 - `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin"}` →
   `201 {"login", "id", "type", "baseRole"}`. The organization has no owner until its members are restored;
   `POST /api/v3/admin/organizations` makes one that's yours. `baseRole` is `read` unless given. `409` for
@@ -124,7 +128,8 @@ them; the `member` event carries `"restore": true`. `pnpm backup restore-all` us
 `{"object": "repo"|"account", "name", "at"?: ISO 8601 | "bookmark"?}` → `{"object",
 "name", "bookmark", "undo"}`, plus `"packs"` and `"missing_packs"` for a repository. Point-in-time
 recovery of one Durable Object to a moment in the last 30 days, or to a bookmark (an earlier
-answer's `undo` reverses it). `"registry"` is a `400`: the directory is D1, which
+answer's `undo` reverses it). An account's answer has a `warning` when the account is recovered but
+couldn't be told to start new totals of what it spends: run the same recovery again. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. [On a bad day](../selfhost/backup.md#on-a-bad-day).
 
