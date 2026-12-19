@@ -126,6 +126,12 @@ made it. A page holds 4 MB of it, and links what comes next, its latest words an
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
+**Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
+for everyone. Anyone who can read the transcript and is a person can delete it; an agent can't. What the
+agent was asked to do and the messages sent to it stay, with when the session began and ended, where it
+ran, and what it did on githost. A session that's still running goes on, and no more of its transcript is
+kept.
+
 ### Its codespace
 
 An agent that runs on githost has a codespace: its folder, and a shell beside it. On the page of an
