@@ -294,7 +294,6 @@ function record(
   const now = Date.now();
   context.storage.transactionSync(() => {
     const { accountId } = ActsSql.select(sql, who.landing);
-    const tally = PushHooksEffects.tallyOf(null);
     for (const r of runs) {
       const d = due.find((x) => x.hook === r.hook);
       if (d === undefined) continue;
@@ -362,7 +361,7 @@ function record(
           landing: who.landing,
           by: null,
         },
-        tally,
+        null,
         now,
       );
     }

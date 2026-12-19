@@ -1632,18 +1632,6 @@ function applyIssues(
   if (RecordSql.metaGet(sql, "issues_build_truncated") === undefined)
     RecordSql.pruneHistory(sql);
   // swapNext settled the noted files the rebuild read; those githost wrote since stay noted.
-  // Nothing was compared, so what the pushes since the last index did to issues raised no event.
-  const from = RecordSql.metaGet(sql, "issues_from");
-  if (from !== undefined && from !== i.built_from)
-    PushHooksOps.unread(
-      sql,
-      {
-        ref: HEADS + context.entity.defaultBranch,
-        old: from,
-        new: i.built_from,
-      },
-      now,
-    );
   finishIndex(sql, i);
 }
 

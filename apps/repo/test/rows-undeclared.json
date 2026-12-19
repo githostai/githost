@@ -557,7 +557,6 @@
   "RepoDomain message provenance/pull-sessions",
   "RepoDomain message pulls/outdate",
   "RepoDomain message pulls/sweep",
-  "RepoDomain message pushhooks/comment-file",
   "RepoDomain message pushhooks/effects",
   "RepoDomain message pushhooks/event",
   "RepoDomain message pushhooks/schedule",
