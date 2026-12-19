@@ -6,6 +6,8 @@ order: 3
 
 # Upgrading
 
+## Upgrade an instance
+
 Rerunning [`pnpm selfhost`](deploy.md) from a newer checkout deploys it over your instance, and each
 store takes its new tables and columns as it's next used. Nothing checks first that the new version
 suits the data you have. So take a backup, with an administrator's token, and name it to the deploy:
@@ -20,7 +22,9 @@ If the new version turns out wrong, deploy the version the backup records, and
 [Before a deploy](deploy.md#before-a-deploy-a-recent-backup) says what the deploy makes of the backup
 you name, and of none.
 
-Two things can need you:
+## When an upgrade needs you
+
+Two things can:
 
 - **Cloudflare would refuse an upload.** The plan and the deploy check every Worker's upload against
   what's live, and stop before anything is uploaded if one would be refused. It means the new version

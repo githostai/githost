@@ -55,6 +55,6 @@ The Workers upload one at a time, and Cloudflare checks each upload against what
 
 Source: Cloudflare, _Durable Object class exports_ (developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/), read 2026-12-11 and 2026-12-12.
 
-## How upgrades are proven
+## How it's proven
 
 Not across releases: githost keeps no compatibility with state an older release wrote. The gate proves that one release's data comes out whole and goes back whole. The `backup` suite (`tests/backup/run.ts`) serves the system, seeds it through its own API and git (users, agents, tokens, an org and team, repositories with branches and tags, issues, pull requests with reviews, branch protection, releases, statuses, check runs, a workflow run and a webhook), exports a repository and the whole instance with `scripts/backup.ts`, restores them on the same instance and onto a second, empty one, and compares everything it reads back.
