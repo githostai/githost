@@ -13,6 +13,7 @@ import type { OpenedClaims } from "@githost/lib/claims";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Timeline from "../tenant/timeline/timeline.ts";
 import type * as Inbox from "./inbox.ts";
+import type { Handed } from "./slots/handed.ts";
 
 /** A browser's PushSubscription as a device keeps it (its keys flat). */
 interface PushAddress {
@@ -132,6 +133,8 @@ interface InboxContext {
    * later (wake-ops.ts GONE_STEPS_MS), in memory only: reset when it listens anew, or is told gone.
    */
   goneChecks?: number;
+  /** What a session was handed and hasn't acknowledged, in memory (slots/handed.ts). */
+  handed?: readonly Handed[];
   /** Reassigned on every init, so a test's fakes reach a cached context. */
   ports: InboxPorts;
 }

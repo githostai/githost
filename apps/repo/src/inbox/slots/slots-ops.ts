@@ -13,9 +13,9 @@
 // rises. Reading the thread, or the actor's own look, moves `seen` to `now`.
 //
 // The agents' channel: a slot is ready when it rang at a token it wasn't acked at, its thread is
-// unread, and no live lease holds it. Settle (and a channel opening) sends the ready slots on the
-// principal's open WebSockets as one "ready" frame and leases them for LEASE_MS; the agent acks each
-// over HTTP. One that lapses unacked is offered again, with whatever folded in since.
+// unread, and no session was handed it within LEASE_MS (handed.ts: remembered, never a row). Settle (and a channel opening) sends the ready slots on the
+// principal's open WebSockets as one "ready" frame; the agent acks each
+// over HTTP. One that goes unacked is offered again at the next take or channel, with whatever folded in since.
 //
 // Who's asking (design/inbox.md): on an agent's Inbox (one with a chain), each line carries its
 // actor's relation to the agent and role on the repository. Settle reads them, with readability, in
@@ -72,6 +72,7 @@ import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
+import * as Handed from "./handed.ts";
 import * as SlotsSql from "./slots-sql.ts";
 import type { Held } from "./slots-sql.ts";
 
@@ -559,10 +560,8 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const line = SlotsSql.selectLine(sql, key);
   const lineSays =
     (line?.said ?? null) === null ? null : SlotsSql.heldOf(line?.said ?? "{}");
-  const leased =
-    (line?.leased ?? null) === null
-      ? null
-      : SlotsSql.heldOf(line?.leased ?? "{}");
+  // A delivery a session holds said the old words: its acknowledgment is of the new.
+  const handed = Handed.saidOf(context, key);
   const was = stored(line?.change ?? null, netChangeOf);
   let items = was?.items ?? [];
   let held = false;
@@ -579,9 +578,9 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
       items = items.filter((c) => !same(c));
     }
     const heard = n0 !== undefined && seen[k]?.[0] === n0[0];
-    for (const at of [now, leased]) {
-      const h = at?.[k];
-      if (at === null || h === undefined) continue;
+    for (const at of [now, ...handed]) {
+      const h = at[k];
+      if (h === undefined) continue;
       held = true;
       if (value === "" || heard) delete at[k];
       else at[k] = [value, st.v, h[2]];
@@ -602,7 +601,6 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     seen,
     now,
     said: lineSays,
-    leased,
     change:
       was === undefined
         ? null
@@ -1393,11 +1391,12 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   await offer(context, t, SETTLE_ROLE_CALLS);
   storage.transactionSync(() => {
     const next = SlotsSql.nextDue(sql);
-    const lease =
+    // What its repositories kept back goes to an open channel when its wait ends.
+    const wait =
       context.state.getWebSockets().length > 0
-        ? SlotsSql.nextLeaseEnd(sql, t)
+        ? SlotsSql.nextWaitEnd(sql, t)
         : null;
-    const at = Math.min(next ?? Infinity, lease ?? Infinity);
+    const at = Math.min(next ?? Infinity, wait ?? Infinity);
     if (at !== Infinity) settleAt(sql, Math.max(at, t));
   });
 }
@@ -1406,7 +1405,7 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
 
 /** Threads one delivery carries at most; the rest come in the next. */
 const DELIVERY_LINES = 20;
-/** How long a delivery is leased before it's offered again unacked. */
+/** How long a session may hold a delivery (handed.ts) before it's offered again unacked. */
 const LEASE_MS = 120_000;
 
 const FNV_OFFSET = 0xcbf29ce484222325n;
@@ -1415,7 +1414,7 @@ const FNV_PRIME = 0x100000001b3n;
 /**
  * A delivery's id: 64-bit FNV-1a, in hex, of its slots, their rings and what folded in since,
  * whatever order they were read in. It names a delivery within one Inbox and guards nothing, and it's computed inside the
- * lease's transaction, so a synchronous hash does where crypto.subtle couldn't.
+ * hand-over's transaction, so a synchronous hash does where crypto.subtle couldn't.
  */
 function deliveryIdOf(rows: readonly SlotsSql.ReadyRow[]): string {
   const text = JSON.stringify(
@@ -1446,6 +1445,27 @@ const startsTurn = (r: SlotsSql.ReadyRow): boolean =>
  * an answer for up to a minute (ARCHITECTURE.md). A line that waited longer is asked about again.
  */
 const FRESH_MS = 60_000;
+
+/** What's ready within the scope and in no session's hands, at most a delivery's worth. */
+const ready = (
+  context: Ctx.Context,
+  t: number,
+  scope: Inbox.Scope | null,
+): readonly SlotsSql.ReadyRow[] =>
+  SlotsSql.ready(
+    context.sql,
+    t,
+    Handed.names(context, t),
+    DELIVERY_LINES,
+    scope,
+  );
+
+const countReady = (
+  context: Ctx.Context,
+  t: number,
+  scope: Inbox.Scope | null,
+): ReturnType<typeof SlotsSql.countReady> =>
+  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope);
 
 /** A waiting line the Tenants were asked about: what it held then, and the answers. */
 interface Cleared {
@@ -1481,7 +1501,7 @@ function askedOf(
 
 /**
  * Ask who reads the repositories of the lines about to go that settled a while ago, all in one round
- * of the directory's call and at most `most` Tenant calls, before the lease (which is one transaction). One in a repository
+ * of the directory's call and at most `most` Tenant calls, before they're handed over (in one transaction). One in a repository
  * the agent has no role in is dropped, as settling drops it. One whose Tenant didn't answer waits
  * RETRY_MS and is asked about again. What the round didn't reach waits for the next.
  */
@@ -1498,8 +1518,7 @@ async function clear(
     { readonly row: SlotsSql.ReadyRow; readonly repos: readonly number[] }
   >();
   for (const scope of scopes)
-    for (const row of going(SlotsSql.ready(sql, t, DELIVERY_LINES, scope), turn)
-      .rows) {
+    for (const row of going(ready(context, t, scope), turn).rows) {
       if (asking.has(row.key)) continue;
       const repos = askedOf(context, row, t);
       if (repos.length > 0) asking.set(row.key, { row, repos });
@@ -1541,18 +1560,18 @@ async function clear(
     // An open channel hears the rest without asking: what's behind a line dropped or not reached is
     // offered at once, and one kept back when its wait ends.
     if (context.state.getWebSockets().length === 0) return;
-    const at = changed ? t : SlotsSql.nextLeaseEnd(sql, t);
+    const at = changed ? t : SlotsSql.nextWaitEnd(sql, t);
     if (at !== null) settleAt(sql, at);
   });
   return cleared;
 }
 
 /**
- * Lease what's ready within the scope (at most DELIVERY_LINES) as one delivery, in one transaction;
- * null when nothing is. A line that waits for a turn goes with one that starts it, or when one is
+ * Hand over what's ready within the scope (at most DELIVERY_LINES) as one delivery, remembered
+ * (handed.ts) and written nowhere; null when nothing is. A line that waits for a turn goes with one that starts it, or when one is
  * starting anyway (`turn`).
  */
-function lease(
+function hand(
   context: Ctx.Context,
   t: number,
   scope: Inbox.Scope | null,
@@ -1560,19 +1579,20 @@ function lease(
   cleared: ReadonlyMap<string, Cleared>,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  return context.storage.transactionSync(() => {
+  const lines: Handed.HandedLine[] = [];
+  const taken = context.storage.transactionSync(() => {
     // Only what's fresh, or was asked about and hasn't changed since; the rest is the next one's.
-    const ready = SlotsSql.ready(sql, t, DELIVERY_LINES, scope).filter((r) => {
+    const fresh = ready(context, t, scope).filter((r) => {
       const c = cleared.get(r.key);
       return (
         (c?.fired === r.fired && c.now === r.now) ||
         askedOf(context, r, t).length === 0
       );
     });
-    const { rows, all } = going(ready, turn);
+    const { rows, all } = going(fresh, turn);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
-    const count = SlotsSql.countReady(sql, t, scope);
+    const count = countReady(context, t, scope);
     const more = count.all - (all ? 0 : count.waits) - rows.length;
     const deliveryId = deliveryIdOf(rows);
     const leaseUntil = t + LEASE_MS;
@@ -1585,7 +1605,8 @@ function lease(
         access === undefined ? held : ThreadsNamed.hide(held, access);
       // Its repository can't be read now: clear() has dropped what it found so; this is what it didn't.
       if (thread === null) continue;
-      SlotsSql.lease(sql, r.key, deliveryId + "\t" + r.fired, leaseUntil);
+      const said = SlotsSql.heldOf(r.said);
+      lines.push({ key: r.key, fired: r.fired, token: tokenOf(said), said });
       // A message may have settled before the agent ever called, when nobody had said who its person
       // is. Its own credential has by now, and a message's sender needs no repository to place.
       threads.push(
@@ -1605,12 +1626,19 @@ function lease(
     }
     return { deliveryId, threads, more, leaseUntil };
   });
+  if (taken !== null && lines.length > 0)
+    Handed.add(context, {
+      id: taken.deliveryId,
+      until: taken.leaseUntil,
+      lines,
+    });
+  return taken;
 }
 
 /** A message's slot key, before its id: subjectKey's for a Message subject with no repository. */
 const MESSAGE_KEY = "0|Message|";
 
-/** `POST /deliveries/take`: what's ready now within the token's scope, leased; no wait. `turn`: one is starting. */
+/** `POST /deliveries/take`: what's ready now within the token's scope; no wait. `turn`: one is starting. */
 async function take(
   context: Ctx.Context,
   t: number,
@@ -1619,16 +1647,16 @@ async function take(
 ): Promise<Inbox.TakeAnswer> {
   const cleared = await clear(context, t, [scope], turn, MAX_ROLE_CALLS);
   return {
-    delivery: lease(context, t, scope, turn, cleared),
+    delivery: hand(context, t, scope, turn, cleared),
     ...withheldBy(scope),
   };
 }
 
 /**
- * `GET /deliveries/waiting`: what a take beside a turn would hand over now, read and not leased, so
+ * `GET /deliveries/waiting`: what a take beside a turn would hand over now, only read, so
  * each of a person's open sessions can say what waits (githost#287). Only what needs no Tenant asked
  * first: a fresh line, or one about no repository (a message). The rest says so at its take.
- * Never written: no lease, no listen.
+ * Nothing is remembered as handed over, and it's no listen.
  */
 function waiting(
   context: Ctx.Context,
@@ -1636,17 +1664,17 @@ function waiting(
   scope: Inbox.Scope | null,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  const ready = SlotsSql.ready(sql, t, DELIVERY_LINES, scope).filter(
+  const fresh = ready(context, t, scope).filter(
     (r) => askedOf(context, r, t).length === 0,
   );
-  const { rows } = going(ready, true);
+  const { rows } = going(fresh, true);
   const threads: Inbox.Thread[] = [];
   for (const r of rows) {
     const held = ThreadsSql.getByKey(sql, r.key);
     if (held !== undefined) threads.push(held);
   }
   if (threads.length === 0) return null;
-  const count = SlotsSql.countReady(sql, t, scope);
+  const count = countReady(context, t, scope);
   return {
     deliveryId: deliveryIdOf(rows),
     threads,
@@ -1657,7 +1685,7 @@ function waiting(
 
 /**
  * Offer what's ready on the principal's open channels: per socket, one "ready" frame of what's in
- * its token's scope (kept on the socket at accept), leased. Nothing when no channel is open. A send
+ * its token's scope (kept on the socket at accept). Nothing when no channel is open. A send
  * isn't a subrequest (the DO's own accepted sockets), and the Tenants are asked once for them all.
  */
 async function offer(
@@ -1676,7 +1704,7 @@ async function offer(
     most,
   );
   for (const ws of context.state.getWebSockets()) {
-    const delivery = lease(context, t, scopeNow(ws), false, cleared);
+    const delivery = hand(context, t, scopeNow(ws), false, cleared);
     if (delivery === null) continue;
     const frame: Inbox.ChannelFrame = { kind: "ready", delivery };
     offered += delivery.threads.length;
@@ -1705,7 +1733,7 @@ function pending(
   t: number,
   scope: Inbox.Scope | null,
 ): number {
-  const count = SlotsSql.countReady(context.sql, t, scope);
+  const count = countReady(context, t, scope);
   return count.all - count.waits;
 }
 
@@ -1727,36 +1755,37 @@ function ack(
   session: string | null,
 ): void {
   const sql = context.sql;
+  const handed = Handed.get(context, deliveryId);
+  if (handed === undefined) return;
   context.storage.transactionSync(() => {
-    const rows = SlotsSql.leased(sql, deliveryId, scope);
     const agent = isAgentId(context.entity.accountId);
     // Its home, where its stream says when it heard each message.
     const home = agent ? ChainSql.select(sql)?.owner : undefined;
     let taken = 0;
     let again = false;
-    for (const r of rows) {
-      const { key } = r;
-      const acked =
-        r.fired !== null && (r.fired === r.token || r.fired === r.delivered);
-      if (!acked) {
-        // It rang again since: offered again.
-        SlotsSql.endLease(sql, key, r);
-        continue;
-      }
-      taken++;
+    for (const line of handed.lines) {
+      const { key } = line;
+      const r = SlotsSql.selectHeard(sql, key, scope);
+      // It rang again since: offered again.
       if (
-        r.due === null &&
-        tokenOf(SlotsSql.heldOf(r.leased ?? "{}")) ===
-          tokenOf(SlotsSql.heldOf(r.now))
+        r === undefined ||
+        r.fired === null ||
+        (r.fired !== line.fired && r.fired !== r.delivered)
       )
+        continue;
+      // What the delivery said: remembered, or what the line still says. One changed since, with only
+      // its hash to go by, is offered again rather than heard unsaid.
+      const now = SlotsSql.heldOf(r.said);
+      const said = line.said ?? (tokenOf(now) === line.token ? now : undefined);
+      if (said === undefined) continue;
+      taken++;
+      if (r.due === null && tokenOf(said) === tokenOf(SlotsSql.heldOf(r.now)))
         AsksSql.forget(sql, key);
       let { seen, by, reach, due, firstAt } = r;
       // What it saw moves to what the delivery said; due again when more came since.
-      if (agent && r.repoId !== null && r.leased !== null) {
+      if (agent && r.repoId !== null) {
         const held = SlotsSql.heldOf(seen);
-        for (const [k, [value, v]] of Object.entries(
-          SlotsSql.heldOf(r.leased),
-        )) {
+        for (const [k, [value, v]] of Object.entries(said)) {
           const s0 = held[k];
           if (s0 === undefined || s0[2] === "w" || s0[1] < v)
             held[k] = [value, v, "r"];
@@ -1774,7 +1803,7 @@ function ack(
       // The comments that mentioned it, and that the delivery said, are heard: their repositories
       // are told. One still settling when it was taken waits for the next.
       if (agent && r.repoId !== null)
-        MentionsOps.hear(context, key, t, session, newestOf(r.leased));
+        MentionsOps.hear(context, key, t, session, newestOf(said));
       if (r.repoId === null || isAnswer(r.reason)) {
         // A goal or message heard is read: the next change counts from it, unless more waits.
         if (due === null) {
@@ -1785,7 +1814,7 @@ function ack(
         // only counted it (githost#287).
         if (agent) ThreadsSql.readKeys(sql, [key], t);
       }
-      SlotsSql.endLease(sql, key, {
+      SlotsSql.hear(sql, key, {
         delivered: r.fired,
         seen,
         by,
@@ -1811,15 +1840,12 @@ function ack(
       PushSql.count(sql, { takes: 1, taken }, t);
     }
   });
+  Handed.remove(context, deliveryId);
 }
 
-/** The newest event a delivery said of a subject, by its repository's log; what it said isn't kept: all of it. */
-function newestOf(leased: string | null): number {
-  if (leased === null) return Number.MAX_SAFE_INTEGER;
-  return Math.max(
-    0,
-    ...Object.values(SlotsSql.heldOf(leased)).map((h) => h[1]),
-  );
+/** The newest event a delivery said of a subject, by its repository's log. */
+function newestOf(said: Held): number {
+  return Math.max(0, ...Object.values(said).map((h) => h[1]));
 }
 
 /** The subjects were read (a thread, a page): `seen` moves to `now`, nothing is pending. */
