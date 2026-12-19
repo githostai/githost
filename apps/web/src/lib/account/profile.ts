@@ -44,7 +44,7 @@ import {
   shownEvents,
 } from "../events/read";
 import { exactly, type Paged } from "../paging";
-import { peopleAndNames } from "../repo/collab";
+import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
@@ -1068,7 +1068,7 @@ export async function agentProfile(
     ...(goal === null ? [] : [goal.setBy]),
   ];
   const [{ who, personRevoked }, repo] = await Promise.all([
-    peopleAndNames(s, ids, [], ""),
+    peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),

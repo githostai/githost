@@ -1,7 +1,7 @@
 // The collaboration pages' reads on repo's collab clients (issues, pulls), as the pages render them:
 // repo's values carry people as account ids, so a page names everyone it shows in one directory
 // batch (people()), then maps repo's values onto the page types it already draws (lib/collab.ts
-// Pull, Label, Milestone; lib/conversations-model.ts Subject). What repo doesn't answer yet is a
+// Pull, Label, Milestone). What repo doesn't answer yet is a
 // gap (lib/gaps.ts), rendered absent.
 //
 // Every call here is one subrequest, spent on the page's budget as it's made, and carries the
@@ -57,13 +57,11 @@ import {
   type Viewer,
   type WaitingOn,
 } from "../collab";
-import type { Account, Named } from "../board-order";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
 import { pullPath, repoPath, runPath, sessionPath } from "../format";
 import { webUrl } from "../web-url.ts";
 import type { ReachMark } from "../reach";
 import type { Commented, TimelineEntry, TimelineWindow } from "../timeline";
-import type { Subject } from "../conversations-model";
 import type { Services } from "../services/request";
 
 /**
@@ -97,98 +95,43 @@ export async function people(
   s: Services,
   ids: readonly number[],
 ): Promise<People> {
-  return (await peopleAndNames(s, ids, [], "")).who;
+  return (await peopleStanding(s, ids)).who;
 }
 
-/**
- * The people `ids` name, and the account each of `names` (as an issue's `assignees:` writes them)
- * is, from the same one directory batch. A name with a "/" is an agent's login. A bare one is read
- * as the record reads it, `owner`'s agent of that name first, then the person's login; then, to
- * draw it, the one agent of that name among `ids` (who has worked here). Undefined where none is,
- * or where two owners' agents share the name: a page never guesses whose it is.
- */
-export async function peopleAndNames(
+/** The people `ids` name, and whether each one's account still stands, from one directory batch. */
+export async function peopleStanding(
   s: Services,
   ids: readonly number[],
-  names: readonly string[],
-  owner: string,
 ): Promise<{
   who: People;
-  named: Named;
   /** Whether an id is an agent whose credentials are revoked: it can do nothing until it's restored. */
   revoked: (id: number) => boolean;
   /** Whether an id is a person whose account is revoked: they can't sign in, and it can't be undone. */
   personRevoked: (id: number) => boolean;
 }> {
   const unique = [...new Set(ids)].slice(0, PEOPLE_NAMED);
-  const key = (n: string) => n.replace(/^@/, "").toLowerCase();
-  const bare = [...new Set(names.map(key))]
-    .filter((n) => n !== "" && !n.includes("/"))
-    .slice(0, PEOPLE_NAMED);
-  // Agents named whole ("owner/name"): looked up too, in the same batch, only for whether each is
-  // revoked, which a page says beside the name (a revoked agent still assigned does nothing).
-  const whole = [...new Set(names.map(key))]
-    .filter((n) => n.includes("/"))
-    .slice(0, PEOPLE_NAMED);
-  const accountsNamed = new Map<string, Account>();
-  const wholeNamed = new Map<string, Account>();
-  const named: Named = (n) =>
-    n.includes("/")
-      ? (wholeNamed.get(key(n)) ?? {
-          login: n.replace(/^@/, ""),
-          kind: "agent",
-        })
-      : accountsNamed.get(key(n));
-  if (unique.length === 0 && bare.length === 0 && whole.length === 0)
-    return {
-      who: (id) => userOf({ accounts: new Map(), agents: new Map() }, id),
-      named,
-      revoked: () => false,
-      personRevoked: () => false,
-    };
-  const chunks = <T>(xs: T[]): T[][] =>
-    Array.from({ length: Math.ceil(xs.length / MAX_LOOKUP) }, (_, i) =>
-      xs.slice(i * MAX_LOOKUP, (i + 1) * MAX_LOOKUP),
-    );
-  const accountChunks = chunks(unique.filter((id) => !isAgentId(id)));
-  const agentChunks = chunks(unique.filter(isAgentId));
-  const nameChunks = chunks(bare);
-  const wholeChunks = chunks(whole);
-  s.budget.spend("directory people by id");
-  const all = await batch(await s.directory(), [
-    ...accountChunks.map((c) => accountsByIdsQuery(c)),
-    ...agentChunks.map((c) => agentsByIdsQuery(c)),
-    ...nameChunks.map((c) => accountsByLoginsQuery(c)),
-    ...nameChunks.map((c) =>
-      agentsByLoginsQuery(c.map((n) => `${owner}/${n}`)),
-    ),
-    ...wholeChunks.map((c) => agentsByLoginsQuery(c)),
-  ]);
-  const rows = all.slice(0, accountChunks.length + agentChunks.length);
-  const byName = all.slice(rows.length, all.length - wholeChunks.length);
-  // The people first, then the owner's agents over them.
-  for (const x of byName.flat())
-    if ("asked" in x && typeof x.asked === "string") {
-      if ("owner_id" in x)
-        accountsNamed.set(x.asked.slice(x.asked.indexOf("/") + 1), {
-          login: `${x.owner}/${x.name}`,
-          kind: "agent",
-          ...(x.revoked === 1 ? { revoked: true } : {}),
-        });
-      else if (x.type === "User")
-        accountsNamed.set(x.asked, { login: x.login, kind: "user" });
-    }
-  for (const x of all.slice(all.length - wholeChunks.length).flat())
-    if ("asked" in x && typeof x.asked === "string" && "owner_id" in x)
-      wholeNamed.set(x.asked, {
-        login: `${x.owner}/${x.name}`,
-        kind: "agent",
-        ...(x.revoked === 1 ? { revoked: true } : {}),
-      });
   const accounts = new Map<number, NamedAccount>();
   const agents = new Map<number, NamedAgent>();
   const revoked = new Set<number>();
   const people = new Set<number>();
+  const known: Names = { accounts, agents };
+  const standing = {
+    who: (id: number) => userOf(known, id),
+    revoked: (id: number) => revoked.has(id),
+    personRevoked: (id: number) => people.has(id),
+  };
+  if (unique.length === 0) return standing;
+  const chunks = <T>(xs: T[]): T[][] =>
+    Array.from({ length: Math.ceil(xs.length / MAX_LOOKUP) }, (_, i) =>
+      xs.slice(i * MAX_LOOKUP, (i + 1) * MAX_LOOKUP),
+    );
+  s.budget.spend("directory people by id");
+  const rows = await batch(await s.directory(), [
+    ...chunks(unique.filter((id) => !isAgentId(id))).map((c) =>
+      accountsByIdsQuery(c),
+    ),
+    ...chunks(unique.filter(isAgentId)).map((c) => agentsByIdsQuery(c)),
+  ]);
   // An agents query's rows carry their owner; an accounts query's don't.
   for (const x of rows.flat())
     if ("owner_id" in x) {
@@ -203,23 +146,7 @@ export async function peopleAndNames(
       accounts.set(x.id, { login: x.login, type: x.type });
       if (x.type === "User" && x.revoked === 1) people.add(x.id);
     }
-  for (const n of bare.filter((b) => !accountsNamed.has(b))) {
-    const here = new Set(
-      [...agents.values()]
-        .map((a) => a.login)
-        .filter((l) => l.slice(l.indexOf("/") + 1).toLowerCase() === n),
-    );
-    const [login] = here;
-    if (login !== undefined && here.size === 1)
-      accountsNamed.set(n, { login, kind: "agent" });
-  }
-  const known: Names = { accounts, agents };
-  return {
-    who: (id) => userOf(known, id),
-    named,
-    revoked: (id) => revoked.has(id),
-    personRevoked: (id) => people.has(id),
-  };
+  return standing;
 }
 
 interface NamedAccount {
@@ -480,54 +407,50 @@ export function pullOf(
   };
 }
 
+/** An issue as a row of the Issues list. */
+export interface IssueRow {
+  readonly number: number;
+  readonly title: string;
+  readonly state: "open" | "closed";
+  readonly assignees: readonly string[];
+  readonly labels: readonly string[];
+  readonly author: Opener;
+  readonly created: string;
+  readonly comments: number;
+  /** Whether an open issue blocks it, while it's open. */
+  readonly blocked: boolean;
+}
+
+/** Who opened an issue: an account, or the name an imported one's commit wrote, with no login. */
+type Opener =
+  | { readonly login: string; readonly kind: "user" | "agent" }
+  | { readonly login: null; readonly name: string };
+
 /**
  * Who opened an issue, as a row names them. Credited to nobody (an import githost couldn't tie to an
  * account), it's the name its commit wrote, unlinked, never the account id 0.
  */
-function openerOf(i: Issues.Val, who: People): Subject["author"] {
-  if (i.author.accountId === NOBODY) {
-    const named = i.importedFrom?.identity.replace(/\s*<[^>]*>$/, "") ?? null;
+function openerOf(i: Issues.Val, who: People): Opener {
+  if (i.author.accountId === NOBODY)
     return {
       login: null,
-      name: named ?? "ghost",
-      kind: null,
-      pushed_by: null,
+      name: i.importedFrom?.identity.replace(/\s*<[^>]*>$/, "") ?? "ghost",
     };
-  }
-  const author = who(i.author.accountId);
-  return {
-    login: author.login,
-    name: author.login,
-    kind: author.type === "Bot" ? "agent" : "user",
-    pushed_by: null,
-  };
+  const { login, type } = who(i.author.accountId);
+  return { login, kind: type === "Bot" ? "agent" : "user" };
 }
 
-/**
- * An issue as a row of the Issues list (the gateway's conversations subject).
- */
-export function subjectOf(i: Issues.Val, who: People): Subject {
+export function issueRowOf(i: Issues.Val, who: People): IssueRow {
   return {
-    id: `issue:${i.number}`,
-    kind: "issue",
-    diverged: false,
+    number: i.number,
     title: i.title,
     state: i.state,
-    column: null,
-    rank: null,
     assignees: i.assignees.map((id) => who(id).login),
     labels: i.labels.map((l) => l.name),
     author: openerOf(i, who),
     created: writtenAt(i.createdAt),
-    updated: writtenAt(i.updatedAt),
     comments: i.comments,
     blocked: i.state === "open" && i.dependencies.blockedBy > 0,
-    due: null,
-    past_due: false,
-    path: null,
-    project: null,
-    branch: null,
-    number: i.number,
   };
 }
 

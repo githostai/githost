@@ -27,7 +27,7 @@ import { menuQuery, menusOf } from "../../../../lib/paging";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
 import type { User } from "../../../../lib/collab";
 import { assignable } from "../../../../lib/repo/assignable";
-import { accountIds, labelOf, milestoneOf, onRepo, people as named, issueIds, subjectOf } from "../../../../lib/repo/collab";
+import { accountIds, labelOf, milestoneOf, onRepo, people as named, issueIds, issueRowOf } from "../../../../lib/repo/collab";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 
@@ -83,7 +83,7 @@ const data = await load(Astro, async () => {
 });
 if (data instanceof Response) return data;
 const list = {
-  subjects: data.list.items.map((i) => subjectOf(i, data.who)),
+  rows: data.list.items.map((i) => issueRowOf(i, data.who)),
   next: data.list.next,
   counts: data.list.counts,
 };
@@ -116,7 +116,7 @@ const kindFor = (login: string) => {
   const u = rowPeople.get(login.toLowerCase()) ?? people.items.find((p) => p.login.toLowerCase() === login.toLowerCase());
   return u === undefined ? null : kindOf(u);
 };
-const hrefOf = (i: (typeof list.subjects)[number]) => issuePath(name, i.number ?? 0);
+const hrefOf = (i: (typeof list.rows)[number]) => issuePath(name, i.number);
 const note = flash(Astro.url);
 const at = (g: Partial<ListFilter>) => repoIssuesPath(name, { ...f, ...g });
 const paging = cursorLinks(pageAt, list.next, (c, t) => withCursor(repoIssuesPath(name, f), c, t));
@@ -142,7 +142,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
     {filtered && <p class="small">Showing issues {desc}. <a href={repoIssuesPath(name, { state: f.state })}>Clear filters</a></p>}
-    <ListSheet caption={caption} empty={list.subjects.length === 0}>
+    <ListSheet caption={caption} empty={list.rows.length === 0}>
       <ListState slot="tabs" label="Issue state" items={[
         { label: "Open", href: at({ state: "open" }), icon: "issue-opened", count: nOpen, current: f.state === "open" },
         { label: "Closed", href: at({ state: "closed" }), icon: "issue-closed", count: nClosed, current: f.state === "closed" },
@@ -181,12 +181,12 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
         {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
         {!filtered && Astro.locals.me !== null && viewerCan(repo, "issues:write") && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
       </Blankslate>
-      {list.subjects.map((i) => (
+      {list.rows.map((i) => (
         <ListRow kind="issue" class="issue-row" state={i.state} href={hrefOf(i)} title={i.title}>
           <Fragment slot="labels">{i.labels.map((l) => <IssueLabel label={labelNamed(l)} href={at({ label: l })} />)}</Fragment>
           <Fragment slot="meta">
             {/* One phrase, so on a phone it wraps between words and the number never sits on a line alone. */}
-            <span>#{i.number ?? 0}{i.blocked === true && <> · <Blocked /></>}{i.author !== null && (i.created !== null || i.author.login !== null) && <> · opened{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind ?? undefined} size={16} /> : i.author.name}</>}</span>
+            <span>#{i.number}{i.blocked && <> · <Blocked /></>} · opened <Time at={ms(i.created)} /> by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind} size={16} /> : i.author.name}</span>
           </Fragment>
           {i.assignees.length > 0 || i.comments > 0 ? (
             <Fragment slot="side">
