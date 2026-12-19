@@ -30,6 +30,8 @@ const COLLAB = service(FRONTS, "collab");
 const read = [anonymous, principal, job, COLLAB];
 const write = [principal, job, COLLAB];
 
+/** The most line comments one review submits at once. */
+const MAX_REVIEW_COMMENTS = 100;
 const PULLS_ROUTES: readonly Route[] = [
   {
     aspect: "pulls",
@@ -39,6 +41,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review (whether they may still write, where a base's rule asks for reviews ≤1). Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
+    rows: { read: 30, written: 0 },
   },
   {
     aspect: "pulls",
@@ -57,6 +60,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Open a pull request (pulls:write, 1): its issue part takes the next number. Refused for the same head and base twice, and past 100 open pulls per head branch. A head in another repository must be in this one's fork network and readable by the caller, its branch there existing at the oid given (taken from it when none is): its head says so (forks/lend, 1), else 422, or 409 when the branch moved. Teams it mentions are expanded (1). 201 with Pulls.Val.",
+    rows: { read: 38, written: 21 },
   },
   {
     aspect: "pulls",
@@ -66,6 +70,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A pull request (Pulls.Val): its issue part, sessions, its auto-merge, and whether its base merges through a queue (its entry once the queue lands). An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "pulls",
@@ -84,6 +89,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "The pull page's one read (Pulls.PageRead): the pull, the viewer's allowances (the issue's and the review controls'), the issue part's timeline window with the reviews it names (`timeline_from` for a middle slice), each reviewer's standing review (≤100, newest first, with the total), the first threads, the caller's own pending review, and the label and milestone pickers. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
+    rows: { read: 70, written: 0 },
   },
   {
     aspect: "pulls",
@@ -93,6 +99,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Edit: title, body and state through the issue part's rules; base, draft and maintainer edits for the author or write. Prior values are kept. Teams a new body newly mentions are expanded (1).",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "pulls",
@@ -119,6 +126,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of submitted reviews, oldest first, or newest first with ?order=desc. Never a pending one.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "pulls",
@@ -128,6 +136,12 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Review (pulls:judge): with an event, submitted with its line comments; without, the caller's pending review. An author can't approve or request changes on their own. can() 1, then for its line comments' diff hunks a fork head's loan ≤1 and the engine ≤1. Teams it mentions are expanded (1).",
+    // A line comment is an item.
+    rows: {
+      read: 38,
+      written: 18,
+      each: { read: 10, written: 6, most: MAX_REVIEW_COMMENTS },
+    },
   },
   {
     aspect: "pulls",
@@ -136,6 +150,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 1,
     summary: "The caller's own pending review and its draft comments, or 404.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -199,6 +214,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A submitted review, or the caller's own pending one; 404 for another's pending.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -208,6 +224,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of a submitted review's live line comments, oldest first; the caller's own pending review's drafts, all of them.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -217,6 +234,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Edit a review's body (its author), a pending one's too. A submitted one's prior body is kept.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "pulls",
@@ -234,6 +252,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "A page of the pull's review comments, oldest first.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "pulls",
@@ -243,6 +262,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "A line comment at the head, or a reply (`inReplyTo`) in a thread, outside a review. 201; 409 when `commitOid` (the head the diff was read at) isn't the head now. Stored with its diff hunk: can() 1, a fork head's loan ≤1, the engine 1. Teams it mentions are expanded (1).",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "pulls",
@@ -252,6 +272,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the pull's threads, each with its live comments (at most 100), resolution and whether it's outdated; oldest first, or newest first with ?order=desc.",
+    rows: { read: 30, written: 0 },
   },
   {
     aspect: "pulls",
@@ -261,6 +282,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One thread with its live comments (at most 100); 404 when it isn't this pull's or has none left.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -270,6 +292,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the repository's live review comments, every pull's, oldest first.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -278,6 +301,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "One live review comment, or the caller's own draft.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -296,6 +320,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete a review comment (its author or triage): hidden at once, restorable for the window; the caller's own draft is removed. 204.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "pulls",
@@ -304,6 +329,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "A page of a review comment's reactions.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -330,6 +356,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Resolve or unresolve (`{resolved}`) the thread a comment is in: the pull's author or write. 204.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "pulls",
@@ -339,6 +366,7 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The pull requests a commit was a head of or merged as: the commit page's list (at most 100).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -360,4 +388,4 @@ const PULLS_ROUTES: readonly Route[] = [
   },
 ];
 
-export { PULLS_ROUTES };
+export { MAX_REVIEW_COMMENTS, PULLS_ROUTES };

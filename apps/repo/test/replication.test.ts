@@ -93,6 +93,7 @@ async function withRepo<T>(
       before?.(state.storage);
       applyAspectMigrations(state.storage, [
         ...ActsSql.migrations,
+        ...PacksSql.rootsLogMigrations,
         ...QueueSql.migrations,
         ...AuditSql.migrations,
         ...EventsSql.migrations,
@@ -143,7 +144,6 @@ async function withRepo<T>(
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),
             settle: () => Promise.reject(new Error("unused")),
-            linkStatuses: async () => [],
             removeStatus: () => Promise.resolve(),
             audit: () => Promise.resolve(),
             unlist: () => Promise.reject(new Error("unused")),

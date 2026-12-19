@@ -7,7 +7,12 @@
 // compare's from its base to its head with their authors' accounts (2 each, at most 3 pages). At
 // most 10. An open pull is compared with its base branch as it is now (so work merged in from the
 // base isn't the pull's own); a closed or merged one with the base it was opened or merged against.
+// An open pull whose base branch was deleted costs two more: whether the branch is there, and the read
+// again from the commit kept as its base (lib/repo/pull-changes.ts).
+import * as RefsClient from "@githost/repo/refs-client";
 import Blankslate from "../../../../../components/Blankslate.astro";
+import BaseGone from "../../../../../components/collab/BaseGone.astro";
+import ChangesUnread from "../../../../../components/collab/ChangesUnread.astro";
 import Oid from "../../../../../components/Oid.astro";
 import Time from "../../../../../components/Time.astro";
 import Who from "../../../../../components/Who.astro";
@@ -17,11 +22,11 @@ import Layout from "../../../../../layouts/Layout.astro";
 import { abilities, kindOf, ms } from "../../../../../lib/collab";
 import { commitPath, pullCommitPath, commitsPath, subject, repoParam } from "../../../../../lib/format";
 import { viewerCan } from "../../../../../lib/can";
-import { alreadyFound } from "../../../../../lib/already-found";
-import { PULL_COMMITS_PAGE, headGoneWhy } from "../../../../../lib/code/reads";
+import { PULL_COMMITS_PAGE } from "../../../../../lib/code/reads";
 import { flash, load } from "../../../../../lib/page";
 import { repoPage } from "../../../../../lib/repo/page";
-import { pullCommitOf, readPull } from "../../../../../lib/repo/collab";
+import { onRepo, pullCommitOf, readPull } from "../../../../../lib/repo/collab";
+import { pullChanges } from "../../../../../lib/repo/pull-changes";
 import MoreRow from "../../../../../components/MoreRow.astro";
 import { fromList, moreWindow, pageParam, withParam } from "../../../../../lib/paging";
 import type { PullCommit } from "../../../../../lib/collab";
@@ -40,29 +45,29 @@ const at = pageParam(Astro.url, "commits_page");
 const data = await load(Astro, async () => {
   const { stored, pull } = await readPull(s, found.repoId, num);
   let brought = 0;
-  const base = stored.issue.state === "open" && stored.merged === null ? stored.base.ref : stored.base.oid;
   const head = stored.head.oid;
-  let gone: string | null = null;
-  // The pull is there: commits that can't be read are an error to try again, never "Not found".
-  const w = await alreadyFound(Astro.locals.me !== null, "This pull request's commits", () => moreWindow(
-    (page) =>
-      code.pullCommits(name, { base, head, page, pull: num }).then((r) => {
-        // Paged within the listed 250; the true count says how many there are (the cut line).
-        brought = r.total;
-        const last = Math.max(1, Math.ceil(r.listed / PER));
-        return fromList({ items: r.commits.map(pullCommitOf), page: r.page, next: r.page < last ? r.page + 1 : null, last, total: r.listed }, PER);
-      }),
-    at,
-  )).catch((e: unknown) => {
-    // Its fork deleted with no copy here: the page says so, with nothing to list.
-    gone = headGoneWhy(e);
-    if (gone === null) throw e;
-    return null;
-  });
-  return { pull, w, brought, gone };
+  const changes = await pullChanges(
+    { number: num, open: stored.issue.state === "open" && stored.merged === null, base: stored.base },
+    Astro.locals.me !== null,
+    (base) => moreWindow(
+      (page) =>
+        code.pullCommits(name, { base, head, page, pull: num }).then((r) => {
+          // Paged within the listed 250; the true count says how many there are (the cut line).
+          brought = r.total;
+          const last = Math.max(1, Math.ceil(r.listed / PER));
+          return fromList({ items: r.commits.map(pullCommitOf), page: r.page, next: r.page < last ? r.page + 1 : null, last, total: r.listed }, PER);
+        }),
+      at,
+    ),
+    () => onRepo(s, "repo base branch", (a) => RefsClient.branchTip(a, found.repoId, stored.base.ref)),
+  );
+  return { pull, stored, changes, brought };
 });
 if (data instanceof Response) return data;
-const { pull, w, brought, gone } = data;
+const { pull, stored, changes, brought } = data;
+const w = changes.read;
+// Nothing to show for now: a crawler comes back, and no cache keeps it.
+if (changes.read === null && changes.unread.why === "failed") Astro.response.status = 503;
 const listed = w?.total.n ?? 0;
 // The first 250 commits are listed (as GitHub does); compare counts them all.
 const total = Math.max(brought, listed);
@@ -79,9 +84,10 @@ const rows: Row[] = w === null ? [] : [
 ---
 <Layout title={`Commits · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={abilities(Astro.locals.me, repo, pull).can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="commits" note={flash(Astro.url)} commits={total} />
-    {gone !== null ? (
-      <Blankslate level={2} icon="trash" title="Gone with the fork">{gone}</Blankslate>
+    <PullHeader me={Astro.locals.me?.name} canWeighIn={abilities(Astro.locals.me, repo, pull).can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="commits" note={flash(Astro.url)} commits={w === null ? null : total} />
+    {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={stored.base.oid} />}
+    {changes.read === null ? (
+      <ChangesUnread what="commits" unread={changes.unread} again={Astro.url.pathname + Astro.url.search} />
     ) : listed === 0 ? (
       <Blankslate level={2} icon="git-commit" title={pull.merged ? "Its commits are in the base branch" : "No commits beyond the base"}>
         {pull.merged ? <>Merged{pull.merge_commit_sha && <> as <Oid oid={pull.merge_commit_sha} href={commitPath(name, pull.merge_commit_sha)} /></>}: its commits are in the history of {pull.base.ref}.</> : <>The head is already in {pull.base.ref}.</>}

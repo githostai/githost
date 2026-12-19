@@ -7,6 +7,7 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import type { Routing } from "@githost/lib/routing";
+import { countItems } from "@githost/lib/row-meter-part";
 import { listVersions } from "@githost/lib/versions";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -447,6 +448,7 @@ async function routePulls(
     }
     case "POST /pulls/:number(\\d+)/reviews": {
       const asked = PullsParse.parseReview(await readBody(request));
+      countItems(asked.comments?.length ?? 0);
       const { acting, teams } = await reviewer(access, number(), asked.event);
       // A pending review tells nobody yet: its mentions are asked when it's submitted. Before
       // the hunks, after which nothing may wait (withHunks).

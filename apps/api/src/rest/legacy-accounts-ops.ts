@@ -1,25 +1,5 @@
-// main's account-making routes at main's paths, as scripts/backup.ts's restore calls them (program
-// tests/parity/backup.ts B-23, B-25). GitHub Enterprise's own (POST /api/v3/admin/organizations, principals-ops.ts)
-// stay; these keep a backup made on main restorable as it was written.
-//
-//   POST /api/orgs {login | name, fullName?, bio?, baseRole?, owners?}
-//     → 201 {login, id, type: "Organization", baseRole, owners, invited: []}
-//
-// As main (apps/gateway/src/api/orgs.ts): only a person or a site administrator makes one (403);
-// the login is checked (400) and a taken one is 409. A person's organization is theirs: they are its
-// first owner, whatever `owners` says. A site administrator's is theirs too unless they say
-// otherwise: the owners it names, who must be existing people (422), or none for `owners: []`, which
-// is a restore's, whose owners come back after it (main left one with no owner whenever none was
-// named, which an administrator who only wanted an organization never noticed).
-// Different from main: an administrator may name only themselves as an owner (422 for anyone else),
-// where main invited the others; an organization's other owners are added after it's made. And the
-// caller is on a full-access token (auth refuses a fine-grained one or a session, 403).
-//
-// Calls: the caller (CALLER_CALLS); auth's site-admin, asked once whatever the answer (1); for an
-// administrator naming owners, the directory's primary (1); auth's POST /service/accounts on the
-// caller's seal (1), which itself checks an ownerless organization is an administrator's and gives
-// the bio from the start; the base role, when it isn't the Tenant's own: the Tenant's PUT /reach/base
-// on the owner's seal, or for an ownerless one PUT /reach/restore/base with S(api, admin) (1).
+// The accounts a restore makes, as scripts/backup.ts asks for them (program tests/parity/backup.ts
+// B-23). An organization's is admin/admin-orgs.ts's; anyone's own is POST /api/v3/admin/organizations.
 //
 //   POST /api/principals {name | login, kind?, admin?, owner?, fullName?, bio?, token?, restore?, placeholder?}
 //     → 201 {name, kind, admin, id, type, owner, token, restore?, message?}
@@ -36,7 +16,8 @@
 //   grant}` rebuilds it no wider than it was, its creator by login and its grant to come empty until
 //   PUT /api/admin/accounts/:login/grant (B-22) sets it. Different from main: an agent is always
 //   `owner/name` (main also made the acceptance interface's unscoped ones, which POST
-//   /acceptance/agents makes now). Its first token is answered once, unless `token: false`.
+//   /acceptance/agents makes now). Its first token is answered once, unless `token: false` or
+//   the caller is the instance's restore (admin/instance-restore.ts), which never gets one.
 // - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
 //   accounts don't carry: made already retired, with no token, grant or budget, so the restored rows
 //   still say who acted (its Account's POST /agents/placeholders with S(api, admin)). 200 when it's
@@ -52,29 +33,21 @@ import {
 } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import { validAgentName } from "@githost/auth/names";
-import { checkSiteAdmin, registerAccount } from "@githost/auth/service-client";
+import { registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
 import { accountsByLoginsQuery, primary, reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import * as TenantClient from "@githost/repo/tenant";
 import { adminAccess, siteAdmin } from "../admin/admin-ops.ts";
 import { ownSeal } from "../admin/instance-export.ts";
+import { isRestoreCaller } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { json } from "./rest-http.ts";
-import { WRITE_METER, callerOf, type RestCall } from "./rest-ops.ts";
+import type { RestCall } from "./rest-ops.ts";
 
-type Role = TenantClient.Reach.Role;
-
-/** At most this many owners named (main's MAX_OWNERS). */
-const MAX_OWNERS = 2;
 /** main's limits on a login, a display name and a bio. */
 const MAX_LOGIN = 100;
 const MAX_FULL_NAME = 200;
 const MAX_BIO = 160;
-/** The base roles main allowed an organization; "none" is null. */
-const BASE_ROLES = ["read", "write", "admin"] as const;
-/** The base role a new organization has unless it says otherwise (main's, and the Tenant's). */
-const DEFAULT_BASE: Role = "read";
 
 const fail = (status: number, message: string): never => {
   throw new HttpError({
@@ -104,26 +77,6 @@ function optText(v: unknown, what: string, max: number): string | undefined {
     : fail(400, what + " must be a string of at most " + String(max));
 }
 
-/** An organization's login, display name and bio, as a create gives them. */
-function orgTextsOf(v: Readonly<Record<string, unknown>>): {
-  readonly login: string;
-  readonly fullName: string;
-  readonly bio: string | undefined;
-} {
-  return {
-    login: text(v["login"] ?? v["name"], "login", MAX_LOGIN),
-    fullName: optText(v["fullName"], "fullName", MAX_FULL_NAME) ?? "",
-    bio: optText(v["bio"], "bio", MAX_BIO),
-  };
-}
-
-/** main's baseRole: none (null), read, write or admin. */
-function baseRoleOf(v: unknown): Role | null {
-  if (v === "none" || v === null) return null;
-  const role = BASE_ROLES.find((r) => r === v);
-  return role ?? fail(400, "baseRole must be none, read, write or admin");
-}
-
 async function readBody(
   request: Request,
 ): Promise<Readonly<Record<string, unknown>>> {
@@ -134,163 +87,6 @@ async function readBody(
     return fail(400, "body must be a JSON object");
   }
   return isRecord(v) ? v : fail(400, "body must be a JSON object");
-}
-
-/** Whether auth says the caller is a site administrator (its 403 is no). One call. */
-async function isSiteAdmin(
-  call: RestCall,
-  callerId: number,
-  rid: string,
-  now: number,
-): Promise<boolean> {
-  try {
-    await checkSiteAdmin({
-      AuthService: call.env.AuthService,
-      token: await serviceClaim(
-        call.env.SERVICE_KEYS,
-        {
-          callee: "auth",
-          purpose: "admin",
-          acting: { kind: "for", id: callerId },
-          rid,
-        },
-        now,
-      ),
-    });
-    return true;
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 403) return false;
-    throw error;
-  }
-}
-
-/**
- * @route POST /api/orgs
- */
-async function postOrg(call: RestCall): Promise<Response> {
-  const caller = await callerOf(call, WRITE_METER);
-  const me = caller.principal;
-  if (caller.seal === undefined || me === undefined)
-    throw new HttpError({
-      status: 401,
-      type: "unauthenticated",
-      message: "Requires authentication",
-    });
-  if (me.kind !== "user")
-    return fail(403, "only people and administrators create organizations");
-  const v = await readBody(call.request);
-  const { login, fullName, bio } = orgTextsOf(v);
-  if (!validLogin(login))
-    return fail(400, invalidLogin("invalid login", login));
-  const base =
-    v["baseRole"] === undefined ? DEFAULT_BASE : baseRoleOf(v["baseRole"]);
-  const asked = v["owners"] ?? [];
-  // A restore says so (scripts/backup.ts), so its audit entry reads "restored from a backup";
-  // an administrator's own ownerless organization reads as made.
-  if (v["restore"] !== undefined && typeof v["restore"] !== "boolean")
-    return fail(400, "restore must be true or false");
-  const restore = v["restore"] === true;
-  if (
-    !Array.isArray(asked) ||
-    asked.length > MAX_OWNERS ||
-    !asked.every((o): o is string => typeof o === "string")
-  )
-    return fail(400, `owners must be a list of at most ${MAX_OWNERS} logins`);
-
-  const admin = await isSiteAdmin(call, me.id, caller.rid, caller.now);
-  // Whoever makes one owns it, an administrator too (docs/using/access.md). Only an administrator's
-  // `owners: []` makes one no one owns: a restore's, whose owners come back after it.
-  let owned = !admin || v["owners"] === undefined || v["owners"] === null;
-  if (admin && asked.length > 0) {
-    const [found] = await primary(reads(call.env.directory), [
-      accountsByLoginsQuery(asked),
-    ] as const);
-    const people = asked.map((o) =>
-      found.find(
-        (a) =>
-          a.asked === o.toLowerCase() &&
-          a.type === "User" &&
-          a.retired_at === null,
-      ),
-    );
-    if (people.some((p) => p === undefined))
-      return fail(422, "owners must be existing people");
-    if (people.some((p) => p?.id !== me.id))
-      return fail(
-        422,
-        "owners: only you; add the organization's other owners once it's made",
-      );
-    owned = true;
-  }
-
-  const made = await registerAccount(
-    {
-      AuthService: call.env.AuthService,
-      token: await serviceClaim(
-        call.env.SERVICE_KEYS,
-        {
-          callee: "auth",
-          purpose: "create",
-          acting: { kind: "on", seal: caller.seal },
-          rid: caller.rid,
-        },
-        caller.now,
-      ),
-    },
-    {
-      login,
-      type: "Organization",
-      name: fullName,
-      bio,
-      ownerless: !owned,
-    },
-  ).catch((error: unknown) => {
-    if (
-      error instanceof HttpError &&
-      error.status === 422 &&
-      error.type === "already_exists"
-    )
-      return fail(409, "name taken");
-    throw error;
-  });
-
-  const tenant = { tenantId: made.accountId };
-  if (!owned)
-    // Made with no owner, it has no base role yet: main's default, or the one asked.
-    await TenantClient.restoreBase(
-      {
-        TenantDomain: call.env.TenantDomain,
-        token: await serviceClaim(
-          call.env.SERVICE_KEYS,
-          {
-            callee: "repo",
-            purpose: "admin",
-            acting: { kind: "for", id: me.id },
-            rid: caller.rid,
-          },
-          caller.now,
-        ),
-      },
-      tenant,
-      { base, why: restore ? "restored" : "organization-made" },
-    );
-  else if (base !== DEFAULT_BASE)
-    await TenantClient.putBase(
-      { TenantDomain: call.env.TenantDomain, token: caller.seal },
-      tenant,
-      { base },
-    );
-  return json(
-    {
-      login: made.login,
-      id: made.accountId,
-      type: "Organization",
-      baseRole: base ?? "none",
-      owners: owned ? [me.login] : [],
-      invited: [],
-    },
-    201,
-  );
 }
 
 /** The organization main made instance agents under when no owner was named. */
@@ -434,7 +230,8 @@ async function postPrincipal(call: RestCall): Promise<Response> {
     displayName: fullName === "" ? null : fullName,
     creator: rebuild.creator,
     grant: rebuild.grant,
-    token: v["token"] !== false,
+    // Never a restore's, whatever it asks: a run makes accounts, and no credential.
+    token: v["token"] !== false && !isRestoreCaller(caller),
   };
   const made = await restoreOwnedAgent(
     {
@@ -459,11 +256,4 @@ async function postPrincipal(call: RestCall): Promise<Response> {
   );
 }
 
-export {
-  DEFAULT_BASE,
-  baseRoleOf,
-  orgTextsOf,
-  postOrg,
-  postPrincipal,
-  takenAs409,
-};
+export { optText, postPrincipal, takenAs409, text };

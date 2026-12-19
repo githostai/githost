@@ -38,6 +38,7 @@ const SUBSCRIPTIONS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The caller stops watching this repository (metadata:read). 204, also when they weren't.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "subscriptions",
@@ -47,6 +48,7 @@ const SUBSCRIPTIONS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Who watches this repository, by account id (metadata:read): ?after=&limit=≤100&skip=. Unless it's public, only those who read it now: the Tenant's roles, 64 accounts a call (≤2). Subscriptions.Page.",
+    rows: { read: 10, written: 0 },
   },
 ];
 

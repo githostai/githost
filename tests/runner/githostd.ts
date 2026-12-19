@@ -293,7 +293,7 @@ async function main(): Promise<void> {
     cwd: root,
     stdio: "inherit",
   });
-  const githostd = join(root, "target", "debug", "githostd");
+  const githostd = join(root, "target", "debug", "githost-runner");
 
   // The person, as an administrator hands one in: made, then signed in once through their link.
   // A sign-in link is made in the administrator's signed-in session, never with a token.
@@ -473,7 +473,7 @@ async function main(): Promise<void> {
     must(r.status === 200, `the computer's page → ${r.status}`);
     return text;
   };
-  const SAYS = "githostd on this computer says";
+  const SAYS = "githost-runner on this computer says";
 
   let session = "";
   const state = async (): Promise<Sessions> =>
@@ -782,8 +782,9 @@ async function main(): Promise<void> {
         `the ended commit's author is ${author}; the agent's own commit's is ${own}`,
       );
       must(
-        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") === "githostd",
-        "the ended commit's committer isn't githostd",
+        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") ===
+          "githost-runner",
+        "the ended commit's committer isn't githost-runner",
       );
       // Create-only: the agent can't move or delete its ended work, even with the same ref name.
       const topic = git(check, "rev-parse", "origin/topic");
@@ -1108,7 +1109,7 @@ async function main(): Promise<void> {
       });
       const r = leave();
       must(
-        r.status === 2 && r.stderr.includes("githostd is running with"),
+        r.status === 2 && r.stderr.includes("githost-runner is running with"),
         `leave beside a running githostd: ${String(r.status)} ${r.stderr}`,
       );
       must(
