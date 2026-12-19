@@ -6,7 +6,12 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Host, register, type Turn } from "../hooks/register.ts";
+import {
+  type Host,
+  register,
+  type StepHook,
+  type Turn,
+} from "../hooks/register.ts";
 
 const ONE = "11111111-1111-4111-8111-111111111111";
 const TWO = "22222222-2222-4222-8222-222222222222";
@@ -18,23 +23,15 @@ type Hook = (
   e: unknown,
   next: (e: unknown) => Promise<unknown>,
 ) => Promise<unknown>;
-/** turn.step's: it passes on what the model streams. */
-type StepHook = (
-  $: Host,
-  e: unknown,
-  next: (e: unknown) => AsyncGenerator<unknown, unknown>,
-) => AsyncGenerator<unknown, unknown>;
 
 void test("a conversation opened with /clear has its own run and transcript, the one before is ended, and a run githost couldn't be reached for begins at a later turn's end", async () => {
   const hooks = new Map<string, Hook>();
-  let stepHook: StepHook | undefined;
+  let step: StepHook | undefined;
   const on = (event: string, a: unknown, b?: unknown): void => {
-    if (event === "turn.step") stepHook = (b ?? a) as StepHook;
+    if (event === "turn.step") step = a as StepHook;
     else hooks.set(event, (b ?? a) as Hook);
   };
   register(on);
-  assert.ok(stepHook);
-  const step = stepHook;
   const files = new Map<string, string>();
   const store = new Map<string, unknown>();
   const held = new Map<string, string>();
@@ -147,6 +144,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
         "\n",
     );
     // One request, whose input tokens are its words' length: which turn it was shows in its report.
+    assert.ok(step !== undefined);
     for await (const _ of step($, {}, async function* () {
       yield* [];
       return {
