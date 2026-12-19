@@ -47,8 +47,6 @@ export { EngineReader } from "./engine-reader.ts";
 export { ContainerDomain } from "./container-domain.ts";
 export { JobDomain } from "./job-domain.ts";
 export { BackupDomain } from "./backup-domain.ts";
-// Retired, exported for one more release (runner-domain.ts).
-export { RunnerDomain } from "./runner-domain.ts";
 
 /** The Container's egress (egress.ts): one R2 call per request, under the call's egress token. */
 export class EngineEgress extends WorkerEntrypoint<EngineEnv, EgressProps> {
