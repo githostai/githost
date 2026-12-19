@@ -66,10 +66,12 @@ interface Props {
   mayRevoke: boolean;
   /** Revoked: where it's restored (its owner's Settings › Agents), for those who may. */
   restore?: string | null | undefined;
+  /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
+  goalAt?: string | null | undefined;
   /** Its name's heading level: the page's title (1), or lower in a picture of this header on another page. */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, startsOn = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, startsOn = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, level = 1 } = Astro.props;
 const here = agentPath(login);
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -163,7 +165,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? <Button size="sm" href={sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            ? <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">

@@ -83,8 +83,6 @@
   "AccountDomain POST /device/look",
   "AccountDomain POST /goal/calls",
   "AccountDomain POST /goal/claim",
-  "AccountDomain POST /goal/rest",
-  "AccountDomain POST /goal/turn",
   "AccountDomain POST /machine/wake",
   "AccountDomain POST /machines/ask",
   "AccountDomain POST /notices/usage",

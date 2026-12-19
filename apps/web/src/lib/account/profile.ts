@@ -473,6 +473,12 @@ export interface AgentProfile {
     readonly issue: AgentGoal.Issue | null;
     readonly setBy: string;
     readonly setAt: number;
+    /** Where it stands: working on it, says it's done, or nothing pending. */
+    readonly state: "working" | "says_done" | "idle";
+    /** Which setting of it this is: an answer names it. */
+    readonly version: number;
+    /** The viewer may answer it (Done…, Not yet…) now. */
+    readonly mayCall: boolean;
   } | null;
   readonly stopped: { readonly org: string } | null;
   /**
@@ -1019,7 +1025,8 @@ export async function agentProfile(
   const tokens = partOrNull(page.tokens);
   // A null sentence is one whose issue the viewer isn't told and which said only that issue: GoalLine
   // reads an empty sentence with no issue as an issue they can't read.
-  const shown = partOrNull(page.goal)?.goal ?? null;
+  const goalView = partOrNull(page.goal);
+  const shown = goalView?.goal ?? null;
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
@@ -1250,6 +1257,9 @@ export async function agentProfile(
             issue: goal.issue,
             setBy: loginOf(goal.setBy),
             setAt: goal.setAt,
+            state: goal.state,
+            version: goal.version,
+            mayCall: goalView?.mayCall ?? false,
           },
     stopped: creatorLeft === null ? null : { org: loginOf(creatorLeft.orgId) },
     startsOn:
