@@ -486,6 +486,123 @@ function deleteRepoRestore(sql: SqlStorage): void {
   sql.exec("DELETE FROM repo_restore WHERE id = 1");
 }
 
+/** What starts a transfer: what it settles (only when the payer changed) and the relist. */
+interface RepoTransferDef {
+  readonly generation: number;
+  readonly fromId: number;
+  readonly fromTenant: number;
+  readonly toId: number;
+  readonly toTenant: number;
+  /** The new payer's reservation, or null within one payer: nothing to settle. */
+  readonly reservationId: string | null;
+  readonly bytes: number;
+}
+
+/** The transfer saga's job row, as its receiver reads it. */
+interface RepoTransfer {
+  readonly fromTenant: number;
+  readonly toTenant: number;
+  /** Empty within one payer, whose settling is marked done from the start. */
+  readonly reservationId: string;
+  readonly bytes: number;
+  readonly uncounted: boolean;
+  readonly relisted: boolean;
+  readonly settled: boolean;
+  readonly cause: Audit.Cause | null;
+}
+
+type RepoTransferRow = {
+  readonly fromTenant: number;
+  readonly toTenant: number;
+  readonly reservationId: string;
+  readonly bytes: number;
+  readonly uncounted: number;
+  readonly relisted: number;
+  readonly settled: number;
+  readonly cause: string | null;
+};
+
+/** A repeated generation is kept as it was. */
+function insertRepoTransfer(
+  sql: SqlStorage,
+  t: RepoTransferDef,
+  now: number,
+): void {
+  const settles = t.reservationId === null ? 1 : 0;
+  sql.exec(
+    "INSERT INTO repo_transfer (generation, from_id, from_tenant, to_id, to_tenant, reservation_id, bytes, " +
+      "uncounted, settled, started_at, cause) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (generation) DO NOTHING",
+    t.generation,
+    t.fromId,
+    t.fromTenant,
+    t.toId,
+    t.toTenant,
+    t.reservationId ?? "",
+    t.bytes,
+    settles,
+    settles,
+    now,
+    causeNow(sql),
+  );
+}
+
+function selectRepoTransfer(
+  sql: SqlStorage,
+  generation: number,
+): RepoTransfer | undefined {
+  const row = sql
+    .exec<RepoTransferRow>(
+      "SELECT from_tenant AS fromTenant, to_tenant AS toTenant, reservation_id AS reservationId, " +
+        "bytes, uncounted, relisted, settled, cause FROM repo_transfer WHERE generation = ?",
+      generation,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : {
+        ...row,
+        uncounted: row.uncounted !== 0,
+        relisted: row.relisted !== 0,
+        settled: row.settled !== 0,
+        cause: causeOf(row.cause),
+      };
+}
+
+/** The transfer saga's parts, in order. */
+type RepoTransferPart = "uncounted" | "relisted" | "settled";
+
+function markRepoTransferPart(
+  sql: SqlStorage,
+  generation: number,
+  part: RepoTransferPart,
+): void {
+  // The column name comes from the closed union above, never from input.
+  sql.exec(
+    "UPDATE repo_transfer SET " +
+      part +
+      " = 1, last_error = NULL WHERE generation = ?",
+    generation,
+  );
+}
+
+function failRepoTransfer(
+  sql: SqlStorage,
+  generation: number,
+  error: string,
+): number {
+  return sql
+    .exec<{ failures: number }>(
+      "UPDATE repo_transfer SET failures = failures + 1, last_error = ? WHERE generation = ? RETURNING failures",
+      error,
+      generation,
+    )
+    .one().failures;
+}
+
+function deleteRepoTransfer(sql: SqlStorage, generation: number): void {
+  sql.exec("DELETE FROM repo_transfer WHERE generation = ?", generation);
+}
+
 export type {
   RepoRow as Row,
   RepoInsert as Insert,
@@ -494,11 +611,12 @@ export type {
   RepoDeletionPart as DeletionPart,
   RepoRestore as Restore,
   RepoRestorePart as RestorePart,
+  RepoTransfer as Transfer,
+  RepoTransferDef as TransferDef,
+  RepoTransferPart as TransferPart,
 };
 export {
   repoMigrations as migrations,
-  causeNow,
-  causeOf,
   DEFAULT_SETTINGS,
   fromRepoRow as fromRow,
   selectRepo as select,
@@ -522,4 +640,9 @@ export {
   markRepoRestorePart as markRestorePart,
   failRepoRestore as failRestore,
   deleteRepoRestore as deleteRestore,
+  insertRepoTransfer as insertTransfer,
+  selectRepoTransfer as selectTransfer,
+  markRepoTransferPart as markTransferPart,
+  failRepoTransfer as failTransfer,
+  deleteRepoTransfer as deleteTransfer,
 };
