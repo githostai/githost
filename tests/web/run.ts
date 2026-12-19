@@ -16224,6 +16224,34 @@ jobs:
         read.includes("Choose the index") && !read.includes("Mark as blocked"),
         "a reader sees it and can't change it",
       );
+      // Blocked by an issue in another repository: named and linked for whoever reads that one, and
+      // for a reader who can't, only said to be elsewhere (access-set).
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-elsewhere", writers: ["builder"], readers: [] },
+      });
+      const byBuilder = { auth: `Bearer ${builder.token}` };
+      const away = await api<Issue & { id: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-elsewhere/issues",
+        { ...byBuilder, body: { title: "Settle the archive's license" } },
+      );
+      const deps = `/api/v3/repos/acceptance/atlas/issues/${then}/dependencies/blocked_by`;
+      await api("POST", deps, { ...byBuilder, body: { issue_id: away.id } });
+      const named = `acceptance/deps-elsewhere#${String(away.number)}`;
+      const seen = await b.get(at(then));
+      expect(
+        seen.html.includes(
+          `href="/acceptance/deps-elsewhere/issues/${String(away.number)}">${named}</a>`,
+        ),
+        "a blocker in another repository is named and linked",
+      );
+      const unseen = (await reader.get(at(then))).html;
+      expect(
+        unseen.includes("blocked by an issue in another repository") &&
+          !unseen.includes("deps-elsewhere"),
+        "a reader of only this repository is told it's elsewhere, and nothing more",
+      );
+      await api("DELETE", `${deps}/${String(away.id)}`, byBuilder);
       // The blocker closes: still linked, and no longer Blocked.
       await b.post(at(first), { action: "close" });
       expect(!(await row()).includes(">Blocked<"), "closed: still Blocked");
