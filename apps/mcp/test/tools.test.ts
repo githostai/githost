@@ -696,6 +696,7 @@ function accountAnswer(s: Sent): Answer {
         sessions: [{ ...SCOUT_SESSION, usage: null, renewedBy: null }],
         next: null,
         chosen: { model: null, effort: null },
+        yourLogin: false,
         prunedBefore: null,
       } satisfies Session.List,
     };
