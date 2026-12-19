@@ -31,6 +31,9 @@ import { icon } from "../lib/icons";
 interface Props {
   /** The document title; " · githost" is appended. */
   title: string;
+  /** The page's name in a phone's top bar, where the title doesn't start with it (a search's starts
+   *  with what was searched for). */
+  barTitle?: string | undefined;
   /** Which global section the page belongs to (highlighted in the header). */
   section?: SectionKey | "reviews" | "pulls" | null | undefined;
   /** Breadcrumbs above the page header (pages outside a repository). */
@@ -45,7 +48,7 @@ interface Props {
    *  (components/docs/DocsHeader.astro), titled this on phones. */
   readerHeader?: string | undefined;
 }
-const { title, section = null, crumbs = [], repo, narrow = false, description, readerHeader } = Astro.props;
+const { title, barTitle = title.split(" · ")[0] ?? title, section = null, crumbs = [], repo, narrow = false, description, readerHeader } = Astro.props;
 const codeViews = CODE_VIEWS.filter((v) => v.enabled);
 const codeHere = codeViews.find((v) => v.key === repo?.code);
 // The cross-repository pull request lists belong to the Overview: that is the section they mark.
@@ -91,7 +94,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       <DocsHeader server:defer path={Astro.url.pathname.replace(/\.html$/, "")} label={readerHeader}>
         <AppHeader slot="fallback" reader fallback label={readerHeader} path={Astro.url.pathname.replace(/\.html$/, "")} />
       </DocsHeader>
-    ) : <AppHeader section={repo ? "repos" : current} label={repo === undefined && (current === null || current !== section) ? (title.split(" · ")[0] ?? title) : undefined} repo={repo ? { name: repo.name, full: repo.detail?.full_name ?? (repo.name.includes("/") ? repo.name : `acceptance/${repo.name}`) } : null} />}
+    ) : <AppHeader section={repo ? "repos" : current} label={repo === undefined && (current === null || current !== section) ? barTitle : undefined} repo={repo ? { name: repo.name, full: repo.detail?.full_name ?? (repo.name.includes("/") ? repo.name : `acceptance/${repo.name}`) } : null} />}
     <main id="main" tabindex="-1">
       <AgentLine />
       {repo && <RepoHeader {...repo} />}

@@ -149,43 +149,6 @@ export interface Grant {
   refs: readonly string[] | null;
   paths: readonly string[] | null;
 }
-/** A decision put to someone (docs/api/record.md "Delegation"); only what the UI reads. */
-export type Decision = {
-  id: number;
-  kind: "review" | "merge" | "run_approval";
-  state: string;
-  subject: { type: string; number?: number } | null;
-  viewer?: {
-    approve: { allowed: boolean; counts?: boolean };
-    feedback: { allowed: boolean };
-    delegate: {
-      allowed: boolean;
-      asker?: { login: string } | null;
-      suggested?: { login: string }[];
-    };
-    take_back?: { allowed: boolean };
-  };
-};
-
-/** A decision asked of the viewer, as Home lists it (lib/home/read.ts); `page` is where it's decided. */
-export type AskedDecision = {
-  repo: string;
-  path: string;
-  page: string;
-  title: string;
-  asked_by: {
-    login: string | null;
-    name: string;
-    at: string;
-    pushed_by: string | null;
-    /** An agent asker (githost's): "agent", and whom it acts for, so it reads "builder-1 for ada". */
-    kind?: Kind | undefined;
-    owner?: string | undefined;
-  } | null;
-  updated: string;
-};
-export type AskedDecisions = { items: AskedDecision[]; total: number };
-
 /** GitHub's repository permissions for the viewer (platform; optional until it ships). */
 export interface RepoPermissions {
   admin: boolean;
@@ -1182,42 +1145,7 @@ export function api(
       ? `/v3/repos/${r.split("/").map(seg).join("/")}`
       : `/v3/repos/acceptance/${seg(r)}`;
 
-  /** A body as text with its answer's headers (a session's transcript: ndjson, paged by Link). */
-  async function raw(
-    path: string,
-  ): Promise<{ text: string; headers: Headers }> {
-    budget?.spend(`API GET ${path}`);
-    const headers = new Headers({
-      accept: "application/x-ndjson, application/json",
-    });
-    if (given(session)) headers.set("authorization", `Bearer ${session}`);
-    let res: Response;
-    try {
-      res = await gateway.fetch(
-        new Request(`http://gateway/api${path}`, { headers }),
-      );
-    } catch (e) {
-      throw new ApiError(
-        502,
-        `the API is unreachable (${(e as Error).message})`,
-      );
-    }
-    const body = await res.text();
-    if (!res.ok) {
-      let msg = `HTTP ${res.status}`;
-      try {
-        msg = (JSON.parse(body) as { message?: string }).message ?? msg;
-      } catch {
-        /* not JSON */
-      }
-      throw new ApiError(res.status, msg);
-    }
-    return { text: body, headers: res.headers };
-  }
-
   return {
-    /** A GitHub-shaped read from /api/v3 as text, with its headers (lib/sessions.ts: transcripts). One call. */
-    v3text: (path: string) => raw(`/v3${path}`),
     ...collabApi({
       call,
       list,
@@ -1331,54 +1259,6 @@ export function api(
     /** End a connection and its tokens at once. One call. */
     revokeConnection: (id: string) =>
       call<void>("DELETE", `/user/connections/${encodeURIComponent(id)}`),
-    /** Open decisions ready for the viewer in one repository (docs/api/record.md "Delegation"): kind and
-     *  subject only matter to the shell (which tab carries the waiting mark). One call. */
-    decisionsForMe: (r: string) =>
-      call<
-        {
-          kind: "review" | "merge" | "run_approval";
-          subject: { type: string } | null;
-        }[]
-      >("GET", `${v3(r)}/decisions`, {
-        state: "open",
-        for: "@me",
-        per_page: 100,
-      }),
-    /** The open review or merge decision on one pull request held by the viewer, with what the
-     *  viewer may do (`viewer`, docs/api/record.md "Delegation"). One call; [] if none. */
-    decisionsOn: (r: string, n: string | number) =>
-      call<Decision[]>("GET", `${v3(r)}/decisions`, {
-        state: "open",
-        for: "@me",
-        subject: String(n),
-        per_page: 10,
-      }),
-    /** Delegate a held decision (`to`: a login or "@asker"). */
-    delegateDecision: (r: string, id: number, to: string, note?: string) =>
-      call<Decision>("POST", `${v3(r)}/decisions/${id}`, undefined, {
-        action: "delegate",
-        to,
-        ...(given(note) ? { note } : {}),
-      }),
-    /** Answer a held decision: approve (a merge decision turns on auto-merge as you) or feedback. */
-    answerDecision: (
-      r: string,
-      id: number,
-      action: "approve" | "feedback",
-      note?: string,
-    ) =>
-      call<Decision>("POST", `${v3(r)}/decisions/${id}`, undefined, {
-        action,
-        ...(given(note) ? { note } : {}),
-      }),
-    /** Ask someone to decide a merge (the author's "Ask ‹who› to decide"). */
-    askDecision: (r: string, n: number, asked_of: string, question?: string) =>
-      call<Decision>("POST", `${v3(r)}/decisions`, undefined, {
-        kind: "merge",
-        subject: n,
-        asked_of,
-        ...(given(question) ? { question } : {}),
-      }),
     /**
      * A signed-out page view of a public repository, from the address Cloudflare saw (the
      * middleware's one call for it): 429 past the stranger's page-view limit.
