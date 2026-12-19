@@ -902,12 +902,17 @@ export class Meter {
   ) => void;
   /** The report on its way, shared by everyone who waits for one. */
   private flight: Promise<void> | undefined;
-  /** The live session's id; null without one (nothing to report to), undefined while unknown. */
+  /** The session this conversation runs in; null without one (nothing to report to), undefined while unknown. */
   private readonly sessionId: () => string | null | undefined;
   private readonly now: () => Date;
   private readonly keep: Keep;
-  /** The session whose turns are kept on disk now, until they're counted. */
-  private kept: string | undefined;
+  /** The sessions whose turns are kept on disk now, until they're counted. */
+  private readonly kept = new Set<string>();
+  /**
+   * The session each waiting turn was used in, where it was known as the turn closed. githost counts
+   * a turn once for each session, so one sent again under another would be spent twice.
+   */
+  private readonly usedIn = new WeakMap<Turn, string>();
   private readonly journal: Journal;
   /** The id the sums will be sent under when they close: the journal names them by it meanwhile. */
   private open: string = crypto.randomUUID();
@@ -994,6 +999,11 @@ export class Meter {
     await this.close("working", usage);
   }
 
+  /** The session is known now: what was used meanwhile goes to it, not a turn later. */
+  async known(): Promise<void> {
+    if (this.pending.some(used)) await this.send();
+  }
+
   /** What's been used and not yet counted by githost, in token units. */
   get unreported(): number {
     const waiting = this.pending.flatMap((t) => t.usage);
@@ -1006,7 +1016,8 @@ export class Meter {
   }
 
   private async close(state: Turn["state"], usage: Usage[]): Promise<void> {
-    if (this.sessionId() === null) {
+    const session = this.sessionId();
+    if (session === null) {
       this.pending = [];
       return;
     }
@@ -1016,16 +1027,20 @@ export class Meter {
       at: this.now().toISOString(),
       usage,
     };
+    if (session !== undefined) this.usedIn.set(turn, session);
     this.open = crypto.randomUUID();
     // A state with nothing used is news only until the next one: keep the newest of those.
     const kept = this.pending.filter(used);
     // One past a report's worth has never been sent, so more can be added to it under its id. One
     // that was sent can't change: githost may have it, and counts an id once.
-    const last = kept[MAX_TURNS];
-    this.pending =
-      last === undefined
-        ? [...kept, turn]
-        : [...kept.slice(0, MAX_TURNS), merged(last, turn)];
+    const last = kept.length > MAX_TURNS ? kept.at(-1) : undefined;
+    if (last === undefined || this.usedIn.get(last) !== session)
+      this.pending = [...kept, turn];
+    else {
+      const both = merged(last, turn);
+      if (session !== undefined) this.usedIn.set(both, session);
+      this.pending = [...kept.slice(0, -1), both];
+    }
     // On disk before it can be sent: a turn merged into one the note named under another id would
     // otherwise be in a report githost counted and in the note under its old id, and the runner
     // would send it again.
@@ -1043,29 +1058,49 @@ export class Meter {
   }
 
   private async sendAll(): Promise<void> {
-    const session = this.sessionId();
-    if (session === null || session === undefined) return;
-    if (this.pending.length === 0) return;
-    const turns = batchOf(this.pending);
+    const current = this.sessionId();
+    if (current === null || current === undefined) return;
+    // Closed before the session was known: it's this one's.
+    for (const t of this.pending)
+      if (!this.usedIn.has(t)) this.usedIn.set(t, current);
+    const first = this.pending[0];
+    if (first === undefined) return;
+    // One session's at a time, the oldest first: after /clear, the one before may have some waiting.
+    const session = this.usedIn.get(first) ?? current;
+    const turns = batchOf(this.waitingFor(session));
     try {
       const budget = await this.report(session, turns);
       this.pending = this.pending.filter((t) => !turns.includes(t));
       void this.note();
       this.heard(budget, unitsOf(turns.flatMap((t) => t.usage)));
-    } catch {
+    } catch (error) {
       // Kept for the next report, and on disk for the next session; githost counts each turn once.
-      this.kept = session;
-      await this.keep(session, this.pending.filter(used)).catch(
-        () => undefined,
-      );
+      for (const s of new Set(
+        this.pending.map((t) => this.usedIn.get(t) ?? current),
+      )) {
+        this.kept.add(s);
+        await this.keep(s, this.waitingFor(s).filter(used)).catch(
+          () => undefined,
+        );
+      }
+      // Refused for an earlier session: that's left on disk, and doesn't hold up this one's.
+      if (!(error instanceof Refused) || session === current) return;
+      this.pending = this.pending.filter((t) => this.usedIn.get(t) !== session);
+      this.kept.delete(session);
+      await this.sendAll();
       return;
     }
-    if (this.kept === session && !this.pending.some(used)) {
-      this.kept = undefined;
+    if (this.kept.has(session) && !this.waitingFor(session).some(used)) {
+      this.kept.delete(session);
       await this.keep(session, []).catch(() => undefined);
     }
     // A turn that closed while this report was out goes now, not a turn later.
     if (this.pending.length > 0) await this.sendAll();
+  }
+
+  /** The turns waiting that were used in this session. */
+  private waitingFor(session: string): Turn[] {
+    return this.pending.filter((t) => this.usedIn.get(t) === session);
   }
 }
 
@@ -3888,6 +3923,8 @@ interface Shipping {
   /** The transcript's, as the shipper knows it (shipId). */
   readonly id: string;
   readonly who: string;
+  /** The run on githost. */
+  readonly session: string;
 }
 
 /**
@@ -3944,18 +3981,36 @@ export async function beginHere(
   }
   if (begun === undefined) return undefined;
   const id = await shipper.begun(start, begun);
-  return { shipper, id, who: begun.who };
+  return { shipper, id, who: begun.who, session: begun.session };
+}
+
+/**
+ * The session this conversation's use is reported to: the run it began itself, and otherwise, as for
+ * a session a runner started, the agent's live one. Never the live one in place of its own: with the
+ * agent open in two windows, that's the other window's. Undefined while githost hasn't said, so what's
+ * used waits; null where there's none, as in a person's own session.
+ */
+export function spentIn(
+  own: string | null | undefined,
+  c: Pick<Courier, "session" | "forPerson">,
+): string | null | undefined {
+  if (c.forPerson) return null;
+  if (own !== null) return own;
+  return c.session === undefined ? undefined : (c.session?.id ?? null);
 }
 
 /** Begin a conversation's run, and send its transcript from here on, unless another is open by then. */
 function shipFrom($: Host, start: Start | undefined): Promise<void> {
   open = start;
   shipping = undefined;
+  ran = undefined;
   unreached = false;
   beginning = (async () => {
     const s = await beginHere($, start);
     if (open !== start) return;
     shipping = s;
+    ran = s?.session ?? null;
+    void purse?.meter.known().catch(() => undefined);
     if (s !== undefined)
       void s.shipper
         .leftOver(s.id)
@@ -4014,6 +4069,8 @@ let open: Start | undefined;
 /** Its run being begun, and whether githost couldn't be reached for it, so a turn's end tries again. */
 let beginning: Promise<void> = Promise.resolve();
 let unreached = false;
+/** The run the open conversation began (spentIn): null where it begins none, undefined until known. */
+let ran: string | null | undefined;
 /** When /clear ended the conversation open till then, until the next one is followed. */
 let clearedAt: number | undefined;
 let purse: Purse | undefined;
@@ -4117,7 +4174,7 @@ export function register(on: On): void {
         uncounted === "" ? undefined : journaler($, uncounted).journal;
       purse = new Purse(
         reporter($),
-        () => (c.session === undefined ? undefined : (c.session?.id ?? null)),
+        () => spentIn(ran, c),
         (text) =>
           void $.prompt.submit({ text, wait: false }).catch(() => undefined),
         () => Date.now(),
@@ -4147,7 +4204,7 @@ export function register(on: On): void {
           delete: (key) => $.store.delete(key),
         },
         reporter($),
-        c.session?.id,
+        spentIn(ran, c),
       ).catch(() => 0);
       const session = (await $.env.get("GITHOST_SESSION")) ?? "";
       if (asks(await $.env.get("GITHOST_STATUS_REMINDER"), session)) {

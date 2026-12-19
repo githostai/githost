@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Host, register } from "../hooks/register.ts";
+import { type Host, register, type Turn } from "../hooks/register.ts";
 
 const ONE = "11111111-1111-4111-8111-111111111111";
 const TWO = "22222222-2222-4222-8222-222222222222";
@@ -47,7 +47,16 @@ void test("a conversation opened with /clear has its own run and transcript, the
       if (args.last === true) closed.add(s);
       return { bytes: bytes(held.get(s) ?? "").byteLength, final: false };
     }
-    if (tool === "session") return { session: null };
+    // Another window's, which the agent's live run is by now: none of this one's use goes there.
+    if (tool === "session")
+      return {
+        agent: true,
+        session: {
+          id: "run-of-another-window",
+          started_at: "2026-12-19T10:00:00Z",
+          goal: null,
+        },
+      };
     return tool === "take_delivery" ? { delivery: null } : {};
   };
   const path = (): string => `/${id}.jsonl`;
@@ -75,7 +84,8 @@ void test("a conversation opened with /clear has its own run and transcript, the
         tool: string,
         args: Record<string, unknown> = {},
       ) => {
-        calls.push({ tool, args });
+        // As they are now: what the plugin holds may change after.
+        calls.push({ tool, args: structuredClone(args) });
         if (!reached) throw new Error("no connection");
         return {
           content: [],
@@ -110,6 +120,11 @@ void test("a conversation opened with /clear has its own run and transcript, the
   };
   const fire = async (event: string, e: unknown = {}): Promise<unknown> =>
     await hooks.get(event)?.($, e, (x) => Promise.resolve(x));
+  const step = hooks.get("turn.step") as unknown as (
+    $: Host,
+    e: unknown,
+    next: (e: unknown) => AsyncGenerator<unknown, unknown>,
+  ) => AsyncGenerator<unknown, unknown>;
   const turn = async (said: string): Promise<void> => {
     await fire("prompt.submit", { text: said });
     // The run begins beside the prompt.
@@ -124,6 +139,17 @@ void test("a conversation opened with /clear has its own run and transcript, the
         }) +
         "\n",
     );
+    // One request, whose input tokens are its words' length: which turn it was shows in its report.
+    for await (const _ of step($, {}, async function* () {
+      yield* [];
+      return {
+        usage: {
+          model: "claude-opus-5-5",
+          input_tokens: said.length * 1000,
+          output_tokens: 0,
+        },
+      };
+    }));
     await fire("turn.complete");
     await Promise.all(waits);
   };
@@ -181,6 +207,33 @@ void test("a conversation opened with /clear has its own run and transcript, the
   reached = true;
   await turn("fifth");
   assert.match(held.get(`run-${THREE}`) ?? "", /fourth[^]*fifth/);
+
+  // What each turn used is its own run's, once, though the agent's live one is another window's. The
+  // fourth turn's waited for the run it belongs to.
+  await new Promise((done) => setTimeout(done, 200));
+  const spent = new Map<string, Map<string, number>>();
+  for (const c of calls.filter((x) => x.tool === "report_usage")) {
+    const run = String(c.args.session);
+    for (const t of c.args.turns as Turn[])
+      for (const u of t.usage)
+        spent.set(
+          run,
+          (spent.get(run) ?? new Map<string, number>()).set(
+            t.turn,
+            u.input_tokens,
+          ),
+        );
+  }
+  assert.deepEqual(
+    Object.fromEntries(
+      [...spent].map(([run, turns]) => [run, [...turns.values()]]),
+    ),
+    {
+      [`run-${ONE}`]: [5000],
+      [`run-${TWO}`]: [6000, 5000],
+      [`run-${THREE}`]: [6000, 5000],
+    },
+  );
 
   // Quit: Claude Code has closed its connection to githost by then, so nothing is asked of it. The
   // conversation is marked ended, for the next session here to close.
