@@ -78,6 +78,8 @@ import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import { handleRepoService } from "../src/service.ts";
+import { wikiPort } from "../src/wiki/wiki-port.ts";
+import type * as Wiki from "../src/wiki/wiki.ts";
 import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -138,13 +140,14 @@ interface Tenant {
 
 let next = 950;
 
-/** A repository whose Domain has a fake Tenant, with refs. */
+/** A repository whose Domain has a fake Tenant, with refs; with `wikiOf`, that repository's wiki. */
 async function repository(
   visibility: Repo.Visibility,
   refs: readonly (readonly [string, string])[] = [],
+  wikiOf: number | null = null,
 ): Promise<{ name: string; repoId: number; tenant: Tenant }> {
   const repoId = next++;
-  const name = "push-" + String(repoId);
+  const name = "push-" + String(repoId) + (wikiOf === null ? "" : ".wiki");
   const tenant: Tenant = {
     settles: [],
     reserved: [],
@@ -159,6 +162,25 @@ async function repository(
   await runInDurableObject(stub, (instance: RepoDomain) => {
     instance.ports = {
       beacon: NO_BEACON,
+      ...(wikiOf === null
+        ? {}
+        : {
+            wikis: {
+              ...wikiPort(env),
+              // What its repository is, whenever it's asked: nothing changed since it was made.
+              state: async (parentId): Promise<Wiki.Sync> => ({
+                parentId,
+                version: 1,
+                name,
+                ownerId: OWNER_ID,
+                tenantId: OWNER_ID,
+                visibility,
+                state: "live",
+                archived: false,
+                hasWiki: true,
+              }),
+            },
+          }),
       crossRefs: NO_CROSS_REFS,
       projectFacts: NO_PROJECTS,
       webhooks: NO_WEBHOOKS,
@@ -325,6 +347,7 @@ async function repository(
       tenantId: OWNER_ID,
       name,
       visibility,
+      wikiOf,
     }),
   });
   expect(made.status).toBe(201);
@@ -1948,6 +1971,23 @@ describe("RepoService POST /git/receive", () => {
     expect(await sql(r.repoId, (s) => RepoSql.selectPushedBytes(s))).toBe(1024);
     await drain(r.repoId);
     expect(r.tenant.settles.map((x) => x.bytes)).toEqual([512, 0]);
+  });
+
+  it("settles what a push to a wiki stores, which no facts bring its payer", async () => {
+    const r = await repository("private", [], 949);
+    r.tenant.roomy = true;
+    const { engine } = fakeEngine((h) => stored(h));
+    expect(
+      await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+        engine,
+      ),
+    ).toMatchObject({ report: { refs: [{ ok: true }] } });
+    expect(await pending(r.repoId)).toEqual([]);
+    await drain(r.repoId);
+    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([512]);
   });
 
   it("records a push's `-o session=` in the ref log and on refs.pushed, and refuses an invalid one whole", async () => {
