@@ -42,7 +42,7 @@ async function trial(...answers: CfResult[]) {
   return {
     calls: calls.join(""),
     kept: kept.join(""),
-    message: stopped?.message ?? null,
+    message: stopped ?? null,
   };
 }
 

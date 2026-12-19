@@ -5,6 +5,7 @@
 // port, so the reservation and the settle can be watched.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf } from "./fixtures/acts.ts";
+import { waitingIn } from "./fixtures/queue.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { JOB_ID } from "@githost/directory/read";
 import { runInDurableObject } from "cloudflare:test";
@@ -2292,12 +2293,17 @@ describe("RepoService POST /git/receive", () => {
         engine,
       );
       return sql(r.repoId, (s) => ({
-        queued: s
-          .exec<{ type: string }>(
-            "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'ci/learn', 'merge/base', 'overlaps/sweep') ORDER BY type",
+        queued: waitingIn(s)
+          .map((m) => m.type)
+          .filter((type) =>
+            [
+              "ci/dispatch",
+              "ci/learn",
+              "merge/base",
+              "overlaps/sweep",
+            ].includes(type),
           )
-          .toArray()
-          .map((q) => q.type),
+          .sort(),
         dispatches: s
           .exec<{ n: number }>("SELECT count(*) AS n FROM ci_dispatches")
           .one().n,
@@ -4608,12 +4614,12 @@ describe("a stopped agent's push", () => {
   /** What the write queued that would set something off: a workflow, a `push` hook, a webhook. */
   const started = (repoId: number): Promise<string[]> =>
     sql(repoId, (q) =>
-      q
-        .exec<{ type: string }>(
-          "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'pushhooks/event', 'webhooks/fanout') ORDER BY type",
+      waitingIn(q)
+        .map((m) => m.type)
+        .filter((type) =>
+          ["ci/dispatch", "pushhooks/event", "webhooks/fanout"].includes(type),
         )
-        .toArray()
-        .map((row) => row.type),
+        .sort(),
     );
   const registered = async (): Promise<
     Awaited<ReturnType<typeof repository>>

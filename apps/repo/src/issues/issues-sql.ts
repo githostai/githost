@@ -3914,6 +3914,7 @@ export type {
   DependencyAway,
   Assigned,
   SliceFrom,
+  ClosingRange,
   ClosingRow,
   IssueRow,
   IssueInsert as Insert,
@@ -3925,74 +3926,54 @@ export type {
 };
 // ---- closing ranges (issues-closing.ts) ----
 
-type ClosingRow = {
-  readonly id: number;
-  readonly actorId: number | null;
-  readonly actorOwnerId: number | null;
+/** A range of the default branch's commits, read for what they close. */
+interface ClosingRange {
+  /** Its row: null until something of it has to be kept. */
+  readonly id: number | null;
   /** The act that moved the branch (acts). */
-  readonly act: number;
+  readonly act: Acts.Id;
   readonly old: string;
   readonly new: string;
-  readonly started: number;
+  /** Where its page walks from (JSON commit ids): null, `new`. */
+  readonly start: string | null;
+  /** The page's oldest commits handled already. */
+  readonly done: number;
+}
+
+type ClosingRow = {
+  readonly id: number;
+  readonly act: Acts.Id;
+  readonly old: string;
+  readonly new: string;
   readonly start: string | null;
   readonly done: number;
-  readonly attempts: number;
-  readonly failingSince: number | null;
 };
 
-const CLOSING_COLUMNS =
-  "id, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
-  "act, old, new, started, start, done, " +
-  "attempts, failing_since AS failingSince";
-
-/**
- * A range for `act`, which moved the branch from `old` to `new`. When the newest range is that act's
- * and no step has begun reading it, it's widened to `new` (its id returned, nothing to enqueue):
- * widening one being read would lose what it gained, and widening past another pusher's would credit
- * their commits to this one. Else a new range (`created`).
- */
-function putClosing(
+/** Keep a range: its id. */
+function insertClosing(
   sql: SqlStorage,
-  act: Acts.Def,
-  old: string,
-  next: string,
-): { readonly id: number; readonly created: boolean } {
-  const actId = ActsSql.put(sql, act);
-  const newest = sql
-    .exec<{ id: number; act: number; started: number }>(
-      "SELECT id, act, started FROM issue_closing ORDER BY id DESC LIMIT 1",
-    )
-    .toArray()[0];
-  if (newest !== undefined && newest.started === 0 && newest.act === actId) {
-    sql.exec("UPDATE issue_closing SET new = ? WHERE id = ?", next, newest.id);
-    return { id: newest.id, created: false };
-  }
-  const by = Acts.actorOf(act);
-  const id = sql
+  range: Pick<ClosingRange, "act" | "old" | "new">,
+): number {
+  const by = Acts.actorOf(ActsSql.select(sql, range.act));
+  return sql
     .exec<{ id: number }>(
       "INSERT INTO issue_closing (actor_id, actor_owner_id, act, old, new) VALUES (?, ?, ?, ?, ?) RETURNING id",
       by?.accountId ?? null,
       by?.ownerId ?? null,
-      actId,
-      old,
-      next,
+      range.act,
+      range.old,
+      range.new,
     )
     .one().id;
-  return { id, created: true };
 }
 
 function selectClosing(sql: SqlStorage, id: number): ClosingRow | undefined {
   return sql
     .exec<ClosingRow>(
-      "SELECT " + CLOSING_COLUMNS + " FROM issue_closing WHERE id = ?",
+      "SELECT id, act, old, new, start, done FROM issue_closing WHERE id = ?",
       id,
     )
     .toArray()[0];
-}
-
-/** A step begins reading the range: it's no longer widened. */
-function startClosing(sql: SqlStorage, id: number): void {
-  sql.exec("UPDATE issue_closing SET started = 1 WHERE id = ?", id);
 }
 
 /** The next page walks from `start` (JSON commit ids); a read succeeded. */
@@ -4215,9 +4196,8 @@ export {
   selectHeadlines,
   selectTitles,
   selectOpenTitles,
-  putClosing,
+  insertClosing,
   selectClosing,
-  startClosing,
   pageClosing,
   partClosing,
   failClosing,

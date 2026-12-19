@@ -6876,7 +6876,8 @@ jobs:
           form.includes("RFC 4180 allows them") &&
           form.includes("Create pull request") &&
           form.includes("Create draft") &&
-          form.includes("1 commit · 1 file"),
+          // Each count is kept whole on its line, in a tag of its own.
+          form.replace(/<[^>]+>/g, "").includes("1 commit · 1 file"),
         `compare's form: ${form.slice(0, 400)}`,
       );
       let v = await audit(cmpPath, c.html);
