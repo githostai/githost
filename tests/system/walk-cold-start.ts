@@ -30,6 +30,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
@@ -288,8 +289,16 @@ let failed = false;
 const rows: string[] = [];
 try {
   const { token } = await claimFirstAdminSession(BASE, code, PERSON);
-  await rest("PUT", "/api/v3/user/claude-key", token, {
-    key: "sk-ant-stand-in-" + "w".repeat(40),
+  // What its agents run on, sealed as gh seals it. Made up: nothing here reaches Anthropic.
+  const secrets = "/api/v3/user/codespaces/secrets";
+  const key = (await rest("GET", `${secrets}/public-key`, token)) as {
+    key: string;
+    key_id: string;
+  };
+  await rest("PUT", `${secrets}/ANTHROPIC_API_KEY`, token, {
+    encrypted_value: sealValue("sk-ant-stand-in-" + "w".repeat(40), key.key),
+    key_id: key.key_id,
+    agents: "all",
   });
 
   // The goal repository: CLONE_MB of bytes no compression shrinks, in a few commits.
@@ -350,7 +359,8 @@ try {
   );
   await tool(token, "start_agent", {
     agent: "sleeper",
-    goal: { repo: `${PERSON}/big`, path: "GOAL.md", text: "Sleep and wake" },
+    goal: { text: "It sleeps, and a message wakes it" },
+    repos: [`${PERSON}/big`],
     message: "first",
   });
   await until("container for the agent", 2 * 60_000, () => running()[0]);
