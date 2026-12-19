@@ -32,9 +32,7 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
@@ -205,19 +203,9 @@
   "[owner]/[repo]/invitations.astro": [
     "invitations: ada accepts a repository invitation for herself and declines one for her agent; an org's, as its owner; each page axe-clean"
   ],
-  "[owner]/[repo]/issues/[...path].astro": [
-    "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours"
-  ],
   "[owner]/[repo]/issues/[n].astro": [
-    "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
     "a reader sees issues without triage or close controls, and is told why",
     "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
@@ -232,11 +220,9 @@
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "page /acceptance/atlas/issues renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "the Issues tab lists issue files and database issues together: their states, labels and assignees, each linked, both states counted, filters kept"
+    "the Issues tab lists issues with their labels and assignees, each linked, both states counted, filters kept"
   ],
   "[owner]/[repo]/issues/new.astro": [
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "page /acceptance/atlas/issues/new renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
@@ -250,7 +236,7 @@
   ],
   "[owner]/[repo]/projects/[...path].astro": [
     "Watch: a toggle on a folder, file and project page whose glob comes from the page; Settings › Watching lists it with Unwatch",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
+    "a card whose file its project's branch and main both changed says so, linking main's version",
     "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
   ],
@@ -770,7 +756,6 @@
     "Actions: a reader sees runs but no re-run or cancel",
     "Convert to draft and Ready for review, for whoever may edit it; a reader sees neither",
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; no token makes another; another site's form is refused",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",

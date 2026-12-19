@@ -116,13 +116,6 @@ export const CEILINGS: Record<string, number> = {
   // board's old posts and view keys here redirect (307, 301) to /projects/board before any read.
   "[owner]/[repo]/projects/index.astro": 10,
   "[owner]/[repo]/projects/[...path].astro": 11, // a project's board (9, below), or its overview: repo, its record summary (one Repo DO read), the status rendered, the read marker, the watches, its plan rendered, its board, plus the shell's fixed calls
-  // An issue file (…/issues/<path>.md): repo, its conversation, who has worked here (whose agent a bare
-  // assignee is), the file rendered, what agents said they're on about it (1) and their names (1, when
-  // any did), plus the shell's fixed calls: 11. A post that's made redirects (the entry and the state).
-  // A refused comment, edit, close or reopen draws the page again from the post's own read, with what
-  // was typed kept: the page's 11, plus the people its comment names (1) and the refused write (1). A
-  // refused delete or Convert redirects.
-  "[owner]/[repo]/issues/[...path].astro": 13,
   // A folder's board (lib/board-page.ts), every project folder's at /projects/board, or one named
   // board or overview: the shell's and the repository's fixed calls, the board, the projects for the
   // picker, then the issue folder's README (or, with no board, the record, to tell a missing project

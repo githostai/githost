@@ -257,7 +257,7 @@ export async function issueAction(
       if (failed !== null) return failed;
       return { done: "Reopened." };
     }
-    // A comment's Edit and Delete (Comment's ⋯ menu): through the conversation, as on an issue file.
+    // A comment's Edit and Delete (Comment's ⋯ menu): through the conversation.
     case "edit-comment":
     case "delete-comment": {
       // A pull request's conversation comments are its issue's: the same database rows.
