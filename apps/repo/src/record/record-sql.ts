@@ -4,10 +4,12 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import migration0015 from "../../migrations/record/0015-tables.sql";
+import migration0016 from "../../migrations/record/0016-no-close.sql";
 import * as Record_ from "./record.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "record", version: 15, name: "tables", sql: migration0015 },
+  { aspect: "record", version: 16, name: "no-close", sql: migration0016 },
 ];
 
 // ---- meta ----

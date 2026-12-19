@@ -4,6 +4,7 @@
 // bumps the release's version.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/releases/0003-tables.sql";
+import migration0004 from "../../migrations/releases/0004-roots-log.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Releases from "./releases.ts";
@@ -11,6 +12,7 @@ import { LISTED_ASSETS } from "./releases.ts";
 
 const releasesMigrations: readonly Migration[] = [
   { aspect: "releases", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "releases", version: 4, name: "roots-log", sql: migration0004 },
 ];
 
 type ReleaseRow = {

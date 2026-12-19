@@ -15,6 +15,7 @@ import type {
 } from "@githost/hooks/types";
 import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
+import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -28,6 +29,12 @@ import {
 const pushhooksMigrations: readonly Migration[] = [
   { aspect: "pushhooks", version: 10, name: "tables", sql: migration0010 },
   { aspect: "pushhooks", version: 11, name: "no-commits", sql: migration0011 },
+  {
+    aspect: "pushhooks",
+    version: 12,
+    name: "no-comment-file",
+    sql: migration0012,
+  },
 ];
 
 const DAY_MS = 86_400_000;

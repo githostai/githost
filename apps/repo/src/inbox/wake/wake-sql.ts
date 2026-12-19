@@ -1,15 +1,13 @@
-// The wake aspect's tables (wake, wake_state). Only this module writes them.
+// The wake aspect's table (wake). Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/wake/0001-tables.sql";
+import migration0002 from "../../../migrations/wake/0002-no-mark.sql";
 import type { Migration } from "@githost/lib/migrate";
-import type { MarkSpec } from "../inbox-marks.ts";
 
 const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "wake", version: 2, name: "no-mark", sql: migration0002 },
 ];
-
-/** wake/judge's mark. */
-const JUDGE_MARK: MarkSpec = { table: "wake_state", column: "judge_at" };
 
 type WakeRow = {
   /** When the agent first listened (or its session slept): null for an Inbox nobody listened to. */
@@ -153,7 +151,6 @@ function unsayWake(
 
 export type { WakeRow };
 export {
-  JUDGE_MARK,
   listenChanges,
   listened,
   sayWake,

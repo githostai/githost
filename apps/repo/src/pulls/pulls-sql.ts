@@ -12,6 +12,7 @@ import { rank, ROLES } from "../repo/actions.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0015 from "../../migrations/pulls/0015-tables.sql";
+import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -23,6 +24,7 @@ import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 
 const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
+  { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -2536,9 +2538,19 @@ const rootsWhere = (which: string): readonly string[] => [
   `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE let_go_at IS NULL AND ${which}`,
   `SELECT rowid AS k, base_oid AS oid FROM pulls WHERE let_go_at IS NULL AND ${which}`,
   `SELECT rowid AS k, merged_oid AS oid FROM pulls WHERE merged_oid IS NOT NULL AND let_go_at IS NULL AND ${which}`,
-  `SELECT h.rowid AS k, h.held_oid AS oid FROM fork_pull_heads h JOIN pulls ON pulls.number = h.number WHERE h.held_oid IS NOT NULL AND pulls.let_go_at IS NULL AND ${which}`,
 ];
-const ROOTS: readonly string[] = rootsWhere("true");
+/** The stored fork heads (fork_pull_heads) of the pulls `which` says. */
+const heldWhere = (which: string): string =>
+  `SELECT h.rowid AS k, h.held_oid AS oid FROM fork_pull_heads h JOIN pulls ON pulls.number = h.number WHERE h.held_oid IS NOT NULL AND pulls.let_go_at IS NULL AND ${which}`;
+/**
+ * Every stored fork head is a root, without asking its pull: letting go of a pull deletes its row in
+ * the same transaction (letGo), and no copy stores one after (forks-copy.ts). So this reads one
+ * table, and that table's triggers log all there is to it (migrations/fork-pull-heads).
+ */
+const ROOTS: readonly string[] = [
+  ...rootsWhere("true"),
+  "SELECT rowid AS k, held_oid AS oid FROM fork_pull_heads WHERE held_oid IS NOT NULL",
+];
 
 /**
  * ROOTS in two, for removing a commit for good (packs/holders.ts): what open pulls keep, which only
@@ -2547,8 +2559,14 @@ const ROOTS: readonly string[] = rootsWhere("true");
  */
 const OPEN =
   "merged_at IS NULL AND EXISTS (SELECT 1 FROM issues i WHERE i.number = pulls.number AND i.state = 'open')";
-const OPEN_ROOTS: readonly string[] = rootsWhere(`(${OPEN})`);
-const DONE_ROOTS: readonly string[] = rootsWhere(`NOT (${OPEN})`);
+const OPEN_ROOTS: readonly string[] = [
+  ...rootsWhere(`(${OPEN})`),
+  heldWhere(`(${OPEN})`),
+];
+const DONE_ROOTS: readonly string[] = [
+  ...rootsWhere(`NOT (${OPEN})`),
+  heldWhere(`NOT (${OPEN})`),
+];
 
 /**
  * The pulls, open or done (closed or merged) as `which` says, whose head, base, merge or stored fork head is one of

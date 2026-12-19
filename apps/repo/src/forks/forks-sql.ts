@@ -8,6 +8,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0008 from "../../migrations/forks/0008-tables.sql";
 import migration0009 from "../../migrations/forks/0009-recount.sql";
 import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
+import pullHeads0002 from "../../migrations/fork-pull-heads/0002-roots-log.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Forks from "./forks.ts";
@@ -20,6 +21,12 @@ const forksMigrations: readonly Migration[] = [
     version: 1,
     name: "fork-pull-heads",
     sql: pullHeads0001,
+  },
+  {
+    aspect: "fork-pull-heads",
+    version: 2,
+    name: "roots-log",
+    sql: pullHeads0002,
   },
 ];
 

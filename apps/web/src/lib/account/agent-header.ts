@@ -25,7 +25,7 @@ export interface HeaderFacts extends Pick<
   readonly retired: object | null;
   readonly sessions: Pick<
     ProfileSessions,
-    "sessions" | "compact" | "live" | "budget"
+    "sessions" | "compact" | "live" | "budget" | "yourLogin"
   > | null;
 }
 
@@ -43,6 +43,8 @@ export interface AgentHead {
   readonly live: AgentSession | undefined;
   readonly newest: AgentSession | undefined;
   readonly uses: AgentKeys;
+  /** Whether its next start runs on the viewer's own Claude login; undefined where its sessions aren't theirs to read. */
+  readonly nextOnYourLogin: boolean | undefined;
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
@@ -151,6 +153,7 @@ export function headerOf(
     live,
     newest,
     uses: a.uses,
+    nextOnYourLogin: sessions?.yourLogin,
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.

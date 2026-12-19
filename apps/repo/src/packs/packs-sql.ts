@@ -2,18 +2,29 @@
 // reclaim's pack_live and pack_job_roots. Every write here runs inside the caller's transactionSync (a
 // commit, an expiry, a swap), never on its own.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import type { Job } from "@githost/engine/contract";
+import type { Job, RootsRead } from "@githost/engine/contract";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ExportSql from "../export/export-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import migration0020 from "../../migrations/packs/0020-tables.sql";
+import migration0021 from "../../migrations/packs/0021-roots-log.sql";
+import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
 
 const packsMigrations: readonly Migration[] = [
   { aspect: "packs", version: 20, name: "tables", sql: migration0020 },
+  { aspect: "packs", version: 21, name: "roots-log", sql: migration0021 },
+];
+
+/**
+ * The roots log's migrations (migrations/roots-log): an aspect of its own, applied before any
+ * aspect whose tables log into it (repo-domain.ts MIGRATIONS), and never exported.
+ */
+const rootsLogMigrations: readonly Migration[] = [
+  { aspect: "roots-log", version: 1, name: "roots-log", sql: rootsLog0001 },
 ];
 
 /** A pack's cut: the commits it starts from and the tips it reaches (the stream plan's). */
@@ -314,8 +325,22 @@ function nameStray(sql: SqlStorage, oids: readonly string[], by: string): void {
 const COLLECT_GRACE_MS = 15 * 60_000;
 
 /**
- * A pack no ref needs: packs/collect deletes it from R2 after the grace. Every garbage row arms the
- * `collect` mark if it isn't armed, with its message, so no writer can leave garbage uncollected.
+ * A pack a rewrite replaced stays in R2 this long: a rewrite is the one step that drops objects, and
+ * judged wrong, this copy is the only one of what it dropped (docs/selfhost/backup.md, On a bad day,
+ * says how to list it again). A repack's inputs need no such keep: a merge drops no object.
+ */
+const REWRITTEN_KEEP_MS = 7 * 24 * 3_600_000;
+/** Why a replaced pack is garbage: kept REWRITTEN_KEEP_MS, or not, when someone asked for a removal since. */
+const REWRITTEN = "rewritten";
+const REWRITTEN_GONE = "rewritten for a removal";
+
+/** pack_work's mark while a person waits for reclaim (reclaim-ops.ts ASKED): a removal they asked for. */
+const RECLAIM_ASKED = "reclaim-asked";
+
+/**
+ * A pack no ref needs: packs/collect deletes it from R2 after the grace, or a week for one a rewrite
+ * replaced (REWRITTEN). Every garbage row arms the `collect` mark, with its message, or brings it
+ * forward: so none is left uncollected, or waits behind a kept pack's week.
  */
 function insertGarbage(
   sql: SqlStorage,
@@ -329,30 +354,49 @@ function insertGarbage(
     now,
     reason,
   );
-  const at = now + COLLECT_GRACE_MS;
-  if (markWork(sql, "collect", at))
-    QueueSql.enqueue(
-      sql,
-      { type: "packs/collect" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
-    );
+  const at =
+    now + (reason === REWRITTEN ? REWRITTEN_KEEP_MS : COLLECT_GRACE_MS);
+  const armed = selectWork(sql, "collect");
+  if (armed !== undefined && armed <= at) return;
+  setWork(sql, "collect", at);
+  QueueSql.ensure(
+    sql,
+    { type: "packs/collect" },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+  );
 }
 
 /**
- * Up to `limit` garbage keys stored at or before `before`, oldest first, none of them listed again
- * (a key re-listed stays in R2) or pinned by an open export (export-sql.ts).
+ * Every pack kept since a rewrite replaced it goes as other garbage does: someone asked for a
+ * removal, and a kept pack may hold what they want gone. → how many.
+ */
+function keepNoRewritten(sql: SqlStorage): number {
+  return sql.exec(
+    "UPDATE pack_garbage SET reason = ? WHERE reason = ?",
+    REWRITTEN_GONE,
+    REWRITTEN,
+  ).rowsWritten;
+}
+
+/** When a garbage row may be collected: its grace past, or a replaced pack's week. */
+const COLLECT_AT = `g.at + CASE WHEN g.reason = '${REWRITTEN}' THEN ${String(REWRITTEN_KEEP_MS)} ELSE ${String(COLLECT_GRACE_MS)} END`;
+
+/** Not listed again: a key re-listed stays in R2. */
+const UNLISTED = "NOT EXISTS (SELECT 1 FROM packs p WHERE p.key = g.key)";
+
+/**
+ * Up to `limit` garbage keys due to go at `now`, oldest first, none of them listed again or pinned
+ * by an open export (export-sql.ts).
  */
 function selectCollectable(
   sql: SqlStorage,
-  before: number,
+  now: number,
   limit: number,
 ): string[] {
   return sql
     .exec<{ key: string }>(
-      "SELECT g.key FROM pack_garbage g WHERE g.at <= ? AND NOT EXISTS (SELECT 1 FROM packs p WHERE p.key = g.key) AND " +
-        ExportSql.PINNED +
-        " ORDER BY g.at LIMIT ?",
-      before,
+      `SELECT g.key FROM pack_garbage g WHERE ${COLLECT_AT} <= ? AND ${UNLISTED} AND ${ExportSql.PINNED} ORDER BY g.at LIMIT ?`,
+      now,
       limit,
     )
     .toArray()
@@ -381,13 +425,14 @@ function selectRepacked(sql: SqlStorage, keys: readonly string[]): Set<string> {
 }
 
 /**
- * When the oldest garbage left was recorded, or undefined when there's none. An open export's
- * pinned packs aren't counted: its end arms collect again (ExportOps).
+ * When the next garbage is due to go, or undefined when there's none: of what selectCollectable may
+ * take, or collect would wake for a key it then leaves, at once and for good. An open export's end
+ * arms collect again for its pinned packs (ExportOps).
  */
-function selectGarbageOldest(sql: SqlStorage): number | undefined {
+function selectCollectAt(sql: SqlStorage): number | undefined {
   const [row] = sql
     .exec<{ at: number | null }>(
-      "SELECT MIN(g.at) AS at FROM pack_garbage g WHERE " + ExportSql.PINNED,
+      `SELECT MIN(${COLLECT_AT}) AS at FROM pack_garbage g WHERE ${UNLISTED} AND ${ExportSql.PINNED}`,
     )
     .toArray();
   return row?.at ?? undefined;
@@ -837,6 +882,8 @@ interface Reach {
 /** A Container job, as its swap reads it. */
 interface PackJobVal extends PackJobDef {
   readonly state: PackJobState;
+  /** A scan's, rewrite's or check's roots as sent (engine.ts RootsRead); null for other jobs, or unrecorded. */
+  readonly rootsSent: RootsRead | null;
   /** The engine's report (PackJobReport's `result`), as JSON; null until reported. */
   readonly result: string | null;
   readonly lastError: string | null;
@@ -854,6 +901,7 @@ type PackJobRow = {
   readonly reach_seq: number | null;
   readonly result: string | null;
   readonly last_error: string | null;
+  readonly roots_hash: string | null;
 };
 
 /** The highest seq listed, 0 with none: what a scan's set will have judged (Reach). */
@@ -979,7 +1027,7 @@ function insertJob(sql: SqlStorage, job: PackJobDef): void {
 function selectJob(sql: SqlStorage, jobId: string): PackJobVal | undefined {
   const [row] = sql
     .exec<PackJobRow>(
-      "SELECT job_id, kind, state, inputs, output_key, started_at, deadline, reach_key, reach_seq, result, last_error FROM pack_jobs WHERE job_id = ?",
+      "SELECT job_id, kind, state, inputs, output_key, started_at, deadline, reach_key, reach_seq, result, last_error, roots_hash FROM pack_jobs WHERE job_id = ?",
       jobId,
     )
     .toArray();
@@ -1002,7 +1050,32 @@ function selectJob(sql: SqlStorage, jobId: string): PackJobVal | undefined {
         : { key: row.reach_key, seq: row.reach_seq },
     result: row.result,
     lastError: row.last_error,
+    rootsSent: rootsSentOf(row.roots_hash),
   };
+}
+
+/** pack_jobs.roots_hash read back: what a job's roots were sent as (RootsRead), or null. */
+function rootsSentOf(text: string | null): RootsRead | null {
+  if (text === null) return null;
+  const v: unknown = JSON.parse(text);
+  if (typeof v !== "object" || v === null) return null;
+  const key: unknown = Reflect.get(v, "key");
+  const count: unknown = Reflect.get(v, "count");
+  const digest: unknown = Reflect.get(v, "digest");
+  return typeof key === "string" &&
+    (count === null || typeof count === "number") &&
+    typeof digest === "string"
+    ? { key, count, digest }
+    : null;
+}
+
+/** Record what job `jobId`'s roots were sent as, before its start: its report must say the same. */
+function setRootsSent(sql: SqlStorage, jobId: string, sent: RootsRead): void {
+  sql.exec(
+    "UPDATE pack_jobs SET roots_hash = ? WHERE job_id = ?",
+    JSON.stringify(sent),
+    jobId,
+  );
 }
 
 /**
@@ -1010,11 +1083,12 @@ function selectJob(sql: SqlStorage, jobId: string): PackJobVal | undefined {
  * the repository's one job until its packs/swap: a second started in between would plan against
  * the list before the swap (rev-engine's E1).
  */
-function selectJobRunning(sql: SqlStorage): boolean {
+function selectJobRunning(sql: SqlStorage, except?: string): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM pack_jobs WHERE state IN ('running', 'reported') LIMIT 1",
+        "SELECT 1 FROM pack_jobs WHERE state IN ('running', 'reported') AND job_id IS NOT ? LIMIT 1",
+        except ?? null,
       )
       .toArray().length > 0
   );
@@ -1299,6 +1373,439 @@ function copyRootsPage(
     last,
   );
   return last;
+}
+
+/** The rows of pack_roots a job's delta lists (pack_roots_delta's condition). */
+const DELTA = "(base IS NULL OR live = 0 OR base != visible)";
+
+/** The roots object in force, as pack_roots_base has it; undefined before the log was seeded. */
+interface RootsBase {
+  /** Null: seeded, no object stored yet. */
+  readonly key: string | null;
+  readonly count: number;
+  readonly visible: number;
+  /** The root and visible queries pack_roots was seeded with. */
+  readonly queries: string;
+}
+
+function selectRootsBase(sql: SqlStorage): RootsBase | undefined {
+  const [row] = sql
+    .exec<{
+      key: string | null;
+      count: number;
+      visible: number;
+      queries: string;
+    }>("SELECT key, count, visible, queries FROM pack_roots_base WHERE id = 1")
+    .toArray();
+  return row;
+}
+
+function setRootsBase(sql: SqlStorage, base: RootsBase): void {
+  sql.exec(
+    "INSERT INTO pack_roots_base (id, key, count, visible, queries) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, count = excluded.count, visible = excluded.visible, queries = excluded.queries",
+    base.key,
+    base.count,
+    base.visible,
+    base.queries,
+  );
+}
+
+/**
+ * Store the roots object anew at the next sync, as before the first: the one in force may be what
+ * failed a job. One that's gone (a database put back to a time before it was replaced) would
+ * otherwise fail every job until enough roots had changed for a new one.
+ */
+function distrustRootsBase(sql: SqlStorage, now: number): void {
+  const base = selectRootsBase(sql);
+  if (base === undefined || base.key === null) return;
+  insertGarbage(sql, base.key, "a roots object a failed job read", now);
+  setRootsBase(sql, { ...base, key: null });
+}
+
+/**
+ * Seed pack_roots again at the next sync: what it holds can't be trusted, or was seeded with other
+ * queries. Until then nothing starts from it, and a rewrite already running isn't swapped in
+ * (selectRootsChanged). Its rows stay, for the seed to put right.
+ */
+function dropRootsBase(sql: SqlStorage, now: number): void {
+  const base = selectRootsBase(sql);
+  if (base === undefined) return;
+  if (base.key !== null)
+    insertGarbage(sql, base.key, "a roots object of a list seeded again", now);
+  sql.exec("DELETE FROM pack_roots_base");
+  clearWork(sql, ROOTS_SETTLE);
+}
+
+/**
+ * One page of `query`'s roots (a SELECT of `oid` and its rowid `k`) after `after`, by `k`: what
+ * pack_roots is seeded from, for the roots the log never saw.
+ */
+function selectRootsAfter(
+  sql: SqlStorage,
+  query: string,
+  after: number,
+  limit: number,
+): { k: number; oid: string }[] {
+  return sql
+    .exec<{
+      k: number;
+      oid: string;
+    }>(
+      `SELECT k, oid FROM (${query}) WHERE k > ? ORDER BY k LIMIT ?`,
+      after,
+      limit,
+    )
+    .toArray();
+}
+
+/** Whether pack_roots has any row: a seed that starts with some has to put those right too. */
+const anyRoots = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM pack_roots LIMIT 1").toArray().length > 0;
+
+/** A page of the live roots after `after`, by oid, with whether each is visible. */
+function selectLiveRootsAfter(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): { oid: string; visible: number }[] {
+  return sql
+    .exec<{ oid: string; visible: number }>(
+      "SELECT oid, visible FROM pack_roots WHERE oid > ? AND live = 1 ORDER BY oid LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+}
+
+/**
+ * One page of pack_roots held against the root queries (ReclaimOps.wrongRoots): the next `limit`
+ * live roots after `after`, by oid, and every root `queries` and `visible` find in the same stretch,
+ * each read by its column's index. → the ids the two disagree on (a root missing, one that isn't a
+ * root, one on the wrong side) that the log doesn't explain, and where the next page starts,
+ * undefined past the last.
+ */
+function compareRootsPage(
+  sql: SqlStorage,
+  queries: readonly string[],
+  visible: readonly string[],
+  after: string,
+  limit: number,
+): { readonly wrong: string[]; readonly next: string | undefined } {
+  const listed = new Map(
+    selectLiveRootsAfter(sql, after, limit).map((r) => [
+      r.oid,
+      r.visible === 1,
+    ]),
+  );
+  const next = listed.size < limit ? undefined : [...listed.keys()].at(-1);
+  // More than the list has in the stretch is wrong already: one past it is enough to say so.
+  const found = (qs: readonly string[]): Set<string> =>
+    new Set(
+      qs.flatMap((q) =>
+        sql
+          .exec<{ oid: string }>(
+            `SELECT DISTINCT oid FROM (${q}) WHERE oid > ?1 AND oid <= ?2 AND ${IS_OID} LIMIT ?3`,
+            after,
+            next ?? "g",
+            limit + 1,
+          )
+          .toArray()
+          .map((r) => r.oid),
+      ),
+    );
+  const roots = found(queries);
+  const shown = found(visible);
+  const wrong = [
+    ...[...roots].filter((o) => listed.get(o) !== shown.has(o)),
+    ...[...listed.keys()].filter((o) => !roots.has(o)),
+  ];
+  if (wrong.length === 0) return { wrong, next };
+  const logged = new Set(
+    sql
+      .exec<{ oid: string }>(
+        `SELECT DISTINCT oid FROM ${CHANGED} WHERE oid IN (SELECT value FROM json_each(?2))`,
+        selectRefsFolded(sql),
+        JSON.stringify(wrong),
+      )
+      .toArray()
+      .map((r) => r.oid),
+  );
+  return { wrong: wrong.filter((o) => !logged.has(o)), next };
+}
+
+/** pack_work's cursor: the last ref_log row folded into pack_roots. */
+const REFS_FOLDED = "roots-refs";
+
+/**
+ * The last push's row in ref_log that's folded in, 0 before the first. A branch or a tag moved is
+ * read from there, not logged again: every write of refs adds a row naming the tip before and after
+ * (RefsSql.applyRefCommands), and none is ever deleted.
+ */
+const selectRefsFolded = (sql: SqlStorage): number =>
+  Number(selectWorkCursor(sql, REFS_FOLDED) ?? 0);
+
+/** Before the first page of a seed, which reads every ref as it is: only moves from here on are folded. */
+function startRefsFold(sql: SqlStorage): void {
+  const [row] = sql
+    .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM ref_log")
+    .toArray();
+  setWorkCursor(sql, REFS_FOLDED, String(row?.seq ?? 0));
+}
+
+/** Every id changed since the last fold, with repeats: the log's, and refs' moves past ref_log row ?1. */
+const CHANGED = `(SELECT oid FROM pack_roots_changed
+  UNION ALL SELECT new AS oid FROM ref_log WHERE seq > ?1
+  UNION ALL SELECT old AS oid FROM ref_log WHERE seq > ?1)`;
+
+/** How long the log is, by its two ends. */
+function lengthOfLog(sql: SqlStorage): number {
+  const [row] = sql
+    .exec<{ n: number | null }>(
+      "SELECT (SELECT MAX(seq) FROM pack_roots_changed) - (SELECT MIN(seq) FROM pack_roots_changed) + 1 AS n",
+    )
+    .toArray();
+  return row?.n ?? 0;
+}
+
+/** Drop the log's oldest `limit` changes: before the first seed, which reads every root itself. */
+function trimLog(sql: SqlStorage, limit: number): void {
+  sql.exec(
+    "DELETE FROM pack_roots_changed WHERE seq IN (SELECT seq FROM pack_roots_changed ORDER BY seq LIMIT ?)",
+    limit,
+  );
+}
+
+/** What a fold takes: the ids changed, and how far into the log and into ref_log they go. */
+interface ChangedPage {
+  readonly ids: readonly string[];
+  readonly rows: number;
+  readonly log: number;
+  readonly refs: number;
+}
+
+/** The oldest `limit` changes logged and the oldest `limit` ref moves since the last fold: the next fold's. */
+function selectChanged(sql: SqlStorage, limit: number): ChangedPage {
+  const from = selectRefsFolded(sql);
+  const log = sql
+    .exec<{
+      seq: number;
+      oid: string;
+    }>("SELECT seq, oid FROM pack_roots_changed ORDER BY seq LIMIT ?", limit)
+    .toArray();
+  const refs = sql
+    .exec<{ seq: number; old: string; new: string }>(
+      "SELECT seq, old, new FROM ref_log WHERE seq > ? ORDER BY seq LIMIT ?",
+      from,
+      limit,
+    )
+    .toArray();
+  return {
+    ids: [
+      ...new Set([
+        ...log.map((r) => r.oid),
+        ...refs.flatMap((r) => [r.old, r.new]),
+      ]),
+    ],
+    rows: log.length + refs.length,
+    log: log.at(-1)?.seq ?? 0,
+    refs: refs.at(-1)?.seq ?? from,
+  };
+}
+
+/**
+ * Fold `page` (undefined: a seed's, from no change) into pack_roots: of the ids it names, `roots` are roots now (`shown`
+ * of them visible), and the rest aren't. Only rows whose state changes are written. A root gone is
+ * deleted, unless the base lists it: then it's kept, not live, for the delta's `removed`.
+ */
+function foldChanged(
+  sql: SqlStorage,
+  roots: readonly string[],
+  shown: ReadonlySet<string>,
+  gone: readonly string[],
+  page: ChangedPage | undefined,
+): void {
+  if (roots.length > 0)
+    sql.exec(
+      "INSERT INTO pack_roots (oid, visible, live, base) SELECT j.value, j.value IN (SELECT value FROM json_each(?2)), 1, NULL FROM json_each(?1) j WHERE true ON CONFLICT (oid) DO UPDATE SET live = 1, visible = excluded.visible WHERE live = 0 OR visible != excluded.visible",
+      JSON.stringify(roots),
+      JSON.stringify(roots.filter((o) => shown.has(o))),
+    );
+  if (gone.length > 0) {
+    const ids = JSON.stringify(gone);
+    sql.exec(
+      "DELETE FROM pack_roots WHERE oid IN (SELECT value FROM json_each(?)) AND base IS NULL",
+      ids,
+    );
+    sql.exec(
+      "UPDATE pack_roots SET live = 0 WHERE oid IN (SELECT value FROM json_each(?)) AND live = 1",
+      ids,
+    );
+  }
+  if (page === undefined) return;
+  sql.exec("DELETE FROM pack_roots_changed WHERE seq <= ?", page.log);
+  if (page.refs > selectRefsFolded(sql))
+    setWorkCursor(sql, REFS_FOLDED, String(page.refs));
+}
+
+/** How many rows a delta from the base would list now: read by its index, so as many as it lists. */
+function countRootsDelta(sql: SqlStorage): number {
+  const [row] = sql
+    .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM pack_roots WHERE ${DELTA}`)
+    .toArray();
+  return row?.n ?? 0;
+}
+
+/**
+ * What a job is sent beside the base object: its key, the roots it lists in all and of those the
+ * visible (as the job's split counts them), and the change: roots to add on each side, and roots
+ * the base lists that are to go (gone, or moved to the other side). Undefined: no base stored.
+ */
+interface JobRoots {
+  readonly key: string;
+  readonly count: number;
+  readonly visible: number;
+  readonly delta: {
+    readonly base: number;
+    readonly visible: string[];
+    readonly kept: string[];
+    readonly removed: string[];
+  };
+}
+
+function selectJobRoots(sql: SqlStorage): JobRoots | undefined {
+  const base = selectRootsBase(sql);
+  if (base?.key === undefined || base.key === null) return undefined;
+  const rows = sql
+    .exec<{
+      oid: string;
+      visible: number;
+      live: number;
+      base: number | null;
+    }>(`SELECT oid, visible, live, base FROM pack_roots WHERE ${DELTA}`)
+    .toArray();
+  const removed = rows.filter((r) => r.base !== null);
+  const added = rows.filter((r) => r.live === 1);
+  const visible = added.filter((r) => r.visible === 1).map((r) => r.oid);
+  const kept = added.filter((r) => r.visible === 0).map((r) => r.oid);
+  return {
+    key: base.key,
+    count: base.count - removed.length + added.length,
+    visible:
+      base.visible -
+      removed.filter((r) => r.base === 1).length +
+      visible.length,
+    delta: {
+      base: base.visible,
+      visible,
+      kept,
+      removed: removed.map((r) => r.oid),
+    },
+  };
+}
+
+/** How many roots are live now, and how many of them visible: a rebase's count, one read of each. */
+function countLiveRoots(sql: SqlStorage): { count: number; visible: number } {
+  const [row] = sql
+    .exec<{
+      n: number;
+      v: number | null;
+    }>("SELECT COUNT(*) AS n, SUM(visible) AS v FROM pack_roots WHERE live = 1")
+    .toArray();
+  return { count: row?.n ?? 0, visible: row?.v ?? 0 };
+}
+
+/** A page of the live roots after `after`, the visible first, each part by oid: a new base's lines. */
+function selectLiveRootsPage(
+  sql: SqlStorage,
+  after: { readonly oid: string; readonly visible: boolean },
+  limit: number,
+): { oid: string; visible: boolean }[] {
+  const part = (
+    visible: boolean,
+    from: string,
+    n: number,
+  ): { oid: string; visible: boolean }[] =>
+    sql
+      .exec<{ oid: string }>(
+        "SELECT oid FROM pack_roots WHERE live = 1 AND visible = ? AND oid > ? ORDER BY oid LIMIT ?",
+        visible ? 1 : 0,
+        from,
+        n,
+      )
+      .toArray()
+      .map((r) => ({ oid: r.oid, visible }));
+  const page = part(after.visible, after.oid, limit);
+  return after.visible && page.length < limit
+    ? [...page, ...part(false, "", limit - page.length)]
+    : page;
+}
+
+/** pack_work's mark while pack_roots is brought to the base just stored (settleRootsPage). */
+const ROOTS_SETTLE = "roots-settle";
+
+/**
+ * A new base object, `base`, is in force: it lists every live root as pack_roots has it. Its rows
+ * are settled a page at a time after this (settleRootsPage), and nothing folds or starts a job
+ * until they are, so pack_roots doesn't move under it.
+ */
+function settleRootsBase(sql: SqlStorage, base: RootsBase, now: number): void {
+  setRootsBase(sql, base);
+  setWork(sql, ROOTS_SETTLE, now);
+}
+
+/** Whether pack_roots is being settled to a new base (settleRootsBase). */
+const settlingRoots = (sql: SqlStorage): boolean =>
+  selectWork(sql, ROOTS_SETTLE) !== undefined;
+
+/**
+ * Settle a page of pack_roots to the base in force: of up to `limit` rows where it and the base
+ * differ, the gone go, and the rest record the side the base lists them on. The first base writes
+ * every root once, so it goes by pages. A short page was the last, and clears the mark. → its rows.
+ */
+function settleRootsPage(sql: SqlStorage, limit: number): number {
+  const ids = sql
+    .exec<{ oid: string }>(
+      `SELECT oid FROM pack_roots WHERE ${DELTA} ORDER BY oid LIMIT ?`,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.oid);
+  const json = JSON.stringify(ids);
+  sql.exec(
+    "DELETE FROM pack_roots WHERE oid IN (SELECT value FROM json_each(?)) AND live = 0",
+    json,
+  );
+  sql.exec(
+    "UPDATE pack_roots SET base = visible WHERE oid IN (SELECT value FROM json_each(?))",
+    json,
+  );
+  if (ids.length < limit) clearWork(sql, ROOTS_SETTLE);
+  return ids.length;
+}
+
+/**
+ * Whether a root moved since the last sync: an id logged since that is a root of `queries` now and
+ * isn't live in pack_roots (what the running job was given). Reads the changes, a probe per query each.
+ * With no base, the job was started before the log was there (a deploy between its start and its
+ * swap), and what moved before that was never logged: it counts as moved. So does a list seeded with
+ * other queries than `text` has now: a deploy may have made roots of rows no trigger logged.
+ */
+function selectRootsChanged(
+  sql: SqlStorage,
+  queries: readonly string[],
+  text: string,
+): boolean {
+  if (selectRootsBase(sql)?.queries !== text) return true;
+  return (
+    sql
+      .exec(
+        `SELECT 1 FROM ${CHANGED} c WHERE NOT EXISTS (SELECT 1 FROM pack_roots p WHERE p.oid = c.oid AND p.live = 1) AND (${queries
+          .map((q) => `EXISTS (SELECT 1 FROM (${q}) r WHERE r.oid = c.oid)`)
+          .join(" OR ")}) LIMIT 1`,
+        selectRefsFolded(sql),
+      )
+      .toArray().length > 0
+  );
 }
 
 /** How many roots the job has, without repeats, and how many of them a clone may reach: one read. */
@@ -1819,6 +2326,8 @@ function setRemovalState(
 
 export type {
   Reach,
+  RootsBase,
+  JobRoots,
   RemovalVal as Removal,
   RemovalRowState as RemovalState,
   CollectVal as Collect,
@@ -1837,12 +2346,17 @@ export {
   rootsAmongSql,
   selectRootsAmong,
   COLLECT_GRACE_MS,
+  RECLAIM_ASKED,
   REPACKED,
   selectRepacked,
   selectRewritten,
   addRewritten,
   selectCollectable,
-  selectGarbageOldest,
+  selectCollectAt,
+  keepNoRewritten,
+  REWRITTEN,
+  REWRITTEN_GONE,
+  REWRITTEN_KEEP_MS,
   deleteGarbage,
   isRecorded,
   setReceiveUpload,
@@ -1892,6 +2406,7 @@ export {
   setRemovalState,
   selectJob,
   selectJobRunning,
+  setRootsSent,
   reportJob,
   endJob,
   markWork,
@@ -1909,6 +2424,28 @@ export {
   replaceLive,
   selectUnsettled,
   pruneRootsPage,
+  rootsLogMigrations,
+  selectRootsBase,
+  setRootsBase,
+  distrustRootsBase,
+  dropRootsBase,
+  anyRoots,
+  selectLiveRootsAfter,
+  compareRootsPage,
+  lengthOfLog,
+  trimLog,
+  selectRootsAfter,
+  selectChanged,
+  startRefsFold,
+  foldChanged,
+  countRootsDelta,
+  selectJobRoots,
+  countLiveRoots,
+  selectLiveRootsPage,
+  settleRootsBase,
+  settleRootsPage,
+  settlingRoots,
+  selectRootsChanged,
   copyRootsPage,
   countJobRoots,
   selectRootMoved,
