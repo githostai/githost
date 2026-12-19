@@ -72,7 +72,7 @@ function parseIssue(value: unknown): Goal.Issue | null {
   if (value === null) return null;
   const { repository, ...at } = isRecord(value) ? value : {};
   // A session's goal names the same places, so one reader judges both.
-  const read = Session.readGoal({ repo: repository, ...at });
+  const read = Session.readNewGoal({ repo: repository, ...at });
   const issue = read === undefined ? null : Goal.ofSession(read, null).issue;
   if (issue === null)
     throw invalid('issue: {"repository": "owner/name", "number"}, or null');
