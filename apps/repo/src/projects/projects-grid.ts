@@ -389,7 +389,7 @@ function rowOf(
     state: f.state,
     stateReason: f.stateReason,
     merged: f.merged,
-    draft: f.draft ?? false,
+    draft: f.draft,
     blocked: f.state === "open" && f.blocked === true,
     issueType: f.type,
     assignees: f.assignees,
@@ -397,10 +397,10 @@ function rowOf(
     parent:
       f.parent === null
         ? null
-        : { number: f.parent, title: f.parentTitle ?? null },
+        : { number: f.parent, title: f.parentTitle },
     subIssues: f.subIssues,
-    linkedPulls: f.linkedPulls ?? [],
-    reviewers: f.reviewers ?? [],
+    linkedPulls: f.linkedPulls,
+    reviewers: f.reviewers,
     updatedAt: f.updatedAt,
     itemUpdatedAt: i.updatedAt,
     values,

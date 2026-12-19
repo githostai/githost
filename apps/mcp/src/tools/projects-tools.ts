@@ -197,14 +197,14 @@ function builtIn(
 ): ValueOut | undefined {
   switch (type) {
     case "REVIEWERS": {
-      const people = (facts.reviewers ?? []).map((r) => ({
+      const people = facts.reviewers.map((r) => ({
         login: r.person.login,
         review: r.word,
       }));
       return people.length === 0 ? undefined : people;
     }
     case "LINKED_PULL_REQUESTS": {
-      const pulls = (facts.linkedPulls ?? []).map((p) => ({
+      const pulls = facts.linkedPulls.map((p) => ({
         number: p.number,
         state: p.merged
           ? "merged"
