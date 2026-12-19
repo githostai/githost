@@ -12,7 +12,6 @@ import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { PROJECT_ITEMS_ROUTES } from "./project-items-routes.ts";
-import * as ProjectItemsGate from "./project-items-gate.ts";
 import * as ProjectItemsOps from "./project-items-ops.ts";
 import * as ProjectItemsClient from "./project-items-client.ts";
 import * as ProjectItemsSql from "./project-items-sql.ts";
@@ -54,21 +53,6 @@ async function bodyOf(request: Request): Promise<object> {
   if (typeof body !== "object" || body === null)
     return contract("Body is not an object");
   return body;
-}
-
-/** A folder as a Project links it: `projects/hooks`, no slash at either end, no `.` or `..`. */
-function folderPath(body: object): string {
-  const raw = "path" in body ? body.path : undefined;
-  if (typeof raw !== "string") return contract("path is a folder");
-  const path = raw.replace(/^\/+|\/+$/g, "");
-  const parts = path.split("/");
-  if (
-    path === "" ||
-    path.length > 1024 ||
-    parts.some((x) => x === "" || x === "." || x === "..")
-  )
-    return contract("path is a folder, as `projects/hooks`");
-  return path;
 }
 
 /** POST's body: the Project and the item it is there. */
@@ -213,19 +197,17 @@ function itemStatusOf(body: object): {
   return { itemId, status: { optionId, name } };
 }
 
-/** A restored Project's items here, its folder, and whether it auto-adds from here. */
+/** A restored Project's items here, and whether it auto-adds from here. */
 async function restoredOf(request: Request): Promise<{
   readonly items: readonly {
     readonly number: number;
     readonly itemId: number;
     readonly status: ProjectItemsSql.ItemStatus;
   }[];
-  readonly folder: string | null;
   readonly autoAdd: boolean;
 }> {
   const body = await bodyOf(request);
   const items: unknown = "items" in body ? body.items : undefined;
-  const folder = "folder" in body ? body.folder : undefined;
   const autoAdd = "autoAdd" in body ? body.autoAdd : undefined;
   if (!Array.isArray(items)) return contract("items is a list");
   if (typeof autoAdd !== "boolean") return contract("autoAdd is true or false");
@@ -242,7 +224,6 @@ async function restoredOf(request: Request): Promise<{
         return contract("number is an issue's");
       return { number, ...itemStatusOf(i) };
     }),
-    folder: folder === null ? null : folderPath({ path: folder }),
     autoAdd,
   };
 }
@@ -263,14 +244,12 @@ async function routeProjectItems(
   switch (route.method + " " + route.path) {
     case "POST /project-items/:number(\\d+)": {
       const m = await membershipOf(request);
-      const answer = await can(
+      await can(
         access,
         IssuesSql.selectRow(sql, number())?.isPull === 1
           ? "pulls:read"
           : "issues:read",
       );
-      // Added to a folder's Project: judged on its folder (the path rule).
-      ProjectItemsGate.mayMoveItem(sql, answer.paths, m.projectId);
       await IssuesTypes.freshTypes(access, now);
       return json(
         storage.transactionSync((): Projects.JoinAnswer => {
@@ -306,17 +285,13 @@ async function routeProjectItems(
     }
     case "POST /project-items/batch": {
       const b = await batchOf(request);
-      // Each kind is asked once, and only when the batch holds one. Refused, its numbers are unread;
-      // granted, the path rule judges the Project's folder, and refuses the whole batch.
+      // Each kind is asked once, and only when the batch holds one. Refused, its numbers are unread.
       const asked = new Map<"issues:read" | "pulls:read", Promise<boolean>>();
       const may = (action: "issues:read" | "pulls:read"): Promise<boolean> => {
         let p = asked.get(action);
         if (p === undefined) {
           p = can(access, action).then(
-            (answer) => {
-              ProjectItemsGate.mayMoveItem(sql, answer.paths, b.projectId);
-              return true;
-            },
+            () => true,
             (e: unknown) => {
               if (
                 e instanceof HttpError &&
@@ -393,7 +368,6 @@ async function routeProjectItems(
           sql,
           idParam(params, "projectId"),
           told.items,
-          told.folder,
           now,
         );
         // As an auto-add that's on registers (projects-ops.ts): new issues here are offered to it.
@@ -421,13 +395,6 @@ async function routeProjectItems(
     }
     case "DELETE /project-items/:number(\\d+)/:projectId(\\d+)": {
       const projectId = idParam(params, "projectId");
-      // Taken from a folder's Project: judged on its folder, as an add is.
-      if (ProjectItemsSql.folderOf(sql, projectId) !== undefined)
-        ProjectItemsGate.mayMoveItem(
-          sql,
-          (await can(access, "issues:read")).paths,
-          projectId,
-        );
       storage.transactionSync(() => {
         ProjectItemsSql.leave(sql, number(), projectId);
       });
@@ -436,9 +403,8 @@ async function routeProjectItems(
     case "PUT /project-items/auto/:projectId(\\d+)": {
       // What's offered is every issue and pull request here, so the person must read both.
       const projectId = idParam(params, "projectId");
-      const answer = await can(access, "issues:read");
+      await can(access, "issues:read");
       await can(access, "pulls:read");
-      ProjectItemsGate.mayMoveItem(sql, answer.paths, projectId);
       storage.transactionSync(() => {
         if (
           ProjectItemsSql.countAutoAddsBut(sql, projectId) >=
@@ -458,51 +424,6 @@ async function routeProjectItems(
         ProjectItemsSql.setAutoAdd(sql, idParam(params, "projectId"), false);
       });
       return new Response(null, { status: 204 });
-    case "PUT /project-items/folders/:projectId(\\d+)": {
-      // A link, and a relink here: judged on the new folder and on the one it replaces, since
-      // lifting a folder's narrowing is a write to that folder too (rev-auth).
-      const projectId = idParam(params, "projectId");
-      const path = folderPath(await bodyOf(request));
-      const answer = await can(access, "contents:write");
-      ProjectItemsGate.mayRelink(sql, answer.paths, projectId, path);
-      storage.transactionSync(() => {
-        ProjectItemsSql.setFolder(sql, projectId, path);
-      });
-      return new Response(null, { status: 204 });
-    }
-    case "DELETE /project-items/folders/:projectId(\\d+)": {
-      // An unlink lifts the folder's narrowing: judged on that folder.
-      const projectId = idParam(params, "projectId");
-      if (ProjectItemsSql.folderOf(sql, projectId) !== undefined) {
-        const answer = await can(access, "contents:write");
-        ProjectItemsGate.mayRelink(sql, answer.paths, projectId, undefined);
-        storage.transactionSync(() => {
-          ProjectItemsSql.setFolder(sql, projectId, null);
-        });
-      }
-      return new Response(null, { status: 204 });
-    }
-    case "POST /project-items/folders/:projectId(\\d+)/writes": {
-      // A write to an item of a folder's Project (its values, Status, position, a draft): judged on
-      // the folder, as a commit to the folder's board was (5c7b1667b). Someone who can't read this
-      // repository has no role here for its paths to narrow: their write is the Project's to judge.
-      const projectId = idParam(params, "projectId");
-      if (ProjectItemsSql.folderOf(sql, projectId) !== undefined) {
-        const answer = await can(access, "issues:read").catch(
-          (error: unknown) => {
-            if (
-              error instanceof HttpError &&
-              (error.status === 404 || error.status === 403)
-            )
-              return undefined;
-            throw error;
-          },
-        );
-        if (answer !== undefined)
-          ProjectItemsGate.mayMoveItem(sql, answer.paths, projectId);
-      }
-      return new Response(null, { status: 204 });
-    }
     default:
       throw new HttpError({
         status: 404,

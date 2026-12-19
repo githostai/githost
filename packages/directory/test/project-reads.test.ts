@@ -36,13 +36,13 @@ function seeded(): SqliteD1 {
   d1.db.exec(
     "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES " +
       "(3, 'acme', 'acme', 'Organization', 1), (4, 'bob', 'bob', 'User', 1);" +
-      "INSERT INTO projects (id, owner_id, number, title, title_lc, public, closed, folder, short_description, created_at, updated_at) VALUES " +
-      "(1, 3, 1, 'Roadmap', 'roadmap', 1, 0, '10:projects/maps', 'What ships when', 1, 500), " +
-      "(2, 3, 2, 'Launch', 'launch', 1, 0, NULL, NULL, 1, 700), " +
-      "(3, 3, 3, 'Secret plans', 'secret plans', 0, 0, NULL, NULL, 1, 900), " +
-      "(4, 3, 4, 'Old road', 'old road', 1, 1, NULL, NULL, 1, 800), " +
-      "(5, 4, 1, 'Bob road', 'bob road', 0, 0, NULL, NULL, 1, 600), " +
-      "(6, 3, 5, 'Elsewhere', 'elsewhere', 1, 0, NULL, NULL, 1, 999);" +
+      "INSERT INTO projects (id, owner_id, number, title, title_lc, public, closed, short_description, created_at, updated_at) VALUES " +
+      "(1, 3, 1, 'Roadmap', 'roadmap', 1, 0, 'What ships when', 1, 500), " +
+      "(2, 3, 2, 'Launch', 'launch', 1, 0, NULL, 1, 700), " +
+      "(3, 3, 3, 'Secret plans', 'secret plans', 0, 0, NULL, 1, 900), " +
+      "(4, 3, 4, 'Old road', 'old road', 1, 1, NULL, 1, 800), " +
+      "(5, 4, 1, 'Bob road', 'bob road', 0, 0, NULL, 1, 600), " +
+      "(6, 3, 5, 'Elsewhere', 'elsewhere', 1, 0, NULL, 1, 999);" +
       "INSERT INTO project_links (project_id, repo_id, at) VALUES (1, 10, 1), (2, 10, 1), (3, 10, 1), (4, 10, 1), (5, 10, 1), (6, 11, 1);",
   );
   return d1;
@@ -68,7 +68,6 @@ void describe("a repository's linked Projects", () => {
     assert.equal(page.next, undefined);
     const roadmap = page.projects[1];
     assert.ok(roadmap !== undefined);
-    assert.equal(roadmap.folder, "10:projects/maps");
     assert.equal(roadmap.shortDescription, "What ships when");
     assert.equal(roadmap.ownerLogin, "acme");
   });
@@ -553,7 +552,7 @@ void describe("the fakes' listedProjects (fixtures/listed-fake.ts)", () => {
     const d1 = seeded();
     const rows = d1.db
       .prepare(
-        "SELECT p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.folder, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at, " +
+        "SELECT p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at, " +
           "(SELECT json_group_array(repo_id) FROM project_links WHERE project_id = p.id) AS repos FROM projects p JOIN accounts a ON a.id = p.owner_id",
       )
       .all()

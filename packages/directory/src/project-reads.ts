@@ -17,8 +17,6 @@ export interface DirectoryProject {
   readonly closed: boolean;
   /** An organization's template (0013-project-templates.sql). */
   readonly template: boolean;
-  /** The folder it's the board of, `<repoId>:<path>`; undefined for none. */
-  readonly folder: string | undefined;
   readonly shortDescription: string | undefined;
   readonly readme: string | undefined;
   /** Its items not archived, and its fields (0011-project-facts.sql). */
@@ -38,7 +36,6 @@ interface ProjectRow {
   public: number;
   closed: number;
   template: number;
-  folder: string | null;
   short_description: string | null;
   readme: string | null;
   items: number;
@@ -48,7 +45,7 @@ interface ProjectRow {
 }
 
 const COLUMNS =
-  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.folder, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at";
+  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at";
 
 const project = (r: ProjectRow): DirectoryProject => ({
   id: r.id,
@@ -60,7 +57,6 @@ const project = (r: ProjectRow): DirectoryProject => ({
   public: r.public === 1,
   closed: r.closed === 1,
   template: r.template === 1,
-  folder: r.folder ?? undefined,
   shortDescription: r.short_description ?? undefined,
   readme: r.readme ?? undefined,
   items: r.items,
@@ -129,33 +125,6 @@ export async function projectsByIds(
     params: [...ids],
   });
   return new Map(rows.map((row) => [row.id, project(row)]));
-}
-
-/**
- * The open Project tied to folder `path` of repository `repoId` and linked to it, where the caller
- * may see it; the oldest, when there are several. Reads the repository's links (few). One subrequest.
- */
-export async function folderProject(
-  r: Reads,
-  repoId: number,
-  path: string,
-  seen: ProjectsSeen,
-): Promise<DirectoryProject | undefined> {
-  const [row] = await query<ProjectRow>(r, {
-    sql:
-      "SELECT " +
-      COLUMNS +
-      " FROM project_links l JOIN projects p ON p.id = l.project_id JOIN accounts a ON a.id = p.owner_id" +
-      " WHERE l.repo_id = ? AND p.folder = ? AND p.closed = 0 AND (p.public = 1 OR p.owner_id = ? OR p.owner_id = ?)" +
-      " ORDER BY p.id LIMIT 1",
-    params: [
-      repoId,
-      String(repoId) + ":" + path,
-      seen.viewerId ?? null,
-      seen.insideOf ?? null,
-    ],
-  });
-  return row === undefined ? undefined : project(row);
 }
 
 /** The repositories a Project is linked to, by id (linkProjectV2ToRepository). One subrequest. */

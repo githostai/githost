@@ -7222,7 +7222,6 @@ const P_PROJECT: Projects.ProjectVal = {
   template: false,
   creator: P_PERSON,
   baseRole: "none",
-  folder: null,
   createdAt: 1,
   updatedAt: 1,
 };

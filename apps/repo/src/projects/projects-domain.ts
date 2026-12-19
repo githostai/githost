@@ -147,32 +147,12 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         number,
         m,
       ),
-    folder: async (repoId, projectId, path) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        path,
-      ),
     autoAdd: async (repoId, projectId, on) =>
       ProjectItemsClient.autoAdd(
         await membershipAccess(env, seal),
         repoId,
         projectId,
         on,
-      ),
-    folderWrites: async (repoId, projectId) =>
-      ProjectItemsClient.writes(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-      ),
-    unfolder: async (repoId, projectId) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        null,
       ),
     status: async (repoId, number, m) =>
       ProjectItemsClient.status(
@@ -226,7 +206,6 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         title: p.title,
         public: p.public,
         closed: p.closedAt !== null,
-        folder: p.folder ?? undefined,
         shortDescription: p.shortDescription ?? undefined,
         readme: p.readme ?? undefined,
         template: p.template,
@@ -497,7 +476,6 @@ class ProjectDomain extends DurableObject<Env> {
             title: project.title,
             public: project.public,
             closed: false,
-            folder: undefined,
             shortDescription: project.shortDescription ?? undefined,
             readme: project.readme ?? undefined,
             template: false,
@@ -728,15 +706,6 @@ class ProjectDomain extends DurableObject<Env> {
       }
       case "DELETE /items/:itemId(\\d+)":
         return json(await ProjectsOps.deleteItem(ctx, itemId));
-      case "PUT /folder":
-        return json(
-          await ProjectsOps.setFolder(
-            ctx,
-            ProjectsParse.parseFolder(await readObject(request)),
-          ),
-        );
-      case "DELETE /folder":
-        return json(await ProjectsOps.setFolder(ctx, null));
       case "GET /views":
         return json(await ProjectsOps.views(ctx));
       case "POST /views":

@@ -4829,7 +4829,6 @@ const FAKE_PROJECT_ROW = {
   public: 1,
   closed: 0,
   template: 0,
-  folder: null,
   short_description: null,
   readme: null,
   items: 2,

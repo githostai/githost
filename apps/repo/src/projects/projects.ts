@@ -849,8 +849,6 @@ interface ProjectVal {
   readonly creator: ProjectPerson;
   /** What an organization's members may do here (GitHub's base role); a person's Project has none. */
   readonly baseRole: ProjectRole | "none";
-  /** The repository folder it's the board of, `<repoId>:<path>`; null for none. */
-  readonly folder: string | null;
   /** An organization's template, offered to start new Projects from (markProjectV2AsTemplate). */
   readonly template: boolean;
   readonly createdAt: number;

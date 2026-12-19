@@ -1576,10 +1576,6 @@ function eventShape(
     d.event === "review_thread_unresolved"
       ? { thread_id: d.threadId }
       : {}),
-    // Ours: a commit closes it by its words, and the path rule held it open (issues-closing.ts).
-    ...(d.event === "referenced" && d.heldOpen !== undefined
-      ? { held_open: d.heldOpen }
-      : {}),
     // Ours: a merge past its base's rule, what it skipped and the required checks that hadn't passed.
     ...(d.event === "merged" && d.bypass !== undefined
       ? { bypass: d.bypass }

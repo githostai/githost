@@ -103,9 +103,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 3,
     summary:
-      "deleteProjectV2 (an admin's) → Projects.ProjectView as it was; the object is emptied. Its audit log's last copies to the owner's Tenant first (1; 409 `audit-not-sent` while they haven't arrived), the Tenant (1), a folder's repository letting go of it, judged on the person's paths (1), the directory (1).",
+      "deleteProjectV2 (an admin's) → Projects.ProjectView as it was; the object is emptied. Its audit log's last copies to the owner's Tenant first (1; 409 `audit-not-sent` while they haven't arrived), the Tenant (1), the directory (1).",
   },
   {
     aspect: "projects",
@@ -124,24 +124,6 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "unlinkProjectV2FromRepository (an admin's). 204. The Tenant (1), the directory (1).",
-  },
-  {
-    aspect: "projects",
-    method: "PUT",
-    path: "/folder",
-    accepts: WRITE,
-    subrequests: 4,
-    summary:
-      "githost's own: the Project becomes the board of folder {repoId, path} (an admin's; the folder's repository takes contents:write within the person's paths, 403 else) → Projects.ProjectVal. Its items' writers are then held to the folder (the path rule). The Tenant (1), a folder's repository judging the write on the person's paths (1) when its own Repo doesn't, the new folder's Repo (1), the old one's (1), the directory (1).",
-  },
-  {
-    aspect: "projects",
-    method: "DELETE",
-    path: "/folder",
-    accepts: WRITE,
-    subrequests: 3,
-    summary:
-      "githost's own: the Project is no folder's board → Projects.ProjectVal. The Tenant (1), the old folder's Repo (1), the directory (1).",
   },
   {
     aspect: "projects",
@@ -258,9 +240,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/archive",
     accepts: WRITE,
-    subrequests: 3,
+    subrequests: 2,
     summary:
-      "Projects.ArchiveSet {items ≤ 100, archived} (a writer's): items archived, or brought back, in one write → Projects.FramedArchived, the ones it changed. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts (1).",
+      "Projects.ArchiveSet {items ≤ 100, archived} (a writer's): items archived, or brought back, in one write → Projects.FramedArchived, the ones it changed. The Tenant (1), the directory's counts (1).",
   },
   {
     aspect: "projects",
@@ -288,9 +270,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/drafts",
     accepts: WRITE,
-    subrequests: 3,
+    subrequests: 2,
     summary:
-      "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts (1).",
+      "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), the directory's counts (1).",
     // §4's figure: the items counted on the Project's row, so a draft costs the same at any size. Its
     // burn-up row (item_states and its index) is an allowance in both: 4 read, 2 written.
     rows: { read: 44, written: 17 },
@@ -384,9 +366,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/items/:itemId(\\d+)/convert",
     accepts: WRITE,
-    subrequests: 5,
+    subrequests: 4,
     summary:
-      "Projects.ItemConvert {repoId, owner, repo} (convertProjectV2DraftIssueItemToIssue; a writer's): the draft opens an issue there as the caller, and the item, its id, place and values kept, is that issue → Projects.FramedItem. 422 for an item that isn't a draft. The Tenant (1), a folder's repository judging the write (1), the Repo's POST /issues (1), its POST /project-items/:n (1), the directory's logins (1).",
+      "Projects.ItemConvert {repoId, owner, repo} (convertProjectV2DraftIssueItemToIssue; a writer's): the draft opens an issue there as the caller, and the item, its id, place and values kept, is that issue → Projects.FramedItem. 422 for an item that isn't a draft. The Tenant (1), the Repo's POST /issues (1), its POST /project-items/:n (1), the directory's logins (1).",
   },
   {
     aspect: "projects",
@@ -401,9 +383,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/items/:itemId(\\d+)",
     accepts: WRITE,
-    subrequests: 7,
+    subrequests: 6,
     summary:
-      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
+      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
     // 2 for each value set, up to all 50 in one call (MECHANISMS §4).
     rows: { read: 70, written: 102 },
@@ -413,9 +395,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/items/:itemId(\\d+)/position",
     accepts: WRITE,
-    subrequests: 2,
+    subrequests: 1,
     summary:
-      "Projects.ItemMove {after: item id | null, expect} (updateProjectV2ItemPosition; a writer's) → Projects.ChangedItem, or 409 conflict. The Tenant (1), a folder's repository judging the write on the person's paths (1).",
+      "Projects.ItemMove {after: item id | null, expect} (updateProjectV2ItemPosition; a writer's) → Projects.ChangedItem, or 409 conflict. The Tenant (1).",
   },
   {
     aspect: "projects",
@@ -424,7 +406,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4,
     summary:
-      "The item goes, with its values (a writer's). 204; from a folder's Project, 403 unless the person's paths cover its folder (the path rule). The Tenant (1), an issue's Repo forgetting the membership first (1), the directory's counts (1).",
+      "The item goes, with its values (a writer's). 204. The Tenant (1), an issue's Repo forgetting the membership first (1), the directory's counts (1).",
   },
   {
     aspect: "projects",

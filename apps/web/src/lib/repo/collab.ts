@@ -891,7 +891,6 @@ export function eventOf(
       return {
         ...base,
         commit_id: d.commitOid,
-        ...(d.heldOpen === undefined ? {} : { held_open: d.heldOpen }),
       };
     case "merged":
       return {
