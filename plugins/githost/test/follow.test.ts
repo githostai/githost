@@ -11,6 +11,7 @@ import { type Host, register, type Turn } from "../hooks/register.ts";
 const ONE = "11111111-1111-4111-8111-111111111111";
 const TWO = "22222222-2222-4222-8222-222222222222";
 const THREE = "33333333-3333-4333-8333-333333333333";
+const FOUR = "44444444-4444-4444-8444-444444444444";
 
 type Hook = (
   $: Host,
@@ -252,5 +253,19 @@ void test("a conversation opened with /clear has its own run and transcript, the
     (store.get(`transcript/${THREE} http://localhost 7`) as { ended: boolean })
       .ended,
     true,
+  );
+
+  // Ended before githost could say which run it is: what it used is kept for the next session to send,
+  // on the live run as last read, not lost.
+  id = FOUR;
+  reached = false;
+  await turn("the sixth");
+  await fire("session.end", { reason: "prompt_input_exit", sessionId: FOUR });
+  const left = store.get("unsent/run-of-another-window") as {
+    turns: Turn[];
+  };
+  assert.deepEqual(
+    left.turns.flatMap((t) => t.usage.map((u) => u.input_tokens)),
+    [9000],
   );
 });

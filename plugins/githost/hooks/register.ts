@@ -3985,10 +3985,11 @@ export async function beginHere(
 }
 
 /**
- * The session this conversation's use is reported to: the run it began itself, and otherwise, as for
- * a session a runner started, the agent's live one. Never the live one in place of its own: with the
- * agent open in two windows, that's the other window's. Undefined while githost hasn't said, so what's
- * used waits; null where there's none, as in a person's own session.
+ * The session this conversation's use is reported to: the run it began itself. With the agent open in
+ * two windows, its live one may be the other window's. The live one takes it only where this one has no
+ * run of its own: a runner started it, githost refused it one, or it ended before githost had said
+ * (session.end). The last two may be the wrong run, but use left out would be missing from the budget.
+ * Undefined while githost hasn't said, so what's used waits; null in a person's own session.
  */
 export function spentIn(
   own: string | null | undefined,
@@ -4197,15 +4198,20 @@ export function register(on: On): void {
       // Then, in the background, what an earlier session couldn't report.
       // Claude Code loads a hooks module only where $ is spelled $.noun.event(...) at each call:
       // the store's calls are made here, never `$.store` handed on.
-      void resend(
-        {
-          get: (key) => $.store.get(key),
-          keys: () => $.store.keys(),
-          delete: (key) => $.store.delete(key),
-        },
-        reporter($),
-        spentIn(ran, c),
-      ).catch(() => 0);
+      // Once this one's run is known, as what it keeps itself isn't an earlier session's.
+      void beginning
+        .then(() =>
+          resend(
+            {
+              get: (key) => $.store.get(key),
+              keys: () => $.store.keys(),
+              delete: (key) => $.store.delete(key),
+            },
+            reporter($),
+            spentIn(ran, c),
+          ),
+        )
+        .catch(() => 0);
       const session = (await $.env.get("GITHOST_SESSION")) ?? "";
       if (asks(await $.env.get("GITHOST_STATUS_REMINDER"), session)) {
         const n = new Nudge(
@@ -4350,6 +4356,9 @@ export function register(on: On): void {
   });
 
   on("session.end", async ($, e, next) => {
+    // Its run never became known: what it used is counted on the agent's live one (spentIn), or kept
+    // for the next session to send, and not lost.
+    ran ??= null;
     const clear = isObj(e) && e.reason === "clear";
     clearedAt = clear ? Date.now() : undefined;
     // Marked ended, so the next session here sends its last piece and closes it (catchUp). Only /clear
