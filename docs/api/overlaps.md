@@ -29,7 +29,9 @@ queue's `gh-readonly-queue/**` and a stopped agent's saved work (`ended/**`) don
 files ("Overlaps #11, #14 on src/geocode.ts"), and its summary lists up to 20 of them with the paths
 they share. It's made when the pull request opens, and again when
 its head or base moves and when another that it names, or that names it, comes or goes: so the first
-of two pull requests hears of the second, and once one merges the other's stops naming it. Its
+of two pull requests hears of the second, and once one merges the other's stops naming it. With more than
+100 other branches open, a check on one that hasn't been pushed to lately can go on naming a pull request
+that has merged, until its own next push: look at whether the one it names is still open. Its
 conclusion is always `neutral`. A head that overlaps nothing gets no check, unless its base's rule
 requires one named `overlaps`: then it's always there, and blocks nothing.
 
