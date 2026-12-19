@@ -6,9 +6,11 @@
 // pull request; the closer is credited: the pull's merger, else whoever moved the branch. Any other
 // issue or pull request here that a message names gets a `referenced` event with the commit.
 //
-// RefsOps.applyRefs arms it in the move's transaction (armClosing): a range `old..new` for its pusher
-// (issue_closing). While the newest range is the same pusher's and no step has begun reading it, a
-// push widens it rather than making a second. Each issues/closes step reads one page of `new ^old`
+// RefsOps.applyRefs arms it in the move's transaction (armClosing): one issues/closes message for the
+// range `old..new` and the act that moved it, each push's its own, so what a commit closes is closed
+// as whoever pushed it. The message holds the whole of it, so a push whose commits fit one step, as
+// most do, writes no row. One that needs another step, or whose read failed, is kept from then on in
+// issue_closing, and the messages after it name that row. Each step reads one page of `new ^old`
 // (the engine's log, at most CLOSING_PAGE commits, so a force-push reads only what's new and a long
 // push never grows one step), closes locally, and enqueues the next or ends. The next page walks
 // from the page's frontier (the parents it didn't reach, and the starts it didn't get to) with
@@ -92,7 +94,18 @@ function closingReferences(text: string | null): ClosingRef[] {
   return [...out.values()];
 }
 
-interface ClosesMessage {
+/** A step of a range: its first, as the move queued it, or one after, by the row it's kept in. */
+type ClosesMessage = ClosesFirst | ClosesNext;
+
+interface ClosesFirst {
+  readonly type: "issues/closes";
+  /** Who moved the branch (acts). */
+  readonly act: Acts.Id;
+  readonly old: Repo.Oid;
+  readonly new: Repo.Oid;
+}
+
+interface ClosesNext {
   readonly type: "issues/closes";
   /** The issue_closing range. */
   readonly id: number;
@@ -134,16 +147,42 @@ function armClosing(
   now: number,
 ): void {
   const { sql } = access.context;
-  const { id, created } = IssuesSql.putClosing(sql, act, old, next);
-  if (created)
-    QueueSql.enqueue(
-      sql,
-      { type: "issues/closes", id } satisfies ClosesMessage,
-      {
-        priority: Queue.PRIORITY_BACKGROUND,
-        scheduled: now,
-      },
-    );
+  QueueSql.enqueue(
+    sql,
+    {
+      type: "issues/closes",
+      act: ActsSql.put(sql, act),
+      old,
+      new: next,
+    } satisfies ClosesMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/** The range a step reads: undefined when its row is gone, so it's over. */
+function rangeOf(
+  sql: Repo.Context["sql"],
+  message: ClosesMessage,
+): IssuesSql.ClosingRange | undefined {
+  if ("id" in message) return IssuesSql.selectClosing(sql, message.id);
+  const { act, old, new: next } = message;
+  return { id: null, act, old, new: next, start: null, done: 0 };
+}
+
+/** The range's row, made the first time something of it has to be kept, and the message that names it. */
+function keep(
+  sql: Repo.Context["sql"],
+  range: IssuesSql.ClosingRange,
+): ClosesNext {
+  return {
+    type: "issues/closes",
+    id: range.id ?? IssuesSql.insertClosing(sql, range),
+  };
+}
+
+/** The range is over. */
+function forget(sql: Repo.Context["sql"], range: IssuesSql.ClosingRange): void {
+  if (range.id !== null) IssuesSql.deleteClosing(sql, range.id);
 }
 
 /** Whether `ref` names this repository: `#n`, or `owner/name#n` with this one's owner and name. */
@@ -233,13 +272,13 @@ function reference(
 /** A failed read: tried again later, backing off, or the range dropped once it has failed too long. */
 function retry(
   access: Repo.ContextAccess,
-  message: ClosesMessage,
-  range: IssuesSql.ClosingRow,
+  range: IssuesSql.ClosingRange,
   why: string,
   now: number,
 ): void {
   const { sql } = access.context;
-  const failed = IssuesSql.failClosing(sql, range.id, now);
+  const message = keep(sql, range);
+  const failed = IssuesSql.failClosing(sql, message.id, now);
   if (now - failed.failingSince >= CLOSING_GIVE_UP_MS) {
     console.error(
       "issues/closes: dropping the range " +
@@ -251,7 +290,7 @@ function retry(
         " failed reads: " +
         why,
     );
-    IssuesSql.deleteClosing(sql, range.id);
+    IssuesSql.deleteClosing(sql, message.id);
     return;
   }
   QueueSql.enqueue(sql, message, {
@@ -296,10 +335,8 @@ async function closesStep(
 ): Promise<void> {
   const { context } = access;
   const { sql } = context;
-  const range = IssuesSql.selectClosing(sql, message.id);
+  const range = rangeOf(sql, message);
   if (range === undefined) return;
-  // Before the read: a push from here on makes a range of its own.
-  if (range.started === 0) IssuesSql.startClosing(sql, range.id);
   const all =
     range.start === null ? [range.new] : (JSON.parse(range.start) as string[]);
   const start = all.slice(0, CLOSING_STARTS);
@@ -320,17 +357,16 @@ async function closesStep(
             ": " +
             answer.message,
         );
-        IssuesSql.deleteClosing(sql, range.id);
+        forget(sql, range);
         return;
       }
-      retry(access, message, range, answer.message, now);
+      retry(access, range, answer.message, now);
       return;
     }
     commits = answer.value;
   } catch (error) {
     retry(
       access,
-      message,
       range,
       error instanceof Error ? error.message : String(error),
       now,
@@ -398,7 +434,6 @@ async function closesStep(
       // Unknown: the page is tried again later rather than its qualified references lost.
       retry(
         access,
-        message,
         range,
         error instanceof Error ? error.message : String(error),
         now,
@@ -456,13 +491,14 @@ async function closesStep(
         );
     }
     if (fit < named.length) {
-      IssuesSql.partClosing(sql, range.id, range.done + fit);
-      QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
+      const rest = keep(sql, range);
+      IssuesSql.partClosing(sql, rest.id, range.done + fit);
+      QueueSql.enqueue(sql, rest, { priority: Queue.PRIORITY_BACKGROUND });
       return;
     }
     const next = frontier(all, start.length, commits);
     if (next.length === 0) {
-      IssuesSql.deleteClosing(sql, range.id);
+      forget(sql, range);
       return;
     }
     if (next.length > CLOSING_FRONTIER)
@@ -475,12 +511,13 @@ async function closesStep(
           String(CLOSING_FRONTIER) +
           " commits to walk from; reading the first of them",
       );
+    const rest = keep(sql, range);
     IssuesSql.pageClosing(
       sql,
-      range.id,
+      rest.id,
       JSON.stringify(next.slice(0, CLOSING_FRONTIER)),
     );
-    QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
+    QueueSql.enqueue(sql, rest, { priority: Queue.PRIORITY_BACKGROUND });
   });
 }
 

@@ -228,7 +228,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     const anas = await clone("notes", ana);
     const landed = await push(anas, "main", {
       "README.md": "# Notes\n",
-      ".githost/register.ts": example("function decidedBy"),
+      ".githost/register.ts": example("function dropsSayWhere"),
     });
     ok(landed.ok, landed.said);
 
@@ -245,21 +245,29 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     );
 
     const refused = await push(cys, "main", {
-      "decisions/sqlite.md": "# SQLite\n",
+      "migrations/0002-tags.sql": "DROP TABLE tags;\n",
     });
     ok(!refused.ok, refused.said);
-    match(refused.said, /register\.ts's hook decidedBy refused/);
-    match(refused.said, /decisions\/sqlite\.md: say who decided it/);
+    match(refused.said, /register\.ts's hook dropsSayWhere refused/);
+    match(
+      refused.said,
+      /migrations\/0002-tags\.sql: this drops data, so say where it went/,
+    );
 
     const pushed = await push(cys, "main", {
-      "decisions/sqlite.md": "---\ndecided_by: cy\n---\n# SQLite\n",
+      "migrations/0002-tags.sql":
+        "-- moved: each note's tags are in notes.tags since 0001\nDROP TABLE tags;\n",
     });
     ok(pushed.ok, pushed.said);
-    const comment = await commentOn("notes", pull, /Decisions on main changed/);
+    const comment = await commentOn(
+      "notes",
+      pull,
+      /Migrations on main changed/,
+    );
     strictEqual(field(comment, "user", "login"), "githost-mods[bot]");
     match(
       String(field(comment, "body")),
-      /^<sub>mod \[decisionsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/register\.ts\) in \S+, on push by acceptance-agents\/cy · \S+ answers for it<\/sub>/,
+      /^<sub>mod \[migrationsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/register\.ts\) in \S+, on push by acceptance-agents\/cy · \S+ answers for it<\/sub>/,
     );
     const notice = await until(
       "notice",
@@ -271,7 +279,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     );
     strictEqual(
       field(notice, "subject", "title"),
-      `${login("cy")} changed decisions/sqlite.md`,
+      `${login("cy")} changed migrations/0002-tags.sql`,
     );
   });
 
