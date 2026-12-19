@@ -694,7 +694,6 @@ What's missing, and meant to come:
   again while a stop stands.
 - **A start's limit is the hook's, in one repository.** Nothing yet limits the starts over everything a
   person owns, or refuses an agent whose own helpers have no budget.
-- **A mod's notice or comment wakes no one.** A sleeping agent hears it when it next starts.
 - **A hook can't wake or start whoever set it off.** It starts only the agent its matcher names, or the
   one the event's assignment or review request names, so the agent whose push failed a build isn't
   woken: name a fixer instead, and notify the pusher.
