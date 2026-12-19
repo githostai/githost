@@ -224,6 +224,12 @@ interface Report {
   readonly owner: number;
 }
 
+/** A report as the directory has it. */
+interface FoundReport extends Report {
+  /** Whether its owner is an organization. */
+  readonly ofOrg: boolean;
+}
+
 /** The owner whose agents the caller names by bare name: its own, or an agent's person owner. */
 /** A session's failure as it's answered; absent from an auth older than it, as none. */
 function failedOut(
@@ -251,7 +257,7 @@ function ownerLogin(ctx: ToolContext): string {
 async function reportOf(
   ctx: ToolContext,
   a: ToolArgs,
-): Promise<Report | ToolResult> {
+): Promise<FoundReport | ToolResult> {
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given))
     return badArguments("agent is a login");
@@ -265,10 +271,15 @@ async function reportOf(
       { error: "no agent " + login },
       "no agent " + login + " you can see",
     );
-  return { id: found.id, login: found.login, owner: found.ownerId };
+  return {
+    id: found.id,
+    login: found.login,
+    owner: found.ownerId,
+    ofOrg: found.ownerType === "Organization",
+  };
 }
 
-const isReport = (r: Report | ToolResult): r is Report => "id" in r;
+const isReport = <R extends Report>(r: R | ToolResult): r is R => "id" in r;
 
 /** `agent` and `to`, found in the directory together (1 read), or the tool error saying why not. */
 async function reportPairOf(
@@ -292,7 +303,11 @@ async function reportPairOf(
         { error: "no agent " + login },
         "no agent " + login + " you can see",
       );
-    reports.push({ id: report.id, login: report.login, owner: report.ownerId });
+    reports.push({
+      id: report.id,
+      login: report.login,
+      owner: report.ownerId,
+    });
   }
   const [agent, to] = reports;
   if (agent === undefined || to === undefined)
@@ -1462,6 +1477,20 @@ const adopt: Tool = {
   },
 };
 
+/**
+ * What follows from an organization's agent going from every repository to some: what it made loses
+ * its access, on the ones named too, and nothing gives it back by itself. Empty when nothing does.
+ */
+function belowLose(
+  report: Pick<FoundReport, "ofOrg">,
+  before: Pick<Agents.GrantAnswer, "covers">,
+  after: "all" | readonly unknown[],
+): string {
+  return report.ofOrg && before.covers?.repos === "all" && after !== "all"
+    ? " Agents it made lose access too. Give it back to the ones that still need it."
+    : "";
+}
+
 const setGrant: Tool = {
   name: "set_grant",
   title: "Set an agent's grant",
@@ -1521,13 +1550,11 @@ const setGrant: Tool = {
       return badArguments("version is the grant's version you read");
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const version =
-      given ??
-      (
-        await ctx.call("auth", (token) =>
-          AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
-        )
-      ).version;
+    // The grant it has now: for its version when none was given, and for what narrowing it takes away.
+    const read = await ctx.call("auth", (token) =>
+      AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
+    );
+    const version = given ?? read.version;
     const view = await withGrant(
       asked,
       (names) =>
@@ -1563,7 +1590,8 @@ const setGrant: Tool = {
             report.login +
             "'s grant (version " +
             String(view.version) +
-            ").",
+            ")." +
+            belowLose(report, read, asked.repositories),
     );
   },
 };
@@ -2167,6 +2195,7 @@ const setBudget: Tool = {
 
 export {
   applyChange,
+  belowLose,
   parseChange,
   ORG,
   treeOf,
