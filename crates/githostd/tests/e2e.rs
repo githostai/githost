@@ -269,7 +269,10 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         })
         .collect();
     let mut deny_write = json!([folder.join(".claude"), folder.join(".mcp.json")]);
-    deny_write.as_array_mut().unwrap().extend(shared.iter().map(|d| json!(d)));
+    deny_write
+        .as_array_mut()
+        .unwrap()
+        .extend(shared.iter().map(|d| json!(d)));
     assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], deny_write);
     // It reads its own part of githostd's folder and no more (walls.rs), and leaves the sandbox never.
     let reads = &settings["sandbox"]["filesystem"];
@@ -2024,8 +2027,9 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
         c.1 == "/api/runner/report"
             && c.2["conditions"].as_array().is_some_and(|a| {
                 a.iter().any(|w| {
-                    w.as_str()
-                        .is_some_and(|w| w.contains("acceptEdits") && w.contains("bypassPermissions"))
+                    w.as_str().is_some_and(|w| {
+                        w.contains("acceptEdits") && w.contains("bypassPermissions")
+                    })
                 })
             })
     });
@@ -2060,13 +2064,17 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
     let untrusted = |c: &(String, String, serde_json::Value)| {
         c.1 == "/api/runner/report"
             && c.2["conditions"].as_array().is_some_and(|a| {
-                a.iter().any(|w| w.as_str().is_some_and(|w| w.contains("doesn't trust")))
+                a.iter()
+                    .any(|w| w.as_str().is_some_and(|w| w.contains("doesn't trust")))
             })
     };
     let said = fake.wait_call(30, untrusted).2;
     let home = std::env::var("HOME").unwrap_or_default();
     if home.len() > 1 {
-        assert!(!said["conditions"].to_string().contains(&format!("{home}/")), "{said}");
+        assert!(
+            !said["conditions"].to_string().contains(&format!("{home}/")),
+            "{said}"
+        );
     }
     let before = fake.calls("/api/runner/report").len();
     trust(&r.home);
@@ -2074,10 +2082,17 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let reports = fake.calls("/api/runner/report");
-        if reports[before..].iter().any(|c| c.2["conditions"].is_array() && !untrusted(c)) {
+        if reports[before..]
+            .iter()
+            .any(|c| c.2["conditions"].is_array() && !untrusted(c))
+        {
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "still said: {:?}", reports.last());
+        assert!(
+            std::time::Instant::now() < deadline,
+            "still said: {:?}",
+            reports.last()
+        );
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
@@ -2542,7 +2557,11 @@ impl Contained {
         let bin = person.join(".cache/bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::os::unix::fs::symlink(claude, bin.join("claude")).unwrap();
-        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
         let child = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
             .args(["container", "--home"])
             .arg(person.join(".githostd"))
@@ -2660,16 +2679,34 @@ fn a_sleeping_agent_stopped_or_retired_keeps_the_work_of_a_clone_not_back_yet() 
         assert_eq!(a["ok"], true, "{kind}: {a}");
         let kept = a["kept"].as_array().unwrap();
         assert_eq!(kept.len(), 1, "{kind}: {a}");
-        assert_eq!((&kept[0]["repo"], &kept[0]["result"]), (&json!("work"), &json!("kept")), "{a}");
+        assert_eq!(
+            (&kept[0]["repo"], &kept[0]["result"]),
+            (&json!("work"), &json!("kept")),
+            "{a}"
+        );
         let bare = fake.bare("work");
-        let branch = git(&bare, &["for-each-ref", "--format=%(refname)", "refs/heads/ended/kim"]);
+        let branch = git(
+            &bare,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads/ended/kim",
+            ],
+        );
         assert_eq!(branch.lines().count(), 1, "{kind}: {branch}");
         for (file, text) in [("new.txt", "committed"), ("scratch.txt", "untracked")] {
-            assert_eq!(git(&bare, &["show", &format!("{branch}:{file}")]), text, "{kind}");
+            assert_eq!(
+                git(&bare, &["show", &format!("{branch}:{file}")]),
+                text,
+                "{kind}"
+            );
         }
         if kind == "retire" {
             assert!(a["reclaimed"]["bytes"].as_u64().unwrap() > 0, "{a}");
-            assert!(!folder.exists(), "a retired agent's folder goes, and nothing comes back into it");
+            assert!(
+                !folder.exists(),
+                "a retired agent's folder goes, and nothing comes back into it"
+            );
         }
         c.sleeps();
         assert_eq!(
@@ -2703,10 +2740,19 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
         let first = {
             let mut g = fake.state.0.lock().unwrap();
             g.lose_acks.clear();
-            g.calls.iter().find(|c| c.0 == "LOST" && c.1 == ack).unwrap().2.clone()
+            g.calls
+                .iter()
+                .find(|c| c.0 == "LOST" && c.1 == ack)
+                .unwrap()
+                .2
+                .clone()
         };
         let kept = first["kept"].as_array().unwrap();
-        assert_eq!((kept.len(), &kept[0]["result"]), (1, &json!("kept")), "{kind}: {first}");
+        assert_eq!(
+            (kept.len(), &kept[0]["result"]),
+            (1, &json!("kept")),
+            "{kind}: {first}"
+        );
 
         std::fs::create_dir_all(&person).unwrap();
         fake.push_job(job);
@@ -2714,10 +2760,21 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
         assert_eq!(ack_heard(&fake, "j2"), first, "{kind}");
         c.sleeps();
         let g = fake.state.0.lock().unwrap();
-        let heard = g.calls.iter().filter(|c| c.0 == "POST" && c.1 == ack).count();
+        let heard = g
+            .calls
+            .iter()
+            .filter(|c| c.0 == "POST" && c.1 == ack)
+            .count();
         assert_eq!(heard, 1, "{kind}: answered once");
         drop(g);
-        let branches = git(&fake.bare("work"), &["for-each-ref", "--format=%(refname)", "refs/heads/ended/ona"]);
+        let branches = git(
+            &fake.bare("work"),
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads/ended/ona",
+            ],
+        );
         assert_eq!(branches.lines().count(), 1, "{kind}: {branches}");
     }
 }
@@ -2749,9 +2806,20 @@ fn a_retire_cut_off_by_its_containers_stop_is_left_to_the_next_one() {
     fake.push_job(job);
     let c = Contained::start(&fake, &person);
     let a = ack_of(&fake, "j2", 60);
-    assert_eq!((&a["ok"], &a["kept"][0]["result"]), (&json!(true), &json!("kept")), "{a}");
+    assert_eq!(
+        (&a["ok"], &a["kept"][0]["result"]),
+        (&json!(true), &json!("kept")),
+        "{a}"
+    );
     let bare = fake.bare("work");
-    let branch = git(&bare, &["for-each-ref", "--format=%(refname)", "refs/heads/ended/pia"]);
+    let branch = git(
+        &bare,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/heads/ended/pia",
+        ],
+    );
     assert_eq!(branch.lines().count(), 1, "{branch}");
     for (file, text) in [("new.txt", "committed"), ("scratch.txt", "untracked")] {
         assert_eq!(git(&bare, &["show", &format!("{branch}:{file}")]), text);
@@ -2770,15 +2838,30 @@ fn a_clone_that_cant_come_back_isnt_called_kept() {
     fake.push_job(json!({ "id": "j2", "kind": "retire", "agent": { "login": "ned" }, "session": "s-ned", "by": "owner" }));
     let c = Contained::start(&fake, &person);
     half_way(&c, "ned");
-    fake.state.0.lock().unwrap().disk.retain(|n, _| !n.starts_with("pack-"));
+    fake.state
+        .0
+        .lock()
+        .unwrap()
+        .disk
+        .retain(|n, _| !n.starts_with("pack-"));
     fake.hold_disk(None);
     // At once, and not after every try: what was saved of it is gone for good.
     let a = ack_of(&fake, "j2", 30);
     assert_eq!(a["ok"], false, "{a}");
     let k = &a["kept"][0];
-    assert_eq!((&k["repo"], &k["result"]), (&json!("work"), &json!("failed")), "{a}");
-    assert!(k["notes"][0].as_str().unwrap().contains("is missing"), "{a}");
-    assert!(folder.exists(), "its folder stays: not all of its work was kept");
+    assert_eq!(
+        (&k["repo"], &k["result"]),
+        (&json!("work"), &json!("failed")),
+        "{a}"
+    );
+    assert!(
+        k["notes"][0].as_str().unwrap().contains("is missing"),
+        "{a}"
+    );
+    assert!(
+        folder.exists(),
+        "its folder stays: not all of its work was kept"
+    );
 }
 
 #[test]
@@ -2798,7 +2881,11 @@ fn an_agent_whose_own_folder_is_a_repository_wakes_with_its_files() {
     // Before its first turn, whatever became of the launch: all of it, in its own place.
     let said = |f: &str| std::fs::read_to_string(folder.join(f)).unwrap_or_default();
     assert_eq!(said("notes.txt"), "mine\n");
-    assert!(said("seen.txt").starts_with("mine\nhello\n"), "{}", said("seen.txt"));
+    assert!(
+        said("seen.txt").starts_with("mine\nhello\n"),
+        "{}",
+        said("seen.txt")
+    );
     assert!(folder.join(".git/HEAD").exists() && folder.join("work/.git/HEAD").exists());
     assert!(!folder.with_file_name("lou.from-memory").exists());
 }

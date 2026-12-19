@@ -8,8 +8,7 @@ export type Goal =
   | { text: string };
 
 /**
- * The goal in words: `atlas#12`, the issue file's name (`atlas: duplicates.md`; goalInput has the whole
- * path), or a goal said in words, cut to a line.
+ * The goal in words: `atlas#12`, or a goal said in words, cut to a line.
  */
 export function goalWords(g: Goal): string {
   if (!("repo" in g)) {
