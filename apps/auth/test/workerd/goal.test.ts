@@ -550,6 +550,7 @@ describe("an agent's goal", () => {
       plain: await rowsOf(() => turn(null)),
       rest: await rowsOf(() => rest(waiting)),
       again: await rowsOf(() => rest(waiting)),
+      idle: await rowsOf(() => rest({ version: 2, as: "idle" })),
     };
     // A plain turn reads the goal and writes nothing: what it reads is what any request here does.
     const floor = turns.plain[0];
@@ -568,6 +569,8 @@ describe("an agent's goal", () => {
       plain: [0, 0],
       rest: [2, 1],
       again: [2, 0],
+      // Its state, its rest, its home told, and the word to whoever set the goal.
+      idle: [17, 9],
     });
   });
 });

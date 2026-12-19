@@ -927,6 +927,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{nudged?: {usedTool}}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. A nudge is counted on its live session. A goal it's idle on stays so.",
+    rows: { read: 10, written: 1 },
   },
   {
     aspect: "goal",
@@ -936,6 +937,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{version, as: waiting | idle | stalled, on?, personOnly?, wakeAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "goal",

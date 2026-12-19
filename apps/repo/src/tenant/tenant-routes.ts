@@ -1145,6 +1145,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, an unanswered mention or message of the last day), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "status",

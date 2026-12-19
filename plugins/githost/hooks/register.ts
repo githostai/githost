@@ -1650,14 +1650,18 @@ export function continueOrRest(e: Ending): Verdict {
   return e.nudged || e.goal.idle ? "idle" : "continue";
 }
 
-/** The nudge, the goal quoted so it reads as the words of whoever set it. */
+/**
+ * The nudge, the goal quoted so it reads as the words of whoever set it. "Keep going" comes last: before
+ * the ways of waiting, an agent with nothing to do yet read it as an order to find some.
+ */
 export function renderNudge(goal: NonNullable<TurnEnd["goal"]>): string {
   const at = goal.url === "" ? "" : `\n(${flat(goal.url, 200)})`;
   return [
     "githost: you stopped with your goal not yet called done, and githost sees nothing pending on it. Your goal:",
     `${quoteWords(goal.sentence)}${at}`,
-    "If it's met, say so with `goal_done` and what shows it. Otherwise keep going.",
+    "If it's met, say so with `goal_done` and what shows it.",
     "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what in your status and stop. You won't be asked again about the same wait.",
+    "Otherwise, keep going.",
   ].join("\n");
 }
 
