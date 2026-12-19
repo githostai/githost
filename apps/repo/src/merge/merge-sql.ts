@@ -7,6 +7,7 @@ import migration0001 from "../../migrations/merge/0001-merge.sql";
 import migration0002 from "../../migrations/merge/0002-auto-merge-decision.sql";
 import migration0003 from "../../migrations/merge/0003-merge-base.sql";
 import issueCommits0001 from "../../migrations/issue-commits/0001-dropped.sql";
+import compute0001 from "../../migrations/merge-compute/0001-dropped.sql";
 import ownersAsked0001 from "../../migrations/owners-asked/0001-owners-asked.sql";
 import decisions0001 from "../../migrations/merge-decisions/0001-dropped.sql";
 import type * as Pulls from "../pulls/pulls.ts";
@@ -23,6 +24,8 @@ const mergeMigrations: readonly Migration[] = [
     sql: migration0002,
   },
   { aspect: "merge", version: 3, name: "merge-base", sql: migration0003 },
+  // Drops a table of this aspect's, as an aspect of its own.
+  { aspect: "merge-compute", version: 1, name: "dropped", sql: compute0001 },
   {
     aspect: "owners-asked",
     version: 1,
@@ -430,24 +433,7 @@ function rebuildOpen(sql: SqlStorage): string[] {
     .map((r) => r.baseRef);
 }
 
-// ---- the coalescing marks ----
-
-/** Mark a compute queued for `number`; whether it wasn't (the caller then enqueues merge/compute). */
-function markCompute(sql: SqlStorage, number: number, at: number): boolean {
-  return (
-    sql
-      .exec(
-        "INSERT INTO merge_compute (number, at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING number",
-        number,
-        at,
-      )
-      .toArray().length > 0
-  );
-}
-
-function clearCompute(sql: SqlStorage, number: number): void {
-  sql.exec("DELETE FROM merge_compute WHERE number = ?", number);
-}
+// ---- the coalescing mark ----
 
 /** Mark an auto-merge attempt queued for `number`; whether it wasn't. */
 function markAttempt(sql: SqlStorage, number: number, at: number): boolean {
@@ -509,8 +495,6 @@ export {
   rebuildOpen,
   selectOpenPage,
   selectOpenAfter,
-  markCompute,
-  clearCompute,
   markOwnersAsked,
   ownersAskedAt,
   markAttempt,

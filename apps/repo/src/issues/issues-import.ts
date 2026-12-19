@@ -952,10 +952,13 @@ function linked(context: Repo.Context, path: string, text: string): string {
   // Its own repository goes unnamed: only its own files are looked up.
   return IssueLinks.linkIssues(text, { repo: "", path }, (repo, to) => {
     if (repo !== "") return undefined;
-    const issue =
-      IssuesImportSql.selectPathNumber(sql, to) ??
-      IssuesImportSql.selectPathNumber(sql, to.replace(/\/[^/]*$/, ".md"));
-    return issue?.number;
+    const issue = IssuesImportSql.selectPathNumber(sql, to);
+    if (issue !== undefined) return issue.number;
+    // Only a file that's there: text that was in the issue's file names its neighbors the same way.
+    return ImportRecord.selectListed(sql, to)?.kind === "comment"
+      ? IssuesImportSql.selectPathNumber(sql, to.replace(/\/[^/]*$/, ".md"))
+          ?.number
+      : undefined;
   });
 }
 
@@ -1063,7 +1066,10 @@ async function step(
         walk.peeled,
       ),
     );
-    return { outcome: "done" };
+    // One call more finds in the file's history what the record had no word of.
+    return {
+      outcome: IssuesImportSql.lacksPast(sql, walk.number) ? "walked" : "done",
+    };
   }
   const grant = await codeGrant(context, null);
   const textAt = (commit: string) =>
@@ -1162,17 +1168,119 @@ async function step(
   });
 }
 
+/** The most of a file's commits one call reads the text of, newest first. */
+const MAX_TEXTS = 20;
+/** The most comment files one call finds the commit of by their own history. */
+const MAX_LOST = 10;
+
+/** The lines `after` has and `before` hasn't, when `before`'s all stand in it in order; else undefined. */
+function linesAdded(before: string, after: string): string | undefined {
+  const old = before.split("\n").filter((l) => l.trim() !== "");
+  const added: string[] = [];
+  let at = 0;
+  for (const line of after.split("\n"))
+    if (at < old.length && line === old[at]) at += 1;
+    else added.push(line);
+  return at === old.length ? added.join("\n").trim() : undefined;
+}
+
+/** The least two texts must share to be one comment, and the lead that has to have over any other. */
+const ALIKE = 0.5;
+const CLEARLY = 0.2;
+
+/** How alike two texts are: 2 the same, else the share of the longer one's words the other has. */
+function likeness(a: string, b: string): number {
+  if (a.trim() === b.trim()) return 2;
+  const [x, y] = [a, b].map(
+    (t) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)),
+  );
+  if (x === undefined || y === undefined) return 0;
+  const size = Math.max(x.size, y.size);
+  return size === 0 ? 0 : [...x].filter((w) => y.has(w)).length / size;
+}
+
 /**
- * What a file imported already gained since, brought into its issue (the last pass, before the files
- * go): comment files added since as comments, its front matter's changes as their events, and its text
- * walked on from where the import left it, a commit a call. The issue is the one people have used
- * since, so it stands: a field both changed differently is a conflict, answered and never
- * overwritten, and a label or an assignee the file added or took off is all that moves of those.
- * Undefined when the file has nothing new. Tells nobody, as the import.
+ * Which of `files` each of `lost` is, by text: only where each is clearly the other's best match, so
+ * nobody's name goes on words that may be someone else's. By index; the rest stay apart.
+ */
+function sameComments(
+  lost: readonly string[],
+  files: readonly string[],
+): ReadonlyMap<number, number> {
+  const scores = lost.map((a) => files.map((b) => likeness(a, b)));
+  const clear = (all: readonly number[]): number | undefined => {
+    const [best = 0, next = 0] = all.toSorted((a, b) => b - a);
+    return best >= ALIKE && best - next >= CLEARLY
+      ? all.indexOf(best)
+      : undefined;
+  };
+  const out = new Map<number, number>();
+  for (const [i, row] of scores.entries()) {
+    const f = clear(row);
+    if (f !== undefined && clear(scores.map((l) => l[f] ?? 0)) === i)
+      out.set(i, f);
+  }
+  return out;
+}
+
+/** A comment file, and the commit that added it where git has one. */
+interface Placed {
+  readonly row: ImportRecord.ListedRow;
+  readonly sha: string | null;
+  readonly name: string;
+  readonly at: number | null;
+}
+
+/**
+ * Each comment file with the commit that added it: the record's, or where it has none, the oldest in
+ * the file's own history. `commits` gains what's read.
+ */
+async function place(
+  context: Repo.Context,
+  tip: string,
+  commits: Map<string, CodeEngineCommit>,
+  rows: readonly ImportRecord.ListedRow[],
+): Promise<Placed[]> {
+  const known = rows.map(
+    (row) => [row, ...commentCommit(commits, row)] as const,
+  );
+  const own = new Map(
+    await Promise.all(
+      known
+        .filter(([, sha]) => sha === null)
+        .slice(0, MAX_LOST)
+        .map(async ([row]) => {
+          const added = (await historyOf(context, tip, row.path)).at(-1);
+          if (added !== undefined) commits.set(added.oid, added);
+          return [row.path, added?.oid ?? null] as const;
+        }),
+    ),
+  );
+  return known.map(([row, sha, name]) => {
+    const by = sha ?? own.get(row.path) ?? null;
+    const at = (by === null ? undefined : commits.get(by))?.author.at;
+    return { row, sha: by, name, at: at ?? row.added_at };
+  });
+}
+
+/**
+ * What an imported issue lacks of its file, added to it (the last pass, before the files go):
+ * - comment files added since, as comments, and text added to the file, as its writer's comment;
+ * - the front matter's changes since, each as its commit's event;
+ * - where the import found none, the closing, reopening, labels and assignments from before it, by
+ *   the commits that made them, and the closing time they give;
+ * - the author and time of a comment the import found no commit for, where one file is clearly it.
+ *
+ * What's from before the import is read once, up to the commit the import stood at (`insertPast`).
+ *
+ * It only adds. The issue is the one people have used since, so its words, title, state and parent
+ * stand wherever they differ from what the import left, and a rewrite of the file's text is never
+ * brought in: each is a conflict, answered. Undefined when there was nothing to add. Tells nobody.
  *
  * The commit the import stood at is found in the file's history by its id, or where a history push
- * changed it by its author and time. Bounds: can() 1, the histories ≤ 3, the text 1, the mapping ≤ 4,
- * the authors ≤ 2 and MAX_PUSHERS, the people ≤ 2.
+ * changed it by its author and time. Bounds: can() 1, the histories ≤ 3 and the comments' 1, theirs
+ * one by one MAX_LOST, the texts MAX_TEXTS, the mapping ≤ 4, the authors ≤ 3 and MAX_PUSHERS, the
+ * people ≤ 2.
  */
 async function update(
   access: Repo.ContextAccess,
@@ -1181,21 +1289,23 @@ async function update(
   now: number,
 ): Promise<
   | {
-      readonly outcome: "updated" | "walked";
+      readonly outcome: "updated";
       readonly conflicts: readonly Issues.ImportConflict[];
     }
   | undefined
 > {
   const { context } = access;
   const { sql } = context;
+  const { number } = walk;
   const row = ImportRecord.selectListed(sql, path);
   if (row === undefined || row.kind !== "issue" || walk.walked === null)
     return undefined;
   const tip = tipOf(context, row.branch);
-  if (tip === walk.tip) return undefined;
+  if (tip === walk.tip && !IssuesImportSql.lacksPast(sql, number))
+    return undefined;
   const own = await historyOf(context, tip, path);
-  let at = own.findIndex((c) => c.oid === walk.walked);
-  if (at < 0 && walk.tip !== null) {
+  let base = own.findIndex((c) => c.oid === walk.walked);
+  if (base < 0 && walk.tip !== null) {
     const was = (await historyOf(context, walk.tip, path)).find(
       (c) => c.oid === walk.walked,
     );
@@ -1208,56 +1318,64 @@ async function update(
             was.author.name,
             was.author.at,
           );
-    at = own.findIndex((c) => c.oid === same);
+    base = own.findIndex((c) => c.oid === same);
   }
-  const base = own[at];
   const last = own[0];
-  if (base === undefined || last === undefined)
+  if (base < 0 || last === undefined)
     return fail(
       409,
       "conflict",
       path + "'s history no longer has where its import stood",
     );
-  const comments = ImportRecord.selectComments(
-    sql,
-    path,
-    MAX_IMPORT_COMMENTS + 1,
-  );
-  if (comments.length > MAX_IMPORT_COMMENTS)
+  if (base >= MAX_TEXTS)
+    fail(413, "too-large", path + " has changed too often since its import");
+  const rows = ImportRecord.selectComments(sql, path, MAX_IMPORT_COMMENTS + 1);
+  if (rows.length > MAX_IMPORT_COMMENTS)
     fail(
       413,
       "too-large",
       path + " has more than " + String(MAX_IMPORT_COMMENTS) + " comments",
     );
-  const fresh = newComments(sql, walk.number, comments);
-  if (at === 0 && fresh.length === 0) {
-    IssuesImportSql.updateTip(sql, walk.number, base.oid, tip);
-    return undefined;
-  }
   const folder =
-    fresh.length === 0
+    rows.length === 0
       ? []
       : await historyOf(context, tip, path.replace(/\.md$/, ""));
   const commits = new Map([...own, ...folder].map((c) => [c.oid, c]));
-  const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
-    await codeGrant(context, null),
-    "blobs",
-    { commit: base.oid, paths: [path] },
+  const placed = await place(context, tip, commits, rows);
+
+  const grant = await codeGrant(context, null);
+  const read = await Promise.all(
+    own.slice(0, MAX_TEXTS).map(async (commit) => {
+      const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
+        grant,
+        "blobs",
+        { commit: commit.oid, paths: [path] },
+      );
+      if (!r.ok) return fail(503, "unavailable", "engine: " + r.message);
+      const text = r.value.files[0]?.text;
+      if (text === undefined || text === null) return undefined;
+      const title = titleIn(text);
+      return {
+        commit,
+        title,
+        front: RecordText.frontMatter(text).front,
+        body: bodyOf(text, title ?? ""),
+        since: own.indexOf(commit) < base,
+      };
+    }),
   );
-  if (!r.ok) return fail(503, "unavailable", "engine: " + r.message);
-  const before = r.value.files[0]?.text ?? "";
-  const was = RecordText.frontMatter(before).front;
-  const is = ImportRecord.frontOf(row.front);
+  // A commit that took the file away says nothing of the issue: its last text is where it stands.
+  const texts = read.filter((t) => t !== undefined);
+  const oldestFirst = texts.toReversed();
   const mapping = await mappingOf(access, tipOf(context, null));
   const placeholders = await placeholdersOf(context, commits.values(), now);
   const people = await RecordPeople.people(
     context,
     [],
-    [...ImportRecord.assigneesOf(was), ...ImportRecord.assigneesOf(is)],
+    [...new Set(texts.flatMap((t) => ImportRecord.assigneesOf(t.front)))],
   );
   const keys = ImportRecord.KEYS;
   return AuditActs.byCaller(access, { now }, () => {
-    const number = walk.number;
     // Read again inside: another call may have brought it in while this one read the engine.
     if (IssuesImportSql.selectWalk(sql, path)?.tip !== walk.tip)
       return { outcome: "updated" as const, conflicts: [] };
@@ -1269,87 +1387,182 @@ async function update(
       credited.push(c);
     };
     const conflicts: Issues.ImportConflict[] = [];
-    // The front matter's net change, by the last commit to touch the file.
-    const by = credit(last.oid, "");
-    const when = last.author.at;
-    const events: Issues.EventData[] = [];
-
-    const closedIn = (front: typeof is): boolean =>
-      list(front[keys.state.key])[0] === keys.state.closed;
-    const closes = closedIn(is);
-    const turned =
-      closes !== closedIn(was) && closes !== (issue.state === "closed");
-    // Closed or reopened on the issue since: that stands.
-    if (turned && IssuesImportSql.turnedSince(sql, number))
-      conflicts.push({ field: "state", sha: last.oid });
-    else if (turned) {
-      IssuesSql.update(sql, {
+    const comment = (by: Credited, body: string, at: number): void => {
+      const id = IssuesImportSql.insertComment(
+        sql,
         number,
-        state: closes ? "closed" : "open",
-        stateReason: closes ? "completed" : "reopened",
-        closedAt: closes ? when : null,
-        closedBy: closes ? by.actor : null,
-        updatedAt: when,
-      });
-      events.push(
-        closes
-          ? {
-              event: "closed",
-              stateReason: "completed",
-              commitOid: last.oid,
-              pull: null,
-            }
-          : { event: "reopened" },
+        by.actor,
+        by.credit !== "ghost" ? "contributor" : "none",
+        body,
+        at,
       );
-    }
+      kept("comment/" + String(id), by);
+    };
 
-    const titled = titleIn(before) ?? issue.title;
-    if (row.title !== titled && row.title !== issue.title) {
-      if (issue.title === titled) {
-        IssuesSql.update(sql, {
-          number,
-          title: row.title,
-          updatedAt: when,
-        });
-        events.push({ event: "renamed", from: titled, to: row.title });
-      } else conflicts.push({ field: "title", sha: last.oid });
-    }
+    // Told before any is added here: what a commit added to the file has the same time.
+    const fresh = newComments(sql, number, placed);
+    // What the import brought of each kind, and what people did here since, as it stands before this.
+    const had = IssuesImportSql.selectImportedEvents(sql, number);
+    const turned = IssuesImportSql.turnedSince(sql, number);
+    const unread = !IssuesImportSql.hasPast(sql, number);
+    const past = {
+      state: unread && !had.has("closed") && !had.has("reopened"),
+      labels: unread && !had.has("labeled") && !had.has("unlabeled"),
+      assignees: unread && !had.has("assigned") && !had.has("unassigned"),
+    };
+    let closed = issue.state === "closed";
+    let title = issue.title;
+    const labels = new Map(
+      issue.labels.map((l) => [l.name.toLowerCase(), l] as const),
+    );
+    const assignees = new Set(issue.assignees);
+    let closing: { readonly at: number; readonly by: Credited } | undefined;
 
-    const labelsWere = list(was["labels"]);
-    const labelsAre = list(is["labels"]);
-    const held = new Set(issue.labels.map((l) => l.name.toLowerCase()));
-    for (const name of labelsAre.filter((l) => !labelsWere.includes(l))) {
-      if (held.has(name.toLowerCase())) continue;
-      const label = labelOf(context, name, now);
-      IssuesSql.insertIssueLabel(sql, number, label.labelId);
-      events.push({ event: "labeled", label: { name, color: label.color } });
-    }
-    for (const name of labelsWere.filter((l) => !labelsAre.includes(l))) {
-      const label = issue.labels.find(
-        (l) => l.name.toLowerCase() === name.toLowerCase(),
-      );
-      if (label === undefined) continue;
-      IssuesSql.deleteIssueLabel(sql, number, label.labelId);
-      events.push({ event: "unlabeled", label: { name, color: label.color } });
-    }
-
-    const idsOf = (front: typeof is): Set<Repo.AccountId> =>
+    const closedIn = (front: (typeof texts)[number]["front"]): boolean =>
+      list(front[keys.state.key])[0] === keys.state.closed;
+    const assigned = (front: (typeof texts)[number]["front"]) =>
       new Set(
         ImportRecord.assigneesOf(front).flatMap((n) => people.account(n) ?? []),
       );
-    const [assignedWere, assignedAre] = [idsOf(was), idsOf(is)];
-    for (const id of assignedAre)
-      if (!assignedWere.has(id) && !issue.assignees.includes(id)) {
-        IssuesImportSql.insertAssignee(sql, number, id);
+    const whole = own.length <= MAX_TEXTS;
+    for (const [i, is] of oldestFirst.entries()) {
+      const was = oldestFirst[i - 1];
+      // The oldest text read is the file's first only when all were read: it changed nothing otherwise.
+      if (was === undefined && !whole) continue;
+      const by = credit(is.commit.oid, "");
+      const at = is.commit.author.at;
+      const { since } = is;
+      const events: Issues.EventData[] = [];
+
+      const closes = closedIn(is.front);
+      if (closes !== (was !== undefined && closedIn(was.front))) {
+        const event: Issues.EventData = closes
+          ? {
+              event: "closed",
+              stateReason: "completed",
+              commitOid: is.commit.oid,
+              pull: null,
+            }
+          : { event: "reopened" };
+        if (!since) {
+          if (past.state) events.push(event);
+          if (unread) closing = closes ? { at, by } : undefined;
+        } else if (closes !== closed) {
+          // Closed or reopened on the issue since: that stands.
+          if (turned) conflicts.push({ field: "state", sha: is.commit.oid });
+          else {
+            IssuesSql.update(sql, {
+              number,
+              state: closes ? "closed" : "open",
+              stateReason: closes ? "completed" : "reopened",
+              closedAt: closes ? at : null,
+              closedBy: closes ? by.actor : null,
+              updatedAt: at,
+            });
+            closed = closes;
+            closing = undefined;
+            events.push(event);
+          }
+        }
+      }
+
+      const labelsWere = list(was?.front["labels"]);
+      const labelsAre = list(is.front["labels"]);
+      for (const name of labelsAre.filter((l) => !labelsWere.includes(l))) {
+        if (!since) {
+          if (past.labels && was !== undefined)
+            events.push({ event: "labeled", label: { name, color: "ededed" } });
+          continue;
+        }
+        if (labels.has(name.toLowerCase())) continue;
+        const label = labelOf(context, name, now);
+        IssuesSql.insertIssueLabel(sql, number, label.labelId);
+        labels.set(name.toLowerCase(), label);
+        events.push({ event: "labeled", label: { name, color: label.color } });
+      }
+      for (const name of labelsWere.filter((l) => !labelsAre.includes(l))) {
+        if (!since) {
+          if (past.labels)
+            events.push({
+              event: "unlabeled",
+              label: { name, color: "ededed" },
+            });
+          continue;
+        }
+        const label = labels.get(name.toLowerCase());
+        if (label === undefined) continue;
+        IssuesSql.deleteIssueLabel(sql, number, label.labelId);
+        labels.delete(name.toLowerCase());
+        events.push({
+          event: "unlabeled",
+          label: { name, color: label.color },
+        });
+      }
+
+      const assignedWere = assigned(was?.front ?? {});
+      const assignedAre = assigned(is.front);
+      for (const id of assignedAre) {
+        if (assignedWere.has(id)) continue;
+        if (since) {
+          if (assignees.has(id)) continue;
+          IssuesImportSql.insertAssignee(sql, number, id);
+          assignees.add(id);
+        } else if (!past.assignees) continue;
         events.push({ event: "assigned", assignee: id });
       }
-    for (const id of assignedWere)
-      if (!assignedAre.has(id) && issue.assignees.includes(id)) {
-        IssuesSql.deleteAssignee(sql, number, id);
+      for (const id of assignedWere) {
+        if (assignedAre.has(id)) continue;
+        if (since) {
+          if (!assignees.has(id)) continue;
+          IssuesSql.deleteAssignee(sql, number, id);
+          assignees.delete(id);
+        } else if (!past.assignees) continue;
         events.push({ event: "unassigned", assignee: id });
       }
 
-    if (list(was[keys.parent])[0] !== list(is[keys.parent])[0]) {
+      if (since && was !== undefined) {
+        if (is.title !== null && is.title !== was.title && is.title !== title) {
+          if (title === was.title) {
+            IssuesSql.update(sql, { number, title: is.title, updatedAt: at });
+            events.push({ event: "renamed", from: title, to: is.title });
+            ({ title } = is);
+          } else conflicts.push({ field: "title", sha: is.commit.oid });
+        }
+        if (is.body !== was.body) {
+          const added = linesAdded(was.body, is.body);
+          if (added === undefined)
+            conflicts.push({ field: "body", sha: is.commit.oid });
+          else if (added !== "") comment(by, added, at);
+        }
+      }
+      for (const data of events) {
+        const id = IssuesSql.insertEvent(
+          sql,
+          number,
+          by.credit !== "ghost" ? by.actor : null,
+          data,
+          at,
+        );
+        kept("event/" + String(id), by);
+      }
+    }
+
+    // Its closing time, where the import had only its opening's to give.
+    if (
+      closing !== undefined &&
+      closed &&
+      !turned &&
+      issue.closedAt === issue.createdAt
+    )
+      IssuesImportSql.updateClosing(sql, number, closing.at, closing.by.actor);
+
+    const atBase = oldestFirst.find((t) => t.commit === own[base]);
+    const parentKey = (front: (typeof texts)[number]["front"]) =>
+      list(front[keys.parent])[0];
+    if (
+      atBase !== undefined &&
+      parentKey(atBase.front) !== parentKey(texts[0]?.front ?? {})
+    ) {
       const parent =
         row.parent === null
           ? undefined
@@ -1365,72 +1578,76 @@ async function update(
         conflicts.push({ field: "parent", sha: last.oid });
     }
 
-    for (const data of events) {
-      const id = IssuesSql.insertEvent(
-        sql,
-        number,
-        by.credit !== "ghost" ? by.actor : null,
-        data,
-        when,
-      );
-      kept("event/" + String(id), by);
+    // A comment the import found no commit for, and the file that's clearly it.
+    const lost = IssuesImportSql.selectLost(sql, number);
+    const inFolder = path.replace(/\.md$/, "/comment.md");
+    const same = sameComments(
+      lost.map((l) => l.body),
+      fresh.files.map((c) =>
+        linked(context, path, linked(context, inFolder, c.row.body)),
+      ),
+    );
+    const matched = new Set<Placed>();
+    for (const [l, f] of same) {
+      const [was, file] = [lost[l], fresh.files[f]];
+      // A file with no commit is weighed with the rest, so its comment goes to no other file.
+      if (was === undefined || file === undefined || file.sha === null)
+        continue;
+      if (file.at === null) continue;
+      matched.add(file);
+      const by = credit(file.sha, file.name);
+      const part = "comment/" + String(was.id);
+      IssuesImportSql.recredit(sql, number, part, by.actor, by);
+      IssuesImportSql.updateCommentTime(sql, was.id, file.at);
+      credited.push(by);
     }
-    for (const c of fresh) {
-      const author = credit(...commentCommit(commits, c));
-      const id = IssuesImportSql.insertComment(
-        sql,
-        number,
-        author.actor,
-        author.credit !== "ghost" ? "contributor" : "none",
-        c.body,
-        c.added_at ?? when,
-      );
-      kept("comment/" + String(id), author);
-    }
+    // A file that may be a comment it has already, or one deleted here, isn't added: it's answered.
+    const unsure = matched.size < lost.length;
+    for (const c of fresh.files.filter((f) => !matched.has(f)))
+      if (
+        c.sha === null ||
+        c.at === null ||
+        fresh.gone ||
+        (unsure && c.at <= walk.at)
+      )
+        conflicts.push({ field: "comment", sha: c.sha ?? last.oid });
+      else comment(credit(c.sha, c.name), c.row.body, c.at);
 
-    // The text walks on only from the text the import left: one edited on the issue since stands.
-    const asImported = leftBy(context, path, issue, before, walk.peeled);
-    const walks = at > 0 && asImported !== undefined;
-    if (at > 0 && asImported === undefined)
-      conflicts.push({ field: "body", sha: last.oid });
-    // The walk compares the file's own words: its links are references again once it's done.
-    if (walks && asImported !== issue.body)
-      IssuesImportSql.updateBody(sql, number, asImported, 0);
-    IssuesImportSql.updateTip(sql, number, walks ? base.oid : last.oid, tip);
-    if (walks)
-      IssuesImportSql.updateWalk(sql, number, base.oid, false, walk.peeled);
+    if (unread)
+      IssuesImportSql.insertPast(sql, number, own[base]?.oid ?? last.oid);
+    IssuesImportSql.updateTip(sql, number, last.oid, tip);
+    if (credited.length === 0 && conflicts.length === 0) return undefined;
     audit(access, number, "updated", last.oid, mapping, credited, conflicts);
-    return {
-      outcome: walks ? ("walked" as const) : ("updated" as const),
-      conflicts,
-    };
+    return { outcome: "updated" as const, conflicts };
   });
 }
 
-/** The comment files of an imported issue it has no comment from: told by each one's author and time. */
+/**
+ * The comment files of an imported issue it has no comment from: each comment it has is one file's, by
+ * the commit that added it, or by its time where a history push changed that. `gone` says a comment
+ * was deleted for good here and no file was found to be it.
+ */
 function newComments(
   sql: Repo.Context["sql"],
   number: number,
-  comments: readonly ImportRecord.ListedRow[],
-): ImportRecord.ListedRow[] {
-  const key = (at: number | null, name: string): string =>
-    String(at ?? 0) + " " + name;
-  const had = new Map<string, number>();
-  for (const c of IssuesImportSql.selectStoredCredits(sql, number)) {
-    if (!c.part.startsWith("comment/")) continue;
-    const k = key(c.at, nameIn(c.source));
-    had.set(k, (had.get(k) ?? 0) + 1);
-  }
-  return comments.filter((c) => {
-    const k = key(c.added_at, whoOf(c.added_by));
-    const n = had.get(k) ?? 0;
-    if (n > 0) had.set(k, n - 1);
-    return n === 0;
-  });
+  placed: readonly Placed[],
+): { readonly files: readonly Placed[]; readonly gone: boolean } {
+  let had = IssuesImportSql.selectStoredCredits(sql, number).filter(
+    (c) => c.part.startsWith("comment/") && c.sha !== null,
+  );
+  const without = (
+    files: readonly Placed[],
+    is: (c: IssuesImportSql.StoredCredit, file: Placed) => boolean,
+  ): readonly Placed[] =>
+    files.filter((file) => {
+      const one = had.find((c) => is(c, file));
+      had = had.filter((c) => c !== one);
+      return one === undefined;
+    });
+  const bySha = without(placed, (c, file) => c.sha === file.sha);
+  const files = without(bySha, (c, file) => c.at !== null && c.at === file.at);
+  return { files, gone: had.some((c) => c.at === null) };
 }
-
-/** The name in an identity as a commit wrote it (`name <email>`), or the whole of one with no email. */
-const nameIn = (source: string): string => source.replace(/ <[^<>]*>$/, "");
 
 /** The repository's label `name`, made when it has none. */
 const labelOf = (

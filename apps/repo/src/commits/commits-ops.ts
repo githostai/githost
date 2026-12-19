@@ -865,7 +865,12 @@ function hold(
     startedAt: now,
   };
   context.storage.transactionSync(() => {
-    if (prior !== undefined) PacksSql.takeReceive(context.sql, prior.id);
+    // Its last try's receive expired, which released the reservation: this pack would go uncounted.
+    if (
+      prior !== undefined &&
+      PacksSql.takeReceive(context.sql, prior.id) === undefined
+    )
+      fail(409, "conflict", "this took too long; try it again");
     PacksSql.insertReceive(context.sql, receive);
     QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
       context.sql,

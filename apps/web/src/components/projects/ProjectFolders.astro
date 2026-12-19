@@ -56,7 +56,7 @@ const { listed, more } = folders;
   .pf { margin-top: var(--space-6); }
   .pf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding-inline: var(--head-inset); }
   .pf-head :is(h2, p) { margin: 0; }
-  .pf .box { list-style: none; margin: 0; padding: 0; }
+  .pf .box { list-style: none; margin-block-end: 0; padding: 0; }
   .pf-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-3); align-items: start; }
   /* Outranks the one-line row's centered lead (components.css): the icon hangs on the name's line. */
   li.pf-row.box-row > :global(.octicon:first-child) { align-self: start; margin-block-start: calc((1lh - 16px) / 2); }
@@ -64,5 +64,5 @@ const { listed, more } = folders;
   .pf-name { display: inline-block; min-block-size: 24px; font-weight: var(--fw-semibold); }
   .pf-path { margin-inline-start: var(--space-2); }
   .pf-line { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  .pf-more { margin: 0; padding-inline: var(--head-inset); }
+  .pf-more { margin-block-end: 0; padding-inline: var(--head-inset); }
 </style>

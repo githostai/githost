@@ -98,6 +98,17 @@ function selectSummary(sql: SqlStorage): SummaryRow | undefined {
     .toArray()[0];
 }
 
+/** The ref generation the last pass to store was at; 0 before any. */
+function summaryGen(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ readonly gen: number }>(
+        "SELECT gen FROM record_summary WHERE id = 1",
+      )
+      .toArray()[0]?.gen ?? 0
+  );
+}
+
 /** Whether the last pass found `.githost/config` on the default branch (false before any pass). */
 function hasRecord(sql: SqlStorage): boolean {
   return (
@@ -309,6 +320,7 @@ export {
   metaSet,
   countBranches,
   selectSummary,
+  summaryGen,
   hasRecord,
   putSummary,
   replaceProjects,

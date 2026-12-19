@@ -447,6 +447,26 @@ describe("record: the tips a pass reads", () => {
     });
   });
 
+  it("stores its answer where a pass was last counted higher, as by the counter before this one", async () => {
+    const out = await withCollab(async (plain) => {
+      const access = withEngine(plain, scripted([full(A), full(B)], []));
+      const { sql } = access.context;
+      // An object from before record-tips: a summary counted at 5000, and no row of the branches moved.
+      RecordSql.putSummary(sql, true, null, 5000, T0 - 1);
+      // A pass left armed across the deploy, with no push since.
+      push(access, ZERO, A, T0);
+      RecordSql.metaSet(sql, "moved", undefined);
+      await RecordOps.compute(access, T0 + 1);
+      const first = RecordSql.selectSummary(sql);
+      push(access, A, B, T0 + 2);
+      await RecordOps.compute(access, T0 + 3);
+      return { first, second: RecordSql.selectSummary(sql) };
+    });
+    expect(out.first?.computed_at).toBe(T0 + 1);
+    expect(out.second?.computed_at).toBe(T0 + 3);
+    expect(out.second?.gen).toBeGreaterThan(5000);
+  });
+
   it("reads a project's branch the pass after it's found, however long ago it moved", async () => {
     const calls: RecordParams[] = [];
     await withCollab(async (plain) => {
@@ -598,7 +618,7 @@ describe("record: the summary a page reads", () => {
           last: commit(B, SECOND),
         },
       ],
-      branches_total: 4,
+      branches_total: 9,
     };
     const calls: RecordParams[] = [];
     const out = await withCollab(async (plain) => {
@@ -624,6 +644,8 @@ describe("record: the summary a page reads", () => {
         },
       };
       push(access, ZERO, A, T0);
+      for (const name of ["feature", "second", "third"])
+        push(access, ZERO, B, T0, "refs/heads/" + name);
       await RecordOps.compute(access, T0 + 1_500);
       return {
         root: RecordOps.summary(access, ""),
@@ -645,6 +667,7 @@ describe("record: the summary a page reads", () => {
     expect(out.root.branches).toMatchObject([
       { capped: true, aheadCapped: false, behindCapped: true },
     ]);
+    // Its own count of its branches: the engine's is of the tips it was sent.
     expect(out.root.branchesTotal).toBe(4);
     expect(out.root.branchesTruncated).toBe(true);
     expect(out.root.config).toEqual({

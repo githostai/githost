@@ -225,6 +225,7 @@ describe("an agent makes an agent", () => {
           renews: null,
           resumes: null,
           metered: false,
+          place: "computer",
         },
         Date.now(),
       );
@@ -1937,6 +1938,7 @@ describe("handing an agent on", () => {
           renews: null,
           resumes: null,
           metered: false,
+          place: "computer",
         },
         Date.now(),
       );

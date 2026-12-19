@@ -52,7 +52,7 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
       {session !== undefined && session.state !== "none" && <a class="agent-state" href={session.session ? sessionPath(agent.name, session.session) : sessionsPath(agent.name)}><StateLabel kind="session" state={session.state} size="sm" /></a>}
       {said !== null && <Time at={said.at} />}
     </p>
-    {said !== null && <WithLinks said={said} links={links}><p class="agent-words"><StatusText text={said.text} home={said.issue?.repo} links={links} /></p></WithLinks>}
+    {said !== null && <WithLinks said={said} links={links}><div class="agent-words"><StatusText text={said.text} home={said.issue?.repo} links={links} /></div></WithLinks>}
     {said === null && row.silent && agent.revoked !== true && <p class="agent-none">Hasn't said anything yet.</p>}
     {first !== undefined && (
       <div class="agent-open">
