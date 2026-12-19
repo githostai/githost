@@ -1509,9 +1509,10 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
       }
       if (a.type === "Organization") {
         const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
-        // Every page, `after` the last row's key, until one comes back empty: a page can be
-        // shorter than asked (100 at most) with more to come.
-        const all = async <T>(path: string, key: (t: T) => string) => {
+        // Every page, `after` the last row's id, until one comes back empty: a page can be
+        // shorter than asked (100 at most) with more to come. An id stays one account's or team's
+        // whatever it's called, and whether or not it's retired.
+        const all = async <T extends { id: number }>(path: string) => {
           const rows: T[] = [];
           for (let after = ""; ;) {
             const page = await c.json<T[]>(
@@ -1521,19 +1522,21 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
             const last = page.at(-1);
             if (last === undefined) return rows;
             rows.push(...page);
-            after = key(last);
+            after = String(last.id);
           }
         };
-        a.members = await all<Member>(`${org}/members`, (m) => m.login);
+        a.members = (await all<Member & { id: number }>(`${org}/members`)).map(
+          ({ id: _, ...m }) => m,
+        );
         a.teams = [];
-        for (const t of await all<{ slug: string; name: string }>(
+        for (const t of await all<{ id: number; slug: string; name: string }>(
           `${org}/teams`,
-          (t) => t.slug,
         )) {
-          const members = await all<{ login: string; role?: string }>(
-            `${org}/teams/${encodeURIComponent(t.slug)}/members`,
-            (m) => m.login,
-          );
+          const members = await all<{
+            id: number;
+            login: string;
+            role?: string;
+          }>(`${org}/teams/${encodeURIComponent(t.slug)}/members`);
           a.teams.push({
             slug: t.slug,
             name: t.name,

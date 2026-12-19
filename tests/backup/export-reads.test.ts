@@ -88,9 +88,9 @@ function answer(
       return json({ assignment: { plan: "free" } });
     case "/api/admin/orgs/acme/members":
     case "/api/admin/orgs/acme/teams/core/members":
-      return firstPage(url, [{ login: "mona" }]);
+      return firstPage(url, [{ id: 1, login: "mona" }]);
     case "/api/admin/orgs/acme/teams":
-      return firstPage(url, [{ slug: "core", name: "Core" }]);
+      return firstPage(url, [{ id: 1, slug: "core", name: "Core" }]);
     case "/api/admin/projects":
       return json([{ id: 7, owner: "mona", number: 1 }]);
     case `${PROJECT}/${EXPORT_ID}`:
