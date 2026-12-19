@@ -2295,7 +2295,7 @@ describe("POST /api/graphql refuses before any call", () => {
   it("a query too deep, too wide, or paging past 100", async () => {
     const deep =
       '{ repository(owner:"a",name:"b"){' +
-      " issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ name } } } } } } } } } } } } } }";
+      " issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ name } } } } } } } } } } } } } } } } } }";
     expect(JSON.stringify((await refusedBeforeCalls(deep)).body)).toContain(
       "MAX_DEPTH_EXCEEDED",
     );
