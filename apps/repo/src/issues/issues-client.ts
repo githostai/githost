@@ -13,6 +13,7 @@ import {
   skipOf,
 } from "../client-url.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as IssuesImportLinksSql from "./issues-import-links-sql.ts";
 import type * as Issues from "./issues.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -188,6 +189,17 @@ async function importIssue(
   });
   const status = r.status === 201 ? 201 : r.status === 202 ? 202 : 200;
   return { issue: await r.json<Issues.Val>(), status };
+}
+
+/** `POST /issues/import/links`: a page of paths to issue files made references (a repository admin). */
+async function linkImported(
+  access: CollabAccess,
+  repoId: number,
+  from: unknown,
+): Promise<IssuesImportLinksSql.Links> {
+  return (
+    await callRepo(access, repoId, "POST", "/issues/import/links", from)
+  ).json<IssuesImportLinksSql.Links>();
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
@@ -1134,6 +1146,7 @@ export {
   editIssue as edit,
   promoteItem as promote,
   importIssue,
+  linkImported,
   lockIssue as lock,
   labelIssue as label,
   unlabelIssue as unlabel,

@@ -27,6 +27,7 @@ import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as Path from "../merge-queue/merge-queue-path.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
 import * as IssuesImport from "./issues-import.ts";
+import * as IssuesImportLinks from "./issues-import-links.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as Parse from "./issues-parse.ts";
 import { ISSUES_ROUTES } from "./issues-routes.ts";
@@ -733,6 +734,11 @@ async function routeIssues(
         issue,
         outcome === "made" ? 201 : outcome === "walked" ? 202 : 200,
       );
+    }
+    case "POST /issues/import/links": {
+      const from = Parse.parseImportLinks(await readBody(request));
+      await allows(access, "members:admin");
+      return json(await IssuesImportLinks.link(access, from, now));
     }
     case "PUT /issues/:number(\\d+)/lock": {
       const lock = Parse.parseLock(await readBody(request));

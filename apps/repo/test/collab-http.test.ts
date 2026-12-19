@@ -185,6 +185,7 @@ function fakes(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
+        linkStatuses: async () => [],
         removeStatus: async (homeId, statusId, from) => {
           calls.push(
             `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}`,

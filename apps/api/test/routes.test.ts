@@ -1661,6 +1661,12 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     { path: "issues/fix-it.md" },
   ],
   [
+    "POST",
+    R_ + "/issues/import/links",
+    PIN_ + "/issues/import/links",
+    {},
+  ],
+  [
     "PUT",
     R_ + "/issues/:number/lock",
     PIN_ + "/issues/1/lock",
@@ -5576,6 +5582,8 @@ describe("each route's subrequest bound", () => {
         3 + Issues.BOUNDS.getParent,
       "POST /api/v3/repos/:owner/:repo/issues/import":
         3 + Issues.BOUNDS.importIssue,
+      "POST /api/v3/repos/:owner/:repo/issues/import/links":
+        3 + Issues.BOUNDS.linkImported,
       "PUT /api/v3/repos/:owner/:repo/issues/:number/lock":
         3 + Issues.BOUNDS.lockIssue,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/lock":
