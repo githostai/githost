@@ -14,6 +14,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ICONS } from "../components/icons";
 import { lookOf } from "../components/states";
+import { agentWord } from "../lib/account/agent-state";
 import type { SessionTick } from "../lib/account/sessions";
 import type { TranscriptRows } from "../lib/account/transcript-view";
 import { critter } from "../lib/critters";
@@ -672,16 +673,25 @@ export default function Transcript(p: Props) {
     // One loop for the page's life: it reads the session's first state, and stops itself once the session has ended.
   }, []);
 
-  // The page's header names the state too (server-rendered StateLabel #ss-state): keep it true.
+  // The page names the state too, server-rendered: the agent's header for its current session
+  // (#ah-state, in the agent's own words), the session's head for any other (#ss-state). Keep it true.
   const firstState = useRef(p.state);
   useEffect(() => {
     if (state === firstState.current) return;
     firstState.current = state;
-    const label = document.getElementById("ss-state");
+    const own = document.getElementById("ss-state");
+    const label = own ?? document.getElementById("ah-state");
     if (label === null) return;
-    const l = lookOf(state, "session");
+    const said = own !== null ? { state } : agentWord(state);
+    const l = lookOf(said.state, "session");
     label.className = label.className.replace(/label-\w+/, `label-${l.v}`);
-    label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${l.word ?? state}`;
+    label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${said.label ?? l.word ?? state}`;
+    if (own !== null) return;
+    // What the header said beside the old state (since when, on what, Wake) was that state's.
+    for (const x of label.closest(".ah-state")?.children ?? [])
+      if (!x.contains(label)) (x as HTMLElement).hidden = true;
+    const wake = document.querySelector<HTMLElement>(".ah-wake");
+    if (wake !== null) wake.hidden = state !== "asleep";
   }, [state]);
 
   // Where the page after this one starts, and when this one's last row was: an act between the two
