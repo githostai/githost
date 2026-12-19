@@ -1,9 +1,10 @@
 // Home's spend (MECHANISMS.md "Home", read 2). Each agent's own running total arrives on its listing
-// row (account/spend's own); every STEP_MS one listing/spend message adds what arrived since to the
-// quarter hour of the agent, each agent above it, and the team, once per row however many below it
-// spent. Each row keeps its last nine days (spend-sql.ts), so once the day turns the step also rolls
-// forward the rows it didn't add to. GET /agents/spend sums a reader's days from the team's row and
-// each lead's.
+// row (account/spend's own). One listing/spend message adds what arrived since the last to the quarter
+// hour of the agent, each agent above it, and the team, once per row however many below it spent. It
+// runs at once for the team's first spend in a quarter hour, so a day's first shows straight away in
+// every time zone, and every STEP_MS for the rest. Each row keeps its last nine days (spend-sql.ts), so
+// once the day turns the step also rolls forward the rows it didn't add to. GET /agents/spend sums a
+// reader's days from the team's row and each lead's.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
@@ -16,7 +17,7 @@ import * as ListingOps from "./listing-ops.ts";
 import * as ListingSql from "./listing-sql.ts";
 import * as SpendSql from "./spend-sql.ts";
 
-/** How often the step runs while anything was spent. */
+/** How often the step runs while anything is spent, after the first of a quarter hour. */
 const STEP_MS = 5 * 60_000;
 /** Listing rows one step adds up; more queue the next at once. */
 const STEP_ROWS = 100;
@@ -45,16 +46,31 @@ interface SpendStepMessage {
   readonly type: "listing/spend";
 }
 
-/** Something was spent: the step runs at the next STEP_MS. In the transaction of the row. */
+/**
+ * Something was spent: the step runs now if the team has nothing in this quarter hour yet, else at the
+ * next STEP_MS. In the transaction of the row. 1 row read.
+ */
 function heard(context: Tenant.Context, now: number): void {
   QueueSql.ensure<SpendStepMessage>(
     context.sql,
     { type: "listing/spend" },
     {
       priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Math.ceil((now + 1) / STEP_MS) * STEP_MS,
+      scheduled: spentThisQuarter(context.sql, now)
+        ? Math.ceil((now + 1) / STEP_MS) * STEP_MS
+        : now,
     },
   );
+}
+
+/** Whether the team's row has anything in the quarter hour of `now`. */
+function spentThisQuarter(sql: SqlStorage, now: number): boolean {
+  const days = SpendSql.daysOf(
+    SpendSql.team(SpendSql.total(sql), SpendSql.dayOf(now)),
+  );
+  const today = days.find((d) => d.day === SpendSql.dayOf(now));
+  const quarter = Math.floor((now % SpendSql.DAY_MS) / SpendSql.QUARTER_MS);
+  return (today?.quarters[quarter] ?? 0) > 0;
 }
 
 /** The listing/spend message: rows only, no calls. */
