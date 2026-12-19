@@ -320,6 +320,12 @@ export interface Waiting {
   readonly href: string;
 }
 
+/** What waitingOnYou read: its lines, and whether the read stopped at its size (so there may be more). */
+export interface WaitingRead {
+  readonly items: readonly Waiting[];
+  readonly full: boolean;
+}
+
 /** The open pull requests read for those your agents have waiting on you, longest waiting first. */
 const WAITING_READ = 30;
 
@@ -332,9 +338,9 @@ const WAITING_READ = 30;
 export async function waitingOnYou(
   s: Services,
   owners: ReadonlySet<string>,
-): Promise<readonly Waiting[] | null> {
+): Promise<WaitingRead | null> {
   const viewer = s.viewerId;
-  if (viewer === null) return [];
+  if (viewer === null) return { items: [], full: false };
   const open = await readReviews(s, {
     filter: "all",
     state: "open",
@@ -359,7 +365,7 @@ export async function waitingOnYou(
       .map((e) => e.authorId)
       .filter((id) => isYours(who(id).agent_owner?.login, owners)),
   );
-  return entries.flatMap((e): Waiting[] => {
+  const items = entries.flatMap((e): Waiting[] => {
     const kind = readyFor(e, viewer, answersFor);
     const name = repo(e.repoId);
     if (kind === null || name === undefined) return [];
@@ -382,6 +388,10 @@ export async function waitingOnYou(
       },
     ];
   });
+  return {
+    items,
+    full: open.reviews.length >= WAITING_READ || open.cursor !== null,
+  };
 }
 
 /** One reply of the viewer's to an agent: what they wrote, and when. */
