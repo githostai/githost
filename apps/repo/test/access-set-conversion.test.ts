@@ -148,7 +148,7 @@ async function madeUp(
   );
 }
 
-const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
+const SEEDS = Array.from({ length: 80 }, (_, i) => i + 1);
 
 describe("what agents hold once each has rows of its own", () => {
   it("is what they had, never more, and nothing where that wasn't known", async () => {

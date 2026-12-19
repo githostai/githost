@@ -197,14 +197,14 @@ function fill(
           who,
         );
     for (const repo of REPOS) {
-      const given = chance(agent ? 0.35 : 0.5);
+      const given = chance(agent ? 0.6 : 0.5);
       if (given)
         run(
           "INSERT INTO access (repo_id, account_id, role, refs, paths, giver_root) VALUES (?, ?, ?, ?, ?, ?)",
           repo,
           who,
           pick(ROLES),
-          chance(0.3) ? pick(['["docs/*"]', '["main"]']) : null,
+          chance(0.6) ? pick(['["docs/*"]', '["main"]']) : null,
           chance(0.1) ? '["docs/"]' : null,
           agent && chance(0.5) ? pick(AGENTS) : null,
         );

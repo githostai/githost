@@ -13592,6 +13592,11 @@ describe("an agent an agent made", () => {
       env.TenantDomain.getByName(home),
       (_: TenantDomain, state: DurableObjectState) => {
         state.storage.sql.exec(
+          "INSERT INTO sources (account_id, source_id, role) VALUES (?, ?, NULL)",
+          A.agent,
+          A.org,
+        );
+        state.storage.sql.exec(
           "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) VALUES (?, ?, ?, 'write')",
           A.agent,
           REPOS.orgRepo,
