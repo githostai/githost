@@ -55,8 +55,9 @@ each in one call, with `totalCount` from one more call only when the page isn't 
 `assignedActors` on issues and pull requests; `Issue.parent`, `subIssues`, `subIssuesSummary`, `blockedBy` and
 `blocking`, from one read of the issue's links (each issue's number, title and state; more of one loads it). Those in
 other repositories are read there as the caller, together for the whole request: at most 4 other repositories in
-at most 9 calls, which a query with any of these fields plans for. One the caller can't open, or past those, is left out of `nodes`;
-`blockedBy` and `blocking` still count it in `totalCount`, and `subIssues` doesn't;
+at most 9 calls, which a query with any of these fields plans for. One the caller can't open is left out of `nodes`;
+`blockedBy` and `blocking` still count it in `totalCount`, and `subIssues` doesn't. One past what the request reads is left
+out of `nodes` and counted in every `totalCount`, so a total above the nodes says there's more; a `parent` past it is null with an error of its own;
 `Issue.issueType` with the issue, and `issueTypeId` on `createIssue` and `updateIssue`, and
 `updateIssueIssueType` (an `IssueType` id names its organization and the type there, so another
 owner's is NOT_FOUND); and `updateIssue`, `updateIssueComment`,

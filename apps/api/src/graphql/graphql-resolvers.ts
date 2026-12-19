@@ -1613,24 +1613,33 @@ class IssueNode extends Conversation {
   /**
    * Its parent, as a link shows it (issueFamily); the rest of it loads only when asked. One in
    * another repository is read there as the caller (linksElsewhere): null when they can't open it, or
-   * its end doesn't list this issue.
+   * its end doesn't list this issue. One past what the request reads is an error on this field alone.
    */
   async parent(): Promise<IssueNode | null> {
     const f = await this.family();
     if (f.parent !== null) return headNode(this.ctx, this.scope, f.parent);
     if (f.parentElsewhere === null) return null;
     const p = await this.ctx.data.elsewhere(f.parentElsewhere, this.key());
+    if (p === "unread")
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "#" +
+          String(this.number) +
+          "'s parent is in another repository, and this request already reads as many as one may: ask for it by itself.",
+      );
     return p === null ? null : headNode(this.ctx, p.scope, p.issue);
   }
   /**
    * Its sub-issues in their order, as links show them: at most 100, in the one family read. Those in
    * other repositories are read there as the caller (linksElsewhere), and left out where they can't
-   * open them or that end names another parent.
+   * open them or that end names another parent. Those past what the request reads are left out too,
+   * and stay in `totalCount`.
    */
   async subIssues(a: PageArgs): Promise<Connection<IssueNode>> {
     const f = await this.family();
     const here = new Map(f.subIssues.map((h) => [h.number, h]));
     const me = this.key();
+    let unread = 0;
     const all = await Promise.all(
       f.subIssueOrder.map(
         async ({ repoId, number }): Promise<readonly IssueNode[]> => {
@@ -1639,6 +1648,10 @@ class IssueNode extends Conversation {
             return h === undefined ? [] : [headNode(this.ctx, this.scope, h)];
           }
           const found = await this.ctx.data.elsewhere({ repoId, number });
+          if (found === "unread") {
+            unread += 1;
+            return [];
+          }
           const parent = found?.issue.parentElsewhere;
           return found !== null &&
             parent?.repoId === me.repoId &&
@@ -1653,7 +1666,7 @@ class IssueNode extends Conversation {
       { items, next: null },
       cursorAfter(a.after),
       wanted(a),
-      items.length,
+      items.length + unread,
       (n) => n,
     );
   }
@@ -1669,8 +1682,8 @@ class IssueNode extends Conversation {
   }
   /**
    * What blocks it, as links show them: at most 50, in the one family read. Those in other
-   * repositories are read there as the caller (linksElsewhere). One they can't open is left out of the
-   * nodes and stays in `totalCount`, as in issueDependenciesSummary.
+   * repositories are read there as the caller (linksElsewhere). One they can't open, or past what
+   * the request reads, is left out of the nodes and stays in `totalCount`, as in issueDependenciesSummary.
    */
   async blockedBy(
     a: PageArgs & DependencyOrder,
@@ -1702,7 +1715,9 @@ class IssueNode extends Conversation {
     const others = await Promise.all(
       away.map(async ({ addedAt, ...to }) => {
         const l = await this.ctx.data.elsewhere(to);
-        return l === null ? [] : [{ ...l.issue, addedAt, scope: l.scope }];
+        return l === null || l === "unread"
+          ? []
+          : [{ ...l.issue, addedAt, scope: l.scope }];
       }),
     );
     const items = [

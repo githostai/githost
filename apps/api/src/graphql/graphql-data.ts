@@ -82,11 +82,14 @@ interface GraphqlLinked {
   readonly issue: Issues.Val;
 }
 
+/** A link's issue; null for one the caller can't open, or `unread` past what one request reads. */
+type GraphqlLinkRead = GraphqlLinked | "unread" | null;
+
 /** A link to read: an issue elsewhere, and for a parent the sub-issue its end must list. */
 interface GraphqlLink {
   readonly to: Issues.Elsewhere;
   readonly parentOf: Issues.Elsewhere | null;
-  readonly answer: (found: GraphqlLinked | null) => void;
+  readonly answer: (found: GraphqlLinkRead) => void;
   readonly fail: (error: unknown) => void;
 }
 
@@ -278,7 +281,7 @@ class GraphqlData {
   private readonly ownerRepoPages = new Memo<Directory.ListReposAnswer>();
   /** The repositories the request can show: those it opened, and others its issues' links reached. */
   private readonly reached = new Map<number, GraphqlRepo>();
-  private readonly linkReads = new Memo<GraphqlLinked | null>();
+  private readonly linkReads = new Memo<GraphqlLinkRead>();
   /** Links asked and not yet read, and whether a read of them is on its way. */
   private waiting: GraphqlLink[] = [];
   private gathering = false;
@@ -661,7 +664,7 @@ class GraphqlData {
 
   /**
    * `linksElsewhere` source: the issue a link names in another repository, read there as the caller;
-   * null when they can't read it, or it's past what one request reads. `parentOf` asks for it as that
+   * null when they can't read it, `unread` when it's past what one request reads. `parentOf` asks for it as that
    * issue's parent, which it is only while its own end lists it. The links a request's issues name
    * are read together: at most MAX_OTHER_REPOS other repositories and LINKS_ELSEWHERE calls for the
    * whole request, whatever its depth. Each batch reads its new repositories' entries (1) and names
@@ -670,7 +673,7 @@ class GraphqlData {
   elsewhere(
     to: Issues.Elsewhere,
     parentOf: Issues.Elsewhere | null = null,
-  ): Promise<GraphqlLinked | null> {
+  ): Promise<GraphqlLinkRead> {
     return this.linkReads.once(
       "link " + JSON.stringify([to.repoId, to.number, parentOf]),
       () =>
@@ -705,11 +708,13 @@ class GraphqlData {
 
   private async readLinks(
     links: readonly GraphqlLink[],
-  ): Promise<readonly (GraphqlLinked | null)[]> {
+  ): Promise<readonly GraphqlLinkRead[]> {
     const { collab } = this.deps;
     const keyOf = (l: Pick<GraphqlLink, "to" | "parentOf">): string =>
       JSON.stringify([l.to.repoId, l.to.number, l.parentOf]);
     const found = new Map<string, Issues.Val>();
+    /** The links whose read was made, whatever it answered. */
+    const asked = new Set<string>();
     // What to read, parents first: each is one issue, and the way up.
     const reads: {
       readonly repoId: number;
@@ -723,6 +728,7 @@ class GraphqlData {
         reads.push({
           repoId: to.repoId,
           read: async () => {
+            asked.add(keyOf({ to, parentOf }));
             const parent = await readable(
               IssuesClient.subIssueOf(collab, to.repoId, to.number, parentOf),
             );
@@ -736,6 +742,8 @@ class GraphqlData {
         reads.push({
           repoId,
           read: async () => {
+            for (const number of some)
+              asked.add(keyOf({ to: { repoId, number }, parentOf: null }));
             const list = await readable(
               IssuesClient.list(collab, repoId, {
                 numbers: some,
@@ -786,9 +794,10 @@ class GraphqlData {
     return links.map((l) => {
       const scope = this.reached.get(l.to.repoId);
       const issue = found.get(keyOf(l));
-      return scope === undefined || issue === undefined
-        ? null
-        : { scope, issue };
+      if (scope !== undefined && issue !== undefined) return { scope, issue };
+      // Not read: past the request's calls or repositories, and not in one it already couldn't open.
+      const hidden = this.othersAsked.has(l.to.repoId) && scope === undefined;
+      return asked.has(keyOf(l)) || hidden ? null : "unread";
     });
   }
 

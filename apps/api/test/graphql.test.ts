@@ -2741,6 +2741,78 @@ describe("links to issues in other repositories", () => {
     expect(linkCalls(w).entries).toEqual([]);
   });
 
+  it("answers what it could read of links to more repositories than one request reads, and counts the rest", async () => {
+    const many = [601, 603, 604, 605, 606];
+    const links = many.map((id, i) => at(id, 1, 100 - i));
+    const w = linkWorld(
+      {
+        "501#1": {
+          subIssueOrder: many.map((repoId) => ({ repoId, number: 1 })),
+          away: { blockedBy: links, blocking: [] },
+        },
+      },
+      Object.fromEntries(
+        many.map((id) => [String(id) + "#1", { repoId: PIN.id, number: 1 }]),
+      ),
+    );
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { title subIssues(first: 10) { totalCount nodes { title } } blockedBy(first: 10) { totalCount nodes { title } } } } }',
+    );
+    const read = {
+      totalCount: 5,
+      nodes: [601, 603, 604, 605].map((id) => ({ title: String(id) + "#1" })),
+    };
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issue: { title: ISSUE.title, subIssues: read, blockedBy: read },
+        },
+      },
+      errors: [],
+    });
+    bounded(r);
+    expect(linkCalls(w).repos.size).toBe(4);
+  });
+
+  it("fails only the parent past what the request reads, and says so", async () => {
+    const many = [603, 604, 605, 606];
+    const w = linkWorld({
+      "501#1": {
+        parentElsewhere: { repoId: 601, number: 9 },
+        away: {
+          blockedBy: many.map((id) => at(id, 1, 1)),
+          blocking: [],
+        },
+      },
+      "601#9": {
+        subIssueOrder: [{ repoId: PIN.id, number: 1 }],
+        parentElsewhere: { repoId: 606, number: 9 },
+      },
+    });
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { blockedBy(first: 10) { totalCount } parent { title parent { title } } } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issue: {
+            blockedBy: { totalCount: 4 },
+            parent: { title: "601#9", parent: null },
+          },
+        },
+      },
+      errors: [
+        expect.objectContaining({
+          type: "UNPROCESSABLE",
+          message: expect.stringContaining("ask for it by itself"),
+        }),
+      ],
+    });
+    bounded(r);
+  });
+
   it("reads 100 links into a repository in one list, and three levels of links within the request's calls, in at most 4 other repositories", async () => {
     const up = (repoId: number, number: number) => ({ repoId, number });
     const w = linkWorld(
