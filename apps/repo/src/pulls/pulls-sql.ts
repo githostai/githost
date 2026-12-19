@@ -27,6 +27,7 @@ import migration0014 from "../../migrations/pulls/0014-head-kept.sql";
 import migration0015 from "../../migrations/pulls/0015-base-oid.sql";
 import via0001 from "../../migrations/review-via/0001-via.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
+import decisions0001 from "../../migrations/pulls-decisions/0001-dropped.sql";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -58,6 +59,13 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 15, name: "base-oid", sql: migration0015 },
   // Columns of reviews and review_comments: an aspect of its own, after the tables it adds to.
   { aspect: "review-via", version: 1, name: "via", sql: via0001 },
+  // Drops a column of this aspect's table: an aspect of its own, after the table it changes.
+  {
+    aspect: "pulls-decisions",
+    version: 1,
+    name: "dropped",
+    sql: decisions0001,
+  },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -121,7 +129,6 @@ type ReviewRow = {
   readonly revision: number;
   readonly commitOid: string;
   readonly teams: string;
-  readonly delegatedBy: string;
   readonly submittedAt: number;
   readonly version: number;
   readonly reach: string | null;
@@ -130,7 +137,7 @@ type ReviewRow = {
 const REVIEW_COLUMNS =
   "review_id AS reviewId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, state, body, revision, commit_oid AS commitOid, teams, " +
-  "delegated_by AS delegatedBy, submitted_at AS submittedAt, version, reach";
+  "submitted_at AS submittedAt, version, reach";
 
 type ReviewCommentRow = {
   readonly commentId: number;
@@ -296,7 +303,6 @@ function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
     commitOid: row.commitOid,
     revision: row.revision > 0 ? row.revision : null,
     submittedAt: row.submittedAt,
-    delegatedBy: numbersIn(row.delegatedBy),
     version: String(row.version),
     ...reachField(row.reach),
   };
@@ -1217,8 +1223,6 @@ type ReviewInsert = {
   readonly teams: readonly number[];
   /** The act that gives it: whose side it's on, and what its giver could do. */
   readonly act: Acts.Def;
-  /** Who delegated it, when it was given through a decision. */
-  readonly delegatedBy: readonly Repo.AccountId[];
   readonly at: Repo.Millis;
   /** As judged (IssuesReach.storedReach). */
   readonly reach: string | null;
@@ -1228,8 +1232,8 @@ function insertReview(sql: SqlStorage, review: ReviewInsert): void {
   sql
     .exec(
       "INSERT INTO reviews (review_id, number, author_id, author_owner_id, author_via, author_via_app, author_relation, state, body, " +
-        "revision, commit_oid, teams, delegated_by, act, submitted_at, updated_at, reach) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING review_id",
+        "revision, commit_oid, teams, act, submitted_at, updated_at, reach) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING review_id",
       review.reviewId,
       review.number,
       review.author.accountId,
@@ -1242,7 +1246,6 @@ function insertReview(sql: SqlStorage, review: ReviewInsert): void {
       review.revision,
       review.commitOid,
       JSON.stringify(review.teams),
-      JSON.stringify(review.delegatedBy),
       ActsSql.put(sql, review.act),
       review.at,
       review.at,
@@ -1280,7 +1283,7 @@ function selectReviewerVerdicts(
       "SELECT " +
         "r.review_id AS reviewId, r.number, r.author_id AS authorId, r.author_owner_id AS authorOwnerId, " +
         "r.author_via AS authorVia, r.author_via_app AS authorViaApp, r.author_relation AS authorRelation, r.state, r.body, r.revision, r.commit_oid AS commitOid, r.teams, " +
-        "r.delegated_by AS delegatedBy, r.submitted_at AS submittedAt, r.version, r.reach" +
+        "r.submitted_at AS submittedAt, r.version, r.reach" +
         " FROM review_verdicts v JOIN reviews r ON r.review_id = v.review_id " +
         "WHERE v.number = ? ORDER BY v.review_id DESC LIMIT ?",
       number,

@@ -344,7 +344,6 @@ const COLLAB_FIXTURES = {
       commitOid: HEAD,
       revision: 1,
       submittedAt: 0,
-      delegatedBy: [],
       version: "1",
     },
     match: ["state", "commitOid"],

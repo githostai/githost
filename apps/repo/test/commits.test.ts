@@ -928,7 +928,7 @@ describe("POST /commits", () => {
     // The notes set off the `push` hook and a run, as the first commit did its run.
     expect(out.pushers).toEqual([[OWNER, "writer"]]);
     expect(out.runs).toBe(2);
-    // Who pushed the commit, as a decision's page reads it.
+    // Who pushed the commit, as its page reads it.
     expect(out.push).toEqual({ agentId: OWNER, login: "octo" });
   });
 
