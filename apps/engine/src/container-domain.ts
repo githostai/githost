@@ -426,8 +426,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         method: request.method,
         headers,
         body: request.body,
-        // @ts-expect-error: workerd's RequestInit takes duplex for a streamed body, as Node's does.
-        duplex: "half",
+        // A streamed body needs duplex, which workerd's own type for this leaves out.
+        ...(request.body !== null ? { duplex: "half" } : {}),
       },
     );
     return await standIn.egress(host, out);

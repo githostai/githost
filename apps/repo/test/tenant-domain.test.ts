@@ -310,10 +310,18 @@ function created(
   };
 }
 
+/** An event the Tenant can't read: a type it doesn't know, or one it does with fields missing. */
+interface Unreadable {
+  readonly type: "repo/from-a-newer-deploy" | "repo/facts" | "account/grant";
+  readonly seq: number;
+  readonly at: number;
+  readonly accountId?: number;
+}
+
 async function deliver(
   object: string,
   stream: Ingest.StreamRef,
-  events: readonly Ingest.StreamEvent[],
+  events: readonly (Ingest.StreamEvent | Unreadable)[],
 ): Promise<unknown> {
   const caller =
     stream.kind === "repo" ? repoSvc("replication") : auth("replication");
@@ -1175,12 +1183,11 @@ describe("ingest", () => {
     // A type this deploy can't classify — a newer producer's event. parseEvent returns null for it.
     // It might narrow someone's authority (an account/grant, revoke, retire or delete we can't read),
     // so the stream stops here rather than acking past it and leaving the old, wider authority standing.
-    const unreadable = (seq: number): Ingest.StreamEvent =>
-      ({
-        type: "repo/from-a-newer-deploy",
-        seq,
-        at: 0,
-      }) as unknown as Ingest.StreamEvent;
+    const unreadable = (seq: number): Unreadable => ({
+      type: "repo/from-a-newer-deploy",
+      seq,
+      at: 0,
+    });
     // seq 2 applies and is acked; seq 3 is unreadable, so seq 4 is never reached.
     expect(
       await deliver(t, stream, [
@@ -1224,11 +1231,14 @@ describe("ingest", () => {
     // A known type that isn't an authority one, but malformed (no repoId): parseEvent returns null.
     // It can't narrow anyone's authority, so it's refused and the change behind it still applies —
     // nothing (a revoke, say) waits on it.
-    const badFacts = (seq: number): Ingest.StreamEvent =>
-      ({ type: "repo/facts", seq, at: 0 }) as unknown as Ingest.StreamEvent;
-    expect(await deliver(t, stream, [badFacts(2), renamed(3, "kiosk-3")])).toEqual(
-      { acked: 3, refused: [2] },
-    );
+    const badFacts = (seq: number): Unreadable => ({
+      type: "repo/facts",
+      seq,
+      at: 0,
+    });
+    expect(
+      await deliver(t, stream, [badFacts(2), renamed(3, "kiosk-3")]),
+    ).toEqual({ acked: 3, refused: [2] });
     // seq 3 applied: the change wasn't held behind the malformed event.
     expect(
       await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
@@ -1246,13 +1256,12 @@ describe("ingest", () => {
     // A grant we can't read, but whose agent id we can (account/grant carries accountId): the agent is
     // denied (its grant reads as none until one applies) and the stream carries on, rather than stalling
     // everything behind it. buildWorld left A.agent acked at 2.
-    const badGrant = (seq: number): Ingest.StreamEvent =>
-      ({
-        type: "account/grant",
-        seq,
-        at: 0,
-        accountId: A.agent,
-      }) as unknown as Ingest.StreamEvent;
+    const badGrant = (seq: number): Unreadable => ({
+      type: "account/grant",
+      seq,
+      at: 0,
+      accountId: A.agent,
+    });
     const profile = (seq: number): Ingest.StreamEvent => ({
       type: "account/profile",
       seq,
