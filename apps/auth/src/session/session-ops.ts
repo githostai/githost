@@ -6143,7 +6143,7 @@ async function beginOnMachine(
     (open !== undefined && same(open)
       ? MachineSql.selectSessionMachine(context.sql, asked.accountId, open.id)
           ?.askedId
-      : null) ?? MachineOps.askedOf(access, asked);
+      : undefined) ?? MachineOps.askedOf(access, asked);
   const transcripts = await MachineOps.askPerson(
     access,
     asked,
