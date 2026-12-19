@@ -140,6 +140,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...WikiIndexSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
+  ...PacksSql.rootsLogMigrations,
   ...RefsSql.migrations,
   ...ProtectionSql.migrations,
   ...IssuesSql.migrations,
