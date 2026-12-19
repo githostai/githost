@@ -274,6 +274,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/transcripts/rescan",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Where an agent's rescan of its stored transcripts stands, starting nothing (an agent as `owner%2Fname`, a retired one too; scripts/rescan-transcripts.ts --status). After the caller and auth's site-admin (1): the agent on the directory's primary (1), its Account's GET /transcripts/rescan with S(api, transcript-rescan) for the caller (1). 200 {startedAt, doneAt, session, at, redacted, ended}, or null when it has had none; 404 for no such agent.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/transcripts/rescan",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{again?}: a rescan of an agent's stored transcripts for githost credentials (an agent as `owner%2Fname`, a retired one too; scripts/rescan-transcripts.ts asks it of every agent). After the caller and auth's site-admin (1): the agent on the directory's primary (1), its Account's POST /transcripts/rescan with S(api, transcript-rescan) for the caller (1), which starts one when it has none, or its last is done and `again` asks, and runs it on its queue a part a message. 200 {startedAt, doneAt, session, at, redacted, ended}; 400 for another body; 404 for no such agent.",
+  },
+  {
+    aspect: "admin",
     method: "POST",
     path: "/api/principals",
     accepts: [raw],

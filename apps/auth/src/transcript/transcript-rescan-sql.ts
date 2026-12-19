@@ -1,0 +1,104 @@
+// The transcript-rescan aspect's DO SQL (migrations/transcript-rescan/0001-initial.sql), at an
+// agent's own object: the one rescan of its stored transcripts, its cursor and what it found
+// (transcript-rescan-ops.ts). Every statement reads or writes the one row by its key.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Migration } from "@githost/lib/migrate";
+import migration0001 from "../../migrations/transcript-rescan/0001-initial.sql";
+import type * as Transcript from "./transcript.ts";
+
+/** The transcript-rescan aspect's migrations, spread into the Domain's list. Append only. */
+const rescanMigrations: readonly Migration[] = [
+  { aspect: "transcript-rescan", version: 1, name: "initial", sql: migration0001 },
+];
+
+const COLUMNS =
+  "accountId, session, at, tail, startedAt, doneAt, redacted, ended";
+
+/** The row as DO SQL reads it: its tail an ArrayBuffer. */
+type RescanRow = Omit<Transcript.Rescan, "tail"> & { tail: ArrayBuffer };
+
+function fromRow(row: RescanRow): Transcript.Rescan {
+  return { ...row, tail: new Uint8Array(row.tail) };
+}
+
+function selectRescan(
+  sql: SqlStorage,
+  accountId: number,
+): Transcript.Rescan | undefined {
+  const row = sql
+    .exec<RescanRow>(
+      "SELECT " + COLUMNS + " FROM TranscriptRescan WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : fromRow(row);
+}
+
+/** A fresh rescan, from before the first session, in place of any before it. */
+function startRescan(
+  sql: SqlStorage,
+  accountId: number,
+  now: number,
+): Transcript.Rescan {
+  return fromRow(
+    sql
+      .exec<RescanRow>(
+        "INSERT INTO TranscriptRescan (" +
+          COLUMNS +
+          ") VALUES (?, '', 0, ?, ?, NULL, 0, 0) ON CONFLICT (accountId) DO UPDATE SET " +
+          "session = excluded.session, at = excluded.at, tail = excluded.tail, " +
+          "startedAt = excluded.startedAt, doneAt = NULL, redacted = 0, ended = 0 RETURNING " +
+          COLUMNS,
+        accountId,
+        new Uint8Array(0),
+        now,
+      )
+      .one(),
+  );
+}
+
+/** One part scanned: the cursor moves to `session`'s `at`, with its tail, and the counts add up. */
+function advanceRescan(
+  sql: SqlStorage,
+  accountId: number,
+  step: {
+    readonly session: string;
+    readonly at: number;
+    readonly tail: Uint8Array;
+    readonly redacted: number;
+    readonly ended: number;
+  },
+): void {
+  sql
+    .exec(
+      "UPDATE TranscriptRescan SET session = ?, at = ?, tail = ?, redacted = redacted + ?, " +
+        "ended = ended + ? WHERE accountId = ? AND doneAt IS NULL RETURNING accountId",
+      step.session,
+      step.at,
+      step.tail,
+      step.redacted,
+      step.ended,
+      accountId,
+    )
+    .toArray();
+}
+
+/** No session is left to scan. */
+function finishRescan(sql: SqlStorage, accountId: number, now: number): void {
+  sql
+    .exec(
+      "UPDATE TranscriptRescan SET doneAt = ? WHERE accountId = ? AND doneAt IS NULL " +
+        "RETURNING accountId",
+      now,
+      accountId,
+    )
+    .toArray();
+}
+
+export {
+  advanceRescan as advance,
+  finishRescan as finish,
+  rescanMigrations as migrations,
+  selectRescan as select,
+  startRescan as start,
+};

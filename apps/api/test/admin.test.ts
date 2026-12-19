@@ -1439,6 +1439,100 @@ describe("an administrator's restored agent grant (PUT /api/admin/accounts/:logi
   });
 });
 
+describe("an administrator's rescan of an agent's stored transcripts (/api/admin/accounts/:login/transcripts/rescan)", () => {
+  const RESCAN =
+    "/api/admin/accounts/" +
+    encodeURIComponent("acceptance-agents/w") +
+    "/transcripts/rescan";
+  const STATE = {
+    startedAt: 1,
+    doneAt: null,
+    session: "",
+    at: 0,
+    redacted: 0,
+    ended: 0,
+  };
+  const rescanning = () =>
+    fakeWorld({
+      account: (s) =>
+        s.path === "/transcripts/rescan" ? { status: 200, body: STATE } : undefined,
+    });
+
+  it("finds the agent, then its Account's POST /transcripts/rescan with S(api, transcript-rescan) for the caller: its answer", async () => {
+    const w = rescanning();
+    const r = await call(w, "POST", RESCAN, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { again: true },
+    });
+    expect([r.status, r.body]).toEqual([200, STATE]);
+    expect(w.sent.map((s) => [s.to, s.method, s.path])).toEqual([
+      ["auth", "POST", "/service/credentials/verify"],
+      ["auth", "GET", "/service/site-admin"],
+      ["directory", expect.any(String), expect.any(String)],
+      ["account", "POST", "/transcripts/rescan"],
+    ]);
+    const asked = w.sent[3];
+    if (asked === undefined) throw new Error("no call");
+    expect(asked.name).toBe("a" + String(2 ** 40 + 1));
+    expect(asked.body).toEqual({ again: true });
+    expect(await claimAt(asked, "auth")).toEqual({
+      iss: "api",
+      purpose: "transcript-rescan",
+      acting: "for",
+    });
+  });
+
+  it("answers 404 for no such agent and 400 for another body, without asking any Account", async () => {
+    const w = rescanning();
+    const auth = "Bearer " + w.accounts.admin.token;
+    for (const name of ["mona", "acceptance-agents%2Fgone", "a%2Fb%2Fc"]) {
+      const r = await call(
+        w,
+        "POST",
+        "/api/admin/accounts/" + name + "/transcripts/rescan",
+        { auth },
+      );
+      expect(r.status, name).toBe(404);
+    }
+    expect(
+      (await call(w, "POST", RESCAN, { auth, body: { again: "yes" } })).status,
+    ).toBe(400);
+    expect(w.sent.some((s) => s.to === "account")).toBe(false);
+  });
+
+  it("is for site administrators only: 403 for a person, an agent or a connector, 401 for none; 405 for PUT", async () => {
+    const w = rescanning();
+    for (const who of ["person", "agent", "connector"] as const) {
+      const r = await call(w, "POST", RESCAN, {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect(r.status, who).toBe(403);
+    }
+    expect((await call(w, "POST", RESCAN, {})).status).toBe(401);
+    expect(
+      (
+        await call(w, "PUT", RESCAN, {
+          auth: "Bearer " + w.accounts.admin.token,
+        })
+      ).status,
+    ).toBe(405);
+    expect(w.sent.some((s) => s.to === "account")).toBe(false);
+  });
+
+  it("reads where it stands with GET, starting nothing", async () => {
+    const w = rescanning();
+    const r = await call(w, "GET", RESCAN, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect([r.status, r.body]).toEqual([200, STATE]);
+    expect(w.sent.at(-1)).toMatchObject({
+      to: "account",
+      method: "GET",
+      path: "/transcripts/rescan",
+    });
+  });
+});
+
 describe("an account as a backup carries it (B-17..B-20)", () => {
   it("reads a person whole: profile, rate caps and sign-in identities", async () => {
     const w = fakeWorld();
