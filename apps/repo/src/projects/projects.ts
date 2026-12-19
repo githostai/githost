@@ -515,12 +515,13 @@ interface ItemConvert {
   readonly repo: string;
 }
 
-/** GitHub's built-in workflows that set an item's Status (ProjectV2Workflow), by what sets them off. */
+/** GitHub's built-in workflows on an item's Status (ProjectV2Workflow), by what sets them off; the last, by what it does. */
 type WorkflowKind =
   | "item_added"
   | "item_reopened"
   | "item_closed"
-  | "pull_request_merged";
+  | "pull_request_merged"
+  | "issue_auto_close";
 
 /**
  * Each workflow as GitHub has it: its number and name, on or off by default, and the Status option

@@ -252,7 +252,8 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, three of a repository's issues at once",
-      rows: { read: 119, written: 32 },
+      // 122 and 44 measured with each item's history and open values kept (projects 0017 and 0018).
+      rows: { read: 146, written: 53 },
       design: {
         read: BATCH.read + 3 * BATCH.perItem.read,
         written: BATCH.written + 3 * BATCH.perItem.written,
@@ -291,7 +292,9 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, a draft",
-      rows: { read: MCP_WHOLE, written: ADD_DRAFT.written },
+      // 42 read measured with its history and open values kept (projects 0017 and 0018).
+      rows: { read: 50, written: ADD_DRAFT.written },
+      design: { read: MCP_WHOLE, written: ADD_DRAFT.written },
       act: () => tool(me, "project_add_item", { ...at, title: "Another" }),
     },
     {
