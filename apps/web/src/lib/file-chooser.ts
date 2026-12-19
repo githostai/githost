@@ -122,13 +122,17 @@ export function chooser(root: HTMLElement, o: ChooserOptions): Chooser {
 /** A refusal the page can say as it is. */
 export class Said extends Error {}
 
-const TOO_MUCH =
-  "you've sent a lot in a short time. Wait a minute, then try again.";
+/** "you've sent a lot…", and when to try again: the refusal's Retry-After, in seconds. */
+export function tooMuch(retryAfter: string | null): string {
+  const minutes = Math.ceil(Number(retryAfter ?? 60) / 60);
+  return `you've sent a lot in a short time. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}.`;
+}
+
 /** A save's answer, unless it was refused for coming too soon: said so, and nothing on the page is lost. */
 export function notTooSoon(r: Response): Response {
   if (r.status === 429)
     throw new Said(
-      `You${TOO_MUCH.slice(3)} What you typed and chose is still here.`,
+      `You${tooMuch(r.headers.get("retry-after")).slice(3)} What you typed and chose is still here.`,
     );
   return r;
 }
@@ -162,7 +166,10 @@ export function send(
               },
             }
           : x.status === 429
-            ? { status: 429, body: { message: TOO_MUCH } }
+            ? {
+                status: 429,
+                body: { message: tooMuch(x.getResponseHeader("retry-after")) },
+              }
             : { status: x.status, body: x.response as unknown },
       );
     });

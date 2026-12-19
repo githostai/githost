@@ -75,10 +75,10 @@ const { id, name, required = false, drag } = Astro.props;
   .up-progress progress::-moz-progress-bar { background: var(--bg-accent-emphasis); }
   /* While a file is sent, its progress says its size: the size alone goes. */
   .up-list li:has(.up-progress:not([hidden])) .up-size { display: none; }
-  /* On a phone the progress takes its own line under the name, so the amount still shows. */
+  /* On a phone the progress, and what a row says of its file, take their own line under the name. */
   .up-list li { flex-wrap: wrap; }
   @media (max-width: 47.99rem) {
-    .up-progress { order: 1; flex-basis: 100%; padding-left: calc(16px + var(--space-2)); }
+    .up-progress, .up-replaces, .up-over { order: 1; flex-basis: 100%; padding-left: calc(16px + var(--space-2)); }
     .up-progress progress { flex: 1 1 auto; max-width: 12rem; }
   }
   .up-sending { margin: 0; padding: 0 var(--space-3) var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); }
