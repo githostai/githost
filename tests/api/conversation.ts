@@ -99,9 +99,9 @@ export async function run(t: Helpers) {
   const mem = await mk("cv-mem", "user");
   const out = await mk("cv-out", "user");
   const org = `cv-org-${R}`;
-  await ok("POST", "/api/orgs", {
+  await ok("POST", "/api/v3/admin/organizations", {
     ...as(own),
-    body: { login: org, baseRole: "read" },
+    body: { login: org },
   });
   for (const u of [tm1, tm2, mem]) {
     await ok("PUT", `/api/v3/orgs/${org}/memberships/${u.name}`, {
