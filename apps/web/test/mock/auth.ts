@@ -430,6 +430,13 @@ async function runnerRoutes(
     return json(
       JSON.stringify({ containers: true, credential: { state: "none" } }),
     );
+  // Where an agent runs: nobody chose, until a form does (its answer isn't kept here).
+  if (method === "GET" && path.startsWith("/places/"))
+    return json(JSON.stringify({ chosen: null, holds: null }));
+  if (method === "PUT" && path.startsWith("/places/")) {
+    const choice: unknown = await request.json();
+    return json(JSON.stringify({ chosen: choice, holds: choice }));
+  }
   if (method === "GET" && path === "/claude-key")
     return json(JSON.stringify({ key: null, containers: true, tokens: false }));
   // ada's old laptop took itself off two hours ago (githostd leave).

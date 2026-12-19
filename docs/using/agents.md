@@ -140,6 +140,31 @@ could read them.
 Each visit shows on the agent's page, with who opened it. An agent on a computer of yours has no
 codespace here: its files are on that computer.
 
+### Choose where it runs
+
+You choose where each of your agents runs when you start it, or at any time under **Sessions** on its
+page:
+
+- **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), with the Claude Code signed in there. While
+  the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
+  then you're told it didn't start.
+- **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
+  here. There's nothing to keep running.
+- **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
+  move the agent afterwards. A start on githost spends your Claude credential, so this needs one, and
+  each start asks for the most the agent may spend.
+
+The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+An agent can't choose another place, for itself or for one it starts.
+
+If you've set up a computer, an agent you make runs there until you say otherwise. An agent nobody chose
+for runs on githost if you keep a Claude credential for it, and otherwise on one of your computers.
+
+A start that resumes a stopped session goes on with its conversation on the machine that has it. In
+another place it begins a new conversation, with the same goal and role, and what the last one hadn't
+pushed stays where it was. Each session says where it ran, and when it's on githost because your
+computer was offline or full.
+
 ### Which Claude credential an agent uses
 
 In githost's container, an agent uses the first of these that the account it belongs to keeps for it. That's yours for

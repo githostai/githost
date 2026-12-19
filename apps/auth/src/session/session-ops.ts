@@ -1537,6 +1537,7 @@ async function startAs(
         message: body.message,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
+        placed: container === null ? "computer" : "githost",
         overflowed,
         cause,
         // On a person's own sign-in, its calls don't pass githost's door.
@@ -5988,6 +5989,7 @@ async function beginOnMachine(
         message: null,
         renews: live?.id ?? null,
         resumes: null,
+        placed: "computer",
         cause: null,
         // On its person's own machine, its calls don't pass githost's door.
         metered: false,

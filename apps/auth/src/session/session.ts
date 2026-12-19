@@ -214,6 +214,8 @@ interface SessionView {
    * the reader can't see: show it only to someone who reads that repository.
    */
   readonly wokenFrom: Inbound.WakeFrom | null;
+  /** Where it started: a computer of a person's, or githost. Null: before that was kept. */
+  readonly placed: SessionPlaced | null;
   /** On githost, though its agent runs on a computer first: why it wasn't that. Null otherwise. */
   readonly overflowed: SessionShort | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
@@ -350,6 +352,9 @@ interface SessionModelBody {
 
 /** What a start or recast still has to do from the agent's queue: its role's guide to read, its runner's job to queue. */
 type SessionPending = "guide" | "runner";
+
+/** Where a session runs. */
+type SessionPlaced = "computer" | "githost";
 
 /** Why a computer can't run a session now: it's offline, or runs as many as it may. */
 type SessionShort = "offline" | "full";
@@ -817,6 +822,7 @@ interface SessionDef extends SessionRef {
   readonly cause?: SessionCause | null | undefined;
   /** githost's own door counts its calls to Claude. */
   readonly metered: boolean;
+  readonly placed?: SessionPlaced | undefined;
   /** On githost because the computer its agent runs on was offline or full. */
   readonly overflowed?: SessionShort | undefined;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
@@ -852,6 +858,7 @@ type SessionRow = {
   readonly wokenBy: number | null;
   readonly wokenAt: number | null;
   readonly wokenFrom: string | null;
+  readonly placed: string | null;
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
@@ -1106,6 +1113,8 @@ function fromSessionRow(row: SessionRow): SessionVal {
     wokenBy: row.wokenBy,
     wokenAt: row.wokenAt,
     wokenFrom: wokenFromOf(row.wokenFrom),
+    placed:
+      row.placed === "computer" || row.placed === "githost" ? row.placed : null,
     overflowed: shortOf(row.overflowed),
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
@@ -1175,6 +1184,7 @@ function viewOfSession(session: SessionVal): SessionView {
     wokenBy: session.wokenBy,
     wokenAt: session.wokenAt,
     wokenFrom: session.wokenFrom,
+    placed: session.placed,
     overflowed: session.overflowed,
     kept: session.kept,
     guide: session.guide,
@@ -1324,6 +1334,7 @@ export type {
   SessionCompact as Compact,
   SessionStartBody as StartBody,
   SessionStarted as Started,
+  SessionPlaced as Placed,
   SessionShort as Short,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,

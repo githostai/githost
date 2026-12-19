@@ -1542,6 +1542,10 @@ export type AgentAct =
 export interface Acted {
   readonly resumed: boolean;
   readonly session: string | null;
+  /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
+  readonly placed: "computer" | "githost" | null;
+  readonly overflowed: "offline" | "full" | null;
+  readonly waits: "offline" | "full" | null;
 }
 
 /**
@@ -1556,7 +1560,13 @@ export async function agentAct(
 ): Promise<Acted> {
   const agent = await agentNamed(s, login);
   const ref = { accountId: agent.id };
-  const none: Acted = { resumed: false, session: null };
+  const none: Acted = {
+    resumed: false,
+    session: null,
+    placed: null,
+    overflowed: null,
+    waits: null,
+  };
   switch (act.kind) {
     case "fund": {
       // As MCP's and the API's fund: an agent hands on part of the budget it spends from, anyone else
@@ -1577,7 +1587,7 @@ export async function agentAct(
           Math.round(act.dollars * 1_000_000),
         ),
       );
-      return { resumed: r.resumed, session: null };
+      return { ...none, resumed: r.resumed };
     }
     case "start":
     case "renew": {
@@ -1595,7 +1605,13 @@ export async function agentAct(
           resume: act.kind === "start",
         }),
       );
-      return { resumed: false, session: started.id };
+      return {
+        resumed: false,
+        session: started.id,
+        placed: started.placed ?? null,
+        overflowed: started.overflowed ?? null,
+        waits: started.waits ?? null,
+      };
     }
     case "carry":
       await onAccount(s, "auth carry on", (a) =>
@@ -1619,7 +1635,7 @@ export async function agentAct(
       const r = await onAccount(s, "auth suspend agent", (a) =>
         SessionClient.stopAgent(a, ref, { why: act.why }),
       );
-      return { resumed: false, session: r.session?.id ?? null };
+      return { ...none, session: r.session?.id ?? null };
     }
     case "lift":
       await onAccount(s, "auth lift suspension", (a) =>

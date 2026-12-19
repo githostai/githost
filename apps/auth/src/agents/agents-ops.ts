@@ -47,6 +47,8 @@ import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as PlaceSql from "../place/place-sql.ts";
+import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -1773,6 +1775,18 @@ async function makeOwned(
   // Made: it counts among the owner's agents.
   const made = context.storage.transactionSync(() => {
     const marked = AgentsSql.markMade(context.sql, held.accountId);
+    // Someone with a computer here has it run there, on the Claude they're signed in to, until they say
+    // otherwise: githost would spend money they weren't asked about. One an agent makes runs where that does.
+    if (
+      by === "person" &&
+      RunnerSql.selectLoads(context.sql, owner.accountId).length > 0
+    )
+      PlaceSql.set(
+        context.sql,
+        held.accountId,
+        { place: "computer", runner: null },
+        { id: creatorId, at: now },
+      );
     if (creatorId === owner.accountId)
       TreeSql.insertChild(context.sql, held.accountId, now);
     if (creatorId === owner.accountId && lineage.tokenId !== null)

@@ -84,6 +84,10 @@ export interface AgentSession {
   /** What they wrote that woke it, read by the viewer (lib/account/sessions.ts wokenFromOf); null when
    *  it wasn't a comment or review, or is where the viewer can't read. */
   wokenFrom: WokenFrom | null;
+  /** Where it ran; null for one from before githost kept that. */
+  placed: "computer" | "githost" | null;
+  /** On githost because its agent's computer was offline or full; null otherwise. */
+  overflowed: "offline" | "full" | null;
   /** The role it was started in, and the guide githost read for it, pinned to a commit. */
   role: Role | null;
   /** What its harness says it used, turn by turn (docs/api/runners.md "Usage"); null before a report. */
@@ -391,6 +395,11 @@ export function sessionOf(s: Json): AgentSession {
     wokenBy: str(s.woken_by),
     wokenAt: time(s.woken_at),
     wokenFrom: null,
+    placed: s.placed === "computer" || s.placed === "githost" ? s.placed : null,
+    overflowed:
+      s.overflowed === "offline" || s.overflowed === "full"
+        ? s.overflowed
+        : null,
     role: roleOf(s.guide),
     usage: usageOf(s.reported_usage),
     resumes: str(s.resumes),
