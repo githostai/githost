@@ -379,6 +379,11 @@ interface EndedBody {
   /** Nobody asked it to end: how it did. What was running was cut off. */
   readonly cut?: string | undefined;
   /**
+   * It exited with an error, or went silent, and nothing had asked it to stop: its machine is Failed,
+   * and Shutdown otherwise. A `cut` doesn't say: githostd going idle is also an end nobody asked for.
+   */
+  readonly failed?: boolean | undefined;
+  /**
    * When the container started and ended, in ms: its minutes, charged once to its owner's minutes
    * (CI's), keyed by its start. Absent from an engine that doesn't say: nothing is charged.
    */

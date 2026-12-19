@@ -437,15 +437,18 @@ export default async function project(t: GhCtx) {
         "a copy takes the drafts, and no issue",
       );
       const org = `tmpl-${R}`.toLowerCase();
-      const at = await fetch(t.BASE + "/api/orgs", {
+      const at = await fetch(t.BASE + "/api/v3/admin/organizations", {
         method: "POST",
         headers: {
           authorization: `Bearer ${owner.token}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ login: org, baseRole: "read" }),
+        body: JSON.stringify({ login: org }),
       });
-      expect(at.ok, `POST /api/orgs: ${at.status} ${await at.text()}`);
+      expect(
+        at.ok,
+        `POST /api/v3/admin/organizations: ${at.status} ${await at.text()}`,
+      );
       const theirs = await json<Made>([
         "project",
         "copy",

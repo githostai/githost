@@ -143,6 +143,25 @@ void describe("pack grants", () => {
     assert.equal(v.claim.purpose, "job");
   });
 
+  void it("takes a fresh grant from a machine whose clock is a little ahead", async () => {
+    // The Repo grants exactly 10 minutes by its own clock: 40 ms ahead of this one, then 60 s.
+    const ahead = await grantFrom({}, scope, NOW + CALL_GRANT_MS + 40);
+    const v = await verifyGranted(
+      { grant: ahead, scope },
+      issuer,
+      fetchOnly,
+      NOW,
+    );
+    assert.equal(v.claim.purpose, "fetch");
+    const far = await grantFrom({}, scope, NOW + CALL_GRANT_MS + 60_000);
+    assert.equal(
+      await refusal(
+        verifyGranted({ grant: far, scope }, issuer, fetchOnly, NOW),
+      ),
+      "401 grant-invalid",
+    );
+  });
+
   void it("lets a follow's grant live for the follow, only where a follow is taken", async () => {
     // Past a call's 10 minutes, within FOLLOW_CAP_MS: a reopen late in a long build.
     const late = NOW + CALL_GRANT_MS + 60_000;

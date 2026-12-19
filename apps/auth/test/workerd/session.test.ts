@@ -4075,6 +4075,41 @@ describe("a session's moments, for its supervisors", () => {
     ]);
   });
 
+  it("open, when it can't use its Claude login, a page where whoever hears can put it right", async () => {
+    await world();
+    const opens = async (): Promise<unknown> => {
+      const id = await started();
+      await move(moveOf(id, 1, "ended", { why: "failed: Not logged in" }));
+      const last = (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      )
+        .filter((s) => s.path === "/deliver")
+        .at(-1);
+      const subject: unknown = Reflect.get(Object(last?.body), "subject");
+      expect(subject).toMatchObject({
+        title: "mona/scout can't use your Claude login",
+      });
+      return Reflect.get(Object(subject), "url");
+    };
+    expect(await opens()).toBe("/settings/runners");
+    // It answers to someone other than its owner, as an organization's does: they may not be one of its owners.
+    const answersTo = (id: number) =>
+      inAccount(AGENT, (c) =>
+        c.sql.exec("UPDATE AgentTree SET chain = ?", JSON.stringify([id])),
+      );
+    await answersTo(ACCOUNTS.stranger);
+    expect(await opens()).toBe("/agents/mona/scout?tab=sessions&start=1");
+    await answersTo(ACCOUNTS.person);
+    // Under Remote Control it's their own login, kept as their own secret.
+    await inAccount(AGENT, (c) => {
+      SessionSql.setRemoteControl(c.sql, AGENT, {
+        by: ACCOUNTS.person,
+        at: Date.now(),
+      });
+    });
+    expect(await opens()).toBe("/settings/codespaces");
+  });
+
   it("are a start that failed, or an end nobody asked for, and its maker hears", async () => {
     await world();
     const id = await started();

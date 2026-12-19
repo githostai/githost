@@ -284,14 +284,14 @@ void describe("a Container's start (container-start.ts)", () => {
     );
   });
 
-  void it("starts once when a receive races the prewarm that is starting it", async () => {
+  void it("starts once when two calls race to start it", async () => {
     const c = new FakeContainer();
     const starts = new StartOnce();
-    const prewarm = starts.ready(c, plan(c));
-    await tick(); // the prewarm is inside its start, before start(): not running yet
+    const first = starts.ready(c, plan(c));
+    await tick(); // the first is inside its start, before start(): not running yet
     assert.equal(c.running, false);
-    const receive = starts.ready(c, plan(c));
-    await Promise.all([prewarm, receive]);
+    const second = starts.ready(c, plan(c));
+    await Promise.all([first, second]);
     assert.equal(c.starts, 1);
     assert.equal(c.intercepts, 1);
   });
