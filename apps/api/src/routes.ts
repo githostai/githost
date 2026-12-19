@@ -344,16 +344,16 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?after=<login>&limit=≤100: the org's members, [{login, role}] by id, Link-paged. After the caller and auth's site-admin (1): the org and `after` from the directory's primary (1), the Tenant's page (1), its names (1).",
+      "?after=<id>&limit=≤100: the org's members, [{id, login, role}] by id, Link-paged. After the caller and auth's site-admin (1): the org from the directory's primary (1), the Tenant's page (1), its names (1).",
   },
   {
     aspect: "admin",
     method: "GET",
     path: "/api/admin/orgs/:org/teams",
     accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "?after=<slug>&limit=≤100: the org's teams, [{slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), `after`'s team (≤1), the Tenant's page (1).",
+      "?after=<id>&limit=≤100: the org's teams, [{id, slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), the Tenant's page (1).",
   },
   {
     aspect: "admin",
@@ -362,7 +362,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "?after=<login>&limit=≤100: a team's members, [{login, role}], Link-paged. After the caller and auth's site-admin (1): the org and `after` (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
+      "?after=<id>&limit=≤100: a team's members, [{id, login, role}], Link-paged. After the caller and auth's site-admin (1): the org (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
   },
   {
     aspect: "admin",
