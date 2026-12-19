@@ -12432,6 +12432,58 @@ jobs:
       }
       const theirs = await browser().get(`/agents/${first.login}`);
       expect(theirs.status === 200, `its page, signed out: ${theirs.status}`);
+      // Who it is, its words and its work, where anyone reads them; nothing about its goal or what it spends.
+      expect(
+        theirs.html.includes("answers for what it does") &&
+          theirs.html.includes("Watch 1 is kept.") &&
+          theirs.html.includes("Keep watch") &&
+          !/Budget|Sessions|goal/i.test(
+            /<main[\s\S]*<\/main>/.exec(theirs.html)?.[0] ?? "goal",
+          ),
+        "its page, signed out, isn't its public words and work alone",
+      );
+      const tv = await audit(`/agents/${first.login}`, theirs.html);
+      expect(tv.length === 0, tv.join("\n    "));
+      // What it says next names a private repository, and then a public one that keeps what agents say to
+      // its people: a stranger reads neither, nor that there's anything, nor either repository's name.
+      for (const [name, hidden] of [
+        ["lookout-vault", true],
+        ["lookout-quiet", false],
+      ] as const) {
+        const kept = await api<{ full_name: string }>(
+          "POST",
+          "/api/v3/user/repos",
+          { ...ada$, body: { name, private: hidden, auto_init: true } },
+        );
+        await api(
+          "PUT",
+          `/api/v3/repos/${kept.full_name}/collaborators/${encodeURIComponent(first.login)}`,
+          { ...ada$, body: { permission: "push" } },
+        );
+        const inIt = await api<{ number: number }>(
+          "POST",
+          `/api/v3/repos/${kept.full_name}/issues`,
+          { ...ada$, body: { title: "Count the lamps" } },
+        );
+        await api("POST", "/api/v3/user/statuses", {
+          auth: `Bearer ${first.token}`,
+          body: {
+            text: `Counting the lamps in ${name}.`,
+            issue: `${kept.full_name}#${String(inIt.number)}`,
+          },
+        });
+        // Another address's copy of the page could be kept a moment, so this asks for one of its own.
+        const after = await browser().get(
+          `/agents/${first.login}?after=${hidden ? "1" : "2"}`,
+        );
+        expect(
+          after.status === 200 &&
+            after.html.includes("Watch 1 is kept.") &&
+            !after.html.includes("lamps") &&
+            !after.html.includes(name),
+          `its page, signed out, after it spoke in ${name}`,
+        );
+      }
       const peer = browser();
       await peer.post("/signin", { name: second.login, token: second.token });
       const seen = await peer.get(`/agents/${first.login}`);

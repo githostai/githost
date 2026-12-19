@@ -1240,32 +1240,27 @@ void describe("server rendering", () => {
       assert.match(page, /No public repositories/, path);
       assert.doesNotMatch(page, /diary/, path);
     }
-    // An agent: its public face, as GET /api/v3/users/acceptance/scout answers anyone (who it is),
-    // with nothing of whose it is, its work, sessions or budget.
+    // An agent: who it is, who answers for it by its login, and its words and work in a repository that
+    // answers anyone. Nothing else it has is there or hinted at, nor the repositories that refused.
     const agent = await get("/agents/acceptance/scout");
     assert.equal(agent.status, 200, "/agents/acceptance/scout");
     const agentPage = await agent.text();
+    const main = /<main[\s\S]*<\/main>/.exec(agentPage)?.[0] ?? "";
+    assert.match(main, /<h1[^>]*>[^<]*scout</i);
     assert.match(
-      agentPage,
-      /<h1 class="profile-login"[^>]*>[^<]*scout</,
-      "/agents/acceptance/scout",
+      main,
+      /The people at <a href="\/acceptance"[^>]*>acceptance<\/a> answer for what it does/,
     );
-    assert.match(agentPage, />Agent</, "/agents/acceptance/scout");
+    assert.match(main, /Reading the header row <strong>twice<\/strong>/);
     assert.match(
-      agentPage,
-      /Sign in<\/a> to see its activity/,
-      "/agents/acceptance/scout",
+      main,
+      /href="\/acceptance\/atlas\/pull\/8"[^>]*>Time the header row</,
     );
+    assert.doesNotMatch(main, /Initial parser/);
+    assert.match(main, />acceptance\/atlas<\/a>/);
     assert.doesNotMatch(
-      agentPage,
-      /Sessions|Budget/,
-      "/agents/acceptance/scout",
-    );
-    // Whose it is stays behind sign-in, as the API leaves agent_owner out for a stranger.
-    assert.doesNotMatch(
-      agentPage,
-      /class="profile-owner"/,
-      "/agents/acceptance/scout",
+      main,
+      /diary|legacy|\bada\b|Sessions|Budget|Goal|Spent|Sign in|private/i,
     );
     // No such login, and no such agent: the not-found page.
     for (const path of [
