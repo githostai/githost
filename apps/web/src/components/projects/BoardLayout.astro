@@ -62,7 +62,7 @@ const sliced: KeySet[] = grid.slice === null || grid.slice.applied === null || g
 const presets = (c: GridColumn, g: GridGroup): KeySet[] => [
   ...sliced,
   ...(moves?.field !== undefined && c.key !== "none" ? [{ fieldId: moves.field.fieldId, key: c.key }] : []),
-  ...(moves?.lane !== undefined && g.key !== "none" ? [{ fieldId: moves.lane.fieldId, key: g.key }] : []),
+  ...(moves?.lane !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.lane.fieldId, key: g.key }] : []),
 ];
 const listOf = (c: GridColumn, g: GridGroup) =>
   moves === undefined ? {} : { "data-pj-list": "", "data-col": c.key, "data-lane": g.key, "data-name": laned ? `${c.name}, ${g.name}` : c.name };
