@@ -313,7 +313,8 @@ const signedIn = me.kind === "user" && me.signedIn === true;
 const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 // Where it runs, read on the Sessions tab for whoever may start it (1).
 const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
-const whereShown = whereChoices({ runners, claude: startClaude, maySet, whose: startOwner?.mine === true ? "your" : `${owner}’s` });
+const whose = startOwner?.mine === true ? "your" : `${owner}’s`;
+const whereShown = whereChoices({ runners, claude: startClaude, maySet, whose });
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOn = nextRunsOn(sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true);
@@ -774,7 +775,7 @@ const haltRunner = live === undefined ? null : (() => {
         <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place?.holds ?? null} remembered={Astro.cookies.get(START_ON_COOKIE)?.value ?? null} runsOn={runsOn} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
-        <p class="pf-where">{place.holds === null ? "Nobody has chosen where it runs." : <>Runs {placeWords(place.holds, runners)}.</>}{" "}
+        <p class="pf-where">{place.holds === null ? "Nobody has chosen where it runs." : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}
           {place.chosen === null && place.holds !== null && "Chosen for an agent above it. "}
           {signedIn && (startOwner?.mine === true || startOwner?.org === true) && <a href={sessionsPath(name, { where: "1" })}>{place.holds === null ? "Choose" : "Change"}</a>}</p>
       )}

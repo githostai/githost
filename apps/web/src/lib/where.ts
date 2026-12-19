@@ -3,7 +3,15 @@
 // agent's Sessions tab offer the same choices. Reading and keeping one: lib/account/place.ts.
 
 import type * as Place from "@githost/auth/place";
-import type { Runner } from "./sessions";
+
+/** A computer, as far as this needs it (lib/sessions.ts Runner). */
+export interface WhereRunner {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly capacity: number;
+  readonly online: boolean;
+}
 
 /**
  * Whether this githost runs agents in its containers and, for one, whether its owner keeps a Claude credential for it.
@@ -54,7 +62,7 @@ export interface WhereChoice {
 
 /** What a form offers, computers first. */
 export function whereChoices(of: {
-  readonly runners: readonly Runner[];
+  readonly runners: readonly WhereRunner[];
   /** Whether it could run on githost; null where the viewer can't read that. */
   readonly claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's Claude credential. */
@@ -119,7 +127,7 @@ export function whereChoices(of: {
   ];
 }
 
-/** The line a form shows for what's chosen: one computer or else githost is also the line for any of them. */
+/** The line a form marks for what's chosen. Any computer, or one that's gone, is the first one's: one that's on. */
 export function heldIn(
   choices: readonly WhereChoice[],
   held: Place.Choice | null,
@@ -128,22 +136,22 @@ export function heldIn(
   const where = whereOf(held);
   const line =
     choices.find((c) => c.value === where) ??
-    choices.find(
-      (c) => choiceOf(c.value)?.place === held.place && held.place === EITHER,
-    );
+    choices.find((c) => choiceOf(c.value)?.place === held.place);
   return line?.value ?? null;
 }
 
 /** Where it runs, after "Runs". */
 export function placeWords(
   choice: Place.Choice,
-  runners: readonly Runner[],
+  runners: readonly WhereRunner[],
+  /** "your", or "ada’s". */
+  whose: string,
 ): string {
   const name =
     choice.runner === null
       ? null
       : (runners.find((r) => r.id === choice.runner)?.name ?? null);
-  const on = name ?? "its owner’s computers";
+  const on = name ?? `${whose} computers`;
   if (choice.place === "githost") return "on githost";
   return choice.place === "computer"
     ? `on ${on}`

@@ -9,11 +9,16 @@ import {
   whereChoices,
   whereOf,
   type ClaudeHere,
+  type WhereRunner,
 } from "../src/lib/where.ts";
-import { runnerOf, type Runner } from "../src/lib/sessions.ts";
 
-const runner = (id: string, name: string, online: boolean): Runner =>
-  runnerOf({ id, name, kind: "local", capacity: 2, online });
+const runner = (id: string, name: string, online: boolean): WhereRunner => ({
+  id,
+  name,
+  kind: "local",
+  capacity: 2,
+  online,
+});
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
 const claude = (
@@ -22,7 +27,7 @@ const claude = (
 const kept = claude({ state: "kept" });
 
 const offered = (
-  runners: readonly Runner[],
+  runners: readonly WhereRunner[],
   here: ClaudeHere | null,
   maySet = true,
 ) => whereChoices({ runners, claude: here, maySet, whose: "your" });
@@ -98,7 +103,7 @@ void describe("a choice", () => {
     const both = { place: "computer-or-githost", runner: "r1" } as const;
     assert.equal(heldIn(choices, both), "computer-or-githost");
     assert.equal(heldIn(choices, { place: "computer", runner: "r1" }), "r1");
-    assert.equal(heldIn(choices, { place: "computer", runner: "r9" }), null);
+    assert.equal(heldIn(choices, { place: "computer", runner: "r9" }), "r2");
     assert.equal(heldIn(choices, null), null);
   });
 
@@ -106,11 +111,11 @@ void describe("a choice", () => {
     const words = (where: string): string => {
       const choice = choiceOf(where);
       assert.ok(choice !== null);
-      return placeWords(choice, [studio]);
+      return placeWords(choice, [studio], "your");
     };
     assert.equal(words("r1"), "on studio");
     assert.equal(words("githost"), "on githost");
-    assert.equal(words("computer"), "on its owner’s computers");
+    assert.equal(words("computer"), "on your computers");
     assert.equal(
       words("computer-or-githost:r1"),
       "on studio, or on githost when it’s off or full",
