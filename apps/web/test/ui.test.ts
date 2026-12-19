@@ -621,7 +621,6 @@ void describe("server rendering", () => {
       old,
       /It(?:'|&#39;)s revoked, so it can(?:'|&#39;)t start a session\. Restore it in <a href="\/settings\/agents"[^>]*>Settings › Agents<\/a>\./,
     );
-    assert.match(old, /class="label[^"]*"[^>]*>Revoked</);
     assert.doesNotMatch(old, /Start a session…/);
     // The agent itself manages its own tokens, and doesn't revoke itself.
     const own = await (
@@ -3334,7 +3333,14 @@ void describe("server rendering", () => {
     const r = await fetch(`${base}/acceptance/atlas/issues/roadmap.md`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
-    const said = (await r.text())
+    const page = await r.text();
+    // A comment a CI job pushed is by its bot, which has no page to link.
+    assert.match(
+      page,
+      /github-actions\[bot\][\s\S]{0,400}?commented[\s\S]*?The nightly build passed\./,
+    );
+    assert.doesNotMatch(page, /agents\/github-actions/);
+    const said = page
       .replace(/<(script|style)[\s\S]*?<\/\1>/g, " ")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ");

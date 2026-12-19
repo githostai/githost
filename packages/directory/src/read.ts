@@ -788,9 +788,13 @@ export const JOB_LOGIN = "github-actions[bot]";
  */
 export const GITHOST_ID = -2;
 export const GITHOST_LOGIN = "githost[bot]";
-/** Whether `id` is one of the built-in bots (JOB_ID, GITHOST_ID): a name only, with no row. */
-export const isBuiltinBot = (id: number): boolean =>
-  id === JOB_ID || id === GITHOST_ID;
+/** The built-in bots' logins by id: each a name only, with no row. */
+export const BUILTIN_BOTS: ReadonlyMap<number, string> = new Map([
+  [JOB_ID, JOB_LOGIN],
+  [GITHOST_ID, GITHOST_LOGIN],
+]);
+/** Whether `id` is one of the built-in bots (BUILTIN_BOTS). */
+export const isBuiltinBot = (id: number): boolean => BUILTIN_BOTS.has(id);
 
 /** What an id that isn't an owned agent's names: an account, or a CI job's token (JOB_ID), a Bot. */
 export interface NamedAccount extends Omit<DirectoryAccount, "type"> {

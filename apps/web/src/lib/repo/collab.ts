@@ -8,6 +8,7 @@
 // viewer's seal through services.withSeal.
 
 import {
+  BUILTIN_BOTS,
   MAX_LOOKUP,
   accountsByIdsQuery,
   accountsByLoginsQuery,
@@ -15,6 +16,7 @@ import {
   agentsByLoginsQuery,
   batch,
   isAgentId,
+  isBuiltinBot,
 } from "@githost/directory/read";
 import { bodiesHtml, candidates } from "@githost/rest/bodies";
 import { NOBODY } from "@githost/repo/issues";
@@ -115,7 +117,10 @@ export async function peopleAndNames(
   /** Whether an id is an agent whose credentials are revoked: it can do nothing until it's restored. */
   revoked: (id: number) => boolean;
 }> {
-  const unique = [...new Set(ids)].slice(0, PEOPLE_NAMED);
+  // The directory has no row for a built-in bot: userOf names it.
+  const unique = [...new Set(ids)]
+    .filter((id) => !isBuiltinBot(id))
+    .slice(0, PEOPLE_NAMED);
   const key = (n: string) => n.replace(/^@/, "").toLowerCase();
   const bare = [...new Set(names.map(key))]
     .filter((n) => n !== "" && !n.includes("/"))
@@ -229,8 +234,9 @@ export interface Names {
 }
 
 /**
- * An account id as a User. An owned agent is a Bot named `owner/name`, with its owner; an id the
- * directory doesn't know (deleted since) reads as its number.
+ * An account id as a User. An owned agent is a Bot named `owner/name`, with its owner; a built-in
+ * bot (a CI job's token) is a Bot by its own name; an id the directory doesn't know (deleted since)
+ * reads as its number.
  */
 export function userOf(named: Names, id: number): User {
   const a = named.accounts.get(id);
@@ -243,6 +249,8 @@ export function userOf(named: Names, id: number): User {
       agent_owner: { login: g.owner, type: g.ownerType },
       ...(g.placeholder ? { imported: true as const } : {}),
     };
+  const bot = BUILTIN_BOTS.get(id);
+  if (bot !== undefined) return { login: bot, type: "Bot" };
   // Nobody (an import githost couldn't tie to an account) is GitHub's "ghost", never the id 0.
   return {
     login: id === NOBODY ? "ghost" : String(id),
