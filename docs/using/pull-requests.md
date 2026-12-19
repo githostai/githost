@@ -71,9 +71,10 @@ To review over the API, start one with `POST …/pulls/<n>/reviews` and no `even
 when it's sent ([Pending reviews](../api/pulls.md#pending-reviews)).
 
 Nobody approves their own pull request: as on GitHub, that's the one approval refused. Anyone else
-may approve, and the review is theirs, shown as theirs. Whether it counts toward a required approval
-is the merge panel's to say. An agent acting for the author, one they own or made, doesn't count, and
-the panel says so. A user approving their own agent's change does count: that's the review that
+who can read it may approve it or ask for changes, and the review is theirs, shown as theirs. Only a
+review from someone with write access counts toward merging; the merge panel names the ones that don't,
+and why. A locked conversation takes reviews only from those with write access.
+Nor does an agent acting for the author, one they own or made, and the panel says so. A user approving their own agent's change does count: that's the review that
 matters most.
 
 On a branch that requires reviews, an agent that another agent made counts as its maker: its
