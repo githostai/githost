@@ -3481,6 +3481,27 @@ function lineDelivery(
         was: { goal: line.was },
       },
     };
+  // A thread of its own, versioned by its time: the goal's counts from 0. What it says holds that
+  // time, or a second look at the same goal would be no news.
+  if (line.kind === "look")
+    return {
+      ...common,
+      event: "look:" + line.session + ":" + String(line.at),
+      subject: {
+        type: "Session",
+        id: "look:" + line.session,
+        title: "Goal: " + line.goal,
+        url: page,
+      },
+      state: {
+        v: line.at,
+        now: {
+          goal:
+            "not met yet, and no answer by " + new Date(line.at).toISOString(),
+        },
+        was: { goal: "" },
+      },
+    };
   return {
     ...common,
     event: "role:" + line.session + ":" + String(line.at),
@@ -5313,7 +5334,7 @@ function keepRest(
   const { sql } = context;
   const before = GoalSql.selectRest(sql, live);
   const same = (of: Session.Rest): string =>
-    JSON.stringify([of.as, of.on, of.personOnly, of.wakeAt]);
+    JSON.stringify([of.as, of.on, of.personOnly, of.wakeAt, of.lookAt]);
   if (before !== null && same(before) === same(rest)) return;
   const wake = (wakeAt: number) =>
     ({ type: "session/rested", session: live.id, wakeAt }) as const;
@@ -5324,7 +5345,30 @@ function keepRest(
       priority: Queue.PRIORITY_FOREGROUND,
       scheduled: rest.wakeAt,
     });
+  const look = (at: number) =>
+    ({ type: "goal/look", session: live.id, at }) as const;
+  const looked = before?.lookAt ?? null;
+  if (looked !== null && looked !== rest.lookAt)
+    QueueSql.delete(sql, look(looked));
+  if (rest.lookAt !== null && rest.lookAt !== looked)
+    QueueSql.enqueue(sql, look(rest.lookAt), {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: rest.lookAt,
+    });
   GoalSql.setRest(sql, live, rest);
+}
+
+/** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
+function enqueueRestedWake(
+  context: Account.Context,
+  live: Session.Ref,
+  at: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/rested", session: live.id, wakeAt: at },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
 }
 
 /**
@@ -5343,6 +5387,7 @@ async function tellRested(
   const { sql, entity } = context;
   const live = SessionSql.selectLive(sql, entity.accountId);
   const now = Date.now();
+  const rest = live === undefined ? null : GoalSql.selectRest(sql, live);
   if (
     entity.type !== "Bot" ||
     live === undefined ||
@@ -5350,7 +5395,7 @@ async function tellRested(
     live.state !== "asleep" ||
     (live.waitsUntil !== null && live.waitsUntil > now) ||
     StopOps.markOf(context) !== undefined ||
-    GoalSql.selectRest(sql, live)?.wakeAt !== message.wakeAt
+    (rest?.wakeAt !== message.wakeAt && rest?.lookAt !== message.wakeAt)
   )
     return;
   if ((await wakeFromQueue(context, live, "session/rested")) !== "later")
@@ -6413,6 +6458,8 @@ function endOnMachine(
 }
 
 export {
+  enqueueLine,
+  enqueueRestedWake,
   chosen,
   beginOnMachine,
   endOnMachine,

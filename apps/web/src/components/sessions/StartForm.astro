@@ -93,7 +93,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <div>
         <WhereFields choices={choices} chosen={chosen} />
         <input type="hidden" name="choose" value="1" />
-        <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too. You can change it on its Sessions tab.</p>
+        <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.</p>
       </div>
     ) : chosen !== null && (
       <>
