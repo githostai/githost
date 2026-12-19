@@ -31,7 +31,6 @@ import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
-import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as MergeQueueSql from "../src/merge-queue/merge-queue-sql.ts";
 import { MAX_REQUESTED } from "../src/pulls/pulls.ts";
