@@ -316,7 +316,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:766",
       check: "A review's verdict is checked against the base ref.",
       system: "apps/repo/src/pulls/pulls-http.ts:110",
-      anchor: 'const answer = await can(access, "pulls:review", { ref });',
+      anchor: 'const answer = await can(access, "pulls:judge", { ref });',
       status: "same",
       how: "",
       owner: "collab-port",
@@ -378,7 +378,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1706",
       check:
         "Resolving a thread or applying a suggestion on a locked conversation is refused below the locked-conversation role.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2009",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2019",
       anchor: 'forbidden("this conversation is locked");',
       status: "same",
       how: "",
@@ -439,7 +439,7 @@ export const area: Area = {
       check:
         "A pull's approvers are capped at MAX_REVIEWERS, and a review names the current head.",
       system: "apps/repo/src/pulls/pulls-ops.ts:1549",
-      anchor: "PullsSql.verdictsFull(sql, number, acting.actor.accountId)",
+      anchor: "PullsSql.verdictsFull(",
       status: "different",
       how: "The cap is the same: a new verdict-giver past MAX_VERDICTS is refused (422) and told to comment. A review naming an older head is kept, as GitHub keeps it, and counts at that head's revision, so it never decides the current one (collab-lead's call).",
       owner: "collab-port",
@@ -4187,7 +4187,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:3838",
       check:
         "addTeamMember refuses ('not a member', 422 at PUT /api/orgs/:org/teams/:slug/members/:login and PUT /api/v3/orgs/:org/teams/:slug/memberships/:username) a login that isn't a member of the org, so team grants reach only org members.",
-      system: "apps/repo/src/tenant/reach/reach-sql.ts:895",
+      system: "apps/repo/src/tenant/reach/reach-sql.ts:927",
       anchor:
         '"SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM members WHERE account_id = ?) " +',
       status: "same",
@@ -4200,7 +4200,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:3534",
       check:
         "removeMember (DELETE /api/orgs/:org/members/:login, DELETE /api/v3/orgs/:org/members|memberships/:username) deletes the member's team memberships in the same transaction, so a removed member keeps no team-granted role.",
-      system: "apps/repo/src/tenant/reach/reach-sql.ts:495",
+      system: "apps/repo/src/tenant/reach/reach-sql.ts:527",
       anchor: "): MemberRow | undefined {",
       status: "same",
       how: "",
@@ -4249,7 +4249,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:3700",
       check:
         "Team ids come from a monotonic counter (nextTeamId), so a team deleted and created again (DELETE then POST /api/v3/orgs/:org/teams) never inherits the old team's id. Repo DO grants and code-owner team references keyed by that id are left matching nothing (deleteTeam's note at account.ts:3766).",
-      system: "apps/repo/src/tenant/reach/reach-sql.ts:762",
+      system: "apps/repo/src/tenant/reach/reach-sql.ts:794",
       anchor:
         '"UPDATE team_ids SET last = last + 1 WHERE k = 0 RETURNING last",',
       status: "same",
@@ -5087,8 +5087,8 @@ export const area: Area = {
       system: "apps/repo/src/pulls/pulls-http.ts:109",
       anchor:
         'const ref = "refs/heads/" + PullsOps.mustPull(access, number).base.ref;',
-      status: "same",
-      how: "",
+      status: "different",
+      how: "As on GitHub, whoever may comment on a pull request may approve it or request changes (pulls:judge: read, pull_requests:write, the base inside the ref scope). Only a review whose giver could write when they gave it, and still can, counts toward a merge (pulls-sql.ts COUNTS, merge-reviewers.ts).",
       owner: "collab-port",
     },
     {
@@ -5157,7 +5157,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1539",
       check:
         "Only APPROVED or CHANGES_REQUESTED reviews can be dismissed (422 otherwise).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1959",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1969",
       anchor: 'invalid("only approvals and change requests can be dismissed");',
       status: "same",
       how: "",
@@ -5169,7 +5169,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1514",
       check:
         "PUT /pulls/:n/reviews/:id edits a submitted review only for its author (403); a pending one only for its owner (pendingReview by actor).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1907",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1917",
       anchor: 'forbidden("only the review\'s author can edit it");',
       status: "same",
       how: "",
@@ -5193,7 +5193,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/pending.ts:194",
       check:
         "A pending review holds at most MAX_PENDING_COMMENTS (100) comments, at start (pending.ts:261) and on each add.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1705",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1710",
       anchor:
         "PullsSql.selectPendingCommentIds(context.sql, p.reviewId).length +",
       status: "same",
@@ -5350,7 +5350,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1057",
       check:
         "PATCH/DELETE /pulls/comments/:id on a submitted review comment: only its author or pulls:triage (403).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2165",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2175",
       anchor:
         'forbidden("only the comment\'s author or someone with triage access");',
       status: "same",
@@ -5363,7 +5363,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1081",
       check:
         "Reactions on /pulls/comments/:id require the id to be an existing review (line) comment (404 otherwise).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2043",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2053",
       anchor: "function mustReviewComment(",
       status: "same",
       how: "",
@@ -5398,7 +5398,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/threads.ts:110",
       check:
         "PUT/DELETE /pulls/:n/threads/:id/resolution: only the pull's author, the thread's author, or pulls:triage; on a locked conversation only pulls:triage.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2008",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2018",
       anchor: 'if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))',
       status: "different",
       how: "On a locked conversation resolving needs write, not main's triage; otherwise the pull's author or a writer resolves, where main also let a thread's author and triage. collab-lead kept the port's rule for the unlocked case.",
@@ -5538,7 +5538,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1261",
       check:
         "GET /pulls/:n/page includes the base's required checks only when the caller has checks:read.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2912",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2917",
       anchor:
         "* GET /pulls/:n/page: the pull, what the caller may do, the issue part's timeline window with the",
       status: "different",
@@ -5599,7 +5599,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/actions.ts:83",
       check:
         "pulls:merge action rule: min role write, token needs contents:write and pull_requests:write, ref kind 'merge' (ref scopes apply).",
-      system: "apps/repo/src/repo/actions.ts:84",
+      system: "apps/repo/src/repo/actions.ts:92",
       anchor: '"pulls:merge": {',
       status: "same",
       how: "",

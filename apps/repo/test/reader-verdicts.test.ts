@@ -353,10 +353,19 @@ describe("a reader's verdict", () => {
         PullsSql.MAX_VERDICTS + 1,
         reviewId,
       );
-      const full = PullsSql.verdictsFull(sql, n, OTHER);
-      return { full, reasons: reasons(access, n) };
+      return {
+        writer: PullsSql.verdictsFull(sql, n, OTHER, true),
+        another: PullsSql.verdictsFull(sql, n, OTHER, false),
+        again: PullsSql.verdictsFull(sql, n, PERSON, false),
+        reasons: reasons(access, n),
+      };
     });
-    expect(out).toEqual({ full: false, reasons: ["approval required"] });
+    expect(out).toEqual({
+      writer: false,
+      another: true,
+      again: false,
+      reasons: ["approval required"],
+    });
   });
 });
 
@@ -407,6 +416,38 @@ const reasonsNow = async (access: Repo.ContextAccess, n: number) => {
 };
 
 describe("a verdict whose giver's access changed since", () => {
+  it("is named as not counting, beside a reader's and not a dismissed one's", async () => {
+    const out = await withCollab(async (base) => {
+      const n = pull(base, { reviews: REVIEWS });
+      review(base, n, PERSON, "write", "APPROVE");
+      review(base, n, OTHER, "read", "REQUEST_CHANGES");
+      const named = async (access: Repo.ContextAccess) =>
+        MergeOps.mergeBox(
+          access,
+          {
+            ...merger,
+            reviewers: await MergeReviewers.reviewersToShow(access, [n]),
+          },
+          n,
+        ).notCounted;
+      const still = await named(tenant(base, { [PERSON]: "write" }).access);
+      const gone = await named(tenant(base, {}).access);
+      const unknown = await named(tenant(base, null).access);
+      base.context.sql.exec(
+        "UPDATE reviews SET state = 'DISMISSED' WHERE author_id = ?",
+        OTHER,
+      );
+      const dismissed = await named(tenant(base, {}).access);
+      return { still, gone, unknown, dismissed };
+    });
+    expect(out).toEqual({
+      still: [OTHER],
+      gone: [PERSON, OTHER],
+      unknown: [OTHER],
+      dismissed: [PERSON],
+    });
+  });
+
   it("approves nothing and holds nothing back once they can't write, and says why", async () => {
     const out = await withCollab(async (base) => {
       const n = pull(base, { reviews: { ...REVIEWS, codeOwners: true } });

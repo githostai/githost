@@ -998,7 +998,7 @@ describe("pulls over HTTP", () => {
     ).toBe(201);
   });
 
-  it("lets a reader comment in a review, pending or sent, and give no verdict", async () => {
+  it("lets a reader approve and ask for changes, says those don't count, and refuses them a dismissal", async () => {
     const f = fakes(new Map([[MEMBER, "read"]]));
     const { stub, repoId } = await repo("private", f);
     const opened = await call(stub, OWNER, "POST", "/pulls", {
@@ -1015,10 +1015,36 @@ describe("pulls over HTTP", () => {
     expect(await statusOf(reviews, { event: "COMMENT", body: "Hm." })).toBe(
       201,
     );
-    expect(await statusOf(reviews, { event: "APPROVE" })).toBe(403);
-    expect(
-      await statusOf(reviews, { event: "REQUEST_CHANGES", body: "No." }),
-    ).toBe(403);
+    const box = async (): Promise<unknown> => {
+      const read = await call(
+        stub,
+        OWNER,
+        "GET",
+        reviews.replace("/reviews", "/merge"),
+      );
+      return (read.body as Merge.MergeBox).notCounted;
+    };
+    expect(await box()).toEqual([]);
+    for (const given of [
+      { event: "APPROVE" },
+      { event: "REQUEST_CHANGES", body: "No." },
+    ]) {
+      const done = await call(stub, MEMBER, "POST", reviews, given);
+      expect(done.status, JSON.stringify(done.body)).toBe(201);
+      expect(await box()).toEqual([MEMBER]);
+      const { reviewId } = done.body as Pulls.ReviewVal;
+      expect(
+        (
+          await call(
+            stub,
+            MEMBER,
+            "PUT",
+            `${reviews}/${String(reviewId)}/dismissals`,
+            { message: "Mine" },
+          )
+        ).status,
+      ).toBe(403);
+    }
   });
 
   it("pages reviews and threads newest first on ?order=desc, each once", async () => {

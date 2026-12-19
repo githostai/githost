@@ -1542,11 +1542,16 @@ function submitReview(
     const state = stateOfVerdict(create.event);
     if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))
       invalid(OWN_VERDICT);
-    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, as
-    // main refused it, rather than leave the pull blocked (merge-gate's verdictsCut).
+    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, rather than
+    // leave the pull blocked (merge-gate's verdictsCut). As many readers again may say what they think.
     if (
       state !== "COMMENTED" &&
-      PullsSql.verdictsFull(sql, number, acting.actor.accountId)
+      PullsSql.verdictsFull(
+        sql,
+        number,
+        acting.actor.accountId,
+        IssuesOps.atLeast(acting, "write"),
+      )
     )
       invalid(
         "at most " +
@@ -1800,11 +1805,16 @@ function submitPending(
       forbidden(OUTSIDE_VERDICT);
     if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))
       invalid(OWN_VERDICT);
-    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, as
-    // main refused it, rather than leave the pull blocked (merge-gate's verdictsCut).
+    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, rather than
+    // leave the pull blocked (merge-gate's verdictsCut). As many readers again may say what they think.
     if (
       state !== "COMMENTED" &&
-      PullsSql.verdictsFull(sql, number, acting.actor.accountId)
+      PullsSql.verdictsFull(
+        sql,
+        number,
+        acting.actor.accountId,
+        IssuesOps.atLeast(acting, "write"),
+      )
     )
       invalid(
         "at most " +
@@ -2796,17 +2806,12 @@ function pullAllowances(
   const write = IssuesOps.atLeast(acting, "write");
   return {
     review,
-    // A verdict (approve or request changes) is pulls:review's, which asks write (actions.ts).
+    // A reader's verdict is shown and doesn't count toward a merge (PullsSql COUNTS).
     approve: !review.allowed
       ? review
       : isAuthor(acting, author)
         ? refused("You can't approve your own pull request.", null)
-        : !write
-          ? refused(
-              "Only people with write access to the base branch can approve or request changes.",
-              null,
-            )
-          : ALLOWED,
+        : ALLOWED,
     dismiss: write
       ? ALLOWED
       : refused("Dismissing a review needs write access.", null),

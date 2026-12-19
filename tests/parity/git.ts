@@ -2047,7 +2047,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/api/v3.ts:745",
     check:
       "Every CI route's action checked by the v3 router before the handler; actions table (checks:read/read, checks:write/write, actions:read/read, actions:write/write, secrets:write/write)",
-    system: "apps/repo/src/repo/actions.ts:93",
+    system: "apps/repo/src/repo/actions.ts:101",
     anchor: '"checks:read": {',
     status: "same",
     how: "[G-ci-1] Same minimum roles.",
@@ -5679,7 +5679,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/auth/actions.ts:122",
     check:
       "settings:write = min role maintain, token permission administration:write.",
-    system: "apps/repo/src/repo/actions.ts:159",
+    system: "apps/repo/src/repo/actions.ts:167",
     anchor: '"settings:write": {',
     status: "same",
     how: "[G-rest-200] Table copied verbatim.",

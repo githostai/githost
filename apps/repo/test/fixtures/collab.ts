@@ -404,6 +404,7 @@ const COLLAB_FIXTURES = {
         mergeableState: "unknown",
         methods: null,
       },
+      notCounted: [],
       allowed: ["merge", "squash", "rebase"],
       autoMerge: null,
       canMerge: false,

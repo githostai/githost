@@ -186,6 +186,11 @@ interface AutoMergeEnable {
 /** The merge box: the pull page's merge section, read beside the conversation. */
 interface MergeBox {
   readonly gate: Gate;
+  /**
+   * Whose latest verdict approves or asks for changes and counts for nothing, since they couldn't write
+   * here when they gave it, or (where the base's rule asks for reviews) can't now.
+   */
+  readonly notCounted: readonly Repo.AccountId[];
   /** The methods the repository allows. */
   readonly allowed: readonly Pulls.MergeMethod[];
   readonly autoMerge: Pulls.AutoMerge | null;
