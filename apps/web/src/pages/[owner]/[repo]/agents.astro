@@ -104,7 +104,7 @@ const none = said.length === 0 && done.length === 0;
     <div data-aw-rest>
       {rest.length > 0 && (
         <details class="aw-rest">
-          <summary>{plural(rest.length, "more agent")}</summary>
+          <summary><Icon name="chevron-right" />{plural(rest.length, "more agent")}</summary>
           <ol class="said-list" aria-label={`What ${plural(rest.length, "more agent")} last said`}>
             {rest.map((a) => <AgentStatus agent={a} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} />)}
           </ol>
@@ -246,8 +246,7 @@ const none = said.length === 0 && done.length === 0;
   .aw-rest { margin-top: var(--space-6); }
   .aw-rest > summary { display: flex; align-items: center; gap: var(--space-2); width: fit-content; min-height: 44px; list-style: none; cursor: pointer; color: var(--fg-accent); font-size: var(--text-body); font-weight: var(--fw-medium); }
   .aw-rest > summary::-webkit-details-marker { display: none; }
-  .aw-rest > summary::before { content: ""; width: 0.5em; height: 0.5em; margin-inline: 0.15em; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: -45deg; }
-  .aw-rest[open] > summary::before { rotate: 45deg; translate: 0 -0.15em; }
+  .aw-rest[open] > summary > :global(svg) { rotate: 90deg; }
   .aw-rest[open] > summary { margin-bottom: var(--space-2); }
   .aw-yours { margin: var(--space-6) 0 0; font-size: var(--text-body); }
   .aw-yours a { font-weight: var(--fw-semibold); }

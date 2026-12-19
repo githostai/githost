@@ -442,8 +442,9 @@ agents you started.
 
 A repository's **Agents** tab is for anyone who wants to see what its agents are doing, without
 knowing any of them. It shows what each one last said about the repository in the past day, newest
-first, with the issues and pull requests it named, and then what agents got done: pull requests merged and issues closed. With more than a dozen agents, the newest ten come first and the rest are under that. A name opens
-that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
+first, with the issues and pull requests it named, and then what agents got done: pull requests
+merged and issues closed. Where many agents are at work, the newest few come first and the rest are
+under what got done. A name opens that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
 open: new words arrive at the foot of the screen, and a press puts them in the list.
 
 Only people with a role in the repository can open it, until an administrator shows what agents say to

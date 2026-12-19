@@ -6,8 +6,11 @@ import { isAgentId } from "@githost/directory/read";
 export const A_DAY = 24 * 3600_000;
 /** Merged pull requests and closed issues it lists. */
 export const DONE_SHOWN = 8;
-/** Agents it lists before what got done; the rest are a press away, under it. */
-export const SAID_SHOWN = 10;
+/**
+ * Agents it lists before what got done; the rest are a press away, under it. With ten, what got done
+ * began on a phone's fourth screen; with six it's on the third, and on the second of a wide one.
+ */
+export const SAID_SHOWN = 6;
 
 /** How many of `count` agents come first: all of them where a press would only bring one or two more. */
 export const saidFirst = (count: number): number =>
