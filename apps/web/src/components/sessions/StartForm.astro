@@ -13,7 +13,7 @@
 import Button from "../Button.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import type { NextRunsOn } from "../../lib/runs-on";
-import { online, type Runner } from "../../lib/sessions";
+import type { Runner } from "../../lib/sessions";
 import { amountWords, centsUp, claudeKeyPath, dollars, ON_GITHOST, secretPath, type ClaudeHere, type StartRefusal, type StartValues } from "../../lib/account/start";
 
 interface Props {
@@ -39,10 +39,9 @@ interface Props {
   cancel: string;
 }
 const { short, owner, runners, claude, maySet, left, remembered, runsOn, values, refused, action, cancel } = Astro.props;
-const now = Date.now();
 const computers = runners
   .filter((r) => r.kind !== "container")
-  .map((r) => ({ r, on: online(r, now) }))
+  .map((r) => ({ r, on: r.online }))
   .sort((x, y) => Number(y.on) - Number(x.on));
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;

@@ -644,6 +644,8 @@ export interface Runner {
   createdAt: number | null;
   createdBy: string | null;
   lastUsedAt: number | null;
+  /** Whether githost can reach it now. */
+  online: boolean;
   /** The detail's: when it last reported. */
   seenAt: number | null;
   diskFree: number | null;
@@ -681,6 +683,7 @@ export function runnerOf(r: Json): Runner {
     createdAt: time(r.created_at),
     createdBy: str(r.created_by),
     lastUsedAt: time(r.last_used_at),
+    online: r.online === true,
     seenAt: time(r.seen_at),
     diskFree: typeof r.disk_free === "number" ? r.disk_free : null,
     conditions: Array.isArray(r.conditions)
@@ -757,16 +760,6 @@ export const setCapacity = async (
   );
 export const removeRunner = (api: Api, org: string | null, id: string) =>
   api.v3send<void>("DELETE", `${runnersBase(org)}/${encodeURIComponent(id)}`);
-
-/** Reported within this long: online (the runner reports every few minutes). */
-export const ONLINE_MS = 10 * 60_000;
-export const online = (
-  r: Pick<Runner, "seenAt" | "lastUsedAt">,
-  now: number,
-) => {
-  const t = r.seenAt ?? r.lastUsedAt;
-  return t !== null && now - t < ONLINE_MS;
-};
 
 /** Where a goal's issue or file is; null for one in words alone, which has no page. */
 export const goalHref = (g: Goal): string | null =>
