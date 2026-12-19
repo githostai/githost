@@ -363,6 +363,8 @@ export async function listPullCommits(
   name: string,
   number: number,
   q: NumberedPage,
+  /** Whether each commit's provenance names its accounts (1 call); without it, they're left unnamed. */
+  chains = true,
 ): Promise<
   PullPage<ReturnType<typeof commitShape>> & { readonly total: number }
 > {
@@ -382,10 +384,12 @@ export async function listPullCommits(
     ),
     namedByIds(
       deps.directory,
-      [...new Set(c.commits.flatMap((m) => chainIds(m.provenance)))].slice(
-        0,
-        MAX_LOOKUP,
-      ),
+      chains
+        ? [...new Set(c.commits.flatMap((m) => chainIds(m.provenance)))].slice(
+            0,
+            MAX_LOOKUP,
+          )
+        : [],
     ),
   ]);
   const links = linksOf(deps.origin, owner, name);

@@ -1578,6 +1578,29 @@ describe("gh repo list, release list and view, pr view --json files, repo create
     );
   });
 
+  it("answers a pull request's commits and files together, as gh pr view --json commits,files asks", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      "query PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr_number) {commits(first: 100) {nodes {commit {authors(first:100) {nodes {name,email,user{id,login}}},messageHeadline,messageBody,oid,committedDate,authoredDate}}},files(first: 100) {nodes {additions,deletions,path,changeType}},id,number} } }",
+      { owner: "acceptance", repo: "pin", pr_number: PULL.issue.number },
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    const pull = (
+      answerOf(r).data as {
+        repository: {
+          pullRequest: {
+            commits: { nodes: unknown[] };
+            files: { nodes: unknown[] };
+          };
+        };
+      }
+    ).repository.pullRequest;
+    expect(pull.commits.nodes).toHaveLength(2);
+    expect(pull.files.nodes).toHaveLength(31);
+    bounded(r);
+  });
+
   it("creates in an organization gh names by its node id, and refuses another person's account", async () => {
     const w = world();
     const create = (ownerId: string) =>
