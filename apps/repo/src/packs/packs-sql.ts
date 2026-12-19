@@ -29,7 +29,6 @@ import migration0018 from "../../migrations/packs/0018-jobs-started.sql";
 import migration0019 from "../../migrations/packs/0019-job-roots-kept.sql";
 import migration0020 from "../../migrations/packs/0020-receive-staged.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
-import migration0022 from "../../migrations/packs/0022-update-guard.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -66,7 +65,6 @@ const packsMigrations: readonly Migration[] = [
   { aspect: "packs", version: 19, name: "job-roots-kept", sql: migration0019 },
   { aspect: "packs", version: 20, name: "receive-staged", sql: migration0020 },
   { aspect: "packs", version: 21, name: "roots-log", sql: migration0021 },
-  { aspect: "packs", version: 22, name: "update-guard", sql: migration0022 },
 ];
 
 /**
@@ -374,12 +372,23 @@ function nameStray(sql: SqlStorage, oids: readonly string[], by: string): void {
  */
 const COLLECT_GRACE_MS = 15 * 60_000;
 
+/**
+ * A pack a rewrite replaced stays in R2 this long: a rewrite is the one step that drops objects, and
+ * judged wrong, this copy is the only one of what it dropped (docs/self-host/operate.md says how to
+ * list it again). A repack's inputs need no such keep: a merge drops no object.
+ */
+const REWRITTEN_KEEP_MS = 7 * 24 * 3_600_000;
+/** Why a replaced pack is garbage: kept REWRITTEN_KEEP_MS, or not, when someone asked for a removal since. */
+const REWRITTEN = "rewritten";
+const REWRITTEN_GONE = "rewritten for a removal";
+
 /** pack_work's mark while a person waits for reclaim (reclaim-ops.ts ASKED): a removal they asked for. */
 const RECLAIM_ASKED = "reclaim-asked";
 
 /**
- * A pack no ref needs: packs/collect deletes it from R2 after the grace. Every garbage row arms the
- * `collect` mark if it isn't armed, with its message, so no writer can leave garbage uncollected.
+ * A pack no ref needs: packs/collect deletes it from R2 after the grace, or a week for one a rewrite
+ * replaced (REWRITTEN). Every garbage row arms the `collect` mark, with its message, or brings it
+ * forward: so none is left uncollected, or waits behind a kept pack's week.
  */
 function insertGarbage(
   sql: SqlStorage,
@@ -393,30 +402,46 @@ function insertGarbage(
     now,
     reason,
   );
-  const at = now + COLLECT_GRACE_MS;
-  if (markWork(sql, "collect", at))
-    QueueSql.enqueue(
-      sql,
-      { type: "packs/collect" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
-    );
+  const at =
+    now + (reason === REWRITTEN ? REWRITTEN_KEEP_MS : COLLECT_GRACE_MS);
+  const armed = selectWork(sql, "collect");
+  if (armed !== undefined && armed <= at) return;
+  setWork(sql, "collect", at);
+  QueueSql.ensure(
+    sql,
+    { type: "packs/collect" },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+  );
 }
 
 /**
- * Up to `limit` garbage keys stored at or before `before`, oldest first, none of them listed again
- * (a key re-listed stays in R2) or pinned by an open export (export-sql.ts).
+ * Every pack kept since a rewrite replaced it goes as other garbage does: someone asked for a
+ * removal, and a kept pack may hold what they want gone. → how many.
+ */
+function keepNoRewritten(sql: SqlStorage): number {
+  return sql.exec(
+    "UPDATE pack_garbage SET reason = ? WHERE reason = ?",
+    REWRITTEN_GONE,
+    REWRITTEN,
+  ).rowsWritten;
+}
+
+/** When a garbage row may be collected: its grace past, or a replaced pack's week. */
+const COLLECT_AT = `g.at + CASE WHEN g.reason = '${REWRITTEN}' THEN ${String(REWRITTEN_KEEP_MS)} ELSE ${String(COLLECT_GRACE_MS)} END`;
+
+/**
+ * Up to `limit` garbage keys due to go at `now`, oldest first, none of them listed again (a key
+ * re-listed stays in R2) or pinned by an open export (export-sql.ts).
  */
 function selectCollectable(
   sql: SqlStorage,
-  before: number,
+  now: number,
   limit: number,
 ): string[] {
   return sql
     .exec<{ key: string }>(
-      "SELECT g.key FROM pack_garbage g WHERE g.at <= ? AND NOT EXISTS (SELECT 1 FROM packs p WHERE p.key = g.key) AND " +
-        ExportSql.PINNED +
-        " ORDER BY g.at LIMIT ?",
-      before,
+      `SELECT g.key FROM pack_garbage g WHERE ${COLLECT_AT} <= ? AND NOT EXISTS (SELECT 1 FROM packs p WHERE p.key = g.key) AND ${ExportSql.PINNED} ORDER BY g.at LIMIT ?`,
+      now,
       limit,
     )
     .toArray()
@@ -445,13 +470,13 @@ function selectRepacked(sql: SqlStorage, keys: readonly string[]): Set<string> {
 }
 
 /**
- * When the oldest garbage left was recorded, or undefined when there's none. An open export's
+ * When the next garbage is due to go, or undefined when there's none. An open export's
  * pinned packs aren't counted: its end arms collect again (ExportOps).
  */
-function selectGarbageOldest(sql: SqlStorage): number | undefined {
+function selectCollectAt(sql: SqlStorage): number | undefined {
   const [row] = sql
     .exec<{ at: number | null }>(
-      "SELECT MIN(g.at) AS at FROM pack_garbage g WHERE " + ExportSql.PINNED,
+      `SELECT MIN(${COLLECT_AT}) AS at FROM pack_garbage g WHERE ${ExportSql.PINNED}`,
     )
     .toArray();
   return row?.at ?? undefined;
@@ -469,14 +494,6 @@ function isRecorded(sql: SqlStorage, key: string): boolean {
       )
       .toArray().length > 0
   );
-}
-
-/** When `key` became garbage (the time collect counts its grace from), or undefined when it isn't. */
-function selectGarbageAt(sql: SqlStorage, key: string): number | undefined {
-  const [row] = sql
-    .exec<{ at: number }>("SELECT at FROM pack_garbage WHERE key = ?", key)
-    .toArray();
-  return row?.at;
 }
 
 function deleteGarbage(sql: SqlStorage, keys: readonly string[]): void {
@@ -1517,7 +1534,8 @@ function compareRootsPage(
   const logged = new Set(
     sql
       .exec<{ oid: string }>(
-        "SELECT DISTINCT oid FROM pack_roots_changed WHERE oid IN (SELECT value FROM json_each(?))",
+        `SELECT DISTINCT oid FROM ${CHANGED} WHERE oid IN (SELECT value FROM json_each(?2))`,
+        selectRefsFolded(sql),
         JSON.stringify(wrong),
       )
       .toArray()
@@ -1525,6 +1543,30 @@ function compareRootsPage(
   );
   return { wrong: wrong.filter((o) => !logged.has(o)), next };
 }
+
+/** pack_work's cursor: the last ref_log row folded into pack_roots. */
+const REFS_FOLDED = "roots-refs";
+
+/**
+ * The last push's row in ref_log that's folded in, 0 before the first. A branch or a tag moved is
+ * read from there, not logged again: every write of refs adds a row naming the tip before and after
+ * (RefsSql.applyRefCommands), and none is ever deleted.
+ */
+const selectRefsFolded = (sql: SqlStorage): number =>
+  Number(selectWorkCursor(sql, REFS_FOLDED) ?? 0);
+
+/** Before the first page of a seed, which reads every ref as it is: only moves from here on are folded. */
+function startRefsFold(sql: SqlStorage): void {
+  const [row] = sql
+    .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM ref_log")
+    .toArray();
+  setWorkCursor(sql, REFS_FOLDED, String(row?.seq ?? 0));
+}
+
+/** Every id changed since the last fold, with repeats: the log's, and refs' moves past ref_log row ?1. */
+const CHANGED = `(SELECT oid FROM pack_roots_changed
+  UNION ALL SELECT new AS oid FROM ref_log WHERE seq > ?1
+  UNION ALL SELECT old AS oid FROM ref_log WHERE seq > ?1)`;
 
 /** How long the log is, by its two ends. */
 function lengthOfLog(sql: SqlStorage): number {
@@ -1544,21 +1586,45 @@ function trimLog(sql: SqlStorage, limit: number): void {
   );
 }
 
-/** The oldest `limit` changes logged: what the next fold takes. */
-function selectChanged(
-  sql: SqlStorage,
-  limit: number,
-): { seq: number; oid: string }[] {
-  return sql
+/** What a fold takes: the ids changed, and how far into the log and into ref_log they go. */
+interface ChangedPage {
+  readonly ids: readonly string[];
+  readonly rows: number;
+  readonly log: number;
+  readonly refs: number;
+}
+
+/** The oldest `limit` changes logged and the oldest `limit` ref moves since the last fold: the next fold's. */
+function selectChanged(sql: SqlStorage, limit: number): ChangedPage {
+  const from = selectRefsFolded(sql);
+  const log = sql
     .exec<{
       seq: number;
       oid: string;
     }>("SELECT seq, oid FROM pack_roots_changed ORDER BY seq LIMIT ?", limit)
     .toArray();
+  const refs = sql
+    .exec<{ seq: number; old: string; new: string }>(
+      "SELECT seq, old, new FROM ref_log WHERE seq > ? ORDER BY seq LIMIT ?",
+      from,
+      limit,
+    )
+    .toArray();
+  return {
+    ids: [
+      ...new Set([
+        ...log.map((r) => r.oid),
+        ...refs.flatMap((r) => [r.old, r.new]),
+      ]),
+    ],
+    rows: log.length + refs.length,
+    log: log.at(-1)?.seq ?? 0,
+    refs: refs.at(-1)?.seq ?? from,
+  };
 }
 
 /**
- * Fold changes up to `upTo` into pack_roots: of the ids they name, `roots` are roots now (`shown`
+ * Fold `page` (undefined: a seed's, from no change) into pack_roots: of the ids it names, `roots` are roots now (`shown`
  * of them visible), and the rest aren't. Only rows whose state changes are written. A root gone is
  * deleted, unless the base lists it: then it's kept, not live, for the delta's `removed`.
  */
@@ -1567,7 +1633,7 @@ function foldChanged(
   roots: readonly string[],
   shown: ReadonlySet<string>,
   gone: readonly string[],
-  upTo: number,
+  page: ChangedPage | undefined,
 ): void {
   if (roots.length > 0)
     sql.exec(
@@ -1586,7 +1652,10 @@ function foldChanged(
       ids,
     );
   }
-  sql.exec("DELETE FROM pack_roots_changed WHERE seq <= ?", upTo);
+  if (page === undefined) return;
+  sql.exec("DELETE FROM pack_roots_changed WHERE seq <= ?", page.log);
+  if (page.refs > selectRefsFolded(sql))
+    setWorkCursor(sql, REFS_FOLDED, String(page.refs));
 }
 
 /** How many rows a delta from the base would list now: read by its index, so as many as it lists. */
@@ -1727,7 +1796,7 @@ function settleRootsPage(sql: SqlStorage, limit: number): number {
 
 /**
  * Whether a root moved since the last sync: an id logged since that is a root of `queries` now and
- * isn't live in pack_roots (what the running job was given). Reads the log, a probe per query each.
+ * isn't live in pack_roots (what the running job was given). Reads the changes, a probe per query each.
  * With no base, the job was started before the log was there (a deploy between its start and its
  * swap), and what moved before that was never logged: it counts as moved. So does a list seeded with
  * other queries than `text` has now: a deploy may have made roots of rows no trigger logged.
@@ -1741,9 +1810,10 @@ function selectRootsChanged(
   return (
     sql
       .exec(
-        `SELECT 1 FROM pack_roots_changed c WHERE NOT EXISTS (SELECT 1 FROM pack_roots p WHERE p.oid = c.oid AND p.live = 1) AND (${queries
+        `SELECT 1 FROM ${CHANGED} c WHERE NOT EXISTS (SELECT 1 FROM pack_roots p WHERE p.oid = c.oid AND p.live = 1) AND (${queries
           .map((q) => `EXISTS (SELECT 1 FROM (${q}) r WHERE r.oid = c.oid)`)
           .join(" OR ")}) LIMIT 1`,
+        selectRefsFolded(sql),
       )
       .toArray().length > 0
   );
@@ -1886,46 +1956,6 @@ function replaceInPlace(
     old,
   );
   sql.exec("DELETE FROM pack_live WHERE key = ?", old);
-}
-
-/**
- * Packs being put back (the update's guard, reclaim-ops putBack): asked of the engine by packs/revive
- * until it says it lifted their tombstones, then listed.
- */
-function selectReviving(sql: SqlStorage): string[] {
-  const [row] = sql
-    .exec<{ cursor: string | null }>(
-      "SELECT cursor FROM pack_work WHERE name = 'reviving'",
-    )
-    .toArray();
-  if (row?.cursor === null || row?.cursor === undefined) return [];
-  const keys: unknown = JSON.parse(row.cursor);
-  return Array.isArray(keys) && keys.every((k) => typeof k === "string")
-    ? keys
-    : [];
-}
-
-/** A pack being put back, until the engine has lifted its tombstone. */
-function addReviving(sql: SqlStorage, key: string): void {
-  const keys = selectReviving(sql);
-  if (keys.includes(key)) return;
-  sql.exec(
-    "INSERT INTO pack_work (name, due_at, cursor) VALUES ('reviving', NULL, ?) ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor",
-    JSON.stringify([...keys, key]),
-  );
-}
-
-/** Packs no longer being put back: listed, or refused. */
-function dropRevived(sql: SqlStorage, done: readonly string[]): void {
-  const gone = new Set(done);
-  const left = selectReviving(sql).filter((k) => !gone.has(k));
-  if (left.length === 0)
-    sql.exec("DELETE FROM pack_work WHERE name = 'reviving'");
-  else
-    sql.exec(
-      "UPDATE pack_work SET cursor = ? WHERE name = 'reviving'",
-      JSON.stringify(left),
-    );
 }
 
 /** A pack a rewrite replaced: every grant names it in `forget` until the engine echoes it. */
@@ -2333,8 +2363,11 @@ export {
   selectRewritten,
   addRewritten,
   selectCollectable,
-  selectGarbageAt,
-  selectGarbageOldest,
+  selectCollectAt,
+  keepNoRewritten,
+  REWRITTEN,
+  REWRITTEN_GONE,
+  REWRITTEN_KEEP_MS,
   deleteGarbage,
   isRecorded,
   setReceiveUpload,
@@ -2412,6 +2445,7 @@ export {
   trimLog,
   selectRootsAfter,
   selectChanged,
+  startRefsFold,
   foldChanged,
   countRootsDelta,
   selectJobRoots,
@@ -2434,9 +2468,6 @@ export {
   reachStray,
   replaceInPlace,
   addForget,
-  addReviving,
-  dropRevived,
-  selectReviving,
   UNKNOWN_TIP,
   selectCollect,
   setCollect,

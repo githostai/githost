@@ -349,10 +349,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "push protection's placeholders and bypasses, each its pusher's for 3 hours at most: work in flight, which a restore drops (a pusher pushes again and takes a new one)",
   pack_live:
     "the reclaim scan's findings: the next scan records them again from the restored packs",
-  pack_guard:
-    "what the last scan before the roots log's update judged each pack held: a restored repository's packs are new, and its own scans judge them",
-  pack_guard_state:
-    "the update's guard on clean-up: a restored repository's packs were never judged by the code before it",
 
   // Search: derived.
   code_index: "code search manifest: its segments are rebuilt from git",

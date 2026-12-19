@@ -36,7 +36,6 @@ import {
   type SwapMessage,
 } from "./jobs.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
-import * as GuardSql from "./guard-sql.ts";
 import * as PacksSql from "./packs-sql.ts";
 import * as OrphansOps from "./orphans-ops.ts";
 import * as ReclaimOps from "./reclaim-ops.ts";
@@ -611,11 +610,9 @@ function swapRepack(
     );
     return;
   }
-  // The update's guard passes on to what holds the packs it guards, and keeps them a week.
-  if (value.objects > 0) GuardSql.passOn(sql, job.inputs, value, hidden);
   for (const k of job.inputs) {
     PacksSql.deletePack(sql, k);
-    ReclaimOps.retire(sql, k, PacksSql.REPACKED, now);
+    PacksSql.insertGarbage(sql, k, PacksSql.REPACKED, now);
   }
   // What only the dropped packs held (a rewrite's leftovers) is no longer served: nor cached.
   if (job.inputs.length > 0) PacksSql.bumpCacheEpoch(sql);

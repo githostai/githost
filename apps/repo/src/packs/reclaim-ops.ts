@@ -32,6 +32,7 @@ import {
   type ScanResult,
   rootsDigest,
 } from "@githost/engine/contract";
+import { ZERO_OID } from "../refs/refs.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -49,7 +50,6 @@ import {
 } from "./jobs.ts";
 import * as CollectOps from "./collect-ops.ts";
 import * as CoverOps from "./cover-ops.ts";
-import * as GuardSql from "./guard-sql.ts";
 import * as OrphansOps from "./orphans-ops.ts";
 import { visibleQueries } from "./readable-ops.ts";
 import type * as Packs from "./packs.ts";
@@ -77,16 +77,6 @@ const RECLAIM_RETRY_MS = 10 * 60_000;
  */
 const RECLAIM_COLLECT_MS = 60_000;
 
-/**
- * The roots log's update guard (guard-sql.ts): the first replacement of a pack listed at the update
- * waits GUARD_FIRST_MS after it's recorded, so the people watching can read what it would drop
- * before anything is; a replaced one is kept GUARD_KEEP_MS, so it can be put back; and a rewrite that
- * would drop more than the last scan before the update judged unneeded (all of a pack listed
- * hidden), by over GUARD_MARGIN_MIN or a tenth, is held for a person. A removal someone asked for is none of these.
- */
-const GUARD_FIRST_MS = 24 * 3_600_000;
-const GUARD_KEEP_MS = 7 * 24 * 3_600_000;
-const GUARD_MARGIN_MIN = 1024 * 1024;
 /**
  * The most roots a job takes: its roots object is one EngineService put (MAX_PUT, 100 MiB, at 41
  * bytes a root). Past it reclaim doesn't run, rather than walk from part of them (which would drop
@@ -153,8 +143,8 @@ const isOid = (o: string): boolean => /^[0-9a-f]{40}$/.test(o);
  * rewrite, a check): from what changed, never by reading every root
  * (program projects/platform/notebooks/pack-upkeep.md, step 2b).
  *
- * 1. Each table the root queries read logs its changes (pack_roots_changed, by trigger). They're
- *    folded into pack_roots a page at a time: each id logged is asked of the root queries (an index
+ * 1. Each table the root queries read logs its changes (pack_roots_changed, by trigger), but for a
+ *    branch or tag moved, which ref_log has already (PacksSql.selectChanged). They're folded into pack_roots a page at a time: each id logged is asked of the root queries (an index
  *    probe each), and only rows whose state changes are written.
  * 2. The engine walks from a roots object in R2 (the base) and the job's delta from it
  *    (PacksSql.selectJobRoots; EngineDomain applies it). A new base is stored once the delta
@@ -226,18 +216,17 @@ function foldPage(
   shown: readonly string[],
 ): { readonly rows: number; readonly done: boolean } {
   const page = PacksSql.selectChanged(sql, FOLD_PAGE);
-  const last = page.at(-1);
-  if (last === undefined) return { rows: 0, done: true };
-  const ids = [...new Set(page.map((r) => r.oid))].filter(isOid);
+  if (page.rows === 0) return { rows: 0, done: true };
+  const ids = page.ids.filter((o) => isOid(o) && o !== ZERO_OID);
   const roots = PacksSql.selectRootsAmong(sql, ROOT_QUERIES, ids);
   PacksSql.foldChanged(
     sql,
     [...roots],
     PacksSql.selectRootsAmong(sql, shown, [...roots]),
     ids.filter((o) => !roots.has(o)),
-    last.seq,
+    page,
   );
-  return { rows: page.length, done: page.length < FOLD_PAGE };
+  return { rows: page.rows, done: page.rows < FOLD_PAGE };
 }
 
 /**
@@ -253,6 +242,7 @@ function seedPage(sql: SqlStorage, repoId: number): number {
   const queries = queriesText(repoId);
   const kept = PacksSql.selectWorkCursor(sql, SEED);
   const was = kept === null ? undefined : (JSON.parse(kept) as SeedCursor);
+  if (was === undefined) PacksSql.startRefsFold(sql);
   const at: SeedCursor =
     was?.queries === queries
       ? was
@@ -282,7 +272,7 @@ function seedPage(sql: SqlStorage, repoId: number): number {
       [...roots],
       PacksSql.selectRootsAmong(sql, shown, [...roots]),
       ids.filter((o) => !roots.has(o)),
-      0,
+      undefined,
     );
     const next: SeedCursor = { ...at, listed: last.oid };
     PacksSql.setWorkCursor(sql, SEED, JSON.stringify(next));
@@ -290,13 +280,13 @@ function seedPage(sql: SqlStorage, repoId: number): number {
   }
   const page = PacksSql.selectRootsAfter(sql, from, after, FOLD_PAGE);
   const ids = [...new Set(page.map((r) => r.oid))].filter(isOid);
-  // No log row is folded (seq starts at 1), and none of a page read now is gone.
+  // No change is folded, and none of a page read now is gone.
   PacksSql.foldChanged(
     sql,
     ids,
     PacksSql.selectRootsAmong(sql, shown, ids),
     [],
-    0,
+    undefined,
   );
   const last = page.length < FOLD_PAGE ? undefined : page.at(-1)?.k;
   const next: SeedCursor =
@@ -756,8 +746,8 @@ function noteMerged(sql: SqlStorage): void {
  * first, and isn't an answer.
  */
 function askReclaim(sql: SqlStorage, now: number): void {
-  // Nothing kept by the update's guard stays past it: a kept pack may hold what's taken back.
-  if (GuardSql.noteRemoval(sql, now) > 0) CollectOps.armAt(sql, now);
+  // A pack kept since a rewrite replaced it may hold what's taken back: none is kept past this.
+  if (PacksSql.keepNoRewritten(sql) > 0) CollectOps.armAt(sql, now);
   PacksSql.setWork(sql, ASKED, now);
   PacksSql.setWorkCursor(sql, ASKED, crypto.randomUUID());
   PacksSql.setWork(sql, "reclaim", now);
@@ -823,12 +813,8 @@ function verdictOf(
   repoId: number,
 ): ReturnType<typeof reclaimPick> {
   const own = storageKey(repoId) + "/";
-  // A rewrite held for a person (the update's guard) waits for them; the others go on.
-  const held = GuardSql.selectHeldKeys(sql);
   return reclaimPick(
-    PacksSql.selectLive(sql).filter(
-      (p) => p.key.startsWith(own) && !held.has(p.key),
-    ),
+    PacksSql.selectLive(sql).filter((p) => p.key.startsWith(own)),
     REPACK_MAX_BYTES,
   );
 }
@@ -915,9 +901,6 @@ async function reclaim(context: Repo.Context): Promise<void> {
     stepAt(sql, wanted);
     return;
   }
-  // An old pack was put back (the update's guard): nothing more until a person restarts clean-up,
-  // but a removal someone asks for. The mark stays, and the restart sends this again.
-  if (GuardSql.stopped(sql)) return;
   // Before the copy: a running rewrite's swap reads the roots it was started with.
   if (PacksSql.selectJobRunning(sql)) return;
   // A repack due goes between reclaim's jobs. They share one slot, and reclaim's message is
@@ -995,14 +978,6 @@ async function reclaim(context: Repo.Context): Promise<void> {
     const pick = scanFirst(sql, now)
       ? undefined
       : (collect?.pick ?? pickOf(sql, context.entity.repoId));
-    // The first replacement since the update is recorded, and waits out its day: no rewrite of a
-    // guarded pack before then. A scan drops nothing, and goes as ever.
-    const waits = pick === undefined ? undefined : guardWait(sql, pick);
-    if (waits !== undefined && waits > now) {
-      PacksSql.setWork(sql, "reclaim", waits);
-      stepAt(sql, waits);
-      return undefined;
-    }
     // The roots object lists the visible first (rootsBody): the engine keeps apart what only the
     // rest reach.
     const hidden = packs.filter((p) => p.hidden).map((p) => p.key);
@@ -1253,38 +1228,6 @@ function swapRewrite(
     markReclaim(sql, now + (listWrong ? RECLAIM_RETRY_MS : RECLAIM_COLLECT_MS));
     return false;
   }
-  const guard = guardSwap(sql, pick, value, now);
-  if (guard !== undefined) {
-    if ("held" in guard) {
-      for (const k of stored)
-        PacksSql.insertGarbage(sql, k, "a rewrite held for a person", now);
-      PacksSql.setCollect(sql, undefined);
-      GuardSql.hold(sql, pick, guard.held, now);
-      PacksSql.endJob(sql, job.jobId, "refused", "held: " + guard.held);
-      console.error(
-        `packs: r${String(repoId)}'s rewrite of ${pick} is held for a person: ${guard.held}`,
-      );
-      next(sql, repoId, now);
-    } else {
-      // Collected again once the day is out: what it stored stays for then.
-      PacksSql.setCollect(sql, {
-        pick,
-        key: value.key,
-        extras: value.extras.map((x) => x.key),
-        older: collect?.older,
-        ...(collect?.kept === undefined ? {} : { kept: collect.kept }),
-      });
-      PacksSql.endJob(
-        sql,
-        job.jobId,
-        "refused",
-        `the first replacement since the update waits a day, until ${new Date(guard.until).toISOString()}`,
-      );
-      PacksSql.setWork(sql, "reclaim", guard.until);
-      stepAt(sql, guard.until);
-    }
-    return false;
-  }
   // Asked to keep apart what only kept roots reach, by an engine that didn't (one from before
   // it): the output may hold it, so it's marked until a scan says otherwise.
   const unsplit = collect?.kept !== undefined && value.kept === undefined;
@@ -1332,7 +1275,13 @@ function swapRewrite(
   // (a marked hidden pack), so a clone is served by the cover, or the engine when none is ready.
   if (kept !== null || value.extras.some((x) => x.hidden === true))
     noteMarked(sql, now);
-  retire(sql, pick, "rewritten", now);
+  // Kept a week, but not while someone waits for a removal: it may hold what they want gone.
+  PacksSql.insertGarbage(
+    sql,
+    pick,
+    settled(sql) ? PacksSql.REWRITTEN : PacksSql.REWRITTEN_GONE,
+    now,
+  );
   PacksSql.addForget(sql, pick);
   // A push the engine checked against the old pack is refused as stale (git-receive).
   PacksSql.addRewritten(sql, pick);
@@ -1342,309 +1291,6 @@ function swapRewrite(
   PacksSql.endJob(sql, job.jobId, "swapped", null);
   next(sql, repoId, now);
   return true;
-}
-
-/** Whether someone waits for a removal they asked for (askReclaim): the update's guard holds none. */
-const removalAsked = (sql: SqlStorage): boolean =>
-  PacksSql.selectWork(sql, ASKED) !== undefined;
-
-/**
- * When a rewrite of `pick` may next swap, under the update's guard: undefined for a pack it doesn't
- * guard, while a removal is asked, or once the first replacement's day is out.
- */
-function guardWait(sql: SqlStorage, pick: string): number | undefined {
-  if (removalAsked(sql) || GuardSql.selectGuarded(sql, pick) === undefined)
-    return undefined;
-  const at = GuardSql.selectState(sql)?.firstAt ?? null;
-  return at === null ? undefined : at + GUARD_FIRST_MS;
-}
-
-/**
- * The update's guard on a rewrite of `pick` about to swap: undefined to go ahead; `held` with why
- * when it would drop clearly more than the last scan before the update judged unneeded (all of a
- * pack listed hidden; never scanned and not hidden, more than GUARD_MARGIN_MIN); else `until` when the repository's first replacement is
- * waiting out its day (recorded now, if it's the first).
- */
-function guardSwap(
-  sql: SqlStorage,
-  pick: string,
-  value: RewriteResult,
-  now: number,
-): { readonly held: string } | { readonly until: number } | undefined {
-  const guarded = GuardSql.selectGuarded(sql, pick);
-  if (guarded === undefined || removalAsked(sql)) return undefined;
-  const out =
-    (value.objects > 0 ? value.bytes : 0) +
-    value.extras.reduce((n, x) => n + x.bytes, 0) +
-    (value.kept === undefined || value.kept === null ? 0 : value.kept.bytes);
-  const dropped = Math.max(0, guarded.bytes - out);
-  // What it judged unneeded, or, for a pack listed hidden, all of it: such a pack holds only what
-  // hidden roots reach, and when a kept tip's window ends, or a draft or decision goes, in the
-  // ordinary way, what they alone reached goes with it. A visible pack keeps the comparison
-  // (architect): a log that left out a whole kind of hidden root would drop from those too, and is
-  // held. The trade: a fault that dropped what only hidden roots reach from a hidden pack isn't held
-  // here. That's acceptable only while a replaced pack is kept GUARD_KEEP_MS and can be put back
-  // (platform-head); shorten that keep, or drop it, and this allowance has to go too.
-  const judged =
-    guarded.unreachable === null && guarded.onlyHidden === null
-      ? null
-      : (guarded.unreachable ?? 0) +
-        (guarded.duplicates ?? 0) +
-        (guarded.onlyHidden ?? 0);
-  const allowed =
-    (judged ?? 0) + Math.max(GUARD_MARGIN_MIN, Math.floor((judged ?? 0) / 10));
-  const changed = GuardSql.countReplaced(sql, guarded.scannedAt ?? 0);
-  // A person let it go (POST /packs/guard): what it drops they've seen.
-  if (dropped > allowed && guarded.releasedAt === null)
-    return {
-      held: `it would drop ${String(dropped)} of the pack's ${String(guarded.bytes)} bytes, where the last scan before the update judged ${judged === null ? "nothing (it had never scanned it)" : String(judged)} unneeded; ${String(changed)} branches or tags were deleted or force-pushed since that scan`,
-    };
-  const state = GuardSql.selectState(sql);
-  if (state === undefined) return undefined;
-  if (state.firstAt === null) {
-    GuardSql.setFirst(
-      sql,
-      { pack: pick, bytes: guarded.bytes, dropped, judged, changed },
-      now,
-    );
-    return { until: now + GUARD_FIRST_MS };
-  }
-  const until = state.firstAt + GUARD_FIRST_MS;
-  if (now < until) return { until };
-  // The day out, the rewrite ran again from the start: what a person reads is what replaced it.
-  if (state.first?.pack === pick && state.first.then === undefined)
-    GuardSql.setFirstThen(sql, dropped, now);
-  return undefined;
-}
-
-/**
- * A replaced pack to garbage (a rewrite's, or a repack's input): collected after the grace, or, one
- * the update's guard keeps (listed at the update), a week after its first replacement, unless a
- * removal is asked, which sends kept packs on as if never kept.
- */
-function retire(
-  sql: SqlStorage,
-  key: string,
-  reason: string,
-  now: number,
-): void {
-  PacksSql.insertGarbage(sql, key, reason, now);
-  if (GuardSql.selectGuarded(sql, key) === undefined) return;
-  GuardSql.setReplaced(sql, key, now);
-  if (!removalAsked(sql)) GuardSql.keep(sql, key, now + GUARD_KEEP_MS);
-}
-
-/**
- * packs/revive: the engine asked to lift the tombstones of the packs being put back (putBack), whose
- * keys a rewrite's forget tombstoned. Each is listed once the engine says it lifted its tombstone,
- * never before: listed while an engine still holds the tombstone, every job and tail reading it would
- * fail. An engine from before /revive says none, and this asks again, from REVIVE_FIRST_MS doubling
- * to REVIVE_MAX_MS, until the new engine answers. Must not be lost: the packs wait on it, with
- * clean-up stopped. One call.
- */
-interface ReviveMessage {
-  readonly type: "packs/revive";
-  /** The asks before this one that left a pack waiting. */
-  readonly failures: number;
-}
-
-const REVIVE_FIRST_MS = 60_000;
-const REVIVE_MAX_MS = 3_600_000;
-
-/** Why `key` can't be put back now, or undefined. In the caller's transaction. */
-function putBackRefused(
-  sql: SqlStorage,
-  key: string,
-  now: number,
-): string | undefined {
-  const guarded = GuardSql.selectGuarded(sql, key);
-  if (guarded?.replacedAt === null || guarded === undefined)
-    return "it isn't a pack the update's guard keeps";
-  if (PacksSql.select(sql).some((p) => p.key === key))
-    return "it's listed already";
-  const removal = GuardSql.selectState(sql)?.removalAt ?? null;
-  if (removal !== null && removal >= guarded.replacedAt)
-    return "a removal was asked for after it was replaced: it may hold what was removed";
-  const at = PacksSql.selectGarbageAt(sql, key);
-  if (at === undefined) return "it's deleted already";
-  if (at <= now - PacksSql.COLLECT_GRACE_MS)
-    return "its week is out: it may be being deleted";
-  return undefined;
-}
-
-/**
- * Put back a pack the update's guard keeps (an administrator's POST /packs/guard): clean-up stopped in
- * this repository at once, until a person restarts it, so nothing else goes while they look; the pack
- * listed again as it was once the engine has lifted its tombstone (packs/revive). → why not, or
- * undefined when it's on its way back. Only while it's kept: a pack whose week is out may be being
- * deleted, and one replaced before a removal someone asked for may hold what was removed (a removal
- * sends the kept packs on, so it's past its week too; checked apart all the same).
- */
-function putBack(
-  sql: SqlStorage,
-  key: string,
-  now: number,
-): string | undefined {
-  if (PacksSql.selectReviving(sql).includes(key))
-    return "it's being put back already";
-  const refused = putBackRefused(sql, key, now);
-  if (refused !== undefined) return refused;
-  PacksSql.addReviving(sql, key);
-  GuardSql.stop(
-    sql,
-    `${key} is being put back: listed once the engine says it will fetch it again`,
-    now,
-  );
-  QueueSql.enqueue<ReviveMessage>(
-    sql,
-    { type: "packs/revive", failures: 0 },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
-  );
-  return undefined;
-}
-
-/** `key` listed again as it was, its tombstone lifted (revive). In the caller's transaction. */
-function listBack(sql: SqlStorage, key: string, now: number): void {
-  PacksSql.dropRevived(sql, [key]);
-  const refused = putBackRefused(sql, key, now);
-  const guarded = GuardSql.selectGuarded(sql, key);
-  if (refused !== undefined || guarded === undefined) {
-    // A removal asked for, or its week out, while the engine was asked: it stays gone.
-    GuardSql.stop(
-      sql,
-      `${key} wasn't put back: ${refused ?? "unguarded"}`,
-      now,
-    );
-    return;
-  }
-  PacksSql.deleteGarbage(sql, [key]);
-  PacksSql.insert(
-    sql,
-    {
-      key,
-      objects: guarded.objects,
-      bytes: guarded.bytes,
-      agent: "githost",
-      cut: null,
-      merged: null,
-      // What it holds no ref may reach, as far as anything listed says: no clone is given it whole
-      // until a scan has looked.
-      stray: [PacksSql.UNKNOWN_TIP],
-      ...(guarded.hidden ? { hidden: true } : {}),
-    },
-    // Its objects are mostly in what replaced it: a merge takes it in again.
-    { kind: "counted", duplicates: guarded.objects, against: [] },
-    now,
-  );
-  PacksSql.dropForgotten(sql, [key]);
-  PacksSql.bumpCacheEpoch(sql);
-  GuardSql.putBack(sql, key);
-  GuardSql.stop(sql, `${key} was put back`, now);
-}
-
-/** packs/revive (ReviveMessage): one ask of the engine for every pack being put back. */
-async function revive(
-  context: Repo.Context,
-  message: ReviveMessage,
-): Promise<void> {
-  const { sql } = context;
-  const keys = PacksSql.selectReviving(sql);
-  if (keys.length === 0) return;
-  let revived: readonly string[] = [];
-  let failed: string | undefined;
-  try {
-    const granted = await grantFor(context, "job", null, PacksSql.select(sql));
-    const answer = await context.ports.engine.revive({
-      ...granted,
-      revive: keys,
-    });
-    revived = answer.revived;
-    context.storage.transactionSync(() => {
-      PacksSql.dropForgotten(sql, answer.forgotten);
-    });
-  } catch (error) {
-    failed = error instanceof Error ? error.message : String(error);
-  }
-  const now = Date.now();
-  context.storage.transactionSync(() => {
-    for (const key of keys.filter((k) => revived.includes(k)))
-      listBack(sql, key, now);
-    const left = PacksSql.selectReviving(sql);
-    if (left.length === 0) return;
-    const failures = message.failures + 1;
-    console.warn(
-      `packs: r${String(context.entity.repoId)} ${left.join(", ")} not put back yet: ${failed ?? "the engine lifted no tombstone (one from before /revive)"}; asked again (${String(failures)} so far)`,
-    );
-    QueueSql.enqueue<ReviveMessage>(
-      sql,
-      { type: "packs/revive", failures },
-      {
-        priority: Queue.PRIORITY_BACKGROUND,
-        scheduled:
-          now + Math.min(REVIVE_MAX_MS, REVIVE_FIRST_MS * 2 ** (failures - 1)),
-      },
-    );
-  });
-}
-
-/**
- * Clean-up started again after a pack was put back: reclaim and collect go as they were due. → why
- * not, or undefined when it's started: never while a pack is still being put back.
- */
-function restart(sql: SqlStorage, now: number): string | undefined {
-  const reviving = PacksSql.selectReviving(sql);
-  if (reviving.length > 0)
-    return `${reviving.join(", ")} is still being put back: the engine hasn't said it will fetch it again`;
-  if (!GuardSql.restart(sql)) return "clean-up isn't stopped";
-  markReclaim(sql, now);
-  CollectOps.rearm(sql, now);
-  return undefined;
-}
-
-/** The update's guard as an administrator reads it (Packs.ReclaimState's guard), or null where there's none. */
-function guardState(sql: SqlStorage): Packs.ReclaimGuard | null {
-  const state = GuardSql.selectState(sql);
-  if (state === undefined) return null;
-  const iso = (ms: number | null): string | null =>
-    ms === null ? null : new Date(ms).toISOString();
-  const kept = GuardSql.selectKept(sql);
-  return {
-    since: new Date(state.since).toISOString(),
-    first:
-      state.first === null || state.firstAt === null
-        ? null
-        : {
-            pack: state.first.pack,
-            bytes: state.first.bytes,
-            dropped: state.first.dropped,
-            judged: state.first.judged,
-            changed: state.first.changed,
-            at: new Date(state.firstAt).toISOString(),
-            until: new Date(state.firstAt + GUARD_FIRST_MS).toISOString(),
-            replaced:
-              state.first.then === undefined
-                ? null
-                : {
-                    dropped: state.first.then.dropped,
-                    at: new Date(state.first.then.at).toISOString(),
-                  },
-          },
-    held: GuardSql.selectHeld(sql).map((h) => ({
-      pack: h.key,
-      why: h.why,
-      at: new Date(h.at).toISOString(),
-    })),
-    kept_packs: kept.packs,
-    kept_bytes: kept.bytes,
-    removal_at: iso(state.removalAt),
-    stopped:
-      state.stoppedAt === null
-        ? null
-        : {
-            why: state.stopped ?? "",
-            at: new Date(state.stoppedAt).toISOString(),
-          },
-  };
 }
 
 /** Packs reclaim's state lists (the gateway's RECLAIM_STATE_LIST); the totals count them all. */
@@ -1668,21 +1314,18 @@ function state(sql: SqlStorage, repoId: number): Packs.ReclaimState {
       ? last.lastError
       : null;
   const verdict = verdictOf(sql, repoId);
-  const guarded = GuardSql.selectState(sql);
   const why =
-    guarded?.stoppedAt != null
-      ? `clean-up is stopped until a person restarts it: ${guarded.stopped ?? ""}`
-      : job !== undefined
-        ? `a ${job} job is under way`
-        : collect !== undefined
-          ? `the rewrite of ${collect.pick} is collected again on its next start`
-          : error !== null
-            ? `the last step was refused: ${error}`
-            : verdict.key !== undefined
-              ? `next rewrites ${verdict.key}: ${verdict.why}`
-              : unanswered(sql)
-                ? "next scans for what was removed since the last scan began"
-                : verdict.why;
+    job !== undefined
+      ? `a ${job} job is under way`
+      : collect !== undefined
+        ? `the rewrite of ${collect.pick} is collected again on its next start`
+        : error !== null
+          ? `the last step was refused: ${error}`
+          : verdict.key !== undefined
+            ? `next rewrites ${verdict.key}: ${verdict.why}`
+            : unanswered(sql)
+              ? "next scans for what was removed since the last scan began"
+              : verdict.why;
   return {
     packs: listed.packs,
     packs_total: listed.total,
@@ -1696,7 +1339,6 @@ function state(sql: SqlStorage, repoId: number): Packs.ReclaimState {
     cap: REPACK_MAX_BYTES,
     error,
     why,
-    guard: guardState(sql),
   };
 }
 
@@ -1709,18 +1351,9 @@ function refused(sql: SqlStorage, now: number): void {
   markReclaim(sql, now + RECLAIM_RETRY_MS);
 }
 
-export type { ReviveMessage };
 export {
-  GUARD_FIRST_MS,
-  GUARD_KEEP_MS,
-  GUARD_MARGIN_MIN,
   MAX_ROOTS,
-  putBack,
-  restart,
-  revive,
-  REVIVE_FIRST_MS,
   noteRootsSent,
-  retire,
   RECLAIM_STATE_LIST,
   state,
   RECLAIM_EVERY_MS,

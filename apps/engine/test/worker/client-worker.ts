@@ -24,7 +24,6 @@ import type {
   ListRequest,
   PutRequest,
   ReceiveHead,
-  ReviveRequest,
   SearchCodeRequest,
   UploadPackHead,
 } from "../../src/engine.ts";
@@ -159,10 +158,6 @@ export default {
         case "deleteKeys":
           return Response.json(
             await engineService.deleteKeys(service, head as DeleteRequest),
-          );
-        case "revive":
-          return Response.json(
-            await engineDomain.revive(domain, head as ReviveRequest),
           );
         default:
           throw new HttpError({ status: 404, message: "no such call" });

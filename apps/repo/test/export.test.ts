@@ -430,13 +430,7 @@ describe("RepoService /export", () => {
     // Unpinned, it's collectable once a grace from the unpin has passed, however long it was
     // garbage before: a download begun under the snapshot has the grace to finish (rev-wire).
     const after = (dt: number): Promise<string[]> =>
-      sql(r.repoId, (s) =>
-        PacksSql.selectCollectable(
-          s,
-          Date.now() + dt - PacksSql.COLLECT_GRACE_MS,
-          10,
-        ),
-      );
+      sql(r.repoId, (s) => PacksSql.selectCollectable(s, Date.now() + dt, 10));
     expect(await after(0)).toEqual([]);
     expect(await after(PacksSql.COLLECT_GRACE_MS + 1000)).toEqual([pack]);
     // B-2: an export that's gone is 404, and its triggers and saved rows went with it.
@@ -1844,14 +1838,14 @@ describe("restore", () => {
         ),
       );
     // As a githost before pulls/14 (head_kept_at) and pulls/15 (an index) wrote it: those
-    // migrations and the roots log's and its update guard's, which came after, unknown to it, and
-    // its pulls without the column.
+    // migrations and the roots log's, which came after, unknown to it, and its pulls without the
+    // column.
     const later = [
       "pulls/14",
       "pulls/15",
-      ...MIGRATIONS.filter(
-        (x) => x.name === "roots-log" || x.name === "update-guard",
-      ).map((x) => x.aspect + "/" + String(x.version)),
+      ...MIGRATIONS.filter((x) => x.name === "roots-log").map(
+        (x) => x.aspect + "/" + String(x.version),
+      ),
     ];
     expect(m.migrations).toEqual(expect.arrayContaining(later));
     const pulls = pages.get("pulls")!;

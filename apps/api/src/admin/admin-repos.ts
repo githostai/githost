@@ -11,11 +11,6 @@
 //   nothing else changed. A scan then looks at every pack, and a rewrite follows where one is due:
 //   how an operator has a repository looked at again after a fix to the scan (repo takes api's
 //   `reclaim-due` seal).
-// - `POST /api/admin/repos/{r}/reclaim/guard {action, pack?}` → 200 reclaim's state: an
-//   administrator's word to the roots log's update guard (Packs.ReclaimGuardAction): `release`
-//   lets a held rewrite go (one pack's, or every one), `put-back` lists a kept pack again and stops
-//   clean-up in the repository, `restart` starts it again. 409 with why not (repo takes api's
-//   `reclaim-guard` seal).
 // - `GET /api/admin/repos/{r}/check[?id=]`: the read-only connectivity check, every object the
 //   repository's roots reach that no stored pack holds, named with the root it hangs from. Without
 //   `id` it starts one (202 `{id, running}`; 200 `{id: null, empty}` for a repository storing
@@ -32,12 +27,7 @@ import { reads, repoByName } from "@githost/directory/read";
 import { statusOf } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { checkState, startCheck } from "@githost/repo/check-client";
-import {
-  guardActionOf,
-  reclaimDue,
-  reclaimGuard,
-  reclaimState,
-} from "@githost/repo/reclaim-client";
+import { reclaimDue, reclaimState } from "@githost/repo/reclaim-client";
 import { expireKept } from "@githost/repo/refs-client";
 import { ACCEPTANCE_OWNER } from "../acceptance/acceptance.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
@@ -92,12 +82,7 @@ async function repoNamed(
 async function adminAccess(
   call: AdminCall,
   who: Awaited<ReturnType<typeof siteAdmin>>,
-  purpose:
-    | "kept-expire"
-    | "reclaim-state"
-    | "reclaim-due"
-    | "reclaim-guard"
-    | "check",
+  purpose: "kept-expire" | "reclaim-state" | "reclaim-due" | "check",
 ): Promise<{ RepoDomain: AdminCall["env"]["RepoDomain"]; token: string }> {
   return {
     RepoDomain: call.env.RepoDomain,
@@ -179,35 +164,6 @@ async function postReclaim(call: AdminCall, repo: string): Promise<Response> {
   }
 }
 
-/**
- * @route POST /api/admin/repos/:repo/reclaim/guard
- */
-async function postReclaimGuard(
-  call: AdminCall,
-  repo: string,
-): Promise<Response> {
-  const who = await siteAdmin(call);
-  let body: unknown;
-  try {
-    body = await call.request.json();
-  } catch {
-    return badRequest("body must be a JSON object");
-  }
-  const word = guardActionOf(body);
-  const found = await repoNamed(call, repo);
-  try {
-    return Response.json(
-      await reclaimGuard(
-        await adminAccess(call, who, "reclaim-guard"),
-        found.id,
-        word,
-      ),
-    );
-  } catch (error) {
-    return goneAsNotFound(error);
-  }
-}
-
 /** A check's id, as the engine names its job (the gateway's ^[A-Za-z0-9-]{1,64}$). */
 const CHECK_ID = /^[A-Za-z0-9-]{1,64}$/;
 
@@ -236,10 +192,4 @@ async function getCheck(call: AdminCall, repo: string): Promise<Response> {
   }
 }
 
-export {
-  getCheck,
-  getReclaimState,
-  postKeptExpire,
-  postReclaim,
-  postReclaimGuard,
-};
+export { getCheck, getReclaimState, postKeptExpire, postReclaim };
