@@ -105,7 +105,11 @@ async function lastOf(
   things: readonly string[],
   me: string | undefined,
 ): Promise<Changed | undefined> {
-  const seen = await Promise.all(things.map((t) => stored.lastChange(t)));
+  // Only whoever may make the change reads its history. Refused, the page says it without a name:
+  // it has their words to give back, whatever else it knows.
+  const seen = await Promise.all(
+    things.map((t) => stored.lastChange(t).catch(() => undefined)),
+  );
   const last = seen.reduce<{ by: number | undefined; at: number } | undefined>(
     (a, c) => (c !== undefined && (a === undefined || c.at > a.at) ? c : a),
     undefined,

@@ -122,6 +122,24 @@ void test("a change of the reader's own reads as theirs, and one the record does
     "mara",
   );
   assert.equal(none?.changed, undefined);
+  // A history that can't be read never costs them the page with their words in it.
+  const refusedHistory = await editConflict(
+    formOf({
+      action: "line-edit",
+      comment: "4",
+      body: "Mine",
+      body_was: "Old",
+    }),
+    refused,
+    "pull request",
+    {
+      ...stored,
+      lastChange: () => Promise.reject(new Error("no such thing")),
+    },
+    "mara",
+  );
+  assert.equal(refusedHistory?.changed, undefined);
+  assert.equal(refusedHistory?.fields[0]?.value, "Mine");
 });
 
 void test("a refused edit reads the one comment, review or line comment it was of", async () => {
