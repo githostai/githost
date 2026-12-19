@@ -27,7 +27,12 @@
 // Nothing is logged of a credential but its account and where it was (answerLeaks); a step logs its
 // account, session and offset only.
 import { HttpError } from "@githost/lib/http-error";
-import { findLeaks, findRedacted, redact, type Leak } from "@githost/lib/leaked";
+import {
+  findLeaks,
+  findRedacted,
+  redact,
+  type Leak,
+} from "@githost/lib/leaked";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -372,7 +377,8 @@ export {
   HOLDERS_PAGE,
   MAX_HOLDERS,
   RESCAN_COST,
-  parseRescanBody, rescanState,
+  parseRescanBody,
+  rescanState,
   startRescan,
   stepRescan,
 };
