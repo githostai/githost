@@ -13157,6 +13157,12 @@ describe("repository facts, and the updated and pushed orders", () => {
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
+    // And whether it's archived, as its facts last said.
+    expect((await named("person"))[0]?.archived).toBe(false);
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+    ]);
+    expect((await named("person"))[0]?.archived).toBe(true);
     // As many names as it takes, in one statement.
     const most = (await ok(
       t(),
@@ -13911,6 +13917,31 @@ describe("an agent an agent made", () => {
     const all: readonly unknown[] = Array.isArray(rows) ? rows : [];
     return all.find((r) => Reflect.get(Object(r), "accountId") === WORKER);
   }
+
+  it("reads its repositories at the longest chain an agent may have", async () => {
+    const makers = Array.from({ length: 6 }, (_, i) => WORKER + 1 + i);
+    const chain = [...makers, A.agent, A.person];
+    await desk();
+    await give(home, DESK, A.agent, "write");
+    await made(WORKER, chain);
+    const named = (answer: { readonly body: unknown }): unknown =>
+      Reflect.get(Object(answer.body), "repos");
+    const found = await asWorker(
+      home,
+      "/directory/search?q=desk&limit=10",
+      WORKER,
+      chain,
+    );
+    expect(found.status).toBe(200);
+    expect(named(found)).toMatchObject([{ name: "desk", role: "write" }]);
+    expect(
+      named(await asWorker(home, "/directory/repos?limit=100", WORKER, chain)),
+    ).toMatchObject([
+      { name: "desk", role: "write" },
+      // Public, so anyone's to read.
+      { name: "kiosk", role: "read", visibility: "public" },
+    ]);
+  });
 
   it("acts with its maker's role with none of its own, and follows it down and away", async () => {
     await desk();

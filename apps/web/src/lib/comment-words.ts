@@ -4,7 +4,7 @@
 /** A comment as the repository's comment list gives it. */
 export interface ListedComment {
   readonly commentId: number;
-  /** The issue's number, a numbered issue file's included. */
+  /** The issue's number. */
   readonly issue: number;
   readonly author: { readonly accountId: number };
   readonly body: string;

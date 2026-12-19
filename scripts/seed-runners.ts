@@ -25,6 +25,8 @@ export interface SeedRunnersArgs {
   org: string;
   /** atlas's issue the running session works on (seed-system's diacritics issue). */
   issue: number;
+  /** orbit's issue that scout's session is on. */
+  orbitIssue: number;
 }
 
 export interface SeedRunnersIds {
@@ -214,7 +216,7 @@ export async function seedRunners(a: SeedRunnersArgs): Promise<SeedRunnersIds> {
       S,
       {
         repo: `${a.org}/orbit`,
-        path: "projects/geocoding/issues/diacritics.md",
+        number: a.orbitIssue,
       },
       "Survey the open issues and say which are duplicates.",
     );
@@ -667,7 +669,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const seed = JSON.parse(readFileSync(seedFile, "utf8")) as {
     human: string;
     token: string;
-    issues: { diacritics: number };
+    issues: { diacritics: number; orbit: number };
     runners?: SeedRunnersIds;
   };
   seed.runners = await seedRunners({
@@ -675,6 +677,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     human: { name: seed.human, token: seed.token },
     org: "geo",
     issue: seed.issues.diacritics,
+    orbitIssue: seed.issues.orbit,
   });
   writeFileSync(seedFile, JSON.stringify(seed, null, 2));
   console.log("SEEDED runners", JSON.stringify(seed.runners));

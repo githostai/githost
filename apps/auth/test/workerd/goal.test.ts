@@ -500,7 +500,7 @@ describe("an agent's goal", () => {
     );
     for (let i = 0; i < 3; i++)
       await runInDurableObject(stubOf("agent"), async (instance) => {
-        await instance.alarm();
+        await instance.alarm?.();
       });
   };
 
