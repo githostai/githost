@@ -300,8 +300,6 @@ export async function run(t: Helpers): Promise<void> {
       } finally {
         await c.close();
       }
-      // An issue file: the record pass numbers it after the commit (docs/api/issues.md), as the
-      // pusher's, which is the agent that opened it.
       const issues = await until(
         () =>
           ok<{ number: number; title: string; user: { login: string } }[]>(
@@ -318,7 +316,6 @@ export async function run(t: Helpers): Promise<void> {
         issue !== undefined,
         `opened as ${rev}: ${JSON.stringify(issues)}`,
       );
-      // The issue file's thread: its subject is the file (type File), not a number.
       const on = (l: Thread[]) =>
         l.find(
           (x) =>

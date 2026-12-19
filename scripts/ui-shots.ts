@@ -509,15 +509,6 @@ const CHANGELOG_SHOTS: {
   /** At most this tall (css px) from the box's top: a long page's head, as the README's thumbnail cuts it. */
   maxH?: number | undefined;
 }[] = [
-  // The columns' tops: the long Todo column would make it tall and small on a phone.
-  {
-    id: "board",
-    width: 1280,
-    el: ".board-cols",
-    to: "board",
-    pad: 24,
-    maxH: 450,
-  },
   {
     id: "project",
     width: 1024,
@@ -572,6 +563,7 @@ if (!CHECK && !SHOOT && !README && !CHANGELOG) {
       { get: (_, k) => `<${String(k)}>` },
     ),
     merged: { oid: "<merged>", method: "merge" },
+    project: { number: 1, view: 2 },
   }))
     console.log(
       `${s.id.padEnd(22)} ${s.path}${s.auth === false ? "   (signed out)" : ""}`,
