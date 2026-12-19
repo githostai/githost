@@ -1660,7 +1660,7 @@ export function renderNudge(goal: NonNullable<TurnEnd["goal"]>): string {
     "githost: you stopped with your goal not yet called done, and githost sees nothing pending on it. Your goal:",
     `${quoteWords(goal.sentence)}${at}`,
     "If it's met, say so with `goal_done` and what shows it.",
-    "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what in your status and stop. You won't be asked again about the same wait.",
+    "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what with `status`, then stop. You won't be asked again about the same wait.",
     "Otherwise, keep going.",
   ].join("\n");
 }
