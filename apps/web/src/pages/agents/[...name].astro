@@ -78,6 +78,7 @@ const tabPath = (t?: ProfileTabKey) => (t !== undefined && t !== "overview" ? `$
 
 const confirm = Astro.url.searchParams.get("confirm");
 /** "a", "a and b", "a, b and c". */
+const agentsWord = (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`;
 const inWords = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 // Sessions (docs/api/runners.md): start, change the goal, renew, stop and wake; fund it ("Budgets");
 // revoke it. auth decides who may (its person, its chain, an administrator; never the agent on
@@ -101,7 +102,7 @@ if (Astro.request.method === "POST") {
     if (act === "revoke-person") {
       try {
         const left = await revokePerson(s, name);
-        const done = `${name} is revoked, with every agent they made. They can't sign in again.`;
+        const done = `${name} is revoked${left.agents === 0 ? "" : `, with ${agentsWord(left.agents)}`}, and can't sign in again.`;
         if (left.organizations.length === 0 && left.complete) return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
         const n = left.organizations.length;
         const names = left.organizations.slice(0, 3).map((o) => o.login);
@@ -367,7 +368,6 @@ const aloneNames = alone === null ? "" : inWords(alone.more ? [...alone.organiza
 // And how many agents stop with them, an organization's counted apart: others may rely on those.
 const stops = alone !== null && person !== null ? await agentsStopped(s, person.id) : null;
 const stopCount = (stops ?? []).reduce((n, o) => n + o.n, 0);
-const agentsWord = (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`;
 const orgStops = (stops ?? []).filter((o) => o.type === "Organization");
 const orgStopNames = inWords([...orgStops.slice(0, 5).map((o, i) => `${o.n} of ${o.owner}’s${i === 0 ? " agents" : ""}`), ...(orgStops.length > 5 ? [`${orgStops.slice(5).reduce((n, o) => n + o.n, 0)} of other organizations’`] : [])]);
 // The Revoke confirm names the agents it made, as many as MADE_NAMED, and counts the rest.
