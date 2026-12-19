@@ -5,6 +5,7 @@
 // the same protocol, signed for by the engine Worker.
 
 import * as Caps from "../caps/caps.ts";
+import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
 const RUNNER_KINDS = ["local", "container"] as const;
@@ -307,6 +308,10 @@ interface RunnerPickBody {
    * owner keeps a Claude credential for the agent, else the least loaded computer online that `by` may start agents on.
    */
   readonly runner: string | null;
+  /** The runner is a renewed session's: it stays there, whatever's chosen for its agent since. */
+  readonly renews?: boolean;
+  /** None named: the runner its last conversation is on, kept where that's still where the agent runs. */
+  readonly resumes?: string | null;
 }
 
 /** A container's runner, as its RunnerQueue's row needs it beside the job's agent and owner. */
@@ -329,6 +334,8 @@ type RunnerPick =
       readonly online: boolean;
       /** For a container: what its RunnerQueue is constructed with. Null for a computer. */
       readonly container: RunnerContainer | null;
+      /** A computer, for an agent that goes to githost when it's offline or full, and can. */
+      readonly overflows?: boolean;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
   | ({
@@ -343,6 +350,14 @@ type RunnerPick =
       /** The owner's secret that isn't for this agent. */
       | { readonly because: "not-chosen"; readonly secret: string }
     ))
+  | {
+      readonly picked: false;
+      /** An agent named a runner, and a person chose elsewhere for the agent it starts. */
+      readonly why: "not-there";
+      readonly place: Place.Place;
+      /** The computer it runs on, when one is chosen. */
+      readonly name: string | null;
+    }
   | {
       readonly picked: false;
       readonly why: "not-allowed";

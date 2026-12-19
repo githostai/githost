@@ -214,6 +214,8 @@ interface SessionView {
    * the reader can't see: show it only to someone who reads that repository.
    */
   readonly wokenFrom: Inbound.WakeFrom | null;
+  /** On githost, though its agent runs on a computer first: why it wasn't that. Null otherwise. */
+  readonly overflowed: SessionShort | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
 }
@@ -349,6 +351,9 @@ interface SessionModelBody {
 /** What a start or recast still has to do from the agent's queue: its role's guide to read, its runner's job to queue. */
 type SessionPending = "guide" | "runner";
 
+/** Why a computer can't run a session now: it's offline, or runs as many as it may. */
+type SessionShort = "offline" | "full";
+
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
  * once it's all done), and whether this was the same start asked again (`again`), answered with the
@@ -357,6 +362,8 @@ type SessionPending = "guide" | "runner";
 interface SessionStarted extends SessionView {
   readonly pending: readonly SessionPending[];
   readonly again: boolean;
+  /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
+  readonly waits?: SessionShort;
 }
 
 /** PUT /session/goal. */
@@ -810,6 +817,8 @@ interface SessionDef extends SessionRef {
   readonly cause?: SessionCause | null | undefined;
   /** githost's own door counts its calls to Claude. */
   readonly metered: boolean;
+  /** On githost because the computer its agent runs on was offline or full. */
+  readonly overflowed?: SessionShort | undefined;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
   readonly chosen?: ModelChoice | undefined;
 }
@@ -843,6 +852,7 @@ type SessionRow = {
   readonly wokenBy: number | null;
   readonly wokenAt: number | null;
   readonly wokenFrom: string | null;
+  readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
   readonly wakeRefused: string | null;
@@ -1096,6 +1106,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     wokenBy: row.wokenBy,
     wokenAt: row.wokenAt,
     wokenFrom: wokenFromOf(row.wokenFrom),
+    overflowed: shortOf(row.overflowed),
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
@@ -1113,6 +1124,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
     failed: failedOf({ ...row, state: row.state }),
   };
+}
+
+function shortOf(text: string | null): SessionShort | null {
+  return text === "offline" || text === "full" ? text : null;
 }
 
 /** The comment or review a row says woke it; null for none, or for one that doesn't read. */
@@ -1160,6 +1175,7 @@ function viewOfSession(session: SessionVal): SessionView {
     wokenBy: session.wokenBy,
     wokenAt: session.wokenAt,
     wokenFrom: session.wokenFrom,
+    overflowed: session.overflowed,
     kept: session.kept,
     guide: session.guide,
     cause: session.cause,
@@ -1308,6 +1324,7 @@ export type {
   SessionCompact as Compact,
   SessionStartBody as StartBody,
   SessionStarted as Started,
+  SessionShort as Short,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,
   SessionModelBody as ModelBody,

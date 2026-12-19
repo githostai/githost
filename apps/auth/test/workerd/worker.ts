@@ -400,6 +400,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         },
       );
     }
+    // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
+    if (request.method === "GET" && url.pathname === "/placement")
+      return Response.json(
+        (await this.ctx.storage.get("placement")) ?? { online: true, room: 4 },
+      );
     // A codespace's stop, as a container's queue answers it: asked down, so it's going.
     if (request.method === "POST" && url.pathname === "/machine/down")
       return Response.json({ stopping: true });

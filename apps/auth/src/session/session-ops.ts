@@ -75,7 +75,8 @@ import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
-import type * as Runner from "../runner/runner.ts";
+import type * as Place from "../place/place.ts";
+import * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService, type Acting } from "../sign.ts";
 import * as Stop from "../stop/stop.ts";
@@ -1381,12 +1382,20 @@ async function startAs(
   } else resumes = resumable(sql, accountId, body);
   // Asked of the owner whether a runner is named or not: a computer takes only those its list allows,
   // a resumed or renewed session's included.
-  const { id: runner, container } = await pickRunner(
-    access,
-    agent,
-    by,
-    renewed?.runner ?? resumes?.runner ?? body.runner,
-  );
+  const {
+    id: runner,
+    container,
+    overflowed,
+    waits,
+  } = await pickRunner(access, agent, by, {
+    runner: renewed?.runner ?? body.runner,
+    renews: renewed !== undefined,
+    resumes: resumes?.runner ?? null,
+  });
+  // Its last session, whose role and goal it goes on with. Its conversation is on the machine it ran on,
+  // so a start anywhere else begins a new one.
+  const last = resumes;
+  if (resumes?.runner !== runner) resumes = undefined;
   if (body.size !== undefined && container === null)
     throw new HttpError({
       status: 422,
@@ -1412,7 +1421,7 @@ async function startAs(
   const ref = { accountId, id: newSessionId() };
   // The role it runs with, as the record holds it now: a role set anew on the renewed session while
   // this waited is the one read, its guide still to read there or read already.
-  const current = renewed ?? resumes;
+  const current = renewed ?? last;
   const renewedNow =
     renewed === undefined ? undefined : SessionSql.select(sql, renewed);
   const recast =
@@ -1434,13 +1443,13 @@ async function startAs(
         ? Goal.toSession(agentGoal)
         : null
       : (renewed?.goal ??
-        resumes?.goal ??
+        last?.goal ??
         SessionSql.selectLastGoal(sql, accountId) ??
         null));
   // A goal's repository says how long the transcript is kept; without one, a renewed or resumed
   // session's setting carries over. A resumed conversation's log holds what was said before, so
   // one that kept none still keeps none.
-  const before = renewed ?? resumes;
+  const before = renewed ?? last;
   const carried =
     before === undefined
       ? null
@@ -1528,6 +1537,7 @@ async function startAs(
         message: body.message,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
+        overflowed,
         cause,
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
@@ -1588,6 +1598,7 @@ async function startAs(
     ...viewFor(access, started),
     pending: pendingOf(context, ref),
     again: false,
+    ...(waits === undefined ? {} : { waits }),
   };
 }
 
@@ -2406,17 +2417,27 @@ const busy = (): HttpError =>
 /**
  * The owner's pick of a runner for this agent's start (1 call): the one named, its container, or one
  * of the owner's computers that `by` may start agents on; 422, with what to do about it, when there's
- * none, or the one named won't take `by`.
+ * none, or the one named won't take `by`. An agent that runs on a computer or else on githost goes there
+ * when the computer is off or full, as the computer's own queue says (2 calls more).
  */
 async function pickRunner(
   access: Account.ContextAccess,
   agent: Account.BotDef,
   by: { readonly id: number; readonly login: string },
-  runner: string | null,
+  ask: {
+    readonly runner: string | null;
+    readonly renews: boolean;
+    readonly resumes: string | null;
+  },
 ): Promise<{
   readonly id: string;
   readonly container: Runner.Container | null;
+  /** Why it's on githost rather than on the computer it runs on first. */
+  readonly overflowed?: Session.Short;
+  /** Why the computer can't run it yet. */
+  readonly waits?: Session.Short;
 }> {
+  const { runner } = ask;
   const { context } = access;
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -2425,11 +2446,20 @@ async function pickRunner(
     acting: { for: agent.accountId },
     rid: access.rid,
   });
+  const owner = { AccountDomain: context.env.AccountDomain, token };
   const picked = await RunnerClient.pickRunner(
-    { AccountDomain: context.env.AccountDomain, token },
+    owner,
     { accountId: agent.ownerId },
-    { agentId: agent.accountId, by: by.id, runner },
+    { agentId: agent.accountId, by: by.id, ...ask },
   );
+  if (!picked.picked && picked.why === "not-there")
+    throw new HttpError({
+      status: 422,
+      type: "not-there",
+      message:
+        `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
+        "can't start it anywhere else. Leave the runner out, and it starts there",
+    });
   if (!picked.picked && picked.why === "not-allowed") {
     // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
     const { name, owner } = picked;
@@ -2471,7 +2501,45 @@ async function pickRunner(
       message:
         "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or register a computer to run it on (githostd register)",
     });
-  return { id: picked.id, container: picked.container };
+  const { id, container } = picked;
+  if (container !== null) return { id, container };
+  if (picked.overflows === true) {
+    const short = await shortOf(access, id);
+    if (short === undefined) return { id, container };
+    const there = await RunnerClient.pickRunner(
+      owner,
+      { accountId: agent.ownerId },
+      { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
+    );
+    // Its credential gone meanwhile: it waits for the computer.
+    return there.picked
+      ? { id: there.id, container: there.container, overflowed: short }
+      : { id, container, waits: short };
+  }
+  if (!picked.online) return { id, container, waits: "offline" };
+  return picked.live >= picked.capacity
+    ? { id, container, waits: "full" }
+    : { id, container };
+}
+
+/** Where a person chose an agent runs, after "runs on". */
+function placeWords(place: Place.Place, computer: string | null): string {
+  const on = computer ?? "its owner's computers";
+  if (place === "githost") return "githost";
+  return place === "computer"
+    ? on
+    : `${on}, or on githost when that's off or full`;
+}
+
+/** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
+async function shortOf(
+  access: Account.ContextAccess,
+  runnerId: string,
+): Promise<Session.Short | undefined> {
+  const queue = await runnerQueueAccess(access, "session");
+  const now = await RunnerQueueClient.placement(queue, { runnerId });
+  if (!now.online) return "offline";
+  return now.room === 0 ? "full" : undefined;
 }
 
 /**

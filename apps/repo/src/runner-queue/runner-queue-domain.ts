@@ -339,6 +339,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
         );
       case "GET /channel":
         return this.channel(request, context);
+      case "GET /placement": {
+        const placement: RunnerQueue.Placement = {
+          online: LinkOps.online(context),
+          room: Math.max(
+            0,
+            context.entity.capacity -
+              JobsSql.busy(context.sql) -
+              JobsSql.countWaiting(context.sql),
+          ),
+        };
+        return json(placement);
+      }
       case "GET /socket":
         return this.socket(request, context);
       case "POST /jobs/take": {

@@ -69,6 +69,14 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly machineIdleMinutes: number | null;
 }
 
+/** Whether a computer can take a start now (`GET /placement`). */
+interface Placement {
+  /** Its socket is open, and heard from. */
+  readonly online: boolean;
+  /** How many more sessions it runs at once, less the starts already waiting for it. */
+  readonly room: number;
+}
+
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
 type LeftHow = "shutdown" | "failed";
 
@@ -468,6 +476,7 @@ function isOnline(
 }
 
 export type {
+  Placement,
   RunnerQueueDomainAccess as DomainAccess,
   RunnerQueueRef as Ref,
   RunnerQueueDef as Def,

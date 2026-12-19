@@ -1,0 +1,280 @@
+// Where an agent runs: who chooses, what a start does with the choice, and that an agent started by an
+// agent runs only where its starter may.
+import { env, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import * as Place from "../../src/place/place.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
+import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  storeRunner,
+  stubOf,
+} from "./replay.ts";
+
+/** An agent the agent made. */
+const CHILD = ACCOUNTS.agent + 7;
+
+async function world(): Promise<void> {
+  await makeWorld(SESSION_FIXTURES.start);
+  const made = await construct("stranger");
+  if (made.status !== 201) throw new Error(await made.text());
+  await storeRunner("person", false);
+  await runInDurableObject(stubOf("person"), (_i, state) => {
+    AgentsSql.insertOwned(state.storage.sql, {
+      accountId: CHILD,
+      name: "child",
+      displayName: "child",
+      creatorId: ACCOUNTS.agent,
+      createdAt: 1,
+      placeholder: false,
+    });
+    AgentsSql.markMade(state.storage.sql, CHILD);
+  });
+}
+
+async function call(
+  account: Named,
+  bearer: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: unknown }> {
+  const response = await stubOf(account).fetch("https://auth" + path, {
+    method,
+    headers: { Authorization: "Bearer " + bearer },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(Object(value), name);
+
+const choose = async (
+  choice: Place.Choice | null,
+  agent: number = ACCOUNTS.agent,
+  as: Named = "person",
+) =>
+  await call(
+    "person",
+    await principalSeal(as, "session"),
+    "PUT",
+    "/places/" + String(agent),
+    choice,
+  );
+
+/** Whether the owner keeps a Claude credential for its agents, so githost can run them. */
+const keep = async (kept: boolean): Promise<void> => {
+  await runInDurableObject(
+    env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+    async (_i, state) => {
+      await state.storage.put("kept", { kept });
+    },
+  );
+};
+
+/** What r1's own queue says of it. */
+const computer = async (online: boolean, room: number): Promise<void> => {
+  await runInDurableObject(
+    env.RunnerQueueDomain.getByName("rr1"),
+    async (_i, state) => {
+      await state.storage.put("placement", { online, room });
+    },
+  );
+};
+
+async function pick(
+  over: Readonly<Record<string, unknown>> = {},
+  agentId: number = ACCOUNTS.agent,
+): Promise<unknown> {
+  const answer = await call(
+    "person",
+    await serviceSeal("auth", "session", { for: agentId }),
+    "POST",
+    "/runners/pick",
+    { agentId, by: ACCOUNTS.person, runner: null, ...over },
+  );
+  expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  return answer.body;
+}
+
+const start = async () =>
+  await call(
+    "agent",
+    await principalSeal("person", "session"),
+    "POST",
+    "/session",
+    {
+      goal: null,
+      message: null,
+      role: null,
+      runner: null,
+      fresh: false,
+      resume: true,
+    },
+  );
+
+const on = (place: Place.Place, runner: string | null = null) => ({
+  place,
+  runner,
+});
+
+describe("choosing where an agent runs", () => {
+  it("is its owner's to say, kept, and taken back", async () => {
+    await world();
+    const none = { chosen: null, holds: null };
+    expect((await choose(null)).body).toEqual(none);
+    const chosen = on("computer", "r1");
+    expect((await choose(chosen)).body).toEqual({ chosen, holds: chosen });
+    const read = await call(
+      "person",
+      await principalSeal("person", "session"),
+      "GET",
+      "/places/" + String(CHILD),
+    );
+    expect(read.body).toEqual({ chosen: null, holds: chosen });
+    expect((await choose(null)).body).toEqual(none);
+  });
+
+  it("is nobody else's, and only for a computer and an agent of theirs", async () => {
+    await world();
+    expect((await choose(on("githost"), ACCOUNTS.agent, "agent")).status).toBe(
+      403,
+    );
+    expect(
+      (await choose(on("githost"), ACCOUNTS.agent, "stranger")).status,
+    ).toBe(403);
+    expect((await choose(on("computer", "r9"))).status).toBe(404);
+    expect((await choose(on("githost", "r1"))).status).toBe(422);
+    expect((await choose(on("githost"), ACCOUNTS.stranger)).status).toBe(404);
+    expect((await choose(on("githost"), ACCOUNTS.agent)).status).toBe(200);
+  });
+});
+
+describe("a start's pick, once it's chosen", () => {
+  it("goes to the computer though githost could run it, and to githost though there's a computer", async () => {
+    await world();
+    await keep(true);
+    expect(field(await pick(), "container")).not.toBeNull();
+    await choose(on("computer"));
+    expect(await pick()).toMatchObject({ id: "r1", container: null });
+    await choose(on("githost"));
+    expect(field(await pick(), "container")).not.toBeNull();
+    await keep(false);
+    expect(await pick()).toMatchObject({
+      picked: false,
+      why: "no-container",
+      because: "no-key",
+    });
+  });
+
+  it("says a computer overflows only while githost could run it", async () => {
+    await world();
+    await choose(on("computer-or-githost"));
+    expect(field(await pick(), "overflows")).toBeUndefined();
+    await keep(true);
+    expect(await pick()).toMatchObject({ id: "r1", overflows: true });
+  });
+
+  it("leaves a conversation's machine when its agent runs elsewhere since", async () => {
+    await world();
+    await keep(true);
+    const there = String(field(await pick(), "id"));
+    expect(await pick({ resumes: "r1" })).toMatchObject({ id: "r1" });
+    await choose(on("computer"));
+    expect(await pick({ resumes: there })).toMatchObject({ id: "r1" });
+    // A renewed session stays where it is.
+    expect(await pick({ runner: there, renews: true })).toMatchObject({
+      id: there,
+    });
+  });
+
+  it("holds for the agents below it, and an agent can't name another place", async () => {
+    await world();
+    await keep(true);
+    await choose(on("computer"));
+    expect(await pick({}, CHILD)).toMatchObject({ id: "r1" });
+    // Its own choice can't take it further.
+    await choose(on("githost"), CHILD);
+    expect(await pick({}, CHILD)).toMatchObject({ id: "r1" });
+    const named = { runner: "githost", by: ACCOUNTS.agent };
+    expect(await pick(named, CHILD)).toEqual({
+      picked: false,
+      why: "not-there",
+      place: "computer",
+      name: null,
+    });
+    // A person may, for one start.
+    expect(
+      field(await pick({ runner: "githost" }, CHILD), "container"),
+    ).not.toBeNull();
+  });
+});
+
+describe("a start", () => {
+  it("that runs on a computer or else on githost stays on one with room", async () => {
+    await world();
+    await keep(true);
+    await choose(on("computer-or-githost"));
+    const { status, body } = await start();
+    expect(status).toBe(202);
+    expect(body).toMatchObject({ runner: "r1", overflowed: null });
+    expect(body).not.toHaveProperty("waits");
+  });
+
+  for (const [short, online, room] of [
+    ["offline", false, 4],
+    ["full", true, 0],
+  ] as const)
+    it(`goes to githost when the computer is ${short}, and says why`, async () => {
+      await world();
+      await keep(true);
+      await choose(on("computer-or-githost"));
+      await computer(online, room);
+      const { status, body } = await start();
+      expect(status).toBe(202);
+      expect(field(body, "runner")).not.toBe("r1");
+      expect(body).toMatchObject({ overflowed: short });
+    });
+
+  it("waits for the computer when that's the only place, asking its queue nothing", async () => {
+    await world();
+    await keep(true);
+    await choose(on("computer"));
+    const asked = async (): Promise<number> =>
+      (await sentTo(env.RunnerQueueDomain, "rr1")).filter(
+        (s) => s.path === "/placement",
+      ).length;
+    const before = await asked();
+    const { status, body } = await start();
+    expect(status).toBe(202);
+    expect(body).toMatchObject({
+      runner: "r1",
+      overflowed: null,
+      waits: "offline",
+    });
+    expect(await asked()).toBe(before);
+  });
+});
+
+describe("the choices that count for an agent", () => {
+  it("are read nearest first", async () => {
+    await world();
+    await choose(on("computer"));
+    await choose(on("githost"), CHILD);
+    const up = await runInDurableObject(stubOf("person"), (_i, state) =>
+      PlaceSql.selectUp(state.storage.sql, CHILD),
+    );
+    expect(up).toEqual([on("githost"), on("computer")]);
+  });
+});

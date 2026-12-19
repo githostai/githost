@@ -107,6 +107,15 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "link",
     method: "GET",
+    path: "/placement",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    summary:
+      "Whether a computer can take a start now: {online, room}, its socket open and heard, and how many more it runs at once. Writes nothing, unless it finds the socket silent: then it's closed, and its leaving written.",
+  },
+  {
+    aspect: "link",
+    method: "GET",
     path: "/socket",
     accepts: [runner],
     subrequests: 0,
