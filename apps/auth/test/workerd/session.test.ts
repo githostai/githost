@@ -3058,13 +3058,13 @@ describe("goal and role", () => {
       "PUT",
       "/session/goal",
       {
-        goal: { repo: "mona/site", path: "issues/next.md" },
+        goal: { repo: "mona/site", number: 8 },
         message: "this next",
       },
     );
     expect(set.status).toBe(200);
     expect(set.body).toMatchObject({
-      goal: { repo: "mona/site", path: "issues/next.md" },
+      goal: { repo: "mona/site", number: 8 },
       message: "this next",
       goalSetBy: ACCOUNTS.person,
       goalVersion: 1,
@@ -3081,6 +3081,19 @@ describe("goal and role", () => {
       message: null,
     });
     expect(await jobs()).toHaveLength(count);
+  });
+
+  it("refuses a goal that names a file: an issue goes by its number", async () => {
+    await world();
+    await started();
+    const refused = await call(
+      AGENT,
+      await seal("person"),
+      "PUT",
+      "/session/goal",
+      { goal: { repo: "mona/site", path: "issues/next.md" }, message: null },
+    );
+    expect(refused.status).toBe(422);
   });
 
   it("a goal or role set by another is a line in the agent's Inbox, sent from its queue after the request", async () => {
@@ -3102,7 +3115,7 @@ describe("goal and role", () => {
       await seal("person"),
       "PUT",
       "/session/goal",
-      { goal: { repo: "mona/site", path: "issues/next.md" }, message: null },
+      { goal: { repo: "mona/site", number: 8 }, message: null },
     );
     expect(set.status).toBe(200);
     // Not in the request: queued, and sent when the agent's queue runs.
@@ -3115,7 +3128,7 @@ describe("goal and role", () => {
         subject: {
           type: "Session",
           id,
-          title: "Goal: mona/site:issues/next.md",
+          title: "Goal: mona/site#8",
           url: "/agents/mona/scout",
         },
         reason: "goal",
@@ -3125,7 +3138,7 @@ describe("goal and role", () => {
         watch: null,
         state: {
           v: 1,
-          now: { goal: "mona/site:issues/next.md" },
+          now: { goal: "mona/site#8" },
           was: { goal: "mona/site#7" },
         },
         look: false,

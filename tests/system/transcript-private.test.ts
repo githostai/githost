@@ -331,7 +331,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
       method: "POST",
       body: {
         runner: String(field(runner, "id")),
-        goal: { repo: REPO, path: "issues/a.md" },
+        goal: { repo: REPO, number: 1 },
         message: `told ${MARK}-first`,
       },
     });

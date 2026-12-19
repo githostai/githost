@@ -359,20 +359,20 @@ function budgetOut(b: Budget.State) {
 // ---- bodies ----
 
 /**
- * `goal`: undefined when left out, null to clear, else an issue, an issue file, or words, an issue's
- * or file's with words too (auth's readGoal; 422).
+ * `goal`: undefined when left out, null to clear, else an issue, with words too if it has them, or
+ * words alone (auth's readNewGoal; 422).
  */
 function goalOf(b: Record<string, unknown>): Session.Goal | null | undefined {
   if (!("goal" in b)) return undefined;
   const v = b["goal"];
   if (v === null) return null;
-  const goal = Session.readGoal(v);
+  const goal = Session.readNewGoal(v);
   if (goal !== undefined) return goal;
   throw fail(
     422,
-    'goal is an issue {"repo": "owner/name", "number"}, an issue file {"repo", "path"}, or words {"text"} (up to ' +
+    'goal is an issue {"repo": "owner/name", "number"}, or words {"text"} (up to ' +
       String(Session.MAX_GOAL_TEXT) +
-      " characters), and an issue or file may take text too",
+      " characters), and an issue may take text too",
   );
 }
 

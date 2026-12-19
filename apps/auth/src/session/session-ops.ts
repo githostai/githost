@@ -132,10 +132,10 @@ const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
 
 function parseGoal(value: unknown): Session.Goal | null {
   if (value === null) return null;
-  const goal = Session.readGoal(value);
+  const goal = Session.readNewGoal(value);
   if (goal === undefined)
     throw invalid(
-      'goal: an issue {"repo": "owner/name", "number"}, an issue file {"repo", "path"}, or null',
+      'goal: an issue {"repo": "owner/name", "number"}, words {"text"}, or null',
     );
   return goal;
 }
