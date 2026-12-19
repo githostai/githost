@@ -1355,8 +1355,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "transcript-rescan")],
     subrequests: 0,
     summary:
-      "Where the agent's rescan of its stored transcripts stands (a site administrator, through api), starting nothing: 200 {startedAt, doneAt, session, at, redacted, ended}, or null when it has had none; 404 for an account that isn't an agent.",
-    rows: { read: 2, written: 0 },
+      "Where the agent's rescan of its stored transcripts stands (a site administrator, through api), starting nothing: 200 {startedAt, doneAt, session, at, redacted, ended, holders: [{id, kind}], holders_more}, or null when it has had none. `holders` are the accounts and kind letters of credentials it found outside the agent's chain, ended or already written over, at most 1000 (a page), `holders_more` when there may be others. 404 for an account that isn't an agent.",
+    rows: { read: 1004, written: 0 },
   },
   {
     aspect: "transcript",
@@ -1657,6 +1657,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{hashes: [≤32 SHA-256 hex], where}: end each live credential of this account they name (a personal token, a web session, an agent's session token), found leaked (a transcript, a write a repository would publish), and tell its people by notice. S(auth|repo, leaked) for this account. Credential.LeakedResult {revoked, unknown}; an agent's grant change reaches its home Tenant (1).",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/credentials/end-before",
+    // An administrator's ending holds even while its agent is stopped.
+    whileStopped: true,
+    accepts: [service(["api"], "end-before")],
+    subrequests: 1,
+    summary:
+      "{kind, before, where}: a site administrator (through api) ends this account's live credentials of one kind made before `before` (ms): `p` personal tokens, `o` web sessions, `a` an agent's session tokens, `u`/`r` connections (connector grants) with their tokens; each holder hears it by notice, `where` saying where it was. At most 200 a call: {ended, more: true} when others are left, for the caller to ask again; else {ended}. 422 for another kind letter. An agent's grant change reaches its home Tenant (1).",
+    // A page of 200: the account's Token rows read to choose them (its live tokens, at most 500, and
+    // ended ones kept), then each one's end, its audit, its sessions, its notice and the notice's
+    // delivery queued, about 12 rows read and written each.
+    rows: { read: 4000, written: 3000 },
   },
   {
     aspect: "credential",
