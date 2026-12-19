@@ -1283,6 +1283,54 @@ describe("POST /commits", () => {
     expect(out.garbage).toContain("branch moved");
   });
 
+  it("stops when its receive expired between two tries, whose reservation went with it", async () => {
+    const out = await withCollab(async (base) => {
+      let w: World | undefined;
+      let racing = false;
+      w = world(base, () => {
+        if (!racing || w === undefined) return;
+        racing = false;
+        // The branch moves, so this try is lost, and before the next one its receive expires.
+        const tip = tipOf(w.access) ?? "";
+        const other = "9".repeat(40);
+        w.roots.set(other, w.roots.get(tip) ?? []);
+        const { sql } = w.access.context;
+        sql.exec(
+          "UPDATE refs SET oid = ? WHERE name = 'refs/heads/main'",
+          other,
+        );
+        sql.exec("DELETE FROM receives");
+      });
+      const one = await first(w);
+      const count = () =>
+        w.access.context.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM packs")
+          .one().n;
+      const packs = count();
+      racing = true;
+      const lost = await refused(
+        CommitsOps.commitFiles(w.access, owner(), {
+          branch: "main",
+          message: "Edit\n",
+          edits: [edit("README.md", "# web 2\n", one.blobs["README.md"])],
+        }),
+      );
+      return {
+        lost,
+        stored: count() === packs,
+        puts: w.calls.filter((c) => c.startsWith("put")).length,
+      };
+    });
+    expect(out.lost).toEqual({
+      status: 409,
+      type: "conflict",
+      message: "this took too long; try it again",
+    });
+    // Nothing of it was stored, so nothing went uncounted: the first commit's put, and the lost try's.
+    expect(out.stored).toBe(true);
+    expect(out.puts).toBe(2);
+  });
+
   it.each([
     { hooks: false, puts: 3 },
     { hooks: true, puts: 2 },

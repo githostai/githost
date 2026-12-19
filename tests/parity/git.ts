@@ -3187,7 +3187,7 @@ const CI: readonly Row[] = [
     kind: "reserve",
     main: "apps/gateway/src/plans/plans-ops.ts:362",
     check: "refuse new CI once used ≥ floor(ciMinutes × grace)",
-    system: "apps/repo/src/tenant/usage/usage-ops.ts:478",
+    system: "apps/repo/src/tenant/usage/usage-ops.ts:495",
     anchor: "function ciAdmit(",
     status: "same",
     how: "[G-ci-99] Inert because of G-270.",
