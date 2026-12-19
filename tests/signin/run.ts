@@ -1318,7 +1318,7 @@ try {
 
   // Last: it uses up this address's sign-up allowance for the next minute.
   await check(
-    "sign-ups are limited per address: past the limit, 429 with the username page saying so",
+    "sign-ups are limited per address: past the limit, sent back to the sign-in page, which says why",
     async () => {
       await api("PUT", "/api/admin/signin", { join: "open", domains: [] });
       const f = await signIn("github", "zed");
@@ -1343,11 +1343,10 @@ try {
       const said = (await page.text())
         .replace(/<(style|script)[\s\S]*?<\/\1>|<[^>]+>/g, " ")
         .replace(/\s+/g, " ");
-      // The address is out of page views too, so it gets the 429 page: why, and until when.
+      // Reading pages has a limit of its own, which sign-ups don't use up.
       expect(
-        page.status === 429 &&
-          Number(page.headers.get("retry-after")) > 0 &&
-          said.includes("from your network address in the last minute"),
+        page.status === 200 &&
+          said.includes("Too many attempts from here. Wait a minute"),
         `the page doesn't say why: ${page.status} ${said.slice(0, 400)}`,
       );
     },
