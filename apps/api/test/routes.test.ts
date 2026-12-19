@@ -2147,6 +2147,19 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  {
+    method: "POST",
+    route: "/api/repos/:owner/:repo/restore/publish",
+    name: "an admin makes a restored repository public",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/repos/acme/pin/restore/publish", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      return w;
+    },
+  },
   ...(
     [
       ["/api/repos/:owner/:repo/imports", "/api/repos/acceptance/pin/imports"],
@@ -5149,6 +5162,7 @@ describe("each route's subrequest bound", () => {
             }),
         ),
       ),
+      "POST /api/repos/:owner/:repo/restore/publish": 3 + 2,
     });
     // GET /pulls/:number with Accept: …html+json: the merge gate's reads and one body's render.
     expect(apiMaxSubrequests()).toBe(CALLER_CALLS + Pulls.BOUNDS.getPull);
