@@ -65,6 +65,7 @@ import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import * as TranscriptDomain from "../transcript/transcript-domain.ts";
+import * as TranscriptRescanSql from "../transcript/transcript-rescan-sql.ts";
 import * as TranscriptSql from "../transcript/transcript-sql.ts";
 import * as TreeDomain from "../tree/tree-domain.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
@@ -101,6 +102,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...StopSql.migrations,
   ...GoalSql.migrations,
   ...TranscriptSql.migrations,
+  ...TranscriptRescanSql.migrations,
   ...MachineSql.migrations,
   ...TreeSql.migrations,
   ...PlanSql.migrations,
@@ -466,6 +468,8 @@ class AccountDomain extends DurableObject<Env> {
         return await GoalDomain.postCall(access, request);
       case "PUT /session/goal":
         return await SessionDomain.putGoal(access, request);
+      case "GET /session/model":
+        return await SessionDomain.getModel(access);
       case "PUT /session/model":
         return await SessionDomain.putModel(access, request);
       case "GET /session/runs-on":
@@ -536,6 +540,10 @@ class AccountDomain extends DurableObject<Env> {
           params["session"] ?? "",
           request,
         );
+      case "GET /transcripts/rescan":
+        return TranscriptDomain.getRescan(access);
+      case "POST /transcripts/rescan":
+        return await TranscriptDomain.postRescan(access, request);
       case "POST /transcripts/:session":
         return await TranscriptDomain.postTranscript(
           access,

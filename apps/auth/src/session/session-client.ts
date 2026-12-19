@@ -212,6 +212,20 @@ async function setSessionModel(
 }
 
 /** `GET /session/runs-on`: what the agent runs on, null where githost doesn't know, for one it made (auth `session`). */
+async function getSessionModel(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<ModelChoice> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/session/model",
+    null,
+  );
+  return response.json<ModelChoice>();
+}
+
 async function getRunsOn(
   access: Client.AccountAccess,
   ref: Account.Ref,
@@ -468,6 +482,40 @@ async function deleteTranscript(
   );
 }
 
+/** `GET /transcripts/rescan`: where the agent's rescan of its stored transcripts stands; null for none. */
+async function getTranscriptsRescan(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Session.TranscriptRescanState | null> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/transcripts/rescan",
+    null,
+  );
+  return response.json<Session.TranscriptRescanState | null>();
+}
+
+/**
+ * `POST /transcripts/rescan`: start a rescan of the agent's stored transcripts for githost
+ * credentials (api, for a site administrator), or where the one it has stands.
+ */
+async function rescanTranscripts(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.TranscriptRescanBody,
+): Promise<Session.TranscriptRescanState> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/transcripts/rescan",
+    { json: body },
+  );
+  return response.json<Session.TranscriptRescanState>();
+}
+
 /** `PUT /transcripts/:session`: where a transcript part starts (its runner). */
 async function checkTranscript(
   access: Client.AccountAccess,
@@ -623,6 +671,7 @@ export {
   getSessionToken,
   getEnds,
   getRunsOn,
+  getSessionModel,
   getStartOf,
   setSessionModel,
   removeFolder,
@@ -640,6 +689,8 @@ export {
   getUsageGoals,
   getUsageDays,
   getTranscript,
+  rescanTranscripts,
+  getTranscriptsRescan,
   checkTranscript,
   deleteTranscript,
   appendTranscript,
