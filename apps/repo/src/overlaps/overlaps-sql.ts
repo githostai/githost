@@ -120,7 +120,13 @@ function touch(sql: SqlStorage, ref: string): void {
 
 /** Newest pushed first, then by ref, as overlap_branches_pushed's reads are. */
 const newestFirst = (a: Overlaps.Row, b: Overlaps.Row): number =>
-  b.pushedAt - a.pushedAt || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
+  a.pushedAt !== b.pushedAt
+    ? b.pushedAt - a.pushedAt
+    : a.ref < b.ref
+      ? -1
+      : a.ref > b.ref
+        ? 1
+        : 0;
 
 /**
  * `rows` with each touched branch as it stands now; undefined when the page can't be told from them:
