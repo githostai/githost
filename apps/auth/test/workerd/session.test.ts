@@ -366,6 +366,7 @@ function endedSession(context: Account.Context, id: string, at: number): void {
       renews: null,
       resumes: null,
       metered: false,
+      place: "computer",
     },
     at,
   );
@@ -1172,7 +1173,11 @@ describe("starting", () => {
   it("starts on a computer named by its name, resumes there by name, and refuses a name that's none of the owner's, listing theirs", async () => {
     await world();
     const first = await started({ runner: "Laptop" });
-    expect(await newest()).toMatchObject({ id: first, runner: "r1" });
+    expect(await newest()).toMatchObject({
+      id: first,
+      runner: "r1",
+      place: "computer",
+    });
     await move(moveOf(first, 1, "running"));
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
@@ -2560,6 +2565,7 @@ describe("goal and role", () => {
               renews: null,
               resumes: null,
               metered: false,
+              place: "computer",
               chosen: runs as { model: string; effort: string },
             },
             1,
@@ -5894,6 +5900,7 @@ describe("retention", () => {
           renews: null,
           resumes: null,
           metered: false,
+          place: "computer",
         },
         1,
       );

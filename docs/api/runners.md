@@ -232,6 +232,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya-scr
   "agent": "maya-scribe",
   "runner": "3f9c0a1b2c3d4e5f",
   "harness": "claude-code",
+  "place": "computer",
   "state": "starting",
   "since": "2026-12-14T09:00:00Z",
   "started_at": "2026-12-14T09:00:00Z",
@@ -487,8 +488,8 @@ told at the first refusal since it last ran, and githost asks again on the same 
 owner's Claude limit, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.
 
-- `why` is a short sentence: "ended by maya", "lost contact with its machine", "couldn't fetch its
-  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". It never
+- `why` is a short sentence: "ended by maya", "lost contact with its codespace", "couldn't fetch its
+  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". Where the session ran is named as its `place` says: "its codespace" in githost's own container (`codespace`), "its computer" on a person's (`computer`), "its machine" where `place` is `null`, as for a session from before githost kept it. It never
   carries runner ids, session ids or the runner's own text.
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,

@@ -71,6 +71,7 @@ function seedSession(context: Account.Context, id: string, at: number): void {
       renews: null,
       resumes: null,
       metered: false,
+      place: "computer",
     },
     at,
   );

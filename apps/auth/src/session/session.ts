@@ -10,6 +10,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
+import type { Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -216,6 +217,8 @@ interface SessionView {
   readonly wokenFrom: Inbound.WakeFrom | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
+  /** Where it runs: githost's own container or a person's computer; null for one from before it was kept. */
+  readonly place: Place | null;
 }
 
 /** Why a session can't go on by itself, as its supervisors read it (the home's session moments). */
@@ -808,6 +811,7 @@ interface SessionDef extends SessionRef {
   readonly resumes: string | null;
   /** A mod's start; left out, by hand. */
   readonly cause?: SessionCause | null | undefined;
+  readonly place: Place;
   /** githost's own door counts its calls to Claude. */
   readonly metered: boolean;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
@@ -859,6 +863,7 @@ type SessionRow = {
   readonly effortFrom: string | null;
   readonly ranModel: string | null;
   readonly ranEffort: string | null;
+  readonly place: string | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1110,6 +1115,8 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
+    place:
+      row.place === "codespace" || row.place === "computer" ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
     failed: failedOf({ ...row, state: row.state }),
   };
@@ -1163,6 +1170,7 @@ function viewOfSession(session: SessionVal): SessionView {
     kept: session.kept,
     guide: session.guide,
     cause: session.cause,
+    place: session.place,
   };
 }
 

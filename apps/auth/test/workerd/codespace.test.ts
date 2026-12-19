@@ -124,6 +124,7 @@ async function startInContainer(size: string): Promise<void> {
     size,
   });
   expect(started.status, JSON.stringify(started.body)).toBe(202);
+  expect(started.body).toMatchObject({ place: "codespace" });
   await runDurableObjectAlarm(stubOf("agent"));
 }
 

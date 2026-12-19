@@ -179,9 +179,8 @@ async function claude(
   }
   if (!spend.may) {
     if (!request.bodyUsed) await request.body?.cancel();
-    // A spent
-    // budget has a type of its own, so the runner reads the cause from the answer and not its words
-    // (plans/agent-life.md, piece 3): it ends the turn (a 400), and the session waits for funds.
+    // A spent budget has a type of its own, so the runner reads the cause from the answer and not its
+    // words: it ends the turn (a 400), and the session waits for funds.
     return spend.spent === true
       ? claudeError(400, BUDGET_EXCEEDED, spend.message)
       : claudeError(400, "invalid_request_error", spend.message);

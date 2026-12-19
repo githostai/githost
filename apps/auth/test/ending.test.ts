@@ -291,15 +291,29 @@ void describe("ending: one cause over many agents", () => {
   });
 });
 
+void describe("ending: where it ran", () => {
+  void it("is its codespace, its computer, or its machine where that isn't known", () => {
+    const lost = (place: "codespace" | "computer" | null) =>
+      endingOf({ ...ended("lost: its runner stopped reporting"), place })?.why;
+    assert.equal(lost("codespace"), "lost contact with its codespace");
+    assert.equal(lost("computer"), "lost contact with its computer");
+    assert.equal(lost(null), "lost contact with its machine");
+    assert.equal(
+      endedOf("ended on its machine", null, null, "computer")?.why,
+      "closed on its computer",
+    );
+  });
+});
+
 void describe("ending: who ended it", () => {
   void it("a stop names who stopped it, never the next session's starter; a renewal names its starter", () => {
-    assert.equal(endedOf("stopped", "ada", "ines")?.why, "ended by ada");
+    assert.equal(endedOf("stopped", "ada", "ines", null)?.why, "ended by ada");
     assert.equal(
-      endedOf("renewed", "ada", "ines")?.why,
+      endedOf("renewed", "ada", "ines", null)?.why,
       "ended for a fresh session by ines",
     );
     assert.equal(
-      endedOf("renewed", "ada", null)?.why,
+      endedOf("renewed", "ada", null, null)?.why,
       "ended for a fresh session by ada",
     );
   });

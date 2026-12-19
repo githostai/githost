@@ -219,6 +219,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
+    place: s.place,
   });
   return e === null
     ? null
@@ -260,6 +261,7 @@ function sessionOut(
     agent,
     runner: s.runner,
     harness: s.harness,
+    place: s.place,
     state: s.state,
     since: iso(s.since),
     started_at: iso(s.startedAt),

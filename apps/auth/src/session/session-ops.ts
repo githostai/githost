@@ -188,10 +188,7 @@ function parseStartBody(body: unknown): Session.StartBody {
   const { model, effort } = parseModelBody(body);
   const repos = Session.parseRepos(body.repos);
   if (typeof repos === "string") throw invalid(repos);
-  if (
-    runner !== null &&
-    (typeof runner !== "string" || !isRunnerAsked(runner))
-  )
+  if (runner !== null && (typeof runner !== "string" || !isRunnerAsked(runner)))
     throw invalid(
       "runner: a runner's id or name, \"githost\" for its container, or null for the owner's pick",
     );
@@ -1535,6 +1532,7 @@ async function startAs(
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         cause,
+        place: container === null ? "computer" : "codespace",
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
           container !== null &&
@@ -2468,8 +2466,7 @@ async function pickRunner(
     throw new HttpError({
       status: 422,
       type: "ambiguous-runner",
-      message:
-        `More than one of this agent's owner's computers is named ${picked.name}: name one by its id (${picked.ids.join(", ")})`,
+      message: `More than one of this agent's owner's computers is named ${picked.name}: name one by its id (${picked.ids.join(", ")})`,
     });
   if (!picked.picked && runner !== null)
     throw new HttpError({
@@ -5941,6 +5938,7 @@ async function beginOnMachine(
         renews: live?.id ?? null,
         resumes: null,
         cause: null,
+        place: "computer",
         // On its person's own machine, its calls don't pass githost's door.
         metered: false,
       },

@@ -73,6 +73,7 @@ async function world(): Promise<void> {
         renews: null,
         resumes: null,
         metered: false,
+        place: "computer",
       },
       Date.now(),
     );
@@ -887,6 +888,7 @@ describe("the engine's count, for an agent in githost's container", () => {
           renews: null,
           resumes: null,
           metered: true,
+          place: "computer",
         },
         Date.now(),
       );

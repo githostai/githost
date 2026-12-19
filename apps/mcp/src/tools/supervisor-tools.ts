@@ -430,6 +430,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: loginOf(named, s.endedBy),
+    place: s.place,
   });
   return e === null
     ? {}

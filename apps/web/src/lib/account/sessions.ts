@@ -198,6 +198,7 @@ export function sessionFrom(
     agent,
     runner: d.runner,
     harness: d.harness,
+    place: d.place,
     state: d.state,
     since: d.since,
     startedAt: d.startedAt,
@@ -224,6 +225,7 @@ export function sessionFrom(
             waitsUntil: d.waitsUntil,
             exhausted: false,
             by: null,
+            place: d.place,
           }),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
