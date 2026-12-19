@@ -93,6 +93,7 @@
     "merge/1",
     "merge/2",
     "merge/3",
+    "merge-compute/1",
     "merge-decisions/1",
     "owners-asked/1",
     "merge-queue/1",

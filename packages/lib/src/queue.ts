@@ -15,6 +15,8 @@
 // transaction, before any await that can fail (architect, lead, 2026-12-14): a mark cleared only with
 // the work stays set when the message is dropped, every later cause then sees it set, and the work
 // never runs again. A must-not-be-lost handler never throws, and manages its mark with its job.
+// A write that sets several things off queues them in one row (queue-sql.ts together): each still
+// runs, fails and is budgeted as its own message.
 // A saga is one message, pointing at a job row in its aspect that records the parts done; its parts
 // are never messages of their own.
 //
