@@ -191,6 +191,10 @@ if (step === "land") {
       t,
     );
     console.log("usage", u.status, JSON.stringify(u.json).slice(0, 300));
+    // As the session's harness does as it starts: it takes once, so its Inbox has been listened to
+    // and may be woken (an Inbox never listened to has no session to wake).
+    const took = await call("GET", "/api/v3/notifications?wait=1", undefined, t);
+    console.log("took", took.status);
     const slept = await R("POST", `/sessions/${job.session}/state`, {
       state: "asleep",
     });
