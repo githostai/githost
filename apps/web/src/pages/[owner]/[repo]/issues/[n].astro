@@ -162,12 +162,12 @@ const bodyHtml =
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
 const deleteComment = Astro.url.searchParams.get("delete-comment");
-// Whom each agent here acts for, from its account (agent_owner on what it wrote).
-const owners = ownersOf(undefined, [issue.user, ...comments.map((c) => c.user)]);
 // The pull requests that named this issue, newest first (lib/linked.ts).
 const pulls = linkedPulls(name, events);
+// Whom each agent here acts for, from its account (agent_owner on what it wrote).
+const owners = ownersOf(undefined, [issue.user, ...comments.map((c) => c.user), ...pulls.flatMap((p) => (p.by === null ? [] : [p.by]))]);
 // The one to name first: by whoever the issue is assigned to (that's who's on it), else the newest.
-const byAssignee = (p: { by: string }) => Number(issue.assignees.some((u) => u.login === p.by));
+const byAssignee = (p: { by: { login: string } | null }) => Number(issue.assignees.some((u) => u.login === p.by?.login));
 pulls.sort((a, b) => byAssignee(b) - byAssignee(a));
 const moving = pulls.filter((p) => p.src.state !== "closed");
 // With exactly two linked, the band names the second too.
@@ -210,12 +210,12 @@ const open = issue.state === "open";
           <p class="issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <><span aria-hidden="true">·</span><a href="#side-parent"><Blocked /></a></>}<span aria-hidden="true">·</span><a href="#side-assignees">Details</a></p>
           {open && (isMine ? (
             <NextBand tone="author" icon="person" mine>
-              <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a> by {moving[0].by}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
+              <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
               <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
             </NextBand>
           ) : moving[0] ? (
             <NextBand tone="progress" icon="git-pull-request">
-              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a> by {moving[0].by}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number} by {alsoMoving.by}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
+              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number} by {alsoMoving.by}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
             </NextBand>
           ) : null)}
           <div class="btn-group item-head-acts">
