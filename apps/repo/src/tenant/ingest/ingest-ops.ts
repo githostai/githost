@@ -1205,6 +1205,65 @@ const AUTHORITY: Readonly<
 };
 
 /**
+ * Every event type parseEvent knows (its switch's cases). Used only to classify an unreadable event
+ * by the type in its raw body: a known type that isn't in AUTHORITY can't narrow anyone's authority,
+ * so it's refused and the stream carries on; an unknown type might be a newer authority event, so it
+ * stalls. If a type is added to parseEvent and not here, its malformed instances stall rather than
+ * being refused — the safe direction, not a silent ack-past.
+ */
+const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
+  "account/created",
+  "account/renamed",
+  "account/profile",
+  "account/plan",
+  "account/caps",
+  "account/chain",
+  "account/grant",
+  "account/revoked",
+  "account/retired",
+  "account/deleted",
+  "account/session",
+  "account/run",
+  "account/spend",
+  "account/model",
+  "account/goal",
+  "account/machine",
+  "repo/created",
+  "repo/made",
+  "repo/renamed",
+  "repo/visibility",
+  "repo/facts",
+  "repo/checks",
+  "repo/label",
+  "repo/tags-replaced",
+  "repo/deleted",
+  "repo/removed",
+  "feed/event",
+  "feed/reworded",
+  "review/upsert",
+  "review/removed",
+  "wiki/page",
+  "wiki/page-removed",
+]);
+
+/** The event type in a raw body, if it carries one as a string. */
+function rawEventType(raw: unknown): string | undefined {
+  return isObject(raw) && isStr(raw.type) ? raw.type : undefined;
+}
+
+/** How AUTHORITY ranks a raw type (undefined: not an authority type, or no type). */
+function rawAuthority(type: string | undefined): "deny" | "stall" | undefined {
+  return type === undefined
+    ? undefined
+    : AUTHORITY[type as StreamEvent["type"]];
+}
+
+/** The account id in a raw body, if it carries one as an integer (an agent's grant, revoke, retire, delete). */
+function rawAccountId(raw: unknown): number | undefined {
+  return isObject(raw) && isInt(raw.accountId) ? raw.accountId : undefined;
+}
+
+/**
  * Deny an agent here: its grant row keeps its version and reads as no grant (ReachOps.putGrant's
  * unreadable grant), and the repositories that hold its grant forget it. A grant at that version or
  * newer replaces it. False when it has no grant here, so it's denied already (no-grant).
@@ -1346,31 +1405,79 @@ function applyBatch(
     const refused: number[] = [];
     let last = acked;
     const now = Date.now();
+    // Record an event this version won't apply as refused (kept for a site administrator and replay),
+    // and ack past it.
+    const reject = (at: number, body: unknown, note: string): void => {
+      IngestSql.insertRejected(context.sql, batch.stream, at, now, body);
+      RetentionOps.written(context, now);
+      console.error(
+        "tenant t" +
+          String(context.entity.tenantId) +
+          ": refused " +
+          batch.stream.kind +
+          " " +
+          String(batch.stream.id) +
+          " seq " +
+          String(at) +
+          " (" +
+          note +
+          ")",
+      );
+      refused.push(at);
+    };
     for (const { seq, event, raw } of batch.events) {
       if (seq <= acked) continue;
-      const why =
-        event === null
-          ? "unreadable"
-          : refusal(context, batch.stream, epoch, event, now);
-      if (why !== undefined) {
-        IngestSql.insertRejected(context.sql, batch.stream, seq, now, raw);
-        RetentionOps.written(context, now);
+      if (event === null) {
+        // Unreadable: classify by the type in its raw body, since parseEvent couldn't read it.
+        const type = rawEventType(raw);
+        const how = rawAuthority(type);
+        if (how === undefined && type !== undefined && KNOWN_TYPES.has(type)) {
+          // A known event that isn't an authority one (a malformed repo/facts, say) can't narrow
+          // anyone's authority, so refuse it and carry on, as a readable refusal would. Nothing behind
+          // it — which could be a revoke — waits on it.
+          reject(seq, raw, type + ": unreadable");
+          last = seq;
+          continue;
+        }
+        if (how === "deny") {
+          // An agent's grant, revoke, retire or delete we can't read, but whose agent id we still can:
+          // deny that agent (its grant reads as none until one applies) and carry on, so the old wider
+          // grant doesn't stand and nothing behind it waits.
+          const accountId = rawAccountId(raw);
+          if (
+            accountId !== undefined &&
+            isAgentId(accountId) &&
+            applied(context, () => {
+              deny(context, accountId);
+              return true;
+            }).applied
+          ) {
+            reject(seq, raw, (type ?? "account/?") + ": unreadable; agent denied");
+            last = seq;
+            continue;
+          }
+        }
+        // An authority event we can't read and can't deny, or a type this deploy doesn't know — which
+        // could be a newer authority event. Stop here: the readable prefix is acked, this seq stays
+        // unacked, its sender resends it, and a deploy that can read it carries the stream on. Never
+        // acked past.
         console.error(
           "tenant t" +
             String(context.entity.tenantId) +
-            ": refused " +
+            ": stalled at " +
             batch.stream.kind +
             " " +
             String(batch.stream.id) +
             " seq " +
             String(seq) +
-            " (" +
-            (event === null ? "" : event.type + ": ") +
-            why +
-            ")",
+            " (unreadable " +
+            (type ?? "no type") +
+            "; not acked past)",
         );
-        refused.push(seq);
+        break;
       }
+      const why = refusal(context, batch.stream, epoch, event, now);
+      if (why !== undefined) reject(seq, raw, event.type + ": " + why);
       last = seq;
     }
     if (last > acked) IngestSql.setAckedSeq(context.sql, batch.stream, last);
