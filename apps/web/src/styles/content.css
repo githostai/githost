@@ -762,6 +762,29 @@ table.code tr.note td {
   border: 0;
 }
 .markdown del { color: var(--fg-muted); }
+/* A status (StatusText, AgentStatus): a comment's Markdown in the size of what holds it. */
+.status-md { font-size: inherit; line-height: inherit; }
+.markdown.status-md :is(p, ul, ol, blockquote, pre, table, hr) { margin-bottom: var(--space-2); }
+.markdown.status-md :last-child { margin-bottom: 0; }
+.markdown.status-md :is(ul, ol) { padding-left: 1.5em; }
+.markdown.status-md pre { padding: var(--space-3); }
+/* The same status as one run: in a dense list's row, or folded until its Show all (the next
+   element) is open. Blocks follow one another in the line, with a dot before each list item. */
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(p, ul, ol, li, blockquote, pre, pre code, table, thead, tbody, tr, th, td) {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 1em;
+  line-height: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) li::before { content: "· "; }
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) hr { display: none; }
+.status-run { display: inline; }
 .markdown sup.footnote-reference { font-size: 75%; }
 .markdown sup.footnote-reference a { text-decoration: none; }
 .markdown .footnote-definition {

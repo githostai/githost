@@ -95,6 +95,7 @@ function settingsOf(r: Protection.Rule): Events.Json {
     lock: r.lock,
     conversationResolution: r.conversationResolution,
     mergeQueue: r.mergeQueue !== null,
+    blockCreations: r.blockCreations,
   };
 }
 
@@ -141,7 +142,7 @@ async function putRule(
   now: number,
 ): Promise<Protection.Val> {
   const bypassTeams = await resolveTeams(access, write.bypassTeams);
-  const rule: Protection.Rule = {
+  const rule: Omit<Protection.Rule, "blockCreations"> = {
     reviews: write.reviews,
     checks: write.checks,
     enforceAdmins: write.enforceAdmins,
@@ -194,10 +195,15 @@ async function putRule(
         "validation",
         "at most " + String(MAX_RULES) + " protected patterns",
       );
+    // A writer who doesn't name it (a tool from before it, or GitHub's defaults) never loosens a rule,
+    // nor one moved to another pattern.
+    const blockCreations =
+      write.blockCreations ?? (had ?? moved)?.rule.blockCreations ?? false;
+    const whole: Protection.Rule = { ...rule, blockCreations };
     ProtectionSql.put(
       sql,
       pattern,
-      rule,
+      whole,
       acting.actor.accountId,
       now,
       moved?.number,
@@ -207,7 +213,7 @@ async function putRule(
       acting,
       had === undefined ? "protection.created" : "protection.edited",
       pattern,
-      { id: idOf(access, pattern), is: rule },
+      { id: idOf(access, pattern), is: whole },
       had?.rule ?? null,
       now,
     );
