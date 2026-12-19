@@ -129,11 +129,12 @@ Where githost differs:
 - Multi-select fields, team links and a draft's assignees aren't served yet.
 - An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
   shows the last 3, plus any that an item names.
-- A project with more than 10,000 open items can't yet filter, sort by a field, group, sum or chart.
-  Those answer 422, saying how many open items it has. Views in the project's own order still work
-  at any size, and auto-archive stands paused, saying so on the project's Workflows page. They work
-  from a copy of the open items kept in memory, which is too large past that. The stored index that
-  would serve them isn't built yet.
+- A project with more than 10,000 open items can't yet filter, sort by a field, group a table, sum or
+  chart. Those answer 422, saying how many open items it has, because they work from a copy of the
+  open items kept in memory, which is too large past that. Auto-archive stands paused, saying so on
+  the project's Workflows page. What works at any size: views in the project's own order, and a board
+  in that order whose columns are a single-select or iteration field, for someone who can read every
+  repository with an item on the project. For anyone else, that board answers 422 too.
 - An issue's or pull request's `projectItems` (what `gh issue view` and `gh pr view` show) comes from
   its repository, which keeps the projects it's in and each item's Status. So it answers each item's
   `id`, its `project` (as a list shows one) and `fieldValueByName(name: "Status")`. The rest of an item
