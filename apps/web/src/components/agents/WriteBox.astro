@@ -40,10 +40,12 @@ interface Props {
   writerAgent?: boolean;
   /** Why what's written waits, a sentence, where nothing would read it now. */
   waits?: string | null;
+  /** Where everything the two have written to each other is; not on that page itself. */
+  all?: string | undefined;
   /** Inside the "On" card: no sheet of its own. */
   inCard?: boolean;
 }
-const { to, title, login, short, action, tab = "message", draft = "", above = null, writerAgent = false, waits = null, inCard = false } = Astro.props;
+const { to, title, login, short, action, tab = "message", draft = "", above = null, writerAgent = false, waits = null, all, inCard = false } = Astro.props;
 const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
@@ -115,6 +117,7 @@ const readers =
       </span>
     </div>
     <div class="write-box-actions">
+      {all !== undefined && <a class="write-all" href={`${all}#write`}>All your messages with {short}</a>}
       <span data-for="message" hidden={!isMessage}><Button type="submit" name="action" value="message" variant="primary">Send</Button></span>
       {canComment && <span data-for="comment" hidden={isMessage}><Button type="submit" name="action" value={thread === null ? "open-issue" : "comment"} variant="primary">{thread === null ? "Open issue" : "Comment"}</Button></span>}
     </div>

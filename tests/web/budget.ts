@@ -180,6 +180,8 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name].astro": 21, // what its statuses name (1), which makes 21, web's limit (lib/budget.ts); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2)
   // An agent's codespace: the shell's alone; its island reads the codespace itself, through -/machine/[op].ts.
   "agents/[...name]/codespace.astro": 2,
+  // What you and an agent have written to each other (lib/account/exchange.ts, 7), plus the shell's 2.
+  "agents/[...name]/messages.astro": 9,
   // A session (lib/account/sessions.ts sessionPage, 15): the agent by name, the session and the two it follows, the agent
   // itself (auth's page read) and what it may use (2), for its header, the transcript's first page, the names, the owner's runners,
   // its activity (its acts, 4) and the issue it was woken from; then its goal's repository and title (2), plus the shell's 2.

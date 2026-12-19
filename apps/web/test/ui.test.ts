@@ -5183,6 +5183,34 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("everything you and an agent have written to each other, oldest first, reached from its box", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    assert.match(
+      await get("/agents/ada/builder-1"),
+      /href="\/agents\/ada\/builder-1\/messages#write"[^>]*>All your messages with builder-1</,
+    );
+    const page = await get("/agents/ada/builder-1/messages");
+    assert.match(page, /<h1 [^>]*>Your messages with builder-1<\/h1>/);
+    const at = [
+      "Start on the parser when you can.",
+      "The parser fix is up for review",
+      "Thanks, I&#39;ll review it this afternoon.",
+    ].map((w) => page.replaceAll("I'll", "I&#39;ll").indexOf(w));
+    assert.ok(at.every((x) => x > 0));
+    assert.deepEqual(
+      at,
+      at.toSorted((x, y) => x - y),
+    );
+    assert.match(page, /Not heard yet/);
+    assert.doesNotMatch(page, /Older messages/);
+    assert.match(page, /id="write-text"/);
+  });
+
   void test("a session's page reads the agent's Account: the session, the ones it renewed, its runner, its tail", async () => {
     const get = (path: string) =>
       fetch(`${base}${path}`, {

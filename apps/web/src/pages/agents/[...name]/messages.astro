@@ -1,0 +1,101 @@
+---
+// Everything you and one agent have written to each other, under the agent's own header, oldest first,
+// with the box to write the next one below it. A record to read when you come back, not a chat: nothing
+// on it moves by itself. Comments aren't here: they're on their issues, where others read them too.
+//
+// Calls: exchange's 7 at most (lib/account/exchange.ts), plus the shell's two: 9. Words to it are 3, then a
+// redirect. The page reads and draws 50 messages however long the two have been writing.
+import AgentHeader from "../../../components/agents/AgentHeader.astro";
+import WriteBox from "../../../components/agents/WriteBox.astro";
+import Flash from "../../../components/Flash.astro";
+import Icon from "../../../components/Icon.astro";
+import IdentityMark from "../../../components/IdentityMark.astro";
+import StatusText from "../../../components/StatusText.astro";
+import Time from "../../../components/Time.astro";
+import ProfileLayout from "../../../layouts/ProfileLayout.astro";
+import { headerOf, tabsUnder, waitsFor } from "../../../lib/account/agent-header";
+import { exchange } from "../../../lib/account/exchange";
+import { writeToAgent } from "../../../lib/account/write-to";
+import { agentPath, loginParam, messagesPath, sessionPath } from "../../../lib/format";
+import { flash, load } from "../../../lib/page";
+
+const name = loginParam(Astro.params.name);
+const { services, me } = Astro.locals;
+const viewer = services.viewerId;
+if (!name.includes("/")) return Astro.rewrite("/404");
+if (me === null || viewer === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname })}`, 303);
+const here = messagesPath(name);
+if (Astro.request.method === "POST") {
+  const written = await writeToAgent(services, name, await Astro.request.formData());
+  return Astro.redirect(written === null ? here : `${here}?${new URLSearchParams(written)}#write`, 303);
+}
+const asked = Astro.url.searchParams.get("before");
+const before = asked === null || asked === "" ? null : asked;
+const read = await load(Astro, () => exchange(services, name, viewer, before));
+if (read instanceof Response) return read;
+const { about, said, older } = read;
+// An agent has no messages with itself.
+if (about.agent.id === viewer) return Astro.redirect(agentPath(name), 303);
+const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() });
+const { login, short } = head;
+const above = about.chain.filter((l) => l !== me.name).map((l) => l.slice(l.indexOf("/") + 1));
+const note = flash(Astro.url);
+---
+<ProfileLayout solo login={login} kind="Bot" title={`Your messages with ${short}`} tabs={tabsUnder(login, null)}>
+  <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
+  <div class="ex">
+    <h1 class="ex-title" id="ex-h">Your messages with {short}</h1>
+    {older !== null && <p class="ex-page"><a href={`${here}?${new URLSearchParams({ before: older })}`}>Older messages</a></p>}
+    {said.length === 0 ? (
+      <p class="ex-empty">{before !== null ? "Nothing older than this." : `You and ${short} haven't written to each other yet.`}</p>
+    ) : (
+      <ol class="ex-list" aria-labelledby="ex-h">
+        {said.map((m) => (
+          <li class="ex-item" id={m.id}>
+            <span class="ex-mark"><IdentityMark name={m.mine ? me.name : login} kind={m.mine && me.kind !== "agent" ? "User" : "Bot"} size={32} /></span>
+            <article class:list={["ex-card", { "is-mine": m.mine }]} aria-label={m.mine ? `You to ${short}` : `${short} to you`}>
+              <header class="ex-head">
+                <span><strong>{m.mine ? "You" : short}</strong>{m.via !== null && <span class="ex-via" title={`named by ${m.mine ? "your" : "its"} token`}> via {m.via}</span>}</span>
+                <span class="ex-when"><Time at={m.at} /></span>
+              </header>
+              <div class="ex-words"><StatusText text={m.text} /></div>
+              {m.mine && (
+                <p class:list={["ex-heard", { "is-not": m.heard === null }]}>
+                  {m.heard === null
+                    ? <><span class="ex-dot" aria-hidden="true"></span>Not heard yet</>
+                    : <><Icon name="check" />Heard {m.heard.session !== null && <><a href={sessionPath(login, m.heard.session)}>in its session</a> </>}<Time at={m.heard.at} /></>}
+                </p>
+              )}
+            </article>
+          </li>
+        ))}
+      </ol>
+    )}
+    {before !== null && <p class="ex-page"><a href={`${here}#write`}>The newest messages</a></p>}
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} above={above} writerAgent={me.kind === "agent"} waits={waitsFor(head)} />}
+  </div>
+</ProfileLayout>
+<style>
+  .ex { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; max-width: 52rem; }
+  .ex-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+  .ex-page { margin: 0; font-size: var(--text-sm); }
+  .ex-empty { margin: 0; color: var(--fg-muted); }
+  .ex-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+  .ex-item { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--space-3); align-items: start; scroll-margin-block: var(--space-8); }
+  .ex-mark { padding-top: var(--space-2); display: flex; justify-content: center; }
+  .ex-card { min-width: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
+  .ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3); padding: var(--space-2) var(--card-pad); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); }
+  .is-mine .ex-head { background: var(--bg-subtle); }
+  .ex-via, .ex-when { color: var(--fg-muted); }
+  .ex-when { font-size: var(--text-meta); white-space: nowrap; }
+  .ex-words { padding: var(--space-3) var(--card-pad); min-width: 0; overflow-wrap: anywhere; }
+  .ex-heard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0; padding: 0 var(--card-pad) var(--space-3); font-size: var(--text-meta); }
+  .ex-heard :global(svg) { color: var(--fg-success); }
+  .ex-heard.is-not { font-weight: var(--fw-medium); }
+  .ex-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
+  @media (max-width: 47.99rem) {
+    .ex-item { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-2); }
+    .ex-mark :global(.mark) { width: 28px; height: 28px; }
+  }
+</style>
