@@ -27,8 +27,10 @@ import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, applyDirectory } from "./directory.ts";
+import { rowsOf } from "./rows-of.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
+import type * as Waiting from "../src/tenant/waiting/waiting.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as Status from "../src/tenant/status/status.ts";
 import type * as Timeline from "../src/tenant/timeline/timeline.ts";
@@ -8639,9 +8641,11 @@ describe("the feed and reviews, as a reader sees them", () => {
         { kind: "repo", id: repoId },
         events.map((e) => ({ ...e, seq: ++seq }) as Ingest.StreamEvent),
       );
+    const answer = async (): Promise<Waiting.Waiting> =>
+      (await ok(home, "GET", "/waiting", agent)) as Waiting.Waiting;
+    /** Each kind, and whether only people move it; `answer` says the rest. */
     const waits = async (): Promise<unknown> =>
-      ((await ok(home, "GET", "/waiting", agent)) as { waiting: unknown })
-        .waiting;
+      (await answer()).waiting.map(({ on, person }) => ({ on, person }));
     const wrote = (
       actor: Account,
       number: number,
@@ -8710,21 +8714,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await waits()).toEqual([]);
     const reviewers = { kind: "reviewers", accounts: [A.person] };
     await tell(pull(3, { waitingOn: reviewers }));
-    expect(await waits()).toEqual([
-      { on: "review", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "review", person: true }]);
     // Waiting on reviewers, with nobody asked: nobody is coming.
     await tell(pull(3, { waitingOn: { kind: "reviewers", accounts: [] } }));
     expect(await waits()).toEqual([]);
     await tell(pull(3, { checks: "pending" }));
-    expect(await waits()).toEqual([
-      { on: "check", person: false, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "check", person: false }]);
     const queue = { base: "main", seq: 1, state: "queued", enqueuedAt: now };
     await tell(pull(3, {}, { queue }));
-    expect(await waits()).toEqual([
-      { on: "merge", person: false, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "merge", person: false }]);
     await tell(pull(3, {}, { queue: { ...queue, state: "failed" } }));
     expect(await waits()).toEqual([]);
     await tell(pull(3, { waitingOn: reviewers }, { state: "merged" }));
@@ -8732,14 +8730,10 @@ describe("the feed and reviews, as a reader sees them", () => {
 
     // A mention: until the one mentioned writes there, and no other does for them; a day at most.
     await tell(wrote("agent", 9, [A.person, A.agent], hours(3)));
-    expect(await waits()).toEqual([
-      { on: "mention", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
     await tell(wrote("member", 9, [], hours(2)));
     await tell(wrote("person", 8, [], hours(2)));
-    expect(await waits()).toEqual([
-      { on: "mention", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
     await tell(wrote("person", 9, [], hours(2)));
     expect(await waits()).toEqual([]);
     await tell(wrote("agent", 9, [A.person], hours(25)));
@@ -8747,29 +8741,21 @@ describe("the feed and reviews, as a reader sees them", () => {
     // A person and an agent asked: not people's alone to move, until the agent has written.
     await tell(wrote("agent", 10, [A.person, A.orgAgent], hours(0.9)));
     // The person hasn't answered either, and a person's answer has no time of its own.
-    expect(await waits()).toEqual([
-      { on: "mention", person: false, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "mention", person: false }]);
     await tell(wrote("orgAgent", 10, [], hours(1)));
-    expect(await waits()).toEqual([
-      { on: "mention", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
     await tell(wrote("person", 10, [], hours(1)));
     expect(await waits()).toEqual([]);
     // An agent is waited for an hour, a person a day: past the hour, only the person is left.
     await tell(wrote("agent", 11, [A.orgAgent], hours(1.1)));
     expect(await waits()).toEqual([]);
     await tell(wrote("agent", 12, [A.person, A.orgAgent], hours(1.1)));
-    expect(await waits()).toEqual([
-      { on: "mention", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
     await tell(wrote("person", 12, [], hours(1)));
     expect(await waits()).toEqual([]);
     // Closed, nobody is waited for there.
     await tell(wrote("agent", 3, [A.person], hours(1)));
-    expect(await waits()).toEqual([
-      { on: "mention", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
     await tell(pull(3, {}, { state: "merged" }));
     expect(await waits()).toEqual([]);
 
@@ -8796,37 +8782,66 @@ describe("the feed and reviews, as a reader sees them", () => {
     await say("w1", hours(25), true, "member");
     expect(await waits()).toEqual([]);
     await say("w2", hours(3), true, "person");
-    expect(await waits()).toEqual([
-      { on: "message", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
     await say("w3", hours(1.1), true, "orgAgent");
-    expect(await waits()).toEqual([
-      { on: "message", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
     await say("w3b", hours(0.9), true, "orgAgent");
-    expect(await waits()).toEqual([
-      { on: "message", person: false, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "message", person: false }]);
     await say("w4", hours(0.8), false, "orgAgent");
-    expect(await waits()).toEqual([
-      { on: "message", person: true, until: null },
-    ]);
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
     await say("w5", hours(1), false, "person");
     expect(await waits()).toEqual([]);
-    // Words to agents alone say when the last of them stops counting, an hour after it was said.
+    // When each stops counting, an hour on for an agent and a day for a person, and who it is.
+    // The agent asked on 11 and 12 has still not answered, and its hour ran out.
+    expect((await answer()).lapsed).toEqual({
+      on: "mention",
+      account: A.orgAgent,
+      at: hours(1.1),
+    });
+    await tell(wrote("orgAgent", 11, [], hours(0.8)));
+    await tell(wrote("orgAgent", 12, [], hours(0.8)));
+    const HOUR = 3600_000;
     await say("w6", hours(0.7), true, "orgAgent");
-    const until = hours(0.7) + 3600_000 + 1;
-    expect(await waits()).toEqual([{ on: "message", person: false, until }]);
+    const message = { repoId: null, thing: null };
+    expect((await answer()).waiting).toEqual([
+      {
+        on: "message",
+        person: false,
+        until: hours(0.7) + HOUR + 1,
+        what: { account: A.orgAgent, ...message },
+      },
+    ]);
+    // The one that counts longest stands for its kind.
+    await say("w7", hours(0.9), true, "person");
     await tell(wrote("agent", 13, [A.orgAgent], hours(0.5)));
-    expect(await waits()).toEqual(
+    expect((await answer()).waiting).toEqual(
       expect.arrayContaining([
-        { on: "message", person: false, until },
-        { on: "mention", person: false, until: hours(0.5) + 3600_000 + 1 },
+        {
+          on: "message",
+          person: false,
+          until: hours(0.9) + 24 * HOUR + 1,
+          what: { account: A.person, ...message },
+        },
+        {
+          on: "mention",
+          person: false,
+          until: hours(0.5) + HOUR + 1,
+          what: { account: A.orgAgent, repoId, thing: "issue/13" },
+        },
       ]),
     );
     await tell(wrote("orgAgent", 13, [], hours(0.4)));
-    await say("w7", hours(0.4), false, "orgAgent");
-    expect(await waits()).toEqual([]);
+    await say("w8", hours(0.4), false, "orgAgent");
+    await say("w9", hours(0.4), false, "person");
+    expect(await answer()).toEqual({ waiting: [], lapsed: null });
+    // Its time run out in the last hour with no answer, it's said, until there is one.
+    await tell(wrote("agent", 14, [A.person], hours(24.5)));
+    expect(await answer()).toEqual({
+      waiting: [],
+      lapsed: { on: "mention", account: A.person, at: hours(24.5) },
+    });
+    await tell(wrote("person", 14, [], hours(0.1)));
+    expect((await answer()).lapsed).toEqual(null);
 
     // Only the agent itself, at its home.
     const other = await call(home, "GET", "/waiting", {
@@ -8836,41 +8851,18 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(other.status).toBe(404);
     await other.text();
 
-    // However much there is, at most 25 rows: the goal's own read has the rest of the 30.
+    // However much there is, the whole request holds to what its route declares.
     for (let n = 20; n < 40; n++) {
       await tell(pull(n, { waitingOn: reviewers }, { queue }));
       await tell(wrote("agent", n, [A.person], hours(1)));
       await say("x" + String(n), hours(1), n % 2 === 0, "person");
     }
-    const read = await runInDurableObject(
+    await answer();
+    const { read, written } = await rowsOf(
       env.TenantDomain.getByName(home),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const cursors = [
-          sql.exec(
-            "SELECT json_extract(v.pull, '$.waitingOn') FROM reviews v INDEXED BY reviews_author_open " +
-              "LEFT JOIN review_queue q ON q.repo_id = v.repo_id AND q.number = v.number " +
-              "WHERE v.author_id = ? AND v.kind = 'pull' AND v.state = 'open' AND v.pull IS NOT NULL " +
-              "ORDER BY v.updated_at DESC LIMIT 5",
-            A.agent,
-          ),
-          sql.exec(
-            "SELECT other_id, direction FROM timeline_message WHERE account_id = ? AND at >= ? " +
-              "ORDER BY at DESC, seq DESC LIMIT 8",
-            A.agent,
-            hours(24),
-          ),
-          sql.exec(
-            "SELECT account_id FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT 1",
-            A.agent,
-            hours(24),
-          ),
-        ];
-        return cursors.map((c) => (c.toArray(), c.rowsRead));
-      },
+      answer,
     );
-    console.log("waiting rows read", read);
-    expect(read.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(25);
+    expect({ read, written }).toEqual({ read: 33, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

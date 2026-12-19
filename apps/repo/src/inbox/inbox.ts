@@ -642,9 +642,15 @@ interface SubscriptionsAnswer {
   readonly next: string | null;
 }
 
-/** `GET /watches/waiting`: whether the principal waits on a watch that answers once. */
+/** `GET /watches/waiting`: the watch that answers once the principal waits on longest; null for none. */
 interface WatchesWaiting {
-  readonly waiting: boolean;
+  readonly waiting: {
+    readonly repoId: number;
+    /** What it's on: `run/41`, `commit/<sha>`, `issue/12` or `pull/7`. */
+    readonly thing: string;
+    /** When it stops counting as waiting, in ms. */
+    readonly until: number;
+  } | null;
 }
 
 interface WatchesAnswer {
