@@ -164,12 +164,17 @@ export default async function walk(w: Walk): Promise<void> {
     above,
   );
 
+  const regrant = async (its: object): Promise<void> => {
+    const at = "/api/v3/agents/harbor/desk/grant";
+    const { version } = await must("GET", at, seed.token);
+    await must("PUT", at, seed.token, { version, grant: its });
+  };
   // Added to its grant, then lowered by hand: what's asked is what it has.
   const wider = {
     ...grant,
     repositories: [...grant.repositories, "harbor/charlie"],
   };
-  await must("PUT", "/api/v3/agents/harbor/desk/grant", seed.token, wider);
+  await regrant(wider);
   await until("charlie once its grant names it", "write", () =>
     can(desk, "charlie"),
   );
@@ -183,7 +188,7 @@ export default async function walk(w: Walk): Promise<void> {
     (await permission("harbor/desk", "charlie")) === "read",
     await permission("harbor/desk", "charlie"),
   );
-  await must("PUT", "/api/v3/agents/harbor/desk/grant", seed.token, wider);
+  await regrant(wider);
   await new Promise((d) => setTimeout(d, 3_000));
   check(
     "and stays read when its grant is saved again",
