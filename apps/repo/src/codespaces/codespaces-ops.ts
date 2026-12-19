@@ -247,14 +247,13 @@ async function putSecret(
   const starts = isActions(scope)
     ? undefined
     : newSecretDefaults(name, personal);
-  let box: string | undefined;
-  let shape: Codespaces.StandInShape | undefined;
+  let value: { box: string; shape: Codespaces.StandInShape } | undefined;
   if (body.value !== undefined) {
     settableName(name, scope);
     const clear = await clearOf(context, body.value);
     // What a stand-in for it looks like, should it be held back: read now, the one time the value is clear
     // here, for the hosts it goes to or would by default.
-    shape = keyShapeOf(clear, [
+    const shape = keyShapeOf(clear, [
       ...(body.place?.hosts ?? []),
       ...(CodespacesSql.selectSecret(sql, name)?.place?.hosts ?? []),
       ...(starts?.place?.hosts ?? []),
@@ -265,22 +264,28 @@ async function putSecret(
       );
     if (isActions(scope))
       // An organization's Actions secret: the repository's CI opens it for a job (CiSecretsOps.secretsFor).
-      box = await sealSecret(
-        env.DATA_KEYS,
-        scopeId(scope),
-        clear,
-        Codespaces.ACTIONS_USE,
-      );
+      value = {
+        shape,
+        box: await sealSecret(
+          env.DATA_KEYS,
+          scopeId(scope),
+          clear,
+          Codespaces.ACTIONS_USE,
+        ),
+      };
     else {
       if (!canSeal(env.KEYS_PUBLIC_KEYS))
         unavailable(
           "this instance has no KEYS_PUBLIC_KEYS, so it can't keep codespace secrets",
         );
-      box = await sealBox(
-        env.KEYS_PUBLIC_KEYS,
-        Codespaces.boxContext(scope, name),
-        clear,
-      );
+      value = {
+        shape,
+        box: await sealBox(
+          env.KEYS_PUBLIC_KEYS,
+          Codespaces.boxContext(scope, name),
+          clear,
+        ),
+      };
     }
   }
   if (
@@ -294,8 +299,8 @@ async function putSecret(
     );
   return context.storage.transactionSync(() => {
     const had = CodespacesSql.selectSecret(sql, name);
-    if (had === undefined && box === undefined) notFound("secret");
-    if (box === undefined && had !== undefined && body.place !== undefined)
+    if (had === undefined && value === undefined) notFound("secret");
+    if (value === undefined && had !== undefined && body.place !== undefined)
       requireNarrower(had.place, body.place);
     if (
       had === undefined &&
@@ -319,7 +324,7 @@ async function putSecret(
         "selected");
     CodespacesSql.putSecret(sql, {
       name,
-      box,
+      value,
       place:
         body.place !== undefined
           ? body.place
@@ -328,7 +333,6 @@ async function putSecret(
             : (defaults?.place ?? null),
       visibility,
       agents,
-      shape,
       now,
       by: body.by,
     });
@@ -517,7 +521,6 @@ function listSelectedAgents(
   offset: number,
 ): Codespaces.SelectedAgents {
   const name = personalSecret(context, rawName, personal);
-  if (name === Codespaces.LOGIN_NAME) return { totalCount: 0, agentIds: [] };
   return {
     totalCount: CodespacesSql.countSelectedAgents(context.sql, name),
     agentIds: CodespacesSql.selectSelectedAgents(

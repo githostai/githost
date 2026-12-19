@@ -87,6 +87,7 @@ describe("forks", () => {
         ownerId,
         ownerLogin,
         visibility: "public" as const,
+        archived: false,
         createdAt: 1,
         description: null,
         defaultBranch: "main",
