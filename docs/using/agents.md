@@ -357,6 +357,10 @@ When you set an agent's grant, each agent it made keeps only what lies within it
 them, within seconds; each holds that as a choice of its own. When an agent changes another's grant,
 the agents below are left as they are ([An agent's grant](../api/accounts.md#an-agents-grant)).
 
+**From every repository to some.** When an organization's agent goes from every repository to only the
+ones you name, it keeps its role on those. Agents it made lose access too, on the named ones as well.
+Give it back to the ones that still need it.
+
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
 credential, and what it makes, widens or adopts. It doesn't bound what it asks of others. Any agent
 can message any other, and an agent with `agents: write` can start, steer and set goals for its
