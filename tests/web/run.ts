@@ -2585,9 +2585,9 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              porter.transcript[0]!.includes(
-                // ada sends through her token, so the message names it (githost#112).
-                "Message from ada via first administrator (a program, for your person):\n  > Open the gates.",
+              // ada sends through her token, so the message names it (githost#112), and when she did.
+              /Message from ada via first administrator \(a program, for your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+                porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
           );
