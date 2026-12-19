@@ -178,7 +178,7 @@ const total = listed.total ?? 0;
 ---
 <Layout title={`Files changed · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={can.can_review.ok} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total} />
+    <PullHeader me={Astro.locals.me?.name} canWeighIn={can.can_review.ok} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
     {changes.read === null ? (
       <ChangesUnread what="files" unread={changes.unread} again={here} />
