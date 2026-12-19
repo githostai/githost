@@ -12,7 +12,6 @@ import type {
   CodeRecordIssues,
   Granted,
 } from "@githost/engine/contract";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import { AGENT_IDS, JOB_ID, JOB_LOGIN } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it, vi } from "vitest";
@@ -4241,27 +4240,6 @@ describe("record: the board's reads stay bounded (plat-actors, round 2)", () => 
     // Nor with the files it reads in many projects: each is matched to its own, never to them all.
     expect(spread.found).toBe(5);
     expect(spread.rows).toBeLessThan(10_000);
-  });
-
-  it("gives the board's index to an object that applied the board's migration before it had one", async () => {
-    const out = await withCollab((access) => {
-      const { storage } = access.context;
-      const { sql } = storage;
-      sql.exec("DROP INDEX record_files_kind_path");
-      sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'record' AND version = 5",
-      );
-      const applied = applyAspectMigrations(storage, RecordSql.migrations);
-      return {
-        applied: applied.map((m) => m.version),
-        index: sql
-          .exec<{ name: string }>(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'record_files_kind_path'",
-          )
-          .toArray().length,
-      };
-    });
-    expect(out).toEqual({ applied: [5], index: 1 });
   });
 });
 

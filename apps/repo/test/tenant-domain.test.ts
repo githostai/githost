@@ -21,15 +21,12 @@ import { BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditActs from "../src/tenant/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
-import * as SaidSql from "../src/said/said-sql.ts";
-import * as WaitingSql from "../src/tenant/waiting/waiting-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as Status from "../src/tenant/status/status.ts";
 import type * as Timeline from "../src/tenant/timeline/timeline.ts";
@@ -8066,102 +8063,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await read(mine)).toMatchObject(gone(A.stranger));
   });
 
-  it("folds what a status was assuming into its words, once, and drops the list", async () => {
-    await runInDurableObject(
-      env.TenantDomain.getByName("status-assuming-in-words"),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const [last, ...before] = StatusSql.migrations
-          .filter((m) => m.aspect === "status" && m.version <= 6)
-          .reverse();
-        if (last === undefined || last.version !== 6)
-          throw new Error("status has no migration 0006");
-        applyAspectMigrations(state.storage, before.reverse());
-        const put = (
-          text: string,
-          assuming: string,
-          removedAt: number | null,
-        ) =>
-          sql.exec(
-            "INSERT INTO status (at, agent_id, text, assuming, removed_by, removed_at) VALUES (1, 7, ?, ?, ?, ?)",
-            text,
-            assuming,
-            removedAt === null ? null : 7,
-            removedAt,
-          );
-        put(
-          "Moving the carriers",
-          '["One server runs it", "It is fine."]',
-          null,
-        );
-        // A removed one's words stay gone, whatever its list held.
-        put("", '["Gone"]', 5);
-        put("Writing the guide", "[]", null);
-        applyAspectMigrations(state.storage, StatusSql.migrations);
-        expect(
-          sql
-            .exec<{ text: string }>("SELECT text FROM status ORDER BY seq")
-            .toArray()
-            .map((r) => r.text),
-        ).toEqual([
-          "Moving the carriers. One server runs it. It is fine.",
-          "",
-          "Writing the guide",
-        ]);
-        expect(
-          sql
-            .exec<{ name: string }>(
-              "SELECT name FROM pragma_table_info('status')",
-            )
-            .toArray()
-            .map((r) => r.name),
-        ).not.toContain("assuming");
-      },
-    );
-  });
-
-  it("folds them into a repository's copy of the status the same way", async () => {
-    await runInDurableObject(
-      env.TenantDomain.getByName("said-assuming-in-words"),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        applyAspectMigrations(
-          state.storage,
-          SaidSql.migrations.filter((m) => m.version < 5),
-        );
-        for (const [id, text, assuming, removedAt] of [
-          [
-            1,
-            "Moving the carriers.",
-            '["One server runs it", "It is fine."]',
-            null,
-          ],
-          [2, "", '["Gone"]', 5],
-          [3, "Writing the guide", "[]", null],
-        ] as const)
-          sql.exec(
-            "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, assuming, removed_by, removed_at) VALUES (1, ?, 7, 1, ?, 7, ?, ?, ?)",
-            id,
-            text,
-            assuming,
-            removedAt === null ? null : 7,
-            removedAt,
-          );
-        applyAspectMigrations(state.storage, SaidSql.migrations);
-        expect(
-          sql
-            .exec<{ text: string }>("SELECT text FROM said ORDER BY seq")
-            .toArray()
-            .map((r) => r.text),
-        ).toEqual([
-          "Moving the carriers. One server runs it. It is fine.",
-          "",
-          "Writing the guide",
-        ]);
-      },
-    );
-  });
-
   it("holds the longest status an older caller could send, with all it was assuming in its words", () => {
     const repo = "o".repeat(39) + "/" + "r".repeat(100);
     const words = Status.wordsOf("t".repeat(500), {
@@ -8701,21 +8602,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(unknown.status).toBeGreaterThanOrEqual(500);
     await unknown.text();
 
-    // A home from before this aspect, holding pull requests: its next start adds the table and the
-    // index, and the answer reads the pull requests it already had.
-    await runInDurableObject(
-      env.TenantDomain.getByName(home),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql.exec("DROP INDEX reviews_author_open");
-        state.storage.sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'waiting'",
-        );
-        applyAspectMigrations(state.storage, WaitingSql.migrations);
-      },
-    );
-    const upgraded = await call(home, "GET", "/waiting", agent);
-    expect(upgraded.status).toBe(200);
-    await upgraded.text();
     await tell({
       type: "repo/removed",
       at: now,

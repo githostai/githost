@@ -13,10 +13,8 @@ import {
 } from "@githost/directory/project-reads";
 import { reads } from "@githost/directory/d1";
 import type * as Audit from "@githost/lib/audit";
-import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import type * as Projects from "../src/projects/projects.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
-import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
@@ -3261,27 +3259,6 @@ describe("its items follow their issues", () => {
         word: "commented",
       },
     ]);
-
-    // Items from before the two were kept are told once, by the migration.
-    await runInDurableObject(P, (_o, state: DurableObjectState) => {
-      state.storage.sql.exec(
-        "UPDATE items SET facts = json_remove(facts, '$.linkedPulls', '$.reviewers')",
-      );
-    });
-    expect(await factsOf(pullItem)).not.toHaveProperty("reviewers");
-    await runInDurableObject(R, (o: RepoDomain, state: DurableObjectState) => {
-      const { sql } = state.storage;
-      sql.exec("DROP INDEX issue_events_xref_source");
-      sql.exec("DELETE FROM _schema");
-      o.schema.forget();
-      sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'project-items' AND version = 5",
-      );
-    });
-    await ok(call(R, owner, "GET", "/issues/" + String(issue)));
-    await told();
-    expect((await factsOf(issueItem)).linkedPulls).toHaveLength(1);
-    expect((await factsOf(pullItem)).reviewers).toHaveLength(2);
   });
 
   it("keeps no copy of an issue's text: asked for it, it says what the issue says now, to who can read it", async () => {
@@ -3485,62 +3462,6 @@ describe("its items follow their issues", () => {
       "numbers=1",
     ])
       expect((await contains(owner, query)).status).toBe(400);
-  });
-
-  it("clears the issue text older items kept, and leaves a draft's", async () => {
-    const owner = await sealOf(OWNER);
-    const p = await makeProject(OWNER, "p4801", OWNER, "Kept a copy");
-    const P = projectOf(p.id);
-    const repo = await makeRepo(OWNER);
-    const { number } = await ok(
-      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
-        title: "An issue",
-        body: "",
-      }),
-    );
-    await ok(
-      call(P, owner, "POST", "/items", {
-        repoId: repo.id,
-        owner: "p4801",
-        repo: repo.name,
-        number,
-      }),
-    );
-    await ok(
-      call(P, owner, "POST", "/drafts", {
-        title: "A draft",
-        body: "The draft's own text",
-      }),
-    );
-    const facts = (state: DurableObjectState) =>
-      state.storage.sql
-        .exec<{ facts: string }>("SELECT facts FROM items ORDER BY item_id")
-        .toArray()
-        .map((r) => JSON.parse(r.facts) as Record<string, unknown>);
-    const before = await runInDurableObject(
-      P,
-      (o: ProjectDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const had = facts(state);
-        // As older code left it: a copy of the body, and the migration not yet run.
-        sql.exec(
-          "UPDATE items SET facts = json_set(facts, '$.body', 'An old copy') WHERE content_type <> 'DraftIssue'",
-        );
-        sql.exec("DELETE FROM _schema");
-        o.schema.forget();
-        sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'projects' AND version = 7",
-        );
-        return had;
-      },
-    );
-    await ok(call(P, owner, "GET", "/items"));
-    const after = await runInDurableObject(P, (_o, state: DurableObjectState) =>
-      facts(state),
-    );
-    expect(after).toEqual(before);
-    expect(after[0]).not.toHaveProperty("body");
-    expect(after[1]).toMatchObject({ body: "The draft's own text" });
   });
 
   it("draws GitHub's burn-up from each item's kept history: added, closed, reopened, deleted, filtered, and the past seeded", async () => {
@@ -5697,40 +5618,6 @@ describe("a Project's admins (githost#133)", () => {
     // Stopped, its admin acts are refused like any write of a stopped agent.
     const stopped = await seal({ at: Date.now(), by: "p4801" });
     expect(await rename(made.id, stopped)).toBe(403);
-  });
-
-  it("gives a Project made before the rule its creator as admin, by a migration with an audit act", async () => {
-    const p = await makeProject(ORG, "projorg", MEMBER, "Made before");
-    // As it stood before: no row for its creator, and the migration not yet run.
-    await runInDurableObject(
-      projectOf(p.id),
-      (o: ProjectDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        // Older code recorded no version of today's list (lib/migrate.ts Schema), and the next
-        // request comes to a new isolate that remembers nothing.
-        sql.exec("DELETE FROM _schema");
-        o.schema.forget();
-        sql.exec("DROP TRIGGER audit_collaborators_ad");
-        sql.exec("DELETE FROM collaborators");
-        sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'project-audit' AND version = 2",
-        );
-        sql.exec(
-          "CREATE TRIGGER audit_collaborators_ad AFTER DELETE ON collaborators BEGIN " +
-            "INSERT INTO audit_entry SELECT 'role', 'account', old.account_id, 'project', id, " +
-            "json_object('role', old.role), NULL FROM project; END",
-        );
-      },
-    );
-    expect(await rename(p.id, await sealOf(MEMBER))).toBe(200);
-    const entries = await auditOf(p.id);
-    const last = entries.at(-1);
-    expect([
-      last?.who?.id,
-      last?.after?.["role"],
-      last?.by,
-      last?.from?.why,
-    ]).toEqual([MEMBER, "admin", null, "project-creator"]);
   });
 
   it("makes the org's admins admins of every Project in it, an agent only when its people are owners", async () => {

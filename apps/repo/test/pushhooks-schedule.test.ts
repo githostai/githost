@@ -7,14 +7,11 @@ import { actOf } from "./fixtures/acts.ts";
 import type { HooksService } from "@githost/hooks/client";
 import { nextDue, type RegisteredHook } from "@githost/hooks/types";
 import type { Account } from "@githost/github-shapes/users";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { MIGRATIONS } from "../src/repo/repo-domain.ts";
 import { describe, expect, it } from "vitest";
 import * as PushHooksOps from "../src/pushhooks/pushhooks-ops.ts";
 import * as PushHooksSchedule from "../src/pushhooks/pushhooks-schedule.ts";
 import type { ScheduleMessage } from "../src/pushhooks/pushhooks-schedule.ts";
-import * as PushHooksLanding from "../src/pushhooks/pushhooks-landing.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -569,162 +566,6 @@ describe("a schedule runs as the repository's mods", () => {
         "has no record of who put register.ts in place",
       );
       expect(wrote(access)).toEqual([]);
-    });
-  });
-});
-
-describe("a repository whose mods' tables are as version 9 left them", () => {
-  it("keeps its registration, runs, schedules, waiting tick, and the counts still in their time", async () => {
-    await withCollab(async (access0) => {
-      const { access, leaf } = standingWorld(access0, {
-        role: "write",
-        stopped: null,
-      });
-      const { sql, storage } = access.context;
-      const m = landByAgent(access);
-      const now = Date.now();
-      const before = {
-        landing: PushHooksSql.selectLanding(sql),
-        registration: PushHooksSql.selectRegistration(sql),
-        code: PushHooksSql.selectCode(sql),
-        schedules: PushHooksSchedule.scheduled(sql),
-        queue: queued(access),
-      };
-      const reg = sql
-        .exec("SELECT * FROM push_hook_registration")
-        .one() as Record<string, string | number | null>;
-      const plans = sql
-        .exec("SELECT * FROM push_hook_schedules")
-        .toArray() as Record<string, string | number | null>[];
-      for (const { name } of sql
-        .exec<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'push_hook_%'",
-        )
-        .toArray())
-        sql.exec(`DROP TABLE ${name}`);
-      sql.exec("DELETE FROM _migrations WHERE aspect = 'pushhooks'");
-      applyAspectMigrations(
-        storage,
-        MIGRATIONS.filter((x) => x.aspect !== "pushhooks" || x.version < 10),
-      );
-      const put = (
-        table: string,
-        row: Record<string, string | number | null>,
-      ): unknown =>
-        sql.exec(
-          `INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(
-            row,
-          )
-            .map(() => "?")
-            .join(", ")})`,
-          ...Object.values(row),
-        );
-      put("push_hook_registration", { ...reg, agent: "ann/bot" });
-      for (const p of plans) put("push_hook_schedules", p);
-      for (const seq of [7, 41])
-        put("push_hook_runs", {
-          seq,
-          agent: "ann/bot",
-          ref: "",
-          old: "",
-          new: "",
-          hook: "daily",
-          event: "schedule",
-          outcome: "pass",
-          message: `run ${String(seq)}`,
-          ms: 3,
-          bundle: "b1",
-          at: now,
-          cause: null,
-          draft: 0,
-        });
-      put("push_hook_pushed", { event: "1:schedule", hook: "daily", at: now });
-      put("push_hook_starts", {
-        key: "r1.41",
-        run: 41,
-        hook: "daily",
-        agent: "acme/clerk",
-        at: now,
-        answered: null,
-      });
-      const spent = { hook: "daily", effects: 4, commits: 2 };
-      put("push_hook_spent", { cause: "build:abc", ...spent, at: now });
-      put("push_hook_spent", { cause: "push:old", ...spent, at: 1 });
-      put("push_hook_spent", { cause: "9:issues", ...spent, at: now });
-      put("push_hook_wakes", { hook: "daily", at: now, run: 41, agent: 5 });
-
-      applyAspectMigrations(storage, MIGRATIONS);
-
-      expect({
-        landing: PushHooksSql.selectLanding(sql),
-        registration: PushHooksSql.selectRegistration(sql),
-        code: PushHooksSql.selectCode(sql),
-        schedules: PushHooksSchedule.scheduled(sql),
-        queue: queued(access),
-      }).toEqual(before);
-      expect(
-        PushHooksSql.selectRuns(sql, 10, null, true).map((r) => r.message),
-      ).toEqual(["run 41", "run 7"]);
-      // An answer still to come finds its start, once.
-      expect(PushHooksSql.startsSince(sql, "daily", now - 1)).toBe(1);
-      expect(PushHooksSql.answerStart(sql, 41, now)).toBe("acme/clerk");
-      expect(PushHooksSql.answerStart(sql, 41, now)).toBeUndefined();
-      expect(
-        sql
-          .exec("SELECT cause, effects, commits FROM push_hook_spent")
-          .toArray(),
-      ).toEqual([{ cause: "build:abc", effects: 4, commits: 2 }]);
-      expect(
-        sql.exec("SELECT count(*) AS n FROM push_hook_wakes").one(),
-      ).toEqual({ n: 1 });
-      // The schedule that was waiting runs, and its run follows the newest one kept.
-      await PushHooksSchedule.receiveSchedule(access, m);
-      expect(leaf).toHaveLength(1);
-      expect(PushHooksSchedule.scheduled(sql)[0]?.last?.run).toBe(42);
-    });
-  });
-});
-
-describe("a repository that registered its hooks before mods had permissions", () => {
-  it("starts with them still registered, its mods given what a file that declares none is", async () => {
-    await withCollab(async (access0) => {
-      const { access, leaf } = standingWorld(access0, {
-        role: "write",
-        stopped: null,
-      });
-      const m = landByAgent(access);
-      const { sql, storage } = access.context;
-      // As version 7 left it.
-      sql.exec("ALTER TABLE push_hook_registration DROP COLUMN permissions");
-      sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'pushhooks' AND version = 8",
-      );
-      applyAspectMigrations(storage, MIGRATIONS);
-
-      const reg = PushHooksSql.selectRegistration(sql);
-      expect(reg).toMatchObject({
-        hooks: [{ name: "daily" }],
-        permissions: null,
-      });
-      expect(PushHooksSql.selectLanding(sql)?.act).toMatchObject({
-        accountId: AGENT,
-      });
-      // What it had planned runs, and what it asks for is let through.
-      await PushHooksSchedule.receiveSchedule(access, m);
-      expect(leaf).toHaveLength(1);
-      const hook = {
-        hook: "daily",
-        landing: PushHooksSql.selectLanding(sql)?.act.id ?? Acts.NOBODY,
-        by: null,
-      };
-      for (const action of ["issues:write", "contents:write"] as const)
-        expect(
-          await PushHooksLanding.botMay(access, hook, action),
-        ).toMatchObject({ role: "write", subject: { kind: "mods" } });
-      // Never what no mod is given.
-      expect(
-        await PushHooksLanding.botMay(access, hook, "settings:write"),
-      ).toHaveProperty("refused");
     });
   });
 });

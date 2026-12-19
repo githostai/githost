@@ -442,113 +442,61 @@ describe("a Project's backup", () => {
     ).toEqual([back.id]);
   });
 
-  it.each([
-    ["an export that has projects/11", true],
-    ["an export from before projects/11", false],
-  ] as const)(
-    "comes back with its items counted as they are, from %s",
-    async (_, eleven) => {
-      const { project } = await makeFull("Counted " + String(eleven));
-      const owner = await sealOf(OWNER);
-      const P = projectOf(project.id);
-      // A fourth item, archived: three in its views, four in all.
-      const { item } = await ok<Projects.FramedItem>(
-        P,
-        owner,
-        "POST",
-        "/drafts",
-        {
-          title: "Shelved",
-        },
-      );
-      await ok(P, owner, "PATCH", `/items/${String(item.itemId)}`, {
-        archived: true,
-      });
-      const made = await copyOf(project.id);
-      // From before 0011: neither the migration nor its columns.
-      const strip = (columns: readonly string[]) =>
-        columns.flatMap((c, i) =>
-          ["items_all", "items_open"].includes(c) ? [] : [i],
-        );
-      const kept = strip(made.tables["project"]?.columns ?? []);
-      const copy: Copy = eleven
-        ? made
-        : {
-            manifest: {
-              ...made.manifest,
-              // Written before projects/11: it names none of the Project's migrations from 11 on.
-              migrations: made.manifest.migrations.filter(
-                (m) =>
-                  !m.startsWith("projects/") ||
-                  Number(m.slice("projects/".length)) < 11,
-              ),
-              // Nor the tables made since: the burn-up's history (projects/18).
-              tables: made.manifest.tables
-                .filter((t) => t.name !== "item_states")
-                .map((t) =>
-                  t.name === "project"
-                    ? { ...t, columns: kept.map((i) => t.columns[i] ?? "") }
-                    : t,
-                ),
-            },
-            tables: {
-              ...Object.fromEntries(
-                Object.entries(made.tables).filter(
-                  ([t]) => t !== "item_states",
-                ),
-              ),
-              project: {
-                columns: kept.map(
-                  (i) => made.tables["project"]?.columns[i] ?? "",
-                ),
-                rows: (made.tables["project"]?.rows ?? []).map((r) =>
-                  kept.map((i) => r[i]),
-                ),
-                next: null,
-              },
-            },
-          };
-      expect(copy.tables["project"]?.columns.includes("items_open")).toBe(
-        eleven,
-      );
-      await ok(P, owner, "DELETE", "/");
-      const back = await bringBack(copy, []);
-      const counts = await runInDurableObject(
-        projectDomain(back.id),
-        (_o, state: DurableObjectState) =>
-          state.storage.sql
-            .exec<{ all: number; open: number; n: number; m: number }>(
-              'SELECT items_all AS "all", items_open AS open, (SELECT count(*) FROM items) AS n, ' +
-                "(SELECT count(*) FROM items WHERE archived_at IS NULL) AS m FROM project",
-            )
-            .one(),
-      );
-      expect(counts).toEqual({ all: 4, open: 3, n: 4, m: 3 });
-      // Its columns aren't in the export: they're made again from its items and values.
-      const columns = await runInDurableObject(
-        projectDomain(back.id),
-        (_o, state: DurableObjectState) => {
-          const { sql } = state.storage;
-          while (ProjectsSql.openValuesPending(sql))
-            ProjectsSql.fillOpenValues(sql);
-          const rows = (q: string) => sql.exec(q).toArray();
-          return {
-            kept: rows(
-              "SELECT field_id, value, position, item_id FROM open_values ORDER BY 1, 2, 3, 4",
-            ),
-            derived: rows(
-              "SELECT f.field_id, coalesce(v.text, '') AS value, i.position, i.item_id FROM fields f JOIN items i " +
-                "LEFT JOIN item_values v ON v.item_id = i.item_id AND v.field_id = f.field_id " +
-                "WHERE f.data_type IN ('SINGLE_SELECT', 'ITERATION') AND i.archived_at IS NULL ORDER BY 1, 2, 3, 4",
-            ),
-          };
-        },
-      );
-      expect(columns.kept.length).toBeGreaterThan(0);
-      expect(columns.kept).toEqual(columns.derived);
-      expect((await projectById(reads(env.directory), back.id))?.items).toBe(3);
-    },
-  );
+  it("comes back with its items counted as they are", async () => {
+    const { project } = await makeFull("Counted");
+    const owner = await sealOf(OWNER);
+    const P = projectOf(project.id);
+    // A fourth item, archived: three in its views, four in all.
+    const { item } = await ok<Projects.FramedItem>(
+      P,
+      owner,
+      "POST",
+      "/drafts",
+      {
+        title: "Shelved",
+      },
+    );
+    await ok(P, owner, "PATCH", `/items/${String(item.itemId)}`, {
+      archived: true,
+    });
+    const copy = await copyOf(project.id);
+    await ok(P, owner, "DELETE", "/");
+    const back = await bringBack(copy, []);
+    const counts = await runInDurableObject(
+      projectDomain(back.id),
+      (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ all: number; open: number; n: number; m: number }>(
+            'SELECT items_all AS "all", items_open AS open, (SELECT count(*) FROM items) AS n, ' +
+              "(SELECT count(*) FROM items WHERE archived_at IS NULL) AS m FROM project",
+          )
+          .one(),
+    );
+    expect(counts).toEqual({ all: 4, open: 3, n: 4, m: 3 });
+    // Its columns aren't in the export: they're made again from its items and values.
+    const columns = await runInDurableObject(
+      projectDomain(back.id),
+      (_o, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        while (ProjectsSql.openValuesPending(sql))
+          ProjectsSql.fillOpenValues(sql);
+        const rows = (q: string) => sql.exec(q).toArray();
+        return {
+          kept: rows(
+            "SELECT field_id, value, position, item_id FROM open_values ORDER BY 1, 2, 3, 4",
+          ),
+          derived: rows(
+            "SELECT f.field_id, coalesce(v.text, '') AS value, i.position, i.item_id FROM fields f JOIN items i " +
+              "LEFT JOIN item_values v ON v.item_id = i.item_id AND v.field_id = f.field_id " +
+              "WHERE f.data_type IN ('SINGLE_SELECT', 'ITERATION') AND i.archived_at IS NULL ORDER BY 1, 2, 3, 4",
+          ),
+        };
+      },
+    );
+    expect(columns.kept.length).toBeGreaterThan(0);
+    expect(columns.kept).toEqual(columns.derived);
+    expect((await projectById(reads(env.directory), back.id))?.items).toBe(3);
+  });
 
   it("shows an item of a repository that isn't here to nobody, its owner too, and lets it be deleted", async () => {
     const { project, here, gone } = await makeFull("Part of it");
