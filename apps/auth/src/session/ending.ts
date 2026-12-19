@@ -54,6 +54,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/budget (is )?spent|out of budget/i, "budget"],
   [/usage limit|weekly limit|hit your .*limit|rate limit/i, "limit"],
   [/not logged in|claude login/i, "credential"],
+  // The engine's keyRefused (agent-githost.ts), as a container starts.
+  [/refused this agent's Claude key/i, "key-refused"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -134,6 +136,8 @@ function sentence(
       return "no machine picked it up";
     case "credential":
       return its + " isn't signed in to Claude";
+    case "key-refused":
+      return "Claude refused its key: save a new one, then start it again";
     case "disk-full":
       return its + "'s disk is full";
     case "memory-failed":
@@ -155,8 +159,8 @@ function sentence(
   }
 }
 
-/** The one act a failure told to a person asks: start it again, sign in, fund it, or look at billing. */
-type Act = "start" | "login" | "fund" | "billing";
+/** The one act a failure told to a person asks: start it again, sign in, fund it, look at billing, or at its sessions. */
+type Act = "start" | "login" | "fund" | "billing" | "look";
 
 /** A failure as a person is told it (a notice to whoever answers for the agent): its words and its act. */
 interface Told {
@@ -177,7 +181,10 @@ interface Told {
  */
 const TOLD: Readonly<Record<Cause, Told>> = {
   stopped: { words: null, act: "start" },
-  "stop-unconfirmed": { words: null, act: "start" },
+  "stop-unconfirmed": {
+    words: "was stopped, but may still be running: nothing confirmed it ended",
+    act: "look",
+  },
   retired: { words: null, act: "start" },
   revoked: { words: "its access was revoked", act: "start" },
   renewed: { words: null, act: "start" },
@@ -205,6 +212,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   credential: {
     words: "can't use your Claude login",
     act: "login",
+  },
+  "key-refused": {
+    words:
+      "couldn't start: Claude refused its key. Save a new one, then start it again",
+    act: "start",
   },
   "disk-full": { words: "ran out of disk space", act: "start" },
   "memory-failed": {

@@ -12,12 +12,11 @@
  * Calls: the repository (2), then the branch's tip and the folder (2). A post reads the folder as it was
  * opened (1) and commits (1); refused, it reads the tip and the folder again, and who changed a file meanwhile (1).
  */
-import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
-import Icon from "../../../components/Icon.astro";
 import Time from "../../../components/Time.astro";
 import Who from "../../../components/Who.astro";
 import CommitBox from "../../../components/repo/CommitBox.astro";
+import FileChooser from "../../../components/repo/FileChooser.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
@@ -164,183 +163,89 @@ const parts = dir === "" ? [] : dir.split("/");
           </nav>
           <span class="up-in">in <span class="ref"><span class="ref-t">{branch}</span></span></span>
         </div>
-        <div class="up-zone" data-up-zone>
-          <input id="up-files" name="files" type="file" multiple required class="up-input" aria-describedby="up-hint" />
-          <Icon name="upload" class="up-icon" />
-          <p class="up-say"><label for="up-files"><span class="up-drag">Drag files here to add them to the repository, or </span><span class="up-choose">choose your files</span></label></p>
-          <p class="hint" id="up-hint">Up to 25 MiB a file, {MAX_UPLOAD_FILES} files at a time.<noscript> Without JavaScript, up to 1 MiB in all.</noscript></p>
-        </div>
-        <div class="up-chosen" data-up-chosen hidden>
-          <ul class="up-list" aria-label="Files to upload"></ul>
-          <p class="up-sum" role="status"></p>
-          <p class="up-sending" data-up-sending role="status" hidden></p>
-        </div>
-        <template data-up-row>
-          <li>
-            <Icon name="file" />
-            <span class="up-name"></span>
-            <span class="up-replaces" hidden>replaces the one here</span>
-            <span class="up-over" hidden>more than 25 MiB</span>
-            <span class="up-progress" hidden><progress max="100" value="0"></progress><span class="up-sent"></span></span>
-            <span class="up-size"></span>
-            <Button variant="invisible" size="sm" icon="x" title="Remove" aria-label="Remove" />
-          </li>
-        </template>
+        <FileChooser id="up-files" name="files" required drag="Drag files here to add them to the repository">Up to 25 MiB a file, {MAX_UPLOAD_FILES} files at a time.<noscript> Without JavaScript, up to 1 MiB in all.</noscript></FileChooser>
         <CommitBox branch={branch} direct={offer.direct} fields={fields} fallback="Add files via upload" cancel={treePath(name, branch, dir)} />
       </form>
     )}
   </div>
 </Layout>
 <script>
-  // Files gather as they're chosen or dropped, each with a way to take it off again; and the commit is
-  // sent from here, so a refusal keeps them.
+  // The commit is sent from here, so a refusal keeps the chosen files.
+  import { chooser, notTooSoon, Said, send } from "../../../lib/file-chooser";
+
   const form = document.querySelector<HTMLFormElement>("[data-upload]");
-  const input = form?.querySelector<HTMLInputElement>("input[type=file]");
-  const zone = form?.querySelector<HTMLElement>("[data-up-zone]");
-  const chosen = form?.querySelector<HTMLElement>("[data-up-chosen]");
-  const list = chosen?.querySelector("ul");
-  const sum = chosen?.querySelector("p");
-  const row = form?.querySelector<HTMLTemplateElement>("[data-up-row]");
+  const root = form?.querySelector<HTMLElement>("[data-file-chooser]");
   const lost = form?.querySelector<HTMLElement>("[data-up-lost]");
-  if (form && input && zone && chosen && list && sum && row && lost) {
+  const go = form?.querySelector<HTMLButtonElement>("[data-commit-go]");
+  if (form && root && lost && go) {
     const maxFile = Number(form.dataset["maxFile"]);
     const maxFiles = Number(form.dataset["maxFiles"]);
     const sendTo = form.dataset["send"] ?? "";
-    const sending = chosen.querySelector<HTMLElement>("[data-up-sending]");
     const why = lost.querySelector<HTMLElement>("[data-up-why]");
     const whyAtFirst = why?.textContent ?? "";
     /** Each file sent ahead of the commit, once: its id for the commit to name. */
     const sent = new Map<File, { id: string; size: number }>();
-    /** A refusal the page can say as it is. */
-    class Said extends Error {}
-    /**
-     * One file sent ahead of the commit, its row showing how much has gone: XMLHttpRequest, since
-     * fetch says nothing of an upload's progress, and a large file on a phone takes a while.
-     */
-    const sendOne = (f: File, li: HTMLElement | undefined): Promise<{ status: number; body: unknown }> =>
-      new Promise((done, failed) => {
-        const shown = li?.querySelector<HTMLElement>(".up-progress");
-        const bar = shown?.querySelector("progress");
-        const said = shown?.querySelector<HTMLElement>(".up-sent");
-        if (shown) shown.hidden = false;
-        // Said from the start, so the row reads as under way before the first progress event.
-        if (said) said.textContent = `${size(0)} of ${size(f.size)}`;
-        const x = new XMLHttpRequest();
-        x.open("POST", sendTo);
-        x.responseType = "json";
-        x.upload.addEventListener("progress", (e) => {
-          if (bar) bar.value = e.total > 0 ? (e.loaded / e.total) * 100 : 0;
-          if (said) said.textContent = `${size(e.loaded)} of ${size(f.size)}`;
-        });
-        x.addEventListener("load", () => {
-          if (bar) bar.value = 100;
-          if (said) said.textContent = x.status === 201 ? `${size(f.size)} sent` : "";
-          done({ status: x.status, body: x.response as unknown });
-        });
-        x.addEventListener("error", () => {
-          if (shown) shown.hidden = true;
-          failed(new Error("network"));
-        });
-        x.send(f);
-      });
-    const size = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1024 / 1024).toFixed(1)} MiB`);
-    const files = new Map<string, File>();
-    /** Each chosen file's row, as show() last drew them: where its sending is shown. */
-    const rows = new Map<File, HTMLElement>();
     let busy = false;
     // Beside Commit changes, why it can't go yet.
     const blocked = document.createElement("span");
     blocked.className = "up-blocked";
     blocked.id = "up-blocked";
     blocked.hidden = true;
-    go0()?.parentElement?.append(blocked);
-    function go0(): HTMLButtonElement | null {
-      return form!.querySelector<HTMLButtonElement>("[data-commit-go]");
-    }
-    const taken = (): Set<string> => new Set(JSON.parse(form.querySelector<HTMLElement>("[name=opened]")?.dataset["taken"] ?? "[]") as string[]);
-    const show = (): void => {
-      const all = new DataTransfer();
-      for (const f of files.values()) all.items.add(f);
-      input.files = all.files;
-      const here = taken();
-      rows.clear();
-      list.replaceChildren(...[...files.values()].map((f) => {
-        const li = row.content.cloneNode(true) as DocumentFragment;
-        rows.set(f, li.firstElementChild as HTMLElement);
-        li.querySelector(".up-name")!.textContent = f.name;
-        li.querySelector(".up-size")!.textContent = size(f.size);
-        li.querySelector<HTMLElement>(".up-replaces")!.hidden = !here.has(f.name);
-        li.querySelector<HTMLElement>(".up-over")!.hidden = f.size <= maxFile;
-        li.firstElementChild?.toggleAttribute("data-over", f.size > maxFile);
-        const off = li.querySelector("button")!;
-        off.setAttribute("aria-label", `Remove ${f.name}`);
-        off.addEventListener("click", () => {
-          files.delete(f.name);
-          show();
-          (list.querySelector("button") ?? input).focus();
-        });
-        return li;
-      }));
-      const bytes = [...files.values()].reduce((n, f) => n + f.size, 0);
-      const big = [...files.values()].find((f) => f.size > maxFile);
-      const many = files.size > maxFiles;
-      const over = big !== undefined || many;
-      chosen.hidden = files.size === 0;
+    go.parentElement?.append(blocked);
+    const tooBig = (f: File): boolean => f.size > maxFile;
+    const files = chooser(root, {
+      taken: () => new Set(JSON.parse(form.querySelector<HTMLElement>("[name=opened]")?.dataset["taken"] ?? "[]") as string[]),
+      refuse: (f) => (tooBig(f) ? "more than 25 MiB" : undefined),
       // A file too big is named alone: its row already says its size.
-      sum.textContent =
-        big !== undefined
-          ? `${big.name} is over the 25 MiB the page takes per file. Remove it, or push it with git.`
-          : `${files.size} ${files.size === 1 ? "file" : "files"}, ${size(bytes)}${many ? `: one upload commits at most ${maxFiles}. Remove some, or push them with git.` : ""}`;
-      sum.toggleAttribute("data-over", over);
-      input.setCustomValidity(big !== undefined ? `${big.name} is more than 25 MiB.` : many ? `That's more than ${maxFiles} files.` : "");
-      const go = go0();
-      const bigs = [...files.values()].filter((f) => f.size > maxFile).length;
-      blocked.textContent = bigs > 0 ? `Take off ${bigs === 1 ? "the file" : `the ${bigs} files`} over 25 MiB first.` : many ? `Take off ${files.size - maxFiles} first.` : "";
-      blocked.hidden = !over;
-      if (go && !busy) {
-        go.disabled = over;
-        if (over) go.setAttribute("aria-describedby", "up-blocked");
+      problem(all) {
+        const big = all.find(tooBig);
+        if (big !== undefined) return `${big.name} is over the 25 MiB the page takes per file. Remove it, or push it with git.`;
+        return all.length > maxFiles ? `${all.length} files: one upload commits at most ${maxFiles}. Remove some, or push them with git.` : undefined;
+      },
+      changed(all, problem) {
+        const bigs = [...all.values()].filter(tooBig).length;
+        blocked.textContent = bigs > 0 ? `Take off ${bigs === 1 ? "the file" : `the ${bigs} files`} over 25 MiB first.` : problem !== undefined ? `Take off ${all.size - maxFiles} first.` : "";
+        blocked.hidden = problem === undefined;
+        if (busy) return;
+        go.disabled = problem !== undefined;
+        if (problem !== undefined) go.setAttribute("aria-describedby", "up-blocked");
         else go.removeAttribute("aria-describedby");
-      }
-    };
-    const take = (): void => {
-      for (const f of input.files ?? []) files.set(f.name, f);
-      show();
-    };
-    input.addEventListener("change", take);
-    input.addEventListener("dragenter", () => zone.toggleAttribute("data-over", true));
-    for (const e of ["dragleave", "drop"]) input.addEventListener(e, () => zone.toggleAttribute("data-over", false));
-    // Back from another page: the browser may have kept the choice.
-    take();
-    const go = form.querySelector<HTMLButtonElement>("[data-commit-go]");
+      },
+    });
     let leaving = false;
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (go?.disabled === true) return;
-      if (go) go.disabled = true;
+      if (go.disabled) return;
+      go.disabled = true;
       busy = true;
       lost.hidden = true;
-      const send = async (): Promise<void> => {
+      const commit = async (): Promise<void> => {
         // Each file goes up on its own first, so one of any size within 25 MiB is stored as it arrives;
         // the commit then names them. One sent already, by an earlier try, isn't sent again.
-        const all = [...files.values()];
+        const all = [...files.files.values()];
         for (const [i, f] of all.entries()) {
           if (sent.has(f)) continue;
-          if (sending) {
-            sending.hidden = false;
-            sending.textContent = `Uploading ${all.length === 1 ? f.name : `${i + 1} of ${all.length}: ${f.name}`}…`;
-          }
-          const up = await sendOne(f, rows.get(f));
+          files.says(`Uploading ${all.length === 1 ? f.name : `${i + 1} of ${all.length}: ${f.name}`}…`);
+          // Said from the start, so the row reads as under way before the first progress event.
+          files.sent(f, 0);
+          const up = await send("POST", sendTo, f, (n) => files.sent(f, n)).catch((fault: unknown) => {
+            files.sent(f, undefined);
+            throw fault;
+          });
           const said = (up.body ?? {}) as { id?: string; size?: number; message?: string };
-          if (up.status !== 201 || said.id === undefined) throw new Said(`${f.name}: ${said.message ?? "it didn't upload."}`);
+          if (up.status !== 201 || said.id === undefined) {
+            files.sent(f, undefined);
+            throw new Said(`${f.name}: ${said.message ?? "it didn't upload."}`);
+          }
+          files.sent(f, f.size);
           sent.set(f, { id: said.id, size: said.size ?? f.size });
         }
-        if (sending) sending.textContent = "Committing…";
+        files.says("Committing…");
         const body = new FormData(form);
         body.delete("files");
         body.set("staged", JSON.stringify(all.map((f) => ({ name: f.name, size: f.size, id: sent.get(f)?.id }))));
-        const r = await fetch(form.action, { method: "POST", body });
-        if (sending) sending.hidden = true;
+        const r = notTooSoon(await fetch(form.action, { method: "POST", body }));
+        files.says(undefined);
         if (r.redirected && !new URL(r.url).pathname.startsWith("/signin")) {
           leaving = true;
           location.assign(r.url);
@@ -350,28 +255,26 @@ const parts = dir === "" ? [] : dir.split("/");
         if (top === null) throw new Error(`the page answered ${r.status}`);
         form.querySelector("[data-up-top]")?.replaceWith(document.adoptNode(top));
         busy = false;
-        show();
-        const said = top.querySelector<HTMLElement>("[tabindex]");
-        said?.focus();
-        if (go) go.disabled = false;
+        files.show();
+        top.querySelector<HTMLElement>("[tabindex]")?.focus();
       };
-      send().catch((e: unknown) => {
+      commit().catch((fault: unknown) => {
         busy = false;
-        if (sending) sending.hidden = true;
-        if (why) why.textContent = e instanceof Said ? e.message : whyAtFirst;
+        files.says(undefined);
+        if (why) why.textContent = fault instanceof Said ? fault.message : whyAtFirst;
         lost.hidden = false;
         lost.scrollIntoView({ block: "center" });
-        if (go) go.disabled = false;
+        go.disabled = false;
       });
     });
     addEventListener("pageshow", (e) => {
       if (!e.persisted) return;
       leaving = false;
       busy = false;
-      if (go) go.disabled = false;
+      go.disabled = false;
     });
     addEventListener("beforeunload", (e) => {
-      if (!leaving && files.size > 0) e.preventDefault();
+      if (!leaving && files.files.size > 0) e.preventDefault();
     });
   }
 </script>
@@ -385,45 +288,6 @@ const parts = dir === "" ? [] : dir.split("/");
   .up-path li:first-child a { font-weight: var(--fw-semibold); }
   .up-path a:hover { text-decoration: underline; }
   .up-in { color: var(--fg-muted); font-size: var(--text-sm); }
-  /* The zone is the file input's target: the input covers it, unseen, so a drop or a click anywhere on
-     it chooses files natively, and its focus shows on the zone. */
-  .up-zone { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius-container); background: var(--bg-subtle); text-align: center; }
-  .up-zone[data-over] { border-color: var(--fg-accent); background: var(--bg-accent-subtle); }
-  .up-zone:focus-within { outline: var(--focus-width) solid var(--focus-color); outline-offset: 2px; }
-  .up-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-  .up-zone :global(.up-icon) { width: 32px; height: 32px; color: var(--fg-muted); }
-  .up-say { margin: 0; font-size: var(--text-md); }
-  .up-say label { font-size: inherit; font-weight: var(--fw-semibold); }
-  .up-choose { color: var(--fg-accent); }
-  .up-zone .hint { margin: 0; }
-  /* A touch screen has nothing to drag. */
-  @media (hover: none) { .up-drag { display: none; } .up-choose { display: inline-block; } .up-choose::first-letter { text-transform: uppercase; } }
-  .up-chosen { border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
-  .up-list { list-style: none; margin: 0; padding: 0; }
-  .up-list li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--text-sm); color: var(--fg-muted); }
-  .up-list :global(svg) { flex: none; }
-  .up-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--fg-default); }
-  .up-replaces { color: var(--fg-attention); }
-  .up-size { white-space: nowrap; }
-  .up-sum { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); }
-  .up-sum[data-over] { color: var(--fg-danger); }
-  .up-over { color: var(--fg-danger); font-weight: var(--fw-semibold); }
-  .up-list li[data-over] { background: var(--bg-danger-subtle); }
-  .up-progress { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
-  /* Drawn here, not left to the browser: its own bar is a grey line in dark. */
-  .up-progress progress { appearance: none; width: 6rem; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--bg-neutral); }
-  .up-progress progress::-webkit-progress-bar { background: var(--bg-neutral); }
-  .up-progress progress::-webkit-progress-value { background: var(--bg-accent-emphasis); }
-  .up-progress progress::-moz-progress-bar { background: var(--bg-accent-emphasis); }
   /* Made by the script, so outside this page's scoped styles. */
   :global(.up-blocked) { font-size: var(--text-sm); color: var(--fg-danger); align-self: center; }
-  /* While a file is sent, its progress says its size: the size alone goes. */
-  .up-list li:has(.up-progress:not([hidden])) .up-size { display: none; }
-  /* On a phone the progress takes its own line under the name, so the amount still shows. */
-  .up-list li { flex-wrap: wrap; }
-  @media (max-width: 47.99rem) {
-    .up-progress { order: 1; flex-basis: 100%; padding-left: calc(16px + var(--space-2)); }
-    .up-progress progress { flex: 1 1 auto; max-width: 12rem; }
-  }
-  .up-sending { margin: 0; padding: 0 var(--space-3) var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
