@@ -14,6 +14,7 @@ import type * as Inbox from "../inbox/inbox.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as Words from "../events/words.ts";
+import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesRefs from "../issues/issues-refs.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -77,17 +78,18 @@ const reachOf = (v: unknown): Inbox.ReachChoice | null =>
 
 /**
  * How `accountId` was asked to hear an event's text: its payload's judged choices (issues-reach.ts),
- * which name only those it mentions; or one for everyone it tells (a hook's comment).
+ * which name only those it mentions, or say how everyone else hears it too (a mod's comment).
  */
 function choiceFor(
   event: Events.Val,
   accountId: number,
 ): Inbox.ReachChoice | null {
   const reach = event.payload.reach;
-  if (reach === "send") return reach;
-  return typeof reach === "object" && reach !== null
-    ? reachOf(Reflect.get(reach, String(accountId)))
-    : null;
+  if (typeof reach !== "object" || reach === null) return null;
+  return (
+    reachOf(Reflect.get(reach, String(accountId))) ??
+    reachOf(Reflect.get(reach, IssuesReach.EVERYONE))
+  );
 }
 
 function toldOf(event: Events.Val): Told[] {
