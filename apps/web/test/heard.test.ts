@@ -1,7 +1,7 @@
 // What an agent heard, folded (lib/heard.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { folds, heardRuns, heardWords } from "../src/lib/heard.ts";
+import { folds, heardPieces, heardRuns, heardWords } from "../src/lib/heard.ts";
 import type { DeliveryPart } from "../src/lib/transcript.ts";
 
 const from = (login: string, who = "an agent"): DeliveryPart => ({
@@ -52,4 +52,11 @@ void test("the line counts what it heard and names who it's from", () => {
     "5 messages from v, w, x and 2 others, and 1 notice from githost",
   );
   assert.equal(heardWords([notice, notice, notice]), "3 notices from githost");
+  // Each name is one piece, with its comma, so a line breaks between names and never inside one.
+  assert.deepEqual(
+    heardPieces([from("a/docs-lead"), from("a/design-chief"), from("a/x")])
+      .filter((p) => p.name)
+      .map((p) => p.text),
+    ["docs-lead,", "design-chief", "x"],
+  );
 });
