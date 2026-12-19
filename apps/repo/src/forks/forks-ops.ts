@@ -1042,7 +1042,7 @@ function recountBackfill(context: Repo.Context, now: number): void {
     if (!ForksSql.recountDue(sql)) return;
     context.storage.transactionSync(() => {
       ForksSql.setRecounted(sql);
-      if (ForksSql.selectLiveForks(sql, 0, 1).length > 0)
+      if (ForksSql.selectForkPage(sql, 0, 1).length > 0)
         QueueSql.ensure(
           sql,
           { type: "forks/recount", after: 0 } satisfies ForksRecountMessage,
@@ -1057,21 +1057,22 @@ function recountBackfill(context: Repo.Context, now: number): void {
   }
 }
 
-/** One step of forks/recount: ≤ RECOUNT_PAGE rows against the directory (1 call), the next page queued. */
+/** One step of forks/recount: ≤ RECOUNT_PAGE rows, those not gone against the directory (1 call), the next page queued. */
 async function recountStep(
   context: Repo.Context,
   message: ForksRecountMessage,
   now: number,
 ): Promise<void> {
   const { sql } = context;
-  const page = ForksSql.selectLiveForks(sql, message.after, RECOUNT_PAGE);
-  if (page.length === 0) return;
-  const live = await context.ports.directory.liveRepos(
-    page.map((f) => f.repoId),
-  );
+  const page = ForksSql.selectForkPage(sql, message.after, RECOUNT_PAGE);
+  const counted = page.filter((f) => f.gone === 0);
+  const live =
+    counted.length === 0
+      ? new Set<number>()
+      : await context.ports.directory.liveRepos(counted.map((f) => f.repoId));
   const last = page[page.length - 1]?.repoId ?? message.after;
   context.storage.transactionSync(() => {
-    for (const f of page)
+    for (const f of counted)
       if (!live.has(f.repoId) && f.createdAt < now - RECOUNT_SETTLED_MS)
         ForksSql.markForkGone(sql, f.repoId, true);
     if (page.length === RECOUNT_PAGE)

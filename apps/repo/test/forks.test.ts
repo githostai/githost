@@ -16,6 +16,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { Principal } from "@githost/lib/claims";
 import type * as Forks from "../src/forks/forks.ts";
+import * as ForksActor from "../src/forks/forks-actor.ts";
 import * as ForksAdopt from "../src/forks/forks-adopt.ts";
 import * as ForksOps from "../src/forks/forks-ops.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
@@ -2348,6 +2349,82 @@ describe("forks", () => {
     // 3 public: the real fork, the deleted one and the new one; the deleted one leaves. The reader
     // made one private fork, which is theirs to count; another reader has none.
     expect(counted).toEqual({ before: 3, after: 2, own: 1, other: 0 });
+  });
+
+  it("recounts a full page within the rows it declares, however many are marked gone already", async () => {
+    await addAccount(env.directory, { id: 4307, login: "pager" });
+    const claim = await createClaim(user(4307, "pager"));
+    const made = await service("/repos", claim, {
+      owner: { id: 4307 },
+      name: "paged",
+      visibility: "public",
+    });
+    const parentId = (made.body as { repoId: number }).repoId;
+    const steps = await runInDurableObject(
+      domain(parentId),
+      async (instance: RepoDomain) => {
+        const real = instance.portsOf();
+        instance.ports = {
+          ...real,
+          directory: {
+            ...real.directory,
+            liveRepos: async () => new Set<number>(),
+          },
+        };
+        instance.context = undefined;
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no parent");
+        const { sql } = context;
+        const old = Date.now() - 2 * 60 * 60 * 1000;
+        context.storage.transactionSync(() => {
+          for (let i = 0; i < 250; i++)
+            ForksSql.insertFork(
+              sql,
+              {
+                repoId: 991000 + i,
+                ownerId: 4307,
+                name: `f${String(i)}`,
+                visibility: "public",
+                createdAt: old,
+              },
+              4307,
+            );
+        });
+        // The runtime's own counts, each statement's cursor read once it's done.
+        const step = async (after: number) => {
+          const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+          const metered = {
+            exec: (query: string, ...bindings: unknown[]) => {
+              const cursor = sql.exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          };
+          await ForksOps.recountStep(
+            { ...context, sql: metered as unknown as SqlStorage },
+            { type: "forks/recount", after },
+            Date.now(),
+          );
+          return {
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+            written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+            count: ForksSql.selectForkCount(sql),
+          };
+        };
+        const out = [await step(0), await step(0), await step(991099)];
+        instance.ports = real;
+        instance.context = undefined;
+        return out;
+      },
+    );
+    // The first page leaves the count; a page already gone changes nothing; the next page leaves too.
+    expect(steps.map((s) => s.count)).toEqual([150, 150, 50]);
+    const most = ForksActor.policies["forks/recount"].rows;
+    if (most === undefined) throw new Error("forks/recount declares no rows");
+    for (const s of steps) {
+      expect(s.read).toBeLessThanOrEqual(most.read);
+      expect(s.written).toBeLessThanOrEqual(most.written);
+    }
   });
 
   it("adopts a deleted head's pulls: only what each head reaches, then gives its packs back", async () => {

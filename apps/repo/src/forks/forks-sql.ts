@@ -273,15 +273,22 @@ function setRecounted(sql: SqlStorage): void {
   sql.exec("UPDATE fork_count SET recounted = 1 WHERE one = 1");
 }
 
-/** A page of fork rows not yet marked gone, by id, after `after`. */
-function selectLiveForks(
+/**
+ * A page of fork rows by id, after `after`, those already marked gone among them: leaving them out here
+ * would read past any number of them to fill a page.
+ */
+function selectForkPage(
   sql: SqlStorage,
   after: number,
   limit: number,
-): { readonly repoId: number; readonly createdAt: number }[] {
+): {
+  readonly repoId: number;
+  readonly createdAt: number;
+  readonly gone: number;
+}[] {
   return sql
-    .exec<{ repoId: number; createdAt: number }>(
-      "SELECT repo_id AS repoId, created_at AS createdAt FROM forks WHERE repo_id > ? AND gone = 0 ORDER BY repo_id LIMIT ?",
+    .exec<{ repoId: number; createdAt: number; gone: number }>(
+      "SELECT repo_id AS repoId, created_at AS createdAt, gone FROM forks WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
       after,
       limit,
     )
@@ -531,7 +538,7 @@ export {
   markForkGone,
   recountDue,
   selectForkCount,
-  selectLiveForks,
+  selectForkPage,
   selectOwnForkCount,
   setRecounted,
   letGo,
