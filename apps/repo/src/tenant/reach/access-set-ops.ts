@@ -17,7 +17,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
 import type * as Reach from "./reach.ts";
-import { storedGrant } from "./reach-grant.ts";
+import { isNoGrant, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
 
 /** Rows one cascade step looks at: each agent below has a row or two here, so about a page of agents. */
@@ -213,9 +213,9 @@ function step(context: Tenant.Context, now: number): StepDone {
           if (!takes(row.role, row.givenAt)) continue;
           if (cap === null) {
             ReachSql.removeAccess(sql, row.repoId, row.accountId);
-            // Its own row decided alone: with it gone, "all of" mustn't give more than it did.
-            if (AccessSetSql.selectAgentAll(sql, row.accountId) !== undefined)
-              ReachSql.shutOut(sql, row.repoId, row.accountId);
+            // Kept out until someone gives it a role there: neither "all of" nor its grant, sent
+            // again, gives back what was taken (regranted).
+            ReachSql.shutOut(sql, row.repoId, row.accountId);
           } else AccessSetSql.lowerAccess(sql, row.repoId, row.accountId, cap);
           ViewsOps.grantChanged(context, row.repoId, row.accountId, cap, now);
           told.add(row.accountId);
@@ -298,6 +298,180 @@ function step(context: Tenant.Context, now: number): StepDone {
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
     );
   return { changed, more };
+}
+
+/** A collaborator row's branch and path limits. */
+type Limits = Pick<Reach.GrantPut, "refs" | "paths">;
+
+/**
+ * An agent's limits on `repoId` set or tightened: each row below `path` there given by `at` takes them,
+ * a page a message, as a lowered role reaches them. The message carries them, so the agent retiring
+ * meanwhile changes nothing; until it has run, a request below reads them off the agent's own row
+ * (ReachOps.role asks every agent of the chain).
+ */
+interface LimitedMessage {
+  readonly type: "reach/limited";
+  readonly repoId: number;
+  readonly path: string;
+  readonly was: Limits;
+  readonly is: Limits;
+  readonly at: number;
+  readonly cursorPath: string | null;
+  readonly cursorRepo: number | null;
+}
+
+const sameLimit = (
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** In an act in force: an agent's limits on `repoId` went from `was` to `is`. Nothing queued where neither is a new limit. */
+function limitBelow(
+  context: Tenant.Context,
+  repoId: number,
+  path: string | null,
+  was: Limits,
+  is: Limits,
+  now: number,
+): void {
+  const limits = (k: keyof Limits): boolean =>
+    is[k] !== null && !sameLimit(is[k], was[k]);
+  if (path === null || !(limits("refs") || limits("paths"))) return;
+  QueueSql.enqueue(
+    context.sql,
+    {
+      type: "reach/limited",
+      repoId,
+      path,
+      was,
+      is,
+      at: AccessSetSql.timeAfterMarks(context.sql, now),
+      cursorPath: null,
+      cursorRepo: null,
+    } satisfies LimitedMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/**
+ * What a row below keeps once the agent above it is limited to `is`: a limit it lacks, or had as that
+ * agent did, is the new one; its own stays where it differs, and then it only reads (`differ`), since
+ * whether one list of patterns is inside another isn't worked out.
+ */
+function limitedBy(
+  row: Limits,
+  was: Limits,
+  is: Limits,
+): { readonly limits: Limits; readonly differ: boolean } {
+  let differ = false;
+  const one = (k: keyof Limits): readonly string[] | null => {
+    if (is[k] === null || sameLimit(is[k], row[k])) return row[k];
+    if (row[k] === null || sameLimit(row[k], was[k])) return is[k];
+    differ = true;
+    return row[k];
+  };
+  const limits = { refs: one("refs"), paths: one("paths") };
+  return { limits, differ };
+}
+
+/** How long a step of limits waits while a withdrawal's cascade runs. */
+const LIMITED_WAIT_MS = 1_000;
+
+/**
+ * `reach/limited`: one page of the rows below, then the next message while there are more: collaborator
+ * rows, then the "all of" rows (`cursorRepo` -1), whose holders get a row of their own on this repository
+ * with the limits. It waits for live withdrawals, whose cascade leaves a repository with a row of its own
+ * to the collaborator rows it has passed.
+ */
+function limited(
+  context: Tenant.Context,
+  m: LimitedMessage,
+  now: number,
+): void {
+  const { sql } = context;
+  const next = (
+    cursor: Pick<LimitedMessage, "cursorPath" | "cursorRepo">,
+    at = now,
+  ): void => {
+    QueueSql.enqueue(sql, { ...m, ...cursor } satisfies LimitedMessage, {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: at,
+    });
+  };
+  if (AccessSetSql.withdrawalsLive(sql) > 0) {
+    next(m, now + LIMITED_WAIT_MS);
+    return;
+  }
+  AuditActs.following(context, now, "withdrawn-above", () => {
+    if (m.cursorRepo !== -1) {
+      const rows = AccessSetSql.accessBelow(
+        sql,
+        m.path,
+        m.cursorPath,
+        m.cursorRepo,
+        CASCADE_PAGE,
+      );
+      for (const row of rows)
+        if (row.repoId === m.repoId && row.givenAt <= m.at)
+          limitRow(context, m, row.accountId, now);
+      const last = rows.at(-1);
+      next(
+        rows.length === CASCADE_PAGE && last !== undefined
+          ? { cursorPath: last.creatorPath, cursorRepo: last.repoId }
+          : { cursorPath: m.path, cursorRepo: -1 },
+      );
+      return;
+    }
+    const rows = AccessSetSql.allBelow(sql, m.path, m.cursorPath, CASCADE_PAGE);
+    for (const row of rows) {
+      if (
+        row.givenAt > m.at ||
+        ReachSql.selectAccess(sql, m.repoId, row.accountId) !== undefined ||
+        ReachSql.isShutOut(sql, m.repoId, row.accountId)
+      )
+        continue;
+      giveRow(
+        context,
+        m.repoId,
+        row.accountId,
+        row.role,
+        row.creatorPath ?? m.path,
+        now,
+        row,
+      );
+      limitRow(context, m, row.accountId, now);
+    }
+    const last = rows.at(-1);
+    if (rows.length === CASCADE_PAGE && last?.creatorPath != null)
+      next({ cursorPath: last.creatorPath, cursorRepo: -1 });
+  });
+}
+
+/** In the step's act: one row below takes the new limits (limitedBy). */
+function limitRow(
+  context: Tenant.Context,
+  m: LimitedMessage,
+  accountId: number,
+  now: number,
+): void {
+  const { sql } = context;
+  const held = ReachSql.selectAccess(sql, m.repoId, accountId);
+  if (held === undefined) return;
+  const own: Limits = {
+    refs: ReachSql.patterns(held.refs),
+    paths: ReachSql.patterns(held.paths),
+  };
+  const { limits, differ } = limitedBy(own, m.was, m.is);
+  const role = differ ? "read" : held.role;
+  if (
+    role === held.role &&
+    sameLimit(limits.refs, own.refs) &&
+    sameLimit(limits.paths, own.paths)
+  )
+    return;
+  AccessSetSql.limitAccess(sql, m.repoId, accountId, role, limits);
+  ViewsOps.grantChanged(context, m.repoId, accountId, role, now);
+  ViewsOps.standingChanged(context, accountId, now);
 }
 
 /** Rows one copy step writes at most: about 4 W each (the row, two indexes, its audit entry). */
@@ -435,22 +609,35 @@ function giveRow(
   ViewsOps.grantChanged(context, repoId, accountId, role, now);
 }
 
+/** The repositories a grant names; null for every one. */
+const namedBy = (grant: Reach.AgentGrant | null): CopyRepos =>
+  grant === null || grant.repos === "all" ? null : grant.repos;
+
 /**
- * An organization's agent's grant replaced, at its home: its rows here follow it, as its role
- * followed its grant before rows did. Repositories the new one names are given at its role, and
- * ones only the old one named are withdrawn, each reaching the agents below (a mark). A grant that
- * allows nothing (revoked, retired) leaves the rows: the agent is refused by the grant itself, and
- * has them again when it's restored. At most MAX_GRANT_REPOS repositories a grant.
+ * An organization's agent's grant replaced, at its home: its rows here follow what changed.
+ *
+ * What the new one doesn't allow goes, whatever the rows came from: a repository it doesn't name is
+ * withdrawn and a role above it lowered, each reaching the agents below (a mark). Held to the rows
+ * themselves, so a grant narrowed while the agent was stopped or revoked narrows them too.
+ *
+ * What it allows and `was` didn't is given: a repository newly named, every one, or a higher role where
+ * the row still has the one `was` gave. Nothing else, so a grant sent again (a token rotated, an agent
+ * started) gives back nothing that was taken or lowered since, and one that follows a grant of nothing
+ * or one that didn't read (`was` undefined) gives nothing. Never past a repository it's kept out of.
+ *
+ * A grant of nothing (revoked, retired) leaves the rows: the agent is refused by the grant itself, and
+ * has them again when it's restored.
  */
 function regranted(
   context: Tenant.Context,
   accountId: number,
-  was: Reach.AgentGrant | null,
+  was: Reach.AgentGrant | null | undefined,
   is: Reach.AgentGrant | null,
   now: number,
 ): void {
   const { sql } = context;
   if (context.entity.kind !== "Organization") return;
+  if (is !== null && isNoGrant(is)) return;
   const lineage = AccessSetSql.selectLineage(sql, accountId);
   if (lineage?.ownerId !== context.entity.tenantId) return;
   const path = creatorPath(
@@ -460,58 +647,122 @@ function regranted(
     isAgentId,
   );
   const maker = lineage.chain[0];
+  const known = was !== undefined && (was === null || !isNoGrant(was));
   const cap = grantCap(context, is);
-  /** What it may hold on `repoId` (null: every one here): its grant's, at most its maker's. */
-  const at = (repoId: number | null): Reach.Role | null => {
-    if (maker === undefined || !isAgentId(maker)) return roleAt(cap);
+  const capWas = known ? grantCap(context, was) : 0;
+  /** The role a grant worth `most` gives on `repoId` (null: every one here): at most its maker's. */
+  const given = (repoId: number | null, most: number): Reach.Role | null => {
+    if (maker === undefined || !isAgentId(maker)) return roleAt(most);
     const held =
       repoId === null
         ? ReachSql.heldAll(sql, maker)
         : ReachSql.rankOn(sql, repoId, maker, { public: false, direct: true });
-    return roleAt(Math.min(cap, held));
+    return roleAt(Math.min(most, held));
   };
-  const names = (g: Reach.AgentGrant | null): CopyRepos =>
-    g === null || g.repos === "all" ? null : g.repos;
-  const before = names(was);
-  const after = names(is);
+  /** A row's role under the new grant: raised only from the role the old one gave, never above the new. */
+  const follows = (held: Reach.Role, repoId: number | null): Reach.Role => {
+    const rank = ReachSql.rankOf(held);
+    // No grant limits nothing a person gave by hand: what it gives is only the base role.
+    if (is !== null && rank > cap) return roleAt(cap) ?? held;
+    if (!known || cap <= capWas || held !== given(repoId, capWas)) return held;
+    const raised = given(repoId, cap);
+    return ReachSql.rankOf(raised) > rank ? (raised ?? held) : held;
+  };
+  const names = namedBy(is);
+  const namedWas = known ? namedBy(was) : null;
   AuditActs.following(context, now, "granted", () => {
     const all = AccessSetSql.selectAgentAll(sql, accountId);
-    const allRole = after === null ? at(null) : null;
-    if (allRole !== null) {
-      // Its maker's exceptions come with "all of"; a grant is replaced whole, so every one at once.
-      if (maker !== undefined && isAgentId(maker))
-        while (
-          keepExceptions(context, accountId, maker, allRole, path, now) ===
-          COPY_PAGE
-        );
-      if (all?.role !== allRole)
+    // Named one by one where it had every one: it keeps the role it has on each, as a row of its own.
+    const kept =
+      names === null || all === undefined
+        ? []
+        : names.flatMap((repoId) => {
+            const rank = ReachSql.rankOn(sql, repoId, accountId, {
+              public: false,
+              direct: true,
+            });
+            const role = roleAt(Math.min(rank, cap));
+            return role === null ? [] : [{ repoId, role }];
+          });
+    if (names !== null) {
+      if (all !== undefined) {
+        AccessSetSql.deleteAgentAll(sql, accountId);
+        withdrawBelow(context, 0, path, null, now);
+      }
+    } else if (all !== undefined) {
+      // As live marks leave it: one they withdraw is the cascade's to delete, never given anew here.
+      const held = roleAt(ReachSql.heldAll(sql, accountId));
+      const role = held === null ? null : follows(held, null);
+      if (role !== null && role !== held) {
         AccessSetSql.putAgentAll(
           sql,
           accountId,
-          allRole,
+          role,
+          path,
+          now,
+          all.giverRoot,
+        );
+        if (ReachSql.rankOf(role) < ReachSql.rankOf(held))
+          withdrawBelow(context, 0, path, role, now);
+      }
+    } else if (known && namedWas !== null) {
+      const role = given(null, cap);
+      if (role !== null) {
+        // Its maker's exceptions come with "all of", every one at once.
+        if (maker !== undefined && isAgentId(maker))
+          while (
+            keepExceptions(context, accountId, maker, role, path, now) ===
+            COPY_PAGE
+          );
+        AccessSetSql.putAgentAll(
+          sql,
+          accountId,
+          role,
           path,
           now,
           AccessSetSql.treeRoot(path),
         );
-    } else if (all !== undefined) AccessSetSql.deleteAgentAll(sql, accountId);
-    if (
-      all !== undefined &&
-      ReachSql.rankOf(allRole) < ReachSql.rankOf(all.role)
-    )
-      withdrawBelow(context, 0, path, allRole, now);
-    for (const repoId of new Set([...(before ?? []), ...(after ?? [])])) {
-      if (!ReachSql.repoHere(sql, repoId)) continue;
-      const role = after?.includes(repoId) === true ? at(repoId) : null;
-      const held = ReachSql.selectAccess(sql, repoId, accountId)?.role ?? null;
-      if (role === held) continue;
-      if (role !== null) giveRow(context, repoId, accountId, role, path, now);
-      else {
-        ReachSql.removeAccess(sql, repoId, accountId);
-        ViewsOps.grantChanged(context, repoId, accountId, null, now);
       }
-      if (ReachSql.rankOf(role) < ReachSql.rankOf(held))
+    }
+    const rows = ReachSql.heldRows(sql, accountId, 0, Number.MAX_SAFE_INTEGER);
+    for (const { repoId, rank } of rows) {
+      const held = roleAt(rank);
+      const allowed = names === null || names.includes(repoId);
+      // Withdrawn by a live mark: the cascade's to delete.
+      if (allowed && held === null) continue;
+      const role = allowed && held !== null ? follows(held, repoId) : null;
+      if (role !== null && role === held) continue;
+      if (role === null) ReachSql.removeAccess(sql, repoId, accountId);
+      else
+        AccessSetSql.setAccessRole(
+          sql,
+          repoId,
+          accountId,
+          role,
+          AccessSetSql.timeAfterMarks(sql, now),
+        );
+      ViewsOps.grantChanged(context, repoId, accountId, role, now);
+      if (ReachSql.rankOf(role) < rank)
         withdrawBelow(context, repoId, path, role, now);
     }
+    const has = new Set(rows.map((r) => r.repoId));
+    const gives = [
+      ...kept,
+      ...(known && namedWas !== null && names !== null
+        ? names.flatMap((repoId) => {
+            if (namedWas.includes(repoId)) return [];
+            const role = given(repoId, cap);
+            return role === null ? [] : [{ repoId, role }];
+          })
+        : []),
+    ];
+    for (const { repoId, role } of gives)
+      if (
+        !has.has(repoId) &&
+        ReachSql.repoHere(sql, repoId) &&
+        !ReachSql.isShutOut(sql, repoId, accountId)
+      )
+        giveRow(context, repoId, accountId, role, path, now);
     ViewsOps.standingChanged(context, accountId, now);
   });
 }
@@ -778,7 +1029,7 @@ function retired(context: Tenant.Context, accountId: number, at: number): void {
   });
 }
 
-export type { MadeCopyMessage, WithdrawnMessage };
+export type { LimitedMessage, MadeCopyMessage, WithdrawnMessage };
 export {
   PATHS_PAGE,
   cascadeFrom,
@@ -786,6 +1037,8 @@ export {
   copyLike,
   copyStep,
   fillPathOnUse,
+  limitBelow,
+  limited,
   madeRole,
   pathOf,
   regranted,

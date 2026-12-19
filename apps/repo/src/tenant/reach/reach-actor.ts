@@ -39,6 +39,7 @@ type ReachMessage =
   | ReachForgetMessage
   | AccessSetOps.WithdrawnMessage
   | AccessSetOps.MadeCopyMessage
+  | AccessSetOps.LimitedMessage
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage;
 
@@ -63,6 +64,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued with the withdrawal mark, one page of its subtree a message: until the cascade clears the mark, the rows below it stay, refused by the mark but listed at their agents' homes. A step that throws leaves its cursor where it was, and the drain tries it again. Before the first page, it asks the directory for the paths of rows that lack one, at most PATHS_PAGE reads a message.",
     cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page: each row read with its mark, deleted with its indexes and audit entry.
+    rows: { read: 200, written: 420 },
+  },
+  "reach/limited": {
+    kind: "must-not-be-lost",
+    why: "Queued with an agent's new branch or path limits, one page of the rows below it a message: lost, an agent it made would be free of them once it retires. The rows and the next page are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // CASCADE_PAGE (50) rows a page, each read with its limits and written with its audit entry.
     rows: { read: 200, written: 420 },
   },
   "reach/made-copy": {
@@ -99,6 +107,9 @@ async function receiveReachMessage(
       return;
     case "reach/withdrawn":
       await AccessSetOps.withdrawn(access.context, message, Date.now());
+      return;
+    case "reach/limited":
+      AccessSetOps.limited(access.context, message, Date.now());
       return;
     case "reach/made-copy":
       await AccessSetOps.copyStep(access.context, message, Date.now());

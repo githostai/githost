@@ -347,6 +347,42 @@ function lowerAccess(
   );
 }
 
+/** A collaborator row's role changed and given anew at `givenAt`; its limits and giver stay. */
+function setAccessRole(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+  role: Reach.Role,
+  givenAt: number,
+): void {
+  sql.exec(
+    "UPDATE access SET role = ?, given_at = ? WHERE repo_id = ? AND account_id = ?",
+    role,
+    givenAt,
+    repoId,
+    accountId,
+  );
+}
+
+/** A collaborator row's limits, and the role it keeps under them; when it was given stays. */
+function limitAccess(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+  role: Reach.Role,
+  limits: Pick<Reach.GrantPut, "refs" | "paths">,
+): void {
+  sql.exec(
+    "UPDATE access SET role = ?, refs = ?, paths = ? WHERE repo_id = ? AND account_id = ?",
+    role,
+    limits.refs === null ? null : JSON.stringify(limits.refs),
+    limits.paths === null ? null : JSON.stringify(limits.paths),
+    repoId,
+    accountId,
+  );
+}
+
+export { limitAccess, setAccessRole };
 export type { AgentAllRow, BelowRow, WithdrawalRow };
 export {
   accessBelow,

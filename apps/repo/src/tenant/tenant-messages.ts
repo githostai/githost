@@ -49,6 +49,7 @@ async function receiveTenantMessage(
     case "reach/forget":
     case "reach/invited":
     case "reach/withdrawn":
+    case "reach/limited":
     case "reach/made-copy":
     case "reach/owners":
       return ReachActor.receive(access, message);

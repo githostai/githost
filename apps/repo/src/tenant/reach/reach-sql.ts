@@ -234,7 +234,8 @@ function pathPrefixes(column: string): string {
  * What withdrawal marks leave of an agent's row `x` on `r` (MECHANISMS.md §2's cascade): a mark on
  * this repository (`repoMarks`: a collaborator row's, never an "all of" row's, which one repository
  * taken away leaves standing), or on every one here (0), at a prefix of the row's path and made since the row
- * was given, caps it at its role (null: nothing). NO_LIMIT where none does. Each prefix is a point
+ * was given, caps it at its role (null: nothing). One on every repository takes an "all of" row, so it
+ * leaves the collaborator rows of the agent it names (its own path) and takes those below. NO_LIMIT where none does. Each prefix is a point
  * read of the marks' key, and marks live only while their cascade runs.
  */
 function withdrawnCap(x: string, repoMarks: boolean): string {
@@ -243,7 +244,9 @@ function withdrawnCap(x: string, repoMarks: boolean): string {
     roleRank("w.role") +
     ") FROM withdrawals w WHERE " +
     (repoMarks
-      ? "w.repo_id IN (r.repo_id, 0)"
+      ? "(w.repo_id = r.repo_id OR (w.repo_id = 0 AND w.path <> " +
+        x +
+        ".creator_path))"
       : "(w.repo_id = 0 OR (w.repo_id = r.repo_id AND w.excepts = 1))") +
     " AND w.at >= " +
     x +

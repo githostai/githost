@@ -359,14 +359,15 @@ function putGrant(
   });
   // An organization's agent's rows follow its grant until grants go (MECHANISMS.md §2).
   const was = old === undefined ? undefined : storedGrant(old.limits);
+  // With what it made (withMade), as its stored limits count it.
+  const is = storedGrant(limits);
   if (
     old !== undefined &&
     version > old.version &&
-    was !== undefined &&
     next.grant !== "unreadable" &&
-    !isNow
+    is !== undefined
   )
-    AccessSetOps.regranted(context, accountId, was, next.grant, now);
+    AccessSetOps.regranted(context, accountId, was, is, now);
 }
 
 /**
@@ -1631,8 +1632,9 @@ function writeAccess(
         ViewsOps.uninvited(context, accountId, invite, now);
       // Its role there until now: its own row's, else what "all of" gives.
       const all = AccessSetSql.selectAgentAll(sql, accountId);
+      const stood = standingGrant(sql, repoId, accountId);
       const before =
-        ReachSql.selectAccess(sql, repoId, accountId)?.role ??
+        stood?.role ??
         (ReachSql.isShutOut(sql, repoId, accountId) ? null : all?.role) ??
         null;
       ReachSql.putAccess(
@@ -1661,6 +1663,14 @@ function writeAccess(
             now,
             all !== undefined,
           );
+        AccessSetOps.limitBelow(
+          context,
+          repoId,
+          path,
+          { refs: stood?.refs ?? null, paths: stood?.paths ?? null },
+          grant,
+          now,
+        );
       }
       ReachAskersOps.changed(context);
       ViewsOps.standingChanged(context, accountId, now);
@@ -1800,13 +1810,18 @@ async function removeAccess(
         : ViewsOps.uninvited(context, accountId, invite, now);
     const held =
       ReachSql.removeAccess(context.sql, repoId, accountId) !== undefined;
-    // An agent with "all of" here is kept out of this one (shut_out), and so is every agent below it
-    // holding "all of": the exception, as the shut-out list shows it.
-    const excepts =
+    const all =
       isAgentId(accountId) &&
-      AccessSetSql.selectAgentAll(context.sql, accountId) !== undefined &&
+      AccessSetSql.selectAgentAll(context.sql, accountId) !== undefined;
+    // An agent is kept out (shut_out) until someone gives it a role here: "all of", its grant sent
+    // again and a copy of its maker's rows still to run give it nothing back. Below one with "all
+    // of", those holding "all of" are kept out too.
+    const keptOut =
+      isAgentId(accountId) &&
+      (held || all) &&
       ReachSql.shutOut(context.sql, repoId, accountId);
-    if (!held && !excepts) return told;
+    if (!held && !keptOut) return told;
+    const excepts = all;
     if (isAgentId(accountId))
       AccessSetOps.cascadeFrom(context, repoId, path, null, now, excepts);
     ReachAskersOps.changed(context);
