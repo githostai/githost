@@ -1,14 +1,12 @@
 ---
 /**
  * Where the Record tab's pages were, each answering 301 to where it is now: /record is the
- * repository's Overview (its root), /record/<path> the project's page under Projects, and
- * /record/<path>.md the issue's page under Issues. The query string comes along.
+ * repository's Overview (its root), and /record/<path> the project's page under Projects. The query
+ * string comes along.
  */
 import { repoParam } from "../../../../lib/format";
-import { issueFilePath, recordPath } from "../../../../lib/record";
+import { recordPath } from "../../../../lib/record";
 
-const name = repoParam(Astro.params);
 const path = (Astro.params.path ?? "").replace(/^\/+|\/+$/g, "");
-const to = path.endsWith(".md") ? issueFilePath(name, path) : recordPath(name, path);
-return Astro.redirect(`${to}${Astro.url.search}`, 301);
+return Astro.redirect(`${recordPath(repoParam(Astro.params), path)}${Astro.url.search}`, 301);
 ---

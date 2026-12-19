@@ -1390,7 +1390,7 @@ function roomForItem(sql: SqlStorage): void {
 /**
  * addProjectV2ItemById: an issue or pull request the caller reads, its facts read once from its Repo,
  * which records the membership in the same call. Already an item here, it's that item, as GitHub
- * answers. Its Repo refuses an issue file (422) until the cutover.
+ * answers.
  */
 async function addItem(
   ctx: ProjectContext,

@@ -67,7 +67,7 @@ import {
 import { archivedRefs, removeArchived } from "./archived-tools.ts";
 import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
-import { board, promote, schema } from "./board-tools.ts";
+import { promote } from "./promote-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { showOpen, showProject, viewMarkSeen } from "./view-tools.ts";
 import { unwatch, watch } from "./watch-tools.ts";
@@ -107,8 +107,6 @@ const AGENT_TOOLS: readonly Tool[] = [
   wikiPages,
   archivedRefs,
   removeArchived,
-  board,
-  schema,
   promote,
   projects,
   projectView,
@@ -180,7 +178,6 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   programStatus,
   recordReads,
   project,
-  board,
   projects,
   projectView,
   search,
