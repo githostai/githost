@@ -41,7 +41,7 @@
 import type * as Queue from "@githost/lib/queue";
 import { isStrs } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import {
   actorOf,
   isIdList,
@@ -165,6 +165,9 @@ function writtenBy(
     : { by, repoId: r.repoId, number, what: last.what, id: last.id };
 }
 
+const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>
+  Inbound.isWakeAsked(v) ? v : undefined;
+
 /** What waits unacked, but for what was only sent: who caused it (≤ WAKE_AUTHORS), and its reasons. */
 function waiting(context: Ctx.Context): {
   readonly authors: number[];
@@ -173,6 +176,8 @@ function waiting(context: Ctx.Context): {
    * agent itself wrote there. That cause leads `authors`, so the session names who wrote it.
    */
   readonly from: Inbound.WakeFrom | undefined;
+  /** The newest of it that its owner or someone in its chain addressed to it. */
+  readonly asked: Inbound.WakeAsked | undefined;
   readonly reasons: string[];
   /** When the newest waiting line's event happened. */
   readonly newest: number;
@@ -188,6 +193,7 @@ function waiting(context: Ctx.Context): {
   // The newest line someone other than the agent caused: what set the wake off, not the oldest of
   // what was still unheard when it did.
   let latest: { row: SlotsSql.WaitingRow; by: number } | undefined;
+  let asked: Inbound.WakeAsked | undefined;
   let newest = 0;
   for (const r of rows) {
     const causes = causesOf(r);
@@ -199,6 +205,8 @@ function waiting(context: Ctx.Context): {
       (latest === undefined || r.newestAt > latest.row.newestAt)
     )
       latest = { row: r, by };
+    const a = stored(r.asked, askedIn);
+    if (a !== undefined && (asked === undefined || a.at > asked.at)) asked = a;
     reasons.add(r.reason);
     newest = Math.max(newest, r.newestAt);
   }
@@ -211,6 +219,7 @@ function waiting(context: Ctx.Context): {
   return {
     authors: led.slice(0, WAKE_AUTHORS),
     from,
+    asked,
     reasons: [...reasons].toSorted(),
     newest,
   };
@@ -352,6 +361,7 @@ function checkWake(
       agentId,
       authors: w.authors,
       ...(w.from === undefined ? {} : { from: w.from }),
+      ...(w.asked === undefined ? {} : { asked: w.asked }),
       reasons: w.reasons,
       at,
     },
