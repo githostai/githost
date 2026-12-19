@@ -13266,6 +13266,12 @@ describe("repository facts, and the updated and pushed orders", () => {
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
+    // And whether it's archived, as its facts last said.
+    expect((await named("person"))[0]?.archived).toBe(false);
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+    ]);
+    expect((await named("person"))[0]?.archived).toBe(true);
     // As many names as it takes, in one statement.
     const most = (await ok(
       t(),

@@ -3,7 +3,6 @@
 // is read in a fixed number of calls, the same however large the event's subject is:
 // - everyone and every fork the body names, in one directory batch. The body is shaped twice: first
 //   with a lookup that records each id asked for, then with their names, so no id is ever missed.
-// - an issue file's people, whose names are in its front matter: 2 at most.
 // - the commits, for the events whose payload carries them, from the engine: at most PUSH_READS for
 //   a push, one for a run, a suite or a status (and a fork head's loan of its packs before it).
 //
@@ -79,8 +78,6 @@ import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Pulls from "../pulls/pulls.ts";
-import * as RecordNumbers from "../record/record-numbers.ts";
-import type * as RecordSql from "../record/record-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
 import type * as Releases from "../releases/releases.ts";
@@ -430,30 +427,17 @@ function editIn(sql: SqlStorage, ev: Events.Val): unknown {
   return from === undefined ? rest : { ...rest, body: { from } };
 }
 
-/** Issue `number`, in the database or a file (≤ 2, the file's people); undefined once it's gone. */
-async function issueNumbered(
-  context: Repo.Context,
-  number: number,
-): Promise<Issues.Val | undefined> {
-  return (
-    IssuesSql.select(context.sql, context.entity.repoId, number) ??
-    (await RecordNumbers.issueNumbered(context, number))
-  );
-}
-
 async function issues(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
 ): Promise<Shaped> {
   const { context } = access;
-  const was = ev.payload["was"];
-  const row =
-    action === "deleted" && typeof was === "object" && was !== null
-      ? (
-          await RecordNumbers.issuesOf(context, [was as RecordSql.NumberedRow])
-        )[0]
-      : await issueNumbered(context, Number(ev.subject.id));
+  const row = IssuesSql.select(
+    context.sql,
+    context.entity.repoId,
+    Number(ev.subject.id),
+  );
   if (row === undefined) return () => null;
   // typed and untyped: the type set, or the one taken off, as the event left the issue (by the
   // name the event kept: the held type it names now, or just its name if the org deleted it).
@@ -502,7 +486,7 @@ async function subIssues(
   if (num(ev.payload, "repoId") !== undefined) {
     // The other issue is in another repository: its end of the link, with the other one null. A
     // hook's receiver is this repository's, and may not read that one (access-set).
-    const mine = await issueNumbered(context, here);
+    const mine = IssuesSql.select(context.sql, context.entity.repoId, here);
     if (mine === undefined) return () => null;
     return (s) => {
       const repo = repositoryObject(s, context.entity);
@@ -523,8 +507,16 @@ async function subIssues(
       };
     };
   }
-  const parent = await issueNumbered(context, onParent ? here : other);
-  const sub = await issueNumbered(context, onParent ? other : here);
+  const parent = IssuesSql.select(
+    context.sql,
+    context.entity.repoId,
+    onParent ? here : other,
+  );
+  const sub = IssuesSql.select(
+    context.sql,
+    context.entity.repoId,
+    onParent ? other : here,
+  );
   if (parent === undefined || sub === undefined) return () => null;
   return (s) => {
     const repo = repositoryObject(s, context.entity);
@@ -556,7 +548,7 @@ async function issueDependencies(
   const onBlocked = action.startsWith("blocked_by_");
   if (num(ev.payload, "repoId") !== undefined) {
     // The other issue is in another repository: this end, with the other one null (access-set).
-    const mine = await issueNumbered(context, here);
+    const mine = IssuesSql.select(context.sql, context.entity.repoId, here);
     if (mine === undefined) return () => null;
     return (s) => {
       const it = {
@@ -574,8 +566,16 @@ async function issueDependencies(
       };
     };
   }
-  const blocked = await issueNumbered(context, onBlocked ? here : other);
-  const blocking = await issueNumbered(context, onBlocked ? other : here);
+  const blocked = IssuesSql.select(
+    context.sql,
+    context.entity.repoId,
+    onBlocked ? here : other,
+  );
+  const blocking = IssuesSql.select(
+    context.sql,
+    context.entity.repoId,
+    onBlocked ? other : here,
+  );
   if (blocked === undefined || blocking === undefined) return () => null;
   return (s) => ({
     blocked_issue_id: issueId(s.repo.id, blocked.number),
@@ -595,13 +595,11 @@ async function issueComment(
   const { context } = access;
   const { sql, entity } = context;
   const id = Number(ev.subject.id);
-  const comment =
-    IssuesSql.selectKeptComment(sql, entity.repoId, id) ??
-    RecordNumbers.commentNumbered(context, id);
+  const comment = IssuesSql.selectKeptComment(sql, entity.repoId, id);
   const issue =
     comment === undefined
       ? undefined
-      : await issueNumbered(context, comment.issue);
+      : IssuesSql.select(sql, entity.repoId, comment.issue);
   if (comment === undefined || issue === undefined) return () => null;
   const mergedAt = issue.isPull
     ? (PullsSql.selectRow(sql, issue.number)?.mergedAt ?? null)
@@ -1289,7 +1287,6 @@ async function withNames<T>(
 
 /**
  * The body of `w` for `ev` (`facts`: the event as github-shapes reads it). 1 subrequest, the names,
- * and at most 2 more for an issue file's people;
  * and for an event whose payload carries commits, the engine's: a push at most PUSH_READS, a run, a
  * suite or a status 1.
  */

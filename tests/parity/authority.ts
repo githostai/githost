@@ -378,7 +378,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1706",
       check:
         "Resolving a thread or applying a suggestion on a locked conversation is refused below the locked-conversation role.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2009",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1994",
       anchor: 'forbidden("this conversation is locked");',
       status: "same",
       how: "",
@@ -438,7 +438,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1381",
       check:
         "A pull's approvers are capped at MAX_REVIEWERS, and a review names the current head.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1549",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1534",
       anchor: "PullsSql.verdictsFull(sql, number, acting.actor.accountId)",
       status: "different",
       how: "The cap is the same: a new verdict-giver past MAX_VERDICTS is refused (422) and told to comment. A review naming an older head is kept, as GitHub keeps it, and counts at that head's revision, so it never decides the current one (collab-lead's call).",
@@ -3559,7 +3559,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/api/v3-watches.ts:41",
       check: "A watch id must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ (422).",
-      system: "apps/repo/src/watches/watches-ops.ts:87",
+      system: "apps/repo/src/watches/watches-ops.ts:82",
       anchor: "function checkId(watchId: string): void {",
       status: "same",
       how: "",
@@ -3570,7 +3570,7 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/api/v3-watches.ts:108",
       check: "PUT watch: 1 to WATCH_GLOBS 10 path globs (422).",
-      system: "apps/repo/src/watches/watches-ops.ts:78",
+      system: "apps/repo/src/watches/watches-ops.ts:73",
       anchor: "if (out.length > Watches.WATCH_GLOBS)",
       status: "different",
       how: "Counted after normalizing and de-duplicating, so the stored watch holds at most 10 distinct globs (main counted the raw list); stored bound identical.",
@@ -3606,7 +3606,7 @@ export const area: Area = {
       main: "apps/gateway/src/watches/store.ts:183",
       check:
         "PUT watch: a repository holds at most REPO_GLOBS 1,000 globs over all watchers (422).",
-      system: "apps/repo/src/watches/watches-ops.ts:189",
+      system: "apps/repo/src/watches/watches-ops.ts:184",
       anchor:
         "if (total - (had?.paths.length ?? 0) + def.paths.length > Watches.REPO_GLOBS)",
       status: "same",
@@ -4689,7 +4689,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:597",
       check:
         'Triage routes (PUT/DELETE /issues/:n/lock, POST/PUT/DELETE /issues/:n/labels, DELETE /issues/:n/labels/:name, POST/DELETE /issues/:n/assignees, POST/PATCH/DELETE /labels, POST/PATCH/DELETE /milestones) require can("issues:triage"): triage role and issues:write on the token.',
-      system: "apps/repo/src/issues/issues-http.ts:628",
+      system: "apps/repo/src/issues/issues-http.ts:403",
       anchor:
         "// under its base and computed again. In the edit's transaction.",
       status: "same",
@@ -4751,10 +4751,9 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:1243",
       check:
         "PATCH and DELETE /issues/comments/:id on an issue-file comment (id > FILE_COMMENT_BASE): only the comment file's author or a caller with issues:triage, then a conversation commit as the caller.",
-      system: "apps/repo/src/record/record-numbers.ts:1116",
-      anchor: "async function editComment(",
-      status: "different",
-      how: "Reachable by REST comment id: editComment and deleteComment (record-numbers.ts) ask can() for contents:write on the default branch, then commit as the caller against the blob read. Everyone who may write there has triage, so it's as strict as author-or-triage, and stricter for an author who has lost write.",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so there is no comment file to edit or delete.",
       owner: "collab-port",
     },
     {
@@ -4810,7 +4809,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:85",
       check:
         "Assignees (POST /issues, PATCH /issues/:n, POST /issues/:n/assignees) and requested reviewers (POST /pulls/:n/requested_reviewers) must be assignable in this repository (a direct collaborator or the caller); any other login is 422.",
-      system: "apps/repo/src/issues/issues-http.ts:537",
+      system: "apps/repo/src/issues/issues-http.ts:318",
       anchor: 'await mustAssign(access, "assignees", open.create.assignees);',
       status: "different",
       how: "As A-25: requested reviewers need a role here, read included; assignees as main.",
@@ -4869,11 +4868,10 @@ export const area: Area = {
       main: "apps/gateway/src/issues/http.ts:284",
       check:
         "strList: assignees and labels lists in collab bodies (issues, PATCH /conversations/:subject, new issue files) are at most 100 entries of at most 100 characters each, checked before any lookup.",
-      system: "apps/repo/src/record/record-http.ts:323",
-      anchor:
-        "return v === null ? null : Parse.names(Parse.optStrs(v, field), field);",
-      status: "same",
-      how: "",
+      system: "apps/repo/src/issues/issues-ops.ts:309",
+      anchor: 'if (want.length > Issues.MAX_LABELS)',
+      status: "different",
+      how: "An issue takes at most 100 labels and 10 assignees (issues-ops.ts), checked before anything is written; a label's name is held to the label's own limit.",
       owner: "collab-port",
     },
     {
@@ -4882,7 +4880,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:981",
       check:
         "POST /labels and PATCH /labels/:name: name/new_name at most 100 characters, color at most 7, description at most 100.",
-      system: "apps/repo/src/issues/issues-parse.ts:611",
+      system: "apps/repo/src/issues/issues-parse.ts:598",
       anchor: 'name: within(name, "name", MAX_NAME),',
       status: "same",
       how: "",
@@ -4906,7 +4904,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:1078",
       check:
         "POST/PATCH /milestones: title at most 255 characters, description at most 65,536, due_on at most 40 characters and ISO 8601.",
-      system: "apps/repo/src/issues/issues-parse.ts:631",
+      system: "apps/repo/src/issues/issues-parse.ts:618",
       anchor: 'title: within(optStr(b["title"], "title"), "title", 255),',
       status: "same",
       how: "",
@@ -4929,7 +4927,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/issues/routes.ts:609",
       check: "PUT /issues/:n/lock: lock_reason at most 40 characters.",
-      system: "apps/repo/src/issues/issues-parse.ts:422",
+      system: "apps/repo/src/issues/issues-parse.ts:409",
       anchor: 'reason: optOneOf(LOCK_REASONS, b["reason"], "reason"),',
       status: "different",
       how: "System accepts only the four GitHub reasons (enum), stricter than a 40-character free string.",
@@ -4952,7 +4950,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:451",
       check:
         "Team @mentions in one text: at most 10 teams (rest ignored), each expanded to at most 50 readable members.",
-      system: "apps/repo/src/issues/issues-parse.ts:136",
+      system: "apps/repo/src/issues/issues-parse.ts:124",
       anchor:
         'return (optStrs(b["mentionedTeams"], "mentionedTeams") ?? []).slice(',
       status: "different",
@@ -4989,7 +4987,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/http.ts:323",
       check:
         "List routes page at most 100 per page (per_page capped) and page at most 100,000.",
-      system: "apps/repo/src/issues/issues-parse.ts:184",
+      system: "apps/repo/src/issues/issues-parse.ts:172",
       anchor: "if (limit < 1 || limit > MAX_PAGE)",
       status: "different",
       how: "System uses cursors with limit 1..100 (over 100 refused): each read is at most 100 rows from an index seek, as strong.",
@@ -5000,7 +4998,7 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/issues/routes.ts:570",
       check: "GET /issues/:n/lists: each picker's q is cut to 100 characters.",
-      system: "apps/repo/src/issues/issues-http.ts:597",
+      system: "apps/repo/src/issues/issues-http.ts:372",
       anchor: "slice(0, MAX_PICKER_Q)",
       status: "same",
       how: 'GET /issues/:n/lists cuts q to MAX_PICKER_Q = 100 before the label and milestone pickers (collab-http "narrows the pickers" finds a 100-character label with a longer q).',
@@ -5023,10 +5021,9 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:1186",
       check:
         "PATCH /issues/:n on an issue file refuses title/body changes (422): its text changes only by a commit.",
-      system: "apps/repo/src/record/record-numbers.ts:1014",
-      anchor: "if (patch.title !== undefined || patch.body !== undefined)",
-      status: "same",
-      how: "PATCH /issues/:n on an issue file's number refuses a title or body (422), naming the file to commit to (record-numbers.ts edit).",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so a title or body is changed like any other field, by its author or triage.",
       owner: "collab-port",
     },
     {
@@ -5097,7 +5094,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1372",
       check:
         "A verdict (approve/request changes) is refused (422) when the reviewer is the pull's author OR a Bot the author owns or whose chain includes the author (canDecide/isAuthorish), on every review path including pending submit.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1543",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1528",
       anchor:
         'if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))',
       status: "different",
@@ -5132,7 +5129,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1408",
       check:
         "At most MAX_REVIEWERS (100) distinct people approve or request changes on one pull; a new verdict-giver past it is refused (422) so the gate never leaves a verdict unread.",
-      system: "apps/repo/src/merge/merge-gate.ts:316",
+      system: "apps/repo/src/merge/merge-gate.ts:312",
       anchor: "if (input.verdictsCut)",
       status: "different",
       how: "System accepts the verdict but the gate, reading a capped number of verdicts, adds an unbypassable-by-review 'too many reviews' blocker when verdicts are cut (verdictsCut), so the merge fails closed rather than ignoring a verdict: as strong for the merge decision.",
@@ -5157,7 +5154,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1539",
       check:
         "Only APPROVED or CHANGES_REQUESTED reviews can be dismissed (422 otherwise).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1959",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1944",
       anchor: 'invalid("only approvals and change requests can be dismissed");',
       status: "same",
       how: "",
@@ -5169,7 +5166,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1514",
       check:
         "PUT /pulls/:n/reviews/:id edits a submitted review only for its author (403); a pending one only for its owner (pendingReview by actor).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1907",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1892",
       anchor: 'forbidden("only the review\'s author can edit it");',
       status: "same",
       how: "",
@@ -5193,7 +5190,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/pending.ts:194",
       check:
         "A pending review holds at most MAX_PENDING_COMMENTS (100) comments, at start (pending.ts:261) and on each add.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1705",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1690",
       anchor:
         "PullsSql.selectPendingCommentIds(context.sql, p.reviewId).length +",
       status: "same",
@@ -5206,7 +5203,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/http.ts:328",
       check:
         "List routes page at most 100 items per page (per_page capped; page ≤ 100000).",
-      system: "apps/repo/src/issues/issues-parse.ts:184",
+      system: "apps/repo/src/issues/issues-parse.ts:172",
       anchor: "if (limit < 1 || limit > MAX_PAGE)",
       status: "same",
       how: "",
@@ -5228,7 +5225,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/pulls/store.ts:431",
       check: "The pull's author cannot be requested as a reviewer (422).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1060",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1047",
       anchor:
         'invalid("review cannot be requested from the pull request\'s author");',
       status: "same",
@@ -5241,7 +5238,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:443",
       check:
         "A pull holds at most MAX_REVIEW_REQUESTS (100) requested reviewers (422 past it); a request names at most 100 logins of ≤100 chars (strList, issues/http.ts:282).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1105",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1092",
       anchor:
         "PullsSql.countReviewers(sql, change.number) > Pulls.MAX_REQUESTED",
       status: "same",
@@ -5350,7 +5347,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1057",
       check:
         "PATCH/DELETE /pulls/comments/:id on a submitted review comment: only its author or pulls:triage (403).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2165",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2150",
       anchor:
         'forbidden("only the comment\'s author or someone with triage access");',
       status: "same",
@@ -5363,7 +5360,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1081",
       check:
         "Reactions on /pulls/comments/:id require the id to be an existing review (line) comment (404 otherwise).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2043",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2028",
       anchor: "function mustReviewComment(",
       status: "same",
       how: "",
@@ -5386,7 +5383,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1591",
       check:
         "A reply's in_reply_to must name a review comment on the same pull (404 otherwise); replies anchor to the thread root.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1325",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1307",
       anchor: 'invalid("in_reply_to names no comment on this pull request");',
       status: "same",
       how: "",
@@ -5398,7 +5395,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/threads.ts:110",
       check:
         "PUT/DELETE /pulls/:n/threads/:id/resolution: only the pull's author, the thread's author, or pulls:triage; on a locked conversation only pulls:triage.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2008",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1993",
       anchor: 'if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))',
       status: "different",
       how: "On a locked conversation resolving needs write, not main's triage; otherwise the pull's author or a writer resolves, where main also let a thread's author and triage. collab-lead kept the port's rule for the unlocked case.",
@@ -5538,7 +5535,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1261",
       check:
         "GET /pulls/:n/page includes the base's required checks only when the caller has checks:read.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2912",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2897",
       anchor:
         "* GET /pulls/:n/page: the pull, what the caller may do, the issue part's timeline window with the",
       status: "different",
@@ -5623,7 +5620,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:769",
       check:
         "PUT /pulls/:n/merge refuses a draft pull (405), and the gate's draft blocker is unskippable.",
-      system: "apps/repo/src/merge/merge-gate.ts:209",
+      system: "apps/repo/src/merge/merge-gate.ts:204",
       anchor: "if (pull.draft)",
       status: "same",
       how: "",
@@ -5635,10 +5632,10 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:778",
       check:
         "PUT /pulls/:n/merge with a sha other than the current head is refused 409 (the caller merges what they reviewed).",
-      system: "apps/repo/src/merge/merge-path.ts:151",
-      anchor: "!ProvenanceSql.sameCode(sql, req.sha, pull.headOid)",
-      status: "different",
-      how: "A head that gained only issue or decision commits since `sha` still merges: the caller saw its code, and the merge carries those words, which no reviewer approved (step one, projects-ux).",
+      system: "apps/repo/src/merge/merge-path.ts:148",
+      anchor: 'if (req.sha !== undefined && req.sha !== pull.headOid)',
+      status: "same",
+      how: "",
       owner: "plat-actors",
     },
     {
@@ -5659,7 +5656,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/merge.ts:183",
       check:
         "A merge by a path-limited caller (or a non-admin into the default branch, the hooks rule) reads the change's paths (≤10,000; truncated fails closed) and refuses 403 when any lies outside their path grants or touches .githost/register.ts; a missing base fails closed.",
-      system: "apps/repo/src/merge/merge-path.ts:374",
+      system: "apps/repo/src/merge/merge-path.ts:370",
       anchor:
         "const paths = await pathsRefusal(access, as.paths, pre, borrowed);",
       status: "same",
@@ -5672,7 +5669,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/merge.ts:247",
       check:
         "A merge into a base with no branch yet fast-forwards only after the path check with an empty, incomplete list (fails closed for path-limited callers).",
-      system: "apps/repo/src/merge/merge-gate.ts:216",
+      system: "apps/repo/src/merge/merge-gate.ts:211",
       anchor: "if (!checked)",
       status: "different",
       how: "The system never merges into a missing base: the gate's unskippable 'unknown' blocker ('no base branch') refuses it, so nothing reaches the base unchecked; stronger than main.",
@@ -5684,7 +5681,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/merge.ts:234",
       check:
         "PUT /merge refuses 405 with every blocker when the protection gate (evaluated for the merger) has any unbypassed blocker.",
-      system: "apps/repo/src/merge/merge-path.ts:369",
+      system: "apps/repo/src/merge/merge-path.ts:365",
       anchor: "const gate = blocked(access, as, number, reviewers);",
       status: "same",
       how: "",
@@ -5696,7 +5693,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1833",
       check:
         "The gate is evaluated again inside the transaction that moves the base, together with the base-tip CAS (stale → 409) and head-unchanged check.",
-      system: "apps/repo/src/merge/merge-path.ts:369",
+      system: "apps/repo/src/merge/merge-path.ts:365",
       anchor: "const gate = blocked(access, as, number, reviewers);",
       status: "same",
       how: "",
@@ -5708,7 +5705,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/merge.ts:309",
       check:
         "An engine conflict refuses the merge 405 with conflicts; an engine that made a merge commit for a squash/rebase request is refused 422.",
-      system: "apps/repo/src/merge/merge-path.ts:555",
+      system: "apps/repo/src/merge/merge-path.ts:551",
       anchor: "if (out.conflicts.length > 0 && out.pack === undefined)",
       status: "same",
       how: "",
@@ -5720,7 +5717,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/merge.ts:322",
       check:
         "A merge (PUT /merge and auto-merge) is judged by the repository's push hooks as a push of the merged tip by the merger (judgeWrite); a refusal 422s and deletes the pack.",
-      system: "apps/repo/src/merge/merge-path.ts:413",
+      system: "apps/repo/src/merge/merge-path.ts:409",
       anchor: "PushHooksWrite.judgeWrite(access, {",
       status: "same",
       how: "Judged by the merger from the change lists the engine's merge answered with (one call), before the transaction; a refusal is 422 `hooks` and the receive ends, its pack garbage. merge/auto turns auto-merge off with the hook's lines.",
@@ -5732,7 +5729,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:226",
       check:
         "Approvals that count exclude the author, the author's own Bots and any agent whose chain holds the author (isAuthorish via reviewCheck/legacyVerdictCounts).",
-      system: "apps/repo/src/merge/merge-gate.ts:294",
+      system: "apps/repo/src/merge/merge-gate.ts:290",
       anchor: "return !authors.has(side) && !pushers.has(side);",
       status: "different",
       how: "By whom each counts as: an agent an agent made counts as the nearest agent above it that somebody gave a role here (Reach.RoleAnswer.countsAs), so its maker's approval and its siblings' don't count either, approvers who count as one count once, and given a role of its own it may approve what an agent above it wrote. platform-lead, 2026-12-15.",
@@ -5744,7 +5741,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:245",
       check:
         "With dismiss_stale_reviews, only approvals of the current revision count.",
-      system: "apps/repo/src/merge/merge-gate.ts:277",
+      system: "apps/repo/src/merge/merge-gate.ts:272",
       anchor:
         "(reviews?.dismissStale !== true || v.revision === pull.revision),",
       status: "same",
@@ -5757,7 +5754,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:246",
       check:
         "With require_last_push_approval, the last pusher's approval doesn't count.",
-      system: "apps/repo/src/merge/merge-gate.ts:294",
+      system: "apps/repo/src/merge/merge-gate.ts:290",
       anchor: "return !authors.has(side) && !pushers.has(side);",
       status: "different",
       how: "By whom each counts as: an agent an agent made counts as the nearest agent above it that somebody gave a role here (Reach.RoleAnswer.countsAs), so the last pusher's maker and siblings don't count either. platform-lead, 2026-12-15.",
@@ -5769,7 +5766,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:262",
       check:
         "Any reviewer's latest CHANGES_REQUESTED verdict blocks the merge (required_pull_request_reviews).",
-      system: "apps/repo/src/merge/merge-gate.ts:336",
+      system: "apps/repo/src/merge/merge-gate.ts:332",
       anchor: "if (changes > 0)",
       status: "same",
       how: "",
@@ -5781,7 +5778,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:269",
       check:
         "Fewer counted approvals than required_approving_review_count blocks the merge.",
-      system: "apps/repo/src/merge/merge-gate.ts:343",
+      system: "apps/repo/src/merge/merge-gate.ts:339",
       anchor: "if (approvals.length < required) {",
       status: "same",
       how: "",
@@ -5793,7 +5790,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:287",
       check:
         "require_code_owner_reviews: owners unknown for this head and tip, CODEOWNERS unreadable, more than 50 owner sets, or any owner set (login or org/team as the approver's recorded teams) without a counted approval blocks the merge.",
-      system: "apps/repo/src/merge/merge-gate.ts:352",
+      system: "apps/repo/src/merge/merge-gate.ts:348",
       anchor: "if (reviews.codeOwners) {",
       status: "same",
       how: "",
@@ -5805,7 +5802,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:324",
       check:
         "required_conversation_resolution: any unresolved review thread blocks the merge.",
-      system: "apps/repo/src/merge/merge-gate.ts:393",
+      system: "apps/repo/src/merge/merge-gate.ts:389",
       anchor:
         "if (rule?.conversationResolution === true && input.unresolvedThreads > 0) {",
       status: "same",
@@ -5818,7 +5815,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:342",
       check:
         "Required status checks failing, pending or missing at the head block the merge.",
-      system: "apps/repo/src/merge/merge-gate.ts:405",
+      system: "apps/repo/src/merge/merge-gate.ts:401",
       anchor: "if (c.failing.length > 0)",
       status: "same",
       how: "",
@@ -5830,7 +5827,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:360",
       check:
         "A required check that must come from githost's runner (app_id 15368) but was only reported through the API doesn't count and blocks (required_check_source).",
-      system: "apps/repo/src/merge/merge-gate.ts:421",
+      system: "apps/repo/src/merge/merge-gate.ts:417",
       anchor: "if (c.failing.length === 0 && c.reported.length > 0)",
       status: "same",
       how: "",
@@ -5842,7 +5839,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:378",
       check:
         "strict status checks: a head behind the base tip blocks the merge.",
-      system: "apps/repo/src/merge/merge-gate.ts:437",
+      system: "apps/repo/src/merge/merge-gate.ts:432",
       anchor: "if (checks?.strict === true && behind)",
       status: "same",
       how: "",
@@ -5865,7 +5862,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:411",
       check:
         "A base whose rule has a merge queue refuses direct merges (merge_queue blocker) except for admins where admins aren't enforced.",
-      system: "apps/repo/src/merge/merge-gate.ts:447",
+      system: "apps/repo/src/merge/merge-gate.ts:442",
       anchor: "if (rule?.mergeQueue != null)",
       status: "same",
       how: "",
@@ -5877,7 +5874,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/gate.ts:420",
       check:
         "Bypass: a repository admin skips every blocker but draft/conflict/lock only when the rule doesn't enforce admins; a listed bypass user or team skips only the review blockers.",
-      system: "apps/repo/src/merge/merge-gate.ts:460",
+      system: "apps/repo/src/merge/merge-gate.ts:455",
       anchor: "const adminSkips =",
       status: "same",
       how: "",
@@ -5900,7 +5897,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/automerge.ts:94",
       check:
         "Enabling auto-merge refuses a merged, closed or draft pull (422).",
-      system: "apps/repo/src/merge/merge-ops.ts:602",
+      system: "apps/repo/src/merge/merge-ops.ts:596",
       anchor: 'invalid("this pull request is closed");',
       status: "different",
       how: "Merged/closed are refused the same; a draft is accepted, but the gate's unskippable draft blocker (merge-gate.ts:142) keeps it from merging while it is a draft, so the same end holds.",
@@ -5960,7 +5957,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:958",
       check:
         "A push to a pull's head by someone who can't merge into its base turns its auto-merge off (GitHub's rule).",
-      system: "apps/repo/src/merge/merge-ops.ts:445",
+      system: "apps/repo/src/merge/merge-ops.ts:439",
       anchor: "PullsOps.mayJudge(by, pull.baseRef)",
       status: "different",
       how: "Stronger: the enabler's own push and a writer's who may land on the base keep it. Any other turns it off, including a writer held to other branches, a proposal past its pusher's paths, and anyone but the enabler pushing from a fork, whose role here isn't read.",
@@ -5972,7 +5969,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1148",
       check:
         "Converting a pull to a draft turns its auto-merge off, so it needs re-enabling after it is ready again.",
-      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:1445",
+      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:1415",
       anchor: '"the pull request was converted to a draft",',
       status: "same",
       how: "",
@@ -5983,7 +5980,7 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/pulls/store.ts:1214",
       check: "Closing a pull turns its auto-merge off.",
-      system: "apps/repo/src/merge/merge-ops.ts:404",
+      system: "apps/repo/src/merge/merge-ops.ts:398",
       anchor:
         'disableAutoMerge(access, null, number, "the pull request was closed", now);',
       status: "same",
@@ -6031,7 +6028,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/queue.ts:296",
       check:
         "Jumping the queue is allowed only to someone who may bypass the base's rule (admin where admins aren't enforced, bypass user or team), else 403.",
-      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:381",
+      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:377",
       anchor: "if (jump && !by.bypass)",
       status: "same",
       how: "",
@@ -6043,7 +6040,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/queue.ts:308",
       check:
         "Enqueue refuses (422) while any gate blocker other than merge_queue and strict stands for the enqueuer, including failing or pending required status checks at the head.",
-      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:392",
+      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:388",
       anchor:
         "const blockers = gate.blockers.filter((b) => !QUEUE_DECIDES.has(b.rule));",
       status: "same",
@@ -6055,7 +6052,7 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/pulls/queue.ts:319",
       check: "A base's merge queue holds at most 100 entries (422 past it).",
-      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:400",
+      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:396",
       anchor:
         "if (MergeQueueSql.countBase(sql, pull.baseRef) >= MergeQueueSql.MAX_ENTRIES)",
       status: "same",
@@ -6103,7 +6100,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/consumer.ts:495",
       check:
         "Landing a queue entry re-authorizes the enqueuer now (can(pulls:merge) on the base, fresh teams) and re-checks their path grants over the change; a refusal removes the entry (BRANCH_PROTECTIONS).",
-      system: "apps/repo/src/merge/merge-path.ts:1009",
+      system: "apps/repo/src/merge/merge-path.ts:1005",
       anchor: "async function queuePrepareLand(",
       status: "same",
       how: "queuePrepareLand re-asks can(pulls:merge) on the base as the enqueuer now (canStill, fresh teams) and their path grants over the change (queuePathsRefusal); a refusal is the verdict that removes the entry with BRANCH_PROTECTIONS (merge-queue-ops.ts land). The queue's path is wired (domainPath).",
@@ -6115,7 +6112,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/queue.ts:1150",
       check:
         "At landing, the gate for the enqueuer (minus merge_queue, strict, required checks, check source, conflict) must pass, else the entry is removed.",
-      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:1192",
+      system: "apps/repo/src/merge-queue/merge-queue-ops.ts:1188",
       anchor: ").blockers.filter((b) => !LANDING_SKIPS.has(b.rule));",
       status: "same",
       how: "",
@@ -6127,7 +6124,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/consumer.ts:592",
       check:
         "A queue group's build is judged by push hooks as the enqueuer, never as admin, and a .githost/ change through the queue is refused (adminOnly).",
-      system: "apps/repo/src/merge/merge-path.ts:787",
+      system: "apps/repo/src/merge/merge-path.ts:783",
       anchor: "async function queueGroup(",
       status: "different",
       how: "queueGroup judges the base moving to the group with the push hooks (PushHooksWrite.judgeWrite) as the enqueuer, never as admin; a refusal removes the entry (BRANCH_PROTECTIONS). A .githost/ change goes through the queue and is registered as it lands: By the owner's decision (2026-12-15) a register.ts is code in the repository, anyone's to change who may push to the branch: branch protection, path limits and the hooks already registered are what hold it.",
@@ -6308,10 +6305,10 @@ export const area: Area = {
       main: "apps/gateway/src/issues/http.ts:173",
       check:
         "Conversation, board-column and project-creation routes refuse with 403 unless the caller passes the route's own action (issues:read for /conversations* and /board/columns*, contents:read for POST /projects) before the handler runs.",
-      system: "apps/repo/src/record/record-http.ts:547",
-      anchor: 'const answer = await can(access, "contents:write", {',
+      system: "apps/repo/src/record/record-http.ts:64",
+      anchor: 'can(access, "contents:write", {',
       status: "different",
-      how: "The system checks a stronger action at entry: every record write calls can(contents:write) on the default branch before it reads the body (record-http.ts:247 for projects, :364 for the rest), and every record read calls can(contents:read) (:255) instead of issues:read. Every caller main let through on the later contents:write check is also refused here, so the system is at least as strong.",
+      how: "The system checks a stronger action at entry: making a project calls can(contents:write) on the default branch before it reads the body, and every record read calls can(contents:read) instead of issues:read. The conversation and column routes are gone: issues are numbered ones, on the issue routes, and arranged in Projects.",
       owner: "collab-port",
     },
     {
@@ -6320,7 +6317,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:778",
       check:
         "GET board (api.ts:778), legacy record/conversation (:834), decisions/<path> decision file (:849), projects list and page (:871) and legacy record summary (:898) each require contents:read (need()).",
-      system: "apps/repo/src/record/record-http.ts:653",
+      system: "apps/repo/src/record/record-http.ts:167",
       anchor: ': await can(access, "contents:read");',
       status: "same",
       how: "",
@@ -6332,10 +6329,9 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:814",
       check:
         "GET issues/schema (api.ts:814) and GET issues/counts (api.ts:824) require contents:read.",
-      system: "apps/repo/src/record/record-http.ts:653",
-      anchor: ': await can(access, "contents:read")',
-      status: "same",
-      how: "Same since rev-git's collab-counts-1: api serves GET /api/repos/:o/:r/issues/schema and /issues/counts (rest getIssueSchema, getValueCounts), and the Repo's GET /record/schema and /record/counts decide contents:read at the one can() every record read passes. Counts come from the issue index in one bounded DO SQL read of the project's first 2,000 issue files (issues_complete false past that), where main counted every issue from tables it kept; keys and values capped at 50 as main's were.",
+      system: null,
+      status: "declined",
+      how: "githost has no board built from issue files: issues are arranged in a Project, whose own routes decide who may change it, so the routes for a project's issue schema and value counts are gone.",
       owner: "rev-git",
     },
     {
@@ -6344,10 +6340,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:779",
       check:
         "GET /conversations/:subject on a file subject (an issue file's thread) requires contents:read, else 404.",
-      system: "apps/repo/src/record/record-http.ts:653",
-      anchor: ': await can(access, "contents:read");',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so there is no file's thread to read.",
       owner: "collab-port",
     },
     {
@@ -6356,10 +6351,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:766",
       check:
         "GET /conversations?similar= (titles of open issue files) answers an empty list unless the caller has contents:read.",
-      system: "apps/repo/src/record/record-http.ts:653",
-      anchor: ': await can(access, "contents:read");',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so similar titles are only numbered issues', under issues:read.",
       owner: "collab-port",
     },
     {
@@ -6368,11 +6362,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:146",
       check:
         "Every file-subject write (POST /conversations new issue files, POST entries comments, PATCH/DELETE entries, PATCH /conversations/:subject state/assignees/labels, POST promote) requires contents:write on the branch the issue file lives on (allowed()).",
-      system: "apps/repo/src/record/record-writes.ts:140",
-      anchor:
-        'return { ...asked, bypass: asked.on("refs/heads/" + branch), branch };',
-      status: "same",
-      how: "can(contents:write) reads the caller's facts, and the write is then judged on the branch its file was read from, or its project's for a new issue (record-writes.ts writerOf), the one the commit lands on. Commits-ops checks the same ref again. Someone with a role here who can't push has githost commit for them, inside issue folders alone and on no locked branch (record-numbers.ts writerOf).",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so nothing said on an issue is a commit.",
       owner: "collab-port",
     },
     {
@@ -6415,10 +6407,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:335",
       check:
         "PATCH/DELETE /conversations/:subject/entries/:entry only touches a .md file directly inside the folder named for the issue, so it can't edit or delete arbitrary repository files.",
-      system: "apps/repo/src/record/record-writes.ts:1166",
-      anchor: 'if (row === undefined || row.kind !== "comment")',
-      status: "different",
-      how: "deleteComment (and editIssue, record-writes.ts:384) act only on a path the record index holds as a comment or issue file. The index holds only comment files in their issue's folder, so an arbitrary path is a 404. That is as strong as main's prefix check.",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so there is no comment file to edit or delete.",
       owner: "collab-port",
     },
     {
@@ -6426,11 +6417,9 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/conversations/model.ts:17",
       check: "A file subject must be a .md path with no '..' segment.",
-      system: "apps/repo/src/record/record-writes.ts:592",
-      anchor:
-        'const row = RecordSql.selectFileRow(context.sql, "record_files", input.path);',
-      status: "different",
-      how: "Every system write resolves its target through the record index (selectFileRow at record-writes.ts:263, :384, :476). A path that isn't an indexed issue file is a 404, so '..' or non-.md paths can't be written.",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so no write resolves a path to an issue.",
       owner: "collab-port",
     },
     {
@@ -6439,11 +6428,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:221",
       check:
         "A new issue's title (POST /conversations) is at most 256 characters.",
-      system: "apps/repo/src/record/record-http.ts:309",
-      anchor:
-        'title: Parse.within(Parse.str(b["title"], "title"), "title", 256),',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so that route is gone; POST /issues takes a title of up to 1,024 characters.",
       owner: "collab-port",
     },
     {
@@ -6452,10 +6439,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:236",
       check:
         "POST /conversations with issues[] opens at most 20 issue files in one call (BATCH).",
-      system: "apps/repo/src/record/record-writes.ts:341",
-      anchor: "inputs.length > Record_.ISSUES_BATCH",
-      status: "same",
-      how: "Same since rev-git's collab-batch-1: POST /record/issues takes {project, issues: [...]}, at most 20 (Record.ISSUES_BATCH, main's BATCH; 422 past it), each planned as openIssue plans one, with names kept apart within the batch, in one commit by the caller under contents:write on the default branch; api fronts main's POST /api/repos/:o/:r/conversations with issues[]. Main's similar-title hints come back empty, and with issue files off it answers 422 where main opened database issues.",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so that route is gone, and each issue is opened by a call of its own.",
       owner: "rev-git",
     },
     {
@@ -6464,10 +6450,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/new-issue.ts:48",
       check:
         "A new issue file's state must be one of the project's schema columns, and its parent must be an issue file the index holds (422 otherwise).",
-      system: "apps/repo/src/record/record-writes.ts:405",
-      anchor: "const values = schema.state.values;",
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so an issue has no column, and its parent is another numbered issue.",
       owner: "collab-port",
     },
     {
@@ -6476,10 +6461,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:230",
       check:
         "A new issue's parent is at most 1,024 characters, project at most 1,024 (routes.ts:822) and state at most 256 (routes.ts:228).",
-      system: "apps/repo/src/record/record-writes.ts:394",
-      anchor: 'input.project !== "" &&',
-      status: "different",
-      how: "The system matches each value against things that already exist: project must be an indexed project (record-writes.ts:188), state one of the schema's columns (:201), parent an indexed issue file (:215). Anything else is refused, so the accepted length is bounded by existing names, as strong as main's caps.",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so that route is gone.",
       owner: "collab-port",
     },
     {
@@ -6488,10 +6472,10 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:1029",
       check:
         "POST /conversations/:subject/promote: item is 1 to 1,024 characters and title at most 256 (routes.ts:1031).",
-      system: "apps/repo/src/record/record-http.ts:1103",
-      anchor: 'if (item === "" || item.length > 1024)',
-      status: "same",
-      how: "",
+      system: "apps/repo/src/issues/issues-ops.ts:845",
+      anchor: 'if (item === "" || item.length > Issues.MAX_ITEM)',
+      status: "different",
+      how: "item is 1 to 1,024 characters; title is held to an issue's own 1,024.",
       owner: "collab-port",
     },
     {
@@ -6500,7 +6484,7 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:767",
       check:
         "GET /conversations?similar= cuts the title it matches on to 256 characters.",
-      system: "apps/repo/src/issues/issues-http.ts:518",
+      system: "apps/repo/src/issues/issues-http.ts:298",
       anchor: 'if (title.trim() === "" || title.length > Issues.MAX_TITLE)',
       status: "different",
       how: "GET /issues/similar refuses a title past 1,024 characters (400) instead of cutting it: the longest an issue's title can be. The web's New issue hint still sends the first 256.",
@@ -6512,11 +6496,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:424",
       check:
         "A board column's value (POST/PATCH /board/columns) is at most 64 characters, starts with a letter or digit, then letters, digits, spaces, _ . or -, so it reads back the same as a front-matter value.",
-      system: "apps/repo/src/record/record-http.ts:117",
-      anchor:
-        "if (s.length > 64 || !/^[\\p{L}\\p{N}][\\p{L}\\p{N} _.-]*$/u.test(s))",
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "githost has no board built from issue files: issues are arranged in a Project, whose own routes decide who may change it, so there are no columns to add.",
       owner: "collab-port",
     },
     {
@@ -6525,10 +6507,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:452",
       check:
         "PATCH /board/columns/:value details: description at most 200 characters, limit a whole number from 1 to 10,000, color one of COLUMN_COLORS (routes.ts:462).",
-      system: "apps/repo/src/record/record-http.ts:173",
-      anchor: "limit <= COLUMN_LIMIT",
-      status: "same",
-      how: "Same since rev-git's columns-1: PATCH /record/board/columns (api: PATCH /api/repos/:o/:r/board/columns/:value, and main's older /record/board/columns/:value) takes color (one of RecordSchema's COLUMN_COLORS), description (at most 200 characters) and limit (a whole number from 1 to 10,000), null clearing one, as main's detailsIn did, written into the schema file's x-githost.columns look in one commit by the caller under contents:write on the default branch (record-http.ts columnSet).",
+      system: null,
+      status: "declined",
+      how: "githost has no board built from issue files: issues are arranged in a Project, whose own routes decide who may change it, so there are no columns to change.",
       owner: "rev-git",
     },
     {
@@ -6537,10 +6518,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:547",
       check:
         "DELETE /board/columns/:value never deletes the last (closed) column and only deletes an empty one (routes.ts:553).",
-      system: "apps/repo/src/record/record-writes.ts:971",
-      anchor: "if (v === values.at(-1))",
-      status: "same",
-      how: "Same since rev-git's columns-1: DELETE /record/board/columns?value= (api: DELETE /api/repos/:o/:r/board/columns/:value) refuses the last (closed) column, and any column holding an issue file the schema governs on any branch or more than the board reads (columnIssues), as main's changeColumns did; else one commit of the schema file without it and its look.",
+      system: null,
+      status: "declined",
+      how: "githost has no board built from issue files: issues are arranged in a Project, whose own routes decide who may change it, so there are no columns to delete.",
       owner: "rev-git",
     },
     {
@@ -6549,10 +6529,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:577",
       check:
         "A column rename is refused (422) when issue files in that column live on other branches, so they aren't left in a column that no longer exists.",
-      system: "apps/repo/src/record/record-writes.ts:1021",
-      anchor: "const elsewhere = moving.filter",
-      status: "same",
-      how: "changeColumns reads each column issue's branch from the index (columnIssues) and refuses a rename with 422 while any governed issue file in that column is on another branch, naming up to 3 branches in the gateway's words (record-writes.test \"refuses a rename while issue files in the column live on other branches\").",
+      system: null,
+      status: "declined",
+      how: "githost has no board built from issue files: issues are arranged in a Project, whose own routes decide who may change it, so there are no columns to rename.",
       owner: "collab-port",
     },
     {
@@ -6561,10 +6540,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:588",
       check:
         "A column rename is refused when more issues are in the column than one change moves (more than the read's limit of 50).",
-      system: "apps/repo/src/record/record-writes.ts:1034",
-      anchor: "if (moving.length > Record_.COLUMN_MOVES)",
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "githost has no board built from issue files: issues are arranged in a Project, whose own routes decide who may change it, so there are no columns to change.",
       owner: "collab-port",
     },
     {
@@ -6596,7 +6574,7 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/projects/routes.ts:52",
       check: "POST /projects: name is at most 200 characters.",
-      system: "apps/repo/src/record/record-http.ts:520",
+      system: "apps/repo/src/record/record-http.ts:37",
       anchor:
         'if (typeof name !== "string" || name.trim() === "" || name.length > 200)',
       status: "same",
@@ -6609,7 +6587,7 @@ export const area: Area = {
       main: "apps/gateway/src/projects/routes.ts:36",
       check:
         "POST /projects: parent is at most 1,024 characters and has no empty, '.', '..' or dot-folder segment, so a project can't be created inside .githost/ or outside the tree.",
-      system: "apps/repo/src/record/record-http.ts:524",
+      system: "apps/repo/src/record/record-http.ts:41",
       anchor: 'if (typeof raw !== "string" || raw.length > 1024)',
       status: "same",
       how: "",
@@ -6632,7 +6610,7 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/projects/routes.ts:71",
       check: "POST /projects requires contents:write on the default branch.",
-      system: "apps/repo/src/record/record-http.ts:547",
+      system: "apps/repo/src/record/record-http.ts:149",
       anchor: 'const answer = await can(access, "contents:write", {',
       status: "same",
       how: "",
@@ -6888,10 +6866,9 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/close.ts:26",
       check:
         "'Closes #n' on a push closes at most 20 issue files per job envelope (CLOSE_BATCH), committing as the pusher.",
-      system: "apps/repo/src/issues/issues-closing.ts:365",
-      anchor: "numbers: numbers.slice(i, i + Record_.CLOSE_BATCH)",
-      status: "same",
-      how: "The closing pass sends the issue-file numbers a commit names as record/close jobs of at most CLOSE_BATCH = 20, each one engine read and one commit as the pusher or the pull's merger, judged by canStill as they stand now (RecordWrites.closeFiles). It closes the default branch's issue files; one living only on another branch is left open, where the gateway committed on that branch too. closing.test and record-writes.test \"closes the issue files a push names\".",
+      system: null,
+      status: "declined",
+      how: "githost keeps no issues as files: an issue is a numbered one, opened, read and changed through the issue routes, so a closing keyword closes a numbered issue, with no commit to make.",
       owner: "collab-port",
     },
     {
@@ -6999,7 +6976,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:251",
       check:
         "The legacy /api/repos/:repo mount first requires metadata:read on the repository (401 anonymous / 404 otherwise) for every collab call.",
-      system: "apps/repo/src/record/record-http.ts:653",
+      system: "apps/repo/src/record/record-http.ts:167",
       anchor: ': await can(access, "contents:read");',
       status: "different",
       how: "No mount-level gate; each Repo handler's own can() (contents:read and up) implies the repository is visible, and can() answers 404 when the role is null (apps/repo/src/repo/can.ts:671).",
@@ -7048,7 +7025,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:613",
       check:
         "Every JSON API request, collab routes included, runs under an enforced subrequest budget in every mode (production too): past it the request throws instead of fanning out.",
-      system: "apps/api/src/service.ts:2770",
+      system: "apps/api/src/service.ts:2730",
       anchor: "env = budgeted(env, new Budget(apiMaxSubrequests()));",
       status: "same",
       how: "Every api request, REST, GraphQL, collab and admin routes alike, runs on bindings that count each call leaving the Worker (@githost/lib/subrequest-budget): Durable Object and service calls, D1 statements and batches, and rate limiter calls. The call past the most any route declares (apiMaxSubrequests) throws instead of being made, in every mode, production included. mcp does the same (apps/mcp/src/service.ts:85, mcpMaxSubrequests), and web counts its own (apps/web/src/lib/budget.ts). Each route is also held to its own declared bound by routes.test.",
@@ -7458,7 +7435,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:661",
       check:
         "Every successful JSON answer under /api/ to a request with no (readable) credential is scrubbed by forStranger (auth/strangers.ts): agent_owner, on_behalf_of, delegated_by, a user's creator/chain removed, a repository's grants/teams nulled — one rule for every route, so a new route can't forget it.",
-      system: "apps/api/src/service.ts:2781",
+      system: "apps/api/src/service.ts:2741",
       anchor: "await answerStranger(",
       status: "same",
       how: "",
@@ -7507,7 +7484,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3.ts:666",
       check:
         "An /api/v3 request that matches no route (404/405) still authenticates and is charged to the caller's meter (or its IP), and is refused 429 when over.",
-      system: "apps/api/src/service.ts:2647",
+      system: "apps/api/src/service.ts:2607",
       anchor: "rateOf(routing.request) === undefined",
       status: "same",
       how: "",
@@ -8298,7 +8275,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:2909",
       check:
         "MCP `issues / issue` acts as the caller through GET /api/repos/:repo/conversations (and one conversation, tools.ts:2858), so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/issue-tools.ts:411",
+      system: "apps/mcp/src/tools/issue-tools.ts:382",
       anchor: 'name: "issues",',
       status: "different",
       how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",
@@ -8310,7 +8287,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:2957",
       check:
         "MCP `open_issue` acts as the caller through POST /api/repos/:repo/conversations, so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/issue-tools.ts:774",
+      system: "apps/mcp/src/tools/issue-tools.ts:733",
       anchor: 'name: "open_issue",',
       status: "different",
       how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",
@@ -8322,7 +8299,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:3057",
       check:
         "MCP `comment / edit_comment / delete_comment` acts as the caller through POST/PATCH/DELETE …/conversations/:subject/entries (tools.ts:3110, :3153), so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/issue-tools.ts:1335",
+      system: "apps/mcp/src/tools/issue-tools.ts:1227",
       anchor: 'name: "comment",',
       status: "different",
       how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",
@@ -8526,10 +8503,9 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:1546",
       check:
         "MCP `board / schema` acts as the caller through GET /api/repos/:repo/board and …/issues/schema (tools.ts:1586), so that route's authorization applies to the tool.",
-      system: "apps/mcp/src/tools/board-tools.ts:198",
-      anchor: "RecordClient.readBoard(collab(ctx, token)",
-      status: "same",
-      how: "board reads the Repo's GET /record/board, and schema its new GET /record/schema (the effective schema the board uses, its text and write_to), both as the caller (S(mcp, collab)), so each route's contents:read is the tool's. 404 for no such project.",
+      system: null,
+      status: "declined",
+      how: "githost has no board built from issue files: issues are arranged in a Project, whose own routes decide who may change it, so MCP has no board or schema tool.",
       owner: "plat-record",
     },
     {
@@ -8549,10 +8525,10 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:3189",
       check:
         "MCP `promote` acts as the caller through POST …/conversations/:subject/promote, so that route's authorization applies to the tool.",
-      system: "apps/mcp/src/tools/board-tools.ts:381",
-      anchor: "IssuesClient.promote(collab(ctx, token), repoId, number, {",
+      system: "apps/mcp/src/tools/promote-tools.ts:60",
+      anchor: 'IssuesClient.promote(collab(ctx, token), repoId, number, {',
       status: "different",
-      how: "promote takes the issue's number and calls the Repo's POST /issues/:n/promote as the caller (S(mcp, collab)). A number an issue file holds asks for contents:write and the path grants, and writes against the file's blob as indexed. Different: main refused a database issue (422); here it asks can() for issues:write and edits the parent only for its author or triage, opening the child in the same transaction.",
+      how: "promote takes the issue's number and calls the Repo's POST /issues/:n/promote as the caller (S(mcp, collab)), which asks can() for issues:write: the issue's author or triage, as editing it does. Main refused a numbered issue (422).",
       owner: "plat-record",
     },
     {
@@ -8663,7 +8639,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:4206",
       check:
         "view_mark_seen refuses a binding not sealed by githost in the last 15 minutes or sealed for another connection's grant (tools.ts:4227-4235), and moves the mark no further than the newest change the view showed.",
-      system: "apps/mcp/src/tools/view-tools.ts:248",
+      system: "apps/mcp/src/tools/view-tools.ts:211",
       anchor: "if (!PROJECT_MARK.test(thing))",
       status: "different",
       how: "Different on purpose: nothing is sealed or kept between the view and its tap. show_project answers `mark_seen` (the project page's marker and its newest change) and the view passes it back, so a client that keeps no MCP session (2026-07-28) marks seen too. What a seal kept out is gone with it: the call moves only the caller's own marker (the Inbox's POST /marks/:thing for the principal, S(mcp, inbox)), only a project page's (`record:<repoId>/<project>`), and never past now, so a forged or replayed one can only mark the caller's own page seen early, which the page's own visit does too. The Inbox never moves a marker back.",

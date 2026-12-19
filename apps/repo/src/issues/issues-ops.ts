@@ -33,6 +33,7 @@ import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -41,7 +42,6 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
-import * as RecordText from "../record/record-text.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
@@ -864,7 +864,7 @@ function promoteItem(
     );
     // Either refusal below takes the new issue back with it.
     const body =
-      RecordText.numberItem(row.body, item, child.number) ??
+      IssuesChecklist.numberItem(row.body, item, child.number) ??
       invalid(name + ' has no unticked checklist item "' + item + '"');
     applyIssueEdit(
       access,

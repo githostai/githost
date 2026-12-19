@@ -138,7 +138,7 @@ an issue, `"issues.labeled"` that one.
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `push`                               | A branch or tag moved, however it moved: a push, a merge, a file committed through the API                                                                                                                                                                              |
 | `create`, `delete`                   | A branch or tag was made, or deleted: a `push` too                                                                                                                                                                                                                      |
-| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, and `untyped` (with the `type`)                                                                      |
+| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`)                                         |
 | `issue_comment`                      | A comment on an issue or in a pull request's conversation: `created`, `edited`, `deleted`                                                                                                                                                                               |
 | `sub_issues`                         | An issue's sub-issues, told on both ends: `sub_issue_added`, `sub_issue_removed` (the parent's), `parent_issue_added`, `parent_issue_removed` (the sub-issue's), with `parent_issue` and `sub_issue` whole                                                              |
 | `issue_dependencies`                 | An issue's dependencies, told on both ends: `blocked_by_added`, `blocked_by_removed` (the blocked issue's), `blocking_added`, `blocking_removed` (its blocker's), with `blocked_issue` and `blocking_issue` whole                                                       |
@@ -210,7 +210,7 @@ an issue, `"issues.labeled"` that one.
   approved it or ran it again.
 - **A push to a fork is heard as a stranger's,** whoever pushed it, when it updates a pull request here.
 - **What githost itself or a CI job does sets no hook off.**
-- **No loops:** nothing a hook does sets any hook off, in this file or through it, its comments included.
+- **No loops:** nothing a hook does sets any hook off, in this file or through it.
 - **An issue's text is whoever wrote it, not whoever set the hook off.** When a writer labels a
   stranger's issue, the hook runs, and `e.issue.title` and `e.issue.body` are still the stranger's.
   Match on them, but don't repeat them as if they were yours. The same goes for a comment, a pull
@@ -246,8 +246,8 @@ an issue, `"issues.labeled"` that one.
 
   `start` is the agent's whole login, `owner/agent`. `goal` is an issue's number in this repository,
   and `message` (at most 4,000 characters) is what the agent reads first. githost writes a line above
-  it saying which hook started it, what happened, and who did it. If that came in a push, it says the
-  person brought it, not wrote it, since a commit's author line can name anyone. A hook starts at most one agent each time it runs. githost starts it only when all of these
+  it saying which hook started it, what happened, and who did it. If that came in a push, it says the person brought it, not wrote it, since a commit's author line can name
+  anyone. A hook starts at most one agent each time it runs. githost starts it only when all of these
   hold:
   - whoever set the hook off can push here: someone whose role lets them write, on a token or grant
     without `contents: write`, is heard by every hook, but sets off no start;
@@ -286,8 +286,8 @@ an issue, `"issues.labeled"` that one.
   });
   ```
 
-  - `{assignee: globs}` takes the issue's or pull request's assignees. `{reviewer: globs}`
-    takes a pull request's requested reviewers, and only events about a pull request take it.
+  - `{assignee: globs}` takes the issue's or pull request's assignees. `{reviewer: globs}` takes a pull request's requested reviewers, and only events
+    about a pull request take it.
   - `globs` is one glob or a list of at most 20, each over a whole login: `acme/*`, `acme/fix-*`,
     `ines/helper`. `*/*` is allowed, but you have to write it, so whoever reviews `register.ts` sees
     the widest set the hook can start. A bare `start: "assignee"` is refused.
@@ -299,7 +299,7 @@ an issue, `"issues.labeled"` that one.
     - it wasn't the agent itself, or an agent above or below it in its own chain. Otherwise agents
       could set each other working in a loop. Two agents made by the same lead aren't each other's
       chain: one can assign the other, and only the 10-an-hour limit and their budgets bound that;
-    - githost knows who did it.
+    - githost knows who did it. Where it doesn't, assign the agent again.
   - Exactly one counts: githost starts it. None: nothing starts, and the run says why. More than
     one: `$.start({agent: "acme/fixer", message})` picks among them, and without `agent` nothing
     starts and the run lists them.
