@@ -8605,11 +8605,18 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("agent", 9, [A.person], hours(25)));
     expect(await waits()).toEqual([]);
     // A person and an agent asked: not people's alone to move, until the agent has written.
-    await tell(wrote("agent", 10, [A.person, A.orgAgent], hours(1)));
+    await tell(wrote("agent", 10, [A.person, A.orgAgent], hours(0.9)));
     expect(await waits()).toEqual([{ on: "mention", person: false }]);
     await tell(wrote("orgAgent", 10, [], hours(1)));
     expect(await waits()).toEqual([{ on: "mention", person: true }]);
     await tell(wrote("person", 10, [], hours(1)));
+    expect(await waits()).toEqual([]);
+    // An agent is waited for an hour, a person a day: past the hour, only the person is left.
+    await tell(wrote("agent", 11, [A.orgAgent], hours(1.1)));
+    expect(await waits()).toEqual([]);
+    await tell(wrote("agent", 12, [A.person, A.orgAgent], hours(1.1)));
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
+    await tell(wrote("person", 12, [], hours(1)));
     expect(await waits()).toEqual([]);
     // Closed, nobody is waited for there.
     await tell(wrote("agent", 3, [A.person], hours(1)));
@@ -8617,7 +8624,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(pull(3, {}, { state: "merged" }));
     expect(await waits()).toEqual([]);
 
-    // A message: while the agent had the last word, a day at most.
+    // A message: while the agent had the last word, to a person a day at most, to an agent an hour.
     const say = (id: string, at: number, sent: boolean, other: Account) =>
       ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
         messages: [
@@ -8641,9 +8648,11 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await waits()).toEqual([]);
     await say("w2", hours(3), true, "person");
     expect(await waits()).toEqual([{ on: "message", person: true }]);
-    await say("w3", hours(2), true, "orgAgent");
+    await say("w3", hours(1.1), true, "orgAgent");
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
+    await say("w3b", hours(0.9), true, "orgAgent");
     expect(await waits()).toEqual([{ on: "message", person: false }]);
-    await say("w4", hours(1), false, "orgAgent");
+    await say("w4", hours(0.8), false, "orgAgent");
     expect(await waits()).toEqual([{ on: "message", person: true }]);
     await say("w5", hours(1), false, "person");
     expect(await waits()).toEqual([]);
