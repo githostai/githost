@@ -443,6 +443,45 @@ function updateBody(
     .toArray();
 }
 
+/** The most of an issue's comments one call rewrites links in; the rest go in the next. */
+const LINKING_PAGE = 200;
+
+/** An issue's live comments whose text names a Markdown file. */
+function selectLinking(
+  sql: SqlStorage,
+  number: number,
+): { readonly id: number; readonly body: string }[] {
+  return sql
+    .exec<{ id: number; body: string }>(
+      "SELECT comment_id AS id, body FROM issue_comments WHERE number = ? " +
+        "AND deleted_at IS NULL AND instr(body, '.md') > 0 ORDER BY comment_id LIMIT ?",
+      number,
+      LINKING_PAGE,
+    )
+    .toArray();
+}
+
+/** A comment's text with its links rewritten: not an edit of its author's, so its time stands. */
+function updateCommentBody(sql: SqlStorage, id: number, body: string): void {
+  sql
+    .exec(
+      "UPDATE issue_comments SET body = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      body,
+      id,
+    )
+    .toArray();
+}
+
+/** The issue file an imported issue came from; undefined for an issue that never was one. */
+function selectPath(sql: SqlStorage, number: number): string | undefined {
+  return sql
+    .exec<{ path: string }>(
+      "SELECT path FROM issue_imports WHERE number = ?",
+      number,
+    )
+    .toArray()[0]?.path;
+}
+
 export type {
   ImportCredit as Credit,
   ImportedIssue,
@@ -462,10 +501,13 @@ export {
   recredit,
   selectCredits,
   selectStoredCredits,
+  selectLinking,
+  selectPath,
   selectPathNumber,
   selectWalk,
   setClosedBy,
   updateBody,
+  updateCommentBody,
   updateTip,
   updateWalk,
 };

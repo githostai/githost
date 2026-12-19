@@ -84,6 +84,8 @@ interface Story {
   readonly texts: ReadonlyMap<string, string>;
   /** The owner's identity mapping: the commit that last changed it, with its text in `texts`. */
   readonly mapping?: CodeEngineCommit | undefined;
+  /** Its comment folder's history, newest first; the legacy agent's comment when unsaid. */
+  readonly folder?: readonly CodeEngineCommit[] | undefined;
 }
 
 // Added, then closed: the close changes only front matter.
@@ -122,7 +124,7 @@ function withEngine(
                   ? story.mapping === undefined
                     ? []
                     : [story.mapping]
-                  : [note, legacy],
+                  : (story.folder ?? [note, legacy]),
             next: null,
             scanned: 2,
           },
@@ -1177,6 +1179,194 @@ describe("issues import", () => {
         expect((await call(mapped)).outcome).toBe("done");
         expect(audits()).toBe(n + 1);
       });
+  });
+
+  it("credits one of the owner's agents for its own commit, whoever of the owner's pushed it, and nobody for a stranger's push", async () => {
+    const LEAD = 66;
+    const PERSON = 77;
+    const host = new URL(env.PUBLIC_ORIGIN).hostname;
+    const own = (c: CodeEngineCommit): CodeEngineCommit => ({
+      ...c,
+      author: {
+        ...c.author,
+        email: String(AGENT) + "+acme.builder@noreply." + host,
+      },
+    });
+    const story: Story = { ...PLAIN, history: [own(closed), own(added)] };
+    for (const [pusher, owner, author] of [
+      [OWNER, null, AGENT],
+      [LEAD, OWNER, AGENT],
+      // A person who owns the organization that owns the repository.
+      [PERSON, null, AGENT],
+      [OTHER, null, 0],
+    ] as const)
+      await withCollab(async (plain) => {
+        const known = withDirectory(withEngine(plain, [], story), {
+          "acme/builder": AGENT,
+        });
+        const { ports } = known.context;
+        const access: Repo.ContextAccess = {
+          ...known,
+          context: {
+            ...known.context,
+            ports: {
+              ...ports,
+              tenant: {
+                ...ports.tenant,
+                owns: (_org, id) => Promise.resolve(id === PERSON),
+              },
+            },
+          },
+        };
+        const number = seed(access);
+        const { sql } = plain.context;
+        sql.exec("DELETE FROM commit_pushes WHERE oid IN (?, ?)", ADD, CLOSE);
+        ProvenanceSql.recordCommits(
+          sql,
+          [ADD, CLOSE],
+          {
+            act: owner === null ? actOf(pusher) : actOf(pusher, owner),
+            reason: "push",
+            session: null,
+          },
+          1,
+          T0,
+        );
+        await IssuesImport.importIssue(
+          access,
+          acting(OWNER, "admin"),
+          PATH,
+          T0,
+        );
+        expect(IssuesSql.selectRow(sql, number)?.authorId).toBe(author);
+      });
+  });
+
+  it("brings in what the file gained since its import, keeps what people changed on the issue, and turns its links into references", async () => {
+    const EDIT = "1".repeat(40);
+    const SAID = "2".repeat(40);
+    const host = new URL(env.PUBLIC_ORIGIN).hostname;
+    const builder = String(AGENT) + "+acme.builder@noreply." + host;
+    const edit = commit(EDIT, builder, T0 + HOUR, "builder");
+    const said = commit(SAID, builder, T0 + 2 * HOUR, "builder");
+    const ELSE = "projects/api/issues/other.md";
+    const now = T0 + 3 * HOUR;
+    const later =
+      "---\nstate: todo\ntitle: Fix it soon\nlabels: [api, web]\n---\n\n" +
+      "What's wrong, and why. See [the other](other.md).\n";
+    for (const edited of [false, true])
+      await withCollab(async (plain) => {
+        const before = withEngine(plain, []);
+        const number = seed(before);
+        const { sql } = plain.context;
+        const admin = acting(OWNER, "admin");
+        const call = (access: Repo.ContextAccess, at: number) =>
+          IssuesImport.importIssue(access, admin, PATH, at);
+        while ((await call(before, T0)).outcome !== "done");
+        const other = IssuesSql.allocateNumber(sql, "file", ELSE, T0);
+        if (edited)
+          sql.exec(
+            "UPDATE issues SET title = 'Ours', body = 'Our words.' WHERE number = ?",
+            number,
+          );
+
+        // The file moves on: reopened, renamed, labeled and reworded, and a comment file beside it.
+        plain.context.storage.transactionSync(() =>
+          RefsOps.apply(
+            plain,
+            [{ name: "refs/heads/main", old: CLOSE, new: SAID }],
+            { act: actOf(AGENT, OWNER), reason: "push", session: null },
+            now,
+            true,
+          ),
+        );
+        ProvenanceSql.recordCommits(
+          sql,
+          [EDIT, SAID],
+          { act: actOf(AGENT, OWNER), reason: "push", session: null },
+          9,
+          now,
+        );
+        RecordSql.putFile(sql, "record_files", {
+          ...file(
+            PATH,
+            "issue",
+            { state: "todo", title: "Fix it soon", labels: ["api", "web"] },
+            "What's wrong, and why. See [the other](other.md).",
+            added,
+          ),
+          title: "Fix it soon",
+        });
+        RecordSql.putFile(
+          sql,
+          "record_files",
+          file(
+            "projects/api/issues/fix-it/2026-12-19-builder.md",
+            "comment",
+            {},
+            "As ../other.md says.",
+            said,
+          ),
+        );
+        const after = withEngine(plain, [], {
+          history: [edit, closed, added],
+          texts: new Map([...PLAIN.texts, [EDIT, later]]),
+          folder: [said, note, legacy],
+        });
+
+        const first = await call(after, now);
+        expect(first.outcome).toBe(edited ? "updated" : "walked");
+        expect(first.conflicts?.map((c) => c.field)).toEqual(
+          edited ? ["title", "body"] : undefined,
+        );
+        let last = await call(after, now);
+        while (last.outcome === "walked") last = await call(after, now);
+        expect(last.outcome).toBe("done");
+
+        const ref = "#" + String(other);
+        expect(last.issue).toMatchObject({
+          number,
+          state: "open",
+          title: edited ? "Ours" : "Fix it soon",
+          body: edited
+            ? "Our words."
+            : "What's wrong, and why. See the other (" + ref + ").",
+        });
+        expect(last.issue.labels.map((l) => l.name).toSorted()).toEqual([
+          "api",
+          "web",
+        ]);
+        const comments = sql
+          .exec<{ author: number; body: string; at: number }>(
+            "SELECT author_id AS author, body, created_at AS at FROM issue_comments WHERE number = ? ORDER BY comment_id",
+            number,
+          )
+          .toArray();
+        expect(comments).toEqual([
+          { author: 0, body: "Swept: it's still there.", at: T0 - 2 * HOUR },
+          { author: AGENT, body: "As " + ref + " says.", at: T0 + 2 * HOUR },
+        ]);
+
+        // Again: nothing more comes in.
+        const was = sql.exec("SELECT * FROM issue_events").toArray();
+        expect((await call(after, now)).outcome).toBe("done");
+        expect(sql.exec("SELECT * FROM issue_events").toArray()).toEqual(was);
+        expect(issueRowComments(sql, number)).toBe(2);
+      });
+  });
+
+  it("never takes a credit away when a commit's push is no longer known", async () => {
+    await withCollab(async (plain) => {
+      const access = withEngine(plain, []);
+      const number = seed(access);
+      const { sql } = plain.context;
+      const call = () =>
+        IssuesImport.importIssue(access, acting(OWNER, "admin"), PATH, T0);
+      while ((await call()).outcome !== "done");
+      sql.exec("DELETE FROM commit_pushes");
+      expect((await call()).outcome).toBe("done");
+      expect(IssuesSql.selectRow(sql, number)?.authorId).toBe(AGENT);
+    });
   });
 
   it("is a repository admin's alone", async () => {

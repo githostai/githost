@@ -14,6 +14,7 @@ import {
 } from "../client-url.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as IssuesImportLinksSql from "./issues-import-links-sql.ts";
+import type * as IssuesImport from "./issues-import.ts";
 import type * as Issues from "./issues.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -183,12 +184,22 @@ async function importIssue(
   access: CollabAccess,
   repoId: number,
   path: string,
-): Promise<{ readonly issue: Issues.Val; readonly status: 200 | 201 | 202 }> {
+): Promise<{
+  readonly issue: Issues.Val;
+  readonly conflicts: readonly IssuesImport.Conflict[];
+  readonly status: 200 | 201 | 202;
+}> {
   const r = await callRepo(access, repoId, "POST", "/issues/import", {
     path,
   });
   const status = r.status === 201 ? 201 : r.status === 202 ? 202 : 200;
-  return { issue: await r.json<Issues.Val>(), status };
+  return {
+    ...(await r.json<{
+      issue: Issues.Val;
+      conflicts: readonly IssuesImport.Conflict[];
+    }>()),
+    status,
+  };
 }
 
 /** `POST /issues/import/links`: a page of paths to issue files made references (a repository admin). */

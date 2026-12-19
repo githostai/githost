@@ -44,6 +44,8 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import * as DirectoryPort from "../repo/directory-port.ts";
 import { recorded } from "../repo/acting.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as IssueLinks from "./issue-links.ts";
 import * as IssuesImportSql from "./issues-import-sql.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -172,13 +174,12 @@ function creditor(
         (push.agentId !== null && placeholders.owners.has(push.agentId)));
     // What one of the owner's agents wrote is that agent's, whoever of the owner's pushed it: its own
     // noreply address, by id and login, on a commit the owner, an owner of the organization or
-    // another of its agents pushed before the import began.
+    // another of its agents pushed.
     const agent = ownAgentOf(c, placeholders.host);
     if (
       agent !== undefined &&
       push !== undefined &&
       ownPush &&
-      push.at < placeholders.before &&
       placeholders.agents.get(agent.login) === agent.id
     )
       return {
@@ -642,6 +643,8 @@ async function importIssue(
       (walk.done
         ? await again(access, path, walk, now)
         : await step(access, path, walk, now));
+    if (outcome === "done" || outcome === "recredited")
+      settle(access, path, walk.number, now);
     return {
       issue: IssuesOps.mustIssue(access, walk.number),
       outcome,
@@ -875,6 +878,57 @@ const without = (peeled: readonly string[], body: string): string =>
         .trim(),
     body,
   );
+
+/**
+ * The text's links to issue files, as references to the issues they became: `path` is the text's own
+ * file, or a file beside a comment's. A comment file's path is its issue's number.
+ */
+function linked(context: Repo.Context, path: string, text: string): string {
+  const { sql } = context;
+  // Its own repository goes unnamed: only its own files are looked up.
+  return IssueLinks.linkIssues(text, { repo: "", path }, (repo, to) => {
+    if (repo !== "") return undefined;
+    const issue =
+      IssuesImportSql.selectPathNumber(sql, to) ??
+      IssuesImportSql.selectPathNumber(sql, to.replace(/\/[^/]*$/, ".md"));
+    return issue?.number;
+  });
+}
+
+/**
+ * An imported issue whose walk is done, settled: the links to issue files in its body and comments
+ * become references, the words as they were kept as a version, and the owner's lists and search have
+ * the issue as it stands. Nothing looks newer for it and nobody is told. No subrequest; nothing but
+ * the index entry is written where the text has no such link.
+ */
+function settle(
+  access: Repo.ContextAccess,
+  path: string,
+  number: number,
+  now: number,
+): void {
+  const { context } = access;
+  const { sql } = context;
+  AuditActs.byCaller(access, { now }, () => {
+    const body = IssuesSql.selectRow(sql, number)?.body ?? "";
+    const is = linked(context, path, body);
+    if (is !== body) {
+      const thing = "issue/" + String(number) + "/body";
+      IssuesOps.keep(access, null, thing, body, "links", now);
+      IssuesImportSql.updateBody(sql, number, is, 0);
+    }
+    // A comment's links are written from its own folder, or from its issue's file.
+    const folder = path.replace(/\.md$/, "/comment.md");
+    for (const c of IssuesImportSql.selectLinking(sql, number)) {
+      const said = linked(context, path, linked(context, folder, c.body));
+      if (said === c.body) continue;
+      const thing = "comment/" + String(c.id);
+      IssuesOps.keep(access, null, thing, c.body, "links", now);
+      IssuesImportSql.updateCommentBody(sql, c.id, said);
+    }
+    ReplicationOps.recordReview(context, number, now);
+  });
+}
 
 /** Someone credited by a commit, as the versions table names who made a change; no act of theirs here. */
 const actingAs = (actor: Repo.Actor): Issues.Acting =>
@@ -1134,7 +1188,7 @@ async function update(
       list(front[keys.state.key])[0] === keys.state.closed;
     const closes = closedIn(is);
     if (closes !== closedIn(was) && closes !== (issue.state === "closed")) {
-      IssuesSql.updateIssue(sql, {
+      IssuesSql.update(sql, {
         number,
         state: closes ? "closed" : "open",
         stateReason: closes ? "completed" : "reopened",
@@ -1157,7 +1211,7 @@ async function update(
     const titled = titleIn(before) ?? issue.title;
     if (row.title !== titled && row.title !== issue.title) {
       if (issue.title === titled) {
-        IssuesSql.updateIssue(sql, {
+        IssuesSql.update(sql, {
           number,
           title: row.title,
           updatedAt: when,
@@ -1212,7 +1266,7 @@ async function update(
           parent,
           IssuesImportSql.nextSubPosition(sql, parent),
         );
-      else if (parent !== issue.parent?.number)
+      else if (parent !== (issue.parent ?? undefined))
         conflicts.push({ field: "parent", sha: last.oid });
     }
 
@@ -1240,16 +1294,20 @@ async function update(
     }
 
     // The text walks on only from the text the import left: one edited on the issue since stands.
-    const asImported = [titled, issue.title].some(
-      (t) => without(walk.peeled, bodyOf(before, t)) === issue.body.trim(),
-    );
-    const walks = at > 0 && asImported;
-    if (at > 0 && !asImported && own.slice(0, at).length > 0)
+    const stands = linked(context, path, issue.body.trim());
+    const asImported = [titled, issue.title]
+      .map((t) => without(walk.peeled, bodyOf(before, t)))
+      .find((text) => linked(context, path, text) === stands);
+    const walks = at > 0 && asImported !== undefined;
+    if (at > 0 && asImported === undefined)
       conflicts.push({ field: "body", sha: last.oid });
+    // The walk compares the file's own words: its links are references again once it's done.
+    if (walks && asImported !== issue.body)
+      IssuesImportSql.updateBody(sql, number, asImported, 0);
     IssuesImportSql.updateTip(sql, number, walks ? base.oid : last.oid, tip);
     if (walks)
       IssuesImportSql.updateWalk(sql, number, base.oid, false, walk.peeled);
-    audit(access, number, "updated", last.oid, mapping, credited);
+    audit(access, number, "updated", last.oid, mapping, credited, conflicts);
     return {
       outcome: walks ? ("walked" as const) : ("updated" as const),
       conflicts,
@@ -1287,7 +1345,7 @@ const labelOf = (
   context: Repo.Context,
   name: string,
   now: number,
-): Issues.Label =>
+): Issues.LabelVal =>
   IssuesSql.selectLabelByName(context.sql, context.entity.repoId, name) ??
   IssuesSql.insertLabel(
     context.sql,
@@ -1427,6 +1485,7 @@ function audit(
   sha: string,
   mapping: Mapping | undefined,
   credited: readonly Credited[],
+  conflicts: readonly Conflict[] = [],
 ): void {
   const count = (k: IssuesImportSql.Credit) =>
     credited.filter((c) => c.credit === k).length;
@@ -1448,9 +1507,12 @@ function audit(
         placeholder: count("placeholder"),
         ghost: count("ghost"),
       },
+      ...(conflicts.length === 0
+        ? {}
+        : { conflicts: conflicts.map((c) => c.field) }),
     },
   });
 }
 
-export type { Imported };
+export type { Conflict, Imported };
 export { MAX_IMPORT_COMMITS, MAX_IMPORT_COMMENTS, bodyOf, importIssue };
