@@ -66,6 +66,9 @@ const DETAIL: Session.Detail = {
   renewedBy: null,
 };
 
+/** A computer's name auth doesn't know: a start on it is refused. */
+const NO_SUCH_RUNNER = "nobody's laptop";
+
 /** auth's session routes, each answered as for SESSION. */
 function sessionAccount(s: Sent): Answer | undefined {
   const path = s.path.split("?")[0];
@@ -84,6 +87,14 @@ function sessionAccount(s: Sent): Answer | undefined {
   // A start recorded, its guide and job still to do (202); asked again with message "again", the
   // session it started (200).
   if (path === "/session" && s.method === "POST") {
+    if (Reflect.get(Object(s.body), "runner") === NO_SUCH_RUNNER)
+      return {
+        status: 422,
+        body: {
+          type: "no-runner",
+          message: "There's no runner of this agent's owner by that id or name",
+        },
+      };
     const again =
       typeof s.body === "object" &&
       s.body !== null &&
@@ -177,4 +188,4 @@ function sessionAccount(s: Sent): Answer | undefined {
   return undefined;
 }
 
-export { DETAIL, SESSION, VIEW, sessionAccount };
+export { DETAIL, NO_SUCH_RUNNER, SESSION, VIEW, sessionAccount };
