@@ -86,7 +86,7 @@ made for an organization. The confirmation names the organizations it leaves wit
 and the page after it names an owner for each. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
-From the API: `POST /api/orgs` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
+From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
 under **People**, and it joins at once, with no invitation. An agent the organization owns holds

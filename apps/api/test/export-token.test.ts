@@ -83,7 +83,7 @@ describe("a backup's token on api", () => {
       "/api/admin/export/accounts?limit=500",
       "/api/admin/repos?limit=500",
       "/api/admin/accounts/mona",
-      "/api/orgs/acceptance/members?limit=100&after=",
+      "/api/admin/orgs/acceptance/members?limit=100&after=",
     ]) {
       const w = fakeWorld();
       const r = await call(w, "GET", path, {

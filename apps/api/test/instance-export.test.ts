@@ -62,15 +62,6 @@ describe("the scheduled backup's reads", () => {
         "/api/admin/orgs/acceptance/teams/core/members?limit=100&after=",
         "/api/admin/orgs/:org/teams/:slug/members",
       ],
-      [
-        "/api/orgs/acceptance/members?limit=100&after=",
-        "/api/orgs/:org/members",
-      ],
-      ["/api/orgs/acceptance/teams?limit=100&after=", "/api/orgs/:org/teams"],
-      [
-        "/api/orgs/acceptance/teams/core/members?limit=100&after=",
-        "/api/orgs/:org/teams/:slug/members",
-      ],
     ] as const;
     for (const [path, route] of reads) {
       const w = fakeWorld();
@@ -216,7 +207,6 @@ describe("the scheduled backup's reads", () => {
       ["POST", `/api/admin/projects/7/restore/${ID}/commit`],
       ["GET", "/api/admin/projects/7%2F8/export/x"],
       ["PUT", "/api/admin/signin"],
-      ["POST", "/api/orgs/acceptance/teams"],
       ["POST", "/api/admin/orgs"],
       ["POST", "/api/admin/orgs/acceptance/teams"],
       ["PUT", "/api/admin/orgs/acceptance/teams/core/members/mona"],
