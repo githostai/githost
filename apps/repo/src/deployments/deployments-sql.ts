@@ -4,7 +4,6 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/deployments/0001-deployments.sql";
 import type { Migration } from "@githost/lib/migrate";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Deployments from "./deployments.ts";
 
 const deploymentsMigrations: readonly Migration[] = [
@@ -510,7 +509,6 @@ function unmetContexts(
   only: readonly string[] | undefined,
   limit: number,
 ): { readonly context: string; readonly state: "failure" | "pending" }[] {
-  const code = ProvenanceSql.codeOf(sql, oid);
   const rows = sql
     .exec<{ context: string; rank: number }>(
       "SELECT context, MIN(rank) AS rank FROM (" +
@@ -518,7 +516,7 @@ function unmetContexts(
         "UNION ALL SELECT name AS context, rank FROM ci_check_latest WHERE head_oid = ?1" +
         ") WHERE (?2 IS NULL OR context IN (SELECT value FROM json_each(?2))) " +
         "GROUP BY context ORDER BY context",
-      code,
+      oid,
       only === undefined ? null : JSON.stringify(only),
     )
     .toArray();

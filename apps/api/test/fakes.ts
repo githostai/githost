@@ -1908,6 +1908,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerId: 1,
       ownerLogin: "acceptance",
       visibility: "public",
+      archived: false,
       createdAt: 1,
       description: "The pin",
       defaultBranch: "main",
@@ -2966,7 +2967,6 @@ const REPO_VIEW: Repo.View = {
   openPulls: 0,
   inside: false,
   record: false,
-  issueFiles: false,
   usage: null,
 };
 
@@ -3031,7 +3031,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
     include: [],
     exclude: [],
     branch: "project/{name}",
-    issues: "issues",
   },
   ref: "refs/heads/main",
   builtFrom: "a".repeat(40),
@@ -3062,7 +3061,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
   projectActivity: [],
   activityMore: false,
   workers: [],
-  issues: null,
 };
 
 /** The Repo's projects list: the root and one project below it, a page with more past it. */
@@ -3260,42 +3258,6 @@ async function fakeRepo(
     (s.path === "/record/projects" || s.path.startsWith("/record/projects?"))
   )
     return { status: 200, body: RECORD_PROJECTS };
-  // A project's schema and counts, as the Repo answers them; an unknown project's 404.
-  if (s.method === "GET" && s.path.startsWith("/record/schema"))
-    return s.path.includes("project=nowhere")
-      ? NOT_FOUND
-      : {
-          status: 200,
-          body: {
-            project: "",
-            source: "issues/schema.yaml",
-            text: "",
-            writeTo: "issues",
-            state: {
-              key: "state",
-              values: ["open", "closed"],
-              closed: "closed",
-            },
-            rank: "rank",
-            parent: "parent",
-            due: "due",
-            start: "start",
-            sums: [],
-            warnings: [],
-          } satisfies RecordPage.Schema,
-        };
-  if (s.method === "GET" && s.path.startsWith("/record/counts"))
-    return {
-      status: 200,
-      body: {
-        project: "web",
-        issues: 1,
-        keys: [],
-        keys_complete: true,
-        issues_complete: true,
-        pending: false,
-      } satisfies RecordPage.ValueCounts,
-    };
   if (s.method === "POST" && s.path === "/pulls")
     return { status: 201, body: COLLAB_FIXTURES.anAgentOpensAPull.answer };
   // An administrator's read of reclaim's state: what repo's route answers.

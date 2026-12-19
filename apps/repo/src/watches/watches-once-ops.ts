@@ -19,10 +19,7 @@ import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Notify from "../notify/notify.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
-import * as RecordSql from "../record/record-sql.ts";
 import type { Action } from "../repo/actions.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
 import * as WatchesOps from "./watches-ops.ts";
@@ -154,38 +151,12 @@ function commitStanding(access: Repo.ContextAccess, oid: Repo.Oid): Standing {
 const actor = (id: number | null, ownerId: number | null): Repo.Actor | null =>
   id === null ? null : { accountId: id, ownerId };
 
-/** An issue kept as a file (`path`): closed when its state, by its project's schema, is the closed one. */
-function fileStanding(
-  sql: Repo.Context["sql"],
-  number: number,
-  path: string,
-): Standing {
-  const row = RecordSql.selectListed(sql, path);
-  if (row === undefined) return undefined;
-  const keys = RecordOps.issueKeysOf(
-    sql,
-    row.project,
-    RecordOps.issuesFolderOf(sql),
-  );
-  // Written by the record pass, from the file's front matter.
-  const front = JSON.parse(row.front) as Record<string, unknown>;
-  const value = front[keys.state.key];
-  const state = Array.isArray(value) ? (value as unknown[])[0] : value;
-  if (state !== keys.state.closed)
-    return { waitsFor: "issue #" + String(number) + " to close" };
-  // Who closed it: a commit's author line names anyone, so nobody is named.
-  return { done: { what: "closed", how: "", by: null } };
-}
-
 function issueStanding(
   access: Repo.ContextAccess,
   kind: "issue" | "pull",
   number: number,
 ): Standing {
   const { sql } = access.context;
-  const file =
-    kind === "issue" ? IssuesSql.selectFilePath(sql, number) : undefined;
-  if (file !== undefined) return fileStanding(sql, number, file);
   const row = IssuesSql.selectRow(sql, number);
   if (row === undefined) return undefined;
   if (row.state !== "closed")
@@ -248,10 +219,6 @@ function requireThing(access: Repo.ContextAccess, thing: Watches.Thing): void {
       fail(404, "not-found", "no run " + id);
     return;
   }
-  if (IssuesSql.selectFilePath(sql, n) !== undefined) {
-    if (kind === "pull") fail(422, "invalid", "#" + id + " is an issue");
-    return;
-  }
   const row = IssuesSql.selectRow(sql, n);
   if (row === undefined)
     fail(404, "not-found", "no issue or pull request #" + id);
@@ -276,20 +243,10 @@ function putOnce(
 ): Watches.OnceAnswer {
   WatchesOps.checkId(watchId);
   const { context } = access;
-  // A commit that only adds an issue or a comment starts no builds: it waits on the code's under it.
-  const named = partsOf(asked.thing);
-  const ask =
-    named.kind === "commit"
-      ? {
-          ...asked,
-          thing:
-            `commit/${ProvenanceSql.codeOf(context.sql, named.id)}` as const,
-        }
-      : asked;
   const ref = { accountId: acting.actor.accountId, watchId };
   return context.storage.transactionSync(() => {
-    requireThing(access, ask.thing);
-    const standing = standingOf(access, ask.thing);
+    requireThing(access, asked.thing);
+    const standing = standingOf(access, asked.thing);
     if (standing !== undefined && "done" in standing) {
       WatchesOps.drop(access, ref, now);
       return { done: standing.done };
@@ -311,7 +268,7 @@ function putOnce(
     const expiresAt = now + Watches.ONCE_MS;
     const watch = WatchesOps.replace(
       access,
-      { ...ref, ref: null, paths: [], once: { ...ask, expiresAt } },
+      { ...ref, ref: null, paths: [], once: { ...asked, expiresAt } },
       now,
     );
     if (WatchesSql.armExpire(sql, expiresAt)) queueExpire(sql, expiresAt);
@@ -326,17 +283,6 @@ const queueExpire = (sql: Repo.Context["sql"], due: number): void => {
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
   );
 };
-
-/** An issue file's title, by its number. */
-function fileTitle(
-  sql: Repo.Context["sql"],
-  number: number,
-): string | undefined {
-  const path = IssuesSql.selectFilePath(sql, number);
-  return path === undefined
-    ? undefined
-    : RecordSql.selectListed(sql, path)?.title;
-}
 
 /** The thing as a notification's subject. Its title is githost's words, or an issue's own title. */
 function subjectOf(
@@ -364,10 +310,7 @@ function subjectOf(
   return {
     type: pull ? "PullRequest" : "Issue",
     number: Number(id),
-    title:
-      IssuesSql.selectRow(sql, Number(id))?.title ??
-      fileTitle(sql, Number(id)) ??
-      "#" + id,
+    title: IssuesSql.selectRow(sql, Number(id))?.title ?? "#" + id,
     url: repo + (pull ? "/pulls/" : "/issues/") + id,
   };
 }
