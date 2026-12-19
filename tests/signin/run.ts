@@ -584,7 +584,7 @@ try {
   }
 
   await check("a second claim, by anyone, does nothing", async () => {
-    const r = await api("GET", "/api/signin", undefined, undefined);
+    const r = await api("GET", "/api/instance", undefined, undefined);
     expect(r.body.claim === false, "claim still open");
     // The claim link says so (410). (Someone else's claim is checked below, once bob has joined.)
     const page = await req("GET", `/join/claim?code=${CLAIM}`);
