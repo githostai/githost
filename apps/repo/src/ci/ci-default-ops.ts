@@ -14,9 +14,6 @@
 // never runs (GitHub refuses that push): someone could have a job push one and so run as someone
 // else. A public repository nobody
 // touches for 60 days has its scheduled workflows disabled, and so does a new fork.
-//
-// Missing: an issue kept as a file starts nothing here, and no webhook hears of it either. Only the
-// record pass sees what changed in one, and it records an event only when there's someone to tell.
 import { isBuiltinBot } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
