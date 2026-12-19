@@ -1666,6 +1666,7 @@ function writeAccess(
         AccessSetOps.limitBelow(
           context,
           repoId,
+          accountId,
           path,
           { refs: stood?.refs ?? null, paths: stood?.paths ?? null },
           grant,

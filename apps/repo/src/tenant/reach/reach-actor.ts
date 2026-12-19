@@ -68,8 +68,8 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/limited": {
     kind: "must-not-be-lost",
-    why: "Queued with an agent's new branch or path limits, one page of the rows below it a message: lost, an agent it made would be free of them once it retires. The rows and the next page are one transaction, so a step that throws runs again.",
-    cost: 0,
+    why: "Queued with an agent's new branch or path limits, one page of the rows below it a message: lost, an agent it made would be free of them once it retires. The rows and the next page are one transaction, so a step that throws runs again. Before the first page it learns missing paths, as reach/withdrawn does.",
+    cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page, each read with its limits and written with its audit entry.
     rows: { read: 200, written: 420 },
   },
@@ -109,7 +109,7 @@ async function receiveReachMessage(
       await AccessSetOps.withdrawn(access.context, message, Date.now());
       return;
     case "reach/limited":
-      AccessSetOps.limited(access.context, message, Date.now());
+      await AccessSetOps.limited(access.context, message, Date.now());
       return;
     case "reach/made-copy":
       await AccessSetOps.copyStep(access.context, message, Date.now());

@@ -4,6 +4,8 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -117,7 +119,7 @@ async function granted(
 }
 
 /** An agent of the organization's, as auth's stream makes one, and what that queues run. */
-async function made(id: number, grant: Reach.AgentGrant): Promise<void> {
+async function made(id: number, grant: Reach.AgentGrant | null): Promise<void> {
   at.set(id, 1);
   await deliver({ kind: "account", id }, [
     {
@@ -152,22 +154,24 @@ const rows = (query: string): Promise<unknown[]> =>
 
 /** The queue run until no work on agents' rows is left. */
 async function drain(): Promise<void> {
-  for (let i = 0; i < 40; i++) {
-    const left = await runInDurableObject(
-      stub(),
-      async (instance: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
-        await instance.alarm();
-        return state.storage.sql
-          .exec(
-            "SELECT 1 FROM actor_queue WHERE type IN ('reach/withdrawn', 'reach/made-copy', 'reach/limited')",
-          )
-          .toArray().length;
-      },
-    );
-    if (left === 0) return;
-  }
+  for (let i = 0; i < 40; i++) if ((await turn()) === 0) return;
   throw new Error("the queue never emptied");
+}
+
+/** The queue run once, whatever its messages wait for: how much work on agents' rows is left. */
+function turn(): Promise<number> {
+  return runInDurableObject(
+    stub(),
+    async (instance: TenantDomain, state: DurableObjectState) => {
+      state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+      await instance.alarm();
+      return state.storage.sql
+        .exec(
+          "SELECT 1 FROM actor_queue WHERE type IN ('reach/withdrawn', 'reach/made-copy', 'reach/limited')",
+        )
+        .toArray().length;
+    },
+  );
 }
 
 interface Answer {
@@ -353,7 +357,68 @@ describe("an organization's agent's grant, replaced", () => {
   });
 });
 
+describe("an organization's agent's grant, cleared or first set", () => {
+  const base = async (to: Reach.Role | null): Promise<unknown> =>
+    ok(await owner(), "PUT", "/reach/base", { base: to });
+
+  it("cleared, leaves the base role where its rows followed the grant, and what was set by hand", async () => {
+    await base("read");
+    await made(MAKER, grantOf("all"));
+    await give(MAKER, R1, "maintain");
+    await granted(MAKER, null);
+    await drain();
+    expect(await role(MAKER, R1)).toBe("maintain");
+    expect(await role(MAKER, R2)).toBe("read");
+  });
+
+  it("cleared where it named repositories, the same", async () => {
+    await base("read");
+    await made(MAKER, grantOf([R1, R2]));
+    await give(MAKER, R1, "maintain");
+    await granted(MAKER, null);
+    await drain();
+    expect(await role(MAKER, R1)).toBe("maintain");
+    expect(await role(MAKER, R2)).toBe("read");
+  });
+
+  it("cleared where the base role is none, leaves only what was set by hand", async () => {
+    await base(null);
+    await made(MAKER, grantOf("all"));
+    await give(MAKER, R1, "maintain");
+    await granted(MAKER, null);
+    await drain();
+    expect(await role(MAKER, R1)).toBe("maintain");
+    expect(await role(MAKER, R2)).toBe(null);
+  });
+
+  it("first set, gives what it names, from a base role of read and of none", async () => {
+    for (const to of ["read", null] as const) {
+      await base(to);
+      const id = to === null ? CHILD + 1 : MAKER;
+      CHAINS.set(id, [PERSON]);
+      await made(id, null);
+      expect(await role(id, R1)).toBe(to);
+      await granted(id, grantOf([R1]));
+      await drain();
+      expect(await role(id, R1)).toBe("write");
+      expect(await role(id, R2)).toBe(null);
+    }
+  });
+});
+
 describe("all of, taken away", () => {
+  it("and given again to an agent below, reaches the repositories it had rows on", async () => {
+    await made(MAKER, grantOf("all"));
+    await made(CHILD, grantOf("all"));
+    await give(CHILD, R1, "read");
+    await all("DELETE", MAKER);
+    await drain();
+    expect(await role(CHILD, R1)).toBe(null);
+    await all("PUT", CHILD, "write");
+    expect(await role(CHILD, R1)).toBe("write");
+    expect(await role(CHILD, R2)).toBe("write");
+  });
+
   it("leaves the agent's own collaborator rows, before its cascade has run and after", async () => {
     await made(MAKER, grantOf("all"));
     await give(MAKER, R1, "write");
@@ -388,6 +453,35 @@ describe("branch limits set on the agent above", () => {
     expect(await limitsOf(CHILD, R2)).toEqual([{ role: "write", refs: null }]);
     expect((await answered(CHILD, R1, [PERSON])).refs).toMatchObject([
       { patterns: AGENT },
+    ]);
+  });
+
+  it("reach one below whose path wasn't known, and wait for the agent's own", async () => {
+    await made(MAKER, grantOf([R1]));
+    await made(CHILD, grantOf([R1]));
+    await runInDurableObject(
+      stub(),
+      (_: TenantDomain, state: DurableObjectState) => {
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, now: Date.now() },
+          () => {
+            state.storage.sql.exec("UPDATE access SET creator_path = NULL");
+          },
+        );
+        state.storage.sql.exec("UPDATE accounts SET chain = NULL");
+      },
+    );
+    await give(MAKER, R1, "write", AGENT);
+    // Neither this Tenant nor the directory knows their makers: the limits wait.
+    await turn();
+    expect(await limitsOf(CHILD, R1)).toEqual([{ role: "write", refs: null }]);
+    // Each one's next request says who they are.
+    await answered(CHILD, R1);
+    await answered(MAKER, R1);
+    await drain();
+    expect(await limitsOf(CHILD, R1)).toEqual([
+      { role: "write", refs: JSON.stringify(AGENT) },
     ]);
   });
 
