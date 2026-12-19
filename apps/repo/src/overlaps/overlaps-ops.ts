@@ -530,6 +530,22 @@ function requestMeasure(
   );
 }
 
+/**
+ * Whether the sweep has a branch to look at: one that isn't the default, the queue's or a saved one.
+ * The first OTHERS_READ branches by name; past them, yes.
+ */
+function othersOpen(context: Repo.Context): boolean {
+  const refs = RefsSql.selectMany(context.sql, {
+    prefix: HEADS,
+    after: "",
+    limit: OTHERS_READ,
+  });
+  return (
+    refs.length === OTHERS_READ ||
+    refs.some((r) => pushedBranch(context, r.name))
+  );
+}
+
 /** Queue the sweep from the first branch (coalesced). */
 function requestSweep(context: Repo.Context, now: number): void {
   QueueSql.ensure(
@@ -584,7 +600,7 @@ function refMoved(
   const ref = command.name;
   if (ref === HEADS + context.entity.defaultBranch) {
     if (command.new === ZERO_OID) return;
-    requestSweep(context, now);
+    if (othersOpen(context)) requestSweep(context, now);
     // A merge's write doesn't say what it changed: pullMerged tells of those.
     const changed = command.changed ?? null;
     if (changed !== null) {
@@ -638,6 +654,8 @@ function refMoved(
 
 /** Shared paths a feed row names at most; pathsTotal says how many there were. */
 const FOUND_PATHS = 20;
+/** Branches read to say whether the sweep has any to look at: the default, and a few it passes over. */
+const OTHERS_READ = 4;
 
 /**
  * The feed's row for a push that newly overlaps others' open work (overlap.found): one per push,
