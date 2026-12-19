@@ -392,6 +392,25 @@ export async function seed({
       { role: "member" },
       hal.token,
     );
+  // uporg's own agent, retired while still a member and on the team: both lists go on naming it, and a
+  // backup has nobody to give its place back to.
+  const oldHand = "uporg%2Fold-hand";
+  await api(
+    "POST",
+    "/api/v3/orgs/uporg/agents",
+    { name: "old-hand" },
+    hal.token,
+  );
+  await api("PUT", `/api/admin/orgs/uporg/members/${oldHand}`, {
+    role: "member",
+  });
+  await api(
+    "PUT",
+    `/api/v3/orgs/uporg/teams/core/memberships/${oldHand}`,
+    { role: "member" },
+    hal.token,
+  );
+  await api("POST", `/api/v3/users/${oldHand}/retire`, {}, hal.token);
   m.org = {
     login: "uporg",
     owners: ["hal"],

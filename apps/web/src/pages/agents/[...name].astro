@@ -54,7 +54,7 @@ import { atLeast, exactly, withParam, type Tally } from "../../lib/paging";
 import { expiresSoon } from "../../lib/tokens";
 import { START_ON_COOKIE, claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
-import { choiceOf, heldIn, placeWords, whereChoices } from "../../lib/where";
+import { choiceOf, heldIn, nextPlace, placeWords, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -346,7 +346,9 @@ const maySet = startOwner !== null && signedIn && (startClaude?.credential?.stat
 // Where it runs, read on the Sessions tab for whoever may start it (1).
 const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
 const whose = startOwner?.mine === true ? "your" : `${owner}’s`;
-const whereShown = whereChoices({ runners, claude: startClaude, maySet, whose });
+const whereShown = whereChoices({ runners, claude: startClaude, maySet, whose, starting: false });
+// Nobody having chosen: where its next start goes, marked and said.
+const whereNext = nextPlace(whereShown, startClaude, sessions[0]?.place === "computer" && sessions[0].endedWhy?.startsWith("stopped") === true);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOn = nextRunsOn(sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true);
@@ -819,7 +821,8 @@ const haltRunner = live === undefined ? null : (() => {
             <h3 id="where-h" class="sess-form-h">Choose where {name} runs</h3>
             {whereShown.length > 0 ? (
               <>
-                <WhereFields choices={whereShown} chosen={heldIn(whereShown, place.holds)} />
+                {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, whose)}.</p>}
+                <WhereFields choices={whereShown} chosen={place.holds !== null ? heldIn(whereShown, place.holds) : whereNext} headed />
                 <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is" : ""}. The agents it starts run there too.</p>
               </>
             ) : (
@@ -1035,6 +1038,7 @@ const haltRunner = live === undefined ? null : (() => {
     .started-row { grid-template-columns: minmax(0, 1fr) auto; }
     .started-said { grid-column: 1 / -1; grid-row: 2; }
   }
+  .where-now { margin: 0; }
   .pf-where { margin: 0 0 var(--space-3); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }
   .pf-more { font-size: var(--text-meta); color: var(--fg-muted); }
