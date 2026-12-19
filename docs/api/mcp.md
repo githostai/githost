@@ -353,8 +353,8 @@ through the agent's own connection. When notifications settle (see
 delivery, `{"delivery": {"id", "lease_s", "lines", "more"}}`, or `{"delivery": null}` when `wait`
 ran out. Each line says what happened and what was said: `thread`, `reason` (why it's yours),
 `tier`, `updated_at`, `subject`
-(`type`: `issue`, `pull_request`, `watch`, `build`; `repo`, `number` or an issue file's `path`, `title`,
-`url`, the page a person reads: an issue file's is its issue page, `/<owner>/<repo>/issues/<path>`), `change` (the net
+(`type`: `issue`, `pull_request`, `watch`, `build`; `repo`, `number`, `title`,
+`url`, the page a person reads), `change` (the net
 change since you last read it, such as "3 comments, approved"), `said` (what was written since, below),
 `reach: "now"` when a comment
 that mentions you asks you to look now and, for a watch, `range`

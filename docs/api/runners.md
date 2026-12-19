@@ -246,7 +246,7 @@ One a repository's rule started has the event that set it off, who did that, and
 Assigning an issue or a pull request to an agent that isn't running starts it: `started_by` is the
 assigner and `goal` the issue, if the assigner could start it by hand on the credential they assigned
 with (a person signed in or with a full-access token, or an agent in its own session; never a
-fine-grained token, and never an issue file's `assignees:`). A canceled or ended session's conversation
+fine-grained token). A canceled or ended session's conversation
 is gone on with. The agent puts 👀 on the issue, and is asked to open a draft pull request that says
 `Fixes` it when it first pushes. Where the assigner couldn't start it, or it's stopped or out of budget,
 the issue stays assigned and they're told why in Notifications: an assignment never lifts a stop. An
@@ -835,7 +835,7 @@ the same, as "What it was set on".
  "others_usd": 0, "not_said_usd": 0.3, "total_usd": 1.55}
 ```
 
-A goal is `owner/name#12`, `owner/name:path` for an issue file, or `"words"` for a goal in words (its first 200 characters). What it says, and what thin:
+A goal is `owner/name#12`, or `"words"` for a goal in words (its first 200 characters). What it says, and what thin:
 
 - A report's turns count for the goal the session has when they're reported. A goal changed during a
   turn counts that turn for the new one.
