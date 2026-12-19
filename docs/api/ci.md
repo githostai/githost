@@ -62,6 +62,7 @@ statuses too.
 - `GET …/actions/secrets/public-key` → `{"key_id", "key"}`: the repository's X25519 public key (base64), made on first use.
 - `PUT …/actions/secrets/:name` `{"encrypted_value", "key_id"}` (GitHub's: the value sealed to that key with libsodium's `crypto_box_seal`, base64, as `gh secret set` and Octokit do) or **`{"value": "…"}`** (ours, plain over HTTPS) → 201 created, 204 updated. 422 for a stale `key_id` or a box that doesn't open. Names are letters, digits and `_`, upper-cased, not starting with `GITHUB_`; values up to 48 KiB; at most 100 per repository.
 - `DELETE …/actions/secrets/:name` → 204.
+- `/orgs/:org/actions/secrets` takes the same, from the organization's owners, as GitHub's does: `visibility` (`all`, `private` or `selected`) and `selected_repository_ids` say which repositories' jobs get a secret, and `…/:name/repositories` reads and changes the selected ones. A repository's own secret of the same name wins.
 - No endpoint ever returns a value. Values go only to the runner, which masks them in every log line.
 
 ### Check runs and suites
@@ -80,7 +81,7 @@ statuses too.
 
 ### Commit statuses
 
-- `POST …/statuses/:sha` `{"state": "error|failure|pending|success", "target_url"?, "description"?, "context"? = "default"}` → 201 status `{id, state, description, target_url, context, created_at, updated_at, creator}` (an agent's `creator` carries `agent_owner`). At most 1000 per commit.
+- `POST …/statuses/:sha` `{"state": "error|failure|pending|success", "target_url"?, "description"?, "context"? = "default"}` → 201 status `{id, state, description, target_url, context, created_at, updated_at, creator}` (an agent's `creator` carries `agent_owner`). At most 1000 per commit. `target_url`, like a check run's `details_url`, is an `http:` or `https:` address; any other is a 422.
 - `GET …/commits/:ref/statuses` → `[status]`: every status posted, newest first.
 - `GET …/commits/:ref/status` → `{"state", "statuses", "sha", "total_count", …}`: the newest status per context; `state` is `failure` if any is `error` or `failure`, `pending` if any is pending or there are none, else `success`.
 - **Ours:** `GET …/commits/{ref}/rollup?per_page=<n>` → `{"sha", "check_runs_total", "statuses_total", "check_counts": [{"status", "conclusion", "count"}], "status_counts": [{"state", "count"}], "check_runs", "statuses"}`: one commit's checks rolled up, as GraphQL's `statusCheckRollup` reads them. The counts cover every latest check run (as the check-runs list with `filter=latest` gives them) and every context's latest status, whatever their number. `check_runs` and `statuses` are one page of the commit's contexts (`per_page`, at most 100, in all): the check runs by name, then the statuses by context. The `Link` header has the next page. One Repo DO call.

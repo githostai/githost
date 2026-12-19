@@ -14,6 +14,8 @@
 // staged rows put in by column name. The aspects that own no exported table (the actor queue,
 // replication's outbox, stored, the export's own) aren't touched: they hold this repository's work in
 // flight. The repository's row keeps this repository's identity and takes the export's settings.
+import * as EventsSql from "../events/events-sql.ts";
+import { SLOTS } from "../replication/replication-ops.ts";
 import type {
   DurableObjectStorage,
   SqlStorage,
@@ -26,7 +28,11 @@ import { PEOPLE, SEQUENCES, type IdKind } from "./export.ts";
 /** What a restore keeps of the manifest the client sent: what it checks and what it moves. */
 interface RestoreManifest {
   readonly format: number;
-  readonly repo: { readonly id: number; readonly full_name: string };
+  readonly repo: {
+    readonly id: number;
+    readonly full_name: string;
+    readonly visibility: string | null;
+  };
   readonly migrations: readonly string[];
   readonly tables: readonly {
     readonly name: string;
@@ -133,7 +139,11 @@ function restorable(v: unknown, format: number): RestoreManifest | string {
   }
   return {
     format,
-    repo: { id: repo.id, full_name: repo.full_name },
+    repo: {
+      id: repo.id,
+      full_name: repo.full_name,
+      visibility: typeof repo.visibility === "string" ? repo.visibility : null,
+    },
     migrations: v.migrations,
     tables: kept,
     packs: keptPacks,
@@ -144,7 +154,7 @@ function restorable(v: unknown, format: number): RestoreManifest | string {
 const keyOf = (x: Migration): string => x.aspect + "/" + String(x.version);
 
 /** The exported tables a restore puts rows in: all but the export's own. */
-const restoredTables = (m: RestoreManifest): string[] =>
+const restoredTables = (m: Pick<RestoreManifest, "tables">): string[] =>
   m.tables.map((t) => t.name).filter((t) => t !== PEOPLE && t !== SEQUENCES);
 
 /**
@@ -155,6 +165,19 @@ const restoredTables = (m: RestoreManifest): string[] =>
 function refusal(
   sql: SqlStorage,
   m: RestoreManifest,
+  list: readonly Migration[],
+): string | undefined {
+  const version = versionRefusal(m, list);
+  if (version !== undefined) return version;
+  for (const t of ["refs", "packs", "issues", "releases"])
+    if (sql.exec(`SELECT 1 FROM ${q(t)} LIMIT 1`).toArray().length > 0)
+      return "a restore needs an empty repository; this one has " + t;
+  return undefined;
+}
+
+/** Why no object of this githost's migrations can take an export of `m`'s, or undefined. */
+function versionRefusal(
+  m: Pick<RestoreManifest, "migrations" | "tables">,
   list: readonly Migration[],
 ): string | undefined {
   const known = new Set(list.map(keyOf));
@@ -183,9 +206,6 @@ function refusal(
         ": no githost wrote it"
       );
   }
-  for (const t of ["refs", "packs", "issues", "releases"])
-    if (sql.exec(`SELECT 1 FROM ${q(t)} LIMIT 1`).toArray().length > 0)
-      return "a restore needs an empty repository; this one has " + t;
   return undefined;
 }
 
@@ -430,53 +450,29 @@ function changers(
   return out;
 }
 
-/**
- * Make the staged rows the repository's: the caller's transaction (nested transactions are
- * savepoints). Returns the rows restored. Each rebuilt aspect is made at the export's migrations,
- * takes its rows, and is then brought up to this githost's (refusal() checked the export's are a run
- * of each one's first). Throws on an exported table no migration makes, or that doesn't exist at the
- * export's versions: a bug, or an aspect removed without keeping its list (retired-migrations.ts),
- * and restoring the rest quietly would be worse.
- */
-function commit(
-  storage: DurableObjectStorage,
-  m: RestoreManifest,
-  targetKey: string,
-  list: readonly Migration[],
-): number {
-  const sql = storage.sql;
-  const tables = restoredTables(m);
-  const owner = owners(list);
-  const rebuilt = new Set<string>();
-  for (const t of tables) {
-    const a = owner.get(t);
-    if (a === undefined)
-      throw new Error(`restore: no migration makes table ${t}`);
-    rebuilt.add(a);
+/** The staged rows in the order they came, read a batch at a time: a whole export's are more than an object's memory. */
+function* stagedRows(
+  sql: SqlStorage,
+): Generator<{ tbl: string; cols: string; row: string }> {
+  for (let after = 0; ;) {
+    const batch = sql
+      .exec<{ seq: number; tbl: string; cols: string; row: string }>(
+        "SELECT seq, tbl, cols, row FROM _r_rows WHERE seq > ? ORDER BY seq LIMIT 500",
+        after,
+      )
+      .toArray();
+    yield* batch;
+    const last = batch.at(-1);
+    if (last === undefined) return;
+    after = last.seq;
   }
-  for (const a of changers(list, owner, rebuilt)) rebuilt.add(a);
-  // What stays this repository's: its identity, and its events' numbering.
-  const [identity] = sql
-    .exec<Record<string, SqlStorageValue>>("SELECT * FROM repo")
-    .toArray();
-  const lastEvent =
-    sql
-      .exec<{ s: number | null }>("SELECT MAX(seq) AS s FROM repo_events")
-      .one().s ?? 0;
-  // The rebuilt aspects' tables, newest first (a table made later may name an earlier one).
-  for (const t of [...owner.keys()].reverse())
-    if (rebuilt.has(owner.get(t) ?? ""))
-      sql.exec(`DROP TABLE IF EXISTS ${q(t)}`);
-  sql.exec(
-    "DELETE FROM _migrations WHERE aspect IN (SELECT value FROM json_each(?))",
-    JSON.stringify([...rebuilt]),
-  );
-  // The rebuilt aspects as the export's githost had them: its migrations of them, in this list's order.
-  const had = new Set(m.migrations);
-  applyAspectMigrations(
-    storage,
-    list.filter((x) => rebuilt.has(x.aspect) && had.has(keyOf(x))),
-  );
+}
+
+/**
+ * Put the staged rows into `tables`, by column name, and the counters of their ids: the caller's
+ * transaction. Returns how many. Throws for a table that doesn't exist at the migrations applied.
+ */
+function putRows(sql: SqlStorage, tables: readonly string[]): number {
   const have = new Map<string, Set<string>>();
   for (const t of tables) {
     const cols = columnsOf(sql, t);
@@ -490,11 +486,7 @@ function commit(
   // references (an asset before its release). References are checked once all are in: selectDangling.
   sql.exec("PRAGMA defer_foreign_keys = ON");
   let n = 0;
-  for (const r of sql
-    .exec<{ tbl: string; cols: string; row: string }>(
-      "SELECT tbl, cols, row FROM _r_rows ORDER BY seq",
-    )
-    .toArray()) {
+  for (const r of stagedRows(sql)) {
     const cols: unknown = JSON.parse(r.cols);
     const vals: unknown = JSON.parse(r.row);
     if (!isStrings(cols) || !isValues(vals)) continue;
@@ -528,6 +520,54 @@ function commit(
     );
     n++;
   }
+  return n;
+}
+
+/**
+ * Make the staged rows the repository's: the caller's transaction (nested transactions are
+ * savepoints). Returns the rows restored. Each rebuilt aspect is made at the export's migrations,
+ * takes its rows, and is then brought up to this githost's (refusal() checked the export's are a run
+ * of each one's first). Throws on an exported table no migration makes, or that doesn't exist at the
+ * export's versions: a bug, or an aspect removed without keeping its list (retired-migrations.ts),
+ * and restoring the rest quietly would be worse.
+ */
+function commit(
+  storage: DurableObjectStorage,
+  m: RestoreManifest,
+  targetKey: string,
+  list: readonly Migration[],
+): number {
+  const sql = storage.sql;
+  const tables = restoredTables(m);
+  const owner = owners(list);
+  const rebuilt = new Set<string>();
+  for (const t of tables) {
+    const a = owner.get(t);
+    if (a === undefined)
+      throw new Error(`restore: no migration makes table ${t}`);
+    rebuilt.add(a);
+  }
+  for (const a of changers(list, owner, rebuilt)) rebuilt.add(a);
+  // What stays this repository's: its identity, and its events' numbering.
+  const [identity] = sql
+    .exec<Record<string, SqlStorageValue>>("SELECT * FROM repo")
+    .toArray();
+  const lastEvent = EventsSql.nextSeq(sql) - 1;
+  // The rebuilt aspects' tables, newest first (a table made later may name an earlier one).
+  for (const t of [...owner.keys()].reverse())
+    if (rebuilt.has(owner.get(t) ?? ""))
+      sql.exec(`DROP TABLE IF EXISTS ${q(t)}`);
+  sql.exec(
+    "DELETE FROM _migrations WHERE aspect IN (SELECT value FROM json_each(?))",
+    JSON.stringify([...rebuilt]),
+  );
+  // The rebuilt aspects as the export's githost had them: its migrations of them, in this list's order.
+  const had = new Set(m.migrations);
+  applyAspectMigrations(
+    storage,
+    list.filter((x) => rebuilt.has(x.aspect) && had.has(keyOf(x))),
+  );
+  const n = putRows(sql, tables);
   // Up to this githost's, as the object would have come on its next start had it never left.
   applyAspectMigrations(
     storage,
@@ -561,6 +601,13 @@ function commit(
   sql.exec(
     "INSERT INTO sqlite_sequence (name, seq) SELECT 'repo_events', ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'repo_events')",
     lastEvent,
+  );
+  // The restored events were never this repository's to send: its fan-out starts past them.
+  sql.exec(
+    "INSERT INTO stream_fanout (id, done) SELECT 1, COALESCE(MAX(seq), 0) * ? + ? - 1 FROM repo_events WHERE true " +
+      "ON CONFLICT (id) DO UPDATE SET done = MAX(done, excluded.done)",
+    SLOTS,
+    SLOTS,
   );
   // Packs under this repository's key, as the objects were uploaded.
   const rekey = (k: string): string => targetKey + k.slice(k.indexOf("/"));
@@ -599,6 +646,44 @@ function selectDangling(sql: SqlStorage): string | undefined {
     ?.table;
 }
 
+/** How far back publishable looks for the restore: its read stays bounded however long the log is. */
+const PUBLISH_WITHIN = 1_000;
+
+/**
+ * Whether a restore made this repository, for an administrator, rather than its owner: read before the
+ * commit, which puts the export's log in place of its own.
+ */
+function madeByRestore(sql: SqlStorage): boolean {
+  const first = sql
+    .exec<{ type: string; restored: number }>(
+      "SELECT type, json_extract(payload, '$.restore') IS 1 AS restored FROM repo_events WHERE type != 'stream.put' ORDER BY seq LIMIT 1",
+    )
+    .toArray()[0];
+  return first?.type === "repo.created" && first.restored === 1;
+}
+
+/**
+ * Whether a restore brought this repository from a backup that had it public, and nobody has acted in
+ * it since: what someone adds to a private repository stays private until they say otherwise. A push
+ * or a release counts whoever made it, since a caller with no account is recorded as no one. The
+ * restore's own later steps (its collaborators, its teams, its wiki) record nothing here. Past
+ * PUBLISH_WITHIN events it isn't.
+ */
+function publishable(sql: SqlStorage): boolean {
+  const last = sql
+    .exec<{ restored: number; was: string | null }>(
+      "SELECT type = 'repo.edited' AND json_extract(payload, '$.restore') IS 1 AS restored, " +
+        "json_extract(payload, '$.visibilityWas') AS was FROM repo_events " +
+        "WHERE seq > (SELECT MAX(seq) FROM repo_events) - ? AND (actor_id IS NOT NULL OR " +
+        "type IN ('repo.transferred', 'refs.pushed') OR type LIKE 'releases.%' OR (type = 'repo.edited' AND " +
+        "(json_extract(payload, '$.restore') IS 1 OR " +
+        "json_extract(payload, '$.visibilityFrom') IS NOT NULL))) ORDER BY seq DESC LIMIT 1",
+      PUBLISH_WITHIN,
+    )
+    .toArray()[0];
+  return last?.restored === 1 && last.was === "public";
+}
+
 /** The applied migrations, for a restore's refusal check. */
 const applied = (sql: SqlStorage): Set<string> => appliedMigrations(sql);
 
@@ -613,9 +698,14 @@ export {
   insertPeople,
   insertRows,
   insertUpload,
+  madeByRestore,
   owners,
+  publishable,
+  putRows,
   refusal,
   restorable,
+  restoredTables,
+  versionRefusal,
   select,
   selectBytes,
   selectDangling,

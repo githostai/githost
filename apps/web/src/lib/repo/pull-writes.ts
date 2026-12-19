@@ -49,6 +49,28 @@ const lineOf = (c: LineComment): PullsClient.WireLineComment => {
   };
 };
 
+/**
+ * An update of the head branch that repo refused, said for the reader: what stood in the way, that
+ * nothing changed, and what to do. Any other refusal (a protected branch, a push hook) as it came.
+ */
+function updateRefused(e: unknown, method: "merge" | "rebase"): never {
+  if (!(e instanceof HttpError)) throw e;
+  const say = (message: string): never => {
+    throw new HttpError({ status: e.status, type: e.type, message });
+  };
+  if (/^merge conflict/.test(e.message))
+    return say(
+      method === "rebase"
+        ? "The branch wasn't changed: its commits conflict with the base branch when they're replayed on it. Try a merge commit, or rebase it yourself and push"
+        : "The branch wasn't changed: it conflicts with the base branch. Merge or rebase it yourself, resolve the conflicts and push",
+    );
+  if (e.status === 409 || /^expected head sha/.test(e.message))
+    return say(
+      "The branch wasn't changed: someone pushed to it while you were looking. Look at the new commits, then update it",
+    );
+  throw e;
+}
+
 /** A line comment refused because the head moved since its diff was read, said for the reader. */
 function headMoved(e: unknown): never {
   if (e instanceof HttpError && e.status === 409)
@@ -169,10 +191,10 @@ export function repoPullWrites(
       );
     },
     // One draft comment of the viewer's pending review, by its id (pendingOf).
-    editPending: async (comment, body) => {
+    editPending: async (comment, body, was) => {
       const id = idOf(comment, "comment");
       await onRepo(s, "repo pending comment edit", (a) =>
-        PullsClient.editPendingComment(a, repoId, number, id, body),
+        PullsClient.editLineComment(a, repoId, id, body, was),
       );
     },
     deletePending: async (comment) => {
@@ -203,10 +225,10 @@ export function repoPullWrites(
       );
       return { id: out.commentId };
     },
-    editLine: async (comment, body) => {
+    editLine: async (comment, body, was) => {
       const id = idOf(comment, "comment");
       await onRepo(s, "repo line comment edit", (a) =>
-        PullsClient.editLineComment(a, repoId, id, body),
+        PullsClient.editLineComment(a, repoId, id, body, was),
       );
     },
     deleteLine: async (comment) => {
@@ -215,10 +237,10 @@ export function repoPullWrites(
         PullsClient.deleteLineComment(a, repoId, id),
       );
     },
-    editReview: async (review, body) => {
+    editReview: async (review, body, was) => {
       const id = idOf(review, "review");
       await onRepo(s, "repo review edit", (a) =>
-        PullsClient.editReview(a, repoId, number, id, body),
+        PullsClient.editReview(a, repoId, number, id, body, was),
       );
     },
     // One review comment's suggestion, committed onto the head branch as the viewer.
@@ -238,6 +260,7 @@ export function repoPullWrites(
             ...(m.title !== undefined ? { commitTitle: m.title } : {}),
             ...(m.message !== undefined ? { commitMessage: m.message } : {}),
             ...(sha !== undefined ? { sha } : {}),
+            bypass: m.bypass,
           }),
         );
         return { sha: out.oid };
@@ -297,6 +320,15 @@ export function repoPullWrites(
       await onRepo(s, "repo pull draft", (a) =>
         PullsClient.edit(a, repoId, number, { draft }),
       );
+    },
+    updateBranch: async ({ method, head }) => {
+      const expected = sha40(head);
+      await onRepo(s, "repo update branch", (a) =>
+        MergeClient.updateBranch(a, repoId, number, {
+          method,
+          ...(expected !== undefined ? { expected } : {}),
+        }),
+      ).catch((e: unknown) => updateRefused(e, method));
     },
     dequeue: async (queued) => {
       if (queued)

@@ -694,6 +694,8 @@ function selectJob(
  * the dispatch was made, which may have waited long before its run was.
  */
 interface LiveJob {
+  /** What started its run, in GitHub's names: `schedule` goes on after its agent retires. */
+  readonly event: string;
   readonly triggeringActor: Repo.Actor;
   readonly setGoingAt: number;
 }
@@ -711,8 +713,13 @@ function jobLive(
   attempt: number,
 ): LiveJob | undefined {
   const row = sql
-    .exec<{ id: number; ownerId: number | null; setGoingAt: number }>(
-      "SELECT r.triggering_actor_id AS id, r.triggering_actor_owner_id AS ownerId, " +
+    .exec<{
+      event: string;
+      id: number;
+      ownerId: number | null;
+      setGoingAt: number;
+    }>(
+      "SELECT r.event AS event, r.triggering_actor_id AS id, r.triggering_actor_owner_id AS ownerId, " +
         "COALESCE((SELECT d.created_at FROM ci_registrations g JOIN ci_dispatches d " +
         "ON d.dispatch_id = g.dispatch_id WHERE g.run_id = r.run_id AND g.attempt = r.attempt), " +
         "r.started_at) AS setGoingAt FROM ci_checks c JOIN ci_runs r ON r.run_id = c.run_id " +
@@ -727,6 +734,7 @@ function jobLive(
   return row === undefined
     ? undefined
     : {
+        event: row.event,
         triggeringActor: { accountId: row.id, ownerId: row.ownerId },
         setGoingAt: row.setGoingAt,
       };
@@ -771,8 +779,10 @@ interface JobUpdate {
   readonly steps: readonly Ci.Step[];
   readonly startedAt: number | null;
   readonly completedAt: number | null;
-  /** The check run's title and summary, when the Repo says why it ended (a job's runner never does). */
+  /** The check run's title and summary, when it ended for a cause (a job's runner writes none of its own). */
   readonly output?: { readonly title: string; readonly summary: string };
+  /** Why it ended, when its steps didn't decide it. */
+  readonly cause?: Ci.Cause | undefined;
 }
 
 /** A job's report, with its rank at its head kept, as CiSql.updateCheck keeps a check run's. */
@@ -786,7 +796,7 @@ function updateJob(
   sql.exec(
     "UPDATE ci_checks SET status = ?, conclusion = ?, steps = ?, started_at = ?, completed_at = ?, " +
       "output_title = coalesce(?, output_title), output_summary = coalesce(?, output_summary), " +
-      "version = version + 1, updated_at = ? WHERE check_id = ? AND kind = 'job'",
+      "cause = coalesce(?, cause), version = version + 1, updated_at = ? WHERE check_id = ? AND kind = 'job'",
     u.status,
     u.conclusion,
     JSON.stringify(u.steps),
@@ -794,6 +804,7 @@ function updateJob(
     u.completedAt,
     u.output?.title ?? null,
     u.output?.summary ?? null,
+    u.cause ?? null,
     now,
     before.checkId,
   );
@@ -990,6 +1001,55 @@ function carryJobLog(sql: SqlStorage, jobId: number, from: number): void {
   );
 }
 
+/** Keep whom a held run told that it waits for approval (CiDispatchOps.holdRun). */
+function setApprovers(
+  sql: SqlStorage,
+  runId: number,
+  approvers: readonly Repo.AccountId[],
+): void {
+  sql.exec(
+    "UPDATE ci_runs SET approvers = ? WHERE run_id = ?",
+    JSON.stringify(approvers),
+    runId,
+  );
+}
+
+/** Whom the run told that it waits for approval; none for one that never waited. */
+function selectApprovers(sql: SqlStorage, runId: number): Repo.AccountId[] {
+  const stored = sql
+    .exec<{ readonly approvers: string | null }>(
+      "SELECT approvers FROM ci_runs WHERE run_id = ?",
+      runId,
+    )
+    .toArray()[0]?.approvers;
+  const ids: unknown =
+    stored === null || stored === undefined ? [] : JSON.parse(stored);
+  return Array.isArray(ids) ? ids.filter((id) => typeof id === "number") : [];
+}
+
+/** The most held runs of one head a close takes back: more workflows than that ask as one line anyway. */
+const WAITING_MAX = 20;
+
+/** The runs of `headOid` that still wait for approval and told someone so, with whom they told. */
+function selectWaiting(
+  sql: SqlStorage,
+  headOid: Repo.Oid,
+): { readonly workflow: string; readonly approvers: Repo.AccountId[] }[] {
+  return sql
+    .exec<{ readonly runId: number; readonly workflow: string }>(
+      "SELECT r.run_id AS runId, w.path AS workflow FROM ci_runs r JOIN ci_workflows w ON w.workflow_id = r.workflow_id " +
+        "WHERE r.head_oid = ? AND r.conclusion = 'action_required' AND r.approvers IS NOT NULL AND r.approved_at IS NULL " +
+        "ORDER BY r.run_id DESC LIMIT ?",
+      headOid,
+      WAITING_MAX,
+    )
+    .toArray()
+    .map(({ runId, workflow }) => ({
+      workflow,
+      approvers: selectApprovers(sql, runId),
+    }));
+}
+
 /** Who approved a held run, and when (CiControlOps.approve): the run's `approved`. */
 function setApproved(
   sql: SqlStorage,
@@ -1014,6 +1074,9 @@ export {
   selectBy,
   selectPeople,
   setApproved,
+  setApprovers,
+  selectApprovers,
+  selectWaiting,
   RUN_WINDOW,
   setJobLog,
   carryJobLog,

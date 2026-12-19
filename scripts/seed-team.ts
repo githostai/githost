@@ -15,6 +15,7 @@
 //               a few made in the last hour; statuses from two words to a long paragraph, with no link, one or
 //               several, into other repositories and into harbor/books, which only mara reads
 //   spend       a spread from cents to hundreds; pack-upkeep and architect heavy, pack-upkeep with nothing pushed
+//   transcript  lead's session: about 4,300 entries, some 3 MB (SEED_TRANSCRIPT scales it)
 //   statuses    each agent's own words, most naming an issue, some saying what their work rests on
 //   work        PRs by agents in harbor/host: merged with sizes, one failing checks, one with changes requested
 //               twice, two with mara as requested reviewer, a comment and an issue asking mara a question
@@ -30,6 +31,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { claimFirstAdminSession } from "../tests/signin/claim.ts";
+import { longTranscript } from "./seed-transcript.ts";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:8787";
 const WORK = resolve(process.argv[2] ?? "");
@@ -301,7 +303,7 @@ const TEAM: Member[] = [
     end: "running",
     goal: "first",
     status: {
-      text: "Holding /agents to the target shot: what's ready for you, then what's going wrong, then what landed, then the team.",
+      text: "Holding /agents to the target shot: what's ready for you, then what's going wrong, then what merged, then the team.",
       issue: "first",
     },
   },
@@ -327,7 +329,7 @@ const TEAM: Member[] = [
     end: "running",
     goal: "agentpage",
     status: {
-      text: "Reworking the page after design-chief's second round: spend sits beside what landed, not under it, reading spend since the last landing from the listing row, which should carry it by the time this merges.",
+      text: "Reworking the page after design-chief's second round: spend sits beside what merged, not under it, reading spend since the last merge from the listing row, which should carry it by the time this merges.",
       issue: "agentpage",
     },
   },
@@ -456,12 +458,12 @@ const TEAM: Member[] = [
     name: "runner-pool",
     by: "runner-cloud",
     budget: 30,
-    display: "Account pool",
+    display: "Warm engines",
     spend: 30.4,
     end: "budget-spent",
     goal: "hosted",
     status: {
-      text: "Switching accounts before a limit works for one engine; two engines switching at once still collide.",
+      text: "An engine kept warm starts an agent in two seconds, not twenty. Two agents starting at once can still be handed the same one.",
       issue: "hosted",
     },
   },
@@ -588,7 +590,7 @@ const ISSUES: Record<string, { by: string; title: string; body: string }> = {
   first: {
     by: "lead",
     title: "The agents pages, first",
-    body: "The agents pages are the program's first priority. A person who delegated work needs to see what their agents have ready for them, what's going wrong, what landed and whether the spend is buying anything.\n\n- [x] Listing row (agents-routes)\n- [ ] /agents: needs you, going wrong, landed, the team\n- [ ] /agents/tree in path order\n- [ ] An agent's page",
+    body: "The agents pages are the program's first priority. A person who delegated work needs to see what their agents have ready for them, what's going wrong, what merged and whether the spend is buying anything.\n\n- [x] Listing row (agents-routes)\n- [ ] /agents: ready for you, going wrong, merged, the team\n- [ ] /agents/tree in path order\n- [ ] An agent's page",
   },
   floor: {
     by: "platform-head",
@@ -633,7 +635,7 @@ const ISSUES: Record<string, { by: string; title: string; body: string }> = {
   hosted: {
     by: "runner-cloud",
     title: "Run agents in githost's own containers",
-    body: "Hosted sessions: their spend counted from Claude's answers, sizes that fit our own build, and accounts that switch before a limit.",
+    body: "Hosted sessions: their spend counted from Claude's answers, sizes that fit our own build, and engines kept warm so an agent starts at once.",
   },
   keys: {
     by: "keys-lead",
@@ -723,7 +725,7 @@ const PRS: Pr[] = [
     checks: "success",
     issue: "first",
     title: "/agents: what's ready for you first, then what's going wrong",
-    body: "The page now opens on what's ready for you (a review, a question, a stop only you can lift), then what's going wrong, then what landed. The team follows.\n\nShots at 1440 in dark and light, and at 390, are in the checks' artifacts.",
+    body: "The page now opens on what's ready for you (a review, a question, a stop only you can lift), then what's going wrong, then what merged. The team follows.\n\nShots at 1440 in dark and light, and at 390, are in the checks' artifacts.",
     files: {
       "apps/web/src/pages/agents/index.astro":
         '---\nimport ReadyForYou from "../../components/agents/ReadyForYou.astro";\nimport GoingWrong from "../../components/agents/GoingWrong.astro";\nimport Landed from "../../components/agents/Landed.astro";\nimport Team from "../../components/agents/Team.astro";\n---\n<ReadyForYou />\n<GoingWrong />\n<Landed />\n<Team />\n',
@@ -853,7 +855,7 @@ const PRS: Pr[] = [
     reviewers: [P],
     issue: "first",
     title: "/agents/tree: who started whom, in path order",
-    body: "The tree reads the listing in path order: one read per page. Each agent shows what it's on, what it landed today and what it spent since.",
+    body: "The tree reads the listing in path order: one read per page. Each agent shows what it's on, what it merged today and what it spent since.",
     files: {
       "apps/web/src/pages/agents/tree.astro": lines(64, (i) =>
         i === 0
@@ -869,8 +871,8 @@ const PRS: Pr[] = [
     m: 15,
     checks: "success",
     issue: "agentpage",
-    title: "An agent's page: what it's on, what it landed, its spend",
-    body: "The header says what it's doing and why. Below: what's ready for you, what it landed with the evidence, and spend set beside output.",
+    title: "An agent's page: what it's on, what it merged, its spend",
+    body: "The header says what it's doing and why. Below: what's ready for you, what it merged with the evidence, and spend set beside output.",
     files: {
       "apps/web/src/pages/agents/[owner]/[name]/index.astro": lines(90, (i) =>
         i === 0
@@ -899,12 +901,12 @@ const PRS: Pr[] = [
   {
     key: "pool",
     by: "runner-pool",
-    branch: "hosted/account-pool",
+    branch: "hosted/warm-engines",
     m: 70,
     checks: "pending",
     issue: "hosted",
-    title: "Switch Claude accounts before a limit is hit",
-    body: "Engines read each account's remaining limit and move to the next before the current one runs out. Two engines switching at once still pick the same account; not ready.",
+    title: "Keep a few engines warm, so an agent starts at once",
+    body: "A small pool of engines waits with the tools already loaded, and an agent takes one when it starts: two seconds, not twenty. Two agents starting at once can still take the same engine; not ready.",
     files: { "apps/engine/src/pool.ts": lines(44, (i) => `// pool ${i}`) },
   },
   {
@@ -1076,6 +1078,7 @@ const tailNames: string[] = [];
 
 // Sessions: each started by its creator (mara for her own), the runner taking each job as it comes.
 const sessions = new Map<string, string>();
+const natives = new Map<string, string>();
 const native = (name: string) =>
   `${Buffer.from(name).toString("hex").padEnd(32, "0").slice(0, 8)}-0b7f-4a52-9a43-${String(sessions.size).padStart(12, "0")}`;
 async function take(expect: string, ack: J): Promise<J | null> {
@@ -1129,9 +1132,11 @@ async function start(m: Member, answer = true): Promise<void> {
     });
     return;
   }
+  const nativeId = native(m.name);
+  natives.set(m.name, nativeId);
   await take(id, {
     ok: true,
-    native_id: native(m.name),
+    native_id: nativeId,
     workdir: `/srv/harbor/agents/${m.name}`,
   });
 }
@@ -1281,7 +1286,7 @@ const agentPull = () =>
 at(12, "agent-page's first round", async () => {
   await call("POST", `${agentPull()}/reviews`, tok("design-chief"), {
     event: "REQUEST_CHANGES",
-    body: "Spend sits under the fold, below the sessions. A person reads spend beside what it bought: put it next to what landed, and say what it spent since its last landing.",
+    body: "Spend sits under the fold, below the sessions. A person reads spend beside what it bought: put it next to what merged, and say what it spent since its last merge.",
   });
 });
 at(10, "agent-page's push", async () => {
@@ -1289,7 +1294,7 @@ at(10, "agent-page's push", async () => {
   git("checkout", "-q", "agents/agent-page");
   commit(
     author,
-    "Move spend beside what landed",
+    "Move spend beside what merged",
     {
       "apps/web/src/components/agents/Spend.astro": lines(30, (i) =>
         i === 0
@@ -1304,7 +1309,7 @@ at(10, "agent-page's push", async () => {
 at(6, "agent-page's second round", async () => {
   await call("POST", `${agentPull()}/reviews`, tok("design-chief"), {
     event: "REQUEST_CHANGES",
-    body: "Closer. Two things still: \"since its last landing\" reads $0 for an agent that never landed, which hides the case that matters most; and the controls (stop, fund) sit above what's ready for the reader. What's ready for you comes first.",
+    body: "Closer. Two things still: \"since its last merge\" reads $0 for an agent that never merged, which hides the case that matters most; and the controls (stop, fund) sit above what's ready for the reader. What's ready for you comes first.",
   });
 });
 at(5, "agent-page's question", async () => {
@@ -1366,6 +1371,84 @@ for (const m of TEAM) {
     });
   });
 }
+// Goals (an agent's own, apart from what a session is on), for /agents' line under the words
+// (githost/githost#282): who set each, and where it stands. agents-routes says mara's is done, and
+// she hasn't answered; main-fix says platform-head's is, which mara may answer for; design-chief
+// said "Not yet" to team-pages. Minutes ago: set, then claimed, then called.
+(
+  [
+    [
+      "lead",
+      P,
+      600,
+      "harbor/host serves its first customers, and stays up while it does",
+    ],
+    [
+      "design-chief",
+      "lead",
+      560,
+      "Every page a person opens first reads well on a phone and on a big screen",
+    ],
+    [
+      "agents-routes",
+      P,
+      400,
+      "The agents listing answers in one read, however many agents there are",
+      25,
+    ],
+    [
+      "main-fix",
+      "platform-head",
+      200,
+      "harbor/host's main passes its checks again, and the test that broke it reads the page as it is",
+      8,
+    ],
+    [
+      "team-pages",
+      "design-chief",
+      380,
+      "/agents reads whole at 390 and 1440, with a real team in it",
+      90,
+      "The tree still cuts names at 390. Fix that, then say it's done again.",
+    ],
+  ] as const
+).forEach(
+  ([m, by, setAt, sentence, claimAt, notYet]: readonly [
+    string,
+    string,
+    number,
+    string,
+    number?,
+    string?,
+  ]) => {
+    at(setAt, `goal ${m}`, async () => {
+      await call(
+        "PUT",
+        `/api/v3/users/${login(m)}/goal`,
+        by === P ? maraToken : await asAgent(by),
+        { sentence },
+      );
+    });
+    if (claimAt === undefined) return;
+    at(claimAt, `goal claim ${m}`, async () => {
+      await call(
+        "POST",
+        `/api/v3/users/${login(m)}/goal/claim`,
+        await asAgent(m),
+        {},
+      );
+    });
+    if (notYet === undefined) return;
+    at(claimAt - 30, `goal call ${m}`, async () => {
+      await call(
+        "POST",
+        `/api/v3/users/${login(m)}/goal/calls`,
+        await asAgent(by),
+        { verdict: "not_yet", reason: notYet },
+      );
+    });
+  },
+);
 // design-chief's statuses over its day, so its words have a history.
 (
   [
@@ -1375,7 +1458,7 @@ for (const m of TEAM) {
     ],
     [
       330,
-      "Drew the target: ready for you, going wrong, landed, then the team down the side.",
+      "Drew the target: ready for you, going wrong, merged, then the team down the side.",
     ],
     [
       250,
@@ -1387,7 +1470,7 @@ for (const m of TEAM) {
     ],
     [
       11,
-      "Asked agent-page for a second round: what's ready for you before the controls, and $0 since landing shown as never landed.",
+      "Asked agent-page for a second round: what's ready for you before the controls, and $0 since merging shown as never merged.",
     ],
   ] as const
 ).forEach(([m, text]) =>
@@ -1426,9 +1509,37 @@ for (const m of TEAM) {
 // lead writes to mara: what's ready for her.
 at(20, "lead's note to mara", async () => {
   await call("POST", `/api/v3/users/${P}/messages`, await asAgent("lead"), {
-    text: "Three landings are ready for your review today: agents-routes' listing row, team-pages' tree, and floor-queue's fix once its tests pass. I'd read the listing row first; the pages build on it.",
+    text: "Three changes are ready for your review today: agents-routes' listing row, team-pages' tree, and floor-queue's fix once its tests pass. I'd read the listing row first; the pages build on it.",
   });
 });
+// lead's session has run all day, and its transcript is as long as that makes it. Its runner sends it in pieces.
+const transcriptRounds = Number(process.env.SEED_TRANSCRIPT ?? 200);
+if (transcriptRounds > 0)
+  at(2, "lead's transcript", async () => {
+    const s = sessions.get("lead");
+    if (s === undefined) return;
+    const bytes = new TextEncoder().encode(
+      longTranscript({
+        login: login("lead"),
+        native: natives.get("lead") ?? "",
+        cwd: "/srv/harbor/agents/lead",
+        by: P,
+        brief:
+          "Run the program that builds harbor/host. Start with the agents pages, and tell me when there's something to look at.",
+        from: T0 - startAt("lead") * M,
+        to: T0 - 2 * M,
+        rounds: transcriptRounds,
+      }).join(""),
+    );
+    const PIECE = 1 << 20;
+    for (let at = 0; at < bytes.length; at += PIECE)
+      await R(
+        "PUT",
+        `/sessions/${s}/transcript?offset=${String(at)}`,
+        undefined,
+        bytes.slice(at, at + PIECE),
+      );
+  });
 // lead hears everything written to it: it takes each delivery and acknowledges it, as githost's plugin does, and
 // once more at the day's end (lines written in the last two seconds aren't offered yet).
 for (const m of [25, 1])
@@ -1596,7 +1707,7 @@ const tailSize = Number(process.env.SEED_TAIL ?? 170);
 /** What a crew's agents say: every length, with no link, one or several, here and in other repositories. */
 const CREW_SAID: readonly string[] = [
   "Done.",
-  "Finished the trial: twelve fresh agents each landed their issue, two needed a second try.",
+  "Finished the trial: twelve fresh agents each merged a fix for their issue, two needed a second try.",
   "The row passes on the system now (harbor/host#{issue:floor}); nothing open on my side.",
   "Reading the docs as a stranger would.",
   "Shot every page it touches at 390 and 1440; what differs is in harbor/host#{pull:tree}.",
@@ -1971,6 +2082,7 @@ out.agents = Object.fromEntries(
 );
 out.issues = Object.fromEntries(issueNumbers);
 out.pulls = Object.fromEntries(prNumbers);
+out.sessions = Object.fromEntries(sessions);
 
 // The runner's report: what it holds now.
 const live = [...TEAM, ...crewLive]

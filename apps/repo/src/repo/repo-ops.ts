@@ -14,10 +14,13 @@ import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Forks from "../forks/forks.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
+import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -125,6 +128,8 @@ function constructRepo(
         message: "Already constructed",
       });
     const made = RepoSql.insert(context.sql, def, now);
+    // Made since overlaps kept rows: nothing was open before.
+    OverlapsSql.setBackfilled(context.sql, now);
     AuditSql.entry(context.sql, {
       what: "repository",
       who: null,
@@ -190,6 +195,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
+    forksCount: ForksSql.selectForkCount(sql),
     inside: answer.inside,
     ...(answer.visitor === true ? { visitor: true } : {}),
     record: RecordSql.hasRecord(sql),
@@ -264,6 +270,15 @@ async function editRepo(
     context.entity.parentId !== null
   )
     return invalid("visibility", "a fork's visibility can't be changed");
+  // It would do nothing until the repository was made public, and then publish what was said meanwhile.
+  if (
+    edit.settings?.publicStatuses === true &&
+    (edit.visibility ?? context.entity.visibility) === "private"
+  )
+    return invalid(
+      "public_agent_statuses",
+      "a private repository's statuses are for those with a role in it: make it public first",
+    );
   // The acceptance battery's repositories stay private, as on main: the battery writes there.
   if (
     edit.visibility !== undefined &&
@@ -321,11 +336,16 @@ async function editRepo(
     // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
     // wiki's too. A public one's wiki turned off: the wiki's alone.
     if (current.visibility === "public") {
-      if (after.visibility !== "public") enqueueBeaconPurge(context, now);
-      else if (current.settings.hasWiki && !after.settings.hasWiki)
+      if (after.visibility !== "public") {
+        enqueueBeaconPurge(context, now);
+        // Its issues' dependencies with other owners' issues go (access-set, issues-deps-away.ts).
+        IssuesDepsAway.turnedPrivate(context, now);
+      } else if (current.settings.hasWiki && !after.settings.hasWiki)
         enqueueWikiBeaconPurge(context, now);
     }
     context.entity = after;
+    if (current.defaultBranch !== after.defaultBranch)
+      DefaultChecksOps.tipMoved(context, now);
     return after;
   });
 }
@@ -373,7 +393,7 @@ async function removeRepo(
       now,
     );
     // Its pulls into other repositories show their head as deleted (forks/head-gone).
-    ForksOps.deleting(context, actorOf(subject));
+    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/delete" },
@@ -454,7 +474,7 @@ async function restoreRepo(
     RepoSql.setState(context.sql, "live", now);
     RepoSql.deleteDeletion(context.sql);
     RepoSql.insertRestore(context.sql, held.reservationId, now);
-    RecordEvent.event(
+    const seq = RecordEvent.event(
       context,
       {
         type: "repo.restored",
@@ -465,6 +485,8 @@ async function restoreRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    // And its pulls elsewhere have their head again.
+    ForksOps.tellBases(context, actorOf(subject), seq, true);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/restore" },
@@ -803,6 +825,7 @@ function enqueueTransfer(context: Repo.Context, j: TransferJob): void {
 
 export type { ConstructContext };
 export {
+  ACCEPTANCE_ORG_ID,
   constructRepo,
   validName,
   viewRepo,

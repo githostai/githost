@@ -20,7 +20,7 @@ import {
   RESTORE_WINDOW_MS,
   sweepVersions,
 } from "@githost/lib/versions";
-import * as OverlapOps from "../overlap/overlap-ops.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -63,6 +63,29 @@ function conflict(message: string): never {
   throw new HttpError({ status: 409, type: "conflict", message });
 }
 
+/** Text as two readings of it compare: a form sends every line ending as CRLF. */
+const evened = (text: string): string => text.replace(/\r\n?/g, "\n");
+
+/**
+ * An edit that says which text it began from (`was`) replaces that text and no other: 409 when
+ * `stored` has changed since, so one person's save never silently undoes another's. An edit that
+ * writes what's stored already is no conflict, and one with no `was` (GitHub's API has none)
+ * replaces whatever is there. Call it inside the write's own transaction.
+ */
+function mustBeAsRead(
+  what: string,
+  stored: string,
+  was: string | undefined,
+  next: string,
+): void {
+  if (
+    was !== undefined &&
+    evened(stored) !== evened(was) &&
+    evened(stored) !== evened(next)
+  )
+    conflict("the " + what + " changed since it was read");
+}
+
 function atLeast(acting: Issues.Acting, role: Role): boolean {
   return rank(acting.role) >= rank(role);
 }
@@ -74,13 +97,13 @@ function isAuthor(acting: Issues.Acting, author: Repo.AccountId): boolean {
 function checkTitle(title: string): string {
   if (title.trim() === "") invalid("title cannot be blank");
   if (title.length > Issues.MAX_TITLE)
-    invalid("title is longer than " + String(Issues.MAX_TITLE));
+    invalid("title is longer than " + String(Issues.MAX_TITLE) + " characters");
   return title;
 }
 
 function checkBody(body: string): string {
   if (body.length > Issues.MAX_BODY)
-    invalid("body is longer than " + String(Issues.MAX_BODY));
+    invalid("body is longer than " + String(Issues.MAX_BODY) + " characters");
   return body;
 }
 
@@ -513,10 +536,10 @@ function setState(
     closedBy: closing ? (acting?.actor ?? null) : null,
     updatedAt: now,
   });
-  // A pull request closed or merged is no longer active work: its rows leave the overlap index.
-  // Its overlaps row goes, and the pull requests its check named are checked again.
+  DefaultChecksOps.itemChanged(access.context, row.number, now);
+  // A pull request closed or merged: merged, its overlaps row goes; either way the pull requests its
+  // check named are checked again.
   if (closing && row.isPull !== 0) {
-    OverlapOps.pullClosed(access, row.number, now);
     OverlapsOps.pullClosed(
       access,
       row.number,
@@ -789,14 +812,14 @@ interface IssuePromote {
  * and the item a plain line naming it (`- Ship it (#12)`), in one transaction. The body is read
  * here, so nothing changes under it, and its prior text is kept as any edit's is. It edits the
  * issue, so it's for the author or triage. The new issue's timeline says which issue named it, as
- * another repository's mention would: it has no other way back to its parent.
+ * another repository's mention would. Making it that issue's sub-issue is issues-subs.ts promoteItem's.
  */
 function promoteItem(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   promote: IssuePromote,
   now: number,
-): Issues.Promoted {
+): number {
   const { context } = access;
   const { promotion } = promote;
   const item = promotion.item.trim();
@@ -853,7 +876,7 @@ function promoteItem(
       now,
       { actor: acting.actor, act: ActsSql.put(context.sql, acting.act) },
     );
-    return { number: child.number, path: null, commit: null };
+    return child.number;
   });
 }
 
@@ -925,6 +948,10 @@ function applyIssueEdit(
       invalid("a pull request has no issue type");
     if (patch.state === "open" && row.state === "closed")
       mayReopen(access, row);
+    if (title !== undefined)
+      mustBeAsRead("title", row.title, patch.titleWas, title);
+    if (body !== undefined)
+      mustBeAsRead("description", row.body, patch.bodyWas, body);
     const changes: { [key: string]: Events.Json } = {};
     let named: readonly Repo.AccountId[] = [];
     if (title !== undefined && title !== row.title) {
@@ -941,6 +968,7 @@ function applyIssueEdit(
         title,
         updatedAt: now,
       });
+      DefaultChecksOps.itemChanged(context, row.number, now);
       happened(
         access,
         acting,
@@ -974,6 +1002,18 @@ function applyIssueEdit(
           title: title ?? row.title,
           isPull: row.isPull !== 0,
         },
+        body,
+        now,
+      );
+      IssuesXref.rewritten(
+        context,
+        acting,
+        {
+          number: row.number,
+          title: title ?? row.title,
+          isPull: row.isPull !== 0,
+        },
+        row.body,
         body,
         now,
       );
@@ -1197,7 +1237,12 @@ function commentOn(
     IssuesXref.outgoing(
       context,
       acting,
-      { number: row.number, title: row.title, isPull: row.isPull !== 0 },
+      {
+        number: row.number,
+        title: row.title,
+        isPull: row.isPull !== 0,
+        commentId: comment.commentId,
+      },
       body,
       now,
     );
@@ -1244,6 +1289,8 @@ function mustCommentRow(
 interface CommentEdit {
   readonly commentId: number;
   readonly body: string;
+  /** The text the edit began from (mustBeAsRead). */
+  readonly bodyWas?: string | undefined;
   readonly mentions: readonly Repo.AccountId[];
 }
 
@@ -1261,6 +1308,7 @@ function editComment(
     const row = mustCommentRow(access, edit.commentId);
     if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))
       forbidden("only the comment's author or someone with triage access");
+    mustBeAsRead("comment", row.body, edit.bodyWas, body);
     if (row.body !== body) {
       const version = keep(
         access,
@@ -1279,18 +1327,16 @@ function editComment(
       );
       IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
       const issue = IssuesSql.selectRow(context.sql, row.number);
-      if (issue !== undefined)
-        IssuesXref.outgoing(
-          context,
-          acting,
-          {
-            number: issue.number,
-            title: issue.title,
-            isPull: issue.isPull !== 0,
-          },
-          body,
-          now,
-        );
+      if (issue !== undefined) {
+        const source = {
+          number: issue.number,
+          title: issue.title,
+          isPull: issue.isPull !== 0,
+          commentId: row.commentId,
+        };
+        IssuesXref.outgoing(context, acting, source, body, now);
+        IssuesXref.rewritten(context, acting, source, row.body, body, now);
+      }
       IssuesSql.update(context.sql, { number: row.number, updatedAt: now });
       emit(
         access,
@@ -1341,6 +1387,21 @@ function deleteComment(
       now,
       acting.actor.accountId,
     );
+    const issue = IssuesSql.selectRow(context.sql, row.number);
+    if (issue !== undefined)
+      IssuesXref.rewritten(
+        context,
+        acting,
+        {
+          number: issue.number,
+          title: issue.title,
+          isPull: issue.isPull !== 0,
+          commentId,
+        },
+        row.body,
+        "",
+        now,
+      );
     IssuesSql.update(context.sql, {
       number: row.number,
       commentsDelta: -1,
@@ -1528,7 +1589,22 @@ function saveLabel(
       acting,
       "issues.label_edited",
       labelSubject(current.labelId),
-      { name, from: { name: current.name, color: current.color } },
+      {
+        name,
+        from: { name: current.name, color: current.color },
+        // GitHub's: each field the edit changed, with what it was.
+        changes: {
+          ...(next.name === current.name
+            ? {}
+            : { name: { from: current.name } }),
+          ...(next.color === current.color
+            ? {}
+            : { color: { from: current.color } }),
+          ...(next.description === current.description
+            ? {}
+            : { description: { from: current.description } }),
+        },
+      },
       now,
     );
     return saved;
@@ -1664,7 +1740,29 @@ function saveMilestone(
           : "issues.milestone_opened"
         : "issues.milestone_edited",
       milestoneSubject(current.number),
-      { title },
+      {
+        title,
+        // GitHub's: each field the edit changed, with what it was.
+        changes: {
+          ...(title === current.title
+            ? {}
+            : { title: { from: current.title } }),
+          ...(save.description === undefined ||
+          save.description === current.description
+            ? {}
+            : { description: { from: current.description } }),
+          ...(save.dueOn === undefined || save.dueOn === current.dueOn
+            ? {}
+            : {
+                due_on: {
+                  from:
+                    current.dueOn === null
+                      ? null
+                      : new Date(current.dueOn).toISOString(),
+                },
+              }),
+        },
+      },
       now,
     );
     return (
@@ -2253,15 +2351,32 @@ function readIssuePage(
   const repoId = context.entity.repoId;
   const row = mustIssueRow(access, number);
   const issue = mustIssue(access, number);
+  const timeline = IssuesSql.selectTimelineWindow(
+    sql,
+    repoId,
+    number,
+    sliceOf(params),
+  );
+  const comments = [
+    ...timeline.head,
+    ...(timeline.middle?.items ?? []),
+    ...timeline.tail,
+  ].flatMap((t) => (t.kind === "comment" ? [t.comment.commentId] : []));
   return {
     issue,
-    viewer: viewerOf(access, acting, row),
-    timeline: IssuesSql.selectTimelineWindow(
-      sql,
-      repoId,
-      number,
-      sliceOf(params),
-    ),
+    viewer: {
+      ...viewerOf(access, acting, row),
+      reacted:
+        acting === null
+          ? []
+          : IssuesSql.selectReacted(
+              sql,
+              "issue-comment",
+              comments,
+              acting.actor.accountId,
+            ),
+    },
+    timeline,
     labels: IssuesSql.selectLabelPicker(sql, repoId, "", PICKER_LIMIT),
     milestones: IssuesSql.selectMilestonePicker(
       sql,
@@ -2271,6 +2386,7 @@ function readIssuePage(
       PICKER_LIMIT,
     ),
     types: IssuesSql.selectHeldTypes(sql),
+    dependencies: IssuesSql.selectDependencies(sql, repoId, number),
   };
 }
 
@@ -2320,6 +2436,7 @@ export {
   editIssue,
   promoteItem,
   applyIssueEdit,
+  mustBeAsRead,
   checkTitle,
   checkBody,
   emit,

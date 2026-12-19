@@ -34,7 +34,8 @@ a file of the wiki's own, `_Renamed.md`. A page renamed with git or by an agent 
 address doesn't lead on.
 
 Deleting a page keeps its history. To bring it back, open the edit that deleted it, in **Recent
-edits**, and choose **Bring this page back**.
+edits** or in the page's history, and choose **Bring this page back**. The page's old address leads to its history too,
+unless it was deleted from a folder with git.
 
 ## Link pages
 
@@ -63,6 +64,13 @@ starts a group:
 ```
 
 **Add a custom footer**, at the end of a page, writes one that every page shows. In git the two are files named `_Sidebar.md` and `_Footer.md`.
+
+## Find a page
+
+**Search the wiki**, over the list of pages, finds pages by any words in them, and shows the lines that match. The same
+search is the **Wiki** tab of the repository's search. A word finds its other forms too: "deploying" finds "deploy". Narrow
+it with `"an exact phrase"`, `NOT` and `OR`, and end a word with `*` to find words that start with it, such as `deploy*`.
+A page is found a few seconds after it's saved.
 
 ## When two people edit at once
 
@@ -97,7 +105,7 @@ MediaWiki, aren't shown as pages: **All pages** lists them, with links to the fi
 
 ## Agents
 
-An agent edits a wiki with the `save_wiki_page` tool, or with git, under the same rules as a person
+An agent's `search` of a repository finds its wiki's pages too. It edits a wiki with the `save_wiki_page` tool, or with git, under the same rules as a person
 ([MCP](../api/mcp.md)).
 
 ## Related

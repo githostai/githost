@@ -41,6 +41,11 @@ export interface ProjectRoute {
 export interface ProjectCan {
   readonly write: boolean;
   readonly admin: boolean;
+  /**
+   * A repository's file board (file-board-page.ts): its items are issue files, so it takes moves and
+   * Status, Start and Due, but no Add item, Archive, Delete, new fields or column options yet.
+   */
+  readonly files?: boolean | undefined;
 }
 
 /** Where a cell holds a later page right after its first, with the pages between left out. */
@@ -138,7 +143,10 @@ export async function located(
     Number(route.number),
   );
   const ownerType = route.kind === "orgs" ? "Organization" : "User";
-  return found?.ownerType === ownerType ? found : undefined;
+  if (found?.ownerType !== ownerType) return undefined;
+  // Signed out, a private one is answered here, after the same one call as a number that names
+  // none, so nothing about the answer tells them apart. The Project itself refuses it too.
+  return found.public || s.viewerId !== null ? found : undefined;
 }
 
 /** The views in their order (the Domain answers them so; sorted again, as the tabs depend on it). */

@@ -168,6 +168,16 @@ export function relative(ms: number, now = Date.now()): string {
   return momentDay(ms, now);
 }
 
+/** How long something has gone on since `ms`: "for 14 h", and past a month "since Nov 10". */
+export function lasting(ms: number, now = Date.now()): string {
+  const r = relative(ms, now);
+  return r.endsWith(" ago")
+    ? `for ${r.slice(0, -" ago".length)}`
+    : r === "just now"
+      ? r
+      : `since ${r}`;
+}
+
 /** relative(), in words ("10 days ago", "3 hours ago"): beside a written-out date, where "10 d ago" looks clipped. */
 export function relativeWords(ms: number, now = Date.now()): string {
   const ahead = ms > now;
@@ -259,9 +269,11 @@ export const repoPath = (repo: string) =>
 /** The repository handle a `/<owner>/<repo>/…` page is for: the API's name for it. */
 export const repoParam = (p: Record<string, string | undefined>) =>
   p.owner === ACCEPTANCE ? p.repo! : `${p.owner}/${p.repo}`;
-/** `/<login>`: a user's profile, as on GitHub. Users, agents and organizations share one namespace,
- *  so any login works here: an organization's page renders, and an agent's redirects to agentPath. */
-export const profilePath = (login: string) => `/${seg(login)}`;
+/** `/<login>`: a user's profile, as on GitHub, or an organization's. An owned agent's login has its
+ *  owner's before a slash (`ada/builder-1`), which nobody else's can: its page is agentPath's, so a
+ *  caller that doesn't know whose login it holds still links to a page. */
+export const profilePath = (login: string): string =>
+  login.includes("/") ? agentPath(login) : `/${seg(login)}`;
 /** A login from a route's param. An owned agent's page is `/agents/<owner>/<name>`, and a link that
  *  encodes the slash (`/agents/ada%2Fada-runs`) reaches the same page, its param still encoded. */
 export const loginParam = (s: string | undefined): string => {
@@ -312,6 +324,12 @@ export const orgAgentsPath = (org: string, q?: Record<string, string>) =>
   `/orgs/${seg(org)}/agents${q !== undefined ? `?${new URLSearchParams(q)}` : ""}`;
 export const orgSettingsPath = (org: string, q?: Record<string, string>) =>
   `/orgs/${seg(org)}/settings${q !== undefined ? `?${new URLSearchParams(q)}` : ""}`;
+/** An organization's agents to manage, its owners' (Settings › Agents). */
+export const orgAgentsSettingsPath = (
+  org: string,
+  q?: Record<string, string>,
+) =>
+  `/orgs/${seg(org)}/settings/agents${q !== undefined ? `?${new URLSearchParams(q)}` : ""}`;
 export const orgPeoplePath = (org: string) => `/orgs/${seg(org)}/people`;
 /** The signed-in person's settings: `/settings[/profile|repositories|watching|notifications|sign-in|tokens|connections|agents|runners|plan]`. */
 export const settingsPath = (
@@ -398,13 +416,11 @@ export function commitsPath(
   const s = p.toString();
   return `${repoPath(repo)}/commits${s !== "" ? `?${s}` : ""}`;
 }
-/** Today's ref log, an addition of ours (target: `/<owner>/<repo>/activity`). */
-export const repoLogPath = (repo: string, before?: number) =>
-  `${repoPath(repo)}/log${before !== undefined && before !== 0 ? `?before=${before}` : ""}`;
-/** The ref log filtered to one ref (a branch's history of tips), with any of the page's own query
+/** A repository's Activity, GitHub's address for its pushes, merges, branch creations and
+ *  deletions, or one ref's (a branch's history of tips), with any of the page's own query
  *  (`before`, `confirm=restore&archive=`). Unfiltered it shows branches and tags; `all` adds every
  *  other ref (queue places, locks, pull requests' refs). */
-export const refLogPath = (
+export const repoActivityPath = (
   repo: string,
   ref: string | null | undefined,
   q: {
@@ -426,7 +442,7 @@ export const refLogPath = (
     if (v !== undefined && v !== "") p.set(k, v);
   }
   const s = p.toString();
-  return `${repoPath(repo)}/log${s !== "" ? `?${s}` : ""}`;
+  return `${repoPath(repo)}/activity${s !== "" ? `?${s}` : ""}`;
 };
 /** A list's filters as a query string (empty values left out). */
 function query(q: object): string {
@@ -494,6 +510,36 @@ export const artifactPath = (
 /** A job and its log. Target: `/<owner>/<repo>/actions/runs/<run>/job/<id>`. */
 export const jobPath = (repo: string, id: string | number) =>
   `${repoActionsPath(repo)}/jobs/${seg(String(id))}`;
+/** A check run reported through the API, and what it wrote (GitHub's html_url). Target: `/<owner>/<repo>/runs/<id>`. */
+export const checkPath = (repo: string, id: string | number) =>
+  `${repoPath(repo)}/runs/${seg(String(id))}`;
+
+/** What a check's name links to: what it needs of the check. */
+export interface CheckLinked {
+  readonly id: number;
+  readonly details_url: string | null;
+  readonly workflow_run_id: number | null;
+  readonly output: {
+    readonly summary: string | null;
+    readonly text: string | null;
+    readonly annotations_count: number;
+  };
+}
+
+/**
+ * Where a check's name leads: a workflow job's page; a reported check's own page, when it wrote
+ * more than its title; else the tool's own page, an http(s) address only; else nowhere.
+ */
+export function checkHref(repo: string, c: CheckLinked): string | null {
+  if (c.workflow_run_id !== null) return jobPath(repo, c.id);
+  const o = c.output;
+  const wrote = (t: string | null) => t !== null && t !== "";
+  if (wrote(o.summary) || wrote(o.text) || o.annotations_count > 0)
+    return checkPath(repo, c.id);
+  return c.details_url !== null && /^https?:\/\//.test(c.details_url)
+    ? c.details_url
+    : null;
+}
 
 /**
  * A run's, job's, step's or check's state as one StateLabel key: the conclusion once
@@ -621,7 +667,13 @@ export const ms = (at: string | null | undefined): number | null =>
 /** Target: `/<owner>/<repo>/settings[/access|branches|actions|keys]`. */
 export const repoSettingsPath = (
   repo: string,
-  section?: "access" | "branches" | "actions" | "keys" | "mirror",
+  section?:
+    | "access"
+    | "branches"
+    | "actions"
+    | "keys"
+    | "mirror"
+    | "security_analysis",
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
@@ -629,14 +681,33 @@ export const repoSettingsPath = (
 export function peoplePath(repo: string, after?: string | null): string {
   return `${repoPath(repo)}/people${after !== undefined && after !== null && after !== "" ? `?${new URLSearchParams({ after })}` : ""}`;
 }
+/** A repository's rules as anyone who reads it sees them, or one by its ruleset id: GitHub's addresses. */
+export const rulesPath = (repo: string, id?: number): string =>
+  `${repoPath(repo)}/rules${id === undefined ? "" : `/${String(id)}`}`;
+/** A repository's forks, as GitHub's address for them. */
+export const forksPath = (repo: string): string => `${repoPath(repo)}/forks`;
+/** GitHub's "Create a new fork" page, and where it posts. */
+export const forkPath = (repo: string): string => `${repoPath(repo)}/fork`;
+/** Where Sync fork posts. */
+export const syncForkPath = (repo: string): string => `${repoPath(repo)}/sync`;
 export function branchesPath(repo: string): string {
   return `${repoPath(repo)}/branches`;
+}
+/** New branch, from `from`, going on to its files: the branches page's form (the branch picker's link). */
+export function newBranchPath(repo: string, from: string): string {
+  return `${branchesPath(repo)}?${new URLSearchParams({ new: "1", next: "files", from })}`;
 }
 
 /** The Tags page: tags newest first, each with its commit and release. */
 export const tagsPath = (repo: string) => `${repoPath(repo)}/tags`;
 /** The Releases list (newest first). */
 export const releasesPath = (repo: string) => `${repoPath(repo)}/releases`;
+/** "Draft a new release", its tag filled in when it's given. */
+export const newReleasePath = (repo: string, tag?: string) =>
+  `${releasesPath(repo)}/new${tag === undefined ? "" : `?${new URLSearchParams({ tag })}`}`;
+/** A release's editor, as GitHub's address for it: `/<owner>/<repo>/releases/edit/<tag>`. */
+export const editReleasePath = (repo: string, tag: string) =>
+  `${releasesPath(repo)}/edit/${tag.split("/").map(encodeURIComponent).join("/")}`;
 /** A release's page, as its html_url names it: `/<owner>/<repo>/releases/tag/<tag>` (slashes kept). */
 export const releasePath = (repo: string, tag: string) =>
   `${releasesPath(repo)}/tag/${tag.split("/").map(encodeURIComponent).join("/")}`;
@@ -649,6 +720,23 @@ export function treePath(repo: string, ref: string, path = ""): string {
 /** Target: `/<owner>/<repo>/blob/<ref>/<path>`. */
 export function blobPath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/blob?${new URLSearchParams({ ref, path })}`;
+}
+
+/** GitHub's pencil: the editor on `path` at `branch` (pages/[owner]/[repo]/edit.astro). */
+export function editPath(repo: string, branch: string, path: string): string {
+  return `${repoPath(repo)}/edit?${new URLSearchParams({ ref: branch, path })}`;
+}
+/** "Add file" › "Create new file": the editor on a new file in the folder `dir` at `branch`. */
+export function addFilePath(repo: string, branch: string, dir = ""): string {
+  const q = new URLSearchParams({ ref: branch, new: "1" });
+  if (dir !== "") q.set("path", dir);
+  return `${repoPath(repo)}/edit?${q}`;
+}
+/** "Add file" › "Upload files" into the folder `dir` at `branch`. */
+export function uploadPath(repo: string, branch: string, dir = ""): string {
+  const q = new URLSearchParams({ ref: branch });
+  if (dir !== "") q.set("path", dir);
+  return `${repoPath(repo)}/upload?${q}`;
 }
 
 /**
@@ -737,3 +825,11 @@ export function ownerObvious(
   if (me.name === owner) return true;
   return me.kind === "agent" && me.name.startsWith(`${owner}/`);
 }
+
+/** A Project's page: GitHub's, under its owner's kind. */
+export const projectHref = (p: {
+  readonly ownerType: "User" | "Organization";
+  readonly ownerLogin: string;
+  readonly number: number;
+}): string =>
+  `/${p.ownerType === "Organization" ? "orgs" : "users"}/${encodeURIComponent(p.ownerLogin)}/projects/${p.number}`;

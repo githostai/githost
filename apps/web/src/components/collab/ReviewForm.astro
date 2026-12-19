@@ -80,14 +80,14 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     <header class="rf-head">
       <h2 id={folded ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
       {finishing && <p class="rf-pending">{pending.comments === 1 ? "1 pending comment" : `${pending.comments} pending comments`}, seen only by you until you send them, together, as one review.</p>}
-      <p class="rf-lede">{folded && full ? "Request changes, or request a review from someone else. Each is recorded in the conversation." : full ? "Approve, request changes, or request a review from someone else. Each is recorded in the conversation." : !ask ? `${can.can_review.ok || can.can_review.why === "" ? "Only writers approve or request reviews here." : can.can_review.why} You can still comment below.` : author ? "Authors can't approve their own pull request. Request a review from someone else." : "You can request a review."}</p>
+      <p class="rf-lede">{folded && full ? "Request changes, or request a review from someone else. Each is recorded in the conversation." : full ? (ask ? "Approve, request changes, or request a review from someone else. Each is recorded in the conversation." : "Approve or request changes. Each is recorded in the conversation.") : !ask ? `${can.can_review.ok || can.can_review.why === "" ? "Only writers approve or request reviews here." : can.can_review.why} You can still comment below.` : author ? "Authors can't approve their own pull request. Request a review from someone else." : "You can request a review."}</p>
     </header>
     {(full || ask || finishing) && (
       <form method="post" class="rf-form">
         <input type="hidden" name="action" value="review" />
         {finishing && <input type="hidden" name="pending" value={String(pending.id)} />}
         <input type="hidden" name="head" value={pull.head.sha} />
-        {decision && <input type="hidden" name="decision" value={decision.id} />}
+        {decision?.kind === "merge" && <input type="hidden" name="merge_request" value={decision.id} />}
         {asked && <input type="hidden" name="handing_on" value={me} />}
         <fieldset class="rf-choices">
           <legend class="sr-only">{full ? "Your review" : "Who to ask"}</legend>
@@ -200,6 +200,8 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   /* Names are typed in mono; the prompt is words, in the body face. */
   .rf-who::placeholder { font-family: var(--font-sans); }
   .rf-note { display: flex; flex-direction: column; gap: var(--space-1); }
+  /* Whom the review reaches sits clear of the box's focus ring. */
+  .rf-note > :global(.reach) { margin-top: var(--space-2); }
   .rf-note-l { font-size: var(--text-meta); }
   .rf-note-l .hint { margin-left: var(--space-1); }
   .rf-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }

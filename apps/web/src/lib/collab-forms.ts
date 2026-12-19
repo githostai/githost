@@ -2,12 +2,18 @@
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
 import { HttpError } from "@githost/lib/http-error";
-import { ApiError, type Api } from "./api";
+import { ApiError } from "./api";
+import { titleAndBody, untouched, wasOf } from "./edit-conflict";
 import { formText } from "./form";
 import type { ReactionContent } from "./collab";
 import { REACTIONS, names } from "./collab";
 
-export type Outcome = { done: string; anchor?: string | undefined };
+export type Outcome = {
+  done: string;
+  /** Why the rest of it wasn't done, when `done` is only a part: a comment posted, its close refused. */
+  failed?: string | undefined;
+  anchor?: string | undefined;
+};
 
 /** What a reaction is on, as the forms name it. */
 export type ReactTarget =
@@ -19,6 +25,9 @@ export type ReactTarget =
 export interface IssueUpdate {
   title?: string | undefined;
   body?: string | undefined;
+  /** What the form showed before it was edited (lib/edit-conflict.ts): refused if it changed since. */
+  title_was?: string | undefined;
+  body_was?: string | undefined;
   state?: "open" | "closed" | undefined;
   state_reason?: "completed" | "not_planned" | undefined;
   labels?: string[] | undefined;
@@ -30,15 +39,24 @@ export interface IssueUpdate {
 
 /**
  * The writes the shared forms make on one issue or pull request's conversation: repo's issues
- * client (lib/repo/collab-writes.ts), or the gateway's for a page not yet ported.
+ * client (lib/repo/collab-writes.ts).
  */
 export interface IssueWrites {
   /** A comment. Who it mentions is read from its text; who wrote it decides how each agent hears it. */
   comment(body: string): Promise<{ id: number }>;
   update(patch: IssueUpdate): Promise<void>;
-  /** A conversation comment's new text, or null to delete it. */
-  changeComment(entry: string, markdown: string | null): Promise<void>;
-  react(target: ReactTarget, content: ReactionContent): Promise<void>;
+  /** A conversation comment's new text (`was`: the text its edit began from), or null to delete it. */
+  changeComment(
+    entry: string,
+    markdown: string | null,
+    was?: string,
+  ): Promise<void>;
+  /** The viewer's reaction, given (`on`) or taken back. Either is done when it was so already. */
+  react(
+    target: ReactTarget,
+    content: ReactionContent,
+    on: boolean,
+  ): Promise<void>;
   /** The viewer subscribes to it (Subscribe), or unsubscribes (docs/using/notifications.md#subscriptions). */
   subscribe(on: boolean): Promise<void>;
   /**
@@ -46,34 +64,17 @@ export interface IssueWrites {
    * parent the page showed, with `to` null.
    */
   setParent(to: number | null, from: number | null): Promise<void>;
-}
-
-/** The gateway's conversation writes, for a page not yet ported (pending-pages.ts). */
-export function gatewayIssueWrites(
-  api: Api,
-  repo: string,
-  n: string,
-): IssueWrites {
-  return {
-    comment: (body) => api.issueComment(repo, n, body),
-    update: async (patch) => {
-      await api.updateIssue(repo, n, patch);
-    },
-    changeComment: async (entry, markdown) => {
-      await api.changeComment(repo, `issue:${n}`, entry, markdown);
-    },
-    react: async (target, content) => {
-      await api.react(repo, target, content);
-    },
-    subscribe: () => {
-      throw new ApiError(
-        422,
-        "Subscribe is on the ported issue and pull request pages",
-      );
-    },
-    setParent: () =>
-      Promise.reject(new ApiError(422, "Sub-issues are a numbered issue's.")),
-  };
+  /** Say that issue `other` blocks this one, or that this one blocks it; or, with `on` false, no longer. */
+  changeDependency(
+    side: "blocked_by" | "blocking",
+    other: number,
+    on: boolean,
+  ): Promise<void>;
+  /**
+   * The repository's issues, other than this one, whose titles hold `words` (the last may be the
+   * start of one), most recently updated first: at most `limit`.
+   */
+  issuesTitled(words: string, limit: number): Promise<TitledIssue[]>;
 }
 
 /** A review verdict, as the forms and GitHub name them. */
@@ -91,8 +92,8 @@ export interface LineComment {
 
 /**
  * The writes the pull request forms make (pullAction): reviews and line comments, decisions, the
- * merge and its queue. Repo's clients (lib/repo/pull-writes.ts), or the gateway's for a page not
- * yet ported. People are named by login; ids are as the forms post them.
+ * merge and its queue, on repo's clients (lib/repo/pull-writes.ts). People are named by login; ids
+ * are as the forms post them.
  */
 export interface PullWrites {
   /**
@@ -127,19 +128,22 @@ export interface PullWrites {
   /** A line comment into the viewer's pending review (`draft`; 0 starts one). */
   addPending(draft: number, c: LineComment): Promise<void>;
   discardPending(draft: string): Promise<void>;
-  editPending(comment: string, body: string): Promise<void>;
+  /** An edit's `was` is the text it began from: refused if that changed since. */
+  editPending(comment: string, body: string, was?: string): Promise<void>;
   deletePending(comment: string): Promise<void>;
   lineComment(c: LineComment): Promise<{ id: number }>;
   reply(comment: string, body: string): Promise<{ id: number }>;
-  editLine(comment: string, body: string): Promise<void>;
+  editLine(comment: string, body: string, was?: string): Promise<void>;
   deleteLine(comment: string): Promise<void>;
-  editReview(review: string, body: string): Promise<void>;
+  editReview(review: string, body: string, was?: string): Promise<void>;
   applySuggestion(comment: string): Promise<{ sha: string }>;
   merge(m: {
     method: (typeof METHODS)[number];
     title?: string | undefined;
     message?: string | undefined;
     sha?: string | undefined;
+    /** Skip what the viewer may of the base's rule. Otherwise it's refused if anything isn't met. */
+    bypass: boolean;
   }): Promise<{ sha: string }>;
   /** The base branch's name, to say where a merge went. */
   baseRef(): Promise<string>;
@@ -150,127 +154,58 @@ export interface PullWrites {
   /** Auto-merge on: it joins the queue once it's ready. */
   mergeWhenReady(): Promise<{ base: string }>;
   setDraft(draft: boolean): Promise<void>;
+  /** The base's latest commits into the head branch; refused when `head` is no longer its tip. */
+  updateBranch(u: {
+    method: "merge" | "rebase";
+    head?: string | undefined;
+  }): Promise<void>;
   /** Out of the queue (`queued`), or auto-merge off. */
   dequeue(queued: boolean): Promise<void>;
 }
 
-const sha40 = (x: string | undefined): string | undefined =>
-  x !== undefined && /^[0-9a-f]{40}$/.test(x) ? x : undefined;
-
-/** The gateway's pull request writes, for a page not yet ported (pending-pages.ts). */
-export function gatewayPullWrites(
-  api: Api,
-  repo: string,
-  n: string,
-): PullWrites {
-  const lineOf = (c: LineComment) => {
-    const head = sha40(c.head);
+/**
+ * Close or reopen, after the comment sent with it was posted: a refusal then says the comment is
+ * there, so nobody sends it again. With no comment, the refusal is the form's, thrown as ever.
+ */
+async function stateAfter(
+  comment: string,
+  change: () => Promise<unknown>,
+): Promise<Outcome | null> {
+  try {
+    await change();
+    return null;
+  } catch (e) {
+    if (comment === "") throw e;
     return {
-      body: c.body,
-      path: c.path,
-      line: c.line,
-      side: c.side,
-      ...(head !== undefined ? { commit_id: head } : {}),
+      done: "Commented.",
+      failed: `Your comment was posted, but the rest wasn't done: ${failure(e)}`,
     };
-  };
-  return {
-    requestReviewers: () =>
-      Promise.reject(
-        new ApiError(501, "Review requests are made on the ported page."),
-      ),
-    comment: (body) => api.issueComment(repo, n, body),
-    answerDecision: async (id, verdict, note) => {
-      await api.answerDecision(repo, id, verdict, note);
-    },
-    submitReview: async (r) => {
-      const head = sha40(r.head);
-      const out = await api.submitReview(repo, n, {
-        event: r.event,
-        ...(r.body !== undefined ? { body: r.body } : {}),
-        ...(head !== undefined ? { commit_id: head } : {}),
-      });
-      return { id: Number(out.id) };
-    },
-    submitPending: async (draft, r) => {
-      const out = await api.submitPending(repo, n, draft, {
-        event: r.event,
-        ...(r.body !== undefined ? { body: r.body } : {}),
-      });
-      return { id: Number(out.id) };
-    },
-    addPending: async (draft, c) => {
-      const one = lineOf(c);
-      const head = sha40(c.head);
-      if (draft > 0) await api.addPendingComment(repo, n, draft, one);
-      else
-        await api.startPending(repo, n, {
-          comments: [one],
-          ...(head !== undefined ? { commit_id: head } : {}),
-        });
-    },
-    discardPending: async (draft) => {
-      await api.deletePending(repo, n, draft);
-    },
-    editPending: async (comment, body) => {
-      await api.editReviewComment(repo, comment, body);
-    },
-    deletePending: async (comment) => {
-      await api.deleteReviewComment(repo, comment);
-    },
-    lineComment: async (c) => {
-      const out = await api.reviewComment(repo, n, lineOf(c));
-      return { id: Number(out.id) };
-    },
-    reply: async (comment, body) => {
-      const out = await api.replyReviewComment(repo, n, comment, body);
-      return { id: Number(out.id) };
-    },
-    editLine: async (comment, body) => {
-      await api.editReviewComment(repo, comment, body);
-    },
-    deleteLine: async (comment) => {
-      await api.deleteReviewComment(repo, comment);
-    },
-    editReview: async (review, body) => {
-      await api.editReview(repo, n, review, body);
-    },
-    applySuggestion: async (comment) => {
-      const out = await api.applySuggestions(repo, n, [comment]);
-      return { sha: out.sha };
-    },
-    merge: async (m) => {
-      const sha = sha40(m.sha);
-      const out = await api.mergePull(repo, n, {
-        merge_method: m.method,
-        ...(m.title !== undefined ? { commit_title: m.title } : {}),
-        ...(m.message !== undefined ? { commit_message: m.message } : {}),
-        ...(sha !== undefined ? { sha } : {}),
-      });
-      return { sha: out.sha };
-    },
-    baseRef: () => api.pull(repo, n).then((p) => p.base.ref),
-    enqueue: async (head) => {
-      const entry = await api
-        .enqueue(repo, n, sha40(head))
-        .catch((e: unknown) => {
-          if (e instanceof ApiError && e.status === 422) return null;
-          throw e;
-        });
-      return entry === null
-        ? null
-        : { base: entry.base_ref, position: entry.position };
-    },
-    mergeWhenReady: async () => {
-      const p = await api.mergeWhenReady(repo, n);
-      return { base: p.base.ref };
-    },
-    setDraft: async (draft) => {
-      await api.setDraft(repo, n, draft);
-    },
-    dequeue: async (queued) => {
-      await api.dequeue(repo, n, queued);
-    },
-  };
+  }
+}
+
+/**
+ * A merge request the viewer holds, answered by their review, so it closes with it. A request for the
+ * review itself is closed by the review, in its own transaction, and isn't sent. The review is in by
+ * now: what a refusal here says is that, and why the rest wasn't done.
+ */
+async function mergeAnswered(
+  w: Pick<PullWrites, "answerDecision">,
+  form: FormData,
+  event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
+  body: string,
+): Promise<string | undefined> {
+  const held = Number(form.get("merge_request"));
+  if (!(held > 0) || event === "COMMENT") return undefined;
+  try {
+    await w.answerDecision(
+      held,
+      event === "APPROVE" ? "approve" : "feedback",
+      body !== "" ? body : undefined,
+    );
+    return undefined;
+  } catch (e) {
+    return `Your review was sent, but the merge request wasn't answered: ${failure(e)}`;
+  }
 }
 
 /** Run one shared action on issue (or pull request) `n`. Returns null if `action` isn't one of them. */
@@ -285,7 +220,12 @@ export async function issueAction(
     case "comment": {
       if (body === "") throw new ApiError(422, "A comment needs some text.");
       const c = await w.comment(body);
-      return { done: "Comment posted.", anchor: `issuecomment-${c.id}` };
+      // Posted by the merge box's "Ask … to rebase": back to where it was pressed.
+      return {
+        done: COMMENT_POSTED,
+        anchor:
+          formText(form, "at") === "merge" ? "merge" : `issuecomment-${c.id}`,
+      };
     }
     case "close":
     case "close-not-planned": {
@@ -295,10 +235,13 @@ export async function issueAction(
           ? "not_planned"
           : "completed";
       if (body !== "") await w.comment(body);
-      await w.update({
-        state: "closed",
-        ...(noun === "issue" ? { state_reason: reason } : {}),
-      });
+      const failed = await stateAfter(body, () =>
+        w.update({
+          state: "closed",
+          ...(noun === "issue" ? { state_reason: reason } : {}),
+        }),
+      );
+      if (failed !== null) return failed;
       return {
         done:
           noun === "issue"
@@ -310,7 +253,8 @@ export async function issueAction(
     }
     case "reopen": {
       if (body !== "") await w.comment(body);
-      await w.update({ state: "open" });
+      const failed = await stateAfter(body, () => w.update({ state: "open" }));
+      if (failed !== null) return failed;
       return { done: "Reopened." };
     }
     // A comment's Edit and Delete (Comment's ⋯ menu): through the conversation, as on an issue file.
@@ -321,7 +265,9 @@ export async function issueAction(
       const text = formText(form, "markdown").trim();
       if (action === "edit-comment" && text === "")
         throw new ApiError(422, "A comment needs some text.");
-      await w.changeComment(entry, action === "edit-comment" ? text : null);
+      if (action === "delete-comment") await w.changeComment(entry, null);
+      else if (!untouched(form, "markdown"))
+        await w.changeComment(entry, text, wasOf(form, "markdown"));
       return action === "edit-comment"
         ? { done: "Comment updated.", anchor: `issuecomment-${entry}` }
         : { done: "Comment deleted." };
@@ -329,14 +275,15 @@ export async function issueAction(
     case "edit": {
       const title = formText(form, "title").trim();
       if (title === "") throw new ApiError(422, "The title can't be empty.");
-      await w.update({
-        title,
-        body: formText(form, "body"),
-      });
+      const patch = titleAndBody(form);
+      if (Object.keys(patch).length > 0) await w.update(patch);
       return { done: "Saved." };
     }
     case "react": {
-      const content = formText(form, "content") as ReactionContent;
+      // One the viewer gave is drawn pressed, and its button says to take it back (Reactions.astro).
+      const said = formText(form, "content");
+      const on = !said.startsWith("off:");
+      const content = (on ? said : said.slice(4)) as ReactionContent;
       if (!REACTIONS.some((r) => r.content === content))
         throw new ApiError(422, "Unknown reaction.");
       const [kind, id] = formText(form, "target").split(":");
@@ -349,10 +296,11 @@ export async function issueAction(
             ? { reviewComment: id }
             : { issue: id },
         content,
+        on,
       );
       const anchor = formText(form, "anchor");
       return {
-        done: "Reaction added.",
+        done: on ? "Reaction added." : "Reaction removed.",
         ...(/^[\w-]+$/.test(anchor) ? { anchor } : {}),
       };
     }
@@ -396,10 +344,18 @@ export async function issueAction(
       return { done: m !== "" ? "Milestone set." : "Milestone removed." };
     }
     case "parent": {
-      const raw = formText(form, "parent").trim().replace(/^#/, "");
+      // Like a dependency: a choice among titles (`pick`), a number, or words from a title. Empty removes it.
+      const pick = formText(form, "pick");
+      const typed = (pick !== "" ? pick : formText(form, "parent")).trim();
+      const raw =
+        typed === ""
+          ? ""
+          : /^#?\d+$/.test(typed)
+            ? typed.replace(/^#/, "")
+            : await titled(w, typed);
       const was = formText(form, "from");
       if (raw !== "" && !/^[1-9]\d{0,15}$/.test(raw))
-        throw new ApiError(422, "A parent is an issue's number.");
+        throw new ApiError(422, NAME_AN_ISSUE);
       const from = /^[1-9]\d{0,15}$/.test(was) ? Number(was) : null;
       if (raw === "" && from === null) return { done: "It has no parent." };
       await w.setParent(raw === "" ? null : Number(raw), from);
@@ -408,6 +364,24 @@ export async function issueAction(
           raw === ""
             ? "Removed from its parent."
             : `Now a sub-issue of #${raw}.`,
+      };
+    }
+    case "dependency": {
+      // A choice among titles (`pick`) or what was typed: a number, or words from a title.
+      const pick = formText(form, "pick");
+      const typed = (pick !== "" ? pick : formText(form, "issue")).trim();
+      const side =
+        formText(form, "side") === "blocking" ? "blocking" : "blocked_by";
+      const on = formText(form, "off") === "";
+      const raw = /^#?\d+$/.test(typed)
+        ? typed.replace(/^#/, "")
+        : on && typed !== ""
+          ? await titled(w, typed)
+          : "";
+      if (!/^[1-9]\d{0,15}$/.test(raw)) throw new ApiError(422, NAME_AN_ISSUE);
+      await w.changeDependency(side, Number(raw), on);
+      return {
+        done: `${on ? "Marked as" : "No longer"} ${side === "blocking" ? "blocking" : "blocked by"} #${raw}.`,
       };
     }
     case "type": {
@@ -488,13 +462,7 @@ export async function pullAction(
           event,
           ...(body !== "" ? { body } : {}),
         });
-        const held = Number(form.get("decision"));
-        if (held > 0 && event !== "COMMENT")
-          await w.answerDecision(
-            held,
-            event === "APPROVE" ? "approve" : "feedback",
-            body !== "" ? body : undefined,
-          );
+        const failed = await mergeAnswered(w, form, event, body);
         const sent =
           event === "APPROVE"
             ? "Approved, with your review comments."
@@ -503,6 +471,7 @@ export async function pullAction(
               : "Review sent.";
         return {
           done: r.leftOut === undefined ? sent : `${sent} ${r.leftOut}`,
+          failed,
           anchor: `pullrequestreview-${r.id}`,
         };
       }
@@ -513,15 +482,9 @@ export async function pullAction(
         ...(body !== "" ? { body } : {}),
         head: formText(form, "head"),
       });
-      // A decision the viewer holds on this pull is answered too, so it closes with the review.
-      const held = Number(form.get("decision"));
-      if (held > 0 && event !== "COMMENT")
-        await w.answerDecision(
-          held,
-          event === "APPROVE" ? "approve" : "feedback",
-          body !== "" ? body : undefined,
-        );
+      const failed = await mergeAnswered(w, form, event, body);
       return {
+        failed,
         done:
           event === "APPROVE"
             ? "Approved."
@@ -543,6 +506,7 @@ export async function pullAction(
         ...(title !== "" ? { title } : {}),
         ...(message !== "" ? { message } : {}),
         sha: formText(form, "head"),
+        bypass: formText(form, "bypass") === "1",
       });
       // The Overview's quick merge doesn't say the base; ask (one call) to say where it went.
       const base = formText(form, "base");
@@ -555,6 +519,7 @@ export async function pullAction(
             : "";
       return {
         done: `Merged${into !== "" ? ` into ${into}` : ""} as ${r.sha.slice(0, 8)}${how}.`,
+        anchor: "merge",
       };
     }
     case "enqueue": {
@@ -619,6 +584,17 @@ export async function pullAction(
         anchor: "merge",
       };
     }
+    case "update-branch": {
+      const method = formText(form, "method") === "rebase" ? "rebase" : "merge";
+      await w.updateBranch({ method, head: formText(form, "head") });
+      return {
+        done:
+          method === "rebase"
+            ? "Branch updated: its commits are rebased onto the base branch."
+            : "Branch updated: the base branch is merged into it.",
+        anchor: "merge",
+      };
+    }
     case "dequeue": {
       const queued = formText(form, "queued") === "1";
       await w.dequeue(queued);
@@ -662,14 +638,16 @@ export async function pullAction(
     case "pending-edit": {
       if (body === "") throw new ApiError(422, "A comment needs some text.");
       const id = formText(form, "comment");
-      await w.editPending(id, body);
+      if (!untouched(form, "body"))
+        await w.editPending(id, body, wasOf(form, "body"));
       return { done: "Pending comment updated.", anchor: `discussion_r${id}` };
     }
     case "line-edit": {
       // A posted line comment, edited in place (its author, or anyone who may triage).
       if (body === "") throw new ApiError(422, "A comment needs some text.");
       const id = formText(form, "comment");
-      await w.editLine(id, body);
+      if (!untouched(form, "body"))
+        await w.editLine(id, body, wasOf(form, "body"));
       return { done: "Comment updated.", anchor: `discussion_r${id}` };
     }
     case "edit-review": {
@@ -678,7 +656,8 @@ export async function pullAction(
       if (text === "")
         throw new ApiError(422, "A review's comment needs some text.");
       const id = formText(form, "entry");
-      await w.editReview(id, text);
+      if (!untouched(form, "markdown"))
+        await w.editReview(id, text, wasOf(form, "markdown"));
       return { done: "Review updated.", anchor: `pullrequestreview-${id}` };
     }
     case "line-delete": {
@@ -746,6 +725,102 @@ export function failure(e: unknown): string {
   return e.message.endsWith(".") ? e.message : `${e.message}.`;
 }
 
+/** An issue found by its title, to choose as a relationship. */
+export interface TitledIssue {
+  number: number;
+  title: string;
+  state: "open" | "closed";
+}
+
+/** The most issues offered when a relationship's words match several. */
+export const TITLED_LISTED = 6;
+
+/** Several issues, or none, hold the words typed for a relationship: the person chooses. */
+export class TitleChoice extends ApiError {
+  readonly words: string;
+  readonly found: readonly TitledIssue[];
+  constructor(words: string, found: readonly TitledIssue[]) {
+    super(
+      422,
+      found.length === 0
+        ? `No other issue here has “${words}” in its title.`
+        : `Several issues here have “${words}” in their titles. Choose one:`,
+    );
+    this.words = words;
+    this.found = found;
+  }
+}
+
+/** The one issue whose title holds `words`, as its number; else a TitleChoice to choose from. */
+async function titled(w: IssueWrites, words: string): Promise<string> {
+  const found = await w.issuesTitled(words, TITLED_LISTED);
+  const [only] = found;
+  if (found.length === 1 && only !== undefined) return String(only.number);
+  throw new TitleChoice(words, found);
+}
+
+/** What a relationship's field says when what was typed in it names no issue. */
+const NAME_AN_ISSUE =
+  "Name an issue by its number, like #12, or by words from its title.";
+
+/** A relationship the issue page refused, to say beside the field it was typed in, with what was typed. */
+export interface RefusedRelationship {
+  /** Which field: the parent's, or a dependency's side. */
+  side: "parent" | "blocked_by" | "blocking";
+  typed: string;
+  reason: string;
+  /** When words matched several issues: those to choose from. */
+  choices: readonly TitledIssue[];
+}
+
+/**
+ * Whether a failed post was setting a relationship (Sidebar.astro's "Set parent", "Mark as blocked by"
+ * or "Mark as blocking"), and if so what to say beside its field: a number that isn't an issue the viewer
+ * can see is named. Null for anything else (taking one off, say), which the page reports as usual. A
+ * server's own fault isn't the typing's.
+ */
+export function refusedRelationship(
+  form: FormData,
+  e: unknown,
+): RefusedRelationship | null {
+  const action = formText(form, "action");
+  const parent = action === "parent";
+  if ((!parent && action !== "dependency") || formText(form, "off") !== "")
+    return null;
+  const typed = formText(form, parent ? "parent" : "issue");
+  if (parent && typed.trim() === "") return null;
+  // failure() rethrows what isn't a refusal (a 5xx, a bug): that's not the typing's fault.
+  const reason = e instanceof TitleChoice ? e.message : failure(e);
+  const n = typed.trim().replace(/^#/, "");
+  return {
+    side: parent
+      ? "parent"
+      : formText(form, "side") === "blocking"
+        ? "blocking"
+        : "blocked_by",
+    typed,
+    choices: e instanceof TitleChoice ? e.found : [],
+    reason:
+      (e instanceof ApiError || e instanceof HttpError) &&
+      e.status === 404 &&
+      /^\d+$/.test(n)
+        ? `There's no issue #${n} here that you can see.`
+        : reason,
+  };
+}
+
+/** The actions whose forms are in the merge box. */
+/** A comment's outcome. Where it was the merge box's "Ask … to rebase", the box's "You asked …" says it instead. */
+export const COMMENT_POSTED = "Comment posted.";
+
+export const MERGE_BOX: ReadonlySet<string> = new Set([
+  "merge",
+  "enqueue",
+  "dequeue",
+  "ready",
+  "update-branch",
+]);
+
 /** The redirect after a post: back to `here` with the outcome, and to an anchor if given. */
 export function after(
   here: string,
@@ -757,10 +832,18 @@ export function after(
 ): string {
   const q = new URLSearchParams();
   const failed = r.failed ?? "";
+  // Both when part of it was done: the banner says what failed, and the words aren't kept to send
+  // again (lib/kept-words.ts), since they were saved.
   if (failed !== "") q.set("failed", failed);
-  else if (r.done !== undefined && r.done !== "") q.set("done", r.done);
+  if (r.done !== undefined && r.done !== "") q.set("done", r.done);
+  // What the merge box did, or wouldn't, is said in the merge box.
+  if (r.anchor === "merge") q.set("at", "merge");
+  const to =
+    r.anchor !== undefined && (failed === "" || r.anchor === "merge")
+      ? r.anchor
+      : "";
   const sep = here.includes("?") ? "&" : "?";
-  return `${here}${sep}${q}${r.anchor !== undefined && r.anchor !== "" && failed === "" ? `#${r.anchor}` : ""}`;
+  return `${here}${sep}${q}${to !== "" ? `#${to}` : ""}`;
 }
 
 /** 1st, 2nd, 3rd, 4th… */

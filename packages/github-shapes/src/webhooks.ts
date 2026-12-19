@@ -76,6 +76,9 @@ export type SubjectKind =
   | "check"
   | "status"
   | "webhook"
+  | "label"
+  | "milestone"
+  | "protection"
   /** A commit: provenance's session attached by API. */
   | "commit"
   /** The budget an agent here spends from. */
@@ -224,6 +227,13 @@ export const WEBHOOK_EVENTS = {
     "parent_issue_added",
     "parent_issue_removed",
   ],
+  // GitHub's: told on both ends, the blocked issue's (blocked_by_*) and its blocker's (blocking_*).
+  issue_dependencies: [
+    "blocked_by_added",
+    "blocked_by_removed",
+    "blocking_added",
+    "blocking_removed",
+  ],
   issue_comment: COMMENT_ACTIONS,
   pull_request: [
     ...CONVERSATION,
@@ -262,6 +272,9 @@ export const WEBHOOK_EVENTS = {
   workflow_job: ["queued", "waiting", "in_progress", "completed"],
   check_suite: ["requested", "completed"],
   check_run: ["created", "completed", "rerequested"],
+  label: COMMENT_ACTIONS,
+  milestone: ["created", "edited", "closed", "opened", "deleted"],
+  branch_protection_rule: COMMENT_ACTIONS,
   // Ours (provenance.md): a session attached to commits by API.
   provenance: ["session_attached"],
   // Ours (v3.md): the budget an agent worked on an issue here from is used up.
@@ -347,6 +360,11 @@ const SUB_ISSUES = named<"sub_issues">(
   WEBHOOK_EVENTS.sub_issues,
 );
 
+const DEPENDENCIES = named<"issue_dependencies">(
+  (action) => ({ event: "issue_dependencies", action }),
+  WEBHOOK_EVENTS.issue_dependencies,
+);
+
 const REVIEW = named<"pull_request_review">(
   (action) => ({ event: "pull_request_review", action }),
   WEBHOOK_EVENTS.pull_request_review,
@@ -412,7 +430,9 @@ const BY_KIND: Readonly<Record<SubjectKind, Mapping>> = {
   issue: (action, p) =>
     action.startsWith("sub_issue_") || action.startsWith("parent_issue_")
       ? SUB_ISSUES(action, p)
-      : ISSUES(action, p),
+      : action.startsWith("blocked_by_") || action.startsWith("blocking_")
+        ? DEPENDENCIES(action, p)
+        : ISSUES(action, p),
   "issue-comment": stripped(
     "comment_",
     named<"issue_comment">(
@@ -480,6 +500,25 @@ const BY_KIND: Readonly<Record<SubjectKind, Mapping>> = {
   status: () => [{ event: "status", action: null }],
   // A hook's own changes are no delivery.
   webhook: () => [],
+  // Repo's are issues.label_created and issues.milestone_closed; a restore is ours alone.
+  label: stripped(
+    "label_",
+    named<"label">(
+      (action) => ({ event: "label", action }),
+      WEBHOOK_EVENTS.label,
+    ),
+  ),
+  milestone: stripped(
+    "milestone_",
+    named<"milestone">(
+      (action) => ({ event: "milestone", action }),
+      WEBHOOK_EVENTS.milestone,
+    ),
+  ),
+  protection: named<"branch_protection_rule">(
+    (action) => ({ event: "branch_protection_rule", action }),
+    WEBHOOK_EVENTS.branch_protection_rule,
+  ),
   // provenance.session_attached: ours, as provenance.md names it.
   commit: named<"provenance">(
     (action) => ({ event: "provenance", action }),
@@ -618,6 +657,20 @@ export function reviewCommentPayload<C, P>(
 /** `issues`: `{action, changes?, issue}`. */
 export function issuesPayload<I>(action: string, issue: I, changes?: unknown) {
   return { ...head(action, changes), issue };
+}
+
+/** `label`: `{action, changes?, label}`. */
+export function labelPayload<L>(action: string, label: L, changes?: unknown) {
+  return { ...head(action, changes), label };
+}
+
+/** `milestone`: `{action, changes?, milestone}`. */
+export function milestonePayload<M>(
+  action: string,
+  milestone: M,
+  changes?: unknown,
+) {
+  return { ...head(action, changes), milestone };
 }
 
 /** `pull_request`: `{action, number, changes?, pull_request}`. */

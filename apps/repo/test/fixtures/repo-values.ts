@@ -40,6 +40,8 @@ const repo: Repo.Val = {
     allowRebaseMerge: true,
     allowAutoMerge: false,
     deleteBranchOnMerge: false,
+    publicStatuses: false,
+    secretScanningPushProtection: true,
   },
   version: "7",
   createdAt: T0,
@@ -117,7 +119,14 @@ const issue: Issues.Val = {
   closedBy: null,
   mergedAt: null,
   parent: null,
+  parentElsewhere: null,
   subIssues: { total: 0, completed: 0 },
+  dependencies: {
+    blockedBy: 0,
+    blocking: 0,
+    totalBlockedBy: 0,
+    totalBlocking: 0,
+  },
   type: null,
   version: "3",
 };
@@ -327,6 +336,7 @@ const job = (
   workflowName: "CI",
   runEvent: "pull_request",
   summaryBytes: null,
+  cause: null,
   waitsFor: null,
   createdAt: T0,
   updatedAt: T0 + 50_000,
@@ -394,6 +404,7 @@ const release: Releases.Val = {
   ],
   createdAt: T0,
   publishedAt: T0 + 100,
+  neverLatest: false,
   version: "2",
 };
 

@@ -109,12 +109,141 @@ export default async function api(t: GhCtx) {
     },
   );
   await check(
+    "gh api: watching a repository is kept and listed, until it's unwatched",
+    async () => {
+      const subscription = `repos/${full}/subscription`;
+      const watching = async (): Promise<readonly string[]> => [
+        (
+          await gina.gh([
+            "api",
+            `repos/${full}/subscribers`,
+            "--jq",
+            ".[].login",
+          ])
+        ).stdout.trim(),
+        (
+          await gina.gh(["api", "user/subscriptions", "--jq", ".[].full_name"])
+        ).stdout.trim(),
+      ];
+      // The watcher's own list hears on a stream, a moment after the repository keeps it.
+      const becomes = async (want: readonly string[]): Promise<void> => {
+        const deadline = Date.now() + 20_000;
+        let got = await watching();
+        while (
+          JSON.stringify(got) !== JSON.stringify(want) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((done) => setTimeout(done, 250));
+          got = await watching();
+        }
+        eq(got, want, "the repository's watchers, and what they watch");
+      };
+      eq(await watching(), ["", ""], "before");
+      const put = await gina.gh([
+        "api",
+        "-X",
+        "PUT",
+        subscription,
+        "-F",
+        "subscribed=true",
+        "--jq",
+        "[.subscribed, .ignored] | @tsv",
+      ]);
+      eq(put.stdout.trim().split("\t"), ["true", "false"], "answered");
+      const kept = await gina.gh(["api", subscription, "--jq", ".subscribed"]);
+      eq(kept.stdout.trim(), "true", "kept");
+      await becomes([gina.agent.login, full]);
+      await gina.gh(["api", "-X", "DELETE", subscription]);
+      await becomes(["", ""]);
+    },
+  );
+  await check(
     "gh api: an outsider gets 404 for a private repository, and gh exits non-zero",
     async () => {
       const r = await olga.gh(["api", `repos/${full}`], { ok: false });
       expect(
         r.code !== 0 && /HTTP 404/.test(r.stderr),
         `outsider: ${r.code} ${r.stderr.slice(-300)}`,
+      );
+    },
+  );
+  await check(
+    "gh api: a deployment is recorded, its statuses say how it went, and a newer one takes its place",
+    async () => {
+      const deployments = `repos/${full}/deployments`;
+      const commit = async (path: string): Promise<string> =>
+        (
+          await gina.gh([
+            "api",
+            "-X",
+            "PUT",
+            `repos/${full}/contents/${path}`,
+            "-f",
+            `message=Add ${path}`,
+            "-f",
+            `content=${Buffer.from(path).toString("base64")}`,
+            "--jq",
+            ".commit.sha",
+          ])
+        ).stdout.trim();
+      const deploy = async (sha: string): Promise<string> => {
+        const made = await gina.gh([
+          "api",
+          deployments,
+          "-f",
+          `ref=${sha}`,
+          "-F",
+          "required_contexts[]",
+          "--jq",
+          "[.id, .sha, .environment, .creator.login] | @tsv",
+        ]);
+        const [id = "", ...rest] = made.stdout.trim().split("\t");
+        eq(rest, [sha, "production", gina.agent.login], "the deployment");
+        return id;
+      };
+      const report = (id: string, state: string): Promise<GhResult> =>
+        gina.gh([
+          "api",
+          `${deployments}/${id}/statuses`,
+          "-f",
+          `state=${state}`,
+        ]);
+      const states = async (id: string): Promise<readonly string[]> =>
+        (
+          await gina.gh([
+            "api",
+            `${deployments}/${id}/statuses`,
+            "--jq",
+            ".[].state",
+          ])
+        ).stdout
+          .trim()
+          .split("\n");
+      const first = await deploy(await commit("one.txt"));
+      await report(first, "in_progress");
+      await report(first, "success");
+      eq(await states(first), ["success", "in_progress"], "newest first");
+      const second = await deploy(await commit("two.txt"));
+      await report(second, "success");
+      eq((await states(first))[0], "inactive", "the first, once replaced");
+      const listed = await gina.gh([
+        "api",
+        `${deployments}?environment=production`,
+        "--jq",
+        ".[].id",
+      ]);
+      eq(listed.stdout.trim().split("\n"), [second, first], "listed");
+      const environments = await gina.gh([
+        "api",
+        `repos/${full}/environments`,
+        "--jq",
+        ".environments[].name",
+      ]);
+      eq(environments.stdout.trim(), "production", "its environment");
+      const outside = await olga.gh(["api", deployments], { ok: false });
+      expect(
+        outside.code !== 0 && /HTTP 404/.test(outside.stderr),
+        `outsider: ${String(outside.code)} ${outside.stderr.slice(-300)}`,
       );
     },
   );

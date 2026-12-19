@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
+import approvers0001 from "../../migrations/approvers/0001-approvers.sql";
 import cancelWhy0001 from "../../migrations/cancel-why/0001-cancel-why.sql";
 import migration0001 from "../../migrations/ci/0001-checks.sql";
 import migration0002 from "../../migrations/ci/0002-runs.sql";
@@ -34,6 +35,7 @@ import migration0026 from "../../migrations/ci/0026-jobs-apart.sql";
 import migration0027 from "../../migrations/ci/0027-pull-target.sql";
 import migration0028 from "../../migrations/ci/0028-carried-logs.sql";
 import migration0029 from "../../migrations/ci/0029-job-size.sql";
+import jobCause0001 from "../../migrations/job-cause/0001-job-cause.sql";
 import reporterLogin0001 from "../../migrations/reporter-login/0001-reporter-login.sql";
 import type * as Merge from "../merge/merge.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
@@ -84,6 +86,8 @@ const ciMigrations: readonly Migration[] = [
     name: "reporter-login",
     sql: reporterLogin0001,
   },
+  { aspect: "job-cause", version: 1, name: "job-cause", sql: jobCause0001 },
+  { aspect: "approvers", version: 1, name: "approvers", sql: approvers0001 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -138,6 +142,7 @@ type CheckRow = {
   readonly outputTitle: string | null;
   readonly outputSummary: string | null;
   readonly outputText: string | null;
+  readonly cause: Ci.Cause | null;
   readonly annotations: number;
   readonly annotationsDropped: number;
   readonly version: number;
@@ -165,7 +170,7 @@ const CHECK_COLUMNS =
   "c.started_at AS startedAt, c.completed_at AS completedAt, c.creator_id AS creatorId, " +
   "c.creator_owner_id AS creatorOwnerId, c.details_url AS detailsUrl, c.external_id AS externalId, " +
   "c.output_title AS outputTitle, c.output_summary AS outputSummary, c.output_text AS outputText, " +
-  "c.annotations AS annotations, c.annotations_dropped AS annotationsDropped, c.version AS version, " +
+  "c.cause AS cause, c.annotations AS annotations, c.annotations_dropped AS annotationsDropped, c.version AS version, " +
   "c.created_at AS createdAt, c.updated_at AS updatedAt, c.log_bytes AS logBytes, c.log_at AS logAt, " +
   "c.annotations_at AS annotationsAt, c.annotations_gone_at AS annotationsGoneAt, " +
   "c.log_gone_at AS logGoneAt, c.log_parts AS logParts, w.name AS workflowName, r.event AS runEvent, " +
@@ -250,6 +255,7 @@ function fromCheckRow(
       annotations: r.annotations,
       annotationsDropped: r.annotationsDropped,
     },
+    cause: r.cause,
     ...liveOf(logOf(r.logAt, r.logGoneAt, retentionMs, Date.now()), r.logParts),
     annotationsExpiredAt: annotationsExpired(r, retentionMs, Date.now()),
     logParts: r.logParts,

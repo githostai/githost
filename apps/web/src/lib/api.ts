@@ -205,6 +205,8 @@ export interface RepoDetail {
   archived: boolean;
   /** The repository's wiki is on (its Wiki tab shows). */
   has_wiki?: boolean;
+  /** The viewer may open its Agents page: what agents say here is shown to everyone, or they have a role here. */
+  agents_page?: boolean;
   name: string;
   /** The repository's own description, or null when it has none. */
   description?: string | null;
@@ -230,6 +232,10 @@ export interface RepoDetail {
     refused_at: number;
     message: string;
   }[];
+  /** Its public forks, not deleted (GitHub's forks_count). */
+  forks_count?: number;
+  /** On a fork's front pages: the repository it was forked from, null where the viewer can't open it. */
+  forked_from?: string | null;
   /** Where the owner's plan is shown, with plan_warnings. */
   plan_page?: string;
 }
@@ -265,6 +271,8 @@ export interface LogEntry {
     | "restore"
     | "expired";
   pull_request?: number;
+  /** The pull request whose head is or was `new`, where one is: the push has been proposed. */
+  proposed_in?: number;
   /** The kept tip this update made of its old tip (a force push or deletion), while it's kept
    *  (docs/api/archived-refs.md); null or absent otherwise. */
   archived?: string | null;
@@ -340,7 +348,15 @@ export interface DiffFile {
   /** Additions plus deletions, null where unread. */
   lines?: number | null | undefined;
   /** Why `patch` is null under the diff budget (docs/api/repositories.md); null when inline. */
-  omitted?: "budget" | "large" | "binary" | "generated" | null | undefined;
+  /** "whitespace": with whitespace hidden (lib/diff-view.ts), its only change was whitespace. */
+  omitted?:
+    | "budget"
+    | "large"
+    | "binary"
+    | "generated"
+    | "whitespace"
+    | null
+    | undefined;
   /** With compare's hl=1: per patch line, `[class, text]` tokens or null (docs/API.md). */
   hl?: (Array<[string, string]> | null)[];
 }
@@ -703,6 +719,8 @@ export type GitEvent = EventBase &
         merged?: boolean;
         merge_commit_sha?: string;
         merge_method?: string;
+        /** What of the base's rule the merger skipped, each as a phrase; absent when nothing. */
+        bypassed?: readonly string[];
         pull_request?: { base?: { ref: string } } | null;
       })
     | (ConversationBase & {
@@ -841,6 +859,11 @@ export interface CiJob {
   summary_bytes: number | null;
   /** What a queued job waits for (repo's Ci.Wait); null once it runs. */
   waits_for: Wait | null;
+  /**
+   * Why a finished job ended, when its steps didn't decide it (its machine stuck or lost, never
+   * started, a stop unconfirmed): the check run's words and the cause's name. Null otherwise.
+   */
+  ended: { title: string; why: string; cause: string | null } | null;
   steps: CiStep[];
   log: {
     complete: boolean;
@@ -891,7 +914,12 @@ export interface CheckRun {
   started_at: string | null;
   completed_at: string | null;
   details_url: string | null;
-  output: { title: string | null; summary: string | null };
+  output: {
+    title: string | null;
+    summary: string | null;
+    text: string | null;
+    annotations_count: number;
+  };
   creator: CiUser;
   workflow_run_id: number | null;
 }
@@ -921,6 +949,7 @@ export interface CombinedStatus {
 export interface SearchRepo {
   name: string;
   full_name: string;
+  private: boolean;
   owner: { login: string };
   html_url: string;
   description: string | null;
@@ -1031,14 +1060,6 @@ function qs(q: Query = {}): string {
   const s = p.toString();
   return s !== "" ? `?${s}` : "";
 }
-
-/** An open issue file whose title is like another's (docs/api/record.md, `similar`). */
-export type SimilarIssue = {
-  path: string;
-  title: string;
-  state: "open";
-  project: string;
-};
 
 const seg = encodeURIComponent;
 const repoSeg = (r: string) => r.split("/").map(seg).join("/");
@@ -1738,7 +1759,7 @@ export function api(
     /**
      * Open an issue as the caller (docs/api/record.md): an issue file committed in `project`'s
      * issue folder where the repository has `issues:`, else a database issue (`issue:<n>`). Its
-     * `similar` lists open issue files like it: a hint, filed either way.
+     * `similar` is always empty (docs/api/issues.md).
      */
     openIssue: (
       r: string,
@@ -1753,7 +1774,7 @@ export function api(
       call<{
         subject: string;
         commit: string | null;
-        similar: SimilarIssue[];
+        similar: readonly never[];
       }>("POST", `${repo(r)}/conversations`, undefined, body),
     /** Make a project: `<parent>/<slug of name>/STATUS.md` in one commit as the caller on the default branch (docs/api/projects.md); `path` is that status file's. */
     newProject: (r: string, body: { name: string; parent?: string }) =>

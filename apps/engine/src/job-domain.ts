@@ -25,6 +25,7 @@
 // calls githost itself, so it's given the job's report claims to call with.
 import type { Container, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
+import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -41,10 +42,12 @@ import {
   StartOnce,
   type StartPlan,
 } from "./container-start.ts";
+import { exitWhy, lostHeard, lostReport } from "./job-exit.ts";
 import { mintReportClaims } from "./report-claims.ts";
 import { HEALTH_WAITS_MS } from "./routes.ts";
 import { type EgressJob, RUNNER_EGRESS_HOST } from "./runner-egress.ts";
 import {
+  DEFAULT_INSTANCE,
   JOB_LIMIT_MS,
   RUNNER_IDLE_MS,
   instanceOf,
@@ -71,8 +74,11 @@ const JOB = { iss: ["repo"], purpose: "runner.job" } as const;
 
 /** Where the job stands here, in the object's storage: absent until its runner has it. */
 const STATE = "state";
+/** This object's name, kept with its job for a start the runtime gives none. */
+const NAME = "name";
 type State =
-  | { readonly kind: "handed" }
+  /** `size`: the Container's, for what its end says. */
+  | { readonly kind: "handed"; readonly size: Plan.Instance }
   | { readonly kind: "refused"; readonly why: string }
   | { readonly kind: "over" };
 
@@ -115,12 +121,19 @@ export class JobDomain extends DurableObject<EngineEnv> {
   private readonly starts = new StartOnce();
   /** Whether a start is under way: a job sent again meanwhile is the same one. */
   private starting = false;
+  /** Why the Container ended, where that came before its runner was known to have the job. */
+  private ended: string | undefined;
 
   constructor(ctx: JobDomain["ctx"], env: EngineEnv) {
     super(ctx, env);
+    noteUnnamed("Job", ctx.id);
     // Its image isn't compared: a job ends on the runner it started on.
     void ctx.blockConcurrencyWhile(async () => {
       await resumeContainer(ctx.container, RUNNER_IDLE_MS);
+      // An object started again while its job runs watches it again: the last one's watch went with it.
+      const state = this.state();
+      if (ctx.container?.running === true && state?.kind === "handed")
+        this.watch(ctx.container, state.size);
     });
   }
 
@@ -160,7 +173,9 @@ export class JobDomain extends DurableObject<EngineEnv> {
 
   /** The job this object is for: its own name says. */
   private job(): EgressJob {
-    const m = /^([1-9]\d{0,15})-([1-9]\d{0,15})$/.exec(this.ctx.id.name ?? "");
+    const m = /^([1-9]\d{0,15})-([1-9]\d{0,15})$/.exec(
+      this.ctx.id.name ?? this.ctx.storage.kv.get<string>(NAME) ?? "",
+    );
     if (m === null)
       throw new HttpError({
         status: 500,
@@ -174,17 +189,20 @@ export class JobDomain extends DurableObject<EngineEnv> {
   }
 
   private async take(body: unknown): Promise<Response> {
-    const job = this.job();
+    const { ctx, env } = this;
+    const name = isRecord(body)
+      ? String(body["repoId"]) + "-" + String(body["jobId"])
+      : "";
     if (
       !isRecord(body) ||
-      body["repoId"] !== String(job.repoId) ||
-      body["jobId"] !== job.jobId
+      typeof body["repoId"] !== "string" ||
+      typeof body["jobId"] !== "number" ||
+      !isNamed(env.JobDomain, ctx.id, name)
     )
       throw new HttpError({
         status: 400,
         message: "A job {repoId, jobId, …}, this object's own",
       });
-    const { ctx, env } = this;
     const state = this.state();
     switch (state?.kind) {
       case "over":
@@ -207,6 +225,7 @@ export class JobDomain extends DurableObject<EngineEnv> {
       });
     if (!this.starting) {
       this.starting = true;
+      ctx.storage.kv.put(NAME, name);
       // Counted from when it was first asked for: a start that's made again buys no more time.
       if ((await ctx.storage.getAlarm()) === null)
         await ctx.storage.setAlarm(Date.now() + JOB_LIMIT_MS);
@@ -224,7 +243,11 @@ export class JobDomain extends DurableObject<EngineEnv> {
     const { kv } = this.ctx.storage;
     try {
       const keys = await this.keysOf(body);
-      await this.ready(keys, instanceOf(body["instance"]));
+      const instance = instanceOf(body["instance"]);
+      const size = instance ?? DEFAULT_INSTANCE;
+      await this.ready(keys, instance);
+      if (this.ctx.container !== undefined)
+        this.watch(this.ctx.container, size);
       // Stopped while it started: it's given nothing.
       if (this.state() === undefined) {
         const { keys: _listed, instance: _size, ...job } = body;
@@ -235,7 +258,11 @@ export class JobDomain extends DurableObject<EngineEnv> {
         });
         if (res.ok) {
           await res.body?.cancel();
-          if (this.state() === undefined) kv.put(STATE, { kind: "handed" });
+          if (this.state() === undefined) {
+            kv.put(STATE, { kind: "handed", size } satisfies State);
+            // It took the job, and its Container ended before its answer was noted here.
+            if (this.ended !== undefined) await this.lost(this.ended);
+          }
         } else {
           const text = (await res.text()).slice(0, 200).trim();
           const why =
@@ -287,6 +314,76 @@ export class JobDomain extends DurableObject<EngineEnv> {
     const { container } = this.ctx;
     this.starts.forget();
     if (container?.running === true) await container.destroy();
+  }
+
+  /**
+   * Whatever ends the Container while its runner has the job (out of memory, the runner dying, the
+   * platform stopping it) is said on the job at once, with the exit code, rather than the job going
+   * silent until repo's pump gives up on it 15 minutes later. A job that's over isn't touched: its
+   * end is repo's stop, and githost refuses a report for a job that's over anyway.
+   */
+  private watch(container: Container, size: Plan.Instance): void {
+    this.ended = undefined;
+    this.ctx.waitUntil(
+      container.monitor().then(
+        () => this.lost(exitWhy(0, undefined, size)),
+        (e: unknown) => {
+          const code: unknown = Reflect.get(Object(e), "exitCode");
+          return this.lost(
+            exitWhy(
+              typeof code === "number" ? code : undefined,
+              messageOf(e),
+              size,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /** The job's Container ended under it: the job ends failed, saying why, as its runner would have. */
+  private async lost(why: string): Promise<void> {
+    if (this.state()?.kind !== "handed") {
+      this.ended = why;
+      return;
+    }
+    const job = this.job();
+    try {
+      const res = await fetch(
+        this.env.RUNNER_GATEWAY.replace(/\/+$/, "") +
+          "/api/runner/ci/jobs/" +
+          String(job.repoId) +
+          "/" +
+          String(job.jobId),
+        {
+          method: "POST",
+          headers: {
+            authorization:
+              "Bearer " + (await mintReportClaims(this.env.SERVICE_KEYS, job)),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(lostReport(why, Date.now())),
+          signal: AbortSignal.timeout(SEND_MS),
+        },
+      );
+      const heard = lostHeard(
+        res.status,
+        res.ok ? "" : (await res.text()).slice(0, 200),
+      );
+      if (res.ok) await res.body?.cancel();
+      // Its runner reported the end and exited before repo's stop came: nothing was lost.
+      if (heard === "over") return;
+      console.error(
+        `job ${this.door()}: ${why}` +
+          (heard === "said"
+            ? ""
+            : ` (its end went unsaid: ${String(res.status)})`),
+      );
+    } catch (e) {
+      console.error(
+        `job ${this.door()}: ${why} (its end went unsaid: ${messageOf(e)})`,
+      );
+    }
   }
 
   /** What the runner calls home with: in a Container nothing, the claims for the job outside one. */
