@@ -2691,11 +2691,11 @@ export function hideHome(text: string, home: string): string {
   // the path is looked for only from the start of a run of backslashes: from each of them, a long run
   // would take a time that grows with its square.
   const path = new RegExp(
-    (/^[/\\]/.test(bare) ? "(?<!\\\\)" : "") +
+    (/^[/\\]/.test(bare) ? "(?<!\\\\|%5c)" : "") +
       bare
         .split(/[/\\]+/)
         .map(escapeRe)
-        .join("(?:\\\\*/|\\\\+|%2f|%5c)") +
+        .join("(?:\\\\*/|(?:\\\\|%5c)+|%2f)") +
       end,
     "giu",
   );
