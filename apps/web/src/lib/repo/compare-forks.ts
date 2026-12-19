@@ -81,7 +81,11 @@ export async function headRepo(
 export async function headBranches(
   s: Services,
   repoId: number,
-): Promise<readonly string[] | null> {
+): Promise<{
+  readonly names: readonly string[];
+  /** It has more than these, the latest pushed. */
+  readonly capped: boolean;
+} | null> {
   try {
     const page = await onRepo(s, "repo compare head branches", (a) =>
       RefsClient.recent(a, repoId, {
@@ -89,7 +93,10 @@ export async function headBranches(
         limit: REFS_LISTED,
       }),
     );
-    return page.items.map((r) => refName(r.name));
+    return {
+      names: page.items.map((r) => refName(r.name)),
+      capped: page.next !== null,
+    };
   } catch (e) {
     if (e instanceof HttpError && e.status < 500) return null;
     throw e;

@@ -157,7 +157,7 @@ if (base && head) {
     const e = c.reason;
     if (!(e instanceof ApiError) || e.status >= 500) throw e;
     if (overCap(e)) tooFar = true;
-    else error = from.elsewhere !== null && e.status === 404 && !(there?.branches ?? []).includes(refName(from.ref)) ? `There's no branch ${refName(from.ref)} in ${from.elsewhere} that you can read, or it isn't a fork of the same repository.` : e.message;
+    else error = from.elsewhere !== null && e.status === 404 && !(there?.branches?.names ?? []).includes(refName(from.ref)) ? `There's no branch ${refName(from.ref)} in ${from.elsewhere} that you can read, or it isn't a fork of the same repository.` : e.message;
   }
   if (open.status === "fulfilled") {
     const p = open.value?.items[0];
@@ -186,13 +186,16 @@ const counts = cmp ? [counted(cmp.totalCommits, "commit"), ...(filesSay(cmp) !==
 const shownTo = cmp ? (commitsPage - 1) * cmp.perPage + cmp.commits.length : 0;
 // A picker per side, like the commits page's: branches and tags, plus whatever the URL named that
 // isn't one (a commit id), so the form shows what's being compared.
-const picker = (id: string, label: string, value: string, b: readonly string[], t: readonly string[]) => ({
+const picker = (id: string, label: string, value: string, b: readonly string[], t: readonly string[], more: { branches: boolean; tags: boolean }) => ({
   id, label, value: refName(value), branches: b, tags: t,
+  // A list that stops says so: a branch past it is compared by its name in the address.
+  branchesLabel: more.branches ? `The ${b.length} branches pushed latest` : "Branches",
+  tagsLabel: more.tags ? `The ${t.length} latest tags` : "Tags",
   other: value && !b.includes(refName(value)) && !t.includes(refName(value)) ? value : null,
 });
 const pickers = [
-  picker("base", "base", base, branches, tags),
-  from.elsewhere === null ? picker("head", "compare", from.ref, branches, tags) : picker("head", "compare", from.ref, there?.branches ?? [], []),
+  picker("base", "base", base, branches, tags, capped),
+  from.elsewhere === null ? picker("head", "compare", from.ref, branches, tags, capped) : picker("head", "compare", from.ref, there?.branches?.names ?? [], [], { branches: there?.branches?.capped ?? false, tags: false }),
 ];
 const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewhere]), ...offered])];
 ---
@@ -218,8 +221,8 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
             <select id={p.id} name={p.id} required={!(i === 1 && across)} class="mono">
               {!p.value && <option value="" selected>Choose a branch or tag</option>}
               {p.other && <option value={p.other} selected>{p.other}</option>}
-              {p.branches.length > 0 && <optgroup label="Branches">{p.branches.map((b) => <option value={b} selected={!p.other && b === p.value}>{b}</option>)}</optgroup>}
-              {p.tags.length > 0 && <optgroup label="Tags">{p.tags.map((t) => <option value={t} selected={!p.other && !p.branches.includes(t) && t === p.value}>{t}</option>)}</optgroup>}
+              {p.branches.length > 0 && <optgroup label={p.branchesLabel}>{p.branches.map((b) => <option value={b} selected={!p.other && b === p.value}>{b}</option>)}</optgroup>}
+              {p.tags.length > 0 && <optgroup label={p.tagsLabel}>{p.tags.map((t) => <option value={t} selected={!p.other && !p.branches.includes(t) && t === p.value}>{t}</option>)}</optgroup>}
             </select>
           </span>
         </>
