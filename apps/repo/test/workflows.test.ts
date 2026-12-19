@@ -27,6 +27,7 @@ import * as RecordEvent from "../src/events/record.ts";
 import type { Sub } from "@githost/lib/claims";
 import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as IssuesAssignStart from "../src/issues/issues-assign-start.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -44,6 +45,7 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
 import * as Inbound from "@githost/lib/inbound";
 import type { Landing, Listing } from "../src/pushhooks/pushhooks.ts";
+import * as PushHooksJudge from "../src/pushhooks/pushhooks-judge.ts";
 import * as PushHooksWrite from "../src/pushhooks/pushhooks-write.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
@@ -66,6 +68,8 @@ const ADMIN = 44;
 const FIXER = 55;
 const HELPER = 66;
 const OUTSIDE = 77;
+/** An agent by its id's block (directory's isAgentId), as assigning-starts tells them. */
+const SCOUT = 2 ** 40 + 5;
 
 const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [OWNER, { id: OWNER, login: "octo", type: "Organization" }],
@@ -75,6 +79,7 @@ const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [FIXER, { id: FIXER, login: "octo/fixer", type: "Bot" }],
   [HELPER, { id: HELPER, login: "octo/helper", type: "Bot" }],
   [OUTSIDE, { id: OUTSIDE, login: "ines/bot", type: "Bot" }],
+  [SCOUT, { id: SCOUT, login: "octo/scout", type: "Bot" }],
 ]);
 
 const OLD = "1".repeat(40);
@@ -122,6 +127,8 @@ interface World {
   readonly changed: { refs: NonNullable<HookChanges["refs"]> };
   /** The starts put on githost-mod-start, for auth. */
   readonly sent: Inbound.ModStartMessage[];
+  /** The assignments' starts put there (program#393 J4). */
+  readonly assigned: Inbound.AssignStartMessage[];
 }
 
 let nextRepo = 8_100;
@@ -172,6 +179,7 @@ async function inWorld<T>(
       const githost: World["githost"] = { here: undefined };
       const changed: World["changed"] = { refs: [] };
       const sent: Inbound.ModStartMessage[] = [];
+      const assigned: Inbound.AssignStartMessage[] = [];
       const hooks: HooksService = {
         fetch: async (url, init) => {
           log.push("leaf");
@@ -206,6 +214,10 @@ async function inWorld<T>(
           hooks,
           starts: {
             send: async (message) => {
+              if (message.kind === "assign-start") {
+                assigned.push(message);
+                return;
+              }
               log.push("start");
               sent.push(message);
             },
@@ -301,6 +313,7 @@ async function inWorld<T>(
         githost,
         changed,
         sent,
+        assigned,
       });
     },
   );
@@ -866,7 +879,7 @@ describe("a landing", () => {
           sql,
           {
             ref: "refs/heads/main",
-            registration: { ...stored.registration, bundle },
+            registration: { ...stored, bundle },
             code,
           },
           landedBy(WRITER),
@@ -936,7 +949,7 @@ describe("making another branch the default", () => {
       const { sql } = access.context;
       return {
         asked: w.asked[0],
-        tree: PushHooksSql.selectRegistration(sql)?.registration.tree,
+        tree: PushHooksSql.selectRegistration(sql)?.tree,
         landed: PushHooksSql.selectLanding(sql),
       };
     });
@@ -1166,6 +1179,10 @@ const HAPPENINGS: readonly (readonly [
       WEBHOOK_EVENTS.milestone.map((a) => "milestone_" + a),
     ),
     ...each("protection", "protection", WEBHOOK_EVENTS.branch_protection_rule),
+    ...each("members", "member", WEBHOOK_EVENTS.member, {
+      from: "read",
+      to: "write",
+    }),
     [
       "provenance.session_attached",
       "commit",
@@ -1294,8 +1311,8 @@ describe("a file registered before `push` was the webhook's", () => {
           stored === null
             ? null
             : {
-                problem: registrationProblem(stored.registration),
-                events: stored.registration.hooks.map((h) => [h.name, h.event]),
+                problem: registrationProblem(stored),
+                events: stored.hooks.map((h) => [h.name, h.event]),
               },
         );
       },
@@ -1398,6 +1415,103 @@ describe("a push", () => {
         expect.stringContaining("couldn't see all of this push") as unknown,
       ],
     ]);
+  });
+});
+
+describe("an event no hook would run on", () => {
+  const onSource: Register = (on) => {
+    on("push", { paths: ["src/**"] }, function built() {});
+  };
+
+  it("queues nothing for a push whose every changed path is known and none is the hook's", async () => {
+    const got = await inWorld(onSource, async (w) => {
+      await land(w, onSource);
+      const pushed = (changed: readonly string[] | undefined): number => {
+        const { sql } = w.access.context;
+        const actor = { accountId: WRITER, ownerId: null };
+        RecordEvent.event(
+          w.access.context,
+          {
+            type: "refs.pushed",
+            actor,
+            subject: { kind: "ref", id: "refs/heads/main" },
+            payload: {
+              ref: "refs/heads/main",
+              old: OLD,
+              new: NEW,
+              forced: false,
+              reason: "push",
+            },
+          },
+          Date.now(),
+          { ...byOf(sql, "writer", actor), changed },
+        );
+        return take(w, "pushhooks/event").length;
+      };
+      return [
+        pushed(["README.md", "docs/src/a.ts"]),
+        pushed(["README.md", "src/a.ts"]),
+        pushed([]),
+        // Moved out of src/: it's at both its paths.
+        pushed(["lib/a.ts", "src/a.ts"]),
+        // Unknown: the reaction asks the engine.
+        pushed(undefined),
+      ];
+    });
+    expect(got).toEqual([0, 1, 0, 1, 1]);
+  });
+
+  it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
+    const got = await inWorld(onBug, async (w) => {
+      await land(w, onBug);
+      const tried: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        bug(w, STRANGER);
+        tried.push(queued(w, "pushhooks/event").length);
+        await react(w);
+      }
+      bug(w, WRITER);
+      tried.push(queued(w, "pushhooks/event").length);
+      return { tried, runs: runs(w).map((r) => r.outcome) };
+    });
+    expect(got).toEqual({ tried: [1, 0, 0, 1], runs: ["skipped"] });
+  });
+});
+
+describe("whether a hook's globs may cover a push's paths", () => {
+  const { mayCover } = PushHooksJudge;
+
+  it("agrees with the engine's glob (owners.rs), and says yes to what it won't work out", () => {
+    for (const [glob, path, covers] of [
+      ["*.rs", "main.rs", true],
+      ["*.rs", "src/main.rs", false],
+      ["src/**/*.rs", "src/main.rs", true],
+      ["src/**/*.rs", "src/a/b/main.rs", true],
+      ["src/**/*.rs", "src/a/b/main.ts", false],
+      ["**", "a/b/c", true],
+      ["a/?.txt", "a/b.txt", true],
+      ["a/?.txt", "a/bc.txt", false],
+      ["a?b", "a/b", false],
+      ["/src/**", "src/a", true],
+      ["src/**", "src", false],
+      ["**/AGENTS.md", "AGENTS.md", true],
+      ["**/AGENTS.md", "a/b/AGENTS.md", true],
+      ["**/AGENTS.md", "a/xAGENTS.md", false],
+      ["src", "src/a", false],
+    ] as const)
+      expect([glob, path, mayCover([glob], [path])]).toEqual([
+        glob,
+        path,
+        covers,
+      ]);
+    expect(mayCover(null, ["a"])).toBe(true);
+    expect(mayCover(["b"], [])).toBe(false);
+    expect(
+      mayCover(
+        ["b".repeat(2_000)],
+        Array.from({ length: 200 }, () => "a".repeat(100)),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -2478,5 +2592,95 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
     ).toMatchObject({
       error: expect.stringContaining("work") as unknown,
     });
+  });
+});
+
+describe("assigning an issue to an agent", () => {
+  const assign = (
+    w: World,
+    by: Issues.Acting,
+    assignees: readonly number[],
+  ): number => {
+    const now = Date.now();
+    const { number } = IssuesOps.openIssue(
+      w.access,
+      acting(WRITER),
+      { create: { title: "Do it" }, mentions: [] },
+      now,
+    );
+    IssuesOps.editIssue(
+      w.access,
+      by,
+      { number, patch: { assignees: [...assignees] }, mentions: [] },
+      now,
+    );
+    return number;
+  };
+  const starting = async (w: World): Promise<void> => {
+    for (const m of take<IssuesAssignStart.Message>(w, "issues/assign-start"))
+      await IssuesAssignStart.receive(w.access.context, m);
+  };
+
+  it("starts each agent a writer assigned, as them, with the issue as its goal, with no register.ts at all", async () => {
+    await inWorld(
+      () => {},
+      async (w) => {
+        const number = assign(w, { ...acting(WRITER), full: true }, [
+          SCOUT,
+          WRITER,
+          FIXER,
+        ]);
+        await starting(w);
+        expect(w.assigned).toHaveLength(1);
+        const [sent] = w.assigned;
+        expect(sent).toMatchObject({
+          kind: "assign-start",
+          agentId: SCOUT,
+          repo: { name: "octo/flows" },
+          issue: number,
+          pull: false,
+          by: { id: WRITER, kind: "user", login: "wren" },
+        });
+        expect(sent?.key).toMatch(/^a[0-9]+\.[0-9]+$/);
+        expect(Inbound.isAssignStartMessage(sent)).toBe(true);
+        // Unassigning starts nothing, and neither does assigning it again elsewhere's retry.
+        IssuesOps.editIssue(
+          w.access,
+          acting(WRITER),
+          { number, patch: { assignees: [] }, mentions: [] },
+          Date.now(),
+        );
+        await starting(w);
+        expect(w.assigned).toHaveLength(1);
+      },
+    );
+  });
+
+  it("starts nothing for an assignment that isn't a writer's acting as themselves, or an agent's of itself", async () => {
+    await inWorld(
+      () => {},
+      async (w) => {
+        // Triage may assign, and can't push: no start.
+        assign(w, { ...withRole(acting(STRANGER), "triage"), full: true }, [
+          SCOUT,
+        ]);
+        // A writer whose credential can't push.
+        assign(w, { ...cantPush(acting(WRITER)), full: true }, [SCOUT]);
+        // A writer whose credential couldn't start it by hand (a fine-grained token, a connector).
+        assign(w, acting(WRITER), [SCOUT]);
+        // The agent assigning itself is running already.
+        assign(
+          w,
+          {
+            ...acting(SCOUT),
+            full: true,
+            actor: { accountId: SCOUT, ownerId: OWNER },
+          },
+          [SCOUT],
+        );
+        await starting(w);
+        expect(w.assigned).toEqual([]);
+      },
+    );
   });
 });

@@ -47,6 +47,16 @@ interface ProjectPorts {
       readonly assignees: readonly number[];
     },
   ) => Promise<{ readonly number: number }>;
+  /**
+   * People put on an issue or pull request, or taken off it, as the caller in its Repo (POST or
+   * DELETE /issues/:n/assignees), which decides whether the caller may. Answers it as it is then.
+   */
+  readonly assign: (
+    repoId: number,
+    number: number,
+    people: readonly number[],
+    mode: "add" | "remove",
+  ) => Promise<Issues.Val>;
   /** A new Project made by its owner's Tenant (POST /projects), as the caller: a copy. */
   readonly makeProject: (
     ownerId: number,
@@ -1586,7 +1596,10 @@ async function contentChanged(
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
   const was = Projects.contentFacts(now.content) ?? notFound();
-  ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
+  // Already as told (the Project's own write put it there, assigned): the item hasn't changed, so
+  // what a page read of it still holds.
+  if (JSON.stringify(was) !== JSON.stringify(facts))
+    ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
   if (was.state === "open" && facts.state === "closed")
     runWorkflow(
       ctx,
@@ -2342,8 +2355,70 @@ function moveTo(
 }
 
 /**
+ * The item with its issue or pull request assigned as `change` says, in its Repo, as the caller. The
+ * copy here takes the Repo's answer at once, so the page drawn next shows it. Whether it's open is
+ * left for the Repo to tell (contentChanged), whose change of state runs the workflows.
+ */
+async function assigned(
+  ctx: ProjectContext,
+  had: Projects.ItemVal,
+  readable: Readable,
+  change: Projects.AssigneesChange,
+): Promise<Projects.ItemVal> {
+  const facts =
+    Projects.contentFacts(seen(readable, had).content) ??
+    invalid("only an issue or a pull request can be assigned from a Project");
+  let issue: Issues.Val | undefined;
+  for (const mode of ["add", "remove"] as const)
+    if (change[mode].length > 0)
+      issue = await ctx.ports.assign(
+        facts.repoId,
+        facts.number,
+        change[mode],
+        mode,
+      );
+  if (issue === undefined) return had;
+  // As it is after those calls: deleted meanwhile, it's gone.
+  const now = ProjectsSql.selectItem(ctx.sql, had.itemId) ?? notFound();
+  const was = Projects.contentFacts(now.content) ?? notFound();
+  const named = new Map(
+    [...was.assignees, ...(was.author === null ? [] : [was.author])].map(
+      (p) => [p.id, p],
+    ),
+  );
+  const unnamed = issue.assignees.filter((p) => !named.has(p));
+  if (unnamed.length > 0)
+    for (const p of await ctx.ports.people(unnamed)) named.set(p.id, p);
+  ProjectsSql.setFacts(
+    ctx.sql,
+    had.itemId,
+    {
+      ...factsNamed(
+        was,
+        issue,
+        {
+          parentTitle: was.parentTitle ?? null,
+          draft: was.draft ?? false,
+          linkedPulls: was.linkedPulls ?? [],
+          reviewers: [],
+        },
+        named,
+      ),
+      state: was.state,
+      stateReason: was.stateReason,
+      merged: was.merged,
+      closedAt: was.closedAt,
+      reviewers: was.reviewers,
+    },
+    ctx.now,
+  );
+  return now;
+}
+
+/**
  * PATCH /items/:id: values, archived, a draft's own title and body; for githost's web, a move in the
- * same write (a board's drop) and `expect`. The answer says what it changed, as it was.
+ * same write (a board's drop), who its issue is assigned to, and `expect`. The answer says what it
+ * changed, as it was.
  */
 async function patchItem(
   ctx: ProjectContext,
@@ -2357,7 +2432,7 @@ async function patchItem(
     found === undefined ? [] : reposOf([found]),
   );
   await mayWriteItems(ctx, project);
-  const had = itemExpected(ctx, found, p.expect, readable);
+  let had = itemExpected(ctx, found, p.expect, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
   const before = beforeOf(
@@ -2376,6 +2451,16 @@ async function patchItem(
     }
     return { fieldId: v.fieldId, stored: storedOf(ctx.sql, field, v.value) };
   });
+  if (
+    p.position !== null &&
+    p.position.after !== null &&
+    ProjectsSql.selectItem(ctx.sql, p.position.after) === undefined
+  )
+    invalid(`no item ${String(p.position.after)} here`);
+  // Its Repo may refuse, so this comes before anything here is written.
+  const people = Projects.contentFacts(had.content)?.assignees;
+  if (p.assignees !== undefined)
+    had = await assigned(ctx, had, readable, p.assignees);
   for (const s of sets)
     ProjectsSql.setValue(ctx.sql, itemId, s.fieldId, s.stored, ctx.now);
   if (p.archived !== null) archiveByHand(ctx, had, p.archived);
@@ -2413,7 +2498,12 @@ async function patchItem(
       await tellStatus(ctx, facts, itemId, statusIn(ctx, now.values));
   }
   const item = seen(readable, now);
-  return { ...framed(ctx, [item]), item, before };
+  return {
+    ...framed(ctx, [item]),
+    item,
+    before:
+      p.assignees === undefined ? before : { ...before, assignees: people },
+  };
 }
 
 /** The item's Status option now, by its id and name; null for none. */

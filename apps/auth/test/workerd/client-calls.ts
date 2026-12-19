@@ -833,6 +833,14 @@ const CALLS = {
   },
   "POST /session/covered": (f: Fixture<null, unknown>, sent: Sent[]) =>
     SessionClient.covered(account(f, sent), refOf(f)),
+  "POST /session/assign": (
+    f: Fixture<Inbound.AssignStartMessage, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return SessionClient.startByAssign(access, ref, f.body);
+  },
   "POST /session/heard": (
     f: Fixture<Session.HeardBody, unknown>,
     sent: Sent[],

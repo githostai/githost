@@ -279,7 +279,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "main's organization create (scripts/backup.ts's restore), {login | name, fullName?, bio?, baseRole?, owners?}: a person or a site administrator (403). After the caller: auth's site-admin (1); an administrator's owners on the directory's primary (≤1); auth's POST /service/accounts on the caller's seal (1), ownerless only for an administrator's `owners: []`; the base role when it isn't the Tenant's own, PUT /reach/base on the owner's seal or PUT /reach/restore/base with S(api, admin) (≤1). 201 {login, id, type, baseRole, owners, invited}; 400 a bad login or body, 409 taken, 422 owners not people (or not the caller).",
+      "main's organization create (scripts/backup.ts's restore), {login | name, fullName?, bio?, baseRole?, owners?, restore?}: a person or a site administrator (403). After the caller: auth's site-admin (1); an administrator's owners on the directory's primary (≤1); auth's POST /service/accounts on the caller's seal (1), ownerless only for an administrator's `owners: []`; the base role when it isn't the Tenant's own, PUT /reach/base on the owner's seal or PUT /reach/restore/base with S(api, admin) (≤1), its audit entry restored when the body says `restore: true` (a backup's) and organization-made otherwise. 201 {login, id, type, baseRole, owners, invited}; 400 a bad login or body, 409 taken, 422 owners not people (or not the caller).",
   },
   {
     aspect: "admin",
@@ -3761,44 +3761,8 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
-    path: "/api/repos/:repo/imports",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "{size}: an import of that many bytes started, reserved against the owner's storage from now until it goes: RepoService /imports on S(api, imports) (1). 201 {id, size, partSize, parts, direct}; 401 anonymous; 403 no write or past the storage limit; 422 no size. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/imports/:id/parts/:n",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "A part's presigned PUT straight to R2, its exact length signed, when the host has R2's S3 credentials: RepoService (1). {partNumber, method, bytes, url, expires}; 404 without them; 400 past the import's parts. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/imports/:id/parts/:n",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "A part, its Content-Length exactly what the import's size makes it (partSize, the last what's left), streamed to RepoService and on to R2 (1). 411 without a length; 400 another length. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/imports/:id/complete",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "{parts, updates?}: the import checked by the engine and applied like a push, all or nothing: RepoService (1). 200; 409 a refusal; 422 the engine rejected it. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
     path: "/api/repos/:owner/:repo/export",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 3,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A snapshot of the repository started (its admins only): RepoService /export on S(api, export) (1), the directory and the Repo (2 there). A backup token's is recorded in its administrator's audit log (auth, 1). 201 the manifest; 401 anonymous; 404 for anyone else.",
@@ -3807,7 +3771,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The open snapshot's manifest: RepoService (1). 404 when it's gone.",
@@ -3816,7 +3780,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "DELETE",
     path: "/api/repos/:owner/:repo/export/:id",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The snapshot ended, its pins and saved rows dropped: RepoService (1). 204.",
@@ -3825,7 +3789,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/keys/:part",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The repository's keys (program#364): `keys`, every key with its box still sealed and its giving to workflows; `users`, a page of their givings to agents; `used`, a page of their record of use; `secrets`, a page of its Codespaces secrets, each box still sealed (?after= the last page's next). Accounts by login. Live, not of the snapshot: RepoService (1), and the directory and the keys object there. 404 another part.",
@@ -3834,7 +3798,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/tables/:table",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and for `people` one directory read there. 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile.",
@@ -3843,7 +3807,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/collaborators",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 5,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the repository's direct grants as they stand, after ?after= (the last page's next): {collaborators: [{login, role, refs, paths, giverRoot}], unnamed: [id], next}; giverRoot the first agent of the agent's own tree that gave it, or null. The repository (1), its owner's Tenant (1), the names (1), whose givers are of the agent's own tree (1). 400 a bad after.",
@@ -3852,7 +3816,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/teams",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 3,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository maintainer's). A page of the repository's team grants as they stand, after ?after=: {teams: [{slug, role}], next}. The repository (1), its owner's Tenant (1). 400 a bad after.",
@@ -3861,7 +3825,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/shut-out",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 4,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the agents shut out of the repository as they stand, after ?after=: {agents: [login], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after.",
@@ -3870,7 +3834,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/objects",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of at most 1000 objects under the manifest's ?prefix= (its index), from ?cursor=: RepoService (1), one R2 list there. 400 a prefix not the manifest's.",
@@ -3879,100 +3843,10 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/object",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. One object by ?path=, streamed: RepoService (1), one R2 get there. 400 a path outside the export's packs and prefixes.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/export",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A snapshot of the repository started (its admins only): RepoService /export on S(api, export) (1), the directory and the Repo (2 there). A backup token's is recorded in its administrator's audit log (auth, 1). 201 the manifest; 401 anonymous; 404 for anyone else. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The open snapshot's manifest: RepoService (1). 404 when it's gone. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:repo/export/:id",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The snapshot ended, its pins and saved rows dropped: RepoService (1). 204. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/keys/:part",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The repository's keys (program#364): `keys`, every key with its box still sealed and its giving to workflows; `users`, a page of their givings to agents; `used`, a page of their record of use; `secrets`, a page of its Codespaces secrets, each box still sealed (?after= the last page's next). Accounts by login. Live, not of the snapshot: RepoService (1), and the directory and the keys object there. 404 another part. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/tables/:table",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and for `people` one directory read there. 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/collaborators",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the repository's direct grants as they stand, after ?after= (the last page's next): {collaborators: [{login, role, refs, paths, giverRoot}], unnamed: [id], next}; giverRoot the first agent of the agent's own tree that gave it, or null. The repository (1), its owner's Tenant (1), the names (1), whose givers are of the agent's own tree (1). 400 a bad after. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/teams",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository maintainer's). A page of the repository's team grants as they stand, after ?after=: {teams: [{slug, role}], next}. The repository (1), its owner's Tenant (1). 400 a bad after. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/shut-out",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the agents shut out of the repository as they stand, after ?after=: {agents: [login], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/objects",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of at most 1000 objects under the manifest's ?prefix= (its index), from ?cursor=: RepoService (1), one R2 list there. 400 a prefix not the manifest's. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/object",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. One object by ?path=, streamed: RepoService (1), one R2 get there. 400 a path outside the export's packs and prefixes. (the repository as owner%2Fname, as backup.ts names it)",
   },
   {
     aspect: "rest",
@@ -4063,87 +3937,6 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {parts: [{partNumber, etag}]}: the upload completed: RepoService (1), the Repo and one R2 call there. 400 malformed or incomplete parts; 404 an upload this restore didn't start.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {manifest}, at most 4 MiB: a restore begun into the repository, which must be empty (its admins only): RepoService /restore on S(api, export) (1), the directory and the Repo (2 there). 201 {id}; 400 not an export's manifest of this format; 409 a newer or row-rewritten export, or a repository not empty; 413 too large. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:repo/restore/:id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The restore abandoned, its staging dropped: RepoService (1). 204. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/keys/:part",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {rows}, a page of an export's keys (program#364), before the commit: `keys`, each sealed under the id the restore's manifest names; `users` and `used`, givings and the record of use of keys restored here, by login; `secrets`, its Codespaces secrets, which open here as sealed there. RepoService (1), and the directory and the keys object there. {restored, skipped, dropped}: the agents dropped have no account of that login here. 409 keys-elsewhere when the repository's owner isn't the export's, keys-here or secrets-here when it has its own. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/tables/:table",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {columns, rows}, at most twice the export's page: a page staged, its account and repository ids rewritten for this instance (`people` resolves its logins in one directory batch): RepoService (1). 400 a malformed page; 404 a table not in the manifest; 413 too large. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/commit",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The staged rows made the repository's in one transaction, the bytes stored reserved at its payer first: RepoService (1), the Repo and one Tenant call there. 403 over a limit; 409 the repository isn't empty any more. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/restore/:id/object",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. One object by ?path=, whole, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo twice and one R2 put there. 400 a path outside the export's; 413 larger (send it in parts). (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/uploads",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. An object by ?path= begun in parts: RepoService (1), the Repo there, which starts the upload. 201 {upload, partSize}; 400 a path outside the export's. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/restore/:id/uploads/:upload/parts/:n",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A part, 1 to 10000, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo and one R2 call there. 400 a bad part number; 404 an upload this restore didn't start; 413 too large. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/uploads/:upload/complete",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {parts: [{partNumber, etag}]}: the upload completed: RepoService (1), the Repo and one R2 call there. 400 malformed or incomplete parts; 404 an upload this restore didn't start. (the repository as owner%2Fname, as backup.ts names it)",
   },
   {
     aspect: "rest",
@@ -4739,6 +4532,16 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "{path, partial} (githost's): the issue file made a numbered issue by a repository admin, keeping its number (201; 200 when imported already): rest importIssue (≤3).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/issues/import/links",
+    accepts: [raw],
+    // The directory's repository 1, the Repo's page 1.
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{part, after} (githost's): once the issue files are issues, a page of the paths to them made references by a repository admin, {changed, next}: rest linkImported (≤2).",
   },
   {
     aspect: "rest",

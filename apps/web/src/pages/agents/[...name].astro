@@ -4,7 +4,7 @@
 // person's profile is at `/<login>`: pages/[org].astro rewrites to here and says so in
 // locals.profileAt, and a person's login asked for here answers 301 there, with its tab.
 //
-// Calls (lib/account/profile.ts): an agent's page 18 at most (agentProfile); a person's 2 (their
+// Calls (lib/account/profile.ts): an agent's page 19 at most (agentProfile); a person's 2 (their
 // Account), then together their repositories' first page 3 (the count), the overview's or
 // Activity's acts 3 (4 for a refused cursor) or a later Repositories page 3 (4 for a refused key),
 // and the overview's tokens 1 (auth lists them to the person and an administrator): 9 at most.
@@ -19,6 +19,7 @@ import StateLabel from "../../components/StateLabel.astro";
 import { agentState, fundedRecently, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
+import MayDo from "../../components/agents/MayDo.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
 import PullRows from "../../components/agents/PullRows.astro";
@@ -42,6 +43,8 @@ import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
 import GoalLine from "../../components/agents/GoalLine.astro";
+import GoalForms from "../../components/agents/GoalForms.astro";
+import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, codespacePath, issuePath, loginParam, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
@@ -79,6 +82,14 @@ const confirm = Astro.url.searchParams.get("confirm");
 // itself); its refusal comes back as a flash. A person's profile takes one: an administrator signs
 // them out everywhere (auth refuses anyone else).
 let startRefused: StartOutcome | null = null;
+// Its goal's acts (components/agents/GoalForms.astro: change it, Done…, Not yet…), as /agents has them:
+// one that went comes back to the goal; one refused is the page again, its words in their fields.
+const goalBack = (q: Record<string, string>) => `${here}${Object.keys(q).length > 0 ? `?${new URLSearchParams(q)}` : ""}`;
+let goalActed: GoalActed | null = null;
+if (Astro.request.method !== "POST" && isAgent) {
+  const answered = await goalAnswer(s, null, Astro.url, goalBack);
+  if (answered !== null && !("redirect" in answered)) goalActed = answered;
+}
 if (Astro.request.method === "POST") {
   if (!isAgent) {
     const form = await Astro.request.formData();
@@ -91,7 +102,7 @@ if (Astro.request.method === "POST") {
         const done = `${name} is revoked, with every agent they made. They can't sign in again.`;
         if (left.organizations.length === 0 && left.complete) return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
         const n = left.organizations.length;
-        const orgs = n === 0 ? "" : ` It left ${left.more ? "these and more" : n === 1 ? "1 organization" : `${n} organizations`} with no owner who can act: name one for each here.`;
+        const orgs = n === 0 ? "" : ` It left ${left.more ? "these and more" : n === 1 ? "1 organization" : `${n} organizations`} with no owner who can act: ${n === 1 && !left.more ? "name one here" : "name one for each here"}.`;
         return Astro.redirect(`/settings/instance/organizations?${new URLSearchParams({ done: done + orgs })}`, 303);
       } catch (e) {
         if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -110,6 +121,9 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const field = (k: string) => String(form.get(k) ?? "").trim();
   const action = field("action");
+  const onGoal = await goalAnswer(s, form, Astro.url, goalBack, () => "#goal");
+  if (onGoal !== null && "redirect" in onGoal) return Astro.redirect(onGoal.redirect, 303);
+  goalActed = onGoal;
   // Words to it (components/agents/WriteBox.astro, lib/account/write-to.ts): 3 calls, then a
   // redirect with how it went. The box puts back what was typed after a refusal.
   const written = await writeToAgent(s, name, form);
@@ -215,7 +229,7 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
-  if (startRefused === null) try {
+  if (startRefused === null && goalActed === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
     return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works any more; its history stays.` })}`, 303);
@@ -289,6 +303,9 @@ const fundForm = tab === "sessions" && canFund && limited && Astro.url.searchPar
 const fundAsked = /^\d{1,9}(\.\d{1,2})?$/.exec(Astro.url.searchParams.get("amount") ?? "")?.[0];
 const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released by", fund: "Funded", return: "Returned to", returned: "Returned by" };
 // A revoked agent starts nothing, whatever the address asks.
+// Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not; the
+// Sessions tab's form stays for a session whose goal auth hasn't told.
+const goalHere = a?.goal != null && may.goal && !isSelf;
 const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (startRefused !== null || Astro.url.searchParams.get("start") !== null ? "start" : Astro.url.searchParams.get("goal") !== null && live !== undefined ? "goal" : null) : null;
 // The start form (StartForm): whether its owner keeps a Claude credential for it, read only when it's open (1), and for
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
@@ -323,7 +340,6 @@ const revoked = a?.revoked === true;
 const gone = revoked || retired !== null;
 const labels = everywhere ? [{ text: "administrator" }] : [];
 const ROLE: Record<string, string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
-const ROLE_NAME: Record<string, string> = { read: "Read", triage: "Triage", write: "Write", maintain: "Maintain", admin: "Admin" };
 const creds = `${tabPath()}#credentials`;
 // An agent goes by its short name where its owner is said beside it ("Revoke builder-1…").
 const short = a !== null ? a.agent.name : login;
@@ -438,7 +454,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && !imported && (
-    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} startsOn={a.startsOn} owner={a.agent.owner} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt}>
+    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} owner={a.agent.owner} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt} goalAt={goalHere ? `${here}?goal=1#goal` : null}>
       {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -514,6 +530,11 @@ const haltRunner = live === undefined ? null : (() => {
     <div class="pf">
       <SinceLooked agent={login} />
       {a.goal !== null && <GoalLine goal={a.goal} viewer={me.name} links={a.links} short={short} />}
+      {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
+        <div id="goal" class="pf-goal-acts">
+          <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
+        </div>
+      )}
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
           {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; you can restore them from <a class="nowrap" href={restoreAt ?? "/settings/agents"}>Settings › Agents</a>.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; you can restore {madeCount === null ? "them" : "it"} from <a class="nowrap" href={restoreAt ?? "/settings/agents"}>Settings › Agents</a>.</>}
@@ -574,6 +595,12 @@ const haltRunner = live === undefined ? null : (() => {
         )}
         <p class="pf-links"><a href={tabPath("activity")}>Everything it did</a></p>
       </section>
+      {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
+        <section aria-labelledby="may-h" class="pf-sec">
+          <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
+          <MayDo labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />
+        </section>
+      )}
       {a.started.length > 0 && (
         <section aria-labelledby="started-h" class="pf-sec">
           <div class="pf-head"><h2 id="started-h">Agents it started</h2><a class="pf-more" href={`/agents/tree?${new URLSearchParams({ under: login })}`}>Its team</a></div>
@@ -590,19 +617,6 @@ const haltRunner = live === undefined ? null : (() => {
             ))}
           </ul>
           {made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
-        </section>
-      )}
-      {a && a.narrowed.length > 0 && (
-        <section aria-labelledby="narrow-h" class="pf-sec">
-          <div class="pf-head"><h2 id="narrow-h">Limited permissions</h2></div>
-          <p class="pf-stats-note">An agent can do no more than whoever created it, so {who}'s access is reduced here:</p>
-          <Box flush>
-            <ul class="box-rows">
-              {a.narrowed.map((n) => (
-                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main">{n.repo !== null ? <a href={repoPath(n.repo)}>{n.repo}</a> : "A repository you can't see"}: limited to what {n.by} can do</span><span class="box-row-side pf-role">{ROLE_NAME[n.was] ?? n.was} → {n.now ? (ROLE_NAME[n.now] ?? n.now) : "no access"}</span></li>
-              ))}
-            </ul>
-          </Box>
         </section>
       )}
     </div>
@@ -625,7 +639,7 @@ const haltRunner = live === undefined ? null : (() => {
           {confirm === "revoke-person" && canCutOff ? (
             <Confirm id="revoke-person" title={`Revoke ${login}'s account?`} action={here} value="revoke-person" confirm={`Revoke ${login}`} cancel={creds}>
               <p>{login} can't sign in again, and every token, web session and connected app they hold ends. Every agent they made is revoked too, and every agent those made, including agents made for an organization. Their sessions stop.</p>
-              {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name an owner for each straight after.</p>}
+              {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name {alone.organizations.length === 1 && !alone.more ? "one" : "an owner for each"} straight after.</p>}
               {alone !== null && !alone.complete && <p>Some organizations may be missing from this: not all of them have said who their owners are yet. The page after lists any it left.</p>}
               <p>A person's account can't be restored. Their agents can be, one at a time, each with a new token, by a site administrator.</p>
             </Confirm>
@@ -728,7 +742,7 @@ const haltRunner = live === undefined ? null : (() => {
         <h2 id="sess-h">Sessions</h2>
         {sessions.length > 0 && <span class="pf-sub">newest first</span>}
         {canAct && sessionForm === null && confirm === null && (live
-          ? <Button size="sm" href={sessionsPath(name, { goal: "1" })} icon="pencil">Change goal…</Button>
+          ? <Button size="sm" href={goalHere ? `${here}?goal=1#goal` : sessionsPath(name, { goal: "1" })} icon="pencil">Change goal…</Button>
           : <Button size="sm" variant="primary" href={sessionsPath(name, { start: "1" })} icon="play">Start a session…</Button>)}
       </div>
 
@@ -926,7 +940,8 @@ const haltRunner = live === undefined ? null : (() => {
   .pf-quiet { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Beside a sheet, every line of text shares one left edge: the sheet's own text's. */
   /* With a sheet or without one (a section with nothing in it), so the page keeps one edge throughout. */
-  .pf > .pf-quiet, .pf-sec > .pf-head, .pf-sec > .pf-quiet, .pf-sec > .pf-links, .pf-rest > summary { padding-inline: var(--head-inset); }
+  .pf-goal-acts { margin-top: calc(var(--space-2) - var(--space-6)); }
+  .pf > .pf-goal-acts, .pf > .pf-quiet, .pf-sec > .pf-head, .pf-sec > .pf-quiet, .pf-sec > .pf-links, .pf-rest > summary { padding-inline: var(--head-inset); }
   .pf-rest > summary { width: max-content; padding-block: var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); cursor: pointer; }
   .pf-links { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .pf-links a { color: var(--fg-muted); }

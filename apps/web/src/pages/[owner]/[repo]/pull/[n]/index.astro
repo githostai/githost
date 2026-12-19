@@ -77,7 +77,7 @@ if (Astro.request.method === "POST") {
   } catch (e) {
     // Someone else changed the text this edits: a page with both versions. Its request is its own,
     // as this one's body is read.
-    const conflict = await editConflict(form, e, "pull request", storedTexts(s, found.repoId, num));
+    const conflict = await editConflict(form, e, "pull request", storedTexts(s, found.repoId, num), me?.name);
     if (conflict !== null) {
       Astro.locals.editConflict = { ...conflict, here, repo: { name, tab: "pulls", detail: repo, openPulls: found.openPulls } };
       return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
@@ -354,7 +354,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>
-              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} owners={owners} />
+              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} owners={owners} />
             )(x.it, x.chunk))}
           </ol>
         </section>
