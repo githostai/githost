@@ -188,16 +188,20 @@ interface SelectedAgents {
 }
 
 /** One secret as a start gets it: its box, or (with a place) no value at all. */
-interface StartSecret {
+type StartSecret = {
   readonly name: string;
-  readonly box: string | null;
-  readonly place: KeyPlace.Place | null;
-  /** With a place: what its stand-in looks like. */
-  readonly shape: StandInShape | null;
   readonly updatedAt: number;
   /** The level its box was sealed for (scopeName), when a restore brought it from another; else this one. */
   readonly sealedAs?: string;
-}
+} & (
+  | { readonly box: string; readonly place: null; readonly shape: null }
+  | {
+      readonly box: null;
+      readonly place: KeyPlace.Place;
+      /** What its stand-in looks like. */
+      readonly shape: StandInShape;
+    }
+);
 
 /** A repository's secret as its export carries it, its box still sealed. `Who`: an account's id, or its login. */
 interface ExportedSecret<Who> {
@@ -205,7 +209,7 @@ interface ExportedSecret<Who> {
   readonly box: string;
   readonly version: number;
   readonly place: KeyPlace.Place | null;
-  readonly shape: StandInShape | null;
+  readonly shape: StandInShape;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly updatedBy: Who;

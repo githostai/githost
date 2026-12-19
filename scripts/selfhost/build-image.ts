@@ -33,8 +33,7 @@ const dockerStatus: DockerStatus = (args) =>
   spawnSync("docker", args, { stdio: "ignore" }).status;
 
 /**
- * Why this machine can't build an image, or null. A plan asks too, so an operator without Docker
- * learns it before a deploy has created anything, not partway through one.
+ * Why this machine can't build an image, or null.
  */
 export function dockerProblem(
   status: DockerStatus = dockerStatus,
@@ -48,7 +47,7 @@ export function dockerProblem(
 }
 
 /** Why `dockerfile`'s image can't be built and pushed from here now, or null. */
-export function buildProblem(
+function buildProblem(
   dockerfile: string,
   status: DockerStatus = dockerStatus,
 ): string | null {

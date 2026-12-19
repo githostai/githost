@@ -467,7 +467,11 @@ export function bareHost(): Host {
     session: { ...NO_TRANSCRIPT, messages: async () => [] },
     env: { get: async () => undefined },
     clock: { every: () => undefined, sleep: async () => undefined },
-    ui: { log: () => undefined, status: () => undefined },
+    ui: {
+      log: () => undefined,
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
+    },
     store: {
       get: async () => undefined,
       set: async () => undefined,

@@ -6,8 +6,8 @@
 // `recorded`, from the issue's own write (issues-ops emit), in its transaction, with no call: only an
 // assignment by a writer here acting as themselves on a credential that could start an agent by hand
 // (a mod's act, a credential that can't push, a fine-grained token, a connector: none of these start an
-// agent), to an agent other than the assigner, queues one `issues/assign-start`. An issue file's
-// assignee line starts nothing: anyone can write one. Several agents assigned at once are a message each, so nothing fans out.
+// agent), to an agent other than the assigner, queues one `issues/assign-start`.
+// Several agents assigned at once are a message each, so nothing fans out.
 // `issues/assign-start`: the owner's and assigner's logins (directory 1), then the start on
 // githost-mod-start (1) for auth to check at the agent and answer the assigner if it can't.
 import { isAgentId } from "@githost/directory/read";

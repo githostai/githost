@@ -178,6 +178,8 @@ describe("a backup's token on api", () => {
       ["POST", "/api/admin/pitr"],
       ["GET", "/api/admin/backup"],
       ["POST", "/api/admin/backup"],
+      ["GET", "/api/admin/restore"],
+      ["POST", "/api/admin/restore"],
       ["POST", "/api/repos/acme/pin/restore"],
       ["POST", "/api/admin/signin/links"],
       // A Project's export is all a backup has of one: not its own routes, and not a restore.

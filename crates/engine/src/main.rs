@@ -5996,7 +5996,11 @@ mod drop_merged_tests {
 
     /// A real pack of one blob in the repository's cache under `key` (git writes it) → its name.
     fn put_real(cfg: &Cfg, repo: &str, key: &str, content: &str) -> String {
-        let git = std::env::temp_dir().join(format!("put-real-{}-{content}", std::process::id()));
+        // A folder of its own each call: tests run in parallel in one process, and two that wrote the
+        // same content shared one, which the first to finish deleted under the other.
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let git = std::env::temp_dir().join(format!("put-real-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&git).unwrap();
         let run = |args: &[&str], input: &str| {
             let mut c = std::process::Command::new("git").arg("-C").arg(&git).args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();

@@ -35,8 +35,6 @@ import type {
   BackupStarted,
   BackupStatus,
   InstanceBackup,
-  InstanceDeploy,
-  InstanceDeployBody,
 } from "@githost/lib/backup-run";
 import { endedByReport, verifiedAfter } from "@githost/lib/backup-run";
 import { BACKUP_EGRESS_HOST } from "./backup-egress.ts";
@@ -53,6 +51,7 @@ import {
   type StartPlan,
 } from "./container-start.ts";
 import { meterRows } from "@githost/lib/row-meter";
+import { RESTORE_OBJECT } from "./restore-domain.ts";
 
 /** The one object: an instance has one backup at a time. */
 const BACKUP_OBJECT = "instance";
@@ -66,8 +65,6 @@ const LAST = "last";
 const REPORT = "report";
 /** The newest run whose upload verified, in counts: kept past later runs that didn't (instance()). */
 const VERIFIED = "verified";
-/** The last deploy the deploying tool recorded (deployed()). */
-const DEPLOY = "deploy";
 type Run = BackupRun;
 type Started = BackupStarted;
 
@@ -140,25 +137,16 @@ export class BackupDomain extends DurableObject<EngineEnv> {
     if (verified !== null && verified !== kept) kv.put(VERIFIED, verified);
   }
 
-  /** The backup's and the deploy's part of the instance's line (api's GET /api/admin/instance), in counts only. */
+  /** The backup's part of the instance's line (api's GET /api/admin/instance), in counts only. */
   instance(): {
     backup: InstanceBackup | null;
     running: boolean;
-    deploy: InstanceDeploy | null;
   } {
     const { kv } = this.ctx.storage;
     return {
       backup: kv.get<InstanceBackup>(VERIFIED) ?? null,
       running: this.ctx.container?.running === true,
-      deploy: kv.get<InstanceDeploy>(DEPLOY) ?? null,
     };
-  }
-
-  /** A deploy, as the deploying tool tells it (api's POST /api/admin/instance/deploy): the latest replaces the last. */
-  deployed(body: InstanceDeployBody): InstanceDeploy {
-    const deploy = { ...body, at: Date.now() } satisfies InstanceDeploy;
-    this.ctx.storage.kv.put(DEPLOY, deploy);
-    return deploy;
   }
 
   /**
@@ -184,6 +172,20 @@ export class BackupDomain extends DurableObject<EngineEnv> {
     const why = force ? null : notDue(this.last(), Date.now(), start.sha);
     if (why !== null) return { started: false, why };
     this.starting = true;
+    // A backup taken halfway through a restore is of neither: the schedule waits for it.
+    let restoring: boolean;
+    try {
+      restoring =
+        (await this.env.RestoreDomain.getByName(RESTORE_OBJECT).sealFor()) !==
+        null;
+    } catch (e) {
+      this.starting = false;
+      throw e;
+    }
+    if (restoring) {
+      this.starting = false;
+      return { started: false, why: "a restore is running" };
+    }
     this.held = false;
     const last = this.last();
     const before = last?.sha === start.sha ? last.ended?.unstarted : undefined;

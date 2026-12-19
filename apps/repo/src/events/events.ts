@@ -97,7 +97,7 @@ type CollabEventType =
   | "issues.edited"
   | "issues.renamed"
   | "issues.closed"
-  // An issue file deleted (record-events.ts); `was` holds its last row, since nothing else does.
+  // Kept for the events already recorded, from when an issue could be a file and be deleted.
   | "issues.deleted"
   | "issues.reopened"
   | "issues.labeled"
@@ -183,7 +183,7 @@ type CollabEventType =
   | "merge.checked"
   | "merge_queue.added"
   | "merge_queue.removed"
-  // The record (record-ops.ts): a diff changed an issue file or its comments; tells whom it names.
+  // Nothing sends it now: feeds and inboxes keep ones from before, read by what they ask for.
   | "record.file_changed"
   // Provenance (provenance-http.ts): a session attached to commits by API, its own audit trail.
   | "provenance.session_attached"
