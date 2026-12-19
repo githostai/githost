@@ -970,6 +970,7 @@ const notesEntry = {
   ownerId: 101,
   ownerLogin: "ada",
   description: "ada's notes.",
+  archived: true,
 };
 
 /** grace's public notes, as her Tenant lists them to anyone. */
@@ -5776,6 +5777,23 @@ const threads = [
     ago: 31,
     actor: 102,
   }),
+  // A review asked for in ada's notes before they were archived.
+  {
+    ...thread(47, {
+      repo: true,
+      subject: {
+        type: "PullRequest",
+        number: 2,
+        title: "Tidy the old notes",
+        url: "/repos/10/pulls/2",
+      },
+      reason: "review_requested",
+      unread: false,
+      ago: 32,
+      actor: 102,
+    }),
+    repo: { repoId: 10, tenantId: 101, visibility: "private" },
+  },
 ];
 
 export class InboxDomain {
