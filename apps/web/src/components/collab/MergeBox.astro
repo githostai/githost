@@ -166,7 +166,8 @@ const failing = !conflict && checksFailing(pull);
 // line above says the same).
 // Mergeable, but not all well: a check that didn't succeed, or changes asked for, where no rule here
 // requires otherwise. GitHub says which, rather than "Ready to merge" in green over a red row.
-const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled" || c.conclusion === "action_required") || statuses.some((x) => x.state === "failure" || x.state === "error");
+// A fork's run waiting for approval hasn't run: it isn't a check that failed.
+const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled") || statuses.some((x) => x.state === "failure" || x.state === "error");
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : "Merging is blocked";
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";

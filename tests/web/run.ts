@@ -3196,11 +3196,19 @@ jobs:
             r.html.includes("This run needs approval and hasn"),
             "no explanation on the run page",
           );
-        else
+        else {
           expect(
             r.html.includes("Approval required"),
             "no approval check on the PR",
           );
+          // It hasn't run, so it waits: never counted as failing, as GitHub doesn't.
+          expect(
+            r.html.includes("1 waiting for approval") &&
+              !/[0-9]+ failing/.test(r.html) &&
+              !r.html.includes("Some checks were not successful"),
+            "the approval hold counted as a failing check",
+          );
+        }
         const v = await audit(path, r.html);
         expect(v.length === 0, v.join("\n    "));
       }
