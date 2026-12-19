@@ -1794,7 +1794,8 @@ describe("delivery bodies are GitHub's", () => {
 });
 
 /** Now: what's deleted at a time long past is cleaned up before its delivery is prepared. */
-const T = Date.now();
+/** Past, so that what's queued a few seconds after it is due already. */
+const T = Date.now() - 60_000;
 
 describe("a repository's own settings", () => {
   it("label: created, edited with what it replaced, and deleted, named as each left it", async () => {
