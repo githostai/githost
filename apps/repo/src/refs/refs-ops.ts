@@ -201,7 +201,8 @@ function applyRefs(
   // first (a push's, which GitHub's `pushed` order reads), then its facts.
   if (results.some((r) => r.ok)) {
     if (write.reason === "push") RepoSql.setPushedAt(access.context.sql, now);
-    ReplicationOps.recordFacts(access.context, now);
+    if (write.factsWithEvent !== true)
+      ReplicationOps.recordFacts(access.context, now);
   }
   // A branch that moved (or was deleted) recomputes its pulls' mergeability and rebuilds (or, when
   // deleted, clears) its merge queue (MergeQueueOps.baseMoved); the queue's own refs aren't bases.
@@ -224,6 +225,7 @@ function applyRefs(
           c.old !== ZERO_OID &&
           c.new !== ZERO_OID,
       ),
+      commands.filter((_, i) => results[i]?.ok === true),
     );
   // HEAD's branch moved: code search's index follows it (SearchOps.noteTip, a build a little later).
   const head = RefsSql.selectHead(
@@ -309,6 +311,7 @@ function applyRefs(
             forced: c.forced !== false,
             act: write.act,
             quiet: write.standsFor !== undefined,
+            workflows: c.workflows,
           },
           now,
         );

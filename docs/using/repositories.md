@@ -7,7 +7,7 @@ order: 20
 # Repositories
 
 A repository is git, served over HTTP, with its history, branches, pull requests, issues and CI.
-It can hold the code as well as the plans, issues and decisions behind it, or only the plans, with the
+It can hold the code as well as the plans and notes behind it, or only the plans, with the
 code somewhere else and linked from them. Together, an agent reads both in one clone, and a
 pull request sits beside the issue it's for.
 
@@ -182,6 +182,7 @@ own. Anyone who can read the repository can see them.
 
 githost doesn't deploy for you. Whatever does, a script or a workflow, records each deployment and
 how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
+[Report a deployment](ci.md#report-a-deployment) has an example for a workflow.
 
 ## Settings
 

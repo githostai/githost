@@ -181,6 +181,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     waitsUntil: null,
     exhausted: false,
     by: newest.endedBy,
+    place: newest.place,
   });
   if (
     e === null ||

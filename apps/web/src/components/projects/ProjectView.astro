@@ -54,7 +54,7 @@ const filtered = (frame.applied.filter ?? "") !== "";
 // A slice's value with no items keeps the view too, its panel beside it.
 const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.layout !== "roadmap";
 ---
-<Layout title={`${view.name} · ${project.title}`} crumbs={[{ label: owner, href: project.ownerType === "Organization" ? orgPath(owner) : profilePath(owner) }, { label: "Projects", href: base.slice(0, base.lastIndexOf("/")) }, { label: project.title }]}>
+<Layout title={`${view.name} · ${project.title}`} barTitle={project.title} crumbs={[{ label: owner, href: project.ownerType === "Organization" ? orgPath(owner) : profilePath(owner) }, { label: "Projects", href: base.slice(0, base.lastIndexOf("/")) }, { label: project.title }]}>
   <div class="pj stack">
     <header class="pj-head">
       <div class="pj-head-line">

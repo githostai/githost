@@ -561,10 +561,10 @@ function selectStaged(
       blob: string;
       reserved: number;
     }>(
-      "SELECT id, pack_key, staged_by, blob, reserved FROM receives WHERE id IN (" +
-        ids.map(() => "?").join(", ") +
-        ") AND staged_by = ? AND blob IS NOT NULL AND exp >= ?",
-      ...ids,
+      // One parameter for all the ids: a statement takes 100, and a commit may name 100 files.
+      "SELECT id, pack_key, staged_by, blob, reserved FROM receives WHERE id IN " +
+        "(SELECT value FROM json_each(?)) AND staged_by = ? AND blob IS NOT NULL AND exp >= ?",
+      JSON.stringify(ids),
       by,
       now,
     )
