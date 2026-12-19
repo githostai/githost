@@ -12,14 +12,9 @@ pub const USER_AGENT: &str = match option_env!("GITHOSTD_RELEASE") {
             same(v, env!("CARGO_PKG_VERSION")),
             "GITHOSTD_RELEASE isn't the version in crates/githostd/Cargo.toml"
         );
-        concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"))
+        concat!("githost-runner/", env!("CARGO_PKG_VERSION"))
     }
-    None => concat!(
-        env!("CARGO_PKG_NAME"),
-        "/",
-        env!("CARGO_PKG_VERSION"),
-        "-dev"
-    ),
+    None => concat!("githost-runner/", env!("CARGO_PKG_VERSION"), "-dev"),
 };
 
 const fn same(a: &str, b: &str) -> bool {
@@ -149,7 +144,7 @@ pub fn record(home: &Path, v: serde_json::Value) {
     {
         let _ = writeln!(f, "{v}");
     }
-    eprintln!("githostd: {}", echo(&v));
+    eprintln!("githost-runner: {}", echo(&v));
 }
 
 /// Fields whose values are ids, counts or githostd's own words, and so may be echoed.
@@ -230,7 +225,7 @@ impl Write for Bounded {
         if self.written + b.len() as u64 > self.limit {
             self.file.set_len(0)?;
             self.file.seek(std::io::SeekFrom::Start(0))?;
-            let said = b"(githostd: earlier output dropped at the size limit)\n";
+            let said = b"(githost-runner: earlier output dropped at the size limit)\n";
             self.file.write_all(said)?;
             self.written = said.len() as u64;
         }

@@ -9,6 +9,7 @@ import { accountsByIds } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Tenant from "../tenant.ts";
 import * as ReachSql from "./reach-sql.ts";
 
@@ -44,6 +45,7 @@ async function step(context: Tenant.Context, now: number): Promise<void> {
   const { sql } = context;
   ReachSql.setLoginsDue(sql, null);
   const ids = ReachSql.staleMemberLogins(sql, now - REFRESH_MS, LOGINS_STEP);
+  countItems(ids.length);
   if (ids.length > 0) {
     let found;
     try {

@@ -141,6 +141,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Finish a job with its result. 404 unless the job is this runner's.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "sessions",

@@ -11,7 +11,6 @@ import {
   MAX_NORMALIZED_PATTERN,
   MAX_PATH,
 } from "@githost/lib/claims";
-import { tokenMakesRepos } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import { isInt, isObject, isStr } from "../tenant-parse.ts";
 import type * as Reach from "./reach.ts";
@@ -77,15 +76,8 @@ function grantOf(
   const paths = listOf(v.paths, MAX_GRANT_PATHS, MAX_PATH);
   const expiresAt =
     v.expiresAt === null || isInt(v.expiresAt) ? v.expiresAt : undefined;
-  // Left out by an auth from before it was a choice: what such a grant could do then.
   const makesRepos =
-    v.makesRepos === undefined
-      ? repos !== undefined &&
-        scopes !== undefined &&
-        tokenMakesRepos({ repos, scopes })
-      : typeof v.makesRepos === "boolean"
-        ? v.makesRepos
-        : undefined;
+    typeof v.makesRepos === "boolean" ? v.makesRepos : undefined;
   if (
     scopes === undefined ||
     repos === undefined ||
@@ -98,15 +90,12 @@ function grantOf(
   return { scopes, repos, refs, paths, expiresAt, makesRepos };
 }
 
-/**
- * An agent's stop from JSON: null for none, undefined when `v` is neither. A fact without one was
- * recorded by an auth from before agents could be stopped, and queued since: there was none.
- */
 /** Most characters of a stop's why (auth's Stop.MAX_WHY). */
 const MAX_STOP_WHY = 500;
 
+/** An agent's stop from JSON: null for none, undefined when `v` is neither. */
 function stopOf(v: unknown): Reach.AgentStop | null | undefined {
-  if (v === null || v === undefined) return null;
+  if (v === null) return null;
   if (!(isObject(v) && isInt(v.at) && isStr(v.by) && v.by !== ""))
     return undefined;
   // A why past MAX_STOP_WHY is cut, never the grant's refusal: it's words for the page alone.

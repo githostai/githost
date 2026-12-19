@@ -4656,7 +4656,9 @@ const TENANTS: Record<
                 Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
               return kind !== 0 ? kind : a.accountId - b.accountId;
             });
-          return people.length === 0 ? [] : [{ role, people, next: null }];
+          return people.length === 0
+            ? []
+            : [{ role, people, next: null, total: people.length }];
         }),
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,

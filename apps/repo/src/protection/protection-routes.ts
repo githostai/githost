@@ -24,6 +24,7 @@ const PROTECTION_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Every protected pattern with its rule (contents:read), for GitHub's rulesets and the rules on a branch: {rules: Protection.Val[], actors}. With ?actors=1, actors says whether the caller may change the rules (rules:admin), for a ruleset's bypass_actors; else false.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "protection",
@@ -42,6 +43,7 @@ const PROTECTION_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The rule written for exactly this pattern (rules:admin). 404 when it isn't protected.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "protection",
@@ -51,6 +53,7 @@ const PROTECTION_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Write the pattern's rule, protecting it if it wasn't (rules:admin): Protection.RuleWrite, bypass teams by slug. 200 with Protection.Val. Open pulls, auto-merge and merge queues it covers are redone in the background.",
+    rows: { read: 28, written: 14 },
   },
   {
     aspect: "protection",
@@ -60,6 +63,7 @@ const PROTECTION_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Unprotect the pattern (rules:admin). 204; 404 when it isn't protected.",
+    rows: { read: 28, written: 14 },
   },
 ];
 

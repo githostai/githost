@@ -3,6 +3,7 @@
 // delivery goes through the threads aspect's own deliver, which also ignores an event it has
 // seen, so a resend is harmless twice over.
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { isInt, isObject, isStr, isStrs } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
 import { deliveryOf, onceOf } from "../inbox-json.ts";
@@ -180,6 +181,7 @@ function unacked(
  * Tenant does. A newer epoch starts over; an older one is 410 `stream-superseded`.
  */
 function deliver(context: Ctx.Context, batch: ParsedBatch): Stream.Answer {
+  countItems(batch.events.length);
   const now = context.ports.now();
   return context.storage.transactionSync((): Stream.Answer => {
     const at = StreamSql.place(context.sql, batch.stream);
