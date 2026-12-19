@@ -267,16 +267,51 @@ interface ComparedTo {
   readonly repoId: number;
 }
 
+/** One repository in a compared agent's entry: its role there by the rule that decides, and by its own rows. */
+interface ComparedRepo {
+  readonly repoId: number;
+  /** Null for a private one outside githost's own organization. */
+  readonly repo: string | null;
+  readonly was: Role | null;
+  readonly is: Role | null;
+  /** The branch or path limits on it and the agents above it differ, so its row reads. */
+  readonly limits?: "differ";
+  /** What it had there came from these too: its row stays when they no longer give it. */
+  readonly through: readonly ("team" | "base")[];
+}
+
+/** An agent whose access someone should look at before the new rule decides. */
+interface ComparedAgent {
+  readonly id: number;
+  /** Null outside githost's own organization. */
+  readonly login: string | null;
+  /** It's given nothing, since this Tenant doesn't know who made it, or can't read its grant. */
+  readonly nothing: "chain" | "grant" | null;
+  /** The role of its "all of" row. */
+  readonly all: Role | null;
+  readonly allFromBase: boolean;
+  readonly repos: readonly ComparedRepo[];
+  /** How many more repositories there are to look at. */
+  readonly more: number;
+}
+
 /**
  * `GET /reach/compare`: of a page of agents and repositories here, how many pairs differ between the
  * rule that decides and the one that replaces it (role-compare-ops.ts): in role, in whose review it
- * counts as, in whether its branch and path limits hold. `next` is null past the last.
+ * counts as, in which branch and path limits hold it; where an agent and one above it both have
+ * limits, and how many of those differ; and how many roles come from a team or the base role. Then
+ * each agent to look at. `next` is null past the last.
  */
 interface RoleComparison {
   readonly pairs: number;
   readonly roles: number;
   readonly reviews: number;
   readonly limits: number;
+  readonly bothLimited: number;
+  readonly limitsDiffer: number;
+  readonly fromTeams: number;
+  readonly fromBase: number;
+  readonly agents: readonly ComparedAgent[];
   readonly next: ComparedTo | null;
 }
 
@@ -858,6 +893,8 @@ const countedAs = (
 
 export type {
   ComparedTo,
+  ComparedAgent,
+  ComparedRepo,
   RoleComparison,
   AgentKey,
   AgentKeyUses,

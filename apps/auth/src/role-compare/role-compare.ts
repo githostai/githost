@@ -1,9 +1,10 @@
 // The comparison of the role rule that decides with the one that replaces it, over every Tenant there
 // is (auth's scheduled handler): each run asks the next few pages, a Tenant at a time in the order of
 // the directory's accounts, and adds up what the Tenants count (repo's GET /reach/compare). It changes
-// no role. The log has each page that differs, each Tenant that never answered, and a last line once
-// the last account is past, so a Tenant left out can't look like one that agrees. It goes when the new
-// rule decides: this folder, its table, its step and repo's route.
+// no role. The log has each page that differs, each agent whose access someone should look at before
+// the new rule decides (by id alone where a name isn't everyone's to see), each Tenant that never
+// answered, and a last line once the last account is past, so a Tenant left out can't look like one
+// that agrees. It goes when the new rule decides: this folder, its table, its step and repo's route.
 //
 // Subrequests: where it got to (1), the accounts from there (1), PAGES Tenants' pages, and the write
 // (1). Once it's done, the first alone.
@@ -15,7 +16,7 @@ import { signService } from "../sign.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
 
 /** Goes up to compare everything again, as when the comparison or the new rule changed. */
-const RUN = 2;
+const RUN = 3;
 /** Tenants' pages one run asks, one after another. */
 const PAGES = 10;
 /** Asks a Tenant may miss, a run apart, before it's counted as unanswered and passed. */
@@ -154,13 +155,21 @@ async function step(
       unanswered: here.unanswered + 1,
     };
   }
-  const { next, pairs, roles, reviews, limits } = page;
-  if (roles + reviews + limits > 0)
+  const { next, agents, ...counts } = page;
+  const { pairs, roles, reviews, limits } = counts;
+  if (roles + reviews + limits > 0 || agents.length > 0)
     console.warn(
       "role compare: t" +
         String(tenantId) +
-        " differs " +
-        JSON.stringify({ pairs, roles, reviews, limits }),
+        (roles + reviews + limits > 0 ? " differs " : " agrees ") +
+        JSON.stringify(counts),
+    );
+  for (const agent of agents)
+    console.warn(
+      "role compare: t" +
+        String(tenantId) +
+        " look at " +
+        JSON.stringify(agent),
     );
   return {
     ...here,

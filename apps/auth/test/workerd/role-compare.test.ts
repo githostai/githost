@@ -12,7 +12,18 @@ import {
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { makeWorld } from "./replay.ts";
 
-const none = { pairs: 4, roles: 0, reviews: 0, limits: 0, next: null };
+const none = {
+  pairs: 4,
+  roles: 0,
+  reviews: 0,
+  limits: 0,
+  bothLimited: 0,
+  limitsDiffer: 0,
+  fromTeams: 0,
+  fromBase: 0,
+  agents: [],
+  next: null,
+};
 
 async function progress(): Promise<Progress> {
   const row = await env.signin
@@ -105,6 +116,30 @@ describe("comparing the role rules on every Tenant", () => {
     expect((await progress()).roles).toBe(4);
     expect(warn).toHaveBeenCalledTimes(4);
     warn.mockRestore();
+  });
+
+  it("says each agent someone should look at, on a line of its own", async () => {
+    const [first = 0] = await accounts();
+    const agent = {
+      id: 9,
+      login: null,
+      nothing: "chain" as const,
+      all: null,
+      allFromBase: false,
+      repos: [],
+      more: 0,
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await finish((id) =>
+      Promise.resolve(id === first ? { ...none, agents: [agent] } : none),
+    );
+    const lines = warn.mock.calls.map(([x]) => String(x));
+    warn.mockRestore();
+    const at = "role compare: t" + String(first);
+    expect(lines).toEqual([
+      expect.stringContaining(at + " agrees "),
+      at + " look at " + JSON.stringify(agent),
+    ]);
   });
 
   it("asks a Tenant that doesn't answer again, then counts it as unanswered and goes on", async () => {
