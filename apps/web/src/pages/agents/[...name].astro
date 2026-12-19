@@ -164,6 +164,16 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
     }
   }
+  // Take the Claude login back: its session ends and its Remote Control goes off, so its next start hasn't the login.
+  if (action === "release") {
+    try {
+      await agentAct(s, name, { kind: "release" });
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Its session is ending, its work pushed first, and Remote Control is off: it won't be given your Claude login again unless you turn that on." })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "release", failed: `Your Claude login wasn't taken back: ${e.message}.` })}#release`, 303);
+    }
+  }
   // Stop (the API's suspension, githost#146), confirmed with why: it does nothing anywhere until
   // it's started again.
   if (action === "suspend") {
@@ -461,7 +471,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && !imported && (
-    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} owner={a.agent.owner} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt} goalAt={goalHere ? `${here}?goal=1#goal` : null} personRevoked={a.personRevoked && may.revoke}>
+    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt} goalAt={goalHere ? `${here}?goal=1#goal` : null} personRevoked={a.personRevoked && may.revoke}>
       {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -509,8 +519,8 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {retired === null && halt === null && canAct && !revoked && confirm === "release" && a?.uses.claudeLogin?.holds === true && (
     <div class="profile-flash">
-      <Confirm id="release" level={2} title={`Take ${a.agent.owner === me.name ? "your" : `${a.agent.owner}'s`} Claude login back from ${short}?`} action={here} value="stop" confirm="End its session" cancel={here}>
-        It holds the login while its session runs under Remote Control, and lets go of it when that session stops. Its computer pushes what it hadn't first, and {short} isn't stopped: start it again without Remote Control and it won't hold the login.
+      <Confirm id="release" level={2} title={`Take your Claude login back from ${short}?`} action={here} value="release" confirm="Take it back" cancel={here}>
+        This ends its session, its work pushed first, and turns Remote Control off for it. {short} isn't stopped: it can start again on the Claude credential saved for it, without your login.
       </Confirm>
     </div>
   )}
@@ -602,7 +612,12 @@ const haltRunner = live === undefined ? null : (() => {
         )}
         <p class="pf-links"><a href={tabPath("activity")}>Everything it did</a></p>
       </section>
-      {retired === null && !revoked && <MayDo may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />}
+      {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
+        <section aria-labelledby="may-h" class="pf-sec">
+          <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
+          <MayDo labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />
+        </section>
+      )}
       {a.started.length > 0 && (
         <section aria-labelledby="started-h" class="pf-sec">
           <div class="pf-head"><h2 id="started-h">Agents it started</h2><a class="pf-more" href={`/agents/tree?${new URLSearchParams({ under: login })}`}>Its team</a></div>
