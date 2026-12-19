@@ -210,11 +210,6 @@
       "written": 16,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain message packs/swap": {
-      "read": 170,
-      "written": 46,
-      "why": "measured 39 W on main 5f97138f94 (2026-12-19): 18 of them a pack_garbage row for each pack it retires. pack-upkeep's to fix or raise"
-    },
     "RepoDomain message record/compute": {
       "read": 333,
       "written": 60,

@@ -20,6 +20,7 @@ import migration0014 from "../../migrations/record/0014-no-decisions.sql";
 import migration0015 from "../../migrations/record/0015-rewritten.sql";
 import migration0016 from "../../migrations/record/0016-no-close.sql";
 import credit0001 from "../../migrations/record-credit/0001-credit.sql";
+import retired0001 from "../../migrations/record-retired/0001-retired.sql";
 import * as Record_ from "./record.ts";
 
 const migrations: readonly Migration[] = [
@@ -48,6 +49,8 @@ const migrations: readonly Migration[] = [
   // an object can hold a record/16 from a history main doesn't have, which a record/16 here would
   // be taken for and skipped. It reads commit_pushes, whose aspect comes before this list.
   { aspect: "record-credit", version: 1, name: "credit", sql: credit0001 },
+  // Its own aspect for the same reason: the queued messages issue files left, which nothing receives.
+  { aspect: "record-retired", version: 1, name: "retired", sql: retired0001 },
 ];
 
 // ---- meta ----
