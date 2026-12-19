@@ -22,7 +22,6 @@ import type * as Repo from "../repo/repo.ts";
 import * as RecordNumbers from "../record/record-numbers.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Issues from "./issues.ts";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as Path from "../merge-queue/merge-queue-path.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
@@ -96,8 +95,7 @@ async function writerOrJob(
 /**
  * Main's check of whom a write names: each must be someone the Tenant says it may name here (POST
  * /reach/roles, 1; none when nobody is named). `assignable`, for assignees: never an organization;
- * one who writes, or a member who reads. `people`, for whom a decision asks: a person or an agent
- * who reads this repository. `reviewers`: a person or an agent given any role here, read included,
+ * one who writes, or a member who reads. `reviewers`: a person or an agent given any role here, read included,
  * as GitHub asks readers for reviews; a public repository's openness gives nobody a role, so a
  * stranger isn't asked. 422 naming those who aren't.
  */
@@ -105,7 +103,7 @@ async function mustReach(
   access: Repo.ContextAccess,
   field: string,
   ids: readonly Repo.AccountId[] | undefined,
-  only: "assignable" | "people" | "reviewers",
+  only: "assignable" | "reviewers",
 ): Promise<void> {
   if (ids === undefined || ids.length === 0) return;
   const { entity, ports } = access.context;
@@ -129,7 +127,6 @@ async function mustReach(
         refused.map((id) => "account " + String(id)).join(", ") +
         {
           assignable: " cannot be assigned in this repository",
-          people: " isn't a person or agent who reads this repository",
           reviewers: " isn't a person or agent with access to this repository",
         }[only],
     });
@@ -639,9 +636,6 @@ async function routeIssues(
             base,
             now,
           );
-        // Closed: its open decisions are withdrawn (decisions-ops).
-        if (patch.state === "closed")
-          DecisionsOps.withdraw(access, acting, e.number, null, now);
         return e;
       });
       return json(edited);
