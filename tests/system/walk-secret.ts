@@ -36,6 +36,8 @@ const VALUES = {
   // The engine sends a stand-in for Claude only a key that says it's made up.
   ANTHROPIC_API_KEY: "sk-ant-stand-in-" + randomBytes(30).toString("hex"),
 };
+/** A saved Claude key that Claude refuses, so the start it was chosen for fails. */
+const REVOKED = "sk-ant-stand-in-revoked-" + randomBytes(16).toString("hex");
 const named = (text: string): string =>
   Object.entries(VALUES).reduce(
     (t, [name, value]) => t.replaceAll(value, `<the value of ${name}>`),
@@ -118,7 +120,13 @@ const claudeApi = createHttp((req, res) => {
       req.headers["x-api-key"] ?? req.headers.authorization ?? "none",
     ),
   });
-  if (path === "/v1/models") {
+  // A key its owner has since revoked: what Claude says to every call on it.
+  if (model.at(-1)?.key.includes(REVOKED) === true) {
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end(
+      '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+    );
+  } else if (path === "/v1/models") {
     res.writeHead(200, { "content-type": "application/json" });
     res.end('{"data":[],"has_more":false}');
   } else void standIn.handle(req, res, path);
@@ -221,10 +229,11 @@ async function set(
   level: string,
   name: keyof typeof VALUES,
   more: object,
+  value = VALUES[name],
 ): Promise<void> {
   const key = await rest("GET", `${level}/public-key`);
   await rest("PUT", `${level}/${name}`, {
-    encrypted_value: sealValue(VALUES[name], String(field(key, "key"))),
+    encrypted_value: sealValue(value, String(field(key, "key"))),
     key_id: field(key, "key_id"),
     ...more,
   });
@@ -313,7 +322,7 @@ try {
     title: "Walk a secret",
   });
   const agents: { login: string; id: number }[] = [];
-  for (const name of ["chosen", "unchosen"]) {
+  for (const name of ["chosen", "unchosen", "unlucky"]) {
     const a = await rest("POST", "/user/agents", {
       name,
       grant: {
@@ -329,8 +338,8 @@ try {
       { permission: "push" },
     );
   }
-  const [chosen, unchosen] = agents;
-  if (chosen === undefined || unchosen === undefined)
+  const [chosen, unchosen, unlucky] = agents;
+  if (chosen === undefined || unchosen === undefined || unlucky === undefined)
     throw new Error("no agents");
   const mine = {
     agents: "selected",
@@ -486,6 +495,16 @@ try {
     await takeAway("WALK_REPO, deleted", "repo.out", WALK_REPO, () =>
       rest("DELETE", `/repos/${SHOP}/codespaces/secrets/WALK_REPO`),
     );
+    // First, that a message does wake it: else its silence afterward would show nothing.
+    await tool("send", {
+      to: chosen.login,
+      text: "RUN echo before > /tmp/before",
+    });
+    await until(
+      "a message wakes it while the Claude secret is its own",
+      60,
+      () => inside("cat", "/tmp/before").includes("before\n"),
+    );
     await rest(
       "DELETE",
       `/user/codespaces/secrets/ANTHROPIC_API_KEY/agents/${String(chosen.id)}`,
@@ -516,9 +535,32 @@ try {
       inside("cat", "/tmp/after").includes("No such file"),
     );
     step(
-      "what its timeline says",
+      "what its agent page says",
       await tool("agent", { agent: chosen.login }),
     );
+    step("the person's Inbox", await rest("GET", "/notifications"));
+
+    // ---- a start on a key that Claude refuses ----
+    await set(
+      "/user/codespaces/secrets",
+      "ANTHROPIC_API_KEY",
+      { ...mine, selected_agent_ids: [unlucky.id] },
+      REVOKED,
+    );
+    step(
+      "start_agent, on a key Claude refuses",
+      await tool("start_agent", {
+        agent: unlucky.login,
+        goal,
+        message: "hello",
+      }),
+    );
+    await sleep(60_000);
+    step(
+      "its agent page, a minute later",
+      await tool("agent", { agent: unlucky.login }),
+    );
+    step("the person's Inbox then", await rest("GET", "/notifications"));
   }
 } catch (e) {
   failed = true;
