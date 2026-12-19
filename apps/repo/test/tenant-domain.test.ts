@@ -7467,6 +7467,7 @@ describe("the feed and reviews, as a reader sees them", () => {
   ): Ingest.StreamEvent => ({
     type: "review/upsert",
     added: { mentioned: [], commenter: null },
+    text: "",
     seq,
     at: T0 + seq,
     entry: {
@@ -8552,6 +8553,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const pull = (number: number, has: object, more: object = {}) => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       at: updated,
       entry: {
         repoId,
@@ -11365,7 +11367,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         title: "Login fails",
       }),
       withText(3, 2, "x ".repeat(8_000) + "zeppelin"),
-      // An older sender sends no text: its title alone is found.
+      // No body and no comments: found by its title.
       review(4, 3, { title: "Quiet one" }),
     ]);
     const found = async (q: string, more = ""): Promise<number[]> =>
@@ -12504,6 +12506,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [A.member], commenter: null },
+        text: "",
         seq: 4,
         at: old,
         entry: {
@@ -12531,6 +12534,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [], commenter: null },
+        text: "",
         seq: 5,
         at: old,
         entry: {
