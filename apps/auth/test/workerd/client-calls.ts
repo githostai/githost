@@ -678,6 +678,8 @@ const CALLS = {
     SessionClient.getSessionModel(account(f, sent), refOf(f)),
   "GET /session/runs-on": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getRunsOn(account(f, sent), refOf(f)),
+  "GET /session/ran": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getLastRan(account(f, sent), refOf(f)),
   "PUT /session/role": (
     f: Fixture<Session.RoleBody, unknown>,
     sent: Sent[],

@@ -133,7 +133,20 @@ function parsePickBody(body: unknown): Runner.PickBody {
     runner,
     renews: renews ?? false,
     resumes: resumes ?? null,
+    ran: parseRan(body.ran),
   };
+}
+
+/** Where the agent last ran, in a pick's body. */
+function parseRan(ran: unknown): Runner.LastRan | null {
+  if (ran === undefined || ran === null) return null;
+  if (!AccountOps.isRecord(ran)) throw invalid("ran: an object or null");
+  const { runner, place } = ran;
+  if (typeof runner !== "string" || runner.length > MAX_RUNNER_ID)
+    throw invalid("ran.runner: a runner's id");
+  if (place !== null && place !== "computer" && place !== "codespace")
+    throw invalid("ran.place: computer, codespace or null");
+  return { runner, place };
 }
 
 /** Who a role asks for at an organization: its owners, or any member. */
@@ -679,17 +692,16 @@ async function credentialFor(
  * otherwise). A named runner is answered as it stands if it's here and not removed, and `by` may start
  * agents on it (Runner.mayStartOn): a computer takes whoever registered it, those on its list, and an
  * agent of this owner's whose own session runs on it. `githost` (CONTAINER_RUNNER) is the agent's
- * own container, or a refusal saying why there's none. None named is the agent's own container when
- * this instance runs them (AGENT_CONTAINERS) and there's a Claude credential for it to run on (credentialFor, 1):
- * a computer runs what's started there by name, never by default, so an owner's computer doesn't
- * quietly take every agent started by one running on it. Else the computer `by`'s session runs on
- * while it has room, so helpers start beside the agent that starts them; else one of the owner's
- * computers `by` may start on (Runner.choose). A revoked owner, or one with neither, answers none.
+ * own container, when this instance runs them (AGENT_CONTAINERS) and there's a Claude credential for it
+ * to run on (credentialFor, 1), or a refusal saying why there's none.
  *
- * That's while nobody chose where the agent runs (src/place/). Chosen, a start that names no runner goes
- * there: on a computer, the one chosen, or the one its conversation is on, else as above; on githost;
- * or on a computer that `overflows`, which the start leaves for githost if it's off or full. A person
- * may still name another place for one start. An agent may not.
+ * None named goes where the agent's next start does (nextPlace): on githost, its container; on a
+ * computer, the one chosen, or the one its conversation is on, else the one `by`'s session runs on while
+ * it has room, so helpers start beside the agent that starts them, else one of the owner's computers
+ * `by` may start on (Runner.choose); or on a computer that `overflows`, which the start leaves for
+ * githost if it's off or full. Nothing else sends an agent to githost, which spends its owner's money: not
+ * a computer that's off, full, removed or closed to `by`. A person may still name another place for one
+ * start. An agent may not, where a person chose, and may not name githost where nobody did.
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -708,29 +720,17 @@ async function pickRunner(
   const ownContainer = (id: string | null): boolean =>
     id !== null &&
     RunnerSql.selectByAgent(context.sql, accountId, body.agentId)?.id === id;
-  /** What's asked for: the runner named, or, nothing chosen, the one its conversation is on. */
-  const askOf = (): {
-    readonly holds: Place.Choice | null;
-    readonly runner: string | null;
-    readonly contained: boolean;
-  } => {
-    const holds = Place.holds(PlaceSql.selectUp(context.sql, body.agentId));
-    const runner =
-      body.runner ?? (holds === null ? (body.resumes ?? null) : null);
-    return {
-      holds,
-      runner,
-      // A resumed or renewed session names the agent's own container by its id.
-      contained: runner === Runner.CONTAINER_RUNNER || ownContainer(runner),
-    };
-  };
+  const { runner } = body;
+  // A renewed session names the agent's own container by its id.
+  const isContained = (): boolean =>
+    runner === Runner.CONTAINER_RUNNER || ownContainer(runner);
+  const next = () => nextPlace(context, body.agentId, body.ran ?? null);
+  const goesToGithost = (to: Place.Choice | typeof Place.REMOVED): boolean =>
+    to !== Place.REMOVED && Place.onGithost(to.place);
   // Asked only where the answer could be the container; a computer named runs on the Claude signed in there.
-  const before = askOf();
   const credential =
     Claude.containersOn(context.env.AGENT_CONTAINERS) &&
-    (before.contained ||
-      (before.runner === null &&
-        (before.holds === null || Place.onGithost(before.holds.place))))
+    (isContained() || (runner === null && goesToGithost(next().next)))
       ? await credentialFor(access, body.agentId)
       : undefined;
   // Everything below is read after the await.
@@ -743,7 +743,8 @@ async function pickRunner(
     });
   if (context.entity.revokedAt !== null || context.entity.retiredAt !== null)
     return { picked: false, why: "none" };
-  const { holds, runner, contained } = askOf();
+  const { holds, next: to, ran } = next();
+  const contained = isContained();
   const container = credential?.has === true;
   const loads = RunnerSql.selectLoads(context.sql, accountId);
   const loadOf = (id: string | null): Runner.Load | undefined =>
@@ -766,15 +767,40 @@ async function pickRunner(
     return {
       picked: false,
       why: "not-there",
+      chosen: true,
       place: holds.place,
       name: chosen?.runner.name ?? null,
     };
-  if (contained || (runner === null && holds?.place === "githost"))
-    return container
-      ? pickContainer(context, body, now)
+  // Nobody chose: an agent can't have githost's money spent on one that would go to a computer.
+  if (
+    holds === null &&
+    contained &&
+    body.renews !== true &&
+    isAgentId(body.by) &&
+    !goesToGithost(to)
+  )
+    return {
+      picked: false,
+      why: "not-there",
+      chosen: false,
+      place: "computer",
+      name: null,
+    };
+  if (runner === null && to === Place.REMOVED)
+    return { picked: false, why: "removed" };
+  if (
+    contained ||
+    (runner === null && to !== Place.REMOVED && to.place === "githost")
+  ) {
+    if (container) return pickContainer(context, body, now);
+    // Its first start, with neither a computer nor a credential: nowhere yet, whichever they set up.
+    return !contained &&
+      holds === null &&
+      ran === null &&
+      credential?.notChosen === undefined
+      ? { picked: false, why: "none" }
       : noContainer(context, credential);
-  if (runner === null && holds === null && container)
-    return pickContainer(context, body, now);
+  }
   const beside = RunnerSql.selectPlacement(
     context.sql,
     accountId,
@@ -813,8 +839,7 @@ async function pickRunner(
     return Runner.pickedOf(named, now);
   }
   // The computer chosen, or the one its conversation is on; else one beside the agent that starts it.
-  const kept =
-    holds === null ? undefined : (chosen ?? loadOf(body.resumes ?? null));
+  const kept = chosen ?? loadOf(body.resumes ?? null);
   const home = loadOf(beside ?? null);
   const pick = ((): Runner.Pick => {
     if (kept !== undefined) return one(kept);
@@ -835,6 +860,42 @@ async function pickRunner(
       return noContainer(context, credential);
   }
   return pick.picked && overflows ? { ...pick, overflows } : pick;
+}
+
+/** What `ran` says, as this owner's record has it: which kind of runner it was, for a session that doesn't. */
+function ranOn(
+  context: Account.Context,
+  agentId: number,
+  ran: Runner.LastRan | null,
+): Place.Ran | null {
+  if (ran === null) return null;
+  if (ran.place !== null)
+    return ran.place === "codespace" ? "githost" : "computer";
+  const { accountId } = context.entity;
+  return RunnerSql.selectByAgent(context.sql, accountId, agentId)?.id ===
+    ran.runner
+    ? "githost"
+    : "computer";
+}
+
+/**
+ * Where an agent's next start goes, at its owner: what's chosen, where it last ran, and whether there's a
+ * computer (Place.nextOf). A start's pick and GET /places/:agentId both ask here.
+ */
+function nextPlace(
+  context: Account.Context,
+  agentId: number,
+  last: Runner.LastRan | null,
+): {
+  readonly holds: Place.Choice | null;
+  readonly ran: Place.Ran | null;
+  readonly next: Place.Choice | typeof Place.REMOVED;
+} {
+  const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId));
+  const ran = ranOn(context, agentId, last);
+  const computers =
+    RunnerSql.selectLoads(context.sql, context.entity.accountId).length > 0;
+  return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
 }
 
 /**
@@ -979,6 +1040,7 @@ export {
   parseCapacityBody,
   parseCreateBody,
   parsePickBody,
+  nextPlace,
   pickRunner,
   registerRunner,
   removeRunner,

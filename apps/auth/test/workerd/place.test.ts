@@ -132,17 +132,25 @@ const on = (place: Place.Place, runner: string | null = null) => ({
 describe("choosing where an agent runs", () => {
   it("is its owner's to say, kept, and taken back", async () => {
     await world();
-    const none = { chosen: null, holds: null };
+    const none = { chosen: null, holds: null, next: on("computer") };
     expect((await choose(null)).body).toEqual(none);
     const chosen = on("computer", "r1");
-    expect((await choose(chosen)).body).toEqual({ chosen, holds: chosen });
+    expect((await choose(chosen)).body).toEqual({
+      chosen,
+      holds: chosen,
+      next: chosen,
+    });
     const read = await call(
       "person",
       await principalSeal("person", "session"),
       "GET",
       "/places/" + String(CHILD),
     );
-    expect(read.body).toEqual({ chosen: null, holds: chosen });
+    expect(read.body).toEqual({
+      chosen: null,
+      holds: chosen,
+      next: chosen,
+    });
     expect((await choose(null)).body).toEqual(none);
   });
 
@@ -165,7 +173,6 @@ describe("a start's pick, once it's chosen", () => {
   it("goes to the computer though githost could run it, and to githost though there's a computer", async () => {
     await world();
     await keep(true);
-    expect(field(await pick(), "container")).not.toBeNull();
     await choose(on("computer"));
     expect(await pick()).toMatchObject({ id: "r1", container: null });
     await choose(on("githost"));
@@ -189,7 +196,7 @@ describe("a start's pick, once it's chosen", () => {
   it("leaves a conversation's machine when its agent runs elsewhere since", async () => {
     await world();
     await keep(true);
-    const there = String(field(await pick(), "id"));
+    const there = String(field(await pick({ runner: "githost" }), "id"));
     expect(await pick({ resumes: "r1" })).toMatchObject({ id: "r1" });
     await choose(on("computer"));
     expect(await pick({ resumes: there })).toMatchObject({ id: "r1" });
@@ -211,6 +218,7 @@ describe("a start's pick, once it's chosen", () => {
     expect(await pick(named, CHILD)).toEqual({
       picked: false,
       why: "not-there",
+      chosen: true,
       place: "computer",
       name: null,
     });
@@ -218,6 +226,119 @@ describe("a start's pick, once it's chosen", () => {
     expect(
       field(await pick({ runner: "githost" }, CHILD), "container"),
     ).not.toBeNull();
+  });
+});
+
+/** Its last session, as its own record has it once it's ended: where it ran, and whether a conversation began. */
+const ranOn = async (
+  runner: string,
+  place: "computer" | "codespace" | null,
+): Promise<void> => {
+  const { status, body } = await start();
+  expect(status, JSON.stringify(body)).toBe(202);
+  await runInDurableObject(stubOf("agent"), (_i, state) => {
+    state.storage.sql
+      .exec(
+        "UPDATE Session SET state = 'ended', endedAt = 1, endedWhy = 'failed: x', nativeId = 'n-1', " +
+          "runner = ?, place = ? WHERE id = ? RETURNING id",
+        runner,
+        place,
+        String(field(body, "id")),
+      )
+      .one();
+  });
+};
+
+/** Take r1 off, as its owner does. */
+const takeOff = async (): Promise<void> => {
+  const { status } = await call(
+    "person",
+    await principalSeal("person", "session"),
+    "DELETE",
+    "/runners/r1",
+  );
+  expect(status).toBeLessThan(300);
+};
+
+const view = async (): Promise<unknown> =>
+  (
+    await call(
+      "person",
+      await principalSeal("person", "session"),
+      "GET",
+      "/places/" + String(ACCOUNTS.agent),
+    )
+  ).body;
+
+describe("with nobody having chosen, the page and the start agree", () => {
+  it("that one that never ran goes to the owner's computer, though githost could run it", async () => {
+    await world();
+    await keep(true);
+    expect(await view()).toMatchObject({ next: on("computer") });
+    expect((await start()).body).toMatchObject({ runner: "r1" });
+  });
+
+  it("that one that never ran, with no computer, goes to githost", async () => {
+    await world();
+    await keep(true);
+    await takeOff();
+    expect(await view()).toMatchObject({ next: on("githost") });
+    expect((await start()).body).toMatchObject({ place: "codespace" });
+  });
+
+  for (const place of ["codespace", null] as const)
+    it(`that one that ran on githost stays there though there's a computer (place ${String(place)})`, async () => {
+      await world();
+      await keep(true);
+      const own = String(field(await pick({ runner: "githost" }), "id"));
+      await ranOn(own, place);
+      expect(await view()).toMatchObject({ next: on("githost") });
+      expect((await start()).body).toMatchObject({ place: "codespace" });
+    });
+
+  it("that one that ran on githost isn't sent to a computer when its credential is gone", async () => {
+    await world();
+    await ranOn("c1", "codespace");
+    const { status, body } = await start();
+    expect(status).toBe(422);
+    expect(body).toMatchObject({ type: "no-container" });
+  });
+
+  it("that one whose computer is off waits for it, and never goes to githost", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    expect(await view()).toMatchObject({ next: on("computer") });
+    expect((await start()).body).toMatchObject({
+      runner: "r1",
+      waits: "offline",
+    });
+  });
+
+  it("that one whose computer was removed starts nowhere until a person chooses", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    await takeOff();
+    expect(await view()).toMatchObject({ next: "removed" });
+    const refused = await start();
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      type: "runner-removed",
+      message: "The computer it ran on was removed. Choose where it runs",
+    });
+    expect((await choose(on("githost"))).body).toMatchObject({
+      next: on("githost"),
+    });
+    expect((await start()).body).toMatchObject({ place: "codespace" });
+  });
+
+  it("that a session in somebody's own Claude Code doesn't count as having run", async () => {
+    await world();
+    await keep(true);
+    await ranOn("machine:abc", null);
+    await takeOff();
+    expect(await view()).toMatchObject({ next: on("githost") });
   });
 });
 

@@ -178,8 +178,14 @@ page. Either way the choice is kept:
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.
 
-If you've set up a computer, an agent you make for yourself runs there until you say otherwise. An agent nobody
-chose for, such as a new one of an organization's, runs on githost if you keep a Claude credential for it, and otherwise on one of your computers.
+Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
+set any up, and on githost, with the Claude credential you keep here, if you haven't. An organization's agent uses the
+organization's computers. So:
+
+- Setting up a computer doesn't move an agent that has been running on githost.
+- An agent that ran on a computer doesn't go to githost and spend your credential unless you choose that. With your
+  computers off, its start waits as above. With all of them removed, it doesn't start, and asks you to choose where it runs.
+- Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
 A start that resumes a stopped session goes on with its conversation on the machine that has it. In
 another place it begins a new conversation, with the same goal and role, and what the last one hadn't

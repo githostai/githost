@@ -1,11 +1,11 @@
 // Where an agent runs, as its forms offer it and its page says it (lib/where.ts).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type * as Place from "@githost/auth/place";
 import {
   choiceOf,
-  firstPick,
   heldIn,
-  nextPlace,
+  markedIn,
   overflowWords,
   placeWords,
   whereChoices,
@@ -125,23 +125,26 @@ void describe("a choice", () => {
     assert.equal(heldIn(choices, null), null);
   });
 
-  void it("starts, with nobody having chosen, as any of several computers, whichever the viewer last used", () => {
+  void it("marks where the next start goes, and asks where that can't be had", () => {
+    const view = (next: Place.View["next"]): Place.View => ({
+      chosen: null,
+      holds: null,
+      next,
+    });
+    const computer = view({ place: "computer", runner: null });
+    const githost = view({ place: "githost", runner: null });
     const two = offered([studio, laptop], kept);
-    assert.equal(firstPick(two, null), "computer");
-    assert.equal(firstPick(two, "r1"), "computer");
-    assert.equal(firstPick(two, "githost"), "githost");
-    assert.equal(firstPick(offered([studio], kept), null), "r1");
-    assert.equal(firstPick(offered([], kept), "r1"), "githost");
-    assert.equal(firstPick([], null), null);
-  });
-
-  void it("that nobody made goes back to its computer, else to githost with a credential, else to a computer", () => {
-    const two = offered([studio, laptop], kept);
-    assert.equal(nextPlace(two, kept, true), "computer");
-    assert.equal(nextPlace(two, kept, false), "githost");
-    const none = claude({ state: "none" });
-    assert.equal(nextPlace(offered([studio], none), none, false), "r1");
-    assert.equal(nextPlace(offered([], none), none, false), null);
+    assert.equal(markedIn(two, computer), "computer");
+    assert.equal(markedIn(offered([studio], kept), computer), "r1");
+    assert.equal(markedIn(two, githost), "githost");
+    // Never another place in its stead, githost least of all.
+    assert.equal(markedIn(offered([], kept), computer), null);
+    assert.equal(markedIn(offered([], kept), view("removed")), null);
+    assert.equal(
+      markedIn(offered([studio], claude({ state: "none" }), false), githost),
+      null,
+    );
+    assert.equal(markedIn(two, null), null);
   });
 
   void it("is said in words", () => {

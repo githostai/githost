@@ -9,6 +9,7 @@ import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
+import type * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
 /** `POST /session`: start the agent's session. */
@@ -248,6 +249,21 @@ async function getRunsOn(
     null,
   );
   return response.json<ModelChoice>();
+}
+
+/** `GET /session/ran`: the runner the agent's last session ran on, null for none (auth `session`). */
+async function getLastRan(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<{ readonly ran: Runner.LastRan | null }> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/session/ran",
+    null,
+  );
+  return response.json<{ readonly ran: Runner.LastRan | null }>();
 }
 
 /** `GET /session/start-of`: what an agent's container start's codespace secrets are chosen by (auth `start-secrets`). */
@@ -754,6 +770,7 @@ export {
   getSessionToken,
   getEnds,
   getRunsOn,
+  getLastRan,
   getSessionModel,
   getStartOf,
   setSessionModel,

@@ -1033,7 +1033,7 @@ async function main(): Promise<void> {
   let secondSession = "";
 
   await check(
-    "where it runs: an agent its person made has their computer, says what it lacks for githost, and changes back",
+    "where it runs: an agent nobody chose for has its person's computer, says what it lacks for githost, and changes back",
     async () => {
       const choose = (place: string | null) =>
         call<{ runs_on: unknown; runs_on_now: { place: string } | null }>(
@@ -1049,8 +1049,8 @@ async function main(): Promise<void> {
           })
         ).text();
       must(
-        (await page()).includes("Runs on your computers"),
-        "its page doesn't say it runs on your computers",
+        (await page()).includes("Its next start is on "),
+        "its page doesn't say where its next start is",
       );
       const cloud = await choose("githost");
       must(

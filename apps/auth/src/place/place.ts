@@ -20,10 +20,20 @@ interface PlaceChoice {
   readonly runner: string | null;
 }
 
-/** An agent's own choice, and what holds for it once those above it are counted. Null: nobody chose. */
+/** Where an agent last ran: on a computer of its owner's, or in githost's container. */
+type PlaceRan = "computer" | "githost";
+
+/** Nowhere to start: it ran on a computer, and its owner has none now. Going to githost is a person's to say. */
+const REMOVED = "removed";
+
+/**
+ * An agent's own choice, and what holds for it once those above it are counted (null: nobody chose); and where
+ * its next start goes, which is what a start asks too (nextOf).
+ */
 interface PlaceView {
   readonly chosen: PlaceChoice | null;
   readonly holds: PlaceChoice | null;
+  readonly next: PlaceChoice | typeof REMOVED;
 }
 
 const onComputer = (place: Place): boolean => place !== "githost";
@@ -53,5 +63,36 @@ function holds(choices: readonly PlaceChoice[]): PlaceChoice | null {
   );
 }
 
-export type { Place, PlaceChoice as Choice, PlaceView as View };
-export { PLACES, holds, isPlace as is, onComputer, onGithost };
+/**
+ * Where an agent's next start goes: the one answer, for every kind of start and every page (product
+ * requirements.md, "Where an agent runs"). What a person chose; else where it last ran, so joining or removing a
+ * computer never moves it; else, for one that never ran, its owner's computers if there are any, and githost
+ * only if there are none. githost spends its owner's money, so an agent goes there only by a person's choice, by
+ * having run there, or for want of any computer before its first start.
+ */
+function nextOf(of: {
+  readonly holds: PlaceChoice | null;
+  /** Null: never, or only in somebody's own Claude Code, which no start can go back to. */
+  readonly ran: PlaceRan | null;
+  /** Whether its owner has a computer joined. */
+  readonly computers: boolean;
+}): PlaceChoice | typeof REMOVED {
+  const { holds, ran, computers } = of;
+  const computer: PlaceChoice = { place: "computer", runner: null };
+  const githost: PlaceChoice = { place: "githost", runner: null };
+  if (holds !== null)
+    return holds.place === "computer" && !computers && ran === "computer"
+      ? REMOVED
+      : holds;
+  if (ran === "githost") return githost;
+  if (computers) return computer;
+  return ran === null ? githost : REMOVED;
+}
+
+export type {
+  Place,
+  PlaceChoice as Choice,
+  PlaceRan as Ran,
+  PlaceView as View,
+};
+export { PLACES, REMOVED, holds, isPlace as is, nextOf, onComputer, onGithost };

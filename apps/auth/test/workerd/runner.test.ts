@@ -1168,7 +1168,7 @@ describe("pick", () => {
     });
   });
 
-  it("starts an agent's helper in its own container once there's a credential, and beside it only by name", async () => {
+  it("starts an agent's helper beside it though githost could run it, and refuses an agent that names githost", async () => {
     await world();
     const a = await register("person", "person", "a");
     await standing(a.id, 1000, 0);
@@ -1182,16 +1182,21 @@ describe("pick", () => {
       });
     });
     await keeps(ACCOUNTS.person);
-    // a has room, and the lead runs on it; with no runner named the helper still gets a container.
-    const unnamed = (await pickBy(lead, null)).body;
-    expect(unnamed).toMatchObject({ picked: true });
-    expect(field(unnamed, "id")).not.toBe(a.id);
-    expect(field(unnamed, "container")).not.toBeNull();
-    // Named, it goes beside the lead.
-    expect((await pickBy(lead, a.id)).body).toMatchObject({
-      picked: true,
-      id: a.id,
+    for (const runner of [null, a.id])
+      expect((await pickBy(lead, runner)).body).toMatchObject({
+        picked: true,
+        id: a.id,
+        container: null,
+      });
+    // Nobody chose githost, and it spends the owner's money: a person says so, not an agent.
+    expect((await pickBy(lead, "githost")).body).toMatchObject({
+      picked: false,
+      why: "not-there",
+      chosen: false,
     });
+    expect(
+      field((await pickBy(ACCOUNTS.person, "githost")).body, "container"),
+    ).not.toBeNull();
   });
 
   it("lets only the person change their computer's list, and not for whoever registered it", async () => {

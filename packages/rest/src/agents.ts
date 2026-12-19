@@ -372,11 +372,12 @@ export function placeOfBody(runsOn: unknown): Place.Choice | null {
   return { place, runner };
 }
 
-/** Where an agent runs, as the API answers it: what's chosen for it, and what a start goes by. */
+/** Where an agent runs, as the API answers it: what's chosen for it, and where its next start goes: null
+ * where it ran on a computer and its owner has none now. */
 export const placeShape = (login: string, view: Place.View) => ({
   login,
   runs_on: view.chosen,
-  runs_on_now: view.holds,
+  runs_on_now: view.next === Place.REMOVED ? null : view.next,
 });
 
 /**
