@@ -155,11 +155,14 @@ describe("an organization backed up and restored (/api/admin/orgs, admin/admin-o
 
   it("lists members, teams and a team's members with their roles, on S(api, admin)", async () => {
     for (const [path, body] of [
-      [AT + "/members", [{ id: 101, login: "mona", role: "owner" }]],
+      [
+        AT + "/members",
+        [{ id: 101, login: "mona", role: "owner", retired: false }],
+      ],
       [AT + "/teams", [{ id: 7, slug: "core", name: "Core", members: 1 }]],
       [
         AT + "/teams/core/members",
-        [{ id: 101, login: "mona", role: "member" }],
+        [{ id: 101, login: "mona", role: "member", retired: false }],
       ],
     ] as const) {
       const w = fakeWorld();
@@ -170,6 +173,36 @@ describe("an organization backed up and restored (/api/admin/orgs, admin/admin-o
       for (const s of w.sent.filter((x) => x.to === "tenant"))
         expect(await claimAt(s, "repo")).toEqual(AS_ADMIN);
     }
+  });
+
+  it("answers every member, marking a retired agent and one the directory can't name, so no page is cut short", async () => {
+    const gone = 2 ** 40 + 1026;
+    const members = [
+      { accountId: 101, role: "owner", state: "active" },
+      { accountId: 999, role: "member", state: "active" },
+      { accountId: gone, role: "member", state: "active" },
+    ] as const;
+    const w = fakeWorld({
+      tenant: (s) =>
+        s.path.startsWith("/reach/members?")
+          ? {
+              status: 200,
+              body: { members, next: "more", cursor: null, total: 4 },
+            }
+          : undefined,
+    });
+    const r = await call(w, "GET", AT + "/members?limit=3", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.body).toEqual([
+      { id: 101, login: "mona", role: "owner", retired: false },
+      { id: 999, login: null, role: "member", retired: false },
+      { id: gone, login: "mona/gone", role: "member", retired: true },
+    ]);
+    expect(r.headers.get("link")).toContain("after=" + String(gone));
+    expect(w.subrequests()).toBeLessThanOrEqual(
+      bound("GET", "/api/admin/orgs/:org/members"),
+    );
   });
 
   it("pages by id, which a rename, a retired agent or a deleted team can't lose; 400 for a name", async () => {

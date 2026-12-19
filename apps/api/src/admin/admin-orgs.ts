@@ -2,9 +2,9 @@
 // half), for a site administrator alone (siteAdmin: 401, 403):
 //
 //   POST /api/admin/orgs {login, fullName?, bio?, baseRole?} → 201 {login, id, type, baseRole}
-//   GET  /api/admin/orgs/:org/members?after=<id>&limit=        → [{id, login, role}]
+//   GET  /api/admin/orgs/:org/members?after=<id>&limit=        → [{id, login, role, retired}]
 //   GET  /api/admin/orgs/:org/teams?after=<id>&limit=          → [{id, slug, name, members}]
-//   GET  /api/admin/orgs/:org/teams/:slug/members?after=&limit= → [{id, login, role}]
+//   GET  /api/admin/orgs/:org/teams/:slug/members?after=&limit= → [{id, login, role, retired}]
 //   POST /api/admin/orgs/:org/teams {name, slug}               → 201 {slug, name}
 //   PUT  /api/admin/orgs/:org/members/:login {role}            → {login, role, restore: true}
 //   PUT  /api/admin/orgs/:org/teams/:slug/members/:login {role?} → {slug, login, role}
@@ -19,11 +19,18 @@
 // is the last row's id, and a page with more to come links the next.
 import { registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
-import { primary, reads, repoByNameQuery } from "@githost/directory/read";
+import {
+  accountsByIdsQuery,
+  agentsByIdsQuery,
+  batch,
+  isAgentId,
+  primary,
+  reads,
+  repoByNameQuery,
+} from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { onlyFields } from "@githost/rest/body";
-import { namesOf } from "@githost/rest/names";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { optText, takenAs409, text } from "../rest/legacy-accounts-ops.ts";
 import { adminTenant, orgAnd } from "../rest/org-people-ops.ts";
@@ -244,28 +251,54 @@ async function getMembers(call: RestCall, org: string): Promise<Response> {
   return await peoplePage(call, page.members, page.next !== null, limit);
 }
 
-/** A page of people with their roles, named from the directory. */
+/** A member of an organization or a team, as a list here names them. */
+interface MemberRow {
+  readonly id: number;
+  /** Null for an account the directory has no name for, as while it's being deleted. */
+  readonly login: string | null;
+  readonly role: string;
+  /** Whether the account is retired: its login may be someone else's by now. */
+  readonly retired: boolean;
+}
+
+/**
+ * A page of people and agents with their roles, named from the directory in one call. Every row the
+ * Tenant gave is answered, retired or nameless ones too: a page left empty would read as the end.
+ */
 async function peoplePage(
   call: RestCall,
   people: readonly { readonly accountId: number; readonly role: string }[],
   more: boolean,
   limit: number,
 ): Promise<Response> {
-  const { accounts } = await namesOf(
-    { directory: reads(call.env.directory) },
-    [],
-    people.map((p) => p.accountId),
-  );
-  const rows: {
-    readonly id: number;
-    readonly login: string;
-    readonly role: string;
-  }[] = [];
-  for (const { accountId, role } of people) {
-    const a = accounts.get(accountId);
-    if (a !== undefined) rows.push({ id: accountId, login: a.login, role });
+  const ids = people.map((p) => p.accountId);
+  const named = new Map<
+    number,
+    { readonly login: string; readonly retired: boolean }
+  >();
+  if (ids.length > 0) {
+    const [accounts, agents] = await batch(reads(call.env.directory), [
+      accountsByIdsQuery(ids.filter((id) => !isAgentId(id))),
+      agentsByIdsQuery(ids.filter(isAgentId)),
+    ] as const);
+    for (const a of accounts)
+      named.set(a.id, { login: a.login, retired: a.retired_at !== null });
+    for (const g of agents)
+      named.set(g.id, {
+        login: g.owner + "/" + g.name,
+        retired: g.retired_at !== null,
+      });
   }
-  return pageOf(call.url, rows, people.at(-1)?.accountId, more, limit);
+  const rows = people.map(({ accountId, role }): MemberRow => {
+    const a = named.get(accountId);
+    return {
+      id: accountId,
+      login: a?.login ?? null,
+      role,
+      retired: a?.retired ?? false,
+    };
+  });
+  return pageOf(call.url, rows, ids.at(-1), more, limit);
 }
 
 /** @route GET /api/admin/orgs/:org/teams */
