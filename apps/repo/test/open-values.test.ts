@@ -362,7 +362,7 @@ describe("open_values: each open item's column in each field", () => {
       {
         sql,
         ports: ports as ProjectsOps.ProjectPorts,
-        caller: undefined,
+        caller: CREATOR,
         now: Date.parse("2026-12-19T12:00:00Z"),
       } as ProjectsOps.ProjectContext,
       1,

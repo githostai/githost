@@ -2883,8 +2883,12 @@ describe("its items follow their issues", () => {
     const P = projectOf(p.id);
     await ok(call(P, owner, "PATCH", "/", { public: true }));
     const repo = await makeRepo(OWNER);
-    const show = (visibility: "public" | "private") =>
-      ok(call(repoOf(repo.id), owner, "PATCH", "/", { visibility }));
+    const show = async (visibility: "public" | "private") => {
+      await ok(call(repoOf(repo.id), owner, "PATCH", "/", { visibility }));
+      // Its owner's Tenant says who reads it, once the repository's alarm has told it.
+      for (let i = 0; i < 4; i++)
+        if (!(await runDurableObjectAlarm(repoOf(repo.id)))) break;
+    };
     await show("public");
     const { number } = await ok(
       call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
