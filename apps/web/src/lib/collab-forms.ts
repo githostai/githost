@@ -64,6 +64,11 @@ export interface IssueWrites {
    * parent the page showed, with `to` null.
    */
   setParent(to: number | null, from: number | null): Promise<void>;
+  /**
+   * The unticked checklist line `item`, as written, made an issue of its own and this one's last
+   * sub-issue, the line then naming it. `refused` says why it couldn't be a sub-issue, else null.
+   */
+  promote(item: string): Promise<{ number: number; refused: string | null }>;
   /** Say that issue `other` blocks this one, or that this one blocks it; or, with `on` false, no longer. */
   changeDependency(
     side: "blocked_by" | "blocking",
@@ -271,6 +276,16 @@ export async function issueAction(
       return action === "edit-comment"
         ? { done: "Comment updated.", anchor: `issuecomment-${entry}` }
         : { done: "Comment deleted." };
+    }
+    case "promote": {
+      const item = formText(form, "item").trim();
+      const made = await w.promote(item);
+      return {
+        done:
+          made.refused === null
+            ? `Made “${item}” sub-issue #${made.number}.`
+            : `Made “${item}” issue #${made.number}. It isn't a sub-issue of this one: ${made.refused}.`,
+      };
     }
     case "edit": {
       const title = formText(form, "title").trim();

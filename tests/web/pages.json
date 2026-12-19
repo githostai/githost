@@ -32,9 +32,7 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
@@ -213,6 +211,7 @@
   ],
   "[owner]/[repo]/issues/[n].astro": [
     "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
+    "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
     "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
@@ -769,6 +768,7 @@
     "Actions: a fork's run waits for approval; the PR and the run page offer Approve to writers only, and it's axe-clean",
     "Actions: a reader sees runs but no re-run or cancel",
     "Convert to draft and Ready for review, for whoever may edit it; a reader sees neither",
+    "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
     "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; no token makes another; another site's form is refused",
