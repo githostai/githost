@@ -93,6 +93,17 @@ such agent. `node scripts/rescan-transcripts.ts` asks it of every agent (`--stat
 `--holders` to list the holders across all of them, with their logins and how many agents' transcripts
 held each).
 
+### `POST /api/admin/accounts/:login/credentials/end-before` (admin)
+
+`{"kind", "before", "where"}` → `200 {"ended", "more"?}`. Ends an account's live credentials of one
+kind made before `before` (milliseconds), the account a person's login or an agent as `owner%2Fname`.
+`kind` is a token's letter: `p` personal access tokens, `o` web sessions, `a` an agent's session
+tokens, `u` or `r` connections (each connection issued before then ends with all its access and
+refresh tokens). Each holder gets a notice naming what ended, worded "… was found `where`, so githost
+ended it". At most 200 end a call: `more` is true when others are left, so ask again. `400` for another
+body, `422` for another kind, `404` for no such live account. `node scripts/end-credentials-before.ts`
+asks it for each line of a file of `login kind` (`--before <ISO time>`, `--dry-run`).
+
 ### `PUT /api/admin/orgs/:org/members/:login` (admin)
 
 `{"role": "member"|"owner"}` → `{"login", "role", "restore": true}`. Restores an organization's
