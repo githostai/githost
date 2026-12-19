@@ -80,7 +80,7 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
         <div class="pjb-sheet">
           {read.reading ? (
             <Blankslate icon="pulse" title="Reading this Project's history" bare>
-              The burn-up needs to know when each item was added and closed, and that's being read now. Reload in a minute to see it.
+              <span data-pjb-reading>The burn-up needs to know when each item was added and closed, and that's being read now. <span data-pjb-auto hidden>It appears here by itself when it's ready.</span><span data-pjb-manual>Reload the page in a minute to see it.</span></span>
             </Blankslate>
           ) : empty ? (
             <Blankslate icon="pulse" title="Nothing to chart" bare>
@@ -90,7 +90,7 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
             <BurnupChart points={points} labelledby="bu-title" since={seededInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
           {read.cut !== null && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(read.cut)}.</p>}
-          {!read.reading && seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">This Project has kept every change since {dayOf(read.historyFrom)}. What's before then comes from when each item was added and when it last closed, so one that was closed and reopened in that time counts as open throughout.</p>}
+          {!read.reading && seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
           <p class="small muted pjb-note">Archived and deleted items aren't counted, on any day.</p>
         </div>
@@ -131,6 +131,18 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
     </div>
   </div>
 </Layout>
+<script>
+  // While the Project's past is being read, the page looks again every 10 seconds, unless it's hidden
+  // or someone is in its form; then the read answers with points and this isn't here.
+  const reading = document.querySelector("[data-pjb-reading]");
+  if (reading !== null) {
+    reading.querySelector("[data-pjb-auto]")?.removeAttribute("hidden");
+    reading.querySelector("[data-pjb-manual]")?.setAttribute("hidden", "");
+    setInterval(() => {
+      if (!document.hidden && document.activeElement?.closest("form") == null) location.reload();
+    }, 10_000);
+  }
+</script>
 <style>
   :global(.pjb-flash) { margin-bottom: var(--space-4); }
   .pjb-grid { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: var(--space-6); align-items: start; }
