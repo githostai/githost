@@ -130,6 +130,8 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
     texts: async (repoId, numbers) =>
       (await IssuesClient.texts(repo, repoId, numbers)).texts,
     open: (repoId, issue) => IssuesClient.open(repo, repoId, issue),
+    assign: (repoId, number, people, mode) =>
+      IssuesClient.assign(repo, repoId, number, people, mode),
     makeProject: (ownerId, make) =>
       TenantClient.createProject(
         { TenantDomain: env.TenantDomain, token: seal },
@@ -281,7 +283,9 @@ class ProjectDomain extends DurableObject<Env> {
 
   /**
    * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, a page of
-   * open_values' filling, then the end of an export or a restore left open, each of which sets the alarm again for its own time.
+   * open_values' filling and one of the items' past while it's being seeded (projects-sql.ts
+   * fillItemStates), then the end of an export or a restore left open, each of which sets the alarm
+   * again for its own time.
    * At most 3 subrequests (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
@@ -301,17 +305,23 @@ class ProjectDomain extends DurableObject<Env> {
         console.error("project auto-archive:", error);
       }
       ProjectsSql.fillOpenValues(storage.sql);
+      ProjectsSql.fillItemStates(storage.sql);
       await ProjectsExport.expire(storage);
     }
     await ProjectsRestore.expire(env, storage, built);
     if (this.schema.built()) await this.schedule();
   }
 
-  /** The alarm, no later than auto-archive is next due, and at once while open_values has pages left. */
+  /**
+   * The alarm, no later than auto-archive is next due, and at once while open_values or the items' past
+   * has pages left.
+   */
   private async schedule(): Promise<void> {
-    const due = ProjectsSql.openValuesPending(this.sql)
-      ? Date.now()
-      : ProjectsOps.archiveNext(this.sql);
+    const due =
+      ProjectsSql.openValuesPending(this.sql) ||
+      ProjectsSql.itemStatesPending(this.sql)
+        ? Date.now()
+        : ProjectsOps.archiveNext(this.sql);
     if (due === null) return;
     const at = await this.ctx.storage.getAlarm();
     if (at === null || at > due) await this.ctx.storage.setAlarm(due);
@@ -672,6 +682,10 @@ class ProjectDomain extends DurableObject<Env> {
             ctx,
             ProjectsParse.parseInsightsQuery(url),
           ),
+        );
+      case "GET /insights/burnup":
+        return json(
+          await ProjectsOps.burnup(ctx, ProjectsParse.parseBurnupQuery(url)),
         );
       case "POST /charts":
         return json(

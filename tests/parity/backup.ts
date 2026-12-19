@@ -302,7 +302,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1275",
       check:
         "POST /api/principals (a restore's people and agents) is for administrators only (403); kind is agent or user (400); the name within 100 characters.",
-      system: "apps/api/src/rest/legacy-accounts-ops.ts:317",
+      system: "apps/api/src/rest/legacy-accounts-ops.ts:333",
       anchor: "const { caller, req } = await siteAdmin(call);",
       status: "different",
       how: "api's POST /api/principals (rest/legacy-accounts-ops.ts) asks auth's site-admin first (403), refusing an agent, a connector or a fine-grained token on sight, stricter than main; kind is agent or user (400) and the name within 100 (400). A person: auth's POST /service/accounts with the bio, their Account's PUT /site-admin for admin, and token null with a pointer to the one-time sign-in link, where main answered their first token: only the person makes a full token of theirs. An agent: `owner/name` under an owner here (422), made at the owner's Account by POST /agents/restore, which accepts only S(api, admin): main's restoreTree, its creator by login (the owner, a person for an organization's, or another of the owner's agents, whose chain the owner's list gives), failing closed to the empty grant for an unresolved creator, a grant to come or \"empty\", until a site administrator sets it once (B-22). Different: an agent is always owner/name (main also made the acceptance interface's unscoped ones, which POST /acceptance/agents makes now); an organization's agent with no creator has the organization as its root, where main's had none; taken is 409 as main (test/legacy-accounts.test.ts, auth test/workerd/agents.test.ts).",
@@ -327,7 +327,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/orgs.ts:84",
       check:
         "POST /api/orgs is for people and administrators only (403); a login that isn't valid is 400, one taken 409; owners are existing people (422).",
-      system: "apps/api/src/rest/legacy-accounts-ops.ts:167",
+      system: "apps/api/src/rest/legacy-accounts-ops.ts:180",
       anchor:
         'return fail(403, "only people and administrators create organizations");',
       status: "different",

@@ -27,6 +27,7 @@ import * as RecordEvent from "../src/events/record.ts";
 import type { Sub } from "@githost/lib/claims";
 import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as IssuesAssignStart from "../src/issues/issues-assign-start.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -40,10 +41,12 @@ import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
 import * as PushHooks from "../src/pushhooks/pushhooks.ts";
 import { routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
+import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
 import * as Inbound from "@githost/lib/inbound";
 import type { Landing, Listing } from "../src/pushhooks/pushhooks.ts";
+import * as PushHooksJudge from "../src/pushhooks/pushhooks-judge.ts";
 import * as PushHooksWrite from "../src/pushhooks/pushhooks-write.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
@@ -66,6 +69,10 @@ const ADMIN = 44;
 const FIXER = 55;
 const HELPER = 66;
 const OUTSIDE = 77;
+/** An agent by its id's block (directory's isAgentId), as assigning-starts tells them. */
+const SCOUT = 2 ** 40 + 5;
+/** One by an id as they're given now. */
+const MATE = AGENT_IDS + 1;
 
 const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [OWNER, { id: OWNER, login: "octo", type: "Organization" }],
@@ -75,6 +82,8 @@ const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [FIXER, { id: FIXER, login: "octo/fixer", type: "Bot" }],
   [HELPER, { id: HELPER, login: "octo/helper", type: "Bot" }],
   [OUTSIDE, { id: OUTSIDE, login: "ines/bot", type: "Bot" }],
+  [MATE, { id: MATE, login: "octo/mate", type: "Bot" }],
+  [SCOUT, { id: SCOUT, login: "octo/scout", type: "Bot" }],
 ]);
 
 const OLD = "1".repeat(40);
@@ -122,6 +131,8 @@ interface World {
   readonly changed: { refs: NonNullable<HookChanges["refs"]> };
   /** The starts put on githost-mod-start, for auth. */
   readonly sent: Inbound.ModStartMessage[];
+  /** The assignments' starts put there (program#393 J4). */
+  readonly assigned: Inbound.AssignStartMessage[];
 }
 
 let nextRepo = 8_100;
@@ -172,6 +183,7 @@ async function inWorld<T>(
       const githost: World["githost"] = { here: undefined };
       const changed: World["changed"] = { refs: [] };
       const sent: Inbound.ModStartMessage[] = [];
+      const assigned: Inbound.AssignStartMessage[] = [];
       const hooks: HooksService = {
         fetch: async (url, init) => {
           log.push("leaf");
@@ -206,12 +218,24 @@ async function inWorld<T>(
           hooks,
           starts: {
             send: async (message) => {
+              if (message.kind === "assign-start") {
+                assigned.push(message);
+                return;
+              }
               log.push("start");
               sent.push(message);
             },
           },
           directory: {
             ...base.ports.directory,
+            codeOwners: async (_owner, names) => ({
+              owner: { login: "octo", organization: true },
+              ids: new Map(
+                [...PEOPLE.values()].flatMap((a) =>
+                  names.includes(a.login) ? [[a.login, a.id] as const] : [],
+                ),
+              ),
+            }),
             ids: async (logins) =>
               new Map(
                 [...PEOPLE.values()].flatMap((a) =>
@@ -301,6 +325,7 @@ async function inWorld<T>(
         githost,
         changed,
         sent,
+        assigned,
       });
     },
   );
@@ -482,16 +507,33 @@ describe("a hook on an issue", () => {
     const got = await inWorld(onBug, async (w) => {
       await land(w, onBug);
       bug(w, WRITER);
-      const [m] = queued(w, "pushhooks/event");
-      await react(w);
-      const calls = w.log.splice(0);
-      if (m === undefined) throw new Error("nothing queued");
-      await PushHooksEvents.receiveEvent(w.access, m);
+      const { sql } = w.access.context;
+      sql.exec("DELETE FROM actor_queue WHERE type NOT LIKE 'pushhooks/%'");
+      // Each message as a drain runs it, in an invocation that dies before the drain takes it off.
+      const types: string[] = [];
+      for (;;) {
+        const { claimed } = QueueSql.claim(sql, Date.now());
+        if (claimed === undefined || types.length > 5) break;
+        types.push(claimed.type);
+        if (claimed.type === "pushhooks/event")
+          await PushHooksEvents.receiveEvent(
+            w.access,
+            claimed.payload as PushHooksEvents.EventMessage,
+          );
+        else
+          await PushHooksEffects.receiveEffects(
+            w.access,
+            claimed.payload as PushHooksEffects.EffectsMessage,
+          );
+        QueueSql.unclaim(sql);
+        sql.exec("DELETE FROM actor_queue WHERE type NOT LIKE 'pushhooks/%'");
+      }
+      const calls = w.log;
       const by = w.access.context.sql
         .exec<{ id: number }>("SELECT id FROM acts WHERE hook = 'triage'")
         .toArray()
         .map((r) => ActsSql.select(w.access.context.sql, r.id));
-      return { comments: comments(w), runs: runs(w), calls, again: w.log, by };
+      return { comments: comments(w), runs: runs(w), calls, types, by };
     });
     expect(got.comments).toEqual([
       {
@@ -528,7 +570,7 @@ describe("a hook on an issue", () => {
         cause: expect.any(Number) as unknown,
       },
     ]);
-    expect(got.again).toEqual([]);
+    expect(got.types).toEqual(["pushhooks/event", "pushhooks/effects"]);
   });
 
   it("after a push names whoever landed register.ts, never whoever pushed, as who answers", async () => {
@@ -605,7 +647,7 @@ describe("a hook on an issue", () => {
     expect(got.comments.map((c) => c.by)).toEqual([MODS_ID, MODS_ID]);
   });
 
-  it("tells who it names, but whoever did it, in words that wake no agent", async () => {
+  it("tells who it names, but whoever did it, as no one's words", async () => {
     const tells: Register = (on) => {
       on("issues.opened", function tell($: Dollar, e: LabeledEvent) {
         $.notify(["ada", "wren", "sam"], "look at #" + String(e.issue.number));
@@ -640,7 +682,91 @@ describe("a hook on an issue", () => {
     });
   });
 
-  it("wakes no agent its comment tells, and says first whose comment it is", async () => {
+  it("asks the agents it names to look now, but the one that set it off, 10 times an hour", async () => {
+    const asks: Register = (on) => {
+      on("issues.opened", function ask($: Dollar, e: LabeledEvent) {
+        $.notify(["ada", "octo/mate"], "look at #" + String(e.issue.number));
+        $.comment({ issue: e.issue.number }, "@scout, @octo/mate and @ada");
+      });
+    };
+    const reached = (w: World): Record<string, (string | null)[]> => {
+      const out: Record<string, (string | null)[]> = {};
+      for (const r of ReplicationOps.pending(w.access.context)) {
+        const { delivery } = JSON.parse(r.event) as {
+          delivery: Inbox.Delivery;
+        };
+        const to = PEOPLE.get(Number(/^inbox:(\d+)/.exec(r.dest)?.[1]))?.login;
+        if (to === undefined || delivery.look) continue;
+        (out[`${to} ${delivery.reason}`] ??= []).push(delivery.reach ?? null);
+      }
+      ReplicationOps.forgetPending(w.access.context);
+      return out;
+    };
+    const got = await inWorld(asks, async (w) => {
+      w.roles.set(MATE, "write");
+      w.roles.set(SCOUT, "write");
+      await land(w, asks);
+      const opened = async (who: number) => {
+        bug(w, who);
+        ReplicationOps.forgetPending(w.access.context);
+        await react(w);
+        return reached(w);
+      };
+      const first = await opened(WRITER);
+      // Each is one ask, however often the hook names it: scout set this one off.
+      const own = await opened(SCOUT);
+      let last: Record<string, (string | null)[]> = {};
+      // 3 so far, and 2 each: the hour's tenth is the fourth's first.
+      for (let i = 0; i < 4; i += 1) last = await opened(WRITER);
+      const over = await opened(WRITER);
+      w.access.context.sql.exec("UPDATE push_hook_wakes SET at = at - 3600000");
+      const later = await opened(WRITER);
+      const runs = w.access.context.sql
+        .exec<{ outcome: string; message: string | null }>(
+          "SELECT outcome, message FROM push_hook_runs WHERE hook = 'ask' ORDER BY seq",
+        )
+        .toArray();
+      return { first, own, last, over, later, runs };
+    });
+    const now = {
+      "ada hook": ["send"],
+      "octo/mate hook": ["now"],
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["now"],
+      "ada mention": ["send"],
+      "wren comment": ["send"],
+    };
+    expect(got.first).toEqual(now);
+    expect(got.own).toMatchObject({
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.last).toMatchObject({
+      "octo/mate hook": ["now"],
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.over).toMatchObject({
+      "octo/mate hook": ["send"],
+      "octo/mate mention": ["send"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.later).toEqual(now);
+    // The run says who the hour held back, and passes; not that scout set the second off itself.
+    const held = (who: string) => ({
+      outcome: "pass",
+      message: `didn't wake ${who}: a hook wakes agents at most 10 times an hour`,
+    });
+    const quiet = { outcome: "pass", message: null };
+    expect(got.runs).toEqual([
+      ...Array<typeof quiet>(5).fill(quiet),
+      held("scout"),
+      held("octo/mate, scout"),
+      quiet,
+    ]);
+  });
+
+  it("wakes no one its comment doesn't name, and says first whose comment it is", async () => {
     // An HTML comment left open hides the rest of the text, so the credit comes before it.
     const hides: Register = (on) => {
       on("issues.labeled", { name: "x<!--" }, ($: Dollar, e: LabeledEvent) => {
@@ -866,7 +992,7 @@ describe("a landing", () => {
           sql,
           {
             ref: "refs/heads/main",
-            registration: { ...stored.registration, bundle },
+            registration: { ...stored, bundle },
             code,
           },
           landedBy(WRITER),
@@ -936,7 +1062,7 @@ describe("making another branch the default", () => {
       const { sql } = access.context;
       return {
         asked: w.asked[0],
-        tree: PushHooksSql.selectRegistration(sql)?.registration.tree,
+        tree: PushHooksSql.selectRegistration(sql)?.tree,
         landed: PushHooksSql.selectLanding(sql),
       };
     });
@@ -1294,8 +1420,8 @@ describe("a file registered before `push` was the webhook's", () => {
           stored === null
             ? null
             : {
-                problem: registrationProblem(stored.registration),
-                events: stored.registration.hooks.map((h) => [h.name, h.event]),
+                problem: registrationProblem(stored),
+                events: stored.hooks.map((h) => [h.name, h.event]),
               },
         );
       },
@@ -1398,6 +1524,106 @@ describe("a push", () => {
         expect.stringContaining("couldn't see all of this push") as unknown,
       ],
     ]);
+  });
+});
+
+describe("an event no hook would run on", () => {
+  const onSource: Register = (on) => {
+    on("push", { paths: ["src/**"] }, function built() {});
+  };
+
+  it("queues nothing for a push whose every changed path is known and none is the hook's", async () => {
+    const got = await inWorld(onSource, async (w) => {
+      await land(w, onSource);
+      const pushed = (changed: readonly string[] | undefined): number => {
+        const { sql } = w.access.context;
+        const actor = { accountId: WRITER, ownerId: null };
+        RecordEvent.event(
+          w.access.context,
+          {
+            type: "refs.pushed",
+            actor,
+            subject: { kind: "ref", id: "refs/heads/main" },
+            payload: {
+              ref: "refs/heads/main",
+              old: OLD,
+              new: NEW,
+              forced: false,
+              reason: "push",
+            },
+          },
+          Date.now(),
+          { ...byOf(sql, "writer", actor), changed },
+        );
+        return take(w, "pushhooks/event").length;
+      };
+      return [
+        pushed(["README.md", "docs/src/a.ts"]),
+        pushed(["README.md", "src/a.ts"]),
+        pushed([]),
+        // Moved out of src/: it's at both its paths.
+        pushed(["lib/a.ts", "src/a.ts"]),
+        // Unknown: the reaction asks the engine.
+        pushed(undefined),
+      ];
+    });
+    expect(got).toEqual([0, 1, 0, 1, 1]);
+  });
+
+  it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
+    const onOpened: Register = (on) => {
+      on("issues.opened", function greet() {});
+    };
+    const got = await inWorld(onOpened, async (w) => {
+      await land(w, onOpened);
+      const tried: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        bug(w, STRANGER);
+        tried.push(queued(w, "pushhooks/event").length);
+        await react(w);
+      }
+      bug(w, WRITER);
+      tried.push(queued(w, "pushhooks/event").length);
+      return { tried, runs: runs(w).map((r) => r.outcome) };
+    });
+    expect(got).toEqual({ tried: [1, 0, 0, 1], runs: ["skipped"] });
+  });
+});
+
+describe("whether a hook's globs may cover a push's paths", () => {
+  const { mayCover } = PushHooksJudge;
+
+  it("agrees with the engine's glob (owners.rs), and says yes to what it won't work out", () => {
+    for (const [glob, path, covers] of [
+      ["*.rs", "main.rs", true],
+      ["*.rs", "src/main.rs", false],
+      ["src/**/*.rs", "src/main.rs", true],
+      ["src/**/*.rs", "src/a/b/main.rs", true],
+      ["src/**/*.rs", "src/a/b/main.ts", false],
+      ["**", "a/b/c", true],
+      ["a/?.txt", "a/b.txt", true],
+      ["a/?.txt", "a/bc.txt", false],
+      ["a?b", "a/b", false],
+      ["/src/**", "src/a", true],
+      ["src/**", "src", false],
+      ["**/AGENTS.md", "AGENTS.md", true],
+      ["**/AGENTS.md", "a/b/AGENTS.md", true],
+      ["**/AGENTS.md", "a/xAGENTS.md", false],
+      ["src", "src/a", false],
+    ] as const)
+      expect([glob, path, mayCover([glob], [path])]).toEqual([
+        glob,
+        path,
+        covers,
+      ]);
+    expect(mayCover(null, ["a"])).toBe(true);
+    expect(mayCover(["b"], [])).toBe(false);
+    expect(
+      mayCover(
+        ["b".repeat(2_000)],
+        Array.from({ length: 200 }, () => "a".repeat(100)),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -2478,5 +2704,95 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
     ).toMatchObject({
       error: expect.stringContaining("work") as unknown,
     });
+  });
+});
+
+describe("assigning an issue to an agent", () => {
+  const assign = (
+    w: World,
+    by: Issues.Acting,
+    assignees: readonly number[],
+  ): number => {
+    const now = Date.now();
+    const { number } = IssuesOps.openIssue(
+      w.access,
+      acting(WRITER),
+      { create: { title: "Do it" }, mentions: [] },
+      now,
+    );
+    IssuesOps.editIssue(
+      w.access,
+      by,
+      { number, patch: { assignees: [...assignees] }, mentions: [] },
+      now,
+    );
+    return number;
+  };
+  const starting = async (w: World): Promise<void> => {
+    for (const m of take<IssuesAssignStart.Message>(w, "issues/assign-start"))
+      await IssuesAssignStart.receive(w.access.context, m);
+  };
+
+  it("starts each agent a writer assigned, as them, with the issue as its goal, with no register.ts at all", async () => {
+    await inWorld(
+      () => {},
+      async (w) => {
+        const number = assign(w, { ...acting(WRITER), full: true }, [
+          SCOUT,
+          WRITER,
+          FIXER,
+        ]);
+        await starting(w);
+        expect(w.assigned).toHaveLength(1);
+        const [sent] = w.assigned;
+        expect(sent).toMatchObject({
+          kind: "assign-start",
+          agentId: SCOUT,
+          repo: { name: "octo/flows" },
+          issue: number,
+          pull: false,
+          by: { id: WRITER, kind: "user", login: "wren" },
+        });
+        expect(sent?.key).toMatch(/^a[0-9]+\.[0-9]+$/);
+        expect(Inbound.isAssignStartMessage(sent)).toBe(true);
+        // Unassigning starts nothing, and neither does assigning it again elsewhere's retry.
+        IssuesOps.editIssue(
+          w.access,
+          acting(WRITER),
+          { number, patch: { assignees: [] }, mentions: [] },
+          Date.now(),
+        );
+        await starting(w);
+        expect(w.assigned).toHaveLength(1);
+      },
+    );
+  });
+
+  it("starts nothing for an assignment that isn't a writer's acting as themselves, or an agent's of itself", async () => {
+    await inWorld(
+      () => {},
+      async (w) => {
+        // Triage may assign, and can't push: no start.
+        assign(w, { ...withRole(acting(STRANGER), "triage"), full: true }, [
+          SCOUT,
+        ]);
+        // A writer whose credential can't push.
+        assign(w, { ...cantPush(acting(WRITER)), full: true }, [SCOUT]);
+        // A writer whose credential couldn't start it by hand (a fine-grained token, a connector).
+        assign(w, acting(WRITER), [SCOUT]);
+        // The agent assigning itself is running already.
+        assign(
+          w,
+          {
+            ...acting(SCOUT),
+            full: true,
+            actor: { accountId: SCOUT, ownerId: OWNER },
+          },
+          [SCOUT],
+        );
+        await starting(w);
+        expect(w.assigned).toEqual([]);
+      },
+    );
   });
 });

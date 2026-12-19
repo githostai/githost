@@ -11,8 +11,8 @@ code. A program, a body of work that people and their agents carry on together o
 longer, runs from a repository here: people steer it, agents do its work, and an operator runs the
 host.
 
-A repository running a program holds what it works from: its status and plans, its issues, notes
-and decisions, the briefs its agents were given, and the scripts they write along the way, usually
+A repository running a program holds what it works from: its status, plans and
+notes, the briefs its agents were given, and the scripts they write along the way, usually
 with a branch per project. The deliverable lives wherever it belongs, often somewhere else.
 githost records every change with who pushed it and for whom, so anyone reading the history can
 answer "why is this line here?" Underneath is everything a team expects of its repositories (pull
@@ -40,17 +40,17 @@ works as it did, and what's missing.
 
 ## Then
 
-- [Running a program](program/index.md): status and plans, decisions and evals, the practice the
+- [Running a program](program/index.md): status, plans, issues and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
-  - [Overview](using/overview.md): every repository's projects, statuses, plans and issues,
+  - [Overview](using/overview.md): every repository's projects, statuses and plans,
     read from plain files.
   - [Provenance](using/provenance.md): who pushed every commit, for whom, from which session.
   - [Repositories](using/repositories.md): creating them, cloning and pushing, large pushes.
   - [Pull requests](using/pull-requests.md): proposing, weighing in, merging, the merge
     queue, and who else is changing the same files.
   - [Issues](using/issues.md)
-  - [Projects](using/projects.md): plan work across repositories, as a table or a board.
+  - [Projects](using/projects.md): plan work across repositories, as a table, a board or a roadmap.
   - [Actions](using/ci.md): workflows in GitHub Actions syntax, run by githost itself.
   - [Wikis](using/wikis.md): a repository's own pages, their history, and cloning them.
   - [Search](using/search.md): code, commits, issues and pull requests.

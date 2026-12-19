@@ -8,6 +8,8 @@ import type * as Audit from "@githost/lib/audit";
 import type { Listing } from "@githost/repo/tenant";
 
 const H = 3600_000;
+/** An agent's id, as the directory tells one (its isAgentId): nothing can be imported here but types. */
+const isAgentId = (id: number): boolean => id >= 2 ** 30;
 const NO_REACTIONS = {
   "+1": 0,
   "-1": 0,
@@ -1255,9 +1257,11 @@ export default {
       const cursor = url.searchParams.get("cursor");
       if (cursor === "c1.more")
         return json({ repos: [], cursor: null, omitted: 2 });
-      // A refusal no page catches (middleware's refusedPage): said as one, never a 500.
+      // A refusal or a miss no page catches (lib/caught-page.ts): said as one, never a 500.
       if (cursor === "c1.refused")
         return json({ type: "forbidden", message: "Forbidden" }, 403);
+      if (cursor === "c1.gone")
+        return json({ type: "not_found", message: "Not Found" }, 404);
       if (cursor === "c1.some")
         return json({ repos: [atlasEntry], cursor: null, omitted: 2 });
       return json({ repos: [atlasEntry], cursor: null });
@@ -2518,6 +2522,7 @@ export class RepoDomain {
             linearHistory: false,
             forcePushes: false,
             deletions: false,
+            blockCreations: false,
             lock: false,
             conversationResolution: false,
             bypass: [],
@@ -4738,82 +4743,107 @@ const TENANTS: Record<
         ],
         next: null,
       });
-    if (method === "GET" && url.pathname === "/reach/people")
-      return url.searchParams.get("repoId") !== "7"
-        ? json(
-            {
-              type: "forbidden",
-              message:
-                "Must have push access to view repository collaborators.",
-            },
-            403,
-          )
-        : json({
-            people: [
-              {
-                accountId: 101,
-                role: "admin",
-                sources: [{ kind: "org", role: "admin" }],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: BUILDER,
-                role: "write",
-                sources: [{ kind: "owner", role: "write" }],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: 102,
-                role: "write",
-                sources: [
-                  { kind: "team", team: "core", role: "write" },
-                  { kind: "org", role: "read" },
-                ],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: SCOUT,
-                role: "write",
-                sources: [{ kind: "direct", role: "write" }],
-                refs: ["refs/heads/feature/*"],
-                paths: ["docs/", "AGENTS.md"],
-                // A stand-in's cap, to show the line: an owner with no role here (hopper).
-                limitedBy: { accountId: 103, role: null },
-              },
-              {
-                accountId: LOOKOUT,
-                role: "write",
-                sources: [{ kind: "maker", maker: SCOUT, role: "write" }],
-                refs: null,
-                paths: null,
-              },
-              {
-                accountId: TRIAGE,
-                role: "read",
-                sources: [
-                  { kind: "grant", role: "read" },
-                  { kind: "direct", role: "write" },
-                ],
-                teamAbove: { team: "core", role: "maintain" },
-                refs: null,
-                paths: null,
-              },
-            ]
-              .map((p) => ({ limitedBy: null, ...p }))
-              .filter(
-                (p) =>
-                  url.searchParams.get("affiliation") !== "direct" ||
-                  p.sources.some(
-                    (x) => x.kind === "direct" || x.kind === "maker",
-                  ),
-              ),
-            shutOut: [{ accountId: COURIER, maker: SCOUT }],
-            next: null,
-            trimmed: false,
-          });
+    if (
+      method === "GET" &&
+      (url.pathname === "/reach/people" ||
+        url.pathname === "/reach/people/by-role")
+    ) {
+      if (url.searchParams.get("repoId") !== "7")
+        return json(
+          {
+            type: "forbidden",
+            message: "Must have push access to view repository collaborators.",
+          },
+          403,
+        );
+      const answer = {
+        people: [
+          {
+            accountId: 101,
+            role: "admin",
+            sources: [{ kind: "org", role: "admin" }],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: BUILDER,
+            role: "write",
+            sources: [{ kind: "owner", role: "write" }],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: 102,
+            role: "write",
+            sources: [
+              { kind: "team", team: "core", role: "write" },
+              { kind: "org", role: "read" },
+            ],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: SCOUT,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: ["refs/heads/feature/*"],
+            paths: ["docs/", "AGENTS.md"],
+            // A stand-in's cap, to show the line: an owner with no role here (hopper).
+            limitedBy: { accountId: 103, role: null },
+          },
+          {
+            accountId: LOOKOUT,
+            role: "write",
+            sources: [{ kind: "maker", maker: SCOUT, role: "write" }],
+            refs: null,
+            paths: null,
+          },
+          {
+            accountId: TRIAGE,
+            role: "read",
+            sources: [
+              { kind: "grant", role: "read" },
+              { kind: "direct", role: "write" },
+            ],
+            teamAbove: { team: "core", role: "maintain" },
+            refs: null,
+            paths: null,
+          },
+        ]
+          .map((p) => ({ limitedBy: null, ...p }))
+          .filter(
+            (p) =>
+              url.searchParams.get("affiliation") !== "direct" ||
+              p.sources.some((x) => x.kind === "direct" || x.kind === "maker"),
+          ),
+        shutOut: [{ accountId: COURIER, maker: SCOUT }],
+        next: null,
+        trimmed: false,
+      };
+      if (url.pathname === "/reach/people") return json(answer);
+      // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
+      const asked = url.searchParams.get("role");
+      const roles =
+        asked === null
+          ? ["admin", "maintain", "write", "triage", "read", null]
+          : [asked === "none" ? null : asked];
+      return json({
+        groups: roles.flatMap((role) => {
+          const people = answer.people
+            .filter(
+              (p) => (p.limitedBy?.role === null ? null : p.role) === role,
+            )
+            .sort((a, b) => {
+              const kind =
+                Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
+              return kind !== 0 ? kind : a.accountId - b.accountId;
+            });
+          return people.length === 0 ? [] : [{ role, people, next: null }];
+        }),
+        shutOut: answer.shutOut,
+        trimmed: answer.trimmed,
+      });
+    }
     // The org's audit log: ada accepts an invitation, gives scout Write on one branch, takes it from core.
     if (method === "GET" && url.pathname === "/audit")
       return json(auditPage(now));

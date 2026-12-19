@@ -212,6 +212,18 @@ export default async function pr(t: GhCtx) {
       `view:\n${r.stdout}`,
     );
   });
+  await check(
+    "gh pr view <branch>: the pull found by its head, with its reviews and comments",
+    async () => {
+      // As gh does with no argument in a checkout: repository.pullRequests(headRefName:), first 30,
+      // each node asked what only a pull's own reads answer.
+      const r = await gina.gh(["pr", "view", "feature", "-R", full]);
+      expect(
+        r.stdout.includes("Feature from gh") && /\bopen\b/i.test(r.stdout),
+        `view by branch:\n${r.stdout}`,
+      );
+    },
+  );
   await check("gh pr view --json files: the file the PR adds", async () => {
     const r = await gina.gh([
       "pr",
@@ -228,6 +240,27 @@ export default async function pr(t: GhCtx) {
     eq(
       j.files.map((f) => [f.path, f.additions, f.changeType]),
       [["b.txt", 1, "ADDED"]],
+      "files",
+    );
+  });
+  await check("gh pr view --json commits,files: both at once", async () => {
+    const r = await gina.gh([
+      "pr",
+      "view",
+      String(n),
+      "-R",
+      full,
+      "--json",
+      "commits,files",
+    ]);
+    const j = JSON.parse(r.stdout) as {
+      commits: { oid: string }[];
+      files: { path: string }[];
+    };
+    expect(j.commits.length > 0, `commits: ${r.stdout}`);
+    eq(
+      j.files.map((f) => f.path),
+      ["b.txt"],
       "files",
     );
   });
@@ -429,7 +462,8 @@ export default async function pr(t: GhCtx) {
   await check(
     "gh pr merge --merge: merged, attributed to the merger",
     async () => {
-      await gina.gh(["pr", "merge", String(n), "-R", full, "--merge"]);
+      // By its branch, as gh merges the pull of the branch checked out.
+      await gina.gh(["pr", "merge", "feature", "-R", full, "--merge"]);
       const j = await rest<Pull>(`repos/${full}/pulls/${n}`);
       eq([j.state, j.merged], ["closed", true], "merged");
       const log = await admin<{ agent: string; ref: string }[]>(

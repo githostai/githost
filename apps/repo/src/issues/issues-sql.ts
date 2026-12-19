@@ -675,6 +675,8 @@ type IssueRowKey = { readonly number: number };
 
 /** The fields of the issue row a write may change; each undefined one is left alone. */
 type IssueUpdate = IssueRowKey & {
+  /** How its author stands, when they rewrote its title or body themselves. */
+  readonly authorRelation?: Issues.AuthorRelation | undefined;
   readonly title?: string | undefined;
   readonly body?: string | undefined;
   readonly state?: Issues.State | undefined;
@@ -727,6 +729,10 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
   if (update.body !== undefined) {
     columns.push("body = ?");
     values.push(update.body);
+  }
+  if (update.authorRelation !== undefined) {
+    columns.push("author_relation = ?");
+    values.push(update.authorRelation);
   }
   if (update.boardState !== undefined) {
     columns.push("board_state = ?");
@@ -1249,13 +1255,19 @@ function selectDependenciesAway(
     .exec<DependencyAwayRow>(
       "SELECT " +
         AWAY_COLUMNS +
-        " FROM issue_dependencies_elsewhere WHERE number = ?1 AND (?2 IS NULL OR side = ?2) " +
-        "ORDER BY added_at DESC, repo_id DESC, other DESC",
+        " FROM issue_dependencies_elsewhere WHERE number = ?1 AND (?2 IS NULL OR side = ?2)",
       number,
       side ?? null,
     )
     .toArray()
-    .map(fromAwayRow);
+    .map(fromAwayRow)
+    .sort((a, b) =>
+      a.addedAt !== b.addedAt
+        ? b.addedAt - a.addedAt
+        : a.repoId !== b.repoId
+          ? b.repoId - a.repoId
+          : b.other - a.other,
+    );
 }
 
 /** The one end `number` keeps on `side` with `other` of `repoId`, if it keeps it. */
@@ -1944,12 +1956,14 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
     );
     values.push(query.type);
   }
-  for (const name of query.labels ?? []) {
+  // Every label asked, in one parameter however many: no name without its label on the issue.
+  if (query.labels !== undefined && query.labels.length > 0) {
     where.push(
-      "EXISTS (SELECT 1 FROM issue_labels il JOIN labels l ON l.label_id = il.label_id " +
-        "WHERE il.number = i.number AND l.name = ? AND l.deleted_at IS NULL)",
+      "NOT EXISTS (SELECT 1 FROM json_each(?) q WHERE NOT EXISTS (" +
+        "SELECT 1 FROM issue_labels il JOIN labels l ON l.label_id = il.label_id " +
+        "WHERE il.number = i.number AND l.name = q.value AND l.deleted_at IS NULL))",
     );
-    values.push(name);
+    values.push(JSON.stringify(query.labels));
   }
   if (query.since !== undefined) {
     where.push("i.updated_at >= ?");
@@ -2918,16 +2932,19 @@ function selectLastComments(
     );
 }
 
+/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE issue_comments SET body = ?, updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE issue_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
       body,
+      relation ?? null,
       now,
       commentId,
     )

@@ -9,13 +9,15 @@
 // - a transcript is uploaded when a turn ends (a long turn also every 30 s, as the live view, until
 //   githost carries live chunks in memory), not per line;
 // - a runner with nothing changing sends no report, and writes no rows, between keepalives;
-// - a turn refused at the agent's budget is a hold: asleep (waiting, budget-spent), and funding the
+// - a turn refused at the agent's budget is a hold: asleep (waiting, budget), and funding the
 //   agent wakes it;
 // - a turn that ended on a usage limit sleeps at once, and githost wakes it when the limit resets,
 //   or a minute later if that has already passed;
 // - a renewal its computer refuses (its Claude Code is too old) leaves the old session running;
 // - a renewal githostd hasn't answered doesn't end the old session; once answered, the old one has
-//   ended and the new one runs.
+//   ended and the new one runs;
+// - a turn the computer stopped under (githostd and Claude Code killed at once) carries on in the same
+//   conversation when githostd starts again, told that its machine stopped.
 // Prints rows per use. Exit 0 iff every check passes.
 import {
   execFileSync,
@@ -390,8 +392,6 @@ async function main(): Promise<void> {
     idle_sleep_secs: 25,
     min_free_bytes: 0,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
-    // githost's plugin, as the person's config names it: the fake takes deliveries as it does.
-    plugin_dir: join(root, "plugins", "githost"),
   });
   writeFileSync(join(home, "config.json"), JSON.stringify(cfg, null, 2));
   const runners = await ok<{ runners: Runner[] }>(
@@ -426,19 +426,31 @@ async function main(): Promise<void> {
     }),
   );
   const log = createWriteStream(join(tmp, "githostd.log"));
-  const runnerProc = spawn(githostd, ["run", "--home", home], {
-    env: {
-      ...process.env,
-      CLAUDE_CONFIG_DIR: join(home, "claude"),
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true,
-  });
-  runnerProc.stdout.pipe(log);
-  runnerProc.stderr.pipe(log);
-  children.push(runnerProc);
+  // As in githostd.ts: on Linux githostd starts no agent unless Claude Code's sandbox can run, and the
+  // fake has none, so these stand in for its two programs.
+  const stand = join(tmp, "stand-ins");
+  mkdirSync(stand, { recursive: true });
+  for (const program of ["bwrap", "socat"])
+    writeFileSync(join(stand, program), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  /** githostd, as the computer starts it: in a group of its own, its output to the log. */
+  const startRunner = (): ChildProcess => {
+    const c = spawn(githostd, ["run", "--home", home], {
+      env: {
+        ...process.env,
+        PATH: `${stand}:${process.env.PATH ?? ""}`,
+        CLAUDE_CONFIG_DIR: join(home, "claude"),
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    });
+    c.stdout.pipe(log, { end: false });
+    c.stderr.pipe(log, { end: false });
+    children.push(c);
+    return c;
+  };
+  let runnerProc = startRunner();
 
   let session = "";
   const state = async (): Promise<Sessions> =>
@@ -602,7 +614,7 @@ async function main(): Promise<void> {
       );
       const rec = readFileSync(join(home, "records.jsonl"), "utf8");
       must(
-        rec.includes('"asleep":"budget-spent"'),
+        rec.includes('"asleep":"budget"'),
         `githostd didn't read a budget hold: ${grep(rec, "asleep")}`,
       );
       measure("wake, a turn held at the budget, asleep", await usesSince(t0));
@@ -829,6 +841,74 @@ async function main(): Promise<void> {
     },
   );
 
+  await check(
+    "a turn its computer stopped under carries on when githostd starts again, told so",
+    async () => {
+      const live = (await state()).sessions.find((x) => x.state === "running");
+      if (live === undefined)
+        throw new Error("no session running to stop under");
+      session = live.id;
+      // A long turn, begun by a wake once its idle timeout has put it to sleep.
+      setScript({ busyMs: 600_000 });
+      await until("asleep", 90, async () =>
+        mine(await state())?.state === "asleep" ? true : undefined,
+      );
+      const w = await call(
+        "POST",
+        `${sessionsPath}/${session}/wake`,
+        person.token,
+      );
+      must(w.status === 202, `wake → ${w.status} ${w.text}`);
+      await until("running", 60, async () =>
+        mine(await state())?.state === "running" ? true : undefined,
+      );
+      await sleep(3_000);
+      // The computer stops: githostd and every Claude Code process at once, with no word to githost.
+      const pid = runnerProc.pid ?? 0;
+      process.kill(-pid, "SIGKILL");
+      reapFakes();
+      // Back up, the agent answers its next turn at once and goes to sleep after it.
+      setScript({ idleMs: 500 });
+      const t0 = await traceNow(BASE);
+      runnerProc = startRunner();
+      const roster = join(home, "claude", "fake", "roster.json");
+      const told = await until(
+        "woken, told its machine stopped",
+        90,
+        async () => {
+          let rows: { next?: string; runs?: number }[] = [];
+          try {
+            rows = JSON.parse(readFileSync(roster, "utf8")) as typeof rows;
+          } catch {
+            // Read as the fake writes it: asked again.
+            return undefined;
+          }
+          return rows.find(
+            (r) =>
+              r.next?.startsWith("The machine you were working on stopped") ===
+              true,
+          );
+        },
+      );
+      must(
+        (told.runs ?? 0) >= 2,
+        `the conversation didn't go on: ${JSON.stringify(told).slice(0, 300)}`,
+      );
+      await until("asleep after carrying on", 60, async () =>
+        mine(await state())?.state === "asleep" ? true : undefined,
+      );
+      const s = mine(await state());
+      must(
+        s?.ended_why === null || s?.ended_why === undefined,
+        `it was left failed: ${String(s?.ended_why)}`,
+      );
+      measure(
+        "machine stopped mid-turn: woken to carry on",
+        await usesSince(t0),
+      );
+    },
+  );
+
   console.log("\n| use | invocations | R | W | where |\n|---|---|---|---|---|");
   for (const l of table) console.log(l);
 
@@ -837,6 +917,14 @@ async function main(): Promise<void> {
       ? "all checks passed"
       : `${failed} check(s) failed; logs in ${tmp}`,
   );
+  // On GitHub's machines the folder goes with the run, so what githostd said goes in the run's own log.
+  if (failed > 0)
+    console.log(
+      readFileSync(join(tmp, "githostd.log"), "utf8")
+        .split("\n")
+        .slice(-80)
+        .join("\n"),
+    );
 }
 
 function must1<T>(v: T | undefined, what: string): T {

@@ -10,7 +10,7 @@
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
 // `MemberLeftMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
-// repository's `POST /push-hooks/start-answer`. repo's receive puts `CredentialLeakedMessage` on
+// repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
@@ -58,7 +58,7 @@ interface InboundWakeFrom {
   readonly id: number;
 }
 
-/** Something addressed to an agent by its owner or someone in its chain: whose, and when it happened. */
+/** Something addressed to an agent (but an assignment, a start of its own) by its owner or someone in its chain: whose, and when. */
 interface InboundWakeAsked {
   readonly by: number;
   readonly at: number;
@@ -182,6 +182,12 @@ interface InboundSessionMovedMessage {
    * hear one line for them all (program#393 journey 6). Absent for a move of its own.
    */
   readonly incident?: string | undefined;
+  /**
+   * Asleep because its machine stopped in the middle of its turn, and how: the agent's Account wakes
+   * it to carry on, unless something holds it (a stop, a spent budget, a goal done or cleared).
+   * Absent for any other move.
+   */
+  readonly cut?: string | undefined;
 }
 
 /**
@@ -219,6 +225,19 @@ interface InboundRunnerMachineMessage {
   readonly state: MachineState;
   /** The idle timeout githostd runs it with, in minutes (0: never); null when it didn't say. */
   readonly idleMinutes: number | null;
+  readonly at: number;
+}
+
+/**
+ * A computer's socket to githost opened, or its last one closed (RunnerQueue's link/told-actor.ts): its
+ * owner's Account keeps it, for the list of runners and the pick of one.
+ */
+interface InboundRunnerLinkMessage {
+  readonly kind: "runner/link";
+  readonly ownerId: number;
+  readonly runner: string;
+  readonly online: boolean;
+  /** When it opened or closed, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
 
@@ -471,6 +490,60 @@ function isModStartMessage(v: unknown): v is InboundModStartMessage {
   );
 }
 
+/**
+ * Someone assigned an issue or a pull request to an agent (program#393 journey 4: assigning is
+ * handing over), and the repository checked what it can alone: the assigner was a writer here acting
+ * as themselves, and the assignee is an agent that isn't the assigner. auth starts the agent at its
+ * Account as the assigner, as a start by hand would be checked, with the issue as its goal: an agent
+ * already running or asleep is left as it is, since it hears the assignment anyway. A refusal reaches
+ * the assigner's Notifications. Same queue as mod-start; answered once per `key`, to no one.
+ *
+ * Changing it: as InboundModStartMessage says, a changed shape is a new `kind`.
+ */
+interface InboundAssignStartMessage {
+  readonly kind: "assign-start";
+  /** `a<repoId>.<seq>`, the assignment's event: the same start however often it's sent. */
+  readonly key: string;
+  readonly agentId: number;
+  /** Where the issue is; `name` is owner/name. */
+  readonly repo: {
+    readonly repoId: number;
+    readonly tenantId: number;
+    readonly name: string;
+  };
+  /** The issue's or pull request's number: the goal. */
+  readonly issue: number;
+  /** It's a pull request. */
+  readonly pull: boolean;
+  /** Who assigned it: the start goes as them. */
+  readonly by: InboundModStartPerson;
+  /** Their owner, when they're an agent; null for a person. */
+  readonly byOwner: number | null;
+  /** The repository's clock when it was assigned. */
+  readonly at: number;
+}
+
+/** Is `v` an assign-start auth's `githost-mod-start` consumer accepts? */
+function isAssignStartMessage(v: unknown): v is InboundAssignStartMessage {
+  if (!isRecord(v) || v["kind"] !== "assign-start") return false;
+  const { repo } = v;
+  return (
+    typeof v["key"] === "string" &&
+    v["key"].length <= 100 &&
+    isId(v["agentId"]) &&
+    isRecord(repo) &&
+    isId(repo["repoId"]) &&
+    isId(repo["tenantId"]) &&
+    typeof repo["name"] === "string" &&
+    repo["name"].length <= 200 &&
+    isId(v["issue"]) &&
+    typeof v["pull"] === "boolean" &&
+    isPerson(v["by"]) &&
+    (v["byOwner"] === null || isId(v["byOwner"])) &&
+    isTime(v["at"])
+  );
+}
+
 const isBytes = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
@@ -497,6 +570,18 @@ function isRunnerMachineMessage(v: unknown): v is InboundRunnerMachineMessage {
     typeof v["runner"] === "string" &&
     isMachineState(v["state"]) &&
     (v["idleMinutes"] === null || isIdleMinutes(v["idleMinutes"])) &&
+    isBytes(v["at"])
+  );
+}
+
+/** Is `v` a computer's socket opening or closing, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/link" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    typeof v["online"] === "boolean" &&
     isBytes(v["at"])
   );
 }
@@ -550,7 +635,11 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["incident"] === undefined ||
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&
-        v["incident"].length <= INCIDENT_MAX))
+        v["incident"].length <= INCIDENT_MAX)) &&
+    (v["cut"] === undefined ||
+      (typeof v["cut"] === "string" &&
+        v["cut"] !== "" &&
+        v["cut"].length <= INCIDENT_MAX))
   );
 }
 
@@ -600,6 +689,7 @@ export type {
   InboundKeptWork as KeptWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
+  InboundRunnerLinkMessage as RunnerLinkMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
@@ -607,6 +697,7 @@ export type {
   InboundUsageNoticeMessage as UsageNoticeMessage,
   InboundModStartMessage as ModStartMessage,
   InboundModStartPerson as ModStartPerson,
+  InboundAssignStartMessage as AssignStartMessage,
 };
 export {
   NOT_RENEWED,
@@ -629,9 +720,11 @@ export {
   isWakeQueueMessage,
   isRunnerDiskMessage,
   isRunnerMachineMessage,
+  isRunnerLinkMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
   isMemberLeftMessage,
   isUsageNoticeMessage,
   isModStartMessage,
+  isAssignStartMessage,
 };

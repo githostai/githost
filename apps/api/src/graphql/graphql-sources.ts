@@ -41,8 +41,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S(
     "issueList",
-    3,
-    "the directory's accounts a filter names (assignee, author, mentioned), Repo GET /issues, names",
+    2,
+    "Repo GET /issues, names (the accounts a filter names come with the repositories' batch)",
   ),
   S("pullList", 2, "Repo GET /pulls, names and head forks"),
   S("comments", 2, "Repo GET /issues/:n/comments, names"),
@@ -66,8 +66,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
     "pullCommits",
-    4,
-    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits: the code read, the authors' accounts 2, the chains' names)",
+    3,
+    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits without its chains' names: the code read, the authors' accounts 2)",
   ),
   S(
     "pullFiles",
@@ -105,6 +105,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "labelList",
     2,
     "Repo GET /labels (a page by name or by when made), and its picker GET /labels?q= for the total when the page alone doesn't give it, or for the labels `query` finds, with their count",
+  ),
+  S(
+    "assignableUsers",
+    3,
+    "rest listCollaborators: the directory's row, the owner's Tenant GET /reach/people (a page), the page's names",
   ),
   S(
     "milestoneList",
@@ -203,6 +208,17 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("dequeuePullRequest", 1, "Repo DELETE /pulls/:n/queue"),
   // Projects (graphql-projects.ts): each Project's object `p<id>` on the caller's seal.
   S("account", 1, "the directory's account by login"),
+  S(
+    "userStatus",
+    6,
+    "an agent's home from the directory, its Tenant's GET /statuses/newest, and at most 4 repositories' copies (said/) that leaves to ask",
+  ),
+  S("statusOrganization", 1, "the directory's account by id"),
+  S(
+    "changeUserStatus",
+    7,
+    "the repositories its words name as the viewer reads them, its home's PUT /user-status (or DELETE, to clear), and the copies, at most 5",
+  ),
   S(
     "ownerRepos",
     1,
@@ -471,6 +487,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Repository.issues", "issueList"],
   ["Repository.pullRequests", "pullList"],
   ["Repository.labels", "labelList"],
+  ["Repository.assignableUsers", "assignableUsers"],
   ["Repository.milestones", "milestoneList"],
   ["Repository.releases", "releaseList"],
   ["Repository.release", "release"],
@@ -516,6 +533,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.enqueuePullRequest", "enqueuePullRequest"],
   ["Mutation.dequeuePullRequest", "dequeuePullRequest"],
   ["Query.user", "account"],
+  ["User.status", "userStatus"],
+  ["UserStatus.organization", "statusOrganization"],
+  ["Mutation.changeUserStatus", "changeUserStatus"],
   ["Query.repositoryOwner", "account"],
   ["User.repositories", "ownerRepos"],
   ["Organization.repositories", "ownerRepos"],

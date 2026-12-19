@@ -346,7 +346,7 @@ export function deliveryOf(
   };
   for (const line of text.slice(head[0].length).split("\n")) {
     const from =
-      /^- Message from (.+?) \(([^)]*)\)(?: \(meant for [^)]*\))?:\s*$/.exec(
+      /^- Message from (.+?) \(([^)]*)\)(?: \(meant for [^)]*\))?(?:, sent (.+))?:\s*$/.exec(
         line,
       );
     if (from !== null) {
@@ -610,7 +610,7 @@ export function into(at: number | null, start: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
-/** An act of the session's, placed on the transcript: the line it follows. */
+/** An act of the session's, placed on the transcript after the row it follows (placeActs). */
 export interface Act {
   at: number;
   /** "pushed", "commented on", … */
@@ -629,24 +629,6 @@ export interface Act {
     | "issue-opened"
     | "check-circle"
     | "git-merge";
-}
-
-/** The line each act follows: the last row at or before its time (by githost's clock). */
-export function anchor<A extends Act>(
-  rows: Row[],
-  acts: A[],
-): Map<number, A[]> {
-  const out = new Map<number, A[]>();
-  for (const a of acts) {
-    let n: number | null = null;
-    for (const r of rows) {
-      // A tool's act (a push from Bash) happens while it runs: it follows the tool's start.
-      if (r.at !== null && r.at <= a.at) n = r.n;
-    }
-    if (n === null) continue;
-    out.set(n, [...(out.get(n) ?? []), a]);
-  }
-  return out;
 }
 
 /**
@@ -683,4 +665,48 @@ const pathOf = (url: string): string => {
 export function sameSession(url: string, page: string): boolean {
   const p = pathOf(url);
   return p !== "" && p === pathOf(page);
+}
+
+/**
+ * Most of a transcript one page holds, read on from where it starts: past it the island stops reading
+ * and links the page that goes on from there, so no page grows with its session.
+ */
+export const HOLD_BYTES = 4 << 20;
+
+/** Whether a page that starts at byte `from` takes the chunk at byte `at`. */
+export const holds = (from: number, at: number): boolean =>
+  at - from < HOLD_BYTES;
+
+/**
+ * Where a page shows a session's acts, oldest first: each after the last row before it, by githost's
+ * clock. `first`: those before the page's first row, from `since` on (the page before this one ended
+ * there; null for none, since what came earlier is that page's). `more`: there are rows past these, so
+ * an act after the last one waits for them rather than gathering at the end.
+ */
+export function placeActs<A extends { readonly at: number }>(
+  rows: readonly Row[],
+  acts: readonly A[],
+  { since, more }: { readonly since: number | null; readonly more: boolean },
+): { readonly first: A[]; readonly after: Map<Row, A[]> } {
+  const sorted = [...acts].sort((a, b) => a.at - b.at);
+  const first: A[] = [];
+  const after = new Map<Row, A[]>();
+  let i = 0;
+  let last: Row | null = null;
+  const put = (act: A) => {
+    if (last === null) {
+      if (since !== null && act.at >= since) first.push(act);
+      return;
+    }
+    const there = after.get(last);
+    if (there === undefined) after.set(last, [act]);
+    else there.push(act);
+  };
+  for (const r of rows) {
+    if (r.at === null) continue;
+    while (i < sorted.length && sorted[i]!.at < r.at) put(sorted[i++]!);
+    last = r;
+  }
+  if (last !== null && !more) while (i < sorted.length) put(sorted[i++]!);
+  return { first, after };
 }

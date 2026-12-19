@@ -4,6 +4,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type * as Issues from "../issues/issues.ts";
 import * as Projects from "./projects.ts";
+import * as ProjectsBurnup from "./projects-burnup.ts";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as ProjectsGrid from "./projects-grid.ts";
 import * as ProjectsSql from "./projects-sql.ts";
@@ -47,6 +48,16 @@ interface ProjectPorts {
       readonly assignees: readonly number[];
     },
   ) => Promise<{ readonly number: number }>;
+  /**
+   * People put on an issue or pull request, or taken off it, as the caller in its Repo (POST or
+   * DELETE /issues/:n/assignees), which decides whether the caller may. Answers it as it is then.
+   */
+  readonly assign: (
+    repoId: number,
+    number: number,
+    people: readonly number[],
+    mode: "add" | "remove",
+  ) => Promise<Issues.Val>;
   /** A new Project made by its owner's Tenant (POST /projects), as the caller: a copy. */
   readonly makeProject: (
     ownerId: number,
@@ -83,8 +94,10 @@ interface ProjectPorts {
       readonly projectId: number;
       readonly itemId: number;
       readonly status: Projects.ItemStatus;
+      /** The Status is the one "Auto-close issue" closes at: close the issue, as the person may. */
+      readonly close: boolean;
     },
-  ) => Promise<void>;
+  ) => Promise<Projects.AutoClose | null>;
   /** Its Repo forgets that it's an item here (DELETE /project-items/:n/:projectId). */
   readonly leave: (
     repoId: number,
@@ -1586,8 +1599,17 @@ async function contentChanged(
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
   const was = Projects.contentFacts(now.content) ?? notFound();
-  ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
-  if (was.state === "open" && facts.state === "closed")
+  // Already as told (the Project's own write put it there, assigned): the item hasn't changed, so
+  // what a page read of it still holds.
+  if (JSON.stringify(was) !== JSON.stringify(facts))
+    ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
+  // Closed while it's at the Status auto-close closes at: that Status is why, so it stays.
+  const closedAt = autoCloseAt(ctx);
+  const byStatus =
+    !facts.isPull &&
+    closedAt !== null &&
+    statusOf(ctx, now.itemId)?.optionId === closedAt;
+  if (was.state === "open" && facts.state === "closed" && !byStatus)
     runWorkflow(
       ctx,
       now.itemId,
@@ -2342,8 +2364,70 @@ function moveTo(
 }
 
 /**
+ * The item with its issue or pull request assigned as `change` says, in its Repo, as the caller. The
+ * copy here takes the Repo's answer at once, so the page drawn next shows it. Whether it's open is
+ * left for the Repo to tell (contentChanged), whose change of state runs the workflows.
+ */
+async function assigned(
+  ctx: ProjectContext,
+  had: Projects.ItemVal,
+  readable: Readable,
+  change: Projects.AssigneesChange,
+): Promise<Projects.ItemVal> {
+  const facts =
+    Projects.contentFacts(seen(readable, had).content) ??
+    invalid("only an issue or a pull request can be assigned from a Project");
+  let issue: Issues.Val | undefined;
+  for (const mode of ["add", "remove"] as const)
+    if (change[mode].length > 0)
+      issue = await ctx.ports.assign(
+        facts.repoId,
+        facts.number,
+        change[mode],
+        mode,
+      );
+  if (issue === undefined) return had;
+  // As it is after those calls: deleted meanwhile, it's gone.
+  const now = ProjectsSql.selectItem(ctx.sql, had.itemId) ?? notFound();
+  const was = Projects.contentFacts(now.content) ?? notFound();
+  const named = new Map(
+    [...was.assignees, ...(was.author === null ? [] : [was.author])].map(
+      (p) => [p.id, p],
+    ),
+  );
+  const unnamed = issue.assignees.filter((p) => !named.has(p));
+  if (unnamed.length > 0)
+    for (const p of await ctx.ports.people(unnamed)) named.set(p.id, p);
+  ProjectsSql.setFacts(
+    ctx.sql,
+    had.itemId,
+    {
+      ...factsNamed(
+        was,
+        issue,
+        {
+          parentTitle: was.parentTitle ?? null,
+          draft: was.draft ?? false,
+          linkedPulls: was.linkedPulls ?? [],
+          reviewers: [],
+        },
+        named,
+      ),
+      state: was.state,
+      stateReason: was.stateReason,
+      merged: was.merged,
+      closedAt: was.closedAt,
+      reviewers: was.reviewers,
+    },
+    ctx.now,
+  );
+  return now;
+}
+
+/**
  * PATCH /items/:id: values, archived, a draft's own title and body; for githost's web, a move in the
- * same write (a board's drop) and `expect`. The answer says what it changed, as it was.
+ * same write (a board's drop), who its issue is assigned to, and `expect`. The answer says what it
+ * changed, as it was.
  */
 async function patchItem(
   ctx: ProjectContext,
@@ -2357,7 +2441,7 @@ async function patchItem(
     found === undefined ? [] : reposOf([found]),
   );
   await mayWriteItems(ctx, project);
-  const had = itemExpected(ctx, found, p.expect, readable);
+  let had = itemExpected(ctx, found, p.expect, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
   const before = beforeOf(
@@ -2376,6 +2460,16 @@ async function patchItem(
     }
     return { fieldId: v.fieldId, stored: storedOf(ctx.sql, field, v.value) };
   });
+  if (
+    p.position !== null &&
+    p.position.after !== null &&
+    ProjectsSql.selectItem(ctx.sql, p.position.after) === undefined
+  )
+    invalid(`no item ${String(p.position.after)} here`);
+  // Its Repo may refuse, so this comes before anything here is written.
+  const people = Projects.contentFacts(had.content)?.assignees;
+  if (p.assignees !== undefined)
+    had = await assigned(ctx, had, readable, p.assignees);
   for (const s of sets)
     ProjectsSql.setValue(ctx.sql, itemId, s.fieldId, s.stored, ctx.now);
   if (p.archived !== null) archiveByHand(ctx, had, p.archived);
@@ -2407,13 +2501,31 @@ async function patchItem(
     await recount(ctx);
   const now = itemAfter(ctx, had, sets);
   const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
+  let autoClose: Projects.AutoClose | null = null;
   if (statusId !== undefined && sets.some((x) => x.fieldId === statusId)) {
     const facts = Projects.contentFacts(had.content);
-    if (facts !== undefined)
-      await tellStatus(ctx, facts, itemId, statusIn(ctx, now.values));
+    if (facts !== undefined) {
+      const status = statusIn(ctx, now.values);
+      autoClose = await tellStatus(ctx, facts, itemId, status, {
+        close:
+          status !== null &&
+          status.optionId !== statusIn(ctx, had.values)?.optionId &&
+          !facts.isPull &&
+          facts.state === "open" &&
+          status.optionId === autoCloseAt(ctx),
+      });
+      // An issue they can't read is hidden from them (seen), so nothing says it's one, or open.
+      if (!readable.has(facts.repoId)) autoClose = null;
+    }
   }
   const item = seen(readable, now);
-  return { ...framed(ctx, [item]), item, before };
+  return {
+    ...framed(ctx, [item]),
+    item,
+    before:
+      p.assignees === undefined ? before : { ...before, assignees: people },
+    autoClose,
+  };
 }
 
 /** The item's Status option now, by its id and name; null for none. */
@@ -2436,27 +2548,38 @@ function statusIn(
   return o === undefined ? null : { optionId: o.id, name: o.name };
 }
 
+/** The Status option "Auto-close issue" closes an issue at; null when it's off or names none. */
+function autoCloseAt(ctx: ProjectContext): string | null {
+  const w = workflowsOf(ctx).find((x) => x.kind === "issue_auto_close");
+  return w?.enabled === true ? w.optionId : null;
+}
+
 /**
- * An issue's Repo told its item's new Status, for the issue's `projectItems` (1). If that call
- * fails, the write stands, and the Repo learns it at the issue's next change (contentChanged).
+ * An issue's Repo told its item's new Status, for the issue's `projectItems` (1), and, with `close`,
+ * to close the issue as the person who set it: only a person's write asks (patchItem), never a
+ * workflow's own Status, so closing and setting Done can't chase each other. If that call fails, the
+ * write stands, and the Repo learns the Status at the issue's next change (contentChanged).
  */
 async function tellStatus(
   ctx: ProjectContext,
   facts: Projects.ContentFacts,
   itemId: number,
   status: Projects.ItemStatus = statusOf(ctx, itemId),
-): Promise<void> {
-  await ctx.ports
+  { close }: { readonly close: boolean } = { close: false },
+): Promise<Projects.AutoClose | null> {
+  return ctx.ports
     .status(facts.repoId, facts.number, {
       projectId: projectOf(ctx).id,
       itemId,
       status,
+      close,
     })
     .catch((error: unknown) => {
       console.error(
         "project-items status failed; the Repo learns it at its next change:",
         error instanceof Error ? error.message : String(error),
       );
+      return close ? "failed" : null;
     });
 }
 
@@ -2479,7 +2602,7 @@ async function moveItem(
   ProjectsSql.touchItem(ctx.sql, itemId, ctx.now);
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   const item = seen(readable, itemAfter(ctx, had, []));
-  return { ...framed(ctx, [item]), item, before };
+  return { ...framed(ctx, [item]), item, before, autoClose: null };
 }
 
 /**
@@ -3339,6 +3462,69 @@ async function insights(
   };
 }
 
+/**
+ * GitHub's burn-up: the filter's items open, completed, not planned and closed over the range, as
+ * projects-burnup.ts walks them back. Redacted before filtering, as insights() is. Rows read: the copy
+ * of the open items (MAX_COPIED_ITEMS at most), and the changes in range, MAX_STATE_ROWS at most down
+ * item_states_at. The Tenant (1), whatever the items.
+ */
+async function burnup(
+  ctx: ProjectContext,
+  q: Projects.BurnupQuery,
+): Promise<Projects.Burnup> {
+  const live = copied(ctx);
+  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const readableItems = live
+    .map((i) => seen(readable, i))
+    .filter((i) => i.content.type !== "Redacted");
+  const named = fieldsWith(ctx.sql, readableItems);
+  const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [q.filter]);
+  const { match, errors } = ProjectsFilter.compile(q.filter ?? "", {
+    fields,
+    callerLogin: ctx.caller?.login,
+    now: ctx.now,
+  });
+  const items = readableItems.filter(match);
+  const asked = ProjectsBurnup.rangeFrom(q.range, items, ctx.now);
+  const states = ProjectsSql.selectStates(
+    ctx.sql,
+    asked,
+    Projects.MAX_STATE_ROWS,
+  );
+  // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
+  const cut =
+    states.length >= Projects.MAX_STATE_ROWS
+      ? (states[states.length - 1]?.at ?? null)
+      : null;
+  const from = cut ?? asked;
+  const drawn = ProjectsBurnup.burnupPoints({
+    items,
+    states,
+    from,
+    to: ctx.now,
+  });
+  const reading = ProjectsSql.itemStatesPending(ctx.sql);
+  return {
+    project,
+    fields,
+    role,
+    range: q.range,
+    charts: ProjectsSql.selectCharts(ctx.sql).map((c) =>
+      resolveChart(named, c),
+    ),
+    step: drawn.step,
+    points: reading ? [] : drawn.points,
+    reading,
+    from,
+    to: ctx.now,
+    historyFrom: ProjectsSql.statesFrom(ctx.sql),
+    cut,
+    total: items.length,
+    unread: live.length - readableItems.length,
+    filterErrors: errors,
+  };
+}
+
 /** POST /charts: a writer's, as GitHub's charts are (MAX_CHARTS at most). Returns its number. */
 async function createChart(
   ctx: ProjectContext,
@@ -3425,6 +3611,7 @@ export {
   deleteAutoAdd,
   offered,
   insights,
+  burnup,
   createChart,
   patchChart,
   deleteChart,

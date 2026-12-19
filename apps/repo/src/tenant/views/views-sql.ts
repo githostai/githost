@@ -477,15 +477,19 @@ function putActed(
     .toArray();
 }
 
+/** Names its index: left to choose, SQLite walks the account's whole activity by the table's key. */
+const REWORD_ACTED =
+  "UPDATE actor_feed INDEXED BY actor_feed_posted SET payload = json_set(payload, '$.excerpt', json(?)) " +
+  "WHERE account_id = ? AND repo_id = ? AND subject_kind = ? AND subject_id = ? AND " +
+  POSTED_SQL;
+
 /**
  * Replace the words on the account's one row that posted the item's subject, by its index. Found by
  * repository and subject, not the sender's seq, so a repository transferred since still reaches it.
  */
 function rewordActed(sql: SqlStorage, r: Omit<Views.Reworded, "kind">): void {
   sql.exec(
-    "UPDATE actor_feed SET payload = json_set(payload, '$.excerpt', json(?)) " +
-      "WHERE account_id = ? AND repo_id = ? AND subject_kind = ? AND subject_id = ? AND " +
-      POSTED_SQL,
+    REWORD_ACTED,
     JSON.stringify(r.excerpt),
     r.accountId,
     r.repoId,
@@ -713,6 +717,7 @@ function selectWorkedIn(
 }
 
 export {
+  REWORD_ACTED,
   actedSummary,
   rewordActed,
   countGrants,

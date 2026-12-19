@@ -456,6 +456,20 @@ mod tests {
         assert_eq!(got[0].oids, [[blob(two, "keep.md"), zero.clone()], [zero, blob(gone, "new.md")]]);
     }
 
+    /// A mod's `paths` are judged by this list alone (the Repo's pushhooks), so a hook on `old/**` must hear
+    /// of a file that left it.
+    #[test]
+    fn a_moved_file_is_at_both_its_paths() {
+        let r = Repo::new("overlap-moved");
+        r.write("new/b.md", "b");
+        let base = r.commit("old/a.md", "a", "base");
+        r.git(&["mv", "old/a.md", "new/a.md"]);
+        let moved = r.commit("top.md", "t", "move");
+        let got = paths(&r, vec![want("refs/heads/main", moved, &[base])]);
+        assert_eq!(list(&got[0]), ["new/a.md", "old/a.md", "top.md"]);
+        assert!(!got[0].truncated);
+    }
+
     #[test]
     fn capped_and_budgeted() {
         let r = Repo::new("overlap-cap");

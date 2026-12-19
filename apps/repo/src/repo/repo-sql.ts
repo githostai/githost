@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/repo/0001-repo.sql";
 import migration0002 from "../../migrations/repo/0002-audit.sql";
+import migration0003 from "../../migrations/repo/0003-pushed-bytes.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -14,6 +15,7 @@ import type * as Repo from "./repo.ts";
 const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 1, name: "repo", sql: migration0001 },
   { aspect: "repo", version: 2, name: "audit", sql: migration0002 },
+  { aspect: "repo", version: 3, name: "pushed-bytes", sql: migration0003 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -189,10 +191,34 @@ function updateRepo(
 
 /**
  * A push moved a ref: pushed_at, which GitHub's `pushed` order reads. Not the version: a push isn't
- * an edit, and mustn't fail an edit's If-Match.
+ * an edit, and mustn't fail an edit's If-Match. `bytes`: what it stored that nothing settles
+ * (selectPushedBytes).
  */
-function setPushedAt(sql: SqlStorage, now: number): void {
-  sql.exec("UPDATE repo SET pushed_at = ? RETURNING pushed_at", now).toArray();
+function setPushedAt(sql: SqlStorage, now: number, bytes = 0): void {
+  sql
+    .exec(
+      "UPDATE repo SET pushed_at = ?, pushed_bytes = pushed_bytes + ? RETURNING pushed_at",
+      now,
+      bytes,
+    )
+    .toArray();
+}
+
+/** A push that moved no ref of its own stored `bytes`: one that only opened a pull request. */
+function addPushedBytes(sql: SqlStorage, bytes: number): void {
+  sql
+    .exec(
+      "UPDATE repo SET pushed_bytes = pushed_bytes + ? RETURNING repo_id",
+      bytes,
+    )
+    .toArray();
+}
+
+/** The bytes pushes stored that nothing settles, since the count began: the Tenant adds what's new in it. */
+function selectPushedBytes(sql: SqlStorage): number {
+  return sql
+    .exec<{ bytes: number }>("SELECT pushed_bytes AS bytes FROM repo LIMIT 1")
+    .one().bytes;
 }
 
 /** Change the owner and payer, bumping the generation to the transfer's. */
@@ -486,6 +512,123 @@ function deleteRepoRestore(sql: SqlStorage): void {
   sql.exec("DELETE FROM repo_restore WHERE id = 1");
 }
 
+/** What starts a transfer: what it settles (only when the payer changed) and the relist. */
+interface RepoTransferDef {
+  readonly generation: number;
+  readonly fromId: number;
+  readonly fromTenant: number;
+  readonly toId: number;
+  readonly toTenant: number;
+  /** The new payer's reservation, or null within one payer: nothing to settle. */
+  readonly reservationId: string | null;
+  readonly bytes: number;
+}
+
+/** The transfer saga's job row, as its receiver reads it. */
+interface RepoTransfer {
+  readonly fromTenant: number;
+  readonly toTenant: number;
+  /** Empty within one payer, whose settling is marked done from the start. */
+  readonly reservationId: string;
+  readonly bytes: number;
+  readonly uncounted: boolean;
+  readonly relisted: boolean;
+  readonly settled: boolean;
+  readonly cause: Audit.Cause | null;
+}
+
+type RepoTransferRow = {
+  readonly fromTenant: number;
+  readonly toTenant: number;
+  readonly reservationId: string;
+  readonly bytes: number;
+  readonly uncounted: number;
+  readonly relisted: number;
+  readonly settled: number;
+  readonly cause: string | null;
+};
+
+/** A repeated generation is kept as it was. */
+function insertRepoTransfer(
+  sql: SqlStorage,
+  t: RepoTransferDef,
+  now: number,
+): void {
+  const settles = t.reservationId === null ? 1 : 0;
+  sql.exec(
+    "INSERT INTO repo_transfer (generation, from_id, from_tenant, to_id, to_tenant, reservation_id, bytes, " +
+      "uncounted, settled, started_at, cause) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (generation) DO NOTHING",
+    t.generation,
+    t.fromId,
+    t.fromTenant,
+    t.toId,
+    t.toTenant,
+    t.reservationId ?? "",
+    t.bytes,
+    settles,
+    settles,
+    now,
+    causeNow(sql),
+  );
+}
+
+function selectRepoTransfer(
+  sql: SqlStorage,
+  generation: number,
+): RepoTransfer | undefined {
+  const row = sql
+    .exec<RepoTransferRow>(
+      "SELECT from_tenant AS fromTenant, to_tenant AS toTenant, reservation_id AS reservationId, " +
+        "bytes, uncounted, relisted, settled, cause FROM repo_transfer WHERE generation = ?",
+      generation,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : {
+        ...row,
+        uncounted: row.uncounted !== 0,
+        relisted: row.relisted !== 0,
+        settled: row.settled !== 0,
+        cause: causeOf(row.cause),
+      };
+}
+
+/** The transfer saga's parts, in order. */
+type RepoTransferPart = "uncounted" | "relisted" | "settled";
+
+function markRepoTransferPart(
+  sql: SqlStorage,
+  generation: number,
+  part: RepoTransferPart,
+): void {
+  // The column name comes from the closed union above, never from input.
+  sql.exec(
+    "UPDATE repo_transfer SET " +
+      part +
+      " = 1, last_error = NULL WHERE generation = ?",
+    generation,
+  );
+}
+
+function failRepoTransfer(
+  sql: SqlStorage,
+  generation: number,
+  error: string,
+): number {
+  return sql
+    .exec<{ failures: number }>(
+      "UPDATE repo_transfer SET failures = failures + 1, last_error = ? WHERE generation = ? RETURNING failures",
+      error,
+      generation,
+    )
+    .one().failures;
+}
+
+function deleteRepoTransfer(sql: SqlStorage, generation: number): void {
+  sql.exec("DELETE FROM repo_transfer WHERE generation = ?", generation);
+}
+
 export type {
   RepoRow as Row,
   RepoInsert as Insert,
@@ -494,11 +637,12 @@ export type {
   RepoDeletionPart as DeletionPart,
   RepoRestore as Restore,
   RepoRestorePart as RestorePart,
+  RepoTransfer as Transfer,
+  RepoTransferDef as TransferDef,
+  RepoTransferPart as TransferPart,
 };
 export {
   repoMigrations as migrations,
-  causeNow,
-  causeOf,
   DEFAULT_SETTINGS,
   fromRepoRow as fromRow,
   selectRepo as select,
@@ -506,6 +650,8 @@ export {
   insertRepo as insert,
   updateRepo as update,
   setPushedAt,
+  addPushedBytes,
+  selectPushedBytes,
   updateRepoOwner as updateOwner,
   setRepoState as setState,
   setRepoWikiId as setWikiId,
@@ -522,4 +668,9 @@ export {
   markRepoRestorePart as markRestorePart,
   failRepoRestore as failRestore,
   deleteRepoRestore as deleteRestore,
+  insertRepoTransfer as insertTransfer,
+  selectRepoTransfer as selectTransfer,
+  markRepoTransferPart as markTransferPart,
+  failRepoTransfer as failTransfer,
+  deleteRepoTransfer as deleteTransfer,
 };

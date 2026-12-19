@@ -11,6 +11,7 @@ import type {
   Registration,
   Run,
   RunCause,
+  Schedule,
 } from "@githost/hooks/types";
 import migration0001 from "../../migrations/pushhooks/0001-pushhooks.sql";
 import migration0002 from "../../migrations/pushhooks/0002-pushed.sql";
@@ -20,6 +21,8 @@ import migration0005 from "../../migrations/pushhooks/0005-starts.sql";
 import migration0006 from "../../migrations/pushhooks/0006-schedules.sql";
 import migration0007 from "../../migrations/pushhooks/0007-builtins-gone.sql";
 import migration0008 from "../../migrations/pushhooks/0008-mods-bot.sql";
+import migration0009 from "../../migrations/pushhooks/0009-wakes.sql";
+import migration0010 from "../../migrations/pushhooks/0010-bounded.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -44,52 +47,61 @@ const pushhooksMigrations: readonly Migration[] = [
     sql: migration0007,
   },
   { aspect: "pushhooks", version: 8, name: "mods-bot", sql: migration0008 },
+  { aspect: "pushhooks", version: 9, name: "wakes", sql: migration0009 },
+  { aspect: "pushhooks", version: 10, name: "bounded", sql: migration0010 },
 ];
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 /** A page of runs, at most (and one more says there are more). */
 const RUNS_PAGE_MAX = 100;
 
 type RegistrationRow = {
   readonly tree: string;
   readonly bundle: string | null;
-  readonly code: string | null;
   readonly hooks: string;
   readonly permissions: string | null;
 };
 
-/** The stored registration and its code, or null. */
-function selectRegistration(sql: SqlStorage): {
-  readonly registration: Registration;
-  readonly code: string | null;
-} | null {
+/**
+ * The stored registration, or null. Read afresh each time, one row, and never held in memory
+ * (MECHANISMS.md §7 would hold it): a push that lands a register.ts matches its own events against it
+ * before its transaction commits, and a copy that outlived a rollback would judge pushes by rules
+ * nobody landed.
+ */
+function selectRegistration(sql: SqlStorage): Registration | null {
   const row = sql
     .exec<RegistrationRow>(
-      "SELECT tree, bundle, code, hooks, permissions FROM push_hook_registration WHERE id = 1",
+      "SELECT tree, bundle, hooks, permissions FROM push_hook_registration WHERE id = 1",
     )
     .toArray()[0];
   if (row === undefined) return null;
   return {
-    registration: {
-      tree: row.tree,
-      bundle: row.bundle,
-      // Written only by writeRegistration from a checked Registration; one written before hooks
-      // could hear other work has no `work`, which is false.
-      hooks: (
-        JSON.parse(row.hooks) as (Omit<RegisteredHook, "work"> & {
-          readonly work?: boolean;
-        })[]
-      ).map((h) => ({
-        ...h,
-        work: h.work === true,
-      })),
-      permissions:
-        row.permissions === null
-          ? null
-          : (JSON.parse(row.permissions) as ModsPermissions),
-    },
-    code: row.code,
+    tree: row.tree,
+    bundle: row.bundle,
+    // Written only by writeRegistration from a checked Registration; one written before hooks
+    // could hear other work has no `work`, which is false.
+    hooks: (
+      JSON.parse(row.hooks) as (Omit<RegisteredHook, "work"> & {
+        readonly work?: boolean;
+      })[]
+    ).map((h) => ({ ...h, work: h.work === true })),
+    permissions:
+      row.permissions === null
+        ? null
+        : (JSON.parse(row.permissions) as ModsPermissions),
   };
+}
+
+/** The registered register.ts's stripped code (up to 128 KiB), read only to run it; null: none. */
+function selectCode(sql: SqlStorage): string | null {
+  return (
+    sql
+      .exec<{ code: string | null }>(
+        "SELECT code FROM push_hook_registration WHERE id = 1",
+      )
+      .toArray()[0]?.code ?? null
+  );
 }
 
 /** How the registered register.ts landed, or null when nothing is registered. */
@@ -127,13 +139,13 @@ function writeRegistration(
   const r = w.registration;
   const { act, ...moved } = landing;
   sql.exec(
-    `INSERT INTO push_hook_registration (id, tree, bundle, code, hooks, permissions, agent, at, act, landing)
-     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO push_hook_registration (id, tree, bundle, code, hooks, permissions, at, act, landing)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET tree = excluded.tree, bundle = excluded.bundle,
        code = CASE WHEN excluded.code IS NULL AND excluded.bundle = push_hook_registration.bundle
          THEN push_hook_registration.code ELSE excluded.code END, hooks = excluded.hooks,
        permissions = excluded.permissions,
-       agent = excluded.agent, at = excluded.at,
+       at = excluded.at,
        act = CASE WHEN excluded.bundle = push_hook_registration.bundle
          THEN push_hook_registration.act ELSE excluded.act END,
        landing = CASE WHEN excluded.bundle = push_hook_registration.bundle
@@ -143,28 +155,24 @@ function writeRegistration(
     w.code,
     JSON.stringify(r.hooks),
     r.permissions === null ? null : JSON.stringify(r.permissions),
-    act.login ?? "anonymous",
     now,
     ActsSql.put(sql, act),
     JSON.stringify(moved),
   );
 }
 
-/** Runs looked back over for a hook's last one (lastOutcome). */
+/** Runs looked back over for each hook's last one (selectLastOutcomes). */
 const LOOK_BACK = 100;
 
-/** The outcome of `hook`'s last run, among the newest LOOK_BACK of every hook's; null: none there. */
-function lastOutcome(sql: SqlStorage, hook: string): string | null {
-  return (
-    sql
-      .exec<{ outcome: string }>(
-        `SELECT outcome FROM (SELECT seq, hook, outcome FROM push_hook_runs ORDER BY seq DESC LIMIT ?)
-         WHERE hook = ? ORDER BY seq DESC LIMIT 1`,
-        LOOK_BACK,
-        hook,
-      )
-      .toArray()[0]?.outcome ?? null
-  );
+/** Each hook's last run's outcome, among the newest LOOK_BACK runs of every hook's. */
+function selectLastOutcomes(sql: SqlStorage): ReadonlyMap<string, string> {
+  const last = new Map<string, string>();
+  for (const r of sql.exec<{ hook: string; outcome: string }>(
+    "SELECT hook, outcome FROM push_hook_runs ORDER BY seq DESC LIMIT ?",
+    LOOK_BACK,
+  ))
+    if (!last.has(r.hook)) last.set(r.hook, r.outcome);
+  return last;
 }
 
 /** Record `runs` (at most RUNS_PER_PUSH), and drop what falls past RUNS_MAX. */
@@ -245,6 +253,12 @@ function headRun(sql: SqlStorage, seq: number, said: string): void {
   );
 }
 
+/** One start: the hook's, for one of its runs. */
+interface PushHooksStartRef {
+  readonly hook: string;
+  readonly run: number;
+}
+
 /** How many agents `hook` asked to start since `since`. */
 function startsSince(sql: SqlStorage, hook: string, since: number): number {
   return sql
@@ -256,46 +270,99 @@ function startsSince(sql: SqlStorage, hook: string, since: number): number {
     .one().n;
 }
 
-/** A start asked for, in the transaction that records its run. Drops what's past a day. */
-function insertStart(
+/** How many times `hook` asked an agent to look now in the hour before `now`. */
+function wakesLately(sql: SqlStorage, hook: string, now: number): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM push_hook_wakes WHERE hook = ? AND at > ?",
+      hook,
+      now - HOUR_MS,
+    )
+    .one().n;
+}
+
+/** `hook`'s run asks `agents` to look now, in the transaction that tells them. Drops its past an hour. */
+function insertWakes(
   sql: SqlStorage,
-  start: {
-    readonly key: string;
-    readonly run: number;
-    readonly hook: string;
-    readonly agent: string;
-  },
+  hook: string,
+  run: number,
+  agents: readonly number[],
   now: number,
 ): void {
-  sql.exec("DELETE FROM push_hook_starts WHERE at < ?", now - DAY_MS);
   sql.exec(
-    "INSERT OR IGNORE INTO push_hook_starts (key, run, hook, agent, at) VALUES (?, ?, ?, ?, ?)",
-    start.key,
-    start.run,
+    "DELETE FROM push_hook_wakes WHERE hook = ? AND at <= ?",
+    hook,
+    now - HOUR_MS,
+  );
+  if (agents.length === 0) return;
+  sql.exec(
+    "INSERT INTO push_hook_wakes (hook, at, run, agent) SELECT ?, ?, ?, value FROM json_each(?)",
+    hook,
+    now,
+    run,
+    JSON.stringify(agents),
+  );
+}
+
+/** A start asked for, in the transaction that records its run. Drops the hook's past a day. */
+function insertStart(
+  sql: SqlStorage,
+  start: PushHooksStartRef & { readonly agent: string },
+  now: number,
+): void {
+  sql.exec(
+    "DELETE FROM push_hook_starts WHERE hook = ? AND at < ?",
     start.hook,
+    now - DAY_MS,
+  );
+  sql.exec(
+    "INSERT INTO push_hook_starts (hook, run, agent, at) VALUES (?, ?, ?, ?)",
+    start.hook,
+    start.run,
     start.agent,
     now,
   );
 }
 
 /** The agent a start picked from its event (a StartPick), once it's known: what its answer names. */
-function setStartAgent(sql: SqlStorage, key: string, agent: string): void {
-  sql.exec("UPDATE push_hook_starts SET agent = ? WHERE key = ?", agent, key);
+function setStartAgent(
+  sql: SqlStorage,
+  start: PushHooksStartRef,
+  agent: string,
+): void {
+  sql.exec(
+    "UPDATE push_hook_starts SET agent = ? WHERE hook = ? AND run = ?",
+    agent,
+    start.hook,
+    start.run,
+  );
 }
 
-/** auth's answer to a start, taken once: the start, the first time; undefined after, or for none. */
+/** The answer to run `run`'s start, taken once: its agent the first time; undefined after, or for none. */
 function answerStart(
   sql: SqlStorage,
-  key: string,
+  run: number,
   now: number,
-): { readonly run: number; readonly agent: string } | undefined {
+): string | undefined {
   return sql
-    .exec<{ run: number; agent: string }>(
-      "UPDATE push_hook_starts SET answered = ? WHERE key = ? AND answered IS NULL RETURNING run, agent",
+    .exec<{ agent: string }>(
+      `UPDATE push_hook_starts SET answered = ?
+       WHERE hook = (SELECT hook FROM push_hook_runs WHERE seq = ?) AND run = ? AND answered IS NULL
+       RETURNING agent`,
       now,
-      key,
+      run,
+      run,
     )
-    .toArray()[0];
+    .toArray()[0]?.agent;
+}
+
+/**
+ * What a hook's hour is counted by, past its time, whichever hook's: one register.ts no longer has
+ * drops none of its own. At most a day of starts and an hour of wakes for each.
+ */
+function dropStale(sql: SqlStorage, now: number): void {
+  sql.exec("DELETE FROM push_hook_starts WHERE at < ?", now - DAY_MS);
+  sql.exec("DELETE FROM push_hook_wakes WHERE at <= ?", now - HOUR_MS);
 }
 
 type RunDbRow = {
@@ -369,105 +436,151 @@ function countRegistering(sql: SqlStorage, now: number): void {
   sql.exec("DELETE FROM push_hook_registering WHERE day < ?", day - 7);
 }
 
-const PUSHED_KEPT_MS = 7 * DAY_MS;
-
-/** The hooks whose reaction to `event` was already taken. */
-function selectPushedApplied(sql: SqlStorage, event: string): Set<string> {
-  return new Set(
-    sql
-      .exec<{ hook: string }>(
-        "SELECT hook FROM push_hook_pushed WHERE event = ?",
-        event,
-      )
-      .toArray()
-      .map((r) => r.hook),
-  );
-}
-
-/**
- * Take `hook`'s reaction to `event` for applying, in the caller's transaction: true the first time,
- * false for a retry that comes after it. Drops what's past a week.
- */
-function takePushed(
-  sql: SqlStorage,
-  event: string,
-  hook: string,
-  now: number,
-): boolean {
-  const taken = sql
-    .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM push_hook_pushed WHERE event = ? AND hook = ?",
-      event,
-      hook,
-    )
-    .one().n;
-  if (taken > 0) return false;
-  sql.exec(
-    "INSERT INTO push_hook_pushed (event, hook, at) VALUES (?, ?, ?)",
-    event,
-    hook,
-    now,
-  );
-  sql.exec("DELETE FROM push_hook_pushed WHERE at < ?", now - PUSHED_KEPT_MS);
-  return true;
-}
-
-/** What has been done about one cause: by a hook, and the commits among it by every hook. */
-interface Spent {
+/** What has been done about one cause lately: by a hook, and the commits among it by every hook. */
+interface PushHooksSpent {
   readonly effects: number;
   readonly commits: number;
   readonly everyCommit: number;
 }
 
-function selectSpent(sql: SqlStorage, cause: string, hook: string): Spent {
-  return sql
-    .exec<{ effects: number; commits: number; everyCommit: number }>(
-      `SELECT coalesce(sum(CASE WHEN hook = ?2 THEN effects END), 0) AS effects,
-              coalesce(sum(CASE WHEN hook = ?2 THEN commits END), 0) AS commits,
-              coalesce(sum(commits), 0) AS everyCommit
-       FROM push_hook_spent WHERE cause = ?1`,
-      cause,
-      hook,
-    )
-    .one();
-}
-
-/** Keep it, in the transaction that does it. Drops what's past a week. */
-function putSpent(
+/** What's been done about `cause` today and yesterday (UTC). */
+function selectSpent(
   sql: SqlStorage,
   cause: string,
   hook: string,
-  spent: Pick<Spent, "effects" | "commits">,
+  now: number,
+): PushHooksSpent {
+  const rows = sql
+    .exec<{ hook: string; effects: number; commits: number }>(
+      "SELECT hook, effects, commits FROM push_hook_spent WHERE day IN (?, ?) AND cause = ?",
+      dayOf(now),
+      dayOf(now) - 1,
+      cause,
+    )
+    .toArray();
+  const total = (of: readonly { effects: number; commits: number }[]) => ({
+    effects: of.reduce((n, r) => n + r.effects, 0),
+    commits: of.reduce((n, r) => n + r.commits, 0),
+  });
+  return {
+    ...total(rows.filter((r) => r.hook === hook)),
+    everyCommit: total(rows).commits,
+  };
+}
+
+/** Add to it, in the transaction that queues it. Drops what's before yesterday. */
+function addSpent(
+  sql: SqlStorage,
+  cause: string,
+  hook: string,
+  more: Pick<PushHooksSpent, "effects" | "commits">,
   now: number,
 ): void {
   sql.exec(
-    `INSERT INTO push_hook_spent (cause, hook, effects, commits, at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (cause, hook) DO UPDATE SET effects = excluded.effects, commits = excluded.commits,
-       at = excluded.at`,
+    `INSERT INTO push_hook_spent (day, cause, hook, effects, commits) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (day, cause, hook) DO UPDATE SET effects = effects + excluded.effects,
+       commits = commits + excluded.commits`,
+    dayOf(now),
     cause,
     hook,
-    spent.effects,
-    spent.commits,
-    now,
+    more.effects,
+    more.commits,
   );
-  sql.exec("DELETE FROM push_hook_spent WHERE at < ?", now - PUSHED_KEPT_MS);
+  sql.exec("DELETE FROM push_hook_spent WHERE day < ?", dayOf(now) - 1);
 }
 
+/** One schedule hook's row: when it's next due, and its last run. */
+interface PushHooksPlanned {
+  readonly hook: string;
+  readonly every: Schedule["every"];
+  readonly at: string;
+  readonly due: number;
+  readonly last_due: number | null;
+  readonly last_run: number | null;
+  readonly last_at: number | null;
+  readonly last_outcome: string | null;
+}
+
+/** Every schedule hook, earliest due first: a whole table of at most MAX_MATCHERS rows. */
+function selectSchedules(sql: SqlStorage): PushHooksPlanned[] {
+  return sql
+    .exec<PushHooksPlanned & Record<string, string | number | null>>(
+      "SELECT hook, every, at, due, last_due, last_run, last_at, last_outcome FROM push_hook_schedules",
+    )
+    .toArray()
+    .toSorted((a, b) =>
+      a.due === b.due ? (a.hook < b.hook ? -1 : 1) : a.due - b.due,
+    );
+}
+
+function insertSchedule(
+  sql: SqlStorage,
+  hook: string,
+  schedule: Schedule,
+  due: number,
+): void {
+  sql.exec(
+    "INSERT INTO push_hook_schedules (hook, every, at, due) VALUES (?, ?, ?, ?)",
+    hook,
+    schedule.every,
+    schedule.at,
+    due,
+  );
+}
+
+function deleteSchedule(sql: SqlStorage, hook: string): void {
+  sql.exec("DELETE FROM push_hook_schedules WHERE hook = ?", hook);
+}
+
+function setScheduleDue(sql: SqlStorage, hook: string, due: number): void {
+  sql.exec("UPDATE push_hook_schedules SET due = ? WHERE hook = ?", due, hook);
+}
+
+/** A schedule hook's last run: the time it was due, and how it went. */
+function setScheduleRun(
+  sql: SqlStorage,
+  hook: string,
+  last: {
+    readonly due: number;
+    readonly run: number;
+    readonly at: number;
+    readonly outcome: Run["outcome"];
+  },
+): void {
+  sql.exec(
+    `UPDATE push_hook_schedules SET last_due = ?, last_run = ?, last_at = ?, last_outcome = ?
+     WHERE hook = ?`,
+    last.due,
+    last.run,
+    last.at,
+    last.outcome,
+    hook,
+  );
+}
+
+export type { PushHooksSpent as Spent };
 export {
+  selectSchedules,
+  insertSchedule,
+  deleteSchedule,
+  setScheduleDue,
+  setScheduleRun,
   answerStart,
   insertStart,
+  insertWakes,
+  wakesLately,
   setStartAgent,
   noteRun,
   headRun,
   startsSince,
   countRegistering,
-  putSpent,
-  selectPushedApplied,
+  addSpent,
+  dropStale,
   selectSpent,
-  takePushed,
   failRun,
   insertRuns,
-  lastOutcome,
+  selectLastOutcomes,
+  selectCode,
   pushhooksMigrations as migrations,
   RUNS_PAGE_MAX,
   selectLanding,

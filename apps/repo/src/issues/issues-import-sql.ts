@@ -393,6 +393,23 @@ function updateWalk(
     .toArray();
 }
 
+/** The commit the import now reads from, and the file's commit it stands at. */
+function updateTip(
+  sql: SqlStorage,
+  number: number,
+  walked: string,
+  tip: string,
+): void {
+  sql
+    .exec(
+      "UPDATE issue_imports SET walked = ?, tip = ? WHERE number = ? RETURNING number",
+      walked,
+      tip,
+      number,
+    )
+    .toArray();
+}
+
 /**
  * A version the walk kept, exempt from the restore window's sweep (its `kept_until` never comes): the
  * text before another's change is the record of who wrote what, so it lasts as the issue does. Only
@@ -426,6 +443,54 @@ function updateBody(
     .toArray();
 }
 
+/** Whether an imported issue was closed or reopened on githost, beyond what the import brought. */
+function turnedSince(sql: SqlStorage, number: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM issue_events e WHERE e.number = ?1 AND e.event IN ('closed', 'reopened') " +
+          "AND NOT EXISTS (SELECT 1 FROM issue_import_credits c WHERE c.number = ?1 AND c.part = 'event/' || e.event_id) LIMIT 1",
+        number,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** An issue's live comments whose text names a Markdown file. */
+function selectLinking(
+  sql: SqlStorage,
+  number: number,
+): { readonly id: number; readonly body: string }[] {
+  return sql
+    .exec<{ id: number; body: string }>(
+      "SELECT comment_id AS id, body FROM issue_comments WHERE number = ? " +
+        "AND deleted_at IS NULL AND instr(body, '.md') > 0 ORDER BY comment_id",
+      number,
+    )
+    .toArray();
+}
+
+/** A comment's text with its links rewritten: not an edit of its author's, so its time stands. */
+function updateCommentBody(sql: SqlStorage, id: number, body: string): void {
+  sql
+    .exec(
+      "UPDATE issue_comments SET body = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      body,
+      id,
+    )
+    .toArray();
+}
+
+/** The issue file an imported issue came from; undefined for an issue that never was one. */
+function selectPath(sql: SqlStorage, number: number): string | undefined {
+  return sql
+    .exec<{ path: string }>(
+      "SELECT path FROM issue_imports WHERE number = ?",
+      number,
+    )
+    .toArray()[0]?.path;
+}
+
 export type {
   ImportCredit as Credit,
   ImportedIssue,
@@ -445,9 +510,14 @@ export {
   recredit,
   selectCredits,
   selectStoredCredits,
+  selectLinking,
+  selectPath,
   selectPathNumber,
   selectWalk,
   setClosedBy,
+  turnedSince,
   updateBody,
+  updateCommentBody,
+  updateTip,
   updateWalk,
 };

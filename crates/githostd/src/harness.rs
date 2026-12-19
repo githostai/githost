@@ -288,6 +288,24 @@ pub(crate) fn run_as(
     Ok((status.code().unwrap_or(-1), text(&out), text(&err)))
 }
 
+/// Where Claude Code's daemon writes its lock: in its own folder, `CLAUDE_CONFIG_DIR` when that's
+/// set (in the sessions' environment, else githostd's own), else `~/.claude`. Read from anywhere
+/// else it's another Claude Code's daemon, which githostd must never stop: the tests' fake runs
+/// beside a real one, and reading `~/.claude` there once killed the real one's session.
+fn daemon_lock(env: &[(String, String)]) -> Option<std::path::PathBuf> {
+    let var = |k: &str| {
+        env.iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var(k).ok())
+            .filter(|v| !v.is_empty())
+    };
+    let dir = var("CLAUDE_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| var("HOME").map(|h| std::path::Path::new(&h).join(".claude")))?;
+    Some(dir.join("daemon.lock"))
+}
+
 /// How long a finished child's pipes are read for: a process it left running may hold them open.
 const PIPES_AFTER_EXIT: Duration = Duration::from_secs(3);
 
@@ -517,15 +535,10 @@ impl Claude {
     /// without them, but only while no session runs under it, since stopping it stops them all:
     /// otherwise the launch fails, saying why.
     fn daemon_without_caps(&self, env: &[(String, String)]) -> Res<()> {
-        let Some(home) = env
-            .iter()
-            .find(|(k, _)| k == "HOME")
-            .map(|(_, v)| std::path::PathBuf::from(v))
-            .or_else(|| std::env::var_os("HOME").map(Into::into))
-        else {
+        let Some(lock) = daemon_lock(env) else {
             return Ok(());
         };
-        let Some(pid) = std::fs::read(home.join(".claude").join("daemon.lock"))
+        let Some(pid) = std::fs::read(lock)
             .ok()
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
             .and_then(|v| v["pid"].as_i64())
@@ -673,7 +686,7 @@ const BUDGET_EXCEEDED: &str = "budget_exceeded_error";
 /// How the conversation's last turn ended, when it ended without an answer.
 #[derive(Debug, PartialEq)]
 pub(crate) struct TurnEnd {
-    /// Why, in githost's causes: `budget-spent`, `limit`, `provider-away`, `credential` or
+    /// Why, in githost's causes: `budget`, `limit`, `provider-away`, `credential` or
     /// `turn-refused`.
     pub cause: Cause,
     /// What the harness said, for people (at most 200 characters).
@@ -698,13 +711,6 @@ impl TurnEnd {
     /// githost, which a session with a timeout of 0 may never get.
     pub fn comes_back(&self) -> bool {
         self.until.is_some() || self.cause == Cause::BudgetSpent
-    }
-
-    /// When githost is to wake it from a limit, said at `now` (both epoch ms). A reset gone by
-    /// (it passed as the session was put to sleep, or while githost was away) is a minute from now:
-    /// githost schedules no wake for a time that has passed.
-    pub fn wakes_at(&self, now: i64) -> Option<i64> {
-        self.until.map(|u| u.max(now + 60_000))
     }
 
     /// Whether githost's gateway refused the call, rather than its plugin, which answers in githost's
@@ -778,6 +784,36 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
         .or_else(|| usage.then(|| (crate::util::now() + LIMIT_WAIT_SECS) * 1000))
         .filter(|_| cause == Cause::Limit);
     Some(TurnEnd { cause, text, until })
+}
+
+/// Whether the conversation's last turn was under way when its process went: its last record said is
+/// a prompt or a tool's result the model hadn't answered, or the model asking for a tool. Read only
+/// where nothing ran it to its end, as when the machine stopped under it. One that ended, with an
+/// answer or without (`turn_end`), or was interrupted, wasn't; nor was a command a person ran at the
+/// terminal. A model cut off in the middle of plain text reads as ended: Claude Code writes no sign
+/// of a turn's end on every answer, so only a turn that certainly had more to do counts, and an
+/// agent at rest is never woken for one it had finished.
+pub(crate) fn mid_turn(conversation: &Path) -> bool {
+    let Some(last) = last_records(conversation).into_iter().find(is_said) else {
+        return false;
+    };
+    if last["isApiErrorMessage"] == json!(true) || last["isMeta"] == json!(true) {
+        return false;
+    }
+    let content = &last["message"]["content"];
+    let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
+    let text = content
+        .as_str()
+        .or_else(|| blocks.first().and_then(|b| b["text"].as_str()))
+        .unwrap_or_default();
+    match last["type"].as_str() {
+        Some("user") => !text.starts_with("[Request interrupted"),
+        Some("assistant") => {
+            last["message"]["stop_reason"] == json!("tool_use")
+                || blocks.iter().any(|b| b["type"] == json!("tool_use"))
+        }
+        _ => false,
+    }
 }
 
 /// What the conversation's newest answer really ran on.
@@ -920,6 +956,26 @@ mod tests {
     }
 
     #[test]
+    fn the_daemon_looked_at_is_the_one_in_claude_codes_own_folder() {
+        let e = |kv: &[(&str, &str)]| -> Vec<(String, String)> {
+            kv.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        assert_eq!(
+            daemon_lock(&e(&[("HOME", "/h"), ("CLAUDE_CONFIG_DIR", "/t/claude")])),
+            Some("/t/claude/daemon.lock".into())
+        );
+        assert_eq!(
+            daemon_lock(&e(&[("HOME", "/h"), ("CLAUDE_CONFIG_DIR", "")]))
+                .filter(|_| std::env::var("CLAUDE_CONFIG_DIR").is_err()),
+            std::env::var("CLAUDE_CONFIG_DIR")
+                .is_err()
+                .then(|| "/h/.claude/daemon.lock".into())
+        );
+    }
+
+    #[test]
     fn why_a_session_has_no_link_is_said_in_githostds_own_words() {
         assert_eq!(remote_problem("hello\nnothing here"), None);
         assert_eq!(
@@ -984,6 +1040,38 @@ mod tests {
         // Out of a turn, but read as still working: left for a while, not for good.
         assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120));
         assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120));
+    }
+
+    #[test]
+    fn a_turn_is_under_way_only_while_the_model_or_a_tool_had_more_to_do() {
+        let p = std::env::temp_dir().join(format!("githostd-mid-{}.jsonl", std::process::id()));
+        let at = |lines: &[&str]| {
+            std::fs::write(&p, lines.join("\n")).unwrap();
+            mid_turn(&p)
+        };
+        let prompt = r#"{"type":"user","message":{"content":"go"}}"#;
+        let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}],"stop_reason":null}}"#;
+        let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#;
+        let answer = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}"#;
+        let plain = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"done"}],"stop_reason":null}}"#;
+        let after = r#"{"type":"system","subtype":"turn_duration"}"#;
+        let failed = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"API Error: 529"}]},"isApiErrorMessage":true,"apiErrorStatus":529}"#;
+        let stopped = r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#;
+        let command = r#"{"type":"user","isMeta":true,"message":{"content":"<local-command-stdout></local-command-stdout>"}}"#;
+        // Told something, a tool running, or its result not yet answered: under way.
+        assert!(at(&[prompt]));
+        assert!(at(&[prompt, tool]));
+        assert!(at(&[prompt, tool, result]));
+        // Answered, with or without Claude Code saying the turn ended, and whatever it notes after.
+        assert!(!at(&[prompt, tool, result, answer, after]));
+        assert!(!at(&[prompt, plain]));
+        // Ended without an answer, interrupted, or a person's own command: not under way.
+        assert!(!at(&[prompt, failed]));
+        assert!(!at(&[prompt, tool, stopped]));
+        assert!(!at(&[prompt, answer, command]));
+        // No conversation at all.
+        assert!(!at(&[]));
+        std::fs::remove_file(&p).ok();
     }
 
     #[test]
@@ -1114,13 +1202,6 @@ mod tests {
         assert!(end(Cause::Limit, Some(1)).comes_back());
         assert!(!end(Cause::Limit, None).comes_back());
         assert!(!end(Cause::ProviderAway, None).comes_back());
-        // A reset still ahead is when it's woken; one gone by, a minute from now.
-        assert_eq!(
-            end(Cause::Limit, Some(900_000)).wakes_at(1_000),
-            Some(900_000)
-        );
-        assert_eq!(end(Cause::Limit, Some(500)).wakes_at(1_000), Some(61_000));
-        assert_eq!(end(Cause::Limit, None).wakes_at(1_000), None);
         let _ = std::fs::remove_file(&p);
     }
 }

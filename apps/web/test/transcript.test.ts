@@ -2,7 +2,14 @@
 // row in place, acts placed after the line they followed, and which acts are this session's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { anchor, ownAct, parse } from "../src/lib/transcript.ts";
+import {
+  deliveryOf,
+  HOLD_BYTES,
+  holds,
+  ownAct,
+  parse,
+  placeActs,
+} from "../src/lib/transcript.ts";
 
 const T0 = Date.UTC(2026, 11, 14, 9, 0);
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -128,16 +135,39 @@ void test("a scoped agent's session page matches with its login's slash encoded 
   assert.equal(ownAct(at(30), `https://h.example${mine}`, s), true);
 });
 
-void test("an act follows the last line at or before it: a push in a tool follows the tool", () => {
+void test("an act follows the last row at or before it: a push in a tool follows the tool", () => {
   const { rows } = parse(jsonl + "\n");
-  const act = {
-    at: at(3),
-    verb: "pushed to",
-    what: "fold in acme/atlas",
-    href: "/",
-    icon: "git-commit" as const,
+  const act = { at: at(3) };
+  const { first, after } = placeActs(rows, [act], { since: null, more: false });
+  assert.deepEqual(first, []);
+  assert.deepEqual(
+    [...after].map(([r, acts]) => [r.n, acts]),
+    [[3, [act]]],
+  );
+});
+
+void test("an act shows on one page: past the last row it waits for the next, which takes it up from there", () => {
+  const { rows } = parse(jsonl + "\n");
+  const early = { at: T0 - 60_000 };
+  const late = { at: at(600) };
+  const placed = (since: number | null, more: boolean) => {
+    const { first, after } = placeActs(rows, [late, early], { since, more });
+    return [first, [...after.values()].flat()];
   };
-  assert.deepEqual([...anchor(rows, [act]).keys()], [3]);
+  // More to read: the late one waits, and the early one was the page before's.
+  assert.deepEqual(placed(null, true), [[], []]);
+  // The last page: the late one ends it.
+  assert.deepEqual(placed(null, false), [[], [late]]);
+  // Going on from a page whose last row came before the early one: it's first here.
+  assert.deepEqual(placed(T0 - 120_000, false), [[early], [late]]);
+  assert.deepEqual(placed(T0 - 30_000, false), [[], [late]]);
+});
+
+void test("a page holds HOLD_BYTES from where it starts, wherever that is", () => {
+  assert.equal(holds(0, HOLD_BYTES - 1), true);
+  assert.equal(holds(0, HOLD_BYTES), false);
+  assert.equal(holds(HOLD_BYTES, HOLD_BYTES), true);
+  assert.equal(holds(HOLD_BYTES, 2 * HOLD_BYTES), false);
 });
 
 /** What githostd adds after a brief (crates/githostd/src/runner.rs, `plan_behind`). */
@@ -223,6 +253,16 @@ void test("a command its person typed with ! is shown, and that its output isn't
     texts("<local-command-stderr>heron</local-command-stderr>"),
     [],
   );
+});
+
+void test("a delivery's messages keep their sender and words, dated or under a heading", () => {
+  const d = deliveryOf(
+    "githost delivery 0a1b: 2 messages for you.\n- Message from ana (your person), sent just now (Dec 18, 3:19 PM UTC):\n  > Go.\nWhile you were away (some of this may be settled by now: check before acting on it):\n- Message from acme/bo (agent) (meant for acme/wren, now retired, so it comes to you), sent 6 hours ago (Dec 18, 9:14 AM UTC):\n  > Hold.",
+  );
+  assert.deepEqual(d?.parts, [
+    { kind: "message", from: "ana", who: "your person", text: "Go." },
+    { kind: "message", from: "acme/bo", who: "agent", text: "Hold." },
+  ]);
 });
 
 void test("the conversation: the brief without the runner's instructions, deliveries by who sent them, no machinery", () => {

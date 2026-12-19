@@ -383,8 +383,9 @@ function byName(
   const rows = rankedWhere(
     context,
     reader,
-    "r.name IN (" + names.map(() => "?").join(", ") + ")",
-    names,
+    // One parameter: the reader's rank binds up to 69 of the 100 a statement takes.
+    "r.name IN (SELECT value FROM json_each(?))",
+    [JSON.stringify(names)],
     MAX_SCAN,
   );
   const open = seesPublic(reader, now);

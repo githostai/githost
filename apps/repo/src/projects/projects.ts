@@ -358,6 +358,17 @@ interface ItemPatch {
   readonly position: { readonly after: number | null } | null;
   /** githost's web alone: the item's `updatedAt` as the caller last read it; another is a 409. */
   readonly expect: number | null;
+  /**
+   * githost's web alone (a drop in another person's lane): who its issue or pull request is
+   * assigned to, changed there as the caller, so its Repo decides whether they may.
+   */
+  readonly assignees?: AssigneesChange | undefined;
+}
+
+/** People put on an issue and taken off it, by account id. */
+interface AssigneesChange {
+  readonly add: readonly number[];
+  readonly remove: readonly number[];
 }
 
 /** POST /archive: items archived, or brought back, in one write (at most MAX_PAGE). */
@@ -389,6 +400,8 @@ interface ItemMove {
 interface ItemBefore {
   readonly values: readonly ValueSet[];
   readonly after: number | null;
+  /** Who it was assigned to, when the write changed that. */
+  readonly assignees?: readonly ProjectPerson[] | undefined;
 }
 
 /** POST /items: an issue or pull request, by its repository and number, as the front resolved them. */
@@ -515,12 +528,13 @@ interface ItemConvert {
   readonly repo: string;
 }
 
-/** GitHub's built-in workflows that set an item's Status (ProjectV2Workflow), by what sets them off. */
+/** GitHub's built-in workflows on an item's Status (ProjectV2Workflow), by what sets them off; the last, by what it does. */
 type WorkflowKind =
   | "item_added"
   | "item_reopened"
   | "item_closed"
-  | "pull_request_merged";
+  | "pull_request_merged"
+  | "issue_auto_close";
 
 /**
  * Each workflow as GitHub has it: its number and name, on or off by default, and the Status option
@@ -559,6 +573,14 @@ const WORKFLOWS: readonly {
     number: 4,
     name: "Pull request merged",
     enabled: true,
+    status: "Done",
+  },
+  // The one that runs the other way: its Status option is what sets it off, and it closes the issue.
+  {
+    kind: "issue_auto_close",
+    number: 5,
+    name: "Auto-close issue",
+    enabled: false,
     status: "Done",
   },
 ];
@@ -720,6 +742,87 @@ type Insights = Framed & {
   readonly values: readonly (readonly number[])[];
   /** X values or groups past MAX_CHART_KEYS, left out. */
   readonly more: { readonly x: number; readonly groups: number };
+  readonly total: number;
+  /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
+  readonly unread: number;
+  readonly filterErrors: readonly FilterError[];
+};
+
+/**
+ * An item's state as GitHub's burn-up counts it, never its Status: open (a draft is), completed
+ * (an issue closed as completed, or a pull request merged), not planned (closed as not planned, or as
+ * a duplicate), or closed (a pull request closed unmerged).
+ */
+type ItemState = "open" | "completed" | "not_planned" | "closed";
+
+const ITEM_STATES: readonly ItemState[] = [
+  "open",
+  "completed",
+  "not_planned",
+  "closed",
+];
+
+/** An item's state from what it holds. */
+function itemStateOf(c: StoredContent): ItemState {
+  if (c.type === "DraftIssue" || c.facts.state === "open") return "open";
+  if (c.facts.isPull) return c.facts.merged ? "completed" : "closed";
+  return c.facts.stateReason === "not_planned" ||
+    c.facts.stateReason === "duplicate"
+    ? "not_planned"
+    : "completed";
+}
+
+/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, and everything). */
+const BURNUP_RANGES = ["2w", "1m", "3m", "max"] as const;
+type BurnupRange = (typeof BURNUP_RANGES)[number];
+
+/** GET /insights/burnup. */
+interface BurnupQuery {
+  readonly range: BurnupRange;
+  /** A view's filter; null: none. */
+  readonly filter: string | null;
+}
+
+/** The items in each state at the end of one day (or week): those added by then, not since archived or deleted. */
+interface BurnupPoint {
+  readonly at: number;
+  readonly open: number;
+  readonly completed: number;
+  readonly notPlanned: number;
+  readonly closed: number;
+}
+
+/**
+ * The most state changes one burn-up reads, newest first. Past it, the chart starts at the oldest
+ * change read (`cut`), since before it a state would be a guess.
+ */
+const MAX_STATE_ROWS = 5_000;
+
+/** A range past this many days draws a point a week, not a day. */
+const BURNUP_DAILY_DAYS = 120;
+
+type Burnup = Framed & {
+  readonly role: ProjectRole;
+  readonly range: BurnupRange;
+  /** The saved charts, for the list beside it. */
+  readonly charts: readonly ChartVal[];
+  /** Its points' spacing. */
+  readonly step: "day" | "week";
+  /** Oldest first, the last at `to`. */
+  readonly points: readonly BurnupPoint[];
+  readonly from: number;
+  readonly to: number;
+  /**
+   * When the Project began keeping each change (migration 0018). Before it, an item is open from
+   * when it was added and closed from when it closed: a reopen and close then aren't seen. Null:
+   * kept from the Project's start.
+   */
+  readonly historyFrom: number | null;
+  /** Its items' past is still being seeded (soon after historyFrom): no points yet, rather than a short past. */
+  readonly reading: boolean;
+  /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
+  readonly cut: number | null;
+  /** The filter's items now, the counts' last point. */
   readonly total: number;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
   readonly unread: number;
@@ -1371,8 +1474,23 @@ interface FieldUse {
 /** GET /fields/:id/use's answer, a writer's. */
 type FramedFieldUse = FramedField & FieldUse;
 type FramedItem = Framed & { readonly item: ItemVal };
-/** A write's answer: the item now, and what it changed as it was (ItemBefore). */
-type ChangedItem = FramedItem & { readonly before: ItemBefore };
+/**
+ * What "Auto-close issue" did with a Status write: closed the issue; left it open, as whoever set the
+ * Status may not close it in its repository; or couldn't tell, as the repository didn't answer.
+ */
+type AutoClose = "closed" | "refused" | "failed";
+/** The Repo's answer to an item's Status (PUT /project-items/:n/:projectId). */
+interface StatusTold {
+  readonly autoClose: AutoClose | null;
+}
+/**
+ * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
+ * null when it had nothing to do (off, another Status, a pull request, an issue closed already).
+ */
+type ChangedItem = FramedItem & {
+  readonly before: ItemBefore;
+  readonly autoClose: AutoClose | null;
+};
 type FramedItems = Framed & { readonly page: Page<ItemVal> };
 /**
  * GET /views/:n/items's answer: the page, with the view it's of and every view (≤ MAX_VIEWS), so
@@ -1433,6 +1551,8 @@ interface ProjectAccess {
 }
 
 export type {
+  AutoClose,
+  StatusTold,
   AutoAddPatch,
   AutoAddSave,
   AutoAddVal,
@@ -1498,6 +1618,11 @@ export type {
   ChartSave,
   ChartVal,
   Insights,
+  ItemState,
+  BurnupRange,
+  BurnupQuery,
+  BurnupPoint,
+  Burnup,
   InsightsQuery,
   ProjectCopy,
   ProjectTemplate,
@@ -1534,6 +1659,7 @@ export type {
   ItemContent,
   StandingAnswer,
   StoredContent,
+  AssigneesChange,
   ItemBefore,
   ItemMove,
   NamedSet,
@@ -1559,6 +1685,11 @@ export type {
 };
 export {
   MAX_COPIED_ITEMS,
+  ITEM_STATES,
+  itemStateOf,
+  BURNUP_RANGES,
+  MAX_STATE_ROWS,
+  BURNUP_DAILY_DAYS,
   tooLarge,
   WORKFLOWS,
   ARCHIVE_EVERY,

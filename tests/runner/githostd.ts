@@ -24,6 +24,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -400,8 +401,6 @@ async function main(): Promise<void> {
     report_secs: 5,
     min_free_bytes: 0,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
-    // githost's plugin, as the person's config names it: the fake takes deliveries as it does.
-    plugin_dir: join(root, "plugins", "githost"),
     // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
     permission_mode: "auto",
   });
@@ -513,6 +512,28 @@ async function main(): Promise<void> {
     },
   );
 
+  await check(
+    "the session runs with the plugin githostd carries, with nothing set for it",
+    () => {
+      const rows = JSON.parse(
+        readFileSync(join(home, "claude", "fake", "roster.json"), "utf8"),
+      ) as { flags: { pluginDir?: string } }[];
+      const given = rows[0]?.flags.pluginDir ?? "";
+      must(
+        given.startsWith(join(realpathSync(home), "plugin")) ||
+          given.startsWith(join(home, "plugin")),
+        `the session's plugin folder is ${given}`,
+      );
+      for (const f of [".claude-plugin/plugin.json", "hooks/register.ts"])
+        must(
+          readFileSync(join(given, f), "utf8") ===
+            readFileSync(join(root, "plugins", "githost", f), "utf8"),
+          `${f} isn't githost's plugin's`,
+        );
+      return Promise.resolve();
+    },
+  );
+
   // The runner's own view of itself, with its credential (MECHANISMS.md §8).
   const runnerToken = readFileSync(join(home, "runner-token"), "utf8").trim();
   interface RunnerView {
@@ -523,6 +544,13 @@ async function main(): Promise<void> {
   }
   const runnerView = async (): Promise<RunnerView> =>
     ok<RunnerView>("GET", "/api/runner", runnerToken);
+  /** Whether its owner's list of computers has it online, which the Account answers by itself. */
+  const listedOnline = async (): Promise<boolean | undefined> =>
+    (
+      await ok<{
+        runners: readonly { readonly id: string; readonly online: boolean }[];
+      }>("GET", "/api/v3/user/runners", person.token)
+    ).runners.find((r) => r.id === runner.id)?.online;
 
   await check(
     "conditions: the computer's page says githostd uses acceptEdits in place of the auto it was set to",
@@ -544,6 +572,7 @@ async function main(): Promise<void> {
       must(v.online, `online is ${String(v.online)}`);
       must(v.asked_at === null, `it took over HTTP at ${String(v.asked_at)}`);
       must(v.left_at === null, `it left at ${String(v.left_at)}`);
+      must((await listedOnline()) === true, "its owner's list has it offline");
     },
   );
 
@@ -1004,14 +1033,61 @@ async function main(): Promise<void> {
   let secondSession = "";
 
   await check(
+    "where it runs: an agent its person made has their computer, says what it lacks for githost, and changes back",
+    async () => {
+      const choose = (place: string | null) =>
+        call<{ runs_on: unknown; runs_on_now: { place: string } | null }>(
+          "PATCH",
+          `/api/v3/user/agents/${encodeURIComponent(second.login)}`,
+          person.token,
+          { runs_on: place === null ? null : { place } },
+        );
+      const page = async (): Promise<string> =>
+        (
+          await fetch(new URL(`/agents/${second.login}?tab=sessions`, BASE), {
+            headers: { cookie: `githost_session=${webSession}` },
+          })
+        ).text();
+      must(
+        (await page()).includes("Runs on your computers"),
+        "its page doesn't say it runs on your computers",
+      );
+      const cloud = await choose("githost");
+      must(
+        cloud.status === 200 && cloud.json.runs_on_now?.place === "githost",
+        `choosing githost: ${String(cloud.status)} ${cloud.text}`,
+      );
+      // No Claude credential is kept here, so a start on githost is refused, never sent to the computer.
+      const refused = await call("POST", secondPath, person.token, {
+        message: "Nowhere to go.",
+      });
+      must(
+        refused.status === 422,
+        `a start on githost with no credential: ${String(refused.status)}`,
+      );
+      const back = await choose("computer-or-githost");
+      must(back.status === 200, `choosing both: ${String(back.status)}`);
+    },
+  );
+
+  await check(
     "leave: refused while githostd runs with the same folder, and nothing changes",
     async () => {
-      const s = await ok<Session>("POST", secondPath, person.token, {
-        runner: runner.id,
-        repos: [repo.full_name],
-        message: "Leave something behind.",
-      });
+      // No runner named: it goes where it's chosen to run, the computer, which is on and has room.
+      const s = await ok<Session & { place: string; waits: string | null }>(
+        "POST",
+        secondPath,
+        person.token,
+        {
+          repos: [repo.full_name],
+          message: "Leave something behind.",
+        },
+      );
       secondSession = s.id;
+      must(
+        s.place === "computer" && s.waits === null,
+        `placed on ${s.place}, waiting for ${String(s.waits)}`,
+      );
       await until("running", 120, async () =>
         (await ok<Sessions>("GET", secondPath, person.token)).sessions[0]
           ?.state === "running"
@@ -1043,9 +1119,18 @@ async function main(): Promise<void> {
   );
 
   await check(
-    "leave: the session ended with its work saved, the computer removed itself, and what githostd put here is gone",
+    "offline: githostd stopped, and its owner's list says so at once, though it called a moment ago",
     async () => {
       await stopGroup(current);
+      await until("offline in the list", 15, async () =>
+        (await listedOnline()) === false ? true : undefined,
+      );
+    },
+  );
+
+  await check(
+    "leave: the session ended with its work saved, the computer removed itself, and what githostd put here is gone",
+    async () => {
       const r = leave();
       must(
         r.status === 0 && r.stdout.includes(`took this computer off ${BASE}`),

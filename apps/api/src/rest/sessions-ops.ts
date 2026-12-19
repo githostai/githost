@@ -75,8 +75,8 @@ const PAGE = 30;
 const MAX_PAGE = 100;
 /** A session's id, as auth mints them. */
 const SESSION_ID = /^[0-9a-f]{20}$/;
-/** A runner's id, or `githost` for a container of githost's. */
-const RUNNER_ID = /^(?:[0-9a-f]{16}|githost)$/;
+/** A runner's id, "githost", or one of the owner's computers by name (auth's MAX_RUNNER_NAME). */
+const MAX_RUNNER = 100;
 /** A repository, `owner/name`. */
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 /** A role: the file roles/<role>.md in its program. */
@@ -218,6 +218,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
+    place: s.place,
   });
   return e === null
     ? null
@@ -233,7 +234,8 @@ function endingOut(
 /**
  * What set it off when nobody started it by hand, in a workflow run's names (GitHub's `event` and
  * `triggering_actor`), with the rule that started it as a run names its workflow. Null fields for a
- * start by hand. docs/api/runners.md, "What started it".
+ * start by hand. An assignment is GitHub's `issues` (or `pull_request`) event, its assigner the actor;
+ * the issue is the session's goal. docs/api/runners.md, "What started it".
  */
 function causeOut(c: Session.Cause | null): {
   event: string | null;
@@ -241,7 +243,12 @@ function causeOut(c: Session.Cause | null): {
   rule: { repository: string; name: string } | null;
 } {
   if (c === null) return { event: null, triggering_actor: null, rule: null };
-  // Only a mod starts one by a cause today; an assignment adds its own branch.
+  if (c.kind === "assignment")
+    return {
+      event: c.pull === true ? "pull_request" : "issues",
+      triggering_actor: c.by.login,
+      rule: null,
+    };
   return {
     event: c.event,
     triggering_actor: c.by.login,
@@ -259,6 +266,7 @@ function sessionOut(
     agent,
     runner: s.runner,
     harness: s.harness,
+    place: s.place,
     state: s.state,
     since: iso(s.since),
     started_at: iso(s.startedAt),
@@ -271,6 +279,8 @@ function sessionOut(
     goal_version: s.goalVersion,
     ended_by: login(s.endedBy),
     kept: s.kept,
+    // On githost because its agent's computer was "offline" or "full".
+    overflowed: s.overflowed ?? null,
     ...(s.state === "asleep" && s.wakeRefused !== null
       ? { wake_refused: s.wakeRefused.replace(/^failed: /, "") }
       : {}),
@@ -359,20 +369,20 @@ function budgetOut(b: Budget.State) {
 // ---- bodies ----
 
 /**
- * `goal`: undefined when left out, null to clear, else an issue, an issue file, or words, an issue's
- * or file's with words too (auth's readGoal; 422).
+ * `goal`: undefined when left out, null to clear, else an issue, with words too if it has them, or
+ * words alone (auth's readNewGoal; 422).
  */
 function goalOf(b: Record<string, unknown>): Session.Goal | null | undefined {
   if (!("goal" in b)) return undefined;
   const v = b["goal"];
   if (v === null) return null;
-  const goal = Session.readGoal(v);
+  const goal = Session.readNewGoal(v);
   if (goal !== undefined) return goal;
   throw fail(
     422,
-    'goal is an issue {"repo": "owner/name", "number"}, an issue file {"repo", "path"}, or words {"text"} (up to ' +
+    'goal is an issue {"repo": "owner/name", "number"}, or words {"text"} (up to ' +
       String(Session.MAX_GOAL_TEXT) +
-      " characters), and an issue or file may take text too",
+      " characters), and an issue may take text too",
   );
 }
 
@@ -395,10 +405,16 @@ function reasonOf(b: Record<string, unknown>): string | null {
 function runnerOf(b: Record<string, unknown>): string | null {
   const v = b["runner"];
   if (v === undefined || v === null) return null;
-  if (typeof v === "string" && RUNNER_ID.test(v)) return v;
+  if (
+    typeof v === "string" &&
+    v.trim() !== "" &&
+    v.length <= MAX_RUNNER &&
+    !/\p{Cc}/u.test(v)
+  )
+    return v;
   throw fail(
     422,
-    "runner is a runner's id, or \"githost\" for a container of githost's",
+    "runner is a runner's id or name, or \"githost\" for a container of githost's",
   );
 }
 
@@ -630,7 +646,12 @@ async function startedOut(
 ): Promise<Response> {
   const name = await namesOf(call, [s]);
   return json(
-    { ...sessionOut(r.agent, s, name), pending: s.pending },
+    {
+      ...sessionOut(r.agent, s, name),
+      pending: s.pending,
+      // Its computer is "offline" or "full": it starts there when it isn't.
+      waits: s.waits ?? null,
+    },
     s.again ? 200 : 202,
   );
 }
@@ -1418,6 +1439,7 @@ export {
   ref,
   resolve,
   budgetOut,
+  causeOut,
   personWebSession,
   budgetRoute,
   ownUsage,

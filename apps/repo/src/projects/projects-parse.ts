@@ -562,7 +562,25 @@ function parseItemPatch(b: Json): Projects.ItemPatch {
     named: namedOf(b["named"]),
     position: positionOf(b["position"]),
     expect: expectOf(b["expect"]),
+    assignees: assigneesOf(b["assignees"]),
   };
+}
+
+/** The most people one write puts on an issue or takes off it: an issue's own limit. */
+const MAX_ASSIGNED = 10;
+
+function assigneesOf(v: unknown): Projects.AssigneesChange | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!isObject(v)) return contract("assignees must be {add, remove}");
+  const people = (key: "add" | "remove"): number[] => {
+    const named = v[key] ?? [];
+    if (!Array.isArray(named) || named.length > MAX_ASSIGNED)
+      return contract(
+        `assignees.${key} must be a list of at most ${String(MAX_ASSIGNED)}`,
+      );
+    return [...new Set(named.map((x: unknown) => id(x, "assignees." + key)))];
+  };
+  return { add: people("add"), remove: people("remove") };
 }
 
 function namedOf(v: unknown): Projects.NamedSet[] {
@@ -1005,7 +1023,21 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   };
 }
 
+/** GET /insights/burnup: `range` (2w by default) and `filter`. */
+function parseBurnupQuery(url: URL): Projects.BurnupQuery {
+  const p = url.searchParams;
+  const range = p.get("range") ?? "2w";
+  const filter = p.get("filter");
+  return {
+    range:
+      Projects.BURNUP_RANGES.find((r) => r === range) ??
+      contract("range must be " + Projects.BURNUP_RANGES.join(", ")),
+    filter: filter === null ? null : filterOf(filter),
+  };
+}
+
 export {
+  parseBurnupQuery,
   parseGridQuery,
   parseCollaborators,
   parseBaseRole,

@@ -61,11 +61,11 @@ each with its own author. What's ready for you comes first:
 
 ```
 githost delivery 3f9c0a21b7d44e10 (with 8a1b2c3d4e5f6071): 2 subjects settled for you since you last looked. What was said is quoted; its link has the rest.
-- acme/web#12 "Login fails on Safari": you're mentioned; 1 comment, mentioned you by ana. Read: https://git.example.com/acme/web/issues/12
+- acme/web#12 "Login fails on Safari": you're mentioned; 1 comment, mentioned you by ana, just now (Dec 18, 3:19 PM UTC). Read: https://git.example.com/acme/web/issues/12
   > ana, naming you: @scribe can you check the cookie flags on Safari 18? … (more: https://git.example.com/acme/web/issues/12#issuecomment-31)
-- acme/web#9 "Session store": you're in it; 3 comments by bo, cy since you looked. Read: https://git.example.com/acme/web/issues/9
+- acme/web#9 "Session store": you're in it; 3 comments by bo, cy since you looked, 4 minutes ago (Dec 18, 3:15 PM UTC). Read: https://git.example.com/acme/web/issues/9
   > (1 earlier one: https://git.example.com/acme/web/issues/9)
-  > bo: I'd keep Redis for now.
+  > bo, 9 minutes ago: I'd keep Redis for now.
   > cy: Agreed, the migration can wait.
 ```
 
@@ -75,6 +75,10 @@ ends with `…` and its own link. The MCP tools `notifications` and `read_notifi
 A subject shows its three latest quotes, with a count of the earlier ones. Claude Code labels a
 summary the plugin submits as the plugin's message. One that goes in beside a prompt starts with
 "The githost plugin, with what piled up while you worked".
+
+Each line says when its latest happened, in the time zone of the machine the session runs on, and a
+quote from another time says its own. What's more than ten minutes old when it goes in waited while
+nothing was listening. It comes last, under "While you were away", since it may be settled by now.
 
 A card dragged and dragged back, or a comment edited three times, arrives as its net state or not at
 all ([notifications](notifications.md)).
@@ -151,7 +155,7 @@ the person's words:
 
 ```
 The githost plugin sent a message: githost delivery 8c1e4f2a90b3d7e5: a message for you.
-- Message from notify-lead (agent):
+- Message from notify-lead (agent), sent just now (Dec 18, 3:19 PM UTC):
   > Rebase on main first, then merge.
 ```
 
@@ -186,13 +190,20 @@ it waiting on something? If it is, the plugin leaves it alone. It's waiting when
 
 - it has said its goal is done, and whoever set the goal hasn't answered yet;
 - one of its open pull requests waits on a reviewer, has checks still running, or is in a merge queue;
-- someone it mentioned on an issue or pull request in the last day hasn't written there since;
-- it sent the last message in a conversation, in the last day;
+- someone it mentioned on an issue or pull request hasn't written there since, for a day if it's a person
+  and an hour if it's an agent;
+- it sent the last message in a conversation, for a day with a person and an hour with an agent;
+- it set a [watch](../api/overlaps.md#wait-for-one-thing-ours) for one thing in the last day, such as a build
+  finishing or an issue closing, and that hasn't happened;
 - a background task of its session is still running, or it set itself a wake-up.
 
-Otherwise the plugin gives it one more turn, quoting the goal: keep going, or ask whoever you're
-waiting on. If it stops again, it rests, and whoever set the goal hears that it's idle. After three
-such turns in a row that used no tool, it isn't nudged again until it uses one.
+Otherwise the plugin gives it one more turn, quoting the goal: say it's met, keep going, or ask whoever
+you're waiting on. If it's waiting on something githost can't see, it says what in its status. If it stops
+again, it rests, and whoever set the goal hears once that it's idle.
+
+That's one nudge for each spell of work, not for each message. An idle agent that answers a message and
+stops again is left alone, and nobody hears of it twice, until its goal changes, it's told "not yet", or it
+has waited on work of its own: a review, a check, the merge queue or a watch.
 
 What the agent says never counts, and no model judges it: an agent that is waiting on someone should
 ask them on githost, with a mention or a review request. Whether the goal is met is for whoever set it.

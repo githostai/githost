@@ -50,6 +50,7 @@ import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
+import * as AdminOrgs from "../src/admin/admin-orgs.ts";
 import * as RepoTeamGrant from "../src/rest/repo-team-grant-ops.ts";
 import * as Credential from "@githost/auth/credential";
 import { nodeId } from "@githost/github-shapes/ids";
@@ -250,7 +251,7 @@ const ciRoute = (path: string): boolean =>
 
 /** An import's route (src/rest/imports-ops.ts), in either name form. */
 const importsRoute = (path: string): boolean => /\/imports(\/|$)/.test(path);
-/** An export's route (src/rest/export-ops.ts), in either name form. */
+/** An export's route (src/rest/export-ops.ts). */
 const exportRoute = (path: string): boolean =>
   /\/(export|restore)(\/|$)/.test(path);
 const EXPORT_ID = "00000000-0000-4000-8000-000000000002";
@@ -1659,6 +1660,7 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/issues/import",
     { path: "issues/fix-it.md" },
   ],
+  ["POST", R_ + "/issues/import/links", PIN_ + "/issues/import/links", {}],
   [
     "PUT",
     R_ + "/issues/:number/lock",
@@ -1835,6 +1837,48 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
       "/api/orgs/:org/teams/:slug/members/:login",
       "/api/orgs/acceptance/teams/core/members/mona",
       undefined,
+    ],
+    [
+      "POST",
+      "/api/admin/orgs",
+      "/api/admin/orgs",
+      { login: "octo", baseRole: "admin" },
+    ],
+    [
+      "GET",
+      "/api/admin/orgs/:org/members",
+      "/api/admin/orgs/acceptance/members?after=hubot",
+      undefined,
+    ],
+    [
+      "GET",
+      "/api/admin/orgs/:org/teams",
+      "/api/admin/orgs/acceptance/teams?after=core",
+      undefined,
+    ],
+    [
+      "GET",
+      "/api/admin/orgs/:org/teams/:slug/members",
+      "/api/admin/orgs/acceptance/teams/core/members?after=mona",
+      undefined,
+    ],
+    [
+      "POST",
+      "/api/admin/orgs/:org/teams",
+      "/api/admin/orgs/acceptance/teams",
+      { name: "Core", slug: "core-2" },
+    ],
+    [
+      "PUT",
+      "/api/admin/orgs/:org/teams/:slug/members/:login",
+      "/api/admin/orgs/acceptance/teams/core/members/mona",
+      { role: "maintainer" },
+    ],
+    [
+      "PUT",
+      "/api/admin/orgs/:org/teams/:slug/repos/:repo",
+      "/api/admin/orgs/acceptance/teams/core/repos/pin",
+      { role: "write" },
     ],
     [
       "PUT",
@@ -2300,10 +2344,7 @@ const CASES: readonly Case[] = [
     },
   })),
   ...(
-    [
-      ["/api/repos/:owner/:repo/export", "/api/repos/acme/pin/export"],
-      ["/api/repos/:repo/export", "/api/repos/acme%2Fpin/export"],
-    ] as const
+    [["/api/repos/:owner/:repo/export", "/api/repos/acme/pin/export"]] as const
   ).flatMap(([route, base]): Case[] =>
     (
       [
@@ -2345,7 +2386,6 @@ const CASES: readonly Case[] = [
   ...(
     [
       ["/api/repos/:owner/:repo/restore", "/api/repos/acme/pin/restore"],
-      ["/api/repos/:repo/restore", "/api/repos/acme%2Fpin/restore"],
     ] as const
   ).flatMap(([route, base]): Case[] =>
     (
@@ -2399,7 +2439,6 @@ const CASES: readonly Case[] = [
   ...(
     [
       ["/api/repos/:owner/:repo/imports", "/api/repos/acceptance/pin/imports"],
-      ["/api/repos/:repo/imports", "/api/repos/pin/imports"],
     ] as const
   ).flatMap(([route, base]): Case[] =>
     (
@@ -3847,38 +3886,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
-  // The Claude key (claude-key-ops.ts).
-  ...(["GET", "PUT", "DELETE"] as const).flatMap((method) =>
-    (
-      [
-        ["/api/v3/user/claude-key", "/api/v3/user/claude-key"],
-        ["/api/v3/orgs/:org/claude-key", "/api/v3/orgs/acceptance/claude-key"],
-      ] as const
-    ).map(([route, path]): Case => ({
-      method,
-      route,
-      name: "a Claude key's call",
-      exact: false,
-      async run() {
-        const w = fakeWorld({
-          account: (s) =>
-            s.path !== "/claude-key"
-              ? undefined
-              : method === "DELETE"
-                ? { status: 204, body: null }
-                : {
-                    status: 200,
-                    body: { key: { kind: "key", addedBy: 101, addedAt: 0 } },
-                  },
-        });
-        await call(w, method, path, {
-          auth: "Bearer " + w.accounts.person.token,
-          ...(method === "PUT" ? { body: { key: "sk-ant-stand-in" } } : {}),
-        });
-        return w;
-      },
-    })),
-  ),
   ...(
     [
       ["POST", "/api/runner/claude", undefined, true],
@@ -3890,13 +3897,6 @@ const CASES: readonly Case[] = [
       ["PUT", "/api/runner/claude-login", LOGIN_PUT, false],
       ["POST", "/api/runner/claude-login/lease", LOGIN_RENEW, false],
       ["DELETE", "/api/runner/claude-login/lease", { boot: LOGIN_BOOT }, false],
-      ["POST", "/api/runner/claude-login/carry", { boot: LOGIN_BOOT }, true],
-      [
-        "PUT",
-        "/api/runner/claude-login/carry",
-        { boot: LOGIN_BOOT, box: "stand-in-box" },
-        false,
-      ],
     ] as const
   ).map(
     ([method, path, body, exact]: readonly [
@@ -5520,6 +5520,8 @@ describe("each route's subrequest bound", () => {
         3 + Issues.BOUNDS.getParent,
       "POST /api/v3/repos/:owner/:repo/issues/import":
         3 + Issues.BOUNDS.importIssue,
+      "POST /api/v3/repos/:owner/:repo/issues/import/links":
+        3 + Issues.BOUNDS.linkImported,
       "PUT /api/v3/repos/:owner/:repo/issues/:number/lock":
         3 + Issues.BOUNDS.lockIssue,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/lock":
@@ -5575,6 +5577,16 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos/:repo/reclaim": 6,
       "GET /api/admin/repos/:repo/check": 6,
       "PUT /api/admin/repos/:repo/grants/:login": 7,
+      "POST /api/admin/orgs": 3 + AdminOrgs.ROUTE_CALLS.create,
+      "GET /api/admin/orgs/:org/members": 3 + AdminOrgs.ROUTE_CALLS.members,
+      "GET /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.teams,
+      "GET /api/admin/orgs/:org/teams/:slug/members":
+        3 + AdminOrgs.ROUTE_CALLS.teamMembers,
+      "POST /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.createTeam,
+      "PUT /api/admin/orgs/:org/teams/:slug/members/:login":
+        3 + AdminOrgs.ROUTE_CALLS.addTeamMember,
+      "PUT /api/admin/orgs/:org/teams/:slug/repos/:repo":
+        3 + AdminOrgs.ROUTE_CALLS.grantTeam,
       "PUT /api/admin/orgs/:org/members/:login":
         3 + OrgPeople.ROUTE_CALLS.restoreMember,
       "GET /api/orgs/:org/members": 3 + OrgPeople.ROUTE_CALLS.members,
@@ -5593,7 +5605,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/accounts/:login/grant": 8,
       "POST /api/orgs": 7,
       "POST /api/principals": 6,
-      "POST /api/admin/pitr": 7,
+      "POST /api/admin/pitr": 9,
       "GET /api/admin/backup": 5,
       "GET /api/admin/projects": 5,
       "POST /api/admin/projects/:id/export": 6,
@@ -5665,8 +5677,6 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude-login/lease": 3,
       "DELETE /api/runner": 3,
       "DELETE /api/runner/claude-login/lease": 3,
-      "POST /api/runner/claude-login/carry": 2,
-      "PUT /api/runner/claude-login/carry": 3,
       "POST /api/runner/jobs/take": 7,
       "POST /api/runner/jobs/:id/ack": 2,
       "POST /api/runner/sessions/:id/state": 2,
@@ -5702,51 +5712,46 @@ describe("each route's subrequest bound", () => {
       ),
       "POST /api/graphql": 11,
       ...Object.fromEntries(
-        ["/api/repos/:owner/:repo/imports", "/api/repos/:repo/imports"].flatMap(
-          (p) => [
-            ["POST " + p, 3 + 1],
-            ["GET " + p + "/:id/parts/:n", 3 + 1],
-            ["PUT " + p + "/:id/parts/:n", 3 + 1],
-            ["POST " + p + "/:id/complete", 3 + 1],
-          ],
-        ),
+        ["/api/repos/:owner/:repo/imports"].flatMap((p) => [
+          ["POST " + p, 3 + 1],
+          ["GET " + p + "/:id/parts/:n", 3 + 1],
+          ["PUT " + p + "/:id/parts/:n", 3 + 1],
+          ["POST " + p + "/:id/complete", 3 + 1],
+        ]),
       ),
       // Export and restore: the caller, auth's site-admin (a site administrator's backup goes on
       // S(api, admin)), then RepoService; a backup token's start is recorded at auth (1).
       ...Object.fromEntries(
-        ["/api/repos/:owner/:repo/export", "/api/repos/:repo/export"].flatMap(
-          (p) => [
-            ["POST " + p, 3 + 3],
-            ["GET " + p + "/:id", 3 + 2],
-            ["DELETE " + p + "/:id", 3 + 2],
-            ["GET " + p + "/:id/tables/:table", 3 + 2],
-            ["GET " + p + "/:id/keys/:part", 3 + 2],
-            // The names, and whose givers are of the agent's own tree (1).
-            ["GET " + p + "/:id/collaborators", 3 + 5],
-            ["GET " + p + "/:id/teams", 3 + 3],
-            ["GET " + p + "/:id/shut-out", 3 + 4],
-            ["GET " + p + "/:id/objects", 3 + 2],
-            ["GET " + p + "/:id/object", 3 + 2],
-          ],
-        ),
+        ["/api/repos/:owner/:repo/export"].flatMap((p) => [
+          ["POST " + p, 3 + 3],
+          ["GET " + p + "/:id", 3 + 2],
+          ["DELETE " + p + "/:id", 3 + 2],
+          ["GET " + p + "/:id/tables/:table", 3 + 2],
+          ["GET " + p + "/:id/keys/:part", 3 + 2],
+          // The names, and whose givers are of the agent's own tree (1).
+          ["GET " + p + "/:id/collaborators", 3 + 5],
+          ["GET " + p + "/:id/teams", 3 + 3],
+          ["GET " + p + "/:id/shut-out", 3 + 4],
+          ["GET " + p + "/:id/objects", 3 + 2],
+          ["GET " + p + "/:id/object", 3 + 2],
+        ]),
       ),
       ...Object.fromEntries(
-        ["/api/repos/:owner/:repo/restore", "/api/repos/:repo/restore"].flatMap(
-          (p) =>
-            [
-              "POST ",
-              "DELETE /:id",
-              "POST /:id/tables/:table",
-              "POST /:id/keys/:part",
-              "POST /:id/commit",
-              "PUT /:id/object",
-              "POST /:id/uploads",
-              "PUT /:id/uploads/:upload/parts/:n",
-              "POST /:id/uploads/:upload/complete",
-            ].map((r) => {
-              const [m = "", suffix = ""] = r.split(" ");
-              return [m + " " + p + suffix, 3 + 2];
-            }),
+        ["/api/repos/:owner/:repo/restore"].flatMap((p) =>
+          [
+            "POST ",
+            "DELETE /:id",
+            "POST /:id/tables/:table",
+            "POST /:id/keys/:part",
+            "POST /:id/commit",
+            "PUT /:id/object",
+            "POST /:id/uploads",
+            "PUT /:id/uploads/:upload/parts/:n",
+            "POST /:id/uploads/:upload/complete",
+          ].map((r) => {
+            const [m = "", suffix = ""] = r.split(" ");
+            return [m + " " + p + suffix, 3 + 2];
+          }),
         ),
       ),
       "POST /api/repos/:owner/:repo/restore/publish": 3 + 2,

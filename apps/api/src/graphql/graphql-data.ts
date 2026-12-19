@@ -28,6 +28,7 @@ import {
   reviews as readReviews,
   type ReadableAnswer,
 } from "@githost/repo/reads";
+import * as RestCollaborators from "@githost/rest/collaborators";
 import * as RestCommits from "@githost/rest/commits";
 import type { Deps } from "@githost/rest/deps";
 import {
@@ -238,13 +239,14 @@ class GraphqlData {
   private readonly reviewPages = new Memo<Named<Repo.Page<Pulls.ReviewVal>>>();
   private readonly rollups = new Memo<Ci.Rollup>();
   private readonly searchReads = new Memo<GraphqlSearches>();
-  /** The accounts the searches name, by lower-cased login, from the batch that opened the repositories. */
+  /** The accounts the plan's `logins` name, by lower-cased login, from the batch that opened the repositories. */
   private searched: ReadonlyMap<string, number> = new Map();
   private readonly queues = new Memo<Named<MergeQueue.QueueVal>>();
   private readonly logins = new Memo<ReadonlyMap<string, number>>();
   private readonly forkViews = new Memo<Repo.View | null>();
   private readonly others = new Memo<GraphqlOtherRepo | null>();
   private readonly labelPages = new Memo<Repo.Page<Issues.LabelVal>>();
+  private readonly assignablePages = new Memo<Repo.Page<Account>>();
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
   private readonly totals = new Memo<number>();
@@ -265,8 +267,8 @@ class GraphqlData {
    * The repositories asked, opened: one directory batch for every name and id (1), then each found
    * repository's Repo `GET /` on the caller's seal (1 each), in parallel. A repository the Repo
    * refuses (not found: it doesn't exist for the caller) is left out, so it answers NOT_FOUND as one
-   * that doesn't exist. `logins`, the searches', resolve in the same batch. 0 calls when no
-   * repository is asked (a search always names one).
+   * that doesn't exist. `logins`, the searches' and the issue filters', resolve in the same batch. 0
+   * calls when no repository is asked (a search and a list each have one).
    */
   async open(
     asked: readonly GraphqlRepoAsk[],
@@ -359,7 +361,7 @@ class GraphqlData {
 
   /**
    * The account ids `logins` name, by lower-cased login: people and organizations, and owned
-   * agents by their `owner/name`. One directory batch (part of `issueList` and
+   * agents by their `owner/name`. One directory batch (part of
    * `replaceActorsForAssignable`).
    */
   accounts(logins: readonly string[]): Promise<ReadonlyMap<string, number>> {
@@ -403,6 +405,39 @@ class GraphqlData {
   }
 
   /**
+   * `assignableUsers` source: a page of the repository's people with triage or more, by login, as
+   * REST's GET /assignees lists them (rest listCollaborators, 3). The page may be short, even
+   * empty, with `next` to follow: the Tenant reads a window of logins at a time.
+   */
+  assignable(
+    r: GraphqlRepo,
+    after: string | null,
+    limit: number,
+  ): Promise<Repo.Page<Account>> {
+    return this.assignablePages.once(
+      "assignable " + r.dir.id + " " + JSON.stringify([after, limit]),
+      async () => {
+        const page = await RestCollaborators.listCollaborators(
+          this.deps,
+          r.dir.owner,
+          r.dir.name,
+          {
+            ...(after === null ? {} : { cursor: after }),
+            limit,
+            affiliation: "all",
+          },
+        );
+        return {
+          items: page.items
+            .filter((c) => c.permissions.triage)
+            .map((c): Account => ({ id: c.id, login: c.login, type: c.type })),
+          next: page.next,
+        };
+      },
+    );
+  }
+
+  /**
    * `ownerRepos` source: a page of the repositories `ownerId` owns that the caller reaches, from its
    * Tenant (an organization's, or a person's), with the owner's count (1).
    */
@@ -438,7 +473,7 @@ class GraphqlData {
 
   /**
    * `pullCommits` source: a pull request's commits, oldest first, every one its Commits tab lists
-   * (at most RestCommits.PULL_COMMITS_MAX) in one page, with their authors' accounts (4).
+   * (at most RestCommits.PULL_COMMITS_MAX) in one page, with their authors' accounts (3).
    */
   pullCommits(r: GraphqlRepo, number: number): Promise<GraphqlPullCommits> {
     return this.commitLists.once(
@@ -450,6 +485,7 @@ class GraphqlData {
           r.dir.name,
           number,
           { page: 1, perPage: RestCommits.PULL_COMMITS_MAX },
+          false,
         ),
     );
   }
@@ -538,6 +574,11 @@ class GraphqlData {
           )
         ).total,
     );
+  }
+
+  /** The account a login in the plan's `logins` names; null for one nobody has. 0 calls. */
+  planned(login: string): number | null {
+    return this.searched.get(login.toLowerCase()) ?? null;
   }
 
   /** `issueList` source: a page of issues (1) and its names (1). */

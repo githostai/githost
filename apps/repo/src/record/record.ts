@@ -624,7 +624,10 @@ interface NewIssue {
 interface NewComment {
   readonly issue: string;
   readonly body: string;
-  /** The accounts its text mentions, in order, as the caller resolved them. */
+  /**
+   * The accounts its text mentions, in order, as the caller resolved them; a mod's, only those its
+   * hook may still wake.
+   */
   readonly mentions: readonly Repo.AccountId[];
 }
 
@@ -868,8 +871,6 @@ const CLOSED_STATE = "done";
 const OPEN_STATE = "todo";
 /** History kept per issue file. */
 const HISTORY_KEEP = 50;
-/** Branch tips one pass reads, at most (record.rs MAX_TIPS). */
-const MAX_TIPS = 10_000;
 /** A ref update's compute waits this long, so a burst of pushes is one pass. */
 const COMPUTE_DELAY_MS = 1_500;
 /** Comment files' ids start above this (far above the database's). */
@@ -1044,7 +1045,6 @@ export {
   CLOSED_STATE,
   OPEN_STATE,
   HISTORY_KEEP,
-  MAX_TIPS,
   COMPUTE_DELAY_MS,
   COMMENT_ID_BASE,
 };

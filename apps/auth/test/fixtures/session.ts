@@ -28,6 +28,7 @@ const start = {
     runner: "r1",
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
+    place: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -61,6 +62,7 @@ const start = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
   },
@@ -123,6 +125,7 @@ const sessionById = {
     runner: "r1",
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
+    place: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -156,13 +159,15 @@ const sessionById = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
     usage: null,
     renewedBy: null,
+    transcriptDeleted: null,
   },
-  match: ["id", "startedBy", "usage", "renewedBy"],
-} satisfies Fixture<null, Session.Detail>;
+  match: ["id", "startedBy", "usage", "renewedBy", "transcriptDeleted"],
+} satisfies Fixture<null, Session.ById>;
 
 const startStranger = {
   name: "a stranger can't start someone's agent",
@@ -370,6 +375,38 @@ const retell = {
   answer: null,
   match: [],
 } satisfies Fixture<null, null>;
+/** Someone who couldn't start the agent by hand assigns it an issue: nothing starts, and they hear why. */
+const assign = {
+  name: "an assignment by someone who couldn't start the agent by hand starts nothing, saying why",
+  method: "POST",
+  route: "/session/assign",
+  path: "/session/assign",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "assign-start",
+    for: "agent",
+  },
+  body: {
+    kind: "assign-start",
+    key: "a977.12",
+    agentId: ACCOUNTS.agent,
+    repo: { repoId: 977, tenantId: ACCOUNTS.person, name: "mona/site" },
+    issue: 7,
+    pull: false,
+    by: { id: ACCOUNTS.stranger, kind: "user", login: "octo" },
+    byOwner: null,
+    at: 0,
+  },
+  status: 200,
+  answer: {
+    key: "a977.12",
+    session: null,
+    why: "octo can't start mona/scout: only its owner, an owner of its organization, or someone in its chain can",
+  },
+  match: ["key", "session", "why"],
+} satisfies Fixture<Inbound.AssignStartMessage, Session.ModStart>;
 
 /** The agent tells its person owner it's asleep on r1 (fixtures.test.ts places r1 first). */
 const listed = {
@@ -747,12 +784,20 @@ const belowSpend = {
     agentId: ACCOUNTS.agent,
     chain: [ACCOUNTS.person],
     letGo: true,
-    entries: [
+    runs: [
       {
-        ...entryOf({ id: "call:1", kind: "spend", microUsd: -440 }),
-        agentId: ACCOUNTS.agent,
+        id: "5d0f2a3e-7f0b-4c58-9d0f-1c8c1d6a2b11",
+        budgetId: ACCOUNTS.agent,
+        letGo: true,
+        at: 1,
+        lastAt: 2,
+        session: null,
+        goal: null,
+        rule: null,
         model: "claude-opus-5-5",
+        microUsd: 440,
         uncached: 10,
+        cached: 0,
         output: 20,
       },
     ],
@@ -764,7 +809,7 @@ const belowSpend = {
     used: { microUsd: 440, uncached: 10, cached: 0, output: 20 },
   },
   match: ["budgetId", "state", "spentAt", "used", "lowered"],
-} satisfies Fixture<Budget.BelowSpendBody, Budget.BelowAnswer>;
+} satisfies Fixture<Budget.BelowSpendBody, Budget.BelowSpendAnswer>;
 
 const usedFrom = {
   name: "an agent's pages read what it used from a budget",
@@ -994,6 +1039,7 @@ const SESSION_FIXTURES = {
   removeStranger,
   wakeCheck,
   mod,
+  assign,
   listed,
   retell,
   sessionToken,

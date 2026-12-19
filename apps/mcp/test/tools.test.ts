@@ -477,6 +477,7 @@ const WHO: Account.WhoAmI = {
     runner: "laptop",
     runnerOwnerId: 101,
     harness: "claude-code",
+    place: null,
     state: "running",
     since: Date.UTC(2026, 11, 3),
     startedAt: Date.UTC(2026, 11, 3),
@@ -510,6 +511,7 @@ const WHO: Account.WhoAmI = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
   },
@@ -540,6 +542,7 @@ const SCOUT_SESSION: Session.View = {
   runner: "r-1",
   runnerOwnerId: 101,
   harness: "claude-code",
+  place: null,
   state: "running",
   since: Date.UTC(2026, 11, 3),
   startedAt: Date.UTC(2026, 11, 3),
@@ -573,6 +576,7 @@ const SCOUT_SESSION: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  overflowed: null,
   kept: null,
   guide: null,
 };
@@ -1950,6 +1954,11 @@ function answerFor(s: Sent): Answer {
         ],
         cursor: null,
       } satisfies Reads.ReviewsAnswer,
+    };
+  if (s.path === "/watches/waiting")
+    return {
+      status: 200,
+      body: { waiting: false } satisfies Inbox.WatchesWaiting,
     };
   if (s.path.startsWith("/watches"))
     return {
@@ -6393,6 +6402,10 @@ describe("turn_end and turn_rest", () => {
         : { status: 204, body: null },
     tenant: (s: { path: string }) =>
       s.path === "/waiting" ? waiting : NO_CONTENT,
+    inbox: (s: { path: string }) =>
+      s.path === "/watches/waiting"
+        ? { status: 200, body: { waiting: true } }
+        : NO_CONTENT,
   });
 
   it("gives the goal with its page and what the agent waits on, and counts a nudge", async () => {
@@ -6411,12 +6424,13 @@ describe("turn_end and turn_rest", () => {
         version: 3,
         state: "working",
       },
-      waiting: facts,
+      waiting: [...facts, { on: "watch", person: false }],
     });
     const sent = w.repoCalls().filter((s) => s.to !== "directory");
     expect(sent.map((s) => [s.to, s.method, s.path])).toEqual([
       ["account", "POST", "/goal/turn"],
       ["tenant", "GET", "/waiting"],
+      ["inbox", "GET", "/watches/waiting"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
   });

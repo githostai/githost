@@ -267,16 +267,58 @@ interface ComparedTo {
   readonly repoId: number;
 }
 
+/** One repository in a compared agent's entry: its role there by the rule that decides, and by its own rows. */
+interface ComparedRepo {
+  readonly repoId: number;
+  /** Null for a private one outside githost's own organization. */
+  readonly repo: string | null;
+  readonly was: Role | null;
+  readonly is: Role | null;
+  /**
+   * `differ`: the branch or path limits on it and the agents above it differ, so its row reads.
+   * `lost`: its row wouldn't hold it to the limits that hold it now, a fault in the conversion.
+   */
+  readonly limits?: "differ" | "lost";
+  /** What it had there came from these too: its row stays when they no longer give it. */
+  readonly through: readonly ("team" | "base")[];
+}
+
+/** An agent whose access someone should look at before the new rule decides. */
+interface ComparedAgent {
+  readonly id: number;
+  /** Null outside githost's own organization. */
+  readonly login: string | null;
+  /** It's given nothing, since this Tenant doesn't know who made it, or can't read its grant. */
+  readonly nothing: "chain" | "grant" | null;
+  /** It keeps what it has, and an agent above it is given nothing. */
+  readonly makerNothing: boolean;
+  /** The role of its "all of" row. */
+  readonly all: Role | null;
+  readonly allFromBase: boolean;
+  readonly repos: readonly ComparedRepo[];
+  /** How many more repositories there are to look at. */
+  readonly more: number;
+}
+
 /**
  * `GET /reach/compare`: of a page of agents and repositories here, how many pairs differ between the
- * rule that decides and the one that replaces it (role-compare-ops.ts): in role, in whose review it
- * counts as, in whether its branch and path limits hold. `next` is null past the last.
+ * rule that decides and the one that replaces it (role-compare-ops.ts): in role, with those that would
+ * have more apart (`gains`, a fault in the conversion), in whose review it
+ * counts as, in which branch and path limits hold it; where an agent and one above it both have
+ * limits, and how many of those differ; and how many roles come from a team or the base role. Then
+ * each agent to look at. `next` is null past the last.
  */
 interface RoleComparison {
   readonly pairs: number;
   readonly roles: number;
+  readonly gains: number;
   readonly reviews: number;
   readonly limits: number;
+  readonly bothLimited: number;
+  readonly limitsDiffer: number;
+  readonly fromTeams: number;
+  readonly fromBase: number;
+  readonly agents: readonly ComparedAgent[];
   readonly next: ComparedTo | null;
 }
 
@@ -449,6 +491,14 @@ interface Member {
 
 interface BasePut {
   readonly base: Role | null;
+}
+
+/**
+ * `PUT /reach/restore/base`: the base role set with no owner asked, and why, as the audit log says
+ * it: `restored` from a backup, or `organization-made` on one a site administrator made with no owner.
+ */
+interface BaseRestore extends BasePut {
+  readonly why: "restored" | "organization-made";
 }
 
 interface TeamPut {
@@ -669,6 +719,39 @@ interface PeopleQuery {
   readonly skip?: number | undefined;
 }
 
+/**
+ * `GET /reach/people/by-role`: Members' groups, highest role first, people before agents. Without
+ * `role`, each group's first rows; with it, that group alone, a page after `after`.
+ */
+interface PeopleByRoleQuery {
+  readonly repoId: number;
+  /** One group (null: those an agent's owner or chain caps to nothing); absent: every group. */
+  readonly role?: Role | null | undefined;
+  /** A group's `next`; null from the start. */
+  readonly after: string | null;
+  /** 1–100: a group's page, when `role` is given. */
+  readonly limit: number;
+}
+
+/** One of Members' groups: a role, its people as they act here, and the cursor for more of them. */
+interface PeopleGroup {
+  readonly role: Role | null;
+  readonly people: readonly Person[];
+  /** For more of this group, as `after` with its `role`; null when there are no more. */
+  readonly next: string | null;
+}
+
+interface PeopleByRoleAnswer {
+  /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
+  readonly groups: readonly PeopleGroup[];
+  /** As PeopleAnswer's, for the people this read looked at. */
+  readonly shutOut: readonly {
+    readonly accountId: number;
+    readonly maker: number;
+  }[];
+  readonly trimmed: boolean;
+}
+
 /** `GET /reach/users`: the Users list, a page at a time by login. */
 interface UsersQuery {
   /** The last page's `next`; null from the start. */
@@ -858,6 +941,8 @@ const countedAs = (
 
 export type {
   ComparedTo,
+  ComparedAgent,
+  ComparedRepo,
   RoleComparison,
   AgentKey,
   AgentKeyUses,
@@ -883,6 +968,8 @@ export type {
   MembersAnswer,
   TeamsAnswer,
   PeopleQuery,
+  PeopleByRoleQuery,
+  PeopleGroup,
   UsersQuery,
   Standing,
   User,
@@ -915,6 +1002,7 @@ export type {
   MemberPut,
   Member,
   BasePut,
+  BaseRestore,
   TeamPut,
   Team,
   GrantPut,
@@ -931,6 +1019,7 @@ export type {
   LimitedBy,
   Person,
   PeopleAnswer,
+  PeopleByRoleAnswer,
   ApproversAnswer,
   AssignableAnswer,
   Refusal,

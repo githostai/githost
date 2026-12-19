@@ -419,6 +419,10 @@ function parseState(body: Json): StateBody {
           body.until > 0
             ? body.until
             : undefined,
+        machineStopped:
+          body.state === "asleep" && body.machineStopped === true
+            ? true
+            : undefined,
       }
     : contract("state must be running or asleep");
 }
@@ -521,7 +525,12 @@ const MAX_RUN_MS = 25 * 60 * 60 * 1000;
 
 function parseEnded(body: Json): EndedBody {
   const cut = cutStr(body, "cut", MAX_WHY);
-  return body.ran === undefined ? { cut } : { cut, ran: parseRan(body.ran) };
+  const failed = body.failed ?? false;
+  if (typeof failed !== "boolean")
+    return contract("failed must be true or false");
+  return body.ran === undefined
+    ? { cut, failed }
+    : { cut, failed, ran: parseRan(body.ran) };
 }
 
 /** A stretch of a container's run: `start` ≤ `from` ≤ `to`, all within a day and an hour. */
