@@ -175,6 +175,17 @@ function selectHeld(sql: SqlStorage, dest: string): HeldItem[] {
   return out;
 }
 
+/** What every destination behind holds, oldest first. Unbounded: for tests, and for reading what's in flight. */
+function selectEveryHeld(
+  sql: SqlStorage,
+): (HeldItem & { readonly dest: string })[] {
+  return sql
+    .exec<{ dest: string; seq: number; epoch: number; item: string }>(
+      "SELECT dest, seq, epoch, item FROM stream_held ORDER BY seq",
+    )
+    .toArray();
+}
+
 /**
  * `dest` took everything through `seq`: those rows go, and if nothing is left it's no longer behind.
  * Whether it caught up.
@@ -204,6 +215,12 @@ function dropDest(sql: SqlStorage, dest: string): void {
   sql.exec("DELETE FROM stream_behind WHERE dest = ?", dest);
 }
 
+/** Every destination caught up, whatever it held gone unsent. For tests. */
+function dropEveryDest(sql: SqlStorage): void {
+  sql.exec("DELETE FROM stream_held");
+  sql.exec("DELETE FROM stream_behind");
+}
+
 /** Whether no destination is behind (the delete saga's drain, with the fan-out's own cursor). */
 function noneBehind(sql: SqlStorage): boolean {
   return (
@@ -219,11 +236,13 @@ export type { BehindRow, HeldItem };
 export {
   replicationMigrations as migrations,
   dropDest,
+  dropEveryDest,
   hold,
   markBehind,
   noneBehind,
   selectBehind,
   selectBehindOf,
+  selectEveryHeld,
   selectFanoutDone,
   selectHeld,
   setFanoutDone,

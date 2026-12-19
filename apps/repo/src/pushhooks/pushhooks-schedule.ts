@@ -130,8 +130,7 @@ function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
   const { sql } = context;
   const now = Date.now();
   context.storage.transactionSync(() => {
-    const bundle =
-      PushHooksSql.selectRegistration(sql)?.registration.bundle ?? null;
+    const bundle = PushHooksSql.selectRegistration(sql)?.bundle ?? null;
     const due = selectPlanned(sql).filter((p) => p.due <= now);
     for (const p of due)
       sql.exec(
@@ -163,10 +162,9 @@ async function receiveSchedule(
 ): Promise<void> {
   const { context } = access;
   const { sql, entity } = context;
-  const stored = PushHooksSql.selectRegistration(sql);
-  if (stored === null || stored.code === null) return;
-  const { registration: reg, code } = stored;
-  if (reg.bundle !== m.bundle) return;
+  const reg = PushHooksSql.selectRegistration(sql);
+  const code = PushHooksSql.selectCode(sql);
+  if (reg === null || code === null || reg.bundle !== m.bundle) return;
   const bundle = reg.bundle;
   // Each still registered, as the same schedule hook, and not yet run for this due time.
   const due = m.due.flatMap((d) => {

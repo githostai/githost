@@ -72,7 +72,8 @@ import {
  * 128 MB.
  */
 const MAX_NODES = 500_000;
-const MAX_DEPTH = 12;
+/** `gh pr view <branch>` is 13 deep: its checks, under a list of pulls. */
+const MAX_DEPTH = 14;
 const MAX_PAGE = 100;
 /** The most subrequests a request may plan: main's ceiling for a GraphQL request. */
 const MAX_PLAN = GRAPHQL_SUBREQUESTS;
@@ -106,6 +107,11 @@ interface GraphqlPlan {
   readonly logins: readonly string[];
   /** A listed pull is asked a STATUS_FIELDS field: the lists' reads answer each pull's `status`. */
   readonly pullStatus: boolean;
+  /**
+   * A list of pulls by `headRefName` is asked what only a pull's own reads answer (gh pr view and
+   * gh pr merge with a branch): it answers the one pull gh takes, open first and then the newest.
+   */
+  readonly headOne: boolean;
   readonly errors: readonly GraphQLError[];
 }
 
@@ -233,6 +239,8 @@ interface Walk {
   readonly onList: boolean;
   /** The levels they carry: one set per object, which its fields add to as they load levels. */
   readonly have: Set<string>;
+  /** Under a list of pulls by `headRefName`, planned as its one pull when a pull's own read is asked. */
+  readonly head?: boolean;
 }
 
 function planOf(
@@ -272,6 +280,7 @@ function planOf(
   const searches = new Map<string, GraphqlSearchAsk>();
   /** Set inside the walk: whether a list's pulls are asked their status. */
   const status = { asked: false };
+  const head = { one: false };
 
   const addName = (owner: string, name: string): void => {
     const n = repoName(owner, name);
@@ -360,6 +369,27 @@ function planOf(
       for (const x of Object.values(v)) scanIds(x);
   };
 
+  /** Whether a field asks, anywhere below it, for a rollup's checks themselves and not their counts. */
+  const asksContexts = (f: FieldNode): boolean => {
+    const below = (set: SelectionSetNode | undefined): readonly FieldNode[] =>
+      (set?.selections ?? []).flatMap((s) =>
+        s.kind === Kind.FIELD
+          ? [s]
+          : below(
+              s.kind === Kind.INLINE_FRAGMENT
+                ? s.selectionSet
+                : fragments.get(s.name.value)?.selectionSet,
+            ),
+      );
+    return below(f.selectionSet).some((c) =>
+      c.name.value === "contexts"
+        ? below(c.selectionSet).some((n) =>
+            ["nodes", "edges"].includes(n.name.value),
+          )
+        : asksContexts(c),
+    );
+  };
+
   const walk = (
     set: SelectionSetNode,
     type: GraphQLNamedType,
@@ -427,7 +457,7 @@ function planOf(
       const argsKey = "/" + label + JSON.stringify(a);
       /** One call per object and `k` (the field and its arguments; "" for loading a level). */
       const charge = (src: GraphqlSource, k: string): void => {
-        if (w.onList) {
+        if (w.onList && w.head !== true) {
           errors.push(
             err(
               "RESOURCE_LIMITS_EXCEEDED",
@@ -444,6 +474,7 @@ function planOf(
           );
           return;
         }
+        if (w.head === true) head.one = true;
         chargeOnce(src, k);
       };
       const chargeOnce = (src: GraphqlSource, k: string): void => {
@@ -521,7 +552,11 @@ function planOf(
         a["name"] === "Status" &&
         w.have.has("projectMembership");
       // A list of pulls answers these with its own read; one pull loads its view.
+      // Under a branch's list, checks asked by name are the one pull's (`gh pr checks <branch>`):
+      // a list's pulls have their counts alone.
+      const checksNamed = w.head === true && asksContexts(f);
       const listed =
+        !checksNamed &&
         STATUS_FIELDS.has(key) &&
         w.onList &&
         w.have.has("status") &&
@@ -630,6 +665,15 @@ function planOf(
       let childMult = w.mult;
       let childList = w.onList;
       let childScope = w.scope + argsKey;
+      // A list of pulls by branch, as gh pr view finds one: a list, until one of its pulls is
+      // asked what only a pull's own reads answer; then it answers the one pull gh takes
+      // (head.one), charged once. Only where it's the one list above (w.onList false).
+      const byHead =
+        key === "Repository.pullRequests" &&
+        typeof a["headRefName"] === "string" &&
+        !w.onList;
+      // Whether this field's objects are many of their own (a list below the head list's pulls).
+      let nested = false;
       const paged = f.selectionSet.selections.some(
         (s) =>
           s.kind !== Kind.FIELD ||
@@ -693,6 +737,7 @@ function planOf(
         childMult = w.mult * Math.min(MAX_PAGE, count);
         nodes += childMult;
         childList = childList || count > 1;
+        nested = count > 1 && !byHead;
         childScope += "[]";
       } else if (
         isList(def.type) &&
@@ -703,6 +748,7 @@ function planOf(
       ) {
         // A plain list (not a connection): treat as up to a page of items.
         childList = true;
+        nested = true;
         childScope += "[]";
       }
       walk(f.selectionSet, named, {
@@ -712,6 +758,7 @@ function planOf(
         scope: childScope,
         onList: childList,
         have: childHave,
+        head: byHead || (w.head === true && !nested),
       });
     }
   };
@@ -734,6 +781,7 @@ function planOf(
       searches: [],
       logins: [],
       pullStatus: false,
+      headOne: false,
       errors: [
         new GraphQLError(op.operation + " operations are not supported", {
           extensions: { type: "UNSUPPORTED" },
@@ -847,6 +895,7 @@ function planOf(
       ),
     ],
     pullStatus: status.asked,
+    headOne: head.one,
     errors,
   };
 }
