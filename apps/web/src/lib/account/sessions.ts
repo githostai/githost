@@ -292,8 +292,11 @@ export interface SessionPage {
   readonly transcript: TranscriptChunk | null;
   /** With no transcript: the agent answers to the viewer, and only since the conversation began. */
   readonly answersSince: boolean;
-  /** With no transcript: a person deleted it for good. */
-  readonly transcriptDeleted: boolean;
+  /** With no transcript: who deleted it for good, and when. */
+  readonly transcriptDeleted: {
+    readonly by: string;
+    readonly at: number | null;
+  } | null;
   readonly runners: readonly Runner[];
   readonly events: readonly GitEvent[];
 }
@@ -383,6 +386,10 @@ export async function sessionPage(
           ],
     ),
     ...(d.renewedBy === null ? [] : [d.renewedBy.startedBy]),
+    // Only for who could read it: to anyone else its transcript is as if there were none.
+    ...(deleted && d.transcriptDeleted !== null
+      ? [d.transcriptDeleted.by]
+      : []),
   ];
   s.budget.spend("directory names by id");
   const woke = d.wokenFrom;
@@ -422,7 +429,12 @@ export async function sessionPage(
     budget: budget === null ? null : budgetFrom(budget),
     transcript,
     answersSince,
-    transcriptDeleted: deleted,
+    transcriptDeleted: !deleted
+      ? null
+      : d.transcriptDeleted === null
+        ? // Deleted since the session was read.
+          { by: "someone", at: null }
+        : { by: who(d.transcriptDeleted.by), at: d.transcriptDeleted.at },
     runners,
     events: feed.events,
   };

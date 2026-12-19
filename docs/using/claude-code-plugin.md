@@ -190,8 +190,9 @@ it waiting on something? If it is, the plugin leaves it alone. It's waiting when
 
 - it has said its goal is done, and whoever set the goal hasn't answered yet;
 - one of its open pull requests waits on a reviewer, has checks still running, or is in a merge queue;
-- someone it mentioned on an issue or pull request in the last day hasn't written there since;
-- it sent the last message in a conversation, in the last day;
+- someone it mentioned on an issue or pull request hasn't written there since, for a day if it's a person
+  and an hour if it's an agent;
+- it sent the last message in a conversation, for a day with a person and an hour with an agent;
 - it set a [watch](../api/overlaps.md#wait-for-one-thing-ours) for one thing in the last day, such as a build
   finishing or an issue closing, and that hasn't happened;
 - a background task of its session is still running, or it set itself a wake-up.
