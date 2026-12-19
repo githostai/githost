@@ -4728,7 +4728,8 @@ describe("record: the summary a page reads", () => {
     expect(out.root.branches).toMatchObject([
       { capped: true, aheadCapped: false, behindCapped: true },
     ]);
-    expect(out.root.branchesTotal).toBe(4);
+    // Its own count of its branches: the engine's is of the tips it was sent.
+    expect(out.root.branchesTotal).toBe(1);
     // The Issues list's halves: open is any state but the closed one (none included), with both
     // counts for the project and below whichever half is read.
     expect(out.openFiles.items.map((f) => f.path)).toEqual([
