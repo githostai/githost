@@ -571,6 +571,16 @@ describe("deleting for good", () => {
     );
     expect(latest.status).toBe(410);
     expect((await read(0, "stranger")).status).toBe(404);
+    // The session's own record says who deleted it, for its page.
+    const record = await call(
+      await principalSeal("person", "session"),
+      "GET",
+      "/session/s1",
+      null,
+    );
+    expect(record.body).toMatchObject({
+      transcriptDeleted: { by: ACCOUNTS.person },
+    });
     // Its runner's next append is refused: it stops, and never starts it over.
     expect(await append(LINE1.length, LINE2)).toEqual({ refused: "deleted" });
     expect(await append(0, LINE1)).toEqual({ refused: "deleted" });
