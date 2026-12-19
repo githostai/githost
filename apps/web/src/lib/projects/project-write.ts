@@ -258,7 +258,7 @@ function closeSaid(c: ChangedItem): string {
     case "refused":
       return " The issue is still open: you can't close issues in its repository.";
     case "failed":
-      return " The issue is still open: its repository didn't answer. Close it from its own page.";
+      return " The issue may still be open: its repository didn't answer. Check on its own page.";
     case null:
       return "";
   }
@@ -274,7 +274,7 @@ function reopenSaid(c: ChangedItem): string {
     case "refused":
       return " The issue is still closed: you can't reopen it.";
     case "failed":
-      return " The issue is still closed: its repository didn't answer. Reopen it from its own page.";
+      return " The issue may still be closed: its repository didn't answer. Check on its own page.";
     case null:
       return "";
   }

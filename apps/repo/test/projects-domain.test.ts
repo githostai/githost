@@ -2266,11 +2266,42 @@ describe("its items follow their issues", () => {
       stateReason: "completed",
     });
     await runDurableObjectAlarm(R);
+    const asClosed = await read(u.number);
+    await new Promise((r) => setTimeout(r, 5));
     const undone = await ok(undo(did));
     expect(undone.reopened).toBe("reopened");
     expect((await read(u.number)).state).toBe("open");
     await runDurableObjectAlarm(R);
     expect(await statusNow(u.itemId)).toBe(option("Todo"));
+    // The close told only now, late: the item stays as the reopening left it.
+    const late = await ok(
+      call<Projects.FactsAnswer>(
+        P,
+        await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "project-facts", anonymous: true },
+        }),
+        "PUT",
+        "/items/facts",
+        {
+          repoId: repo.id,
+          repo: repo.name,
+          issue: asClosed,
+          extras: {
+            parentTitle: null,
+            draft: false,
+            linkedPulls: [],
+            reviewers: [],
+          },
+        },
+      ),
+    );
+    expect(late.status?.optionId).toBe(option("Todo"));
+    const { item: after } = await ok(
+      call<Projects.FramedItem>(P, owner, "GET", "/items/" + String(u.itemId)),
+    );
+    expect(Projects.contentFacts(after.content)?.state).toBe("open");
 
     // Changed since it closed, by anyone: the item goes back, and the issue stays closed.
     const again = await set(owner, u.itemId, "Done");

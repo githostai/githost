@@ -1590,8 +1590,12 @@ async function contentChanged(
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
   const was = Projects.contentFacts(now.content) ?? notFound();
-  // Already as told (the Project's own write put it there, assigned): the item hasn't changed, so
-  // what a page read of it still holds.
+  // Told before the state this copy has: the Project's own write took a newer one (restated) while the
+  // telling was on its way, and the Repo tells that one next.
+  if (facts.updatedAt < was.updatedAt)
+    return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
+  // Already as told (the Project's own write put it there): the item hasn't changed, so what a page
+  // read of it still holds.
   if (JSON.stringify(was) !== JSON.stringify(facts))
     ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
   // Closed while it's at the Status auto-close closes at: that Status is why, so it stays.
