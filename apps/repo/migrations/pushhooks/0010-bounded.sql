@@ -1,7 +1,9 @@
 -- The pushhooks aspect, version 10: each table with a bound a write keeps by its key, reading only
 -- what it drops, and no row that only says another was written.
--- carried: the registration, every run (with its id), the starts and the counts still in their time,
--- and the schedules (untouched). Dropped: push_hook_pushed, whose job a message's own row does now
+-- carried: the registration, the starts and the counts still in their time. Untouched: the schedules,
+-- the wakes, and the runs, at most RUNS_MAX by their ids: copying 10,000 of them would hold up whatever
+-- woke the object, and their AUTOINCREMENT is wanted, since auth knows a start by its run's id for good
+-- and a restore puts the counter back. Dropped: push_hook_pushed, whose job a message's own row does now
 -- (@githost/lib queue-sql.ts finish), and the registration's `agent`, which its act says.
 
 -- The registration: at most one row. `code` is last, so reading the matchers never reads through it.
@@ -26,33 +28,6 @@ INSERT INTO push_hook_registration_new (id, tree, bundle, hooks, permissions, ac
   SELECT id, tree, bundle, hooks, permissions, act, landing, at, code FROM push_hook_registration;
 DROP TABLE push_hook_registration;
 ALTER TABLE push_hook_registration_new RENAME TO push_hook_registration;
-
--- Every hook run githost witnessed, one row a run. Bound: the newest RUNS_MAX. `seq` climbs without
--- AUTOINCREMENT's counter row, since the newest run is never the one dropped.
-CREATE TABLE push_hook_runs_new (
-  seq INTEGER PRIMARY KEY,
-  agent TEXT NOT NULL,
-  ref TEXT NOT NULL,
-  old TEXT NOT NULL,
-  new TEXT NOT NULL,
-  hook TEXT NOT NULL,
-  event TEXT NOT NULL,
-  -- pass, refuse, threw, cut, timeout, skipped, not-reached.
-  outcome TEXT NOT NULL,
-  message TEXT,
-  ms INTEGER NOT NULL,
-  -- The register.ts blob that ran.
-  bundle TEXT,
-  at INTEGER NOT NULL,
-  -- What set it off when that's no ref update (JSON, RunCause): ref, old and new are then ''.
-  cause TEXT,
-  -- 1: about a release that was a draft, which only those who can write here see.
-  draft INTEGER NOT NULL DEFAULT 0
-);
-INSERT INTO push_hook_runs_new (seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, draft)
-  SELECT seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, draft FROM push_hook_runs;
-DROP TABLE push_hook_runs;
-ALTER TABLE push_hook_runs_new RENAME TO push_hook_runs;
 
 DROP TABLE push_hook_pushed;
 
