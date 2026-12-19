@@ -202,17 +202,6 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "issues",
-    method: "POST",
-    path: "/issues/import/links",
-    accepts: [principal, COLLAB],
-    // can() 1, the owner's login 1, the statuses' home 1.
-    subrequests: 3,
-    summary:
-      "Once the issue files are issues, the paths to them in descriptions, comments, reviews and statuses become references, a page a call (a repository admin): {part, after}, the last answer's `next`, or {} to begin. 200 {changed, next}, `next` null when all are done.",
-    rows: { read: 2000, written: 1000 },
-  },
-  {
-    aspect: "issues",
     method: "PUT",
     path: "/issues/:number(\\d+)/lock",
     accepts: write,
