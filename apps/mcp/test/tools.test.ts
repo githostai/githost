@@ -477,6 +477,7 @@ const WHO: Account.WhoAmI = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
   },
@@ -541,6 +542,7 @@ const SCOUT_SESSION: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  overflowed: null,
   kept: null,
   guide: null,
 };
