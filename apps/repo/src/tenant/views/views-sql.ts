@@ -19,6 +19,7 @@ import migration0012 from "../../../migrations/views/0012-branches-and-tags.sql"
 import migration0013 from "../../../migrations/views/0013-agent-ids-int.sql";
 import migration0014 from "../../../migrations/views/0014-mention-words.sql";
 import migration0015 from "../../../migrations/views/0015-ended-branches.sql";
+import migration0016 from "../../../migrations/views/0016-actor-rows.sql";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Views from "./views.ts";
@@ -44,6 +45,7 @@ const viewsMigrations: readonly Migration[] = [
   { aspect: "views", version: 13, name: "agent-ids-int", sql: migration0013 },
   { aspect: "views", version: 14, name: "mention-words", sql: migration0014 },
   { aspect: "views", version: 15, name: "ended-branches", sql: migration0015 },
+  { aspect: "views", version: 16, name: "actor-rows", sql: migration0016 },
 ];
 
 // ---- a home's sources ----
@@ -170,27 +172,11 @@ function setApplied(sql: SqlStorage, from: number, applied: number): void {
 
 // ---- a sender's outbox ----
 
-type CursorRow = {
-  readonly home: number;
-  readonly lastSeq: number;
-  readonly acked: number;
-  readonly dueAt: number | null;
-};
-
-function selectCursor(sql: SqlStorage, home: number): CursorRow | undefined {
-  return sql
-    .exec<CursorRow>(
-      "SELECT home, last_seq AS lastSeq, acked, due_at AS dueAt FROM views_cursor WHERE home = ?",
-      home,
-    )
-    .toArray()[0];
-}
-
 /** Append an item to `home`'s outbox: its seq. */
 function append(sql: SqlStorage, home: number, item: Views.Item): number {
   const seq = sql
     .exec<{ readonly lastSeq: number }>(
-      "INSERT INTO views_cursor (home, last_seq, acked) VALUES (?, 1, 0) " +
+      "INSERT INTO views_cursor (home, last_seq) VALUES (?, 1) " +
         "ON CONFLICT (home) DO UPDATE SET last_seq = last_seq + 1 RETURNING last_seq AS lastSeq",
       home,
     )
@@ -206,25 +192,23 @@ function append(sql: SqlStorage, home: number, item: Views.Item): number {
   return seq;
 }
 
-/** `home`'s items after `acked`, in order: at most `limit`, each with its seq. */
+/** `home`'s items not acked yet, in order: at most `limit`, each with its seq. */
 function selectPending(
   sql: SqlStorage,
   home: number,
-  acked: number,
   limit: number,
 ): { readonly seq: number; readonly item: string }[] {
   return sql
     .exec<{ readonly seq: number; readonly item: string }>(
-      "SELECT seq, item FROM views_out WHERE home = ? AND seq > ? ORDER BY seq LIMIT ?",
+      "SELECT seq, item FROM views_out WHERE home = ? ORDER BY seq LIMIT ?",
       home,
-      acked,
       limit,
     )
     .toArray();
 }
 
-/** Ack through `seq`: its items go. The new acked. */
-function ackThrough(sql: SqlStorage, home: number, seq: number): number {
+/** Ack through `seq`: its items go. Whether any is left to send. */
+function ackThrough(sql: SqlStorage, home: number, seq: number): boolean {
   sql
     .exec(
       "DELETE FROM views_out WHERE home = ? AND seq <= ? RETURNING seq",
@@ -232,23 +216,7 @@ function ackThrough(sql: SqlStorage, home: number, seq: number): number {
       seq,
     )
     .toArray();
-  return sql
-    .exec<{ readonly acked: number }>(
-      "UPDATE views_cursor SET acked = MAX(acked, ?) WHERE home = ? RETURNING acked",
-      seq,
-      home,
-    )
-    .one().acked;
-}
-
-function setDue(sql: SqlStorage, home: number, dueAt: number | null): void {
-  sql
-    .exec(
-      "UPDATE views_cursor SET due_at = ? WHERE home = ? RETURNING home",
-      dueAt,
-      home,
-    )
-    .toArray();
+  return selectPending(sql, home, 1).length > 0;
 }
 
 /** A home that's gone: its outbox and cursor go. */
@@ -483,7 +451,7 @@ function selectGrants(
 
 // ---- an agent's activity, at its home ----
 
-/** An event the agent acted in at `tenantId`, kept once by (tenant, seq). */
+/** An event the agent acted in at `tenantId`, kept once by (at, tenant, seq): an event's `at` never changes. */
 function putActed(
   sql: SqlStorage,
   accountId: number,
@@ -494,7 +462,7 @@ function putActed(
     .exec(
       "INSERT INTO actor_feed (account_id, tenant_id, seq, at, repo_id, kind, payload, " +
         "subject_kind, subject_id, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT (account_id, tenant_id, seq) DO NOTHING RETURNING seq",
+        "ON CONFLICT DO NOTHING RETURNING seq",
       accountId,
       tenantId,
       e.seq,
@@ -655,16 +623,38 @@ function countGrants(
     .one().n;
 }
 
-/** Prune activity from before `cutoff`, oldest first, at most `limit` rows. How many went. */
+/**
+ * Prune activity from before `cutoff`, at most `limit` rows. How many went. It steps from one account
+ * to the next in the table's own order, two seeks each, so no act writes an index for this daily read.
+ */
 function pruneActed(sql: SqlStorage, cutoff: number, limit: number): number {
-  return sql
-    .exec(
-      "DELETE FROM actor_feed WHERE rowid IN " +
-        "(SELECT rowid FROM actor_feed WHERE at < ? ORDER BY at LIMIT ?) RETURNING seq",
+  const old = sql
+    .exec<{
+      readonly accountId: number;
+      readonly at: number;
+      readonly tenantId: number;
+      readonly seq: number;
+    }>(
+      "WITH RECURSIVE actors (id) AS (SELECT MIN(account_id) FROM actor_feed UNION ALL " +
+        "SELECT (SELECT MIN(account_id) FROM actor_feed WHERE account_id > actors.id) " +
+        "FROM actors WHERE actors.id IS NOT NULL) " +
+        "SELECT f.account_id AS accountId, f.at, f.tenant_id AS tenantId, f.seq FROM actors " +
+        "CROSS JOIN actor_feed AS f WHERE f.account_id = actors.id AND f.at < ? LIMIT ?",
       cutoff,
       limit,
     )
-    .toArray().length;
+    .toArray();
+  // Read in the key's order, each account's are its first rows, so each goes as one range: all of it
+  // before the cutoff, since its last is.
+  for (const last of new Map(old.map((r) => [r.accountId, r])).values())
+    sql.exec(
+      "DELETE FROM actor_feed WHERE account_id = ? AND (at, tenant_id, seq) <= (?, ?, ?)",
+      last.accountId,
+      last.at,
+      last.tenantId,
+      last.seq,
+    );
+  return old.length;
 }
 
 /** Whether any activity is held (retention keeps looking while some is). */
@@ -681,7 +671,7 @@ function patterns(stored: string | null): readonly string[] | null {
     : null;
 }
 
-export type { ActedRow, CursorRow, GrantRow, ReceivedRow, SourceRow };
+export type { ActedRow, GrantRow, ReceivedRow, SourceRow };
 /** When each of `accountIds` last acted in a repository, since `since`: one index seek each. */
 function selectActedIn(
   sql: SqlStorage,
@@ -748,12 +738,10 @@ export {
   removeReceived,
   removeSource,
   selectApplied,
-  selectCursor,
   selectPending,
   selectReceived,
   selectMemberSources,
   selectSources,
   setApplied,
-  setDue,
   setSignature,
 };

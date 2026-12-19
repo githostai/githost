@@ -6,6 +6,7 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as RefusedReplayOps from "../src/tenant/ingest/refused-replay-ops.ts";
 import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
 import * as Acts from "../src/acts/acts.ts";
@@ -12048,6 +12049,79 @@ describe("retention", () => {
     });
   });
 
+  it("never gives a feed seq twice, when the newest events go with their repository or by age", async () => {
+    const t = tenantName("org");
+    const event = (seq: number, at: number): Ingest.StreamEvent => ({
+      type: "feed/event",
+      seq,
+      at,
+      repoId: REPOS.orgRepo,
+      actorId: A.person,
+      actorHome: null,
+      kind: "issues.opened",
+      payload: {},
+      involved: [],
+      subject: null,
+      title: null,
+    });
+    const seqs = () =>
+      inOrg((sql) =>
+        sql
+          .exec<{ seq: number }>("SELECT seq FROM feed_events ORDER BY seq")
+          .toArray()
+          .map((r) => r.seq),
+      );
+    const now = Date.now();
+    await deliver(t, orgStream, [event(2, now), event(3, now)]);
+    expect(await seqs()).toEqual([1, 2]);
+    await inOrg((sql) => FeedSql.removeRepoEvents(sql, REPOS.orgRepo));
+    await deliver(t, orgStream, [event(4, now - 100 * DAY)]);
+    expect(await seqs()).toEqual([3]);
+    await inOrg((sql) => FeedSql.pruneEvents(sql, now - 90 * DAY, 1000));
+    expect(await seqs()).toEqual([]);
+    await deliver(t, orgStream, [event(5, now)]);
+    expect(await seqs()).toEqual([4]);
+  });
+
+  it("prunes agents' activity by age, every account's, a bounded page at a time", async () => {
+    const left = await inOrg((sql) => {
+      const act = (accountId: number, seq: number, at: number) => {
+        ViewsSql.putActed(sql, accountId, A.org, {
+          seq,
+          at,
+          repoId: REPOS.orgRepo,
+          actorId: accountId,
+          kind: "refs.pushed",
+          payload: {},
+          subject: null,
+          title: null,
+        });
+      };
+      for (const id of [A.agent, A.agent + 1, A.agent + 7]) {
+        act(id, 1, 10);
+        act(id, 2, 20);
+        act(id, 3, 100);
+      }
+      return {
+        pages: [0, 0, 0].map(() => ViewsSql.pruneActed(sql, 100, 4)),
+        kept: sql
+          .exec<{ id: number; at: number }>(
+            "SELECT account_id - ? AS id, at FROM actor_feed ORDER BY account_id, at",
+            A.agent,
+          )
+          .toArray(),
+      };
+    });
+    expect(left).toEqual({
+      pages: [4, 2, 0],
+      kept: [
+        { id: 0, at: 100 },
+        { id: 1, at: 100 },
+        { id: 7, at: 100 },
+      ],
+    });
+  });
+
   it("keeps an event it couldn't apply, acked past", async () => {
     const t = tenantName("org");
     expect(
@@ -12654,7 +12728,9 @@ describe("search facts", () => {
         if (context !== undefined)
           await QueueOps.scheduleNextAlarm(context, Date.now());
         return state.storage.sql
-          .exec<{ queued: number }>("SELECT queued FROM facts_state")
+          .exec<{ queued: number }>(
+            "SELECT count(*) AS queued FROM actor_queue WHERE type = 'facts/write'",
+          )
           .one().queued;
       },
     );

@@ -473,14 +473,7 @@ async function deliver(
   attempt = 0,
 ): Promise<"done" | "more" | "failed"> {
   const { sql } = context;
-  const cursor = ViewsSql.selectCursor(sql, home);
-  if (cursor === undefined || cursor.acked >= cursor.lastSeq) return "done";
-  const rows = ViewsSql.selectPending(
-    sql,
-    home,
-    cursor.acked,
-    MAX_RECEIVE_ITEMS,
-  );
+  const rows = ViewsSql.selectPending(sql, home, MAX_RECEIVE_ITEMS);
   const first = rows[0];
   if (first === undefined) return "done";
   let answer: Views.ReceiveAnswer;
@@ -507,8 +500,8 @@ async function deliver(
     return "failed";
   }
   if ("resendFrom" in answer) {
-    // The home has applied more than this cursor knew (a lost ack): catch up to it.
-    if (answer.resendFrom - 1 > cursor.acked) {
+    // The home has applied some of these already (a lost ack): catch up to it.
+    if (answer.resendFrom > first.seq) {
       ViewsSql.ackThrough(sql, home, answer.resendFrom - 1);
       return "more";
     }
@@ -521,8 +514,7 @@ async function deliver(
     );
     return "failed";
   }
-  const acked = ViewsSql.ackThrough(sql, home, answer.applied);
-  return acked < cursor.lastSeq ? "more" : "done";
+  return ViewsSql.ackThrough(sql, home, answer.applied) ? "more" : "done";
 }
 
 /**
@@ -540,31 +532,26 @@ async function deliverNow(
   await deliver(context, home);
 }
 
-/** Queue `home`'s delivery for `dueAt`, unless one is queued for no later (due_at is the mark). */
+/** Queue `home`'s delivery for `dueAt`, or join the one like it waiting. */
 function scheduleDelivery(
   context: Tenant.Context,
   home: number,
   dueAt: number,
   attempt: number,
 ): void {
-  const cursor = ViewsSql.selectCursor(context.sql, home);
-  if (cursor === undefined) return;
-  if (cursor.dueAt !== null && cursor.dueAt <= dueAt) return;
-  ViewsSql.setDue(context.sql, home, dueAt);
-  QueueSql.enqueue(
+  QueueSql.ensure(
     context.sql,
     { type: "views/deliver", home, attempt },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
   );
 }
 
-/** `views/deliver`: clear the mark, deliver, and queue the next if anything is left. */
+/** `views/deliver`: deliver, and queue the next if anything is left. */
 async function deliverQueued(
   context: Tenant.Context,
   home: number,
   attempt: number,
 ): Promise<void> {
-  ViewsSql.setDue(context.sql, home, null);
   const result = await deliver(context, home, attempt);
   const now = Date.now();
   if (result === "more") scheduleDelivery(context, home, now, 0);

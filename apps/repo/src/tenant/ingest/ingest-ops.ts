@@ -1306,7 +1306,11 @@ function refusal(
 ): string | undefined {
   const done = applied(context, () => {
     if (!applyEvent(context, stream, event)) return false;
-    if (STATES.has(event.type))
+    // Only replay asks for the newest, and only against a refused event sent before it.
+    if (
+      STATES.has(event.type) &&
+      IngestSql.anyRejectedBefore(context.sql, stream, event.seq)
+    )
       IngestSql.setLatest(context.sql, stream, event.type, event.seq);
     // Search's facts follow what this changed (facts-ops.ts), from this Tenant's queue.
     if (stream.kind === "repo")
