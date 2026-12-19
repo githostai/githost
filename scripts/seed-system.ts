@@ -831,7 +831,7 @@ const i3 = await api(
 await api(
   "PATCH",
   `${AT}/issues/${i3.number}`,
-  { labels: ["docs"] },
+  { labels: ["docs"], assignees: [docs.name] },
   human.token,
 );
 const i4 = await api(
@@ -842,6 +842,12 @@ const i4 = await api(
     body: "Fixed by warming the index at start.",
   },
   builder.token,
+);
+await api(
+  "PATCH",
+  `${AT}/issues/${i4.number}`,
+  { assignees: [builder.name] },
+  human.token,
 );
 await api(
   "PATCH",
@@ -2488,7 +2494,24 @@ async function makeProject(): Promise<{ number: number; view: number }> {
       },
     },
   );
-  // The table every Project starts with, named as a team using it would.
+  await graphql(
+    "mutation($i:CreateProjectV2ViewInput!){createProjectV2View(input:$i){projectV2View{number}}}",
+    {
+      i: {
+        projectId,
+        name: "Roadmap",
+        layout: "ROADMAP_LAYOUT",
+        configuration: {
+          roadmap: {
+            startFieldId: start.id,
+            targetFieldId: due.id,
+            zoom: "MONTH",
+          },
+        },
+      },
+    },
+  );
+  // Every Project starts with a table, called View 1 until somebody names it.
   const first = await graphql<{
     organization: { projectV2: { view: { id: string } } };
   }>(
@@ -2500,7 +2523,7 @@ async function makeProject(): Promise<{ number: number; view: number }> {
     {
       i: {
         viewId: first.organization.projectV2.view.id,
-        name: "All work",
+        name: "Table",
       },
     },
   );
