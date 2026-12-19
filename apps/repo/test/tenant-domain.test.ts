@@ -4834,7 +4834,7 @@ describe("roles for an Inbox's settle", () => {
         at(A.orgAgent, "admin"),
       ],
     });
-    // Asked a decision, a reader is enough; an organization never is.
+    // Of people alone, a reader is enough; an organization never is.
     expect(
       await ok(o, "POST", "/reach/roles", repoSvc("authorize"), {
         repos: [REPOS.orgRepo],

@@ -253,14 +253,12 @@ void describe("delivery bodies", () => {
       "pulls.head_deleted",
       "pulls.head_restored",
       "pulls.restored",
-      "decisions.asked",
     ])
       assert.deepEqual(of(type, "pull"), [], type);
     for (const type of [
       "issues.renamed",
       "issues.restored",
       "issues.reaction_created",
-      "decisions.decided",
     ])
       assert.deepEqual(of(type, "issue"), [], type);
     assert.deepEqual(of("issues.reaction_created", "issue-comment"), []);
