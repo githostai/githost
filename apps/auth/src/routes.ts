@@ -1245,6 +1245,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "session",
