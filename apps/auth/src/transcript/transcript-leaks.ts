@@ -36,8 +36,8 @@ interface TranscriptLeakedMessage {
   readonly accountId: number;
   readonly hashes: readonly string[];
   readonly where: string;
-  /** For a computer's key, which isn't ended: what became of it here. */
-  readonly note?: string;
+  /** For a computer's key, which isn't ended: whether a piece of it was kept. */
+  readonly kept?: boolean;
 }
 
 /** An append's bytes as they're to be stored, and the tail to keep once it's recorded. */
@@ -147,7 +147,7 @@ async function answerLeaks(
       {
         hashes: own.slice(i, i + LeakedOps.MAX_LEAKED_HASHES),
         where: whereFor(chain, self, where.session),
-        note: null,
+        kept: false,
       },
       now,
     );
@@ -169,9 +169,8 @@ async function answerLeaks(
         where: chain.has(accountId)
           ? `in a conversation of ${possessive(context.entity.login)}`
           : whereFor(chain, accountId, where.session),
-        note: split
-          ? "It came in two pieces, and the first was kept before githost could tell what it was."
-          : "It was hidden before it was kept.",
+        // In two pieces, the first was kept before githost could tell what it was.
+        kept: split,
       },
     })),
   ];
@@ -251,7 +250,7 @@ async function endElsewhere(
       {
         hashes: message.hashes,
         where: message.where,
-        note: message.note ?? null,
+        kept: message.kept ?? true,
       },
     );
     return true;

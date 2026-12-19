@@ -1243,7 +1243,7 @@ const FORKS: readonly Row[] = [
     main: "apps/gateway/src/forks/routes.ts:115",
     check:
       "You can fork into your own account or an org you own; a site admin can fork anywhere.",
-    system: "apps/repo/src/tenant/tenant-domain.ts:2028",
+    system: "apps/repo/src/tenant/tenant-domain.ts:2034",
     anchor: 'case "GET /feed/agents":',
     status: "different",
     how: "[G-fork-5] Stricter: the Tenant's mayCreate has no site-administrator path, so a site admin can't fork into someone else's namespace (403) where main allowed it. No one gains access.",
@@ -2738,7 +2738,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/accounts/account.ts:4098",
     check:
       "verifyRunner: hash matches a runner row that isn't revoked; owner isn't a Bot and isn't revoked.",
-    system: "apps/auth/src/runner/runner-ops.ts:471",
+    system: "apps/auth/src/runner/runner-ops.ts:482",
     anchor: "throw badCredentials();",
     status: "same",
     how: "[G-ci-61] SYSTEM also refuses a retired owner (293).",
@@ -2762,7 +2762,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runners-routes.ts:192",
     check:
       'only a person registers, lists or changes runners; an agent gets 403 "only people own agents".',
-    system: "apps/auth/src/runner/runner-ops.ts:137",
+    system: "apps/auth/src/runner/runner-ops.ts:145",
     anchor:
       'if (entity.type === "Bot") throw forbidden("An agent holds no runners");',
     status: "same",
@@ -2775,7 +2775,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/api/agents.ts:246",
     check:
       "org runners: a member reads, an owner changes; a site admin bypasses both.",
-    system: "apps/auth/src/runner/runner-ops.ts:161",
+    system: "apps/auth/src/runner/runner-ops.ts:169",
     anchor: 'const among = role === "owner" ? which.owners : which.members;',
     status: "different",
     how: "[G-ci-64] Stricter: no site-administrator bypass, so a site admin's GET or DELETE on an org's runner gets 403 where main allowed it.",
@@ -2786,7 +2786,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/accounts/account.ts:4046",
     check: "addRunner refuses a Bot or revoked owner.",
-    system: "apps/auth/src/runner/runner-ops.ts:167",
+    system: "apps/auth/src/runner/runner-ops.ts:175",
     anchor:
       "function requireLiveOwner(context: Account.Context): Account.Val {",
     status: "same",
@@ -2798,7 +2798,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/accounts/account.ts:4048",
     check: "at most MAX_RUNNERS (100) per account, else 422.",
-    system: "apps/auth/src/runner/runner-ops.ts:237",
+    system: "apps/auth/src/runner/runner-ops.ts:245",
     anchor: "RunnerSql.countLive(context.sql, context.entity.accountId) >=",
     status: "same",
     how: "[G-ci-66] ",

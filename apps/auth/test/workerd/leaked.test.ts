@@ -15,10 +15,14 @@ import {
   serviceSeal,
   stubOf,
 } from "./replay.ts";
+import * as NoticeSql from "../../src/notice/notice-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 
 async function leaked(
   claim: string,
   hashes: readonly string[],
+  kept = false,
+  where = "pushed to acme/widgets",
 ): Promise<Response> {
   return await stubOf("person").fetch("https://auth/credential/leaked", {
     method: "POST",
@@ -26,7 +30,7 @@ async function leaked(
       Authorization: "Bearer " + claim,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ hashes, where: "pushed to acme/widgets" }),
+    body: JSON.stringify({ hashes, where, kept }),
   });
 }
 
@@ -137,8 +141,58 @@ describe("POST /credential/leaked, a computer's key", () => {
       mine,
     );
     expect(await runner.json<unknown>()).toMatchObject({
-      keyFound: { where: "pushed to acme/widgets", note: null },
+      keyFound: { where: "pushed to acme/widgets", kept: false },
     });
+  });
+
+  it("tells its owner again once it may be there to read, and lets nothing milder hide that", async () => {
+    await makeWorld(CREDENTIAL_FIXTURES.aLeakedHashThatNamesNothingIsCounted);
+    const hash = await credentialHash(
+      await rawToken("person", "runner", "person"),
+    );
+    const claim = await serviceSeal("repo", "leaked", { for: ACCOUNTS.person });
+    const state = (): Promise<{ at: number; where: string; told: string[] }> =>
+      runInDurableObject(
+        stubOf("person"),
+        (_instance, { storage: { sql } }) => {
+          const found = RunnerSql.selectKeyFound(sql, {
+            accountId: ACCOUNTS.person,
+            id: "r1",
+          });
+          return {
+            at: found?.at ?? 0,
+            where: `${found?.where ?? ""}${found?.kept === true ? ", kept" : ""}`,
+            told: NoticeSql.selectNotices(sql, null, 50)
+              .map((n) => n.title)
+              .filter((t) => t.includes("laptop")),
+          };
+        },
+      );
+    const found = async (kept: boolean, where: string) => {
+      const answer = await leaked(claim, [hash], kept, where);
+      expect(await answer.json<unknown>()).toMatchObject({ computers: ["r1"] });
+      return await state();
+    };
+    const seen = await found(false, "in a push to a");
+    expect(seen).toMatchObject({ where: "in a push to a" });
+    expect(seen.told).toHaveLength(1);
+    // The same again within the day writes nothing.
+    expect(await found(false, "in a push to a")).toEqual(seen);
+    // Once a day has passed, it's the last time it was found.
+    await runInDurableObject(stubOf("person"), (_instance, { storage }) => {
+      storage.sql.exec(
+        "UPDATE RunnerKeyFound SET at = ?",
+        Date.now() - 25 * 3600_000,
+      );
+    });
+    expect((await found(false, "in a push to a")).at).toBeGreaterThanOrEqual(
+      seen.at,
+    );
+    const open = await found(true, "in a push to b");
+    expect(open.where).toBe("in a push to b, kept");
+    expect(open.told).toHaveLength(2);
+    expect(open.told.join(" ")).toContain("It may still be there.");
+    expect(await found(false, "in a push to c")).toEqual(open);
   });
 });
 

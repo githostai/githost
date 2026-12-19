@@ -131,6 +131,14 @@ async function requireRunnerRole(
   access: Account.ContextAccess,
   role: RunnerRole,
 ): Promise<number> {
+  return (await requireRunnerPerson(access, role)).id;
+}
+
+/** The same, and whether they're an owner here: a person always is, of their own. */
+async function requireRunnerPerson(
+  access: Account.ContextAccess,
+  role: RunnerRole,
+): Promise<{ readonly id: number; readonly owner: boolean }> {
   const { context } = access;
   const { entity } = context;
   const principal = AccountOps.principalOf(access);
@@ -144,7 +152,7 @@ async function requireRunnerRole(
   if (role === "owner") AccountOps.requireFullCredential(access);
   if (entity.type === "User") {
     if (!AccountOps.isSelf(access)) throw forbidden();
-    return principal.id;
+    return { id: principal.id, owner: true };
   }
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -160,7 +168,7 @@ async function requireRunnerRole(
   );
   const among = role === "owner" ? which.owners : which.members;
   if (!among.includes(principal.id)) throw forbidden();
-  return principal.id;
+  return { id: principal.id, owner: which.owners.includes(principal.id) };
 }
 
 /** The account row as it stands now, after an await: a revoked one changes no runner. */
@@ -289,12 +297,15 @@ async function listRunners(
   };
 }
 
-/** GET /runners/:id: one runner not removed. */
+/**
+ * GET /runners/:id: one runner not removed. Where its credential was found is for its owners, who can
+ * end it: to any other member it would say where a live one may be read.
+ */
 async function getRunner(
   access: Account.ContextAccess,
   id: string,
 ): Promise<Runner.Detail> {
-  await requireRunnerRole(access, "member");
+  const { owner } = await requireRunnerPerson(access, "member");
   const { context } = access;
   const runner = RunnerSql.select(context.sql, {
     accountId: context.entity.accountId,
@@ -303,7 +314,7 @@ async function getRunner(
   if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
   return {
     ...Runner.viewOf(runner),
-    keyFound: RunnerSql.selectKeyFound(context.sql, runner),
+    keyFound: owner ? RunnerSql.selectKeyFound(context.sql, runner) : null,
   };
 }
 

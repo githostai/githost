@@ -99,7 +99,8 @@ async function inFiles(
  * message per holder with its hashes (≤ MAX_LEAKS in all), in one sendBatch, and the owner's login read for
  * the words (1 D1 query). A holder hears the repository's name only when it's public or the holder wrote;
  * anyone else, that it was a repository on githost (rev-auth). A holder whose own agent wrote hears which
- * one. `what`: "a push", "a commit", "a merge"; `refused`: nothing of it was kept, or it went through.
+ * one. `what`: "a push", "a commit", "a merge"; `refused`: nothing of it was kept, or
+ * it wasn't stopped for them and may be there.
  * Whether they were sent.
  */
 async function send(
@@ -129,7 +130,6 @@ async function send(
           ? (subject.login?.split("/").at(-1) ?? null)
           : null;
       const did = by === null ? what : `${what} by ${by}`;
-      const the = what.replace(/^an? /, "the ");
       const body: Inbound.CredentialLeakedMessage = {
         kind: "credential-leaked",
         accountId,
@@ -137,9 +137,7 @@ async function send(
         where: named
           ? `in ${did} to ${full}`
           : `in ${did} to a repository on githost`,
-        note: refused
-          ? `githost refused ${the}, so it wasn't published there${by === null ? "" : `, but ${by} had it`}.`
-          : `${the.replace(/^t/, "T")} went through, so it's in that repository.`,
+        kept: !refused,
       };
       return { body };
     });

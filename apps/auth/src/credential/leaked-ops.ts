@@ -22,6 +22,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
+import type * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialOps from "./credential-ops.ts";
@@ -33,17 +34,12 @@ const MAX_LEAKED_HASHES = 32;
 /** Longest `where` a caller may give: a repository, a commit and a path, or a session. */
 const MAX_WHERE = 400;
 
-/** Longest `note` a caller may give. */
-const MAX_NOTE = 400;
-
 function parseLeakedBody(body: unknown): Credential.LeakedBody {
   const hashes: unknown = AccountOps.isRecord(body)
     ? body["hashes"]
     : undefined;
   const where: unknown = AccountOps.isRecord(body) ? body["where"] : undefined;
-  const note: unknown = AccountOps.isRecord(body)
-    ? (body["note"] ?? null)
-    : null;
+  const kept: unknown = AccountOps.isRecord(body) ? body["kept"] : undefined;
   if (
     !Array.isArray(hashes) ||
     hashes.length === 0 ||
@@ -57,12 +53,12 @@ function parseLeakedBody(body: unknown): Credential.LeakedBody {
     where.length > MAX_WHERE
   )
     throw new HttpError({ status: 422, type: "invalid", message: "where" });
-  if (note !== null && (typeof note !== "string" || note.length > MAX_NOTE))
-    throw new HttpError({ status: 422, type: "invalid", message: "note" });
+  if (typeof kept !== "boolean")
+    throw new HttpError({ status: 422, type: "invalid", message: "kept" });
   return {
     hashes: hashes.filter((h): h is string => typeof h === "string"),
     where,
-    note,
+    kept,
   };
 }
 
@@ -132,18 +128,7 @@ function revokeLeaked(
     }
     const computer = RunnerSql.selectByHash(sql, hash);
     if (computer !== undefined && computer.revokedAt === null) {
-      RunnerSql.setKeyFound(sql, computer, {
-        at: now,
-        where: body.where,
-        note: body.note,
-      });
-      NoticeOps.record(
-        context,
-        "leaked:runner:" + computer.id,
-        `The key for ${computer.name} was ${body.where}, and it still works. End it from the computer's page.`,
-        computerPage(entity, computer.id),
-        now,
-      );
+      tellOfComputer(context, computer, body, now);
       computers.push(computer.id);
       continue;
     }
@@ -184,6 +169,27 @@ function endConnection(
   const grant = ConnectorSql.selectGrant(sql, token.grantId);
   if (grant === undefined || !ConnectorOps.stands(grant, now)) return undefined;
   return ConnectorSql.revokeGrant(sql, grant.id, now) ? grant : undefined;
+}
+
+/**
+ * A computer's key was found: kept for its page, and its owner hears it. Once where it was only seen,
+ * and once more when it may still be there to read; never the milder after that, nor the same again.
+ */
+function tellOfComputer(
+  context: Account.Context,
+  computer: Runner.Val,
+  { where, kept }: Credential.LeakedBody,
+  now: number,
+): void {
+  const found: Runner.KeyFound = { at: now, where, kept };
+  if (!RunnerSql.setKeyFound(context.sql, computer, found)) return;
+  NoticeOps.record(
+    context,
+    "leaked:runner:" + computer.id + (kept ? ":kept" : ":seen"),
+    `The key for ${computer.name} was ${where}, and it still works. ${kept ? "It may still be there. " : ""}End it from the computer's page.`,
+    computerPage(context.entity, computer.id),
+    now,
+  );
 }
 
 /** A computer's page in its owner's settings: a person's, or an organization's. */

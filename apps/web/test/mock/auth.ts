@@ -418,7 +418,7 @@ async function runnerRoutes(
           keyFound: {
             at: Date.now() - 3_600_000,
             where: "in a push by scout to acme/atlas",
-            note: "githost refused the push, so it wasn't published there, but scout had it.",
+            kept: false,
           },
         }
       : {}),

@@ -703,8 +703,8 @@ interface CredentialLeakedBody {
   readonly hashes: readonly string[];
   /** Where they were found, after "was": "in a push by scout to acme/atlas". */
   readonly where: string;
-  /** What became of what held them, a sentence, for a computer's key, which isn't ended; null: not said. */
-  readonly note: string | null;
+  /** Whether what held them may still be there to read, for a computer's key, which isn't ended. */
+  readonly kept: boolean;
 }
 
 /** What ended: the ids of tokens and sessions, how many hashes named nothing live there, and the computers whose key was found (told, not ended). */

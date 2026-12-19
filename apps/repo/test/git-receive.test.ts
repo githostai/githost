@@ -820,14 +820,14 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H1],
         where: `in a push to acme/${r.name}`,
-        note: "githost refused the push, so it wasn't published there.",
+        kept: false,
       },
       {
         kind: "credential-leaked",
         accountId: 9402,
         hashes: [H2],
         where: `in a push to acme/${r.name}`,
-        note: "githost refused the push, so it wasn't published there.",
+        kept: false,
       },
     ]);
     expect(
@@ -889,7 +889,7 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H],
         where: `in a push to acme/${r.name}`,
-        note: "The push went through, so it's in that repository.",
+        kept: true,
       },
     ]);
   });
@@ -1071,14 +1071,14 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H1],
         where: "in a push to a repository on githost",
-        note: "githost refused the push, so it wasn't published there.",
+        kept: false,
       },
       {
         kind: "credential-leaked",
         accountId: OWNER_ID,
         hashes: [H2],
         where: `in a push to acme/${r.name}`,
-        note: "githost refused the push, so it wasn't published there.",
+        kept: false,
       },
     ]);
   });
@@ -1127,14 +1127,14 @@ describe("RepoService POST /git/receive", () => {
         accountId: OWNER_ID,
         hashes: [H1],
         where: "in a push by scout to a repository on githost",
-        note: "githost refused the push, so it wasn't published there, but scout had it.",
+        kept: false,
       },
       {
         kind: "credential-leaked",
         accountId: 9401,
         hashes: [H2],
         where: "in a push to a repository on githost",
-        note: "githost refused the push, so it wasn't published there.",
+        kept: false,
       },
     ]);
   });

@@ -31,7 +31,7 @@ async function leakedOne(
     {
       hashes: [...message.hashes],
       where: message.where,
-      note: message.note ?? null,
+      kept: message.kept ?? true,
     },
   );
 }

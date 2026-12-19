@@ -47,7 +47,7 @@ export interface RunnerPage extends Runner {
   readonly allowed: readonly RunnerAllowed[];
   /** Only whoever registered it adds someone, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
-  /** Where its key was last found leaked; it still works. Null: never. */
+  /** Where its key was last found leaked; it still works. Null: never, or the viewer isn't an owner, who can end it. */
   readonly keyFound: AuthRunner.KeyFound | null;
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
   readonly unsaved: readonly Unsaved[];

@@ -34,8 +34,6 @@ const CREDENTIAL_LEAKED_QUEUE = "githost-credential-leaked";
 const LEAKED_HASHES = 32;
 /** The longest `where` one names: a repository's full name and a few words. */
 const LEAKED_WHERE = 400;
-/** The longest `note` one carries. */
-const LEAKED_NOTE = 400;
 
 /** The most characters of a mod's first message to the agent it starts (hooks EFFECT_CAPS.startChars). */
 const MOD_START_CHARS = 4000;
@@ -621,8 +619,8 @@ interface InboundCredentialLeakedMessage {
   readonly accountId: number;
   readonly hashes: readonly string[];
   readonly where: string;
-  /** What became of the write that held them, a sentence (LEAKED_NOTE at most), for a computer's owner. */
-  readonly note?: string;
+  /** Whether the write that held them wasn't stopped, so they may be there to read; not said is yes. */
+  readonly kept?: boolean;
 }
 
 /** Is `v` a message auth's `githost-credential-leaked` consumer accepts? */
@@ -632,7 +630,7 @@ function isCredentialLeakedMessage(
   if (!isRecord(v)) return false;
   const hashes = v["hashes"];
   const where = v["where"];
-  const note = v["note"];
+  const kept = v["kept"];
   return (
     v["kind"] === "credential-leaked" &&
     isId(v["accountId"]) &&
@@ -643,8 +641,7 @@ function isCredentialLeakedMessage(
     typeof where === "string" &&
     where.length > 0 &&
     where.length <= LEAKED_WHERE &&
-    (note === undefined ||
-      (typeof note === "string" && note.length <= LEAKED_NOTE))
+    (kept === undefined || typeof kept === "boolean")
   );
 }
 
@@ -679,7 +676,6 @@ export {
   MOD_START_QUEUE,
   CREDENTIAL_LEAKED_QUEUE,
   LEAKED_HASHES,
-  LEAKED_NOTE,
   LEAKED_WHERE,
   isCredentialLeakedMessage,
   MOD_START_CHARS,

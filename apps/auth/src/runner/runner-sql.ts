@@ -26,6 +26,9 @@ const runnerMigrations: readonly Migration[] = [
   },
 ];
 
+/** The same finding of a runner's credential is recorded again after this long. */
+const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
+
 const RUNNER_COLUMNS =
   "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy";
 const PLACEMENT_COLUMNS = "accountId, agentId, runnerId, since";
@@ -189,24 +192,31 @@ function revokeRunner(
   return row === undefined ? undefined : Runner.fromRow(row);
 }
 
-/** Record where a live runner's credential was found; a later finding replaces an earlier one. */
+/**
+ * Record where a live runner's credential was found, and whether that told anything new. One that may
+ * still be there to read (`kept`) replaces one that was only seen, never the other way; one like the
+ * last, only from another place or a day later, so an agent printing it every turn writes nothing.
+ */
 function setKeyFound(
   sql: SqlStorage,
   ref: Runner.Ref,
   found: Runner.KeyFound,
-): void {
-  sql
+): boolean {
+  const written = sql
     .exec(
-      "INSERT INTO RunnerKeyFound (accountId, runnerId, at, place, note) VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT (accountId, runnerId) DO UPDATE SET at = excluded.at, place = excluded.place, note = excluded.note " +
+      "INSERT INTO RunnerKeyFound (accountId, runnerId, at, place, kept) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (accountId, runnerId) DO UPDATE SET at = excluded.at, place = excluded.place, kept = excluded.kept " +
+        "WHERE excluded.kept > kept OR (excluded.kept = kept AND (excluded.place <> place OR excluded.at >= at + ?)) " +
         "RETURNING runnerId",
       ref.accountId,
       ref.id,
       found.at,
       found.where,
-      found.note,
+      found.kept ? 1 : 0,
+      KEY_FOUND_AGAIN_MS,
     )
     .toArray();
+  return written.length > 0;
 }
 
 /** Where a runner's credential was last found; null: never. */
@@ -218,16 +228,16 @@ function selectKeyFound(
     .exec<{
       readonly at: number;
       readonly place: string;
-      readonly note: string | null;
+      readonly kept: number;
     }>(
-      "SELECT at, place, note FROM RunnerKeyFound WHERE accountId = ? AND runnerId = ?",
+      "SELECT at, place, kept FROM RunnerKeyFound WHERE accountId = ? AND runnerId = ?",
       ref.accountId,
       ref.id,
     )
     .toArray()[0];
   return row === undefined
     ? null
-    : { at: row.at, where: row.place, note: row.note };
+    : { at: row.at, where: row.place, kept: row.kept === 1 };
 }
 
 /** A removed runner's credential is nothing to end any more. */

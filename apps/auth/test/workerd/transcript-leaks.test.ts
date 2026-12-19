@@ -164,7 +164,7 @@ describe("a transcript append holding githost credentials", () => {
     expect(computer.revokedAt).toBeNull();
     expect(computer.keyFound).toMatchObject({
       where: expect.stringMatching(/^in a conversation of .+'s?$/),
-      note: "It was hidden before it was kept.",
+      kept: false,
     });
   });
 

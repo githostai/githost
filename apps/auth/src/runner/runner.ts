@@ -80,11 +80,11 @@ interface RunnerKeyFound {
   readonly at: number;
   /** After "was": "in a push by scout to acme/atlas". */
   readonly where: string;
-  /** What became of what held it, a sentence; null when its finder didn't say. */
-  readonly note: string | null;
+  /** Whether what held it may still be there to read, not only seen and kept out. */
+  readonly kept: boolean;
 }
 
-/** GET /runners/:id: one runner, and where its credential was found, if it was. */
+/** GET /runners/:id: one runner; and to an owner, who can end it, where its credential was found. */
 interface RunnerDetail extends RunnerView {
   readonly keyFound: RunnerKeyFound | null;
 }
