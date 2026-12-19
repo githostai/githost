@@ -33,9 +33,11 @@ const INSTANCE_EXPORT = service(["engine"], "instance-export");
 
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
- * past it before any call), the caller's three and opening its repositories included.
+ * past it before any call), the caller's three and opening its repositories included. 11 for what a
+ * request asks about the repositories it names, and 9 for its issues' links to others
+ * (graphql-sources.ts LINKS_ELSEWHERE), which almost none has.
  */
-const GRAPHQL_SUBREQUESTS = 11;
+const GRAPHQL_SUBREQUESTS = 11 + 9;
 
 /** GET /api/runner/keys with no repository: the keys objects of this many repositories, at most. */
 const SESSION_REPOS = 8;
@@ -4327,7 +4329,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of the repository's comments, numbered issues' then issue files', oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
+      "A page of the repository's comments, oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4336,7 +4338,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "A comment, a database one or an issue file's, and with Accept: …html+json its body as body_html (≤3): rest getComment (≤6).",
+      "A comment, and with Accept: …html+json its body as body_html (≤3): rest getComment (≤6).",
   },
   {
     aspect: "rest",
@@ -4451,7 +4453,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "{sub_issue_id, replace_parent?}: that issue (by its id, here or in another repository of this owner) made the last sub-issue, the parent after (201): rest addSubIssue (≤5). 422 for a pull request, an issue file, one that has a parent without replace_parent, a loop, past 100 sub-issues or 8 levels, a chain crossing repositories twice, or an issue elsewhere the caller can't read.",
+      "{sub_issue_id, replace_parent?}: that issue (by its id, here or in another repository of this owner) made the last sub-issue, the parent after (201): rest addSubIssue (≤5). 422 for a pull request, one that has a parent without replace_parent, a loop, past 100 sub-issues or 8 levels, a chain crossing repositories twice, or an issue elsewhere the caller can't read.",
   },
   {
     aspect: "rest",
@@ -4496,7 +4498,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "{issue_id}: that issue (by its id, here, in another repository of this owner, or in another owner's public one) blocks this one, this one after (201): rest addBlockedBy (≤5). 422 for a pull request, an issue file, the issue itself, the direct loop, past 50 each way, or an issue elsewhere the caller can't read or another owner's private one.",
+      "{issue_id}: that issue (by its id, here, in another repository of this owner, or in another owner's public one) blocks this one, this one after (201): rest addBlockedBy (≤5). 422 for a pull request, the issue itself, the direct loop, past 50 each way, or an issue elsewhere the caller can't read or another owner's private one.",
   },
   {
     aspect: "rest",
@@ -4532,16 +4534,6 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary: "{assignees}: removed, the issue after: rest assignIssue (≤3).",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/v3/repos/:owner/:repo/issues/import",
-    accepts: [raw],
-    // The directory's repository 1, the Repo's import 1, the issue's people named 1.
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{path, partial} (githost's): the issue file made a numbered issue by a repository admin, keeping its number (201; 200 when imported already): rest importIssue (≤3).",
   },
   {
     aspect: "rest",

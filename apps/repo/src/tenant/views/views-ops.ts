@@ -534,7 +534,7 @@ async function deliverNow(
 
 /**
  * Queue `home`'s delivery for `dueAt`, or join one waiting at the same `attempt`: while a home fails,
- * a new item is tried at once, beside the retry waiting for the items before it.
+ * a new item is tried at once, beside the one retry waiting for the items before it (deliverQueued).
  */
 function scheduleDelivery(
   context: Tenant.Context,
@@ -549,7 +549,10 @@ function scheduleDelivery(
   );
 }
 
-/** `views/deliver`: deliver, and queue the next if anything is left. */
+/**
+ * `views/deliver`: deliver, and queue the next if anything is left. One that fails leaves it to a later
+ * try already waiting, so a home that's down has one line of retries however many items come for it.
+ */
 async function deliverQueued(
   context: Tenant.Context,
   home: number,
@@ -558,7 +561,7 @@ async function deliverQueued(
   const result = await deliver(context, home, attempt);
   const now = Date.now();
   if (result === "more") scheduleDelivery(context, home, now, 0);
-  if (result === "failed")
+  if (result === "failed" && !ViewsSql.retryWaits(context.sql, home, attempt))
     scheduleDelivery(
       context,
       home,

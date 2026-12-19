@@ -1655,12 +1655,6 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   ["GET", R_ + "/issues/:number/parent", PIN_ + "/issues/2/parent", undefined],
   [
-    "POST",
-    R_ + "/issues/import",
-    PIN_ + "/issues/import",
-    { path: "issues/fix-it.md" },
-  ],
-  [
     "PUT",
     R_ + "/issues/:number/lock",
     PIN_ + "/issues/1/lock",
@@ -5453,8 +5447,6 @@ describe("each route's subrequest bound", () => {
         3 + Issues.BOUNDS.removeBlockedBy,
       "GET /api/v3/repos/:owner/:repo/issues/:number/parent":
         3 + Issues.BOUNDS.getParent,
-      "POST /api/v3/repos/:owner/:repo/issues/import":
-        3 + Issues.BOUNDS.importIssue,
       "PUT /api/v3/repos/:owner/:repo/issues/:number/lock":
         3 + Issues.BOUNDS.lockIssue,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/lock":
@@ -5484,7 +5476,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 11; a pull request with its body rendered is api's most", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, api's most; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -5631,7 +5623,7 @@ describe("each route's subrequest bound", () => {
           return [m + " /api/runner/ci/jobs/:repoId/:jobId" + suffix, 1];
         }),
       ),
-      "POST /api/graphql": 11,
+      "POST /api/graphql": 20,
       ...Object.fromEntries(
         ["/api/repos/:owner/:repo/imports"].flatMap((p) => [
           ["POST " + p, 3 + 1],
@@ -5678,7 +5670,9 @@ describe("each route's subrequest bound", () => {
       "POST /api/repos/:owner/:repo/restore/publish": 3 + 2,
     });
     // GET /pulls/:number with Accept: …html+json: the merge gate's reads and one body's render.
-    expect(apiMaxSubrequests()).toBe(CALLER_CALLS + Pulls.BOUNDS.getPull);
-    expect(apiMaxSubrequests()).toBeGreaterThanOrEqual(GRAPHQL_SUBREQUESTS);
+    expect(CALLER_CALLS + Pulls.BOUNDS.getPull).toBeLessThan(
+      GRAPHQL_SUBREQUESTS,
+    );
+    expect(apiMaxSubrequests()).toBe(GRAPHQL_SUBREQUESTS);
   });
 });

@@ -2199,8 +2199,6 @@ async function routeIssues(
       CollaboratorOps.getAssignee(call, owner, name, b),
     );
   if (a !== "issues" || b === undefined) return notFound();
-  if (s.length === 2 && b === "import")
-    return await only("POST", () => IssuesOps.importRoute(call, owner, name));
   // /issues/comments…: the repository's comments, one by id, and its reactions.
   if (b === "comments") {
     if (s.length === 2)
