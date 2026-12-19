@@ -54,10 +54,11 @@ export function aboutIds({ page }: AboutRead): number[] {
   ];
 }
 
-/** Its header's facts, with `who` naming each account. */
+/** Its header's facts, with `who` naming each account, and whether an id is a person whose account is revoked. */
 export function aboutOf(
   { agent, page, uses }: AboutRead,
   who: (id: number) => string,
+  personRevoked: (id: number) => boolean,
 ): HeaderFacts {
   const account = partOrThrow(page.account);
   const tree = partOrThrow(page.tree);
@@ -72,6 +73,7 @@ export function aboutOf(
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : who(tree.creatorId),
     chain: tree.chain.map(who),
+    personRevoked: tree.chain.some(personRevoked),
     may: page.may,
     uses,
     goal: partOrNull(page.goal)?.goal ?? null,

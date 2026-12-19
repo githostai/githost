@@ -14,6 +14,11 @@
 //   (`0-` goes first), renamed `r-…` once it runs, and touched every BEAT while its owner lives. One
 //   not touched for STALE is an owner that died and no longer counts; nothing is released by hand.
 // - How many run at once: the number in `turns-at-once` beside the folder, else DEFAULT_AT_ONCE.
+// - Vitest has a line of its own, in the folder `tests` in that one (`turns/tests-at-once` holds its number), so tests
+//   don't wait behind a serve, nor a serve behind them. However it's started, it asks: each package's vitest.config.ts
+//   calls testsTurn. On 2026-12-19 every core was busy with them, and a file needing 10 s of one took 95 to 127.
+//   Type checks don't ask: they need about 4 s each, and waiting cost them more than it saved (six at once took 11 s,
+//   three at a time 21). What shouldn't wait, such as a deploy, runs with GITHOST_TURNS_DIR=off.
 // - Held is inherited: whatever runs inside a turn (a gate suite's serves, a serve's builds) has
 //   GITHOST_TURN_HELD in its environment and takes none, so a run never waits on itself. Serves a
 //   suite starts outside a gate share one turn by their parent process (`group`), so a suite with
@@ -54,12 +59,10 @@ export function turnsDir(
   return join(dirname(bin), "turns");
 }
 
-/** How many run at once: `turns-at-once` beside the folder, else DEFAULT_AT_ONCE. */
+/** How many run at once: the number in the folder's name with `-at-once`, beside it, else DEFAULT_AT_ONCE. */
 export function atOnce(dir: string): number {
   try {
-    const n = Number(
-      readFileSync(join(dirname(dir), "turns-at-once"), "utf8").trim(),
-    );
+    const n = Number(readFileSync(`${dir}-at-once`, "utf8").trim());
     return Number.isInteger(n) && n >= 1 ? n : DEFAULT_AT_ONCE;
   } catch {
     return DEFAULT_AT_ONCE;
@@ -178,6 +181,7 @@ export async function takeTurn({
   who = asker(),
   what,
   group,
+  line,
   say,
   env = process.env,
 }: {
@@ -187,15 +191,18 @@ export async function takeTurn({
   what: string;
   /** Asks of one group share a turn: one of them running lets the others run beside it. */
   group?: string | undefined;
+  /** The line it waits in, when it isn't the one for gates and serves. */
+  line?: "tests" | undefined;
   say: (line: string) => void;
   env?: NodeJS.ProcessEnv;
 }): Promise<Turn> {
-  const dir = turnsDir(env);
-  if (dir === undefined || (env[HELD] ?? "") !== "")
+  const folder = turnsDir(env);
+  if (folder === undefined || (env[HELD] ?? "") !== "")
     return { env: {}, release: () => {} };
+  const dir = line === undefined ? folder : join(folder, line);
   mkdirSync(dir, { recursive: true });
   const agent = who.replace(/[^A-Za-z0-9_-]/g, "-");
-  if (insideTurnTs(dir, agent, env))
+  if (insideTurnTs(folder, agent, env))
     return { env: { [HELD]: "1" }, release: () => {} };
   const n = atOnce(dir);
   /** Whether another of this group runs now, so this one runs beside it. */
@@ -259,6 +266,18 @@ export async function takeTurn({
       mine.delete(path);
     },
   };
+}
+
+/** A turn in the tests' line for this whole process and all it starts, held until it exits. */
+export async function testsTurn(): Promise<void> {
+  const { env } = await takeTurn({
+    line: "tests",
+    what: "vitest",
+    say: (words) => {
+      console.error(`[vitest] ${words}`);
+    },
+  });
+  Object.assign(process.env, env);
 }
 
 /** Who this process runs for: the agent whose folder it's in, else the user. */

@@ -44,7 +44,7 @@ import {
   shownEvents,
 } from "../events/read";
 import { exactly, type Paged } from "../paging";
-import { people } from "../repo/collab";
+import { peopleAndNames } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
@@ -450,6 +450,8 @@ export interface AgentProfile {
   readonly creator: string | null;
   /** Creator first, up to its person: an agent can do no more than any of them. */
   readonly chain: readonly string[];
+  /** The person it acts for had their account revoked, and it was revoked with them. */
+  readonly personRevoked: boolean;
   /**
    * What the viewer may do to it, by each act's own check (auth's page read): who they are to it, not
    * what it's doing, which the page weighs as well.
@@ -1065,8 +1067,8 @@ export async function agentProfile(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
   ];
-  const [who, repo] = await Promise.all([
-    people(s, ids),
+  const [{ who, personRevoked }, repo] = await Promise.all([
+    peopleAndNames(s, ids, [], ""),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
@@ -1221,6 +1223,7 @@ export async function agentProfile(
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
     chain: chain.map(loginOf),
+    personRevoked: chain.some(personRevoked),
     may: page.may,
     goal:
       goal === null
@@ -1532,6 +1535,10 @@ export type AgentAct =
 export interface Acted {
   readonly resumed: boolean;
   readonly session: string | null;
+  /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
+  readonly place: "computer" | "codespace" | null;
+  readonly overflowed: "offline" | "full" | null;
+  readonly waits: "offline" | "full" | null;
 }
 
 /**
@@ -1546,7 +1553,13 @@ export async function agentAct(
 ): Promise<Acted> {
   const agent = await agentNamed(s, login);
   const ref = { accountId: agent.id };
-  const none: Acted = { resumed: false, session: null };
+  const none: Acted = {
+    resumed: false,
+    session: null,
+    place: null,
+    overflowed: null,
+    waits: null,
+  };
   switch (act.kind) {
     case "fund": {
       // As MCP's and the API's fund: an agent hands on part of the budget it spends from, anyone else
@@ -1567,7 +1580,7 @@ export async function agentAct(
           Math.round(act.dollars * 1_000_000),
         ),
       );
-      return { resumed: r.resumed, session: null };
+      return { ...none, resumed: r.resumed };
     }
     case "start":
     case "renew": {
@@ -1585,7 +1598,13 @@ export async function agentAct(
           resume: act.kind === "start",
         }),
       );
-      return { resumed: false, session: started.id };
+      return {
+        resumed: false,
+        session: started.id,
+        place: started.place,
+        overflowed: started.overflowed ?? null,
+        waits: started.waits ?? null,
+      };
     }
     case "carry":
       await onAccount(s, "auth carry on", (a) =>
@@ -1614,7 +1633,7 @@ export async function agentAct(
       const r = await onAccount(s, "auth suspend agent", (a) =>
         SessionClient.stopAgent(a, ref, { why: act.why }),
       );
-      return { resumed: false, session: r.session?.id ?? null };
+      return { ...none, session: r.session?.id ?? null };
     }
     case "lift":
       await onAccount(s, "auth lift suspension", (a) =>

@@ -16,6 +16,7 @@ export interface HeaderFacts extends Pick<
   | "siteAdmin"
   | "creator"
   | "chain"
+  | "personRevoked"
   | "may"
   | "uses"
 > {
@@ -51,6 +52,7 @@ export interface AgentHead {
   readonly retired: boolean;
   readonly stateKnown: boolean;
   readonly mayRevoke: boolean;
+  readonly personRevoked: boolean;
   readonly restore: string;
   readonly goalAt: string | null;
 }
@@ -159,6 +161,8 @@ export function headerOf(
     retired,
     stateKnown: sessions !== null || gone || halt !== null,
     mayRevoke: !isSelf && !gone && may.revoke,
+    // Said to those who may revoke it: to the rest, it's revoked.
+    personRevoked: a.personRevoked && may.revoke,
     restore:
       a.agent.ownerType === "Organization"
         ? `/orgs/${encodeURIComponent(a.agent.owner)}/agents`

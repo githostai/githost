@@ -19,6 +19,7 @@ import * as JobsSql from "../src/runner-queue/jobs/jobs-sql.ts";
 import * as UntakenActor from "../src/runner-queue/jobs/untaken-actor.ts";
 import * as LinkActor from "../src/runner-queue/link/link-actor.ts";
 import * as LinkOps from "../src/runner-queue/link/link-ops.ts";
+import * as ToldActor from "../src/runner-queue/link/told-actor.ts";
 import * as RunnerQueueParse from "../src/runner-queue/runner-queue-parse.ts";
 import * as RunnerQueueSql from "../src/runner-queue/runner-queue-sql.ts";
 import type * as Ctx from "../src/runner-queue/runner-queue-context.ts";
@@ -45,6 +46,7 @@ interface Fakes {
   /** Each send's message count, in turn. */
   readonly batches: number[];
   readonly disks: Inbound.RunnerDiskMessage[];
+  readonly links: Inbound.RunnerLinkMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly machines: Inbound.RunnerMachineMessage[];
   readonly reads: string[];
@@ -72,6 +74,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     sent: [],
     batches: [],
     disks: [],
+    links: [],
     removed: [],
     machines: [],
     reads: [],
@@ -150,6 +153,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendMachine(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.machines.push(message);
+      },
+      async sendLink(message) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.links.push(message);
       },
       async sendRemoved(message) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -1451,6 +1458,98 @@ describe("a wake the runner refused", () => {
   });
 });
 
+describe("a turn its computer stopped under", () => {
+  /** The job githostd is handed next, as it sees it. */
+  const handed = async (): Promise<unknown> =>
+    Reflect.get(Object(await ok(RN1, "POST", "/jobs/take", runnerSeal)), "job");
+  const ackOk = async (job: unknown): Promise<void> => {
+    await ok(
+      RN1,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(job), "id")) + "/ack",
+      runnerSeal,
+      { ok: true, native_id: "n-1" },
+    );
+  };
+  const stopped = async (): Promise<void> => {
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+      machineStopped: true,
+    });
+    await drain();
+  };
+  const HOW = "its machine stopped in the middle of its turn";
+
+  it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    for (let i = 0; i < 2; i++) {
+      await stopped();
+      // The queue wakes nothing itself: only the Account knows what holds the agent.
+      expect(await handed()).toBeNull();
+      expect(f.sent.at(-1)).toMatchObject({
+        session: "s-1",
+        state: "asleep",
+        why: null,
+        cut: HOW,
+      });
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    }
+    await stopped();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why:
+        "failed: stopped 3 times in a row while it worked, the last time because " +
+        HOW,
+    });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+  });
+
+  it("starts the count again once it went to sleep at rest", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    await stopped();
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "running",
+    });
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await drain();
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    for (let i = 0; i < 2; i++) {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+      await stopped();
+      expect(f.sent.at(-1)).toMatchObject({ state: "asleep", cut: HOW });
+    }
+  });
+
+  it("moves nothing for a session that isn't running", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await drain();
+    const told = f.sent.length;
+    await stopped();
+    expect(f.sent.length).toBe(told);
+    expect(
+      (
+        await call(RN1, "PUT", "/sessions/nope/state", runnerSeal, {
+          state: "asleep",
+          machineStopped: true,
+        })
+      ).status,
+    ).toBe(404);
+  });
+});
+
 describe("sessions", () => {
   it("reconciles: unknown reported back, ended told to stop, a running one left out is asleep", async () => {
     const f = await buildWorld();
@@ -1924,15 +2023,10 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     });
   });
 
-  it("an idle computer keeps no alarm, and a silent one is offline the moment it's asked", async () => {
+  it("a silent computer is offline the moment it's asked", async () => {
     await fresh(RN1);
     await register(RN1, 2);
     const { closes } = await connect();
-    const alarm = await inside(
-      async (_instance, state) => await state.storage.getAlarm(),
-    );
-    // Nothing runs there and nothing is held: its death strands nothing, so nothing watches it.
-    expect(alarm).toBeNull();
     const asked = await inside((instance) => {
       const context = instance.initContext();
       if (context === undefined) throw new Error("not constructed");
@@ -2018,6 +2112,49 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     expect(jobIds(back.frames)).toEqual([held]);
     back.ws.close(1000, "shutdown");
     await settle();
+  });
+
+  it("a turn its computer stopped under, off past the grace, is still said cut off when it's back", async () => {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    ws.close(4003, "dropped");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.LOST_WHY,
+    });
+    const told = f.sent.length;
+    const stopped = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        machineStopped: true,
+      });
+      await drain();
+    };
+    await stopped();
+    expect(f.sent.slice(told)).toMatchObject([
+      { session: "s-1", state: "running", why: null },
+      {
+        session: "s-1",
+        state: "asleep",
+        why: null,
+        cut: "its machine stopped in the middle of its turn",
+      },
+    ]);
+    // Said again (an answer lost on the way): settled, so it isn't woken twice.
+    await stopped();
+    expect(f.sent.length).toBe(told + 2);
   });
 
   it("a job taken over HTTP before the socket came up is held, not failed when its lease lapses", async () => {
@@ -2198,6 +2335,136 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     expect(left).toEqual({ at, lost: 1 });
     ws.close(1000, "");
     await settle();
+  });
+
+  /** Every message due within `ms`, run as the alarm runs them. */
+  async function pass(ms: number): Promise<void> {
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        ms,
+      );
+      // As the runtime does when it fires.
+      await state.storage.deleteAlarm();
+      instance.context = undefined;
+      await instance.alarm();
+    });
+  }
+
+  /** As if it had left more than the grace ago. */
+  async function leftLongAgo(): Promise<void> {
+    await inside((instance, state) => {
+      const ago = LinkActor.GRACE_MS + 1_000;
+      state.storage.sql.exec("UPDATE runner SET left_at = left_at - ?", ago);
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0, payload = json_set(payload, '$.leftAt', json_extract(payload, '$.leftAt') - ?) WHERE type = 'link/lost'",
+        ago,
+      );
+      instance.context = undefined;
+    });
+  }
+
+  it("tells its owner's Account it's online once, however often it drops and comes back", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    let { ws } = await connect();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links).toMatchObject([
+      { kind: "runner/link", runner: "rn1", online: true },
+    ]);
+    for (let i = 0; i < 3; i++) {
+      ws.close(4000, "network changed");
+      await settle();
+      ({ ws } = await connect());
+    }
+    await pass(LinkActor.GRACE_MS);
+    expect(f.links).toHaveLength(1);
+    // githostd restarts: a shutdown, and back before its owner is told.
+    ws.close(1000, "shutdown");
+    await settle();
+    ({ ws } = await connect());
+    await pass(LinkActor.GRACE_MS);
+    expect(f.links).toHaveLength(1);
+    ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("an idle computer that goes silent, with nobody asking, is told offline", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    const { closes } = await connect();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
+    // The slow watch is what looks: as it would with no ping since the socket opened.
+    const silent = LinkOps.IDLE_WATCH_MS;
+    await inside(async (instance, state) => {
+      const at = Number(await state.storage.getAlarm()) - Date.now();
+      expect(at).toBeGreaterThan(LinkOps.WATCH_MS);
+      expect(at).toBeLessThanOrEqual(silent);
+      for (const ws of state.getWebSockets(LinkOps.PUSH))
+        ws.serializeAttachment({ since: Date.now() - silent });
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await settle();
+    expect(closes).toEqual([4002]);
+    // At once: it had been quiet for minutes already. Its sessions have their grace still.
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false]);
+    await leftLongAgo();
+    await pass(0);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links).toHaveLength(2);
+  });
+
+  it("a computer back while its leaving is being sent is told online after", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    const first = await connect();
+    await pass(ToldActor.TELL_MS);
+    const send = f.ports.sendLink.bind(f.ports);
+    f.ports.sendLink = async (message) => {
+      await send(message);
+      f.ports.sendLink = send;
+      await inside((instance) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("not constructed");
+        LinkOps.accept(context, new WebSocketPair()[1], Date.now());
+      });
+    };
+    first.ws.close(1000, "shutdown");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true]);
+  });
+
+  it("tells it offline at once on a shutdown, and only past the grace on a drop", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    const first = await connect();
+    await pass(ToldActor.TELL_MS);
+    first.ws.close(1000, "shutdown");
+    await settle();
+    // A send that fails is tried again.
+    f.failSends = true;
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
+    f.failSends = false;
+    await pass(60_000);
+    expect(f.links.map((l) => l.online)).toEqual([true, false]);
+
+    const second = await connect();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true]);
+    second.ws.close(4000, "network changed");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links).toHaveLength(3);
+    await leftLongAgo();
+    await pass(0);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true, false]);
   });
 
   it("is a computer's: a container takes over HTTP", async () => {

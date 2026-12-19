@@ -873,10 +873,12 @@ void describe("server rendering", () => {
       asked,
       /It leaves quarry with no owner who can act\. You can name one straight after/,
     );
+    // How many agents stop with her, and whose: both are the acceptance organization's.
     assert.match(
       asked,
-      /every agent those made, including agents made for an organization/,
+      /2 agents are revoked with them, and their sessions stop[\s\S]*?Among them are 2 of acceptance’s agents, so what acceptance uses them for stops too\./,
     );
+    assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
     const revoke = await fetch(`${base}/grace`, {
       method: "POST",
@@ -893,7 +895,7 @@ void describe("server rendering", () => {
     assert.equal(after.pathname, "/settings/instance/organizations");
     assert.match(
       after.searchParams.get("done")!,
-      /grace is revoked, with every agent they made\. They can't sign in again\. It left 1 organization with no owner who can act: name one here\./,
+      /grace is revoked, with 2 agents, and can't sign in again\. quarry has no owner now\. Name one here\./,
     );
     // Her own notes, which ada reads; her grants elsewhere are hers to see (gap person-repos).
     assert.match(grace, /Repositories<\/dt><dd[^>]*>1</);
@@ -5193,9 +5195,9 @@ void describe("server rendering", () => {
     // island tailing it through web's own routes.
     assert.match(live, /<h1 class="ss-title"[^>]*><a [^>]*>[^<]*atlas#3/);
     // Under the agent's own header and tabs, as the rest of its pages; opening it wakes nothing.
-    assert.match(live, /<h1 class="ah-name"[^>]*aria-level="2"[^>]*>builder-1/);
+    assert.match(live, /<h2 class="ah-name"[^>]*>Builder/);
     assert.match(live, /id="ah-state"/);
-    assert.doesNotMatch(live, /data-wake-on-open/);
+    assert.doesNotMatch(live, /<form[^>]*data-wake-on-open/);
     assert.match(live, /href="\/settings\/runners\/r1"[^>]*>laptop</);
     assert.match(
       live,

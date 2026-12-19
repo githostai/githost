@@ -881,11 +881,10 @@ function selectOpenPullsForHeads(
   const numbers = sql
     .exec<{ number: number }>(
       "SELECT p.number FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.head_repo_id = ? AND p.head_ref IN (" +
-        refs.map(() => "?").join(", ") +
-        ") AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
+        "WHERE p.head_repo_id = ? AND p.head_ref IN (SELECT value FROM json_each(?)) " +
+        "AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
       repoId,
-      ...refs,
+      JSON.stringify(refs),
       limit,
     )
     .toArray();
@@ -1656,18 +1655,21 @@ function baseChangedSince(
   );
 }
 
+/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateReview(
   sql: SqlStorage,
   reviewId: number,
   state: string,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE reviews SET state = ?, body = ?, updated_at = ?, version = version + 1 WHERE review_id = ? RETURNING review_id",
+      "UPDATE reviews SET state = ?, body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE review_id = ? RETURNING review_id",
       state,
       body,
+      relation ?? null,
       now,
       reviewId,
     )
@@ -1948,16 +1950,19 @@ function selectRepoReviewComments(
   return selectCommentPage(sql, repoId, "1 = 1", [], after, limit, skip);
 }
 
+/** `relation`, as updateReview's. */
 function updateReviewCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE review_comments SET body = ?, updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE review_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
       body,
+      relation ?? null,
       now,
       commentId,
     )

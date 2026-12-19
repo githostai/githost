@@ -182,6 +182,12 @@ interface InboundSessionMovedMessage {
    * hear one line for them all (program#393 journey 6). Absent for a move of its own.
    */
   readonly incident?: string | undefined;
+  /**
+   * Asleep because its machine stopped in the middle of its turn, and how: the agent's Account wakes
+   * it to carry on, unless something holds it (a stop, a spent budget, a goal done or cleared).
+   * Absent for any other move.
+   */
+  readonly cut?: string | undefined;
 }
 
 /**
@@ -219,6 +225,19 @@ interface InboundRunnerMachineMessage {
   readonly state: MachineState;
   /** The idle timeout githostd runs it with, in minutes (0: never); null when it didn't say. */
   readonly idleMinutes: number | null;
+  readonly at: number;
+}
+
+/**
+ * A computer's socket to githost opened, or its last one closed (RunnerQueue's link/told-actor.ts): its
+ * owner's Account keeps it, for the list of runners and the pick of one.
+ */
+interface InboundRunnerLinkMessage {
+  readonly kind: "runner/link";
+  readonly ownerId: number;
+  readonly runner: string;
+  readonly online: boolean;
+  /** When it opened or closed, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
 
@@ -555,6 +574,18 @@ function isRunnerMachineMessage(v: unknown): v is InboundRunnerMachineMessage {
   );
 }
 
+/** Is `v` a computer's socket opening or closing, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/link" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    typeof v["online"] === "boolean" &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a remove job's answer, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerRemovedMessage(v: unknown): v is InboundRunnerRemovedMessage {
   return (
@@ -604,7 +635,11 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["incident"] === undefined ||
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&
-        v["incident"].length <= INCIDENT_MAX))
+        v["incident"].length <= INCIDENT_MAX)) &&
+    (v["cut"] === undefined ||
+      (typeof v["cut"] === "string" &&
+        v["cut"] !== "" &&
+        v["cut"].length <= INCIDENT_MAX))
   );
 }
 
@@ -654,6 +689,7 @@ export type {
   InboundKeptWork as KeptWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
+  InboundRunnerLinkMessage as RunnerLinkMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
@@ -684,6 +720,7 @@ export {
   isWakeQueueMessage,
   isRunnerDiskMessage,
   isRunnerMachineMessage,
+  isRunnerLinkMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
   isMemberLeftMessage,
