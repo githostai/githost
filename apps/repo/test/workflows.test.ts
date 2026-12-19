@@ -70,6 +70,8 @@ const HELPER = 66;
 const OUTSIDE = 77;
 /** An agent by its id's block (directory's isAgentId), as assigning-starts tells them. */
 const SCOUT = 2 ** 40 + 5;
+/** One by an id as they're given now. */
+const MATE = AGENT_IDS + 1;
 
 const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [OWNER, { id: OWNER, login: "octo", type: "Organization" }],
@@ -79,6 +81,7 @@ const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [FIXER, { id: FIXER, login: "octo/fixer", type: "Bot" }],
   [HELPER, { id: HELPER, login: "octo/helper", type: "Bot" }],
   [OUTSIDE, { id: OUTSIDE, login: "ines/bot", type: "Bot" }],
+  [MATE, { id: MATE, login: "octo/mate", type: "Bot" }],
   [SCOUT, { id: SCOUT, login: "octo/scout", type: "Bot" }],
 ]);
 
@@ -224,6 +227,14 @@ async function inWorld<T>(
           },
           directory: {
             ...base.ports.directory,
+            codeOwners: async (_owner, names) => ({
+              owner: { login: "octo", organization: true },
+              ids: new Map(
+                [...PEOPLE.values()].flatMap((a) =>
+                  names.includes(a.login) ? [[a.login, a.id] as const] : [],
+                ),
+              ),
+            }),
             ids: async (logins) =>
               new Map(
                 [...PEOPLE.values()].flatMap((a) =>
@@ -618,7 +629,7 @@ describe("a hook on an issue", () => {
     expect(got.comments.map((c) => c.by)).toEqual([MODS_ID, MODS_ID]);
   });
 
-  it("tells who it names, but whoever did it, in words that wake no agent", async () => {
+  it("tells who it names, but whoever did it, as no one's words", async () => {
     const tells: Register = (on) => {
       on("issues.opened", function tell($: Dollar, e: LabeledEvent) {
         $.notify(["ada", "wren", "sam"], "look at #" + String(e.issue.number));
@@ -653,7 +664,73 @@ describe("a hook on an issue", () => {
     });
   });
 
-  it("wakes no agent its comment tells, and says first whose comment it is", async () => {
+  it("asks the agents it names to look now, but the one that set it off, 10 times an hour", async () => {
+    const asks: Register = (on) => {
+      on("issues.opened", function ask($: Dollar, e: LabeledEvent) {
+        $.notify(["ada", "octo/mate"], "look at #" + String(e.issue.number));
+        $.comment({ issue: e.issue.number }, "@scout, @octo/mate and @ada");
+      });
+    };
+    const reached = (w: World): Record<string, (string | null)[]> => {
+      const out: Record<string, (string | null)[]> = {};
+      for (const r of ReplicationOps.pending(w.access.context)) {
+        const { delivery } = JSON.parse(r.event) as {
+          delivery: Inbox.Delivery;
+        };
+        const to = PEOPLE.get(Number(/^inbox:(\d+)/.exec(r.dest)?.[1]))?.login;
+        if (to === undefined || delivery.look) continue;
+        (out[`${to} ${delivery.reason}`] ??= []).push(delivery.reach ?? null);
+      }
+      ReplicationOps.forgetPending(w.access.context);
+      return out;
+    };
+    const got = await inWorld(asks, async (w) => {
+      w.roles.set(MATE, "write");
+      w.roles.set(SCOUT, "write");
+      await land(w, asks);
+      const opened = async (who: number) => {
+        bug(w, who);
+        ReplicationOps.forgetPending(w.access.context);
+        await react(w);
+        return reached(w);
+      };
+      const first = await opened(WRITER);
+      // Each is one ask, however often the hook names it: scout set this one off.
+      const own = await opened(SCOUT);
+      let last: Record<string, (string | null)[]> = {};
+      // 3 so far, and 2 each: the hour's tenth is the fourth's first.
+      for (let i = 0; i < 4; i += 1) last = await opened(WRITER);
+      const over = await opened(WRITER);
+      w.access.context.sql.exec("UPDATE push_hook_wakes SET at = at - 3600000");
+      return { first, own, last, over, later: await opened(WRITER) };
+    });
+    const now = {
+      "ada hook": ["send"],
+      "octo/mate hook": ["now"],
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["now"],
+      "ada mention": ["send"],
+      "wren comment": ["send"],
+    };
+    expect(got.first).toEqual(now);
+    expect(got.own).toMatchObject({
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.last).toMatchObject({
+      "octo/mate hook": ["now"],
+      "octo/mate mention": ["now"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.over).toMatchObject({
+      "octo/mate hook": ["send"],
+      "octo/mate mention": ["send"],
+      "octo/scout mention": ["send"],
+    });
+    expect(got.later).toEqual(now);
+  });
+
+  it("wakes no one its comment doesn't name, and says first whose comment it is", async () => {
     // An HTML comment left open hides the rest of the text, so the credit comes before it.
     const hides: Register = (on) => {
       on("issues.labeled", { name: "x<!--" }, ($: Dollar, e: LabeledEvent) => {
