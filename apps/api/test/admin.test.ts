@@ -1595,6 +1595,68 @@ describe("an administrator's rescan of an agent's stored transcripts (/api/admin
   });
 });
 
+describe("an administrator's ending of an account's credentials made before a time (/api/admin/accounts/:login/credentials/end-before)", () => {
+  const END =
+    "/api/admin/accounts/" +
+    encodeURIComponent("acceptance-agents/w") +
+    "/credentials/end-before";
+  const BODY = { kind: "a", before: 1_700_000_000_000, where: "somewhere" };
+  const ending = () =>
+    fakeWorld({
+      account: (s) =>
+        s.path === "/credentials/end-before"
+          ? { status: 200, body: { ended: 2, more: true } }
+          : undefined,
+    });
+
+  it("finds the account, then its Account's POST /credentials/end-before with S(api, end-before) for the caller: its answer", async () => {
+    const w = ending();
+    const r = await call(w, "POST", END, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: BODY,
+    });
+    expect([r.status, r.body]).toEqual([200, { ended: 2, more: true }]);
+    const asked = w.sent.at(-1);
+    if (asked === undefined) throw new Error("no call");
+    expect([asked.to, asked.method, asked.path]).toEqual([
+      "account",
+      "POST",
+      "/credentials/end-before",
+    ]);
+    expect(asked.body).toEqual(BODY);
+    expect(await claimAt(asked, "auth")).toEqual({
+      iss: "api",
+      purpose: "end-before",
+      acting: "for",
+    });
+  });
+
+  it("answers 422 for another kind, 400 for another body, and is for site administrators only", async () => {
+    const w = ending();
+    const auth = "Bearer " + w.accounts.admin.token;
+    expect(
+      (await call(w, "POST", END, { auth, body: { ...BODY, kind: "c" } }))
+        .status,
+    ).toBe(422);
+    expect(
+      (await call(w, "POST", END, { auth, body: { ...BODY, before: "x" } }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await call(w, "POST", END, {
+          auth: "Bearer " + w.accounts.person.token,
+          body: BODY,
+        })
+      ).status,
+    ).toBe(403);
+    expect((await call(w, "GET", END, { auth })).status).toBe(405);
+    expect(w.sent.some((s) => s.path === "/credentials/end-before")).toBe(
+      false,
+    );
+  });
+});
+
 describe("an account as a backup carries it (B-17..B-20)", () => {
   it("reads a person whole: profile, rate caps and sign-in identities", async () => {
     const w = fakeWorld();

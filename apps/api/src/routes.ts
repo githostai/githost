@@ -274,6 +274,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/credentials/end-before",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{kind, before, where}: an account's live credentials of one kind (`p`, `o`, `a`, `u`, `r`) made before `before` (ms) end, each with githost's notice to its holder (a person's login or an agent as `owner%2Fname`; scripts/end-credentials-before.ts). After the caller and auth's site-admin (1): the account on the directory's primary (1), its Account's POST /credentials/end-before with S(api, end-before) for the caller (1), which ends at most 200 a call. 200 {ended, more?}, `more` when the caller should ask again; 400 for another body, 422 for another kind letter; 404 for no such live account.",
+  },
+  {
+    aspect: "admin",
     method: "GET",
     path: "/api/admin/accounts/:login/transcripts/rescan",
     accepts: [raw],
