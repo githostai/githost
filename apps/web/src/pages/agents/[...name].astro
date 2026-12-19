@@ -164,10 +164,10 @@ if (Astro.request.method === "POST") {
   if (action === "release") {
     try {
       await agentAct(s, name, { kind: "release" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Its session is ending, its work pushed first, and Remote Control is off: it won't be given your Claude login again unless you turn that on." })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Remote Control is off: it won't be given your Claude login again unless you turn that on. If it had a session, that's ending, its work pushed first." })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
-      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "release", failed: `Your Claude login wasn't taken back: ${e.message}.` })}#release`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "release", failed: `Remote Control wasn't turned off: ${e.message}.` })}#release`, 303);
     }
   }
   // Stop (the API's suspension, githost#146), confirmed with why: it does nothing anywhere until
@@ -464,7 +464,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && !imported && (
-    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt} goalAt={goalHere ? `${here}?goal=1#goal` : null}>
+    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} nextOnYourLogin={sess?.yourLogin === true} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt} goalAt={goalHere ? `${here}?goal=1#goal` : null}>
       {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -510,10 +510,10 @@ const haltRunner = live === undefined ? null : (() => {
       </Confirm>
     </div>
   )}
-  {retired === null && halt === null && canAct && !revoked && confirm === "release" && a?.uses.claudeLogin?.holds === true && (
+  {retired === null && halt === null && canAct && !revoked && confirm === "release" && (a?.uses.claudeLogin?.holds === true || sess?.yourLogin === true) && (
     <div class="profile-flash">
-      <Confirm id="release" level={2} title={`Take your Claude login back from ${short}?`} action={here} value="release" confirm="Take it back" cancel={here}>
-        This ends its session, its work pushed first, and turns Remote Control off for it. {short} isn't stopped: it can start again on the Claude credential saved for it, without your login.
+      <Confirm id="release" level={2} title={a?.uses.claudeLogin?.holds === true ? `Take your Claude login back from ${short}?` : `Turn Remote Control off for ${short}?`} action={here} value="release" confirm={a?.uses.claudeLogin?.holds === true ? "Take it back" : "Turn it off"} cancel={here}>
+        {a?.uses.claudeLogin?.holds === true ? "This ends its session, its work pushed first, and turns Remote Control off for it." : live !== undefined ? "It won't run on your Claude login when it next starts. This also ends the session it has, its work pushed first." : "It won't run on your Claude login when it next starts."} {short} isn't stopped: it can start again on the Claude credential saved for it, without your login.
       </Confirm>
     </div>
   )}

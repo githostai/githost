@@ -439,6 +439,21 @@ function jobAgentOf(
   };
 }
 
+/**
+ * Whether the agent's next start runs on the caller's own Claude login: they're the person it answers to, and they
+ * turned its Remote Control on (claude-login-ops' check on every ask for the login).
+ */
+function nextOnTheirLogin(access: Account.ContextAccess): boolean {
+  const { context } = access;
+  const principal = AccountOps.principalOf(access);
+  return (
+    principal?.kind === "user" &&
+    principal.id === loginPersonOf(context) &&
+    principal.id ===
+      SessionSql.selectRemoteControlBy(context.sql, context.entity.accountId)
+  );
+}
+
 /** The person whose Claude login this agent's Remote Control runs on: the one it answers to. */
 function loginPersonOf(context: Account.Context): number | undefined {
   return context.entity.type === "Bot"
@@ -4322,6 +4337,7 @@ async function listSessions(
       return detail === undefined ? [] : [withLink(access, detail, row)];
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
+    yourLogin: nextOnTheirLogin(access),
     next: rows.length > limit ? (page.at(-1)?.startedAt ?? null) : null,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)

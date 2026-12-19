@@ -432,6 +432,8 @@ export interface ProfileSessions {
   readonly funded: readonly FundedRow[];
   /** The model and effort chosen for its next session; null where nobody chose. */
   readonly chosen: ModelChoice;
+  /** Whether its next start runs on the viewer's own Claude login: they turned its Remote Control on. */
+  readonly yourLogin: boolean;
   /** A session's id, to who renewed it, by login. */
   readonly renewedBy: ReadonlyMap<string, string>;
 }
@@ -1373,6 +1375,7 @@ export async function agentProfile(
                 ? fundedOf(budget.funded, tree.creatorId, loginOf)
                 : [],
             chosen: list.chosen,
+            yourLogin: list.yourLogin,
             renewedBy: new Map(
               sessions.flatMap((d) =>
                 d.renewedBy === null

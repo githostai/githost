@@ -491,6 +491,11 @@ interface SessionList {
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
   readonly chosen: ModelChoice;
+  /**
+   * Whether its next start runs on the caller's own Claude login: Remote Control is on, and they turned it on. Said
+   * to that person alone; false for anyone else, who reads nothing of whose login it is.
+   */
+  readonly yourLogin: boolean;
   readonly next: number | null;
   /** Retention let sessions started at or before this go (KEEP_SESSIONS); null while none has. */
   readonly prunedBefore: number | null;
