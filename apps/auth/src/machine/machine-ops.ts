@@ -2,10 +2,13 @@
 // through githost's plugin, and their answer for each machine's transcripts (requirements §7).
 // Nothing uploads from a machine until its answer is `githost`; the first time one of their
 // agents connects from it, it's ready for them ("Transcripts from <machine>").
+import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { signService } from "../sign.ts";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
+import * as EndingOps from "../credential/ending-ops.ts";
 import * as Machine from "./machine.ts";
 import * as MachineClient from "./machine-client.ts";
 import * as MachineSql from "./machine-sql.ts";
@@ -86,30 +89,78 @@ function askMachine(
 }
 
 /**
- * A machine's answer for its transcripts, asked of the agent's owner now (1 call, which keeps the
- * machine as unasked the first time), and kept beside the agent's sessions there. An organization's
- * object answers unasked: there's no one person to ask yet, so its agents' transcripts stay on the
- * machine.
+ * Whose machine an agent's session is on, so who is asked about its transcripts (requirements §7).
+ * A person's agent: that person. An organization's: the member who made the token it's connected
+ * with, since they're who connected it; where an agent made that token, or it's gone, the person at
+ * the top of the agent's chain. Never the organization: what goes up comes off a person's computer.
  */
-async function askOwner(
+function askedOf(access: Account.ContextAccess, agent: Account.BotDef): number {
+  const { context } = access;
+  const top = EndingOps.personOf(context, agent);
+  if (top === agent.ownerId) return top;
+  const credential = AccountOps.principalOf(access)?.credential;
+  if (credential?.kind !== "token") return top;
+  const by = CredentialSql.select(context.sql, {
+    accountId: agent.accountId,
+    tokenId: credential.id,
+  })?.madeBy;
+  return by == null || isAgentId(by) ? top : by;
+}
+
+/**
+ * That person's answer for the machine's transcripts: their choice for this agent alone where they
+ * gave one, else asked of their own object now (1 call, which keeps the machine as unasked the
+ * first time); kept beside the agent's sessions there. For an organization's agent they're asked
+ * only while they're a member of it (its Tenant says, 1): someone who left answers for nothing
+ * there, their choice included, and nothing more goes up from their machine.
+ */
+async function askPerson(
   access: Account.ContextAccess,
   agent: Account.BotDef,
+  askedId: number,
   machine: Machine.Ref,
 ): Promise<Machine.Answer> {
   const { context } = access;
+  const answers =
+    askedId === agent.ownerId ||
+    (await AccountOps.orgStandingOf(access, agent.ownerId, askedId)).member;
+  const answer = !answers
+    ? "unasked"
+    : (MachineSql.selectChoice(
+        context.sql,
+        agent.accountId,
+        machine.id,
+        askedId,
+      ) ?? (await askAt(access, agent, askedId, machine)));
+  MachineSql.setMachineAnswer(
+    context.sql,
+    agent.accountId,
+    machine.id,
+    askedId,
+    answer,
+  );
+  return answer;
+}
+
+async function askAt(
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  askedId: number,
+  machine: Machine.Ref,
+): Promise<Machine.Answer> {
+  const { env } = access.context;
   const token = await signService({
-    keys: context.env.SERVICE_KEYS,
+    keys: env.SERVICE_KEYS,
     purpose: "machine",
     aud: ["auth"],
     acting: { for: agent.accountId },
     rid: access.rid,
   });
   const { answer } = await MachineClient.askMachine(
-    { AccountDomain: context.env.AccountDomain, token },
-    { accountId: agent.ownerId },
+    { AccountDomain: env.AccountDomain, token },
+    { accountId: askedId },
     { machine },
   );
-  MachineSql.setMachineAnswer(context.sql, agent.accountId, machine.id, answer);
   return answer;
 }
 
@@ -121,7 +172,7 @@ function listMachines(access: Account.ContextAccess): Machine.List {
 
 /**
  * PUT /machines/:id: the person's answer for a machine (1 W when it changed). Later agents on it
- * follow it, and so do the sessions already there: each append asks (askOwner).
+ * follow it, and so do the sessions already there: each append asks (askPerson).
  */
 function answerMachine(
   access: Account.ContextAccess,
@@ -143,12 +194,118 @@ function answerMachine(
   });
 }
 
+/**
+ * The person asked about this agent's machines (askedOf), signed in with a full credential, and for
+ * an organization's agent still a member of it (1): their id. 404 to anyone else.
+ */
+async function requireAsked(access: Account.ContextAccess): Promise<number> {
+  const { entity } = access.context;
+  const principal = AccountOps.principalOf(access);
+  if (
+    entity.type !== "Bot" ||
+    principal === undefined ||
+    principal.kind !== "user" ||
+    principal.token !== null
+  )
+    throw notFound();
+  if (
+    principal.id !== entity.ownerId &&
+    !(await AccountOps.orgStandingOf(access, entity.ownerId, principal.id))
+      .member
+  )
+    throw notFound();
+  return principal.id;
+}
+
+/**
+ * GET /machine-choices, at an agent's object: the machines its kept sessions ran on that the caller
+ * answers for, with their choice for this agent alone (1, for an organization's agent).
+ */
+async function listChoices(
+  access: Account.ContextAccess,
+): Promise<Machine.Choices> {
+  const askedId = await requireAsked(access);
+  return {
+    machines: MachineSql.selectChoices(
+      access.context.sql,
+      access.context.entity.accountId,
+      askedId,
+    ),
+  };
+}
+
+/**
+ * PUT /machine-choices/:id, at an agent's object: the caller's answer for this agent alone on a
+ * machine they answer for here, in place of their answer for the machine; null takes it back. Its
+ * sessions there follow at once, and every append asks again (askPerson). 404 where none of its
+ * kept sessions ran there with the caller asked. 1 call for an organization's agent, and 1 more to
+ * read their answer for the machine when the choice is taken back.
+ */
+async function setChoice(
+  access: Account.ContextAccess,
+  machineId: string,
+  body: Machine.ChoiceBody,
+  now: number,
+): Promise<Machine.Choice> {
+  const askedId = await requireAsked(access);
+  const { context } = access;
+  const agent = context.entity;
+  if (agent.type !== "Bot") throw notFound();
+  const shown = (): Machine.Choice => {
+    const kept = MachineSql.selectChoices(
+      context.sql,
+      agent.accountId,
+      askedId,
+    ).find((m) => m.machineId === machineId);
+    if (kept === undefined) throw notFound();
+    return kept;
+  };
+  const before = shown();
+  const answer =
+    body.answer ??
+    (await askAt(access, agent, askedId, {
+      id: machineId,
+      name: before.name,
+    }));
+  context.storage.transactionSync(() => {
+    MachineSql.setChoice(
+      context.sql,
+      agent.accountId,
+      machineId,
+      askedId,
+      body.answer,
+      now,
+    );
+    MachineSql.setMachineAnswer(
+      context.sql,
+      agent.accountId,
+      machineId,
+      askedId,
+      answer,
+    );
+  });
+  return shown();
+}
+
+function parseChoiceBody(body: unknown): Machine.ChoiceBody {
+  if (!isObj(body) || !("answer" in body))
+    throw invalid("The body is {answer}");
+  const { answer } = body;
+  if (answer !== "githost" && answer !== "machine" && answer !== null)
+    throw invalid("`answer` is `githost`, `machine`, or null");
+  return { answer };
+}
+
 export {
   answerMachine,
   askMachine,
-  askOwner,
+  askPerson,
+  askedOf,
+  listChoices,
   listMachines,
   parseAnswerBody,
+  parseChoiceBody,
+  setChoice,
   parseAskBody,
   parseBeginBody,
   parseEndBody,

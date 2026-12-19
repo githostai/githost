@@ -939,7 +939,6 @@ export {
   isRecord,
   isSelf,
   isSiteAdmin,
-  isSiteAdminId,
   isSiteAdminReading,
   json,
   newAccount,

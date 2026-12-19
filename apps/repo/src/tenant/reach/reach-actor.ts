@@ -10,7 +10,6 @@ import * as OwnersOps from "./owners-ops.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
-import * as ReachToldOps from "./reach-told-ops.ts";
 
 interface ReachLoginsMessage {
   readonly type: "reach/logins";
@@ -38,8 +37,7 @@ type ReachMessage =
   | ReachMemberLeftMessage
   | ReachForgetMessage
   | ReachOwnersMessage
-  | ReachInvitedOps.InvitedMessage
-  | ReachToldOps.ToldMessage;
+  | ReachInvitedOps.InvitedMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -64,17 +62,20 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // The owners, 100 at most (OwnersSql.selectOwnerIds); measured at 111 and 2 with 150.
     rows: { read: 115, written: 2 },
   },
+  // Its older name: kept for the ones still waiting (reach-invited-ops.ts).
   "reach/invited": {
     kind: "must-not-be-lost",
     why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1,
+    // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
+    rows: { read: 12, written: 2 },
   },
-  "reach/told": {
+  "told/invited": {
     kind: "must-not-be-lost",
-    why: "Queued in a direct grant's transaction: the only way the repository's webhooks hear that a collaborator was added, changed or removed. A failed call throws, and the drain tries it again; the repository records one.",
+    why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1,
-    // One call, with what to say in the message: the Tenant's own tables aren't read.
-    rows: { read: 5, written: 2 },
+    // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
+    rows: { read: 12, written: 2 },
   },
 };
 
@@ -93,10 +94,8 @@ async function receiveReachMessage(
       await OwnersOps.tellQueued(access.context, Date.now());
       return;
     case "reach/invited":
+    case "told/invited":
       await ReachInvitedOps.tell(access.context, message);
-      return;
-    case "reach/told":
-      await ReachToldOps.tell(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;
