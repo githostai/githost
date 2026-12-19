@@ -542,6 +542,21 @@ try {
         await shot(v, n);
       }
     };
+    /** For hooks-rules: each server island's own response, after the archive. */
+    const islands = (pg: Page, who: string): void => {
+      pg.on("response", (res) => {
+        if (!res.url().includes("/_server-islands/")) return;
+        void res.text().then(
+          (b) => {
+            const title = /<title>([^<]*)<\/title>/.exec(b)?.[1] ?? /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(b)?.[1]?.replace(/<[^>]+>/g, "").trim() ?? "";
+            const from = res.request().redirectedFrom()?.url() ?? "";
+            console.log(`island ${who} ${String(res.status())} ${res.url()}${from === "" ? "" : ` (redirected from ${from})`} subrequests=${res.headers()["x-githost-web-subrequests"] ?? "-"} html=${String(b.includes("<html"))} title=${JSON.stringify(title.slice(0, 120))}`);
+          },
+          () => undefined,
+        );
+      });
+    };
+    islands(a, "rhea");
     await go(a, `/${R}/settings`);
     await a.getByRole("link", { name: /Archive this repository/ }).click();
     await all(`/${R}/settings?confirm=archive#danger`, "archive-1-confirm");
@@ -561,6 +576,7 @@ try {
     const st = await asking(rhea, "POST", `/repos/${R}/issues`, { title: "no" });
     check("the API refuses a write", st.status === 403, st);
     const r = await view(undefined, 390, "light");
+    islands(r.page, "signed-out");
     for (const p of ["", "/issues", "/issues/1"]) {
       const s = await go(r.page, `/${R}${p}`);
       const w = await words(r.page);
