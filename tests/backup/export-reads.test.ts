@@ -202,7 +202,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       )
       .find((x) => x.login === "acme");
     assert.deepEqual(acme?.members, [{ login: "mona", role: "member" }]);
-    assert.deepEqual(acme?.teams, [
+    assert.deepEqual(acme.teams, [
       { slug: "core", name: "Core", members: ["mona"], maintainers: [] },
     ]);
     // Each kind of read happened, so the check below held something to the list.
