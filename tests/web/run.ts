@@ -6932,7 +6932,7 @@ jobs:
           rec.html.indexOf("Fix the nav", worked) > worked &&
           />Next</.test(rec.html.slice(worked)) &&
           rec.html.includes(
-            'aria-label="Move or archive “Write the launch copy”"',
+            'aria-label="Move, archive or delete “Write the launch copy”"',
           ),
         "Being worked follows the status, with the open columns' cards, Next on each top card, and a writer's Move menus",
       );
@@ -6942,21 +6942,25 @@ jobs:
       // Steering: a writer's cards each carry a Move menu offering only what it will do; a move
       // commits the card's rank (and column) as them, and the page drawn after shows it there.
       expect(
-        /aria-label="Move or archive “Write the launch copy”"/.test(r.html) &&
+        /aria-label="Move, archive or delete “Write the launch copy”"/.test(
+          r.html,
+        ) &&
           /name="to" value="top"(?![^>]*disabled)[^>]*>Move to top/.test(
             r.html.slice(
-              r.html.indexOf("Move or archive “Write the launch copy”"),
+              r.html.indexOf("Move, archive or delete “Write the launch copy”"),
             ),
           ) &&
           /name="to" value="up" disabled[^>]*>Move up/.test(
-            r.html.slice(r.html.indexOf("Move or archive “Fix the nav”")),
+            r.html.slice(
+              r.html.indexOf("Move, archive or delete “Fix the nav”"),
+            ),
           ) &&
           />Next</.test(r.html),
         "a writer gets a Move menu on each card, its impossible moves disabled, and each open column's top card says Next",
       );
       const outsider = await browser().get(page);
       expect(
-        !outsider.html.includes('aria-label="Move or archive “'),
+        !outsider.html.includes('aria-label="Move, archive or delete “'),
         "someone signed out gets no Move menu",
       );
       const moved = await b.post(page, {
@@ -7086,7 +7090,7 @@ jobs:
         `lanes by name, nobody's last, done folded, said in the summary: ${lanes.status}`,
       );
       const menu = lanes.html.slice(
-        lanes.html.indexOf("Move or archive “Write the launch copy”"),
+        lanes.html.indexOf("Move, archive or delete “Write the launch copy”"),
       );
       expect(
         !/name="to" value="top"/.test(menu.slice(0, menu.indexOf("</form>"))) &&
@@ -11581,7 +11585,10 @@ jobs:
       // redirects (303) to it, the outcome in its address, drawn from a fresh read.
       expect(
         shown.html.includes("data-pj-board") &&
-          shows(shown.html, "Move or archive “Sketch the onboarding”") &&
+          shows(
+            shown.html,
+            "Move, archive or delete “Sketch the onboarding”",
+          ) &&
           shows(shown.html, "Add item"),
         "a writer's board has no Move menu, drag or Add item",
       );
@@ -11851,7 +11858,10 @@ jobs:
         new RegExp(
           `<select name="value:${status.id}"[^>]*aria-label="Status of “Sketch the onboarding”"`,
         ).test(writable.html) &&
-          shows(writable.html, "Move or archive “Sketch the onboarding”") &&
+          shows(
+            writable.html,
+            "Move, archive or delete “Sketch the onboarding”",
+          ) &&
           shows(writable.html, "Add item"),
         "a writer's table has no Status select, Move menu or Add item",
       );
@@ -11874,7 +11884,7 @@ jobs:
       expect(read.status === 200, `a reader's board: ${read.status}`);
       expect(
         !read.html.includes("data-pj-board") &&
-          !shows(read.html, "Move or archive “") &&
+          !shows(read.html, "Move, archive or delete “") &&
           !shows(read.html, "Add item") &&
           !read.html.includes('name="op"'),
         "a reader sees move controls",
@@ -11981,6 +11991,87 @@ jobs:
         expect(
           shows(none.html, "Nothing is archived"),
           "an empty archive doesn't say so",
+        );
+      }
+      {
+        // Delete from project: an issue stays in its repository, and the page says where; a draft is
+        // gone, from the table or from Archived items. A reader deletes nothing.
+        const table = `${base}/views/1`;
+        const archivePath = `${base}/archive`;
+        const wrong = await api<Issue>(
+          "POST",
+          "/api/v3/repos/pj-org/site/issues",
+          {
+            body: { title: "Added by mistake" },
+          },
+        );
+        const added = await item({
+          type: "Issue",
+          owner: "pj-org",
+          repo: "site",
+          number: wrong.number,
+        });
+        const stray = await item({ title: "A stray thought" }, "drafts");
+        const asking = await b.get(
+          `${table}?filter=${encodeURIComponent("mistake")}`,
+        );
+        expect(
+          shows(asking.html, "The issue stays in pj-org/site, as it is."),
+          "deleting an issue doesn't say it stays",
+        );
+        await reader.post(table, { op: "delete", item: String(added) });
+        const sent = await b.post(table, { op: "delete", item: String(added) });
+        inBudget(table, sent);
+        const left = await b.get(
+          must(sent.location ?? undefined, "a delete's redirect"),
+        );
+        expect(
+          shows(
+            left.html,
+            "Deleted “Added by mistake” from this project. The issue is still in pj-org/site.",
+          ),
+          "a reader deleted it first, or the outcome doesn't say what stayed",
+        );
+        expect(
+          (
+            await api<Issue>(
+              "GET",
+              `/api/v3/repos/pj-org/site/issues/${wrong.number}`,
+            )
+          ).state === "open",
+          "deleting an item touched its issue",
+        );
+        await b.post(table, [
+          ["op", "archive"],
+          ["item", String(stray)],
+        ]);
+        const kept = await b.get(archivePath);
+        expect(
+          shows(kept.html, "A draft is only in this project"),
+          "deleting a draft doesn't say it's lost",
+        );
+        v = await audit(archivePath, kept.html);
+        expect(v.length === 0, v.join("\n    "));
+        const dropped = await b.post(archivePath, {
+          op: "delete",
+          item: String(stray),
+        });
+        inBudget(archivePath, dropped);
+        const bare = await b.get(
+          must(dropped.location ?? undefined, "its redirect"),
+        );
+        expect(
+          shows(bare.html, "Deleted the draft “A stray thought”.") &&
+            shows(bare.html, "Nothing is archived"),
+          "a draft deleted from Archived items is still there, or it isn't said",
+        );
+        const again = await b.post(archivePath, {
+          op: "delete",
+          item: String(stray),
+        });
+        expect(
+          (again.location ?? "").includes("failed="),
+          "deleting what's gone says it was deleted",
         );
       }
       // Dragging, in a real browser (the platform's Chrome at $PROGRAM_BROWSER; skipped without):
