@@ -109,7 +109,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
                 <input type="radio" name="event" value="APPROVE" aria-keyshortcuts="A" required />
                 <span class="rf-icon" aria-hidden="true"><Icon name="check" /></span>
                 <span class="rf-name">Approve<kbd class="rf-key" aria-hidden="true">A</kbd></span>
-                <span class="rf-what">Ready to merge at this head.</span>
+                <span class="rf-what">{counts ? "Ready to merge at this head." : "You think it's ready at this head."}</span>
               </label>
             )}
             {feedback && (
