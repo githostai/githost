@@ -14,7 +14,8 @@
 // Subrequests: the caller's (CALLER_CALLS), auth's route (1), which makes three of its own: the
 // administrator check, the person by login, the identity in signin.
 //
-//   DELETE /api/principals/:name/token → 204   (B-24)
+//   DELETE /api/principals/:name/token
+//     → 200 {login, organizations_without_owner: [{id, login}], more, complete}   (B-24)
 //
 // A site administrator revokes an account and the agents it made (main's revokeTree; backup.ts
 // restores an account that was revoked so). Administrators only, as main: siteAdmin asks auth first,
@@ -22,7 +23,8 @@
 // an agent's `owner/name` (one segment, `owner%2Fname`), read from the directory's primary, as
 // backup.ts made it just before; 404 for no such live account. Then the Account's POST /revoke on
 // the caller's seal, where the Account asks the caller's own Account once more and marks the revoke
-// an administrator's, which only an administrator undoes. Subrequests: the caller's
+// an administrator's, which only an administrator undoes. The answer names the organizations a
+// person's revoke leaves with no owner who can act (admin-owners.ts). Subrequests: the caller's
 // (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
 //
 //   PUT /api/admin/accounts/:login/grant {grant, chosen?} → 200 {login, grant, chosen}   (B-22)
@@ -53,6 +55,17 @@
 // and `again` asks), and answers where it stands. Session ids in the answer are an administrator's
 // to see. Administrators only, never on a fine-grained token (adminCaller). Subrequests: the
 // caller's (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
+//   POST /api/admin/accounts/:login/credentials/end-before {kind, before, where} → 200 {ended, more?}
+//
+// A site administrator ends an account's live credentials of one kind made before a time, each with
+// githost's notice to its holder (scripts/end-credentials-before.ts). The account is a person's login
+// or an agent's `owner%2Fname`, live, from the directory's primary; then its Account's POST
+// /credentials/end-before with S(api, end-before) for the caller, which ends a page and says `more`
+// when others are left. The body is checked here first (400, 422 for another kind letter), so a
+// malformed one costs auth nothing. Administrators only, never on a fine-grained token (adminCaller).
+// Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
+import type * as Credential from "@githost/auth/credential";
+import { postEndBefore } from "@githost/auth/credential-client";
 import { getTree, revokeAccount, setGrant } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import type * as Session from "@githost/auth/session";
@@ -188,11 +201,16 @@ async function deletePrincipalToken(
 ): Promise<Response> {
   const { caller } = await siteAdmin(call);
   const accountId = await liveAccountId(call, name);
-  await revokeAccount(
+  const { withoutOwner } = await revokeAccount(
     { AccountDomain: call.env.AccountDomain, token: ownSeal(caller) },
     { accountId },
   );
-  return new Response(null, { status: 204 });
+  return Response.json({
+    login: name,
+    organizations_without_owner: withoutOwner?.organizations ?? [],
+    more: withoutOwner?.more ?? false,
+    complete: withoutOwner?.complete ?? true,
+  });
 }
 
 /** main's grant limits: repositories and ref patterns. */
@@ -207,6 +225,8 @@ const GRANT_FIELDS = [
   "expires_at",
   "expiresAt",
   "make_repositories",
+  "models",
+  "max_effort",
 ] as const;
 const REQUIRED = "grant: required (an agent's grant can't be removed)";
 
@@ -223,6 +243,9 @@ interface GrantInput {
   readonly expiresAt: number | null;
   /** githost's own: it may make repositories, and reaches those it makes. */
   readonly makesRepos: boolean;
+  /** The models it may start agents on, and the most effort (auth checks both); null: any. */
+  readonly models: readonly string[] | null;
+  readonly effort: string | null;
 }
 
 /** main's parseGrant: 422 with its words for anything else. */
@@ -303,7 +326,25 @@ function grantInputOf(
   // Left out: what such a grant always could do, with every repository and administration: write.
   const makesRepos =
     makes ?? (repositories === "all" && scopes["administration"] === "write");
-  return { scopes, repositories, refs, paths, expiresAt, makesRepos };
+  const models = v["models"] ?? null;
+  if (
+    models !== null &&
+    !(Array.isArray(models) && models.every((m) => typeof m === "string"))
+  )
+    return unprocessable("grant.models must be a list of model names, or null");
+  const effort = v["max_effort"] ?? null;
+  if (effort !== null && typeof effort !== "string")
+    return unprocessable("grant.max_effort must be an effort, or null");
+  return {
+    scopes,
+    repositories,
+    refs,
+    paths,
+    expiresAt,
+    makesRepos,
+    models: models === null ? null : models.map(String),
+    effort,
+  };
 }
 
 /** A kept choice as the backup exported it, before its person and repositories are resolved. */
@@ -345,6 +386,8 @@ function grantOf(
     paths: input.paths,
     expiresAt: input.expiresAt,
     makesRepos: input.makesRepos,
+    ...(input.models === null ? {} : { models: input.models }),
+    ...(input.effort === null ? {} : { effort: input.effort }),
   };
 }
 
@@ -453,6 +496,8 @@ async function putAccountGrant(
       expires_at:
         set.expiresAt === null ? null : new Date(set.expiresAt).toISOString(),
       make_repositories: set.makesRepos,
+      models: set.models ?? null,
+      max_effort: set.effort ?? null,
     },
     chosen:
       kept === null
@@ -543,6 +588,55 @@ async function getTranscriptsRescanOf(
   return Response.json(await getTranscriptsRescan(access, { accountId }));
 }
 
+/** The kind letters auth ends by time. */
+const END_KINDS: ReadonlySet<string> = new Set(["p", "o", "a", "u", "r"]);
+
+/** `{kind, before, where}`: 400 for another shape, 422 for another kind letter. */
+async function endBeforeBodyOf(
+  request: Request,
+): Promise<Credential.EndBeforeBody> {
+  let v: unknown;
+  try {
+    v = await request.json();
+  } catch {
+    return badRequest("body must be a JSON object");
+  }
+  if (!isRecord(v)) return badRequest("body must be a JSON object");
+  const { kind, before, where } = v;
+  if (typeof kind !== "string") return badRequest("kind must be a letter");
+  if (!END_KINDS.has(kind))
+    return unprocessable("kind must be one of p, o, a, u, r");
+  if (typeof before !== "number" || !Number.isSafeInteger(before) || before < 0)
+    return badRequest("before must be milliseconds since 1970");
+  return { kind, before, where: text(where, "where", 400) };
+}
+
+/**
+ * @route POST /api/admin/accounts/:login/credentials/end-before
+ */
+async function postCredentialsEndBefore(
+  call: AdminCall,
+  login: string,
+): Promise<Response> {
+  const who = await siteAdmin(call);
+  const body = await endBeforeBodyOf(call.request);
+  const accountId = await liveAccountId(call, login);
+  const access = {
+    AccountDomain: call.env.AccountDomain,
+    token: await serviceClaim(
+      call.env.SERVICE_KEYS,
+      {
+        callee: "auth",
+        purpose: "end-before",
+        acting: { kind: "for", id: who.caller.principal.id },
+        rid: who.req.rid,
+      },
+      who.req.now,
+    ),
+  };
+  return Response.json(await postEndBefore(access, { accountId }, body));
+}
+
 const notFoundAs = (message: string): never => {
   throw new HttpError({ status: 404, type: "not-found", message });
 };
@@ -551,6 +645,7 @@ export {
   deletePrincipalToken,
   getTranscriptsRescanOf,
   postAccountIdentity,
+  postCredentialsEndBefore,
   postTranscriptsRescan,
   putAccountGrant,
 };
