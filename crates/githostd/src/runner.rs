@@ -1613,7 +1613,7 @@ impl Runner {
                 // A limit or an outage: a plain sleep, so what it's sent next wakes it, and its
                 // backoff bounds the wakes while the limit holds. The harness's words stay in this
                 // machine's record; githost hears the cause's sentence.
-                (Some(e), _) if e.passing() => {
+                (Some(e), _) if e.passing() && e.cause != Cause::NoKey => {
                     record(
                         &self.home,
                         json!({ "session": session, "asleep": e.cause.name(), "harness_said": e.text }),
@@ -1626,7 +1626,8 @@ impl Runner {
                     report = Report::waiting(Some(e.cause), e.until);
                     None
                 }
-                // Failed for good: said, and githost doesn't wake it again (it would fail again).
+                // Failed until someone puts it right: said to whoever made it. A message or a start
+                // wakes it; what waits for it already doesn't (it would fail again).
                 (Some(e), _) => {
                     record(
                         &self.home,

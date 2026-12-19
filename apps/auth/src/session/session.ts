@@ -287,6 +287,21 @@ function waitsOnBudget(
   );
 }
 
+/**
+ * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
+ * refused its turn (githostd's cause.rs, NoKey). Starting it again once there's one wakes it where it
+ * stopped, as a message does.
+ */
+function waitsOnKey(
+  session: Pick<SessionView, "state" | "wakeRefused">,
+): boolean {
+  return (
+    session.state === "asleep" &&
+    session.wakeRefused !== null &&
+    /no Claude secret it can use/i.test(session.wakeRefused)
+  );
+}
+
 /** What a session can't get past by itself, while that lasts (SessionView.failed). */
 function failedOf(
   session: Pick<
@@ -1433,7 +1448,14 @@ export type {
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export { MAX_FAILED_DETAIL, failedOf, refusalOf, waitsOnBudget, wordsOf };
+export {
+  MAX_FAILED_DETAIL,
+  failedOf,
+  refusalOf,
+  waitsOnBudget,
+  waitsOnKey,
+  wordsOf,
+};
 export {
   MAX_REST_ON,
   NO_SESSION,

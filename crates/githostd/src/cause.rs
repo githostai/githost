@@ -34,6 +34,8 @@ pub enum Cause {
     TurnRefused,
     /// Asleep: there's no model by the name it was started with, or none it can use.
     NoModel,
+    /// Asleep: githost keeps no Claude secret it may use (removed, or not chosen for it).
+    NoKey,
     /// No sign-in for the model.
     Credential,
     /// The harness died on its own.
@@ -66,6 +68,7 @@ const ALL: &[Cause] = &[
     Cause::ProviderAway,
     Cause::TurnRefused,
     Cause::NoModel,
+    Cause::NoKey,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::MachineLost,
@@ -90,6 +93,7 @@ impl Cause {
             Cause::ProviderAway => "provider-away",
             Cause::TurnRefused => "turn-refused",
             Cause::NoModel => "no-model",
+            Cause::NoKey => "no-key",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::MachineLost => "machine-lost",
@@ -122,6 +126,8 @@ impl Cause {
             Cause::ProviderAway => "The model provider kept failing: what it's sent next wakes it.",
             Cause::TurnRefused => "The model refused its last turn, and would refuse it again.",
             Cause::NoModel => "Its model wasn't found.",
+            // auth's session.ts waitsOnKey reads "no Claude secret it can use" in it.
+            Cause::NoKey => "There's no Claude secret it can use.",
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness stopped on its own.",
             Cause::MachineLost => "Its conversation or folder is gone from the machine it ran on.",

@@ -1783,6 +1783,38 @@ fn a_turn_the_gateway_refused_at_the_budget_says_so_as_it_sleeps() {
     assert!(!why.contains("API Error"), "the harness's words: {said}");
 }
 
+/// githost's gateway finds no Claude secret for the agent: it sleeps at once, whatever its idle
+/// timeout, and says so, since only its person can put that right.
+#[test]
+fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 400,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "API Error: 400 This agent has no Claude secret it can use. words of the gateway" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1",
+        "idle_timeout_minutes": 60 }),
+    );
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "no-key", "{said}");
+    assert_eq!(
+        said["why"],
+        "its last turn failed: There's no Claude secret it can use."
+    );
+}
+
 /// An agent started on a model nobody has: whoever started it hears which name there's no model for,
 /// in githostd's words and not the harness's.
 #[test]

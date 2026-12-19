@@ -531,7 +531,8 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
   `memory-failed`, `turn-refused`, `no-model` (there's no model by the name it was started with, or none
-  it can use: start it again on another), `provider-away` (its provider failed, retries included), `harness-failed`, `wake-refused`, `start-failed` or `ended`. When one
+  it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
+  start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed`, `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
   them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `retired`, `revoked`, `closed`, `renewed`) are
   never grouped.

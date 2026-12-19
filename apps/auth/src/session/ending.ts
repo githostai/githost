@@ -60,6 +60,11 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/not logged in|claude login/i, "credential"],
   // The engine's keyRefused (agent-githost.ts), as a container starts.
   [/refused this agent's Claude key/i, "key-refused"],
+  // githostd's sentence (cause.rs), or why its container didn't start: none kept, or not for this agent.
+  [
+    /no Claude secret it can use|no Claude credential for this agent|isn't for this agent\./i,
+    "no-key",
+  ],
   // githostd's sentence (cause.rs), with the name the agent was started on (failed-turn.ts).
   [NO_MODEL, "no-model"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
@@ -165,6 +170,8 @@ function sentence(
       return "Claude refused its last turn";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
+    case "no-key":
+      return "it has no Claude secret it can use";
     case "provider-away":
       return "its model provider wasn't answering";
     case "harness-failed":
@@ -257,6 +264,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "no-model": {
     words: "stopped: its model wasn't found. Start it again on another",
+    act: "start",
+  },
+  "no-key": {
+    words:
+      "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
     act: "start",
   },
   "provider-away": {
@@ -380,7 +392,9 @@ function endingOf(f: EndingFacts): Ending | null {
     const rest = text.replace(turn, "");
     const read = causeOfText(rest);
     return ending(
-      read === "limit" || read === "no-model" ? read : "turn-refused",
+      read === "limit" || read === "no-model" || read === "no-key"
+        ? read
+        : "turn-refused",
       null,
       rest,
       null,
