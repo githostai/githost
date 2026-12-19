@@ -69,8 +69,6 @@ interface Owners {
 interface Check {
   readonly head: Repo.Oid;
   readonly tip: Repo.Oid;
-  /** The commit the head and the tip share; absent, not known. */
-  readonly base?: Repo.Oid | null | undefined;
   readonly methods: Methods;
   /** null until resolved (or when the base's rule doesn't ask for code owners). */
   readonly owners: Owners | null;
@@ -133,11 +131,6 @@ interface Gate {
   readonly checked: boolean;
   /** The head and base tip the gate judged: MergePath merges only if neither moved. */
   readonly head: Repo.Oid;
-  /**
-   * The commit approvals and checks are of, where the head is issues and comments after it: `since`
-   * of them, which changed no code. Null when the head is that commit.
-   */
-  readonly code: { readonly oid: Repo.Oid; readonly since: number } | null;
   readonly tip: Repo.Oid | null;
   /** Blockers `who` may skip (bypass), shown and not enforced. */
   readonly bypassed: readonly Blocker[];

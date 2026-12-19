@@ -833,7 +833,7 @@ function selectHeadlines(
   );
 }
 
-/** Each of `numbers`' title and how it stands, in one read. An issue file's number has no row here. */
+/** Each of `numbers`' title and how it stands, in one read. */
 function selectTitles(
   sql: SqlStorage,
   numbers: readonly number[],
@@ -2107,9 +2107,7 @@ function selectLinkFacts(
   return {
     issues: sql
       .exec<{ number: number; isPull: number }>(
-        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?1)) " +
-          // An issue file's number links too: its page goes on to the file.
-          "UNION ALL SELECT number, 0 FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?1)) " +
+        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?)) " +
           "ORDER BY number",
         JSON.stringify(wanted),
       )
@@ -2842,7 +2840,7 @@ const REPO_COMMENTS =
 /**
  * One page of the repository's live comments, on every issue and pull request, oldest first, after
  * comment `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`): the
- * comment id's own order. Issue files' comments are the record's (RecordNumbers.repoComments).
+ * comment id's own order.
  */
 function selectRepoComments(
   sql: SqlStorage,
@@ -4061,8 +4059,7 @@ interface MentionHeard {
 
 /**
  * The agents a comment mentions, not yet heard, and the event `toldSeq` that tells them: its own
- * comment_created (events/record.ts), or for an issue file's comment, the push's record.file_changed
- * (record-ops.ts).
+ * comment_created (events/record.ts).
  */
 function insertMentioned(
   sql: SqlStorage,

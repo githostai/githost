@@ -415,9 +415,6 @@ async function closesStep(
     .reverse()
     .slice(range.done)
     .map((c) => {
-      // An issue or a comment githost wrote, between two pushes this range joined: not the pusher's words.
-      if (pushes.get(c.oid)?.as === "issue")
-        return { commit: c, pull: undefined, refs: [], mentions: [] };
       const pull = merged.get(c.oid);
       return {
         commit: c,

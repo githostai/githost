@@ -736,8 +736,8 @@ async function listTimeline(
 }
 
 /**
- * `GET /issues/comments`: a page of the repository's comments, numbered issues' then issue files',
- * each oldest first; with `since` (epoch ms), only those changed at or after it.
+ * `GET /issues/comments`: a page of the repository's comments, oldest
+ * first; with `since` (epoch ms), only those changed at or after it.
  */
 async function listRepoComments(
   access: CollabAccess,
