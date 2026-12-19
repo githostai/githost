@@ -903,6 +903,25 @@ describe("overlaps: the page kept in memory", () => {
     });
   });
 
+  it("isn't kept past its size, and answers the same", async () => {
+    await withCollab(async (access) => {
+      const { sql } = access.context;
+      const long = "d/" + "x".repeat(1_000);
+      for (let i = 0; i < 20; i++)
+        OverlapsSql.putMeasure(sql, {
+          ...rowAt("b" + String(i), i),
+          paths: Array.from({ length: 450 }, (_, n) => long + String(n)),
+        });
+      await Promise.resolve();
+      same(sql);
+      const query = vi.spyOn(sql, "exec");
+      OverlapsSql.selectRecent(sql);
+      expect(query.mock.calls).toHaveLength(1);
+      query.mockRestore();
+      same(sql);
+    });
+  });
+
   it("holds nothing a transaction rolled back, though it was read inside it", async () => {
     await withCollab(async (access) => {
       const { sql, storage } = access.context;

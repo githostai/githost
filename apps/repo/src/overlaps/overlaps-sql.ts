@@ -74,6 +74,19 @@ interface Kept {
 const KEPT_ROWS = Overlaps.PAGE + 1;
 /** More branches touched than this (a push of many) and the page is read again whole. */
 const TOUCHED_MAX = 20;
+/**
+ * The most memory a copy takes, about, of the object's 128 MB: a full page of branches at CAP_PATHS
+ * is some 5 MB at 60 characters a path. One with longer paths isn't kept, and is read each time.
+ */
+const KEPT_BYTES = 8_000_000;
+/** A path's string and its place in the array, besides its characters. */
+const PATH_BYTES = 32;
+
+const bytesOf = (rows: readonly Overlaps.Row[]): number =>
+  rows.reduce(
+    (sum, r) => r.paths.reduce((n, p) => n + p.length + PATH_BYTES, sum),
+    0,
+  );
 
 const keptBy = new WeakMap<SqlStorage, Kept>();
 
@@ -113,7 +126,6 @@ function caughtUp(
   rows: readonly Overlaps.Row[],
   touched: ReadonlyMap<string, boolean>,
 ): readonly Overlaps.Row[] | undefined {
-  if (touched.size === 0) return rows;
   const end = rows.length < KEPT_ROWS ? undefined : rows.at(-1);
   const now = rows.filter((r) => !touched.has(r.ref));
   for (const ref of touched.keys()) {
@@ -132,11 +144,12 @@ function caughtUp(
 function selectRecent(sql: SqlStorage): readonly Overlaps.Row[] {
   const kept = keptOf(sql);
   const { touched } = kept;
+  if (kept.rows !== undefined && touched.size === 0) return kept.rows;
   const rows =
     (kept.rows === undefined || touched.size > TOUCHED_MAX
       ? undefined
       : caughtUp(sql, kept.rows, touched)) ?? readRecent(sql);
-  kept.rows = rows;
+  kept.rows = bytesOf(rows) <= KEPT_BYTES ? rows : undefined;
   for (const [ref, ended] of touched) if (ended) touched.delete(ref);
   return rows;
 }
