@@ -145,6 +145,7 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
   .pjb-sheet { padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .pjb-table summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-accent); }
   .pjb-scroll { margin-top: var(--space-2); }
+  .pjb-table th[scope="row"] { white-space: nowrap; }
   .pjb-table .num { text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 47.99rem) {
     .pjb-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }

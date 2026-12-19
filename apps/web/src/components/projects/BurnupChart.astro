@@ -109,7 +109,7 @@ const summary =
     </div>
     <span></span>
     <div class="bu-x" aria-hidden="true">
-      {points.map((p, i) => labelled[i] && <span class="bu-xlabel" style={`left: ${String(n === 1 ? 100 : xAt(i))}%`}>{momentDay(p.at)}</span>)}
+      {points.map((p, i) => labelled[i] && <span class:list={["bu-xlabel", { "bu-xlabel-wide": ((n - 1 - i) / every) % 2 === 1 }]} style={`left: ${String(n === 1 ? 100 : xAt(i))}%`}>{momentDay(p.at)}</span>)}
     </div>
   </div>
 </figure>
@@ -148,6 +148,8 @@ const summary =
   .bu-tip-total { padding-top: 2px; margin-top: 2px; border-top: 1px solid var(--border-muted); }
   @media (max-width: 47.99rem) {
     .bu { --bu-height: 13rem; }
+    /* Every other date, so none runs into the next. */
+    .bu-xlabel-wide { display: none; }
   }
   @media (forced-colors: active) {
     .bu-key, .bu-tip-key, .bu-svg { forced-color-adjust: none; }
