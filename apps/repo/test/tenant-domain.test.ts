@@ -13941,6 +13941,31 @@ describe("an agent an agent made", () => {
     return all.find((r) => Reflect.get(Object(r), "accountId") === WORKER);
   }
 
+  it("reads its repositories at the longest chain an agent may have", async () => {
+    const makers = Array.from({ length: 6 }, (_, i) => WORKER + 1 + i);
+    const chain = [...makers, A.agent, A.person];
+    await desk();
+    await give(home, DESK, A.agent, "write");
+    await made(WORKER, chain);
+    const named = (answer: { readonly body: unknown }): unknown =>
+      Reflect.get(Object(answer.body), "repos");
+    const found = await asWorker(
+      home,
+      "/directory/search?q=desk&limit=10",
+      WORKER,
+      chain,
+    );
+    expect(found.status).toBe(200);
+    expect(named(found)).toMatchObject([{ name: "desk", role: "write" }]);
+    expect(
+      named(await asWorker(home, "/directory/repos?limit=100", WORKER, chain)),
+    ).toMatchObject([
+      { name: "desk", role: "write" },
+      // Public, so anyone's to read.
+      { name: "kiosk", role: "read", visibility: "public" },
+    ]);
+  });
+
   it("acts with its maker's role with none of its own, and follows it down and away", async () => {
     await desk();
     await made(WORKER, [A.agent, A.person]);

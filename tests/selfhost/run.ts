@@ -5,21 +5,16 @@
 //
 // 1. Its refusals before the account: a missing or malformed flag, a secrets folder inside the
 //    checkout, no sign-in provider, one key of a provider's pair, OIDC without its issuer, one of
-//    Stripe's two secrets without the other, --ref with --remove. Each exits 1, names what
+//    Stripe's two secrets without the other. Each exits 1, names what
 //    to fix, prints no secret's value, and never reaches `cf`.
 // 2. A setup it accepts gets as far as the account and no further: `cf` here points at a port
 //    nothing answers on, so it fails there, having written nothing to the secrets folder.
-// 3. The unit tests of its modules (scripts/selfhost/*.test.ts): deploy order, DNS, the checkout
-//    lock, image builds, key rotation, the version check, zones, the secrets folder; and `pnpm
+// 3. The unit tests of its modules (scripts/selfhost/*.test.ts): deploy order, DNS, image
+//    builds, the version check, zones, the secrets folder; and `pnpm
 //    backup`'s (tests/backup/*.test.ts): where an export keeps its objects, and its client's limits.
 // 4. Image tags, and the images workflow against every image a Worker's resources name.
 //
-// What it doesn't prove: `--plan` and the deploy themselves. They read a real account from their
-// first step, and the API stand-in (scripts/selfhost/dry-api.ts) has none of KV, API tokens, DNS
-// records or image listings, which they read; a plan also builds all eight Workers, minutes each.
-// The suite used to drive the old one-Worker deploy script (removed with the gateway) against that
-// stand-in. `pnpm selfhost` no longer runs it, and it can't deploy this tree (the web UI's config
-// needs the split system's instance), so testing it proved nothing about what operators run.
+// What it doesn't prove: the deploy itself, which reads a real account from its first step.
 //
 //   node tests/selfhost/run.ts   (--no-build, which the gate passes, is accepted: nothing builds)
 import { execFileSync, spawnSync } from "node:child_process";
@@ -76,21 +71,6 @@ interface Run {
   stderr: string;
 }
 
-/**
- * A folder whose `git` makes no worktree and is git otherwise. `--ref` hands over to a worktree's own
- * `pnpm selfhost`, so a run that should have been refused, and wasn't, stops here instead.
- */
-const noWorktree = join(dir, "bin");
-mkdirSync(noWorktree);
-writeFileSync(
-  join(noWorktree, "git"),
-  `#!/bin/sh
-if [ "$1" = worktree ]; then echo "tests/selfhost makes no worktree" >&2; exit 1; fi
-PATH="\${PATH#*:}" exec git "$@"
-`,
-  { mode: 0o755 },
-);
-
 /** The step that makes the first `cf` call: a run that prints it has reached the account. */
 const ACCOUNT_STEP = "▸ Cloudflare account";
 
@@ -107,7 +87,6 @@ function selfhost(args: string[]): Run {
       cwd: root,
       env: {
         ...process.env,
-        PATH: `${noWorktree}:${process.env.PATH ?? ""}`,
         XDG_CONFIG_HOME: join(dir, "xdg"),
         CLOUDFLARE_AUTH_PROFILE: "githost-selfhost-test",
         CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:9/client/v4",
@@ -139,7 +118,6 @@ function configFile(name: string, body: object = {}): string {
 
 /** The flags of a run that would pass every check of its own. */
 const base = (secrets: string, config = configFile("plain")) => [
-  "--plan",
   "--host",
   "git.example.com",
   "--prefix",
@@ -170,23 +148,14 @@ await check(
   () => {
     const s = secretsFolder("flags", { "githost-auth.prod.env": GITHUB });
     const cfg = configFile("flags");
-    refused(selfhost(["--plan", "--prefix", "gh"]), /--host <hostname>/);
+    refused(selfhost(["--prefix", "gh"]), /--host <hostname>/);
     refused(
-      selfhost([
-        "--plan",
-        "--host",
-        "https://git.example.com/",
-        "--prefix",
-        "gh",
-      ]),
+      selfhost(["--host", "https://git.example.com/", "--prefix", "gh"]),
       /--host <hostname>/,
     );
+    refused(selfhost(["--host", "git.example.com"]), /--prefix <name>/);
     refused(
-      selfhost(["--plan", "--host", "git.example.com"]),
-      /--prefix <name>/,
-    );
-    refused(
-      selfhost(["--plan", "--host", "git.example.com", "--prefix", "Gh_1"]),
+      selfhost(["--host", "git.example.com", "--prefix", "Gh_1"]),
       /--prefix <name>/,
     );
     refused(
@@ -264,36 +233,6 @@ await check(
     );
   },
 );
-
-await check(
-  "--only: an unknown Worker, one without --keep-live, or --new-images of another Worker's are refused before cf runs",
-  () => {
-    const s = secretsFolder("only", { "githost-auth.prod.env": GITHUB });
-    const deploy = base(s).filter((a) => a !== "--plan");
-    refused(
-      selfhost([...deploy, "--only", "gh-nope"]),
-      /--only gh-nope: one Worker/,
-    );
-    refused(selfhost([...deploy, "--only", "repo"]), /goes with --keep-live/);
-    refused(
-      selfhost([
-        ...deploy,
-        "--keep-live",
-        "--keep-images",
-        "--only",
-        "gh-repo",
-        "--new-images",
-        "runner",
-      ]),
-      /--new-images runner: not gh-repo's images \(it runs none\)/,
-    );
-  },
-);
-
-await check("--ref with --remove is refused before cf runs", () => {
-  const s = secretsFolder("ref", { "githost-auth.prod.env": GITHUB });
-  refused(selfhost([...base(s), "--ref", "main", "--remove"]), /no --ref/);
-});
 
 // 2. A setup it accepts.
 
