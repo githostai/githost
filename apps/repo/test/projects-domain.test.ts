@@ -14,7 +14,7 @@ import {
 import { reads } from "@githost/directory/d1";
 import type * as Audit from "@githost/lib/audit";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
-import type * as Projects from "../src/projects/projects.ts";
+import * as Projects from "../src/projects/projects.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -2779,6 +2779,55 @@ describe("its items follow their issues", () => {
       );
     expect(await counts(owner)).toEqual({ [done.id]: 1 });
     expect(await counts(await sealOf(STRANGER))).toEqual({ none: 1 });
+  });
+
+  it("goes on from a column's cursor with what its caller can still read, once they lose a repository", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Seen, then not");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "PATCH", "/", { public: true }));
+    const repo = await makeRepo(OWNER);
+    const show = (visibility: "public" | "private") =>
+      ok(call(repoOf(repo.id), owner, "PATCH", "/", { visibility }));
+    await show("public");
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Not for strangers",
+        body: "",
+      }),
+    );
+    for (const title of ["First", "Second"])
+      await ok(call(P, owner, "POST", "/drafts", { title, body: "" }));
+    await ok(
+      call(P, owner, "POST", "/items", {
+        owner: "p4801",
+        repo: repo.name,
+        repoId: repo.id,
+        number,
+      }),
+    );
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      while (ProjectsSql.openValuesPending(state.storage.sql))
+        ProjectsSql.fillOpenValues(state.storage.sql);
+    });
+    const at = "/views/1/grid?layout=board&perCell=2";
+    const read = async (query: string) =>
+      (
+        await ok(
+          call<Projects.Grid>(P, await sealOf(STRANGER), "GET", at + query),
+        )
+      ).groups[0]?.cells.find((c) => c.column === "none");
+    const first = await read("");
+    expect(first?.rows.length).toBe(2);
+    // An item's place, so it was the columns that answered.
+    expect(Projects.parseItemCursor(first?.after ?? "")).not.toBeNull();
+    const more =
+      "&group=all&column=none&after=" + encodeURIComponent(first?.after ?? "");
+    expect(JSON.stringify(await read(more))).toContain("Not for strangers");
+    await show("private");
+    const hidden = await read(more);
+    expect([hidden?.rows.length, hidden?.after]).toEqual([1, null]);
+    expect(JSON.stringify(hidden)).not.toContain("Not for strangers");
   });
 
   it("says past 10,000 open items that it can't filter yet, still pages in order, and pauses auto-archive", async () => {
