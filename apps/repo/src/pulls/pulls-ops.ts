@@ -30,7 +30,6 @@ import { recorded } from "../repo/acting.ts";
 import { matchesAny } from "../repo/patterns.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
@@ -557,7 +556,7 @@ function dismissApprovals(
       "base",
       now,
     );
-    PullsSql.updateReview(sql, r.reviewId, "DISMISSED", r.body, now);
+    PullsSql.updateReview(sql, r.reviewId, "DISMISSED", r.body, undefined, now);
   }
   decide(access, row.number);
 }
@@ -802,6 +801,7 @@ function moveHead(
           stale.reviewId,
           "DISMISSED",
           stale.body,
+          undefined,
           now,
         );
       }
@@ -839,21 +839,6 @@ function moveHead(
     touch(access, move.number, now);
     refreshWaiting(access, move.number);
   });
-}
-
-/**
- * The head gained a commit that changes no code (Refs.Write.standsFor): the pull follows it at the
- * same revision, so its reviews and its decision stand. No event: the issue's own says what happened.
- */
-function followHead(
-  access: Repo.ContextAccess,
-  number: number,
-  head: Repo.Oid,
-  now: number,
-): void {
-  PullsSql.followHead(access.context.sql, number, head);
-  if (!refreshWaiting(access, number))
-    ReplicationOps.recordReview(access.context, number, now);
 }
 
 /**
@@ -1423,9 +1408,10 @@ function settleReview(
     body,
     // A review of an older head counts at that head's revision, so it never decides the current one
     // (0 for a head no revision recorded).
-    revision: ProvenanceSql.sameCode(sql, commitOid, row.headOid)
-      ? row.revision
-      : (PullsSql.selectRevisionOf(sql, row.number, commitOid) ?? 0),
+    revision:
+      commitOid === row.headOid
+        ? row.revision
+        : (PullsSql.selectRevisionOf(sql, row.number, commitOid) ?? 0),
     commitOid,
     teams,
     act: acting.act,
@@ -1914,7 +1900,14 @@ function editReview(
         "edit",
         now,
       );
-      PullsSql.updateReview(context.sql, reviewId, r.state, text, now);
+      PullsSql.updateReview(
+        context.sql,
+        reviewId,
+        r.state,
+        text,
+        acting.relation,
+        now,
+      );
       IssuesOps.emit(
         access,
         acting,
@@ -1957,7 +1950,14 @@ function dismissReview(
       "dismiss",
       now,
     );
-    PullsSql.updateReview(context.sql, reviewId, "DISMISSED", r.body, now);
+    PullsSql.updateReview(
+      context.sql,
+      reviewId,
+      "DISMISSED",
+      r.body,
+      undefined,
+      now,
+    );
     decide(access, number);
     happened(
       access,
@@ -1995,7 +1995,7 @@ function commentOnLine(
     if (
       comment.inReplyTo === undefined &&
       comment.commitOid !== undefined &&
-      !ProvenanceSql.sameCode(context.sql, comment.commitOid, row.headOid)
+      comment.commitOid !== row.headOid
     )
       conflict(
         "the head has moved since this diff was read: reload it and comment on the new head",
@@ -2163,6 +2163,7 @@ function editLineComment(
         context.sql,
         commentId,
         text,
+        IssuesOps.rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
       IssuesOps.emit(
@@ -2498,6 +2499,7 @@ function restoreVersion(
         id,
         typeof state === "string" ? state : r.state,
         typeof body === "string" ? body : r.body,
+        r.authorId === acting.actor.accountId ? acting.relation : undefined,
         now,
       );
       decide(access, number);
@@ -2526,7 +2528,13 @@ function restoreVersion(
       if (row.deletedAt !== null)
         PullsSql.markReviewCommentDeleted(sql, id, null, null);
       if (typeof prior === "string")
-        PullsSql.updateReviewCommentBody(sql, id, prior, now);
+        PullsSql.updateReviewCommentBody(
+          sql,
+          id,
+          prior,
+          IssuesOps.rewriting(acting, row.authorId),
+          now,
+        );
       IssuesOps.emit(
         access,
         acting,
@@ -2966,7 +2974,6 @@ export {
   editPull,
   mayJudge,
   moveHead,
-  followHead,
   recordFacts,
   turnAt,
   markHeadGone,

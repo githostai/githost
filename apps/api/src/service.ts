@@ -2382,46 +2382,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
       : notAllowed();
   if (owner !== undefined && name !== undefined && area === "restore")
     return await restoreRoute(call, owner, name, s.slice(3));
-  // A board's columns, as main served them: /board/columns, and its older /record/board/columns.
-  const at = area === "record" ? 4 : 3;
-  if (
-    owner !== undefined &&
-    name !== undefined &&
-    (area === "board" || (area === "record" && s[3] === "board")) &&
-    s[at] === "columns" &&
-    s.length <= at + 2
-  )
-    return await RecordOps.columns(call, owner, name, s[at + 1]);
-  // A project's issue schema and its front matter counted (main's issues/schema, issues/counts).
-  if (
-    s.length === 4 &&
-    owner !== undefined &&
-    name !== undefined &&
-    area === "issues" &&
-    (s[3] === "schema" || s[3] === "counts")
-  ) {
-    if (routing.request.method !== "GET") return notAllowed();
-    return s[3] === "schema"
-      ? await RecordOps.getIssueSchema(call, owner, name)
-      : await RecordOps.getValueCounts(call, owner, name);
-  }
-  // Issue files opened, one or several in one commit (the gateway's POST /conversations), in the
-  // owner form or as the web names a repository (/api/repos/:owner%2Fname/conversations).
-  if (routing.request.method === "POST") {
-    if (
-      s.length === 3 &&
-      owner !== undefined &&
-      name !== undefined &&
-      area === "conversations"
-    )
-      return await RecordOps.postConversations(call, owner, name);
-    if (s.length === 2 && full.length === 2 && name === "conversations")
-      return await RecordOps.postConversations(
-        call,
-        full[0] ?? "",
-        full[1] ?? "",
-      );
-  }
   if (
     s.length === 3 &&
     owner !== undefined &&

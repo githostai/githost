@@ -33,6 +33,7 @@ import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -41,7 +42,6 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
-import * as RecordText from "../record/record-text.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
@@ -93,6 +93,17 @@ function atLeast(acting: Issues.Acting, role: Role): boolean {
 
 function isAuthor(acting: Issues.Acting, author: Repo.AccountId): boolean {
   return acting.actor.accountId === author;
+}
+
+/**
+ * How the author stands now, when `acting` is the author rewriting their own words: what's kept is as
+ * of the words there are. Undefined for anyone else, whose edit leaves the author's as it was.
+ */
+function rewriting(
+  acting: Issues.Acting,
+  author: Repo.AccountId,
+): Issues.AuthorRelation | undefined {
+  return isAuthor(acting, author) ? acting.relation : undefined;
 }
 
 function checkTitle(title: string): string {
@@ -853,7 +864,7 @@ function promoteItem(
     );
     // Either refusal below takes the new issue back with it.
     const body =
-      RecordText.numberItem(row.body, item, child.number) ??
+      IssuesChecklist.numberItem(row.body, item, child.number) ??
       invalid(name + ' has no unticked checklist item "' + item + '"');
     applyIssueEdit(
       access,
@@ -974,6 +985,7 @@ function applyIssueEdit(
       IssuesSql.update(context.sql, {
         number: row.number,
         title,
+        authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
       DefaultChecksOps.itemChanged(context, row.number, now);
@@ -999,6 +1011,7 @@ function applyIssueEdit(
       IssuesSql.update(context.sql, {
         number: row.number,
         body,
+        authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
       named = IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
@@ -1331,6 +1344,7 @@ function editComment(
         context.sql,
         row.commentId,
         body,
+        rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
       IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
@@ -1931,6 +1945,7 @@ function restoreVersion(
         IssuesSql.update(sql, {
           number: id,
           ...(part === "title" ? { title: value } : { body: value }),
+          authorRelation: rewriting(acting, row.authorId),
           updatedAt: now,
         });
       } else if (part === "labels") {
@@ -2024,7 +2039,13 @@ function restoreVersion(
       keep(access, acting, restore.thingId, row.body, reason, now);
       if (row.deletedAt !== null)
         IssuesSql.markCommentDeleted(sql, id, null, null);
-      IssuesSql.updateCommentBody(sql, id, body, now);
+      IssuesSql.updateCommentBody(
+        sql,
+        id,
+        body,
+        rewriting(acting, row.authorId),
+        now,
+      );
       IssuesSql.update(sql, {
         number: row.number,
         ...(row.deletedAt !== null ? { commentsDelta: 1 } : {}),
@@ -2435,6 +2456,7 @@ export type {
   StateChange,
 };
 export {
+  rewriting,
   keep,
   happened,
   setAssignees,

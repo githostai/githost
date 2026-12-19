@@ -538,6 +538,7 @@ export default async function project(t: GhCtx) {
         [
           true,
           [
+            "Auto-close issue",
             "Item added to project",
             "Item closed",
             "Item reopened",

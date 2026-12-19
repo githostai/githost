@@ -387,15 +387,6 @@ function ours(
         commits: strings(p["commits"]),
       },
     };
-  if (type === "record.file_changed")
-    return {
-      type,
-      payload: {
-        path: str(p["path"]),
-        number: num(p["number"]),
-        title: str(p["title"]),
-      },
-    };
   return null;
 }
 
