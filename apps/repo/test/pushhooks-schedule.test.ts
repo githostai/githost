@@ -2,7 +2,7 @@
 // each is next due, planned again when register.ts changes; a tick that runs what's due once and
 // catches nothing up; a run that costs the names and the leaf, and is recorded once however often it
 // runs; and what GET /push-hooks shows of it.
-import type * as Acts from "../src/acts/acts.ts";
+import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import type { HooksService } from "@githost/hooks/client";
 import { nextDue, type RegisteredHook } from "@githost/hooks/types";

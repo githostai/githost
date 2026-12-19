@@ -277,6 +277,35 @@ function chainLinkRank(
 }
 
 /**
+ * `rank` with each account bound once, as a column of a row of its own: its terms name an account up
+ * to nine times, DO SQL binds 100 at most, and a list can hold two ranks. What's bound as JSON stays
+ * where it is, so SQLite still reads that list once a statement.
+ */
+function idsOnce(rank: RankSql): RankSql {
+  const ids: number[] = [];
+  const lists: string[] = [];
+  const [first = "", ...rest] = rank.sql.split("?");
+  const sql = rest.reduce((text, part, n) => {
+    const arg = rank.args[n] ?? null;
+    if (typeof arg !== "number") {
+      if (arg !== null) lists.push(arg);
+      return text + "?" + part;
+    }
+    if (!ids.includes(arg)) ids.push(arg);
+    return text + "k.a" + String(ids.indexOf(arg)) + part;
+  }, first);
+  return {
+    sql:
+      "(SELECT " +
+      sql +
+      " FROM (SELECT " +
+      ids.map((_, i) => "? AS a" + String(i)).join(", ") +
+      ") k)",
+    args: [...lists, ...ids],
+  };
+}
+
+/**
  * The lowest rank over a principal and each link of its chain, as SQL over a `repos` row `r` (a
  * list computes it per row). One account's is its own rank; MIN over several is SQLite's scalar
  * MIN, which a single argument would make an aggregate.
@@ -288,8 +317,11 @@ function lowestRank(
   const links = accounts.map((_, i) => chainLinkRank(accounts, i, options));
   const args = links.flatMap((l) => l.args);
   const [only] = links;
-  if (only !== undefined && links.length === 1) return only;
-  return { sql: "MIN(" + links.map((l) => l.sql).join(", ") + ")", args };
+  return idsOnce(
+    only !== undefined && links.length === 1
+      ? only
+      : { sql: "MIN(" + links.map((l) => l.sql).join(", ") + ")", args },
+  );
 }
 
 /** A signed-out reader's rank: read on a public repository, nothing else. */
