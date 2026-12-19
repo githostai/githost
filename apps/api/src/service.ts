@@ -339,6 +339,18 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminAccounts.postTranscriptsRescan(call, agent)
         : notAllowed();
+  // An account's credentials of a kind made before a time ended (scripts/end-credentials-before.ts).
+  const [, holder, credentials, endBefore] = s;
+  if (
+    s.length === 4 &&
+    area === "accounts" &&
+    holder !== undefined &&
+    credentials === "credentials" &&
+    endBefore === "end-before"
+  )
+    return routing.request.method === "POST"
+      ? await AdminAccounts.postCredentialsEndBefore(call, holder)
+      : notAllowed();
   // The repository as one segment (`owner%2Fname`, as backup.ts sends it).
   const [, full, grants, login] = s;
   if (

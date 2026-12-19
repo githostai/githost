@@ -3018,6 +3018,27 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
+    route: "/api/admin/accounts/:login/credentials/end-before",
+    name: "a site administrator not yet verified ends an account's credentials of a kind",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "POST",
+        "/api/admin/accounts/" +
+          encodeURIComponent("acceptance-agents/w") +
+          "/credentials/end-before",
+        {
+          auth: "Bearer " + w.accounts.admin.token,
+          body: { kind: "a", before: 1, where: "somewhere" },
+        },
+      );
+      return w;
+    },
+  },
+  {
+    method: "POST",
     route: "/api/admin/accounts/:login/transcripts/rescan",
     name: "a site administrator not yet verified starts an agent's rescan",
     exact: false,
@@ -4084,6 +4105,59 @@ const CASES: readonly Case[] = [
         headers: { Upgrade: "websocket" },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(409);
+      return w;
+    },
+  },
+  {
+    method: "DELETE",
+    route: "/api/runner",
+    name: "a computer removes itself, on its credential",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : s.path === "/runner/leave"
+              ? { status: 204, body: null }
+              : undefined,
+        runnerQueue: (s) =>
+          s.path === "/revoke" ? { status: 204, body: null } : undefined,
+      });
+      const r = await call(w, "DELETE", "/api/runner", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(204);
+      return w;
+    },
+  },
+  {
+    method: "DELETE",
+    route: "/api/runner",
+    name: "a computer whose leave auth refuses after verify: the limiter in place of the queue",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : s.path === "/runner/leave"
+              ? {
+                  status: 401,
+                  body: { type: "bad_credentials", message: "Bad credentials" },
+                }
+              : undefined,
+      });
+      const r = await call(w, "DELETE", "/api/runner", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(401);
       return w;
     },
   },
@@ -5606,6 +5680,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/accounts/:login/identities": 4,
       "DELETE /api/principals/:name/token": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
+      "POST /api/admin/accounts/:login/credentials/end-before": 6,
       "GET /api/admin/accounts/:login/transcripts/rescan": 6,
       "POST /api/admin/accounts/:login/transcripts/rescan": 6,
       "POST /api/orgs": 7,
@@ -5681,6 +5756,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/secrets/use": 4,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,
+      "DELETE /api/runner": 3,
       "DELETE /api/runner/claude-login/lease": 3,
       "POST /api/runner/claude-login/carry": 2,
       "PUT /api/runner/claude-login/carry": 3,
@@ -5738,7 +5814,8 @@ describe("each route's subrequest bound", () => {
             ["DELETE " + p + "/:id", 3 + 2],
             ["GET " + p + "/:id/tables/:table", 3 + 2],
             ["GET " + p + "/:id/keys/:part", 3 + 2],
-            ["GET " + p + "/:id/collaborators", 3 + 4],
+            // The names, and whose givers are of the agent's own tree (1).
+            ["GET " + p + "/:id/collaborators", 3 + 5],
             ["GET " + p + "/:id/teams", 3 + 3],
             ["GET " + p + "/:id/shut-out", 3 + 4],
             ["GET " + p + "/:id/objects", 3 + 2],
