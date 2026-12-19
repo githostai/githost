@@ -259,12 +259,18 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
     margin: 0;
     font-size: var(--text-body);
     color: var(--fg-muted);
-    line-height: 1.45;
+    /* Tall enough that the links' 24px targets (below) on two wrapped lines don't overlap (WCAG 2.5.8). */
+    line-height: 1.7;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
   .n-said-by :global(.who) {
     color: var(--fg-default);
+  }
+  .n-said-by .n-title,
+  .n-said-by :global(.who a) {
+    padding-block: 3px;
+    margin-block: -3px;
   }
   /* A title inside the sentence is told from the words around it by more than color (WCAG 1.4.1): a quiet
      underline, which hover turns to the accent. */
