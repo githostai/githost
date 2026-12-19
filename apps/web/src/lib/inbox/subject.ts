@@ -43,8 +43,8 @@ export function askOf(subject: {
   const url = new URL(subject.html_url, "https://githost.invalid");
   // Work a retired agent left, now the reader's (apps/auth tree-ops OPEN_WORK).
   if (url.pathname === "/search") return "See your open work";
-  if (/\/settings\/runners\/?$/.test(url.pathname) && url.hash === "#claude")
-    return "Sign it in again";
+  if (url.pathname === "/settings/runners") return "Sign it in again";
+  if (url.pathname === "/settings/codespaces") return "Set it again";
   if (!url.pathname.startsWith("/agents/")) return undefined;
   if (url.searchParams.has("fund")) return "Fund";
   if (url.searchParams.has("start")) return "Start it again";

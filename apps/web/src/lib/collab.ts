@@ -194,6 +194,8 @@ export function queueAbilities(
  * identity it named, and how githost credited it.
  */
 export interface ImportedFrom {
+  /** The file an issue was; null for a comment's. */
+  path: string | null;
   sha: string | null;
   identity: string;
   credit: "push" | "mapped" | "placeholder" | "ghost";

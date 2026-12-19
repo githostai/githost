@@ -440,7 +440,7 @@ export async function agentsChecks(h: Helpers) {
       const mem = await h.mk("om", "user");
       const out = await h.mk("ox", "user");
       const org = `aorg-${R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(own),
         body: { login: org },
       });
@@ -602,7 +602,7 @@ export async function agentsChecks(h: Helpers) {
     async () => {
       const ivy = await h.mk("ivy", "user");
       const iorg = `iorg-${R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(ivy),
         body: { login: iorg },
       });
