@@ -758,39 +758,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "claude",
-    method: "PUT",
-    path: "/claude-key",
-    accepts: [principal],
-    subrequests: 3,
-    summary:
-      "{key}: the Claude API key the account's agents run on in githost's containers, checked with Anthropic first (GET /v1/models, 1; 422 key-refused, 503 anthropic-away), kept sealed to the engine and answered to nobody: the person itself, or an org owner (whichMembers, 1). A subscription's token (kind token) only from a site administrator (their Account, 1), unchecked; `tokens` says whether the caller may.",
-  },
-  {
-    aspect: "claude",
-    method: "GET",
-    path: "/claude-key",
-    accepts: [principal],
-    subrequests: 2,
-    summary:
-      "Whether there is a key, its kind, who gave it and when: the person itself, or an org member (whichMembers, 1); `tokens`, whether the caller may give a subscription's token (a site administrator: their Account, 1).",
-  },
-  {
-    aspect: "claude",
-    method: "DELETE",
-    path: "/claude-key",
-    accepts: [principal],
-    subrequests: 1,
-    summary:
-      "Forget the key; its agents' next call to Claude is refused: the person itself, or an org owner (whichMembers).",
-  },
-  {
-    aspect: "claude",
     method: "GET",
     path: "/claude",
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it. An old Claude key kept here counts as one.",
+      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -800,7 +773,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["engine"], "container")],
     subrequests: 1,
     summary:
-      "May the agent the engine's claim names call Claude now, and with what key (sealed to the engine). Read at the agent (GET /session/ends, 1). With a message call in the body ({call}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+      "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
   },
   {
     aspect: "claude",

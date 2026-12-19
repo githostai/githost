@@ -1,5 +1,4 @@
 [
-  "AccountDomain DELETE /claude-key",
   "AccountDomain DELETE /connector/grants/:id",
   "AccountDomain DELETE /credentials",
   "AccountDomain DELETE /runners/:id",
@@ -21,7 +20,6 @@
   "AccountDomain GET /budget/spare",
   "AccountDomain GET /budget/used",
   "AccountDomain GET /caps",
-  "AccountDomain GET /claude-key",
   "AccountDomain GET /claude-login",
   "AccountDomain GET /connector/grants",
   "AccountDomain GET /goal",
@@ -132,7 +130,6 @@
   "AccountDomain PUT /budget",
   "AccountDomain PUT /budget/children/:id",
   "AccountDomain PUT /caps",
-  "AccountDomain PUT /claude-key",
   "AccountDomain PUT /creator",
   "AccountDomain PUT /goal",
   "AccountDomain PUT /grant",

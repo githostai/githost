@@ -5471,60 +5471,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "Whether the person's agents have a Claude key to run on in githost's containers, who gave it and when, never the key: auth's GET /claude-key (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{key}: give it, or replace the one there. auth's PUT /claude-key (1), which checks who may and seals it, the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "DELETE",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "Forget it: those agents' next call to Claude is refused. auth's DELETE /claude-key (1). 204.",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "Whether the organization's agents have a Claude key to run on in githost's containers, who gave it and when, never the key: auth's GET /claude-key (1), the org's id from the directory (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{key}: give it, or replace the one there. auth's PUT /claude-key (1), which checks who may and seals it, the org's id from the directory (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "DELETE",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "Forget it: those agents' next call to Claude is refused. auth's DELETE /claude-key (1), the org's id from the directory (1). 204.",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
     path: "/api/v3/users/:agent/sessions",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
@@ -6209,7 +6155,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 2,
     summary:
-      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call}; none to start a container): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. Until cs-2b the old Claude key is the fallback. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
+      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call}; none to start a container): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
   },
   {
     aspect: "runner",

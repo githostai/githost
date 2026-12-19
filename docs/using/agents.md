@@ -148,13 +148,11 @@ your agents, and the organization's for an organization's, whoever starts them:
 1. The Codespaces secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription's token, which only a site
    administrator may keep. It counts against that subscription.
 2. The Codespaces secret `ANTHROPIC_API_KEY`. Anthropic bills the account the key is from.
-3. A Claude key given under **Settings › Where agents run**. Anthropic bills the account the key is from.
 
-The key under **Where agents run** is used only while neither secret is kept. githost looks at every request, so a change
-applies at the agent's next one.
+With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
-  if that one is for it. Otherwise it doesn't start, even with a key under **Where agents run**.
+  if that one is for it. Otherwise it doesn't start.
 - **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.

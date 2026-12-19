@@ -1,63 +1,7 @@
-// The claude aspect's contract fixtures: giving, seeing and removing the Claude key an account's
-// agents run on, and the engine asking to spend on it. The key here is a stand-in.
+// The claude aspect's contract fixtures: the engine asking what an agent's container may do with its owner's Claude
+// credential.
 import type * as Claude from "../../src/claude/claude.ts";
-import { ACCOUNTS, type Fixture } from "./fixture.ts";
-
-const give = {
-  name: "a person gives a Claude key, and isn't shown it back",
-  method: "PUT",
-  route: "/claude-key",
-  path: "/claude-key",
-  account: "person",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: { key: "sk-ant-stand-in-a" },
-  status: 200,
-  answer: {
-    key: { kind: "key", addedBy: ACCOUNTS.person, addedAt: 0 },
-    containers: true,
-    tokens: false,
-  },
-  match: [],
-} satisfies Fixture<Claude.KeyBody, Claude.KeyAnswer>;
-
-const giveElsewhere = {
-  name: "someone else can't give my agents a Claude key",
-  method: "PUT",
-  route: "/claude-key",
-  path: "/claude-key",
-  account: "person",
-  caller: { kind: "seal", as: "stranger", token: "session" },
-  body: { key: "sk-ant-stand-in-a" },
-  status: 403,
-  answer: { type: "forbidden", message: "Not allowed" },
-  match: ["type"],
-} satisfies Fixture<Claude.KeyBody, Claude.KeyAnswer>;
-
-const none = {
-  name: "a person with no Claude key is told there's none",
-  method: "GET",
-  route: "/claude-key",
-  path: "/claude-key",
-  account: "person",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: null,
-  status: 200,
-  answer: { key: null, containers: true, tokens: false },
-  match: ["key", "containers"],
-} satisfies Fixture<null, Claude.KeyAnswer>;
-
-const remove = {
-  name: "removing a Claude key that isn't there is no error",
-  method: "DELETE",
-  route: "/claude-key",
-  path: "/claude-key",
-  account: "person",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: null,
-  status: 204,
-  answer: null,
-  match: [],
-} satisfies Fixture<null, null>;
+import type { Fixture } from "./fixture.ts";
 
 const here = {
   name: "a person is told whether an agent could run in githost's container",
@@ -142,10 +86,6 @@ const loginHolding = {
 } satisfies Fixture<null, Claude.LoginHolding>;
 
 const CLAUDE_FIXTURES = {
-  give,
-  giveElsewhere,
-  none,
-  remove,
   here,
   hereElsewhere,
   spend,

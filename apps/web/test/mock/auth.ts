@@ -415,8 +415,6 @@ async function runnerRoutes(
     ...record(JSON.parse(at.env.RUNNER)),
     ...(at.name === "a1" ? { id: "r2", name: "rack" } : {}),
   };
-  // Where agents run asks for the Claude key beside the runners: none given yet, and this
-  // instance runs containers, so the page offers to take one.
   // ada's claude.ai sign-in, held by builder-1 for Remote Control: its page says so, with Revoke.
   if (method === "GET" && path === "/claude-login" && at.name === "a101")
     return json(
@@ -425,13 +423,12 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  // The start form asks whether the agent could run in a container: no Claude credential is kept.
+  // Where agents run asks whether this instance runs containers, and the start form whether the agent could run in
+  // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")
     return json(
       JSON.stringify({ containers: true, credential: { state: "none" } }),
     );
-  if (method === "GET" && path === "/claude-key")
-    return json(JSON.stringify({ key: null, containers: true, tokens: false }));
   // ada's old laptop took itself off two hours ago (githostd leave).
   if (method === "GET" && path === "/runners")
     return json(
