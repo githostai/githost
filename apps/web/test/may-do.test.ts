@@ -164,7 +164,7 @@ void test("its repositories are named where the viewer reads them, and the rest 
     (m) => m.words === "Works only in",
   );
   assert.deepEqual(some?.repos, ["ada/r1", "ada/r2"]);
-  assert.equal(some?.more, 1);
+  assert.equal(some.more, 1);
   const none = words({ ...FULL, repos: [100] });
   assert.ok(
     none.includes("Works only in 1 repository, which isn't shown to you"),
@@ -179,7 +179,7 @@ void test("a long list names the first MAY_REPOS and counts the rest", () => {
   assert.equal(mayDoRepos(read).length, MAY_REPOS);
   const m = shown(read).find((x) => x.words === "Works only in");
   assert.equal(m?.repos.length, MAY_REPOS);
-  assert.equal(m?.more, 5);
+  assert.equal(m.more, 5);
 });
 
 void test("limits on refs and folders are said as they're written; no limit says nothing", () => {

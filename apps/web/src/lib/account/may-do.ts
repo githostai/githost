@@ -8,8 +8,8 @@
 // read (@githost/auth/page), so it costs nothing here; the repositories it names join the page's
 // batch of names.
 import type * as Agents from "@githost/auth/agents";
-import { startsOnWords } from "../runs-on";
-import { TOKEN_PERMISSIONS } from "../tokens";
+import { startsOnWords } from "../runs-on.ts";
+import { TOKEN_PERMISSIONS } from "../tokens.ts";
 
 /** The grant as read: auth's answer; null where auth refuses the viewer. */
 export type MayDoRead = Agents.GrantAnswer | null;
