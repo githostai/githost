@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **Change — revoking a person says what stops with them:** before a site administrator confirms, the page says how many agents stop with the account and which organizations they work for, and names any organization it leaves with no owner ([Access](docs/using/access.md)). No action needed.
 - **Change — a held-back secret has one name in REST:** `held_back` says where a Codespaces secret may go. Its older name, `where`, is no longer read on a `PUT` or answered ([Codespaces secrets](docs/api/codespaces-secrets.md)). **Action:** a script that sends `where` must send `held_back`; with `where` alone, a new secret isn't held back.
 - **New — `githostd leave`:** takes a computer off githost. It saves its agents' unpushed work to githost first, and stops if it can't; then it removes the computer and what `githostd` set up on it. The agents' folders stay ([Set up a computer](docs/using/agents.md#set-up-a-computer-to-run-agents)). **Action:** build `githostd` again to have it.
 - **New — choose who can start agents on your computer:** a computer takes agents only from the person who registered it, and from agents already running there, until they add someone on its page in Settings ([Set up a computer](docs/using/agents.md#set-up-a-computer-to-run-agents)). No action needed.
