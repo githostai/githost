@@ -2190,7 +2190,6 @@ describe("push bodies", () => {
     });
     expect(at(d?.body, "issue")).toEqual({
       number: 1,
-      path: null,
       title: "Fix it",
     });
   });
