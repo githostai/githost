@@ -38,6 +38,7 @@ const EVER = [
   "issues",
   "job-cause",
   "merge",
+  "merge-compute",
   "merge-decisions",
   "merge-queue",
   "mirror",

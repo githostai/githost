@@ -392,7 +392,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   merge_checks:
     "derived: mergeability and code owners, computed again by merge/compute",
   merge_open: "derived: the open pulls by base, rebuilt from pulls and issues",
-  merge_compute: "merge/compute's mark: work in flight",
   merge_attempt: "merge/auto's mark: work in flight",
   merge_sweep:
     "the retention sweep's mark: restore arms it for the versions it restores",

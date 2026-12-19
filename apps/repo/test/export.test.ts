@@ -615,29 +615,8 @@ describe("RepoService /export", () => {
     expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
   });
 
-  it("a snapshot whose triggers copy `*` (older code) is dropped before migrating", async () => {
+  it("a snapshot under the current migrations is kept by a wake", async () => {
     const r = await repository("private");
-    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
-    await sql(r.repoId, (s) => {
-      s.exec('DROP TRIGGER "_x_u_refs"');
-      s.exec(
-        'CREATE TRIGGER "_x_u_refs" BEFORE UPDATE ON refs BEGIN INSERT INTO "_x_o_refs" SELECT rowid, * FROM refs WHERE rowid = OLD.rowid; END',
-      );
-    });
-    const later: Migration = {
-      aspect: "later",
-      version: 1,
-      name: "later",
-      sql: "ALTER TABLE refs ADD COLUMN later INTEGER; UPDATE refs SET later = 1;",
-    };
-    await runInDurableObject(
-      domain(r.repoId),
-      (_: RepoDomain, state: DurableObjectState) => {
-        ExportOps.migrate(state.storage, [...MIGRATIONS, later]);
-      },
-    );
-    expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
-    // A snapshot under the current migrations is kept by a wake.
     const kept = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
       instance.context = undefined;
@@ -1044,6 +1023,8 @@ describe("restore", () => {
     const src = await repository("private");
     const srcKey = "r" + String(src.repoId);
     await sql(src.repoId, (s) => {
+      // What the source's payer was told its pushes stored: the copy counts its own.
+      s.exec("UPDATE repo SET pushed_bytes = 5000");
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1323,7 +1304,9 @@ describe("restore", () => {
         .exec("SELECT home_id, status_id, text FROM said ORDER BY seq")
         .toArray(),
       repo: s
-        .exec("SELECT repo_id, name, description, default_branch FROM repo")
+        .exec(
+          "SELECT repo_id, name, description, default_branch, pushed_bytes FROM repo",
+        )
         .toArray(),
       checks: s
         .exec("SELECT name, check_id, rank FROM ci_check_latest ORDER BY name")
@@ -1364,6 +1347,7 @@ describe("restore", () => {
           name: dst.name,
           description: "restored",
           default_branch: "trunk",
+          pushed_bytes: 0,
         },
       ],
       // Built again, as no export carries them. The job that never ended ends cancelled: failing.

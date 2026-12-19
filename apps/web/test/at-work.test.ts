@@ -4,12 +4,15 @@ import assert from "node:assert/strict";
 import {
   A_DAY,
   changed,
+  doneBy,
   DONE_SHOWN,
   doneOf,
   ownersOf,
+  SAID_SHOWN,
+  saidFirst,
   stillHere,
 } from "../src/lib/repo/at-work-words.ts";
-import { statusParts } from "../src/lib/status-refs.ts";
+import { agentsNamed, statusParts } from "../src/lib/status-refs.ts";
 
 const NOW = 1_000 * A_DAY;
 const AGENT = 2 ** 41;
@@ -57,6 +60,35 @@ void test("the latest they got merged, where nothing was today", () => {
   assert.deepEqual(doneOf([pull(7, 1)], NOW), { done: [], today: false });
 });
 
+void test("done is a pull request merged, by its author, or an issue closed as completed, by who closed it", () => {
+  const x = {
+    isPull: false,
+    author: { accountId: 7 },
+    mergedAt: null,
+    closedAt: 50,
+    closedBy: { accountId: AGENT },
+    stateReason: "completed",
+  };
+  assert.deepEqual(doneBy(x), { authorId: AGENT, at: 50 });
+  assert.deepEqual(doneBy({ ...x, stateReason: null }), {
+    authorId: AGENT,
+    at: 50,
+  });
+  for (const gaveUp of ["not_planned", "duplicate"])
+    assert.equal(doneBy({ ...x, stateReason: gaveUp }), null);
+  assert.deepEqual(doneBy({ ...x, isPull: true, mergedAt: 40 }), {
+    authorId: 7,
+    at: 40,
+  });
+  assert.equal(doneBy({ ...x, isPull: true }), null);
+});
+
+void test("the first agents, and the rest only where a press brings a few", () => {
+  assert.equal(saidFirst(3), 3);
+  assert.equal(saidFirst(SAID_SHOWN + 2), SAID_SHOWN + 2);
+  assert.equal(saidFirst(54), SAID_SHOWN);
+});
+
 void test("each owner once, whatever the case of its name", () => {
   assert.deepEqual(ownersOf(["harbor/a", "mara/b", "Harbor/c"]), [
     "Harbor",
@@ -81,12 +113,16 @@ void test("an open page: new words wait, words taken back go at once", () => {
   );
 });
 
-void test("an agent it names leads where the page says", () => {
-  const href = (login: string) => `/pulls/${login}`;
+void test("an agent the words mention is a link only where there's one to open", () => {
+  const text =
+    "Thanks @harbor/Receipts, @mara and @harbor/nobody, and @harbor/receipts";
+  assert.deepEqual(agentsNamed(text), ["harbor/Receipts", "harbor/nobody"]);
+  const href = (login: string) =>
+    login.toLowerCase() === "harbor/receipts" ? `/agents/${login}` : undefined;
+  const parts = statusParts(text, null, new Map(), href);
   assert.deepEqual(
-    statusParts("Thanks @harbor/receipts and @mara", null, new Map(), href)
-      .map((p) => p.href)
-      .filter(Boolean),
-    ["/pulls/harbor/receipts", "/mara"],
+    parts.flatMap((p) => p.href ?? []),
+    ["/agents/harbor/Receipts", "/mara", "/agents/harbor/receipts"],
   );
+  assert.equal(parts.map((p) => p.text).join(""), text);
 });
