@@ -62,16 +62,17 @@ const RESTORE = "/api/repos/" + PART + "/" + PART + "/restore";
  * The requests a restore makes (scripts/backup.ts restoreAll, restoreAccounts, restoreRepo, regrant,
  * regrantAgents, nameRetired; scripts/restore-run.ts), by method and whole path; any query. Nothing
  * else: not an export, not publishing (an administrator's own step, by name), and never one that makes
- * a token: POST /api/principals makes a restore's agent without its first one, whatever the body asks.
+ * a token: PUT /api/admin/accounts/:name makes a restore's agent without its first one, whatever the
+ * body asks (admin-restored-accounts.ts).
  * The one token call is its revocation: an account the backup has revoked comes back revoked, and
  * restoreAccounts sends it only for an account this run made. tests/backup's round trip fails on a
  * route here that its restore never reaches, so each one is one a restore makes.
  */
 const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   // Accounts: people and agents (placeholders for retired ones too), organizations, members, teams.
-  ["POST", /^\/api\/principals$/],
+  ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "$")],
   // Revoking, never making: an account revoked in the backup, made by this run (restoreAccounts).
-  ["DELETE", new RegExp("^/api/principals/" + NAME + "/token$")],
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/revoke$")],
   ["POST", /^\/api\/admin\/orgs$/],
   ["PUT", new RegExp("^/api/admin/orgs/" + NAME + "/members/" + NAME + "$")],
   ["POST", new RegExp("^/api/admin/orgs/" + NAME + "/teams$")],

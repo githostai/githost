@@ -764,9 +764,9 @@ export async function exportRestoreCheck({
 
   // Sign-in as a backup carries it: a person with a linked identity (no secret), the instance's
   // name and join policy, and invites, one used up by that person's identity.
-  // A person, made as the seed makes them (an administrator's POST /api/principals), with no token.
-  await c.json("POST", "/api/principals", {
-    body: { name: "upid", kind: "user", admin: false, token: false },
+  // A person, made as the seed makes them (an administrator's PUT /api/admin/accounts/:name), with no token.
+  await c.json("PUT", "/api/admin/accounts/upid", {
+    body: { admin: false, token: false },
   });
   await c.json("PUT", "/api/admin/instance", {
     body: { name: "Upgrade test" },

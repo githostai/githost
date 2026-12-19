@@ -19,8 +19,9 @@ const R = "/api/repos/acme/web";
 
 void test("every request restoreAll and restore-run.ts make is a restore's", () => {
   for (const [m, p] of [
-    ["POST", "/api/principals"],
-    ["DELETE", "/api/principals/ada/token"],
+    ["PUT", "/api/admin/accounts/ada"],
+    ["PUT", "/api/admin/accounts/acme%2Fbot"],
+    ["POST", "/api/admin/accounts/ada/revoke"],
     ["POST", "/api/admin/orgs"],
     ["PUT", "/api/admin/orgs/acme/members/ada"],
     ["POST", "/api/admin/orgs/acme/teams"],
@@ -70,11 +71,9 @@ void test("anything else is refused, however good the claim", () => {
     ["POST", "/api/v3/agents/acme/bot/token"],
     ["POST", "/api/admin/signin/links"],
     ["PUT", "/api/admin/accounts/ada/site-admin"],
-    // Routes a restore never calls: making an account by name, and revoking one (it revokes by the
-    // principal's token, and only one it made).
-    ["PUT", "/api/admin/accounts/ada"],
-    ["PUT", "/api/admin/accounts/acme%2Fbot"],
-    ["POST", "/api/admin/accounts/ada/revoke"],
+    // The routes a restore made accounts and revoked them at before PUT /api/admin/accounts/:name.
+    ["POST", "/api/principals"],
+    ["DELETE", "/api/principals/ada/token"],
     ["GET", "/api/v3/user"],
     ["POST", `${R}/restore/r1/../../export`],
     ["POST", "/api/repos/acme/../restore"],
@@ -136,7 +135,7 @@ void test("a restore's claim outside its requests is 403 before anything is aske
     );
   // One of its requests goes on to ask the engine whether the run is going: the stand-in says so.
   await assert.rejects(
-    restoreWriter(await engineClaim("/api/principals", "POST")),
+    restoreWriter(await engineClaim("/api/admin/accounts/ada", "PUT")),
     /reached/,
   );
 });
