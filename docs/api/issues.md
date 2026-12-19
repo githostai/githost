@@ -1,205 +1,20 @@
 ---
 title: Issue files API
-description: "Issues kept as files in a project's issues/ folder: schema, board, counts, conversations and numbers."
+description: "Issues kept as files in a project's issues/ folder: their conversations and numbers."
 order: 15
 ---
 
 # Issue files API
 
 Issues as files in a project's `issues/` folder, read by convention in every repository: their
-schema, the board, value counts, their conversations and their numbers. GitHub's own issue routes serve
-them too ([Pulls, issues and reviews](pulls.md)). Projects are on [Projects API](projects.md).
+conversations and their numbers. GitHub's own issue routes serve them too
+([Pulls, issues and reviews](pulls.md)). Projects are on [Projects API](projects.md).
 
 ## Issue files (ours; GitHub's issue routes serve them too)
 
-### Issue schemas: `GET /api/repos/:owner/:repo/issues/schema[?project=<path>]`
+### The issue index
 
-Readers of the repository. The repository's `authorize` plus one Repo DO read (4 subrequests at
-most). An issue folder's schema says what its issues' front matter holds: which key is the state
-(a board's columns), its values in order, and the other keys. It's a file in the repository,
-`<issues folder>/schema.yaml`, plain [JSON Schema](https://json-schema.org/draft/2020-12) written as
-YAML (`schema.yml` and `schema.json` are read too; when a folder holds more than one, the first in
-that order is read and the others are flagged in `warnings`). Each project's issue folder is
-`issues/` unless `.githost/config` names another (see "Projects, statuses and plans").
-
-**Which schema applies.** A project's own file, else its parent project's, and so on up to the
-root's (the project tree, not directories), else the default below. The nearest file wins whole:
-nothing merges. Subfolders of an issue folder use their project's schema. A file that doesn't read
-(not YAML or JSON, not a mapping, over 64 KiB) is a warning, and the next one up applies.
-
-**The default.** `text` hands it out, and committing it at `write_to` makes it the project's own file:
-
-```yaml
-$schema: https://json-schema.org/draft/2020-12/schema
-# An issue's front matter. A board's columns are state's values, in order; the last is closed.
-# Keys and values outside this file are fine: githost suggests adding them, never refuses them.
-type: object
-properties:
-  state:
-    enum: [todo, doing, done]
-  rank:
-    type: number
-  assignees:
-    type: array
-    items:
-      type: string
-  labels:
-    type: array
-    items:
-      type: string
-  parent:
-    # The issue this one is part of: a path resolved like a Markdown link from this file
-    # (a leading / is the repository's root). Its children's states roll up to it.
-    type: string
-  due:
-    # The date someone needs the work by (2026-12-20), not a plan for when it happens. An open
-    # issue past it is past due; a date never reorders a board.
-    type: string
-    format: date
-  start:
-    # When the work begins (2026-12-14): with due, its span on a roadmap.
-    type: string
-    format: date
-  estimate:
-    # How big it is, in whatever the team counts. Every number field is summed in each column.
-    type: number
-```
-
-**Which key is which.** `state` is the key a board groups by, `rank` the key it orders by, and
-`parent` the key naming the issue an issue is part of, `due` the date it's needed by, and `start`
-the day the work begins. A schema that names them otherwise says so at its top: `x-githost: {state:
-status, rank: priority, parent: epic, due: deadline, start: begins}` (JSON Schema ignores `x-` keywords). The state's `enum` is the board's columns, in order, and its
-last value is closed. A schema without an enum for the state key has only the "No state" column.
-
-**Loose.** Front matter outside the schema is never refused: a push with any keys and values is
-accepted. A state value the schema doesn't list puts its issue in "No state", and the board's
-`outside` names such values with their counts, so a page can suggest adding them; Value counts,
-below, has every key and value in use. A repository that wants refusal writes a hook. The record
-reads a file's front matter whole (the file to 1 MiB), its first 200 keys, each value or list item
-to 500 characters (a longer one ends in `…`). A status, plan or notes file over 1 MiB is still
-there: the page names it and says it's too large to show (`too_large`, and the project's status
-line says so).
-
-```ts
-type IssueSchema = {
-  project: string;
-  source: string;              // the file it was read from, or "default"
-  text: string;                // the file's text, or the default's bytes: commit it as it is
-  write_to: string;            // <this project's issue folder>/schema.yaml
-  state: { key: string; values: string[]; closed: string | null };   // the columns, in order; the last is closed
-  rank: string;                // the key cards are ordered by
-  parent: string; due: string; start: string;   // the keys for each
-  sums: string[];              // the number keys a column adds up
-  warnings: string[];          // files that didn't read, or more than one in a folder
-};
-```
-
-404 when `project` names no project. A new issue
-without a state takes the first of `state.values`.
-
-### The board
-
-A board is a view over issue files: nothing is stored but the files. [Issues and the
-board](../program/issues.md) is the practice behind it. It's a page of the web and MCP's `board`
-tool; the API has its schema and its columns' changes, not the board itself. Every repository has
-one, empty until it has issue files; its columns are the page's schema's state values (Issue
-schemas, above).
-
-An issue's project is the project whose issue folder holds the file, so a board for a project
-rolls up its issues and those of every project below it, in the page's columns. Card fields have
-fixed front-matter names: `title` (else the file's first heading, else its name), `assignees` and
-`labels` (a string or a list).
-
-**Where a project's issues are read.** A project without a branch has its issues read from the
-default branch. A project whose branch exists (`project/{name}`, or what `branch:` names) has
-both: its issue folder is the union of the branch's and the default branch's, file by file. Each
-file is compared with its version where the two last met (their merge base; a missing file is a
-version too):
-
-- **The same on both sides:** that version, from the branch.
-- **Changed on one side only:** that side's version. An issue filed or moved on the branch shows
-  with that push, with no merge needed. One filed on the default branch shows too.
-- **Deleted on one side only:** gone. The default branch deleting it after the branch forked
-  removes it, and so does the branch deleting it after merging the default branch.
-- **Changed on both sides:** the branch's version, marked `diverged: true`. If the branch deleted
-  it and the default branch changed it, the default branch's version is shown, still marked, so
-  the edit isn't lost silently. A merge that settles it clears the mark.
-
-A file never touched on the other side shows as it is. Each card names the branch it was read
-from (`branch`; null for the default branch). The root's issues are always read from the default
-branch. A comment is read with its issue. When the branch is deleted, the board goes back to the
-default branch's folder.
-
-**Where a write goes.** To the branch the file was read from: a move, an edit, a comment or a
-checklist item made an issue is one commit there, judged by that branch's protection and the
-caller's path and ref limits, and the default branch isn't touched. A new issue goes to its
-project's branch when it has one. A board's columns and saved views, and an issue closed by a commit
-that says so, are written on the default branch. If a file's branch was deleted and githost hasn't
-read the record since, the write is a 409: try again in a moment.
-
-The union costs one merge-base lookup per branched project, from ancestry marks the pass
-computes anyway, plus a read of the folder at each of the three commits. A push that leaves a
-branched folder's tree the same on both sides reads nothing more. A folder too large to read
-within the pass's budget rebuilds in pages, like any other.
-
-**A folder's README.** A `README.md` (any case) in an issue folder describes the folder. It's
-never a card. The board's `description` is the page's own issue folder's README: its markdown (at
-most 16 KiB), the file's path, and the branch it was read from.
-
-**Assigned to you.** The record's `issues.assigned` lists the viewer's open issues in the page's
-project and below: `assignees` names them (case aside, and a leading `@` allowed), and their state
-isn't the page's schema's closed value. At most 20, newest first, each `{path, project, number, title,
-state, assignees, labels, updated, branch, diverged}`; `assigned_more` says
-there are more (the board, filtered by assignee, has them all).
-Any viewer who can read the repository gets their own; an anonymous one gets none. An issue
-leaves the list when its state becomes the closed one or it's reassigned, on the next push's diff.
-
-Columns: "No state" (`value: null`) first when any issue has no state, then the schema's state
-values in order, empty ones too. A state set that no schema here lists (a typo, or a state not yet
-added) is a column of its own, named by it, before the closed column, with `unlisted` true: it
-was set, so it doesn't read as none. At most 20 such columns, most used first, the same values
-`outside` suggests adding; cards with any others stay in "No state". A board rolls up the projects below
-its page, and each card is placed by its own project's schema (the nearest file wins whole): a
-project's states are its own decision, and a roll-up never overrules them. A state of such a
-project that the page's schema lacks (billing's `blocked`) is a column of its own, named as that
-schema spells it, while it holds cards, placed before the closed column. It isn't `outside`. The
-card's `schema` says which states it moves among, and the board page's Move menu offers those. Within a column, cards come by
-rank compared as numbers, lower first (`3`, `1.5`, `-2`: a plain decimal), then those whose rank
-is missing or isn't a number, by path; `count` is the column's full size. The board page's drag
-writes `rank:` as a plain decimal between its neighbors (`3`, `1.5`, `-1`), renumbering at most four
-neighbors in the same commit when a gap is crowded. A list where a single
-value belongs reads as its first item. Moving a card on the board page takes triage access. Where
-the mover can't push to the card's branch, githost commits the move in their name, and it changes
-only the card's column, order, dates and assignees. A locked branch takes no moves: `held` says so.
-
-**Changing a board's columns.** A board's columns are its schema's state values, so changing them is a
-commit to the schema file, as the caller, on the default branch. It needs a push's permission there,
-and a branch that takes changes only through pull requests refuses it (403).
-
-| Request                                                                                       | What it does                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/repos/:owner/:repo/board/columns` `{value, before?}`                               | Adds a column before `before`, or before the closed one (the last value closes an issue, and stays last). → 201                                                               |
-| `PATCH /api/repos/:owner/:repo/board/columns/:value` `{value?, color?, description?, limit?}` | Renames a column, and sets its color, its description (at most 200 characters) and how many cards it should hold (`limit`, 1 to 10,000). `null` clears one of the last three. |
-| `DELETE /api/repos/:owner/:repo/board/columns/:value`                                         | Deletes an empty column. 422 for the closed column, or while any branch has an issue file in it.                                                                              |
-
-Each takes `?project=<path>` for a project's board, and answers `{project, schema, columns, moved,
-commit}`: the schema file written, the columns now, the issues moved and the commit.
-
-A rename moves every issue file in the column to the new name in the same commit: the state key set in
-place, every other line as it was. Those are the issues this schema governs: the project's own, and
-those of projects below it without a schema file of their own. Past 50 of them it's 422, and so it is
-when any of them is on another branch, since one commit can't move those. Rename the column with git
-then.
-
-The file is the project's own: the one it reads, when that's in its issue folder. Otherwise it's a new
-`schema.yaml` there, written out from the schema that applies (the default, or a file above it), and it
-then governs the projects below it as any schema file does. A YAML file keeps its comments and layout;
-a JSON file is rewritten with two-space indents. A value starts with a letter or digit, then letters,
-digits, spaces, `_`, `.` or `-`, at most 64 characters; one that's already a column is 422, and
-changing one that isn't is 404. It's 409 when the branch moved meanwhile, or while githost is still
-reading the last push: try again.
-
-**The issue index.** The record pass keeps an index of every issue file's front matter in the
+The record pass keeps an index of every issue file's front matter in the
 Repo DO, with no engine call of its own: each push's diff updates it (at most 500 issue files,
 each with the front-matter keys it changed, and `#body` first when the text after the front
 matter changed too, so a watch can tell a reorder from a move or an edit), and a
@@ -222,33 +37,6 @@ commit may be on either side, and the walk starts from both.
   front matter, body) is unchanged.
 - **Otherwise** the time is `null`: unknown, never guessed, and never the tip's. A reader shows
   no time, and the file's git log has it.
-
-### Value counts: `GET /api/repos/:owner/:repo/issues/counts[?project=<path>]`
-
-Readers of the repository. What a project's own issues' front matter holds, counted: every key they use, how many use
-it and as what, and its values with their counts. It's for suggestions ("4 issues use `blocked`;
-add it to the schema?") and filters. It's not a schema and validates nothing: a push with a new key
-or value is accepted, and counted.
-
-```ts
-type ValueCounts = {
-  project: string;
-  issues: number;            // the project's own issues (not those of projects below it)
-  keys: { key: string;
-          count: number;     // issues using the key
-          types: { string?: number; number?: number; date?: number; list?: number };
-          values: { value: string; count: number }[];   // most used first, ≤ 50; a list's items one by one
-          values_complete: boolean;  // false when there are more than 50 distinct values: free text or ids
-        }[];                 // most used first, ≤ 50
-  keys_complete: boolean;    // false when more than 50 keys are in use
-  issues_complete: boolean;  // false past 2,000 issues: the counts are of the first 2,000 by path
-  pending: boolean;
-};
-```
-
-A date is `YYYY-MM-DD`, with a time allowed after it. A number is digits, with an optional sign and
-decimals. Values longer than 100 characters are never counted. 404 when `project` names no project, or where
-`issues: []` turns issue files off.
 
 ### Comments on an issue file
 

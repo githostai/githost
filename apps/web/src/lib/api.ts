@@ -13,9 +13,7 @@ import {
   type Pull,
 } from "./collab";
 import type {
-  Board,
   RecordProject,
-  ColumnChange,
   FileConversation,
   Record as RecordSummary,
 } from "./record";
@@ -1611,36 +1609,6 @@ export function api(
         truncated: boolean;
         pending: boolean;
       }>("GET", `${repo(r)}/projects`),
-    /** A project's board (docs/api/record.md): 404 without `issues:` and `board:`, or when `project` names none. */
-    board: (r: string, project = "", due?: string) =>
-      call<Board>("GET", `${repo(r)}/record/board`, {
-        project: project !== "" ? project : undefined,
-        due,
-      }),
-    /**
-     * A board's new column (docs/api/record.md "Adding and renaming a column"): a commit of the
-     * project's schema file as the caller, before `before` or the closed column. ApiError: 403
-     * without a push there (or a path grant short of the file), 404 no project, 409 changed
-     * meanwhile, 422 a value that's taken or not a word, or a protected branch.
-     */
-    addColumn: (r: string, project: string, value: string, before?: string) =>
-      call<ColumnChange>(
-        "POST",
-        `${repo(r)}/record/board/columns`,
-        { project: project !== "" ? project : undefined },
-        before !== undefined ? { value, before } : { value },
-      ),
-    /**
-     * A column renamed, its issues (≤ 50) moved in the same commit. ApiError as addColumn, and 404
-     * no such column, 422 more issues in it than one commit moves (git's to do then).
-     */
-    renameColumn: (r: string, project: string, from: string, to: string) =>
-      call<ColumnChange>(
-        "PATCH",
-        `${repo(r)}/record/board/columns/${seg(from)}`,
-        { project: project !== "" ? project : undefined },
-        { value: to },
-      ),
     /** An issue file's conversation (docs/api/record.md "Conversations, one model"): 404 when there's no issue at `path`. */
     fileConversation: (r: string, path: string) =>
       call<FileConversation>(

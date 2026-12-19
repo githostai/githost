@@ -198,7 +198,7 @@ export const REPO_TABS: readonly RepoTab[] = [
     count: (c) => c.openPulls,
     enabled: true,
   },
-  /** The repository's linked Projects (GitHub's Projects v2); its project folders' board is /projects/board. */
+  /** The repository's linked Projects (GitHub's Projects v2) and its project folders. */
   {
     key: "projects",
     label: "Projects",

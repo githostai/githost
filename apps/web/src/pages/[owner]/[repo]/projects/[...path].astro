@@ -1,17 +1,16 @@
 ---
 /**
  * A project folder's page, at /projects/<its path>: its status, plan, sub-projects and latest
- * changes (RecordHome). Its older address, with /overview after it, answers 301 to this one.
+ * changes (RecordHome). Its older address, with /overview after it, answers 301 to this one
+ * (lib/repo/project-overview.ts).
  */
 import Layout from "../../../../layouts/Layout.astro";
 import RecordHome from "../../../../components/record/RecordHome.astro";
 import { repoParam } from "../../../../lib/format";
 import { projectOverview } from "../../../../lib/repo/project-overview";
-import { recordPath } from "../../../../lib/record";
 
 const name = repoParam(Astro.params);
 const path = (Astro.params.path ?? "").replace(/^\/+|\/+$/g, "");
-if (path.endsWith("/overview")) return Astro.redirect(`${recordPath(name, path.slice(0, -"/overview".length))}${Astro.url.search}`, 301);
 const view = await projectOverview(Astro, name, path);
 if (view instanceof Response) return view;
 ---

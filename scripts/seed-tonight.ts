@@ -447,6 +447,6 @@ await api(
 
 writeFileSync(
   join(work, "tonight.json"),
-  `${JSON.stringify({ repo: `${ORG}/${REPO}`, order: `${BASE}/${ORG}/${REPO}/projects/board`, agents: agents.map(login) }, null, 2)}\n`,
+  `${JSON.stringify({ repo: `${ORG}/${REPO}`, order: `${BASE}/${ORG}/${REPO}/projects`, agents: agents.map(login) }, null, 2)}\n`,
 );
-console.log(`seed-tonight: ${BASE}/${ORG}/${REPO}/projects/board`);
+console.log(`seed-tonight: ${BASE}/${ORG}/${REPO}/projects`);

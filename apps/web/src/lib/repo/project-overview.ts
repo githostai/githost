@@ -14,7 +14,7 @@ import type { Services } from "../services/request";
 import { load } from "../page";
 import { projectHref } from "../projects/project-lists";
 import { seenBy } from "../projects/repo-projects";
-import { shortRef } from "../record";
+import { recordPath, shortRef } from "../record";
 import { onRepo, people, type People } from "./collab";
 import { repoPage, type FoundRepo } from "./page";
 import { recordOf, recordPeople } from "./record-summary";
@@ -115,7 +115,15 @@ export async function projectOverview(
     };
   });
   if (data instanceof Response) return data;
-  if (data === null) return Astro.rewrite("/404");
+  if (data === null)
+    // The page's older address, with /overview after the folder's.
+    return project.endsWith("/overview")
+      ? Astro.redirect(
+          recordPath(name, project.slice(0, -"/overview".length)) +
+            Astro.url.search,
+          301,
+        )
+      : Astro.rewrite("/404");
   return { repo, openPulls: found.openPulls, ...data };
 }
 
