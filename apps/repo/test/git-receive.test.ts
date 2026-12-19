@@ -1947,7 +1947,7 @@ describe("RepoService POST /git/receive", () => {
         .filter((p) => p.dest.startsWith("tenant:"))
         .map((p): unknown => JSON.parse(p.event))
         .filter((e) => Reflect.get(Object(e), "type") === "repo/facts")
-        .map((e) => Reflect.get(Object(e), "pushedBytes"));
+        .map((e): unknown => Reflect.get(Object(e), "pushedBytes"));
     r.tenant.roomy = true;
     await push(claim, r.name, main, engine);
     expect((await heard()).at(-1)).toBe(512);
