@@ -2112,6 +2112,49 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     await settle();
   });
 
+  it("a turn its computer stopped under, off past the grace, is still said cut off when it's back", async () => {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    ws.close(4003, "dropped");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.LOST_WHY,
+    });
+    const told = f.sent.length;
+    const stopped = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        machineStopped: true,
+      });
+      await drain();
+    };
+    await stopped();
+    expect(f.sent.slice(told)).toMatchObject([
+      { session: "s-1", state: "running", why: null },
+      {
+        session: "s-1",
+        state: "asleep",
+        why: null,
+        cut: "its machine stopped in the middle of its turn",
+      },
+    ]);
+    // Said again (an answer lost on the way): settled, so it isn't woken twice.
+    await stopped();
+    expect(f.sent.length).toBe(told + 2);
+  });
+
   it("a job taken over HTTP before the socket came up is held, not failed when its lease lapses", async () => {
     const f = await buildWorld();
     // Taken over HTTP, and its two-minute lease lapsed while it runs: a stop saving its work, say.

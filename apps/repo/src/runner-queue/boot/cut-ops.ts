@@ -11,6 +11,7 @@
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
+import * as LinkActor from "../link/link-actor.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as BootActor from "./boot-actor.ts";
@@ -44,8 +45,12 @@ function cutOff(
  * person's computer shut down under it, its githostd with it, and the new githostd found it so. Asleep,
  * saying how (`cut`), for the agent's Account to wake it: only that knows what holds the agent (a stop,
  * a spent budget, a goal done or cleared), and its wake reaches this runner as any other does. The
- * MAX_CUTS-th in a row is asleep, failed, and not woken. Not found: a 404. One that isn't running
- * is already settled, and moves no further.
+ * MAX_CUTS-th in a row is asleep, failed, and not woken. Not found: a 404.
+ *
+ * A computer off for longer than the link's grace had its session put to sleep as lost, before anyone
+ * could know whether a turn was under way. Back now, its githostd says one was: the session was running
+ * after all, and is cut off as any other. How long it had run is no longer known, so that cut counts
+ * toward the row. One that isn't running for any other reason is already settled, and moves no further.
  */
 function stopped(
   context: Ctx.Context,
@@ -58,12 +63,15 @@ function stopped(
   const { sql } = context;
   const s = SessionsSql.selectSession(sql, id);
   if (s === undefined) return { found: false, moved: undefined };
-  if (s.state !== "running" || JobsSql.inFlight(sql, s.id))
+  const lost = s.state === "asleep" && s.why === LinkActor.LOST_WHY;
+  if ((s.state !== "running" && !lost) || JobsSql.inFlight(sql, s.id))
     return { found: true, moved: undefined };
+  // Its Account hears it run before it hears it cut off: a sleep after a sleep is no move there.
+  if (lost) SessionsOps.moveSession(context, s.id, "running", now);
   const cuts = SessionsSql.setCuts(
     sql,
     s.id,
-    now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
+    !lost && now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
   );
   return {
     found: true,

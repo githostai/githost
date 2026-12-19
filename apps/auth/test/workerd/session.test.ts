@@ -3683,6 +3683,21 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     ]);
   });
 
+  it("is woken when its computer comes back after it was said lost", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "machine-lost: its computer went offline",
+      }),
+    );
+    await move(moveOf(id, 3, "running"));
+    expect(await cutOff(id, 4)).toMatchObject([
+      { spec: { kind: "wake", session: id, cut: HOW } },
+    ]);
+  });
+
   it("isn't woken once its agent was stopped: a person who stopped it doesn't see it come back", async () => {
     await world();
     const id = await started();
