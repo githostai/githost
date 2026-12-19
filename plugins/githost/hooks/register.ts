@@ -1608,6 +1608,8 @@ export interface Pending {
   on: string;
   /** Only a person can move it. */
   person: boolean;
+  /** When it stops counting, ms since the epoch, where words to agents are all of it. */
+  until?: number | undefined;
 }
 
 /** `turn_end`'s answer, or undefined when it isn't that shape. */
@@ -1619,6 +1621,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
   const waiting = pending.map((w) => ({
     on: (isObj(w) ? str(w, "on") : undefined) ?? "other",
     person: isObj(w) && w.person === true,
+    until: isObj(w) ? timeOf(w, "until") : undefined,
   }));
   if (x.goal === null) return { goal: undefined, waiting };
   if (!isObj(x.goal)) return undefined;
@@ -1783,8 +1786,25 @@ export function renderNudge(goal: NonNullable<TurnEnd["goal"]>): string {
 function waitingOn(
   { goal, waiting }: TurnEnd,
   { background, wakeAt }: Machine,
-): { on: string[]; person_only: boolean; wake_at?: string } {
+): {
+  on: string[];
+  person_only: boolean;
+  wake_at?: string;
+  look_at?: string;
+} {
   const says = goal?.saysDone === true;
+  // Words to agents are all it waits on: past the last one's time nothing else would move it.
+  const times = waiting.flatMap((w) =>
+    w.until === undefined ? [] : [w.until],
+  );
+  const lookAt =
+    !says &&
+    !background &&
+    wakeAt === undefined &&
+    times.length > 0 &&
+    times.length === waiting.length
+      ? Math.max(...times)
+      : undefined;
   return {
     on: [
       ...new Set(waiting.map((w) => w.on)),
@@ -1801,6 +1821,9 @@ function waitingOn(
     ...(wakeAt === undefined
       ? {}
       : { wake_at: new Date(wakeAt).toISOString() }),
+    ...(lookAt === undefined
+      ? {}
+      : { look_at: new Date(lookAt).toISOString() }),
   };
 }
 
@@ -1821,6 +1844,11 @@ export function runsInBackground(e: unknown): boolean {
  */
 export class GoalCheck {
   private nudged = false;
+  /** The nudge went in as a prompt of its own (look), not by keeping a turn going. */
+  private prompted = false;
+  private running = false;
+  /** As its last turn left this computer: work of its own here still holds it. */
+  private left: Machine = { background: false };
   private usedTool = false;
   private toolless = 0;
   private readonly ask: (args: Obj) => Promise<unknown>;
@@ -1848,10 +1876,12 @@ export class GoalCheck {
     machine: Machine,
     reopened: boolean,
   ): Promise<string | undefined> {
+    this.left = machine;
     // A prompt since the nudge starts over: the turn that ended wasn't the nudge's alone.
-    const nudged = this.nudged && reopened;
+    const nudged = this.nudged && (reopened || this.prompted);
     const usedTool = this.usedTool;
     this.nudged = false;
+    this.prompted = false;
     this.usedTool = false;
     if (nudged && !usedTool) this.toolless++;
     let end: TurnEnd | undefined;
@@ -1874,13 +1904,61 @@ export class GoalCheck {
       this.nudged = true;
       return renderNudge(end.goal);
     }
-    // Not waited for: the session has stopped whether or not githost hears why.
-    void this.rest({
-      version: end.goal.version,
-      as: verdict,
-      ...(verdict === "waiting" ? waitingOn(end, machine) : {}),
-    }).catch(() => undefined);
+    this.rests(end.goal.version, verdict, end, machine);
     return undefined;
+  }
+
+  /** Not waited for: the session has stopped whether or not githost hears why. */
+  private rests(
+    version: number,
+    as: Rest,
+    end: TurnEnd,
+    machine: Machine,
+  ): void {
+    void this.rest({
+      version,
+      as,
+      ...(as === "waiting" ? waitingOn(end, machine) : {}),
+    }).catch(() => undefined);
+  }
+
+  /** A turn of the main conversation starts, or is over. */
+  turn(running: boolean): void {
+    this.running = running;
+  }
+
+  /**
+   * githost says what the agent rested on has stopped counting (a goal line with nothing new to say).
+   * Asked afresh: with nothing pending it's nudged by a prompt of its own, since no turn is ending to
+   * keep going. With a turn under way, that turn's end asks.
+   */
+  async look(
+    submit: (text: string) => Promise<string | undefined>,
+  ): Promise<void> {
+    const machine = this.left;
+    // Work or a wake-up of its own brings its next turn, which asks at its end.
+    const busy = () =>
+      this.running || machine.background || machine.wakeAt !== undefined;
+    if (busy()) return;
+    const end = parseTurnEnd(await this.ask({}));
+    if (end?.goal === undefined || busy()) return;
+    const verdict = continueOrRest({
+      ...end,
+      ...machine,
+      nudged: false,
+      toolless: this.toolless,
+    });
+    if (verdict === "none") return;
+    if (verdict !== "continue")
+      return this.rests(end.goal.version, verdict, end, machine);
+    // Set first: the prompt's turn can end before submit answers.
+    this.nudged = true;
+    this.prompted = true;
+    this.usedTool = false;
+    if ((await submit(renderNudge(end.goal))) !== undefined) {
+      this.nudged = false;
+      this.prompted = false;
+    }
   }
 }
 
@@ -1988,6 +2066,10 @@ export class Courier {
   private goalRefused = false;
   /** Told once a goal set since the start has been said in the session (the status's Nudge). */
   goalSaid: (() => void) | undefined;
+  /** Goals and roles said here so far. */
+  private goalsSaid = 0;
+  /** githost asks the agent to look at the goal it has (GoalCheck.look). */
+  lookAgain: (() => Promise<void>) | undefined;
   private busy = false;
   private failures = 0;
   private skip = 0;
@@ -2108,6 +2190,7 @@ export class Courier {
     if (changed(s) && !(await this.port.holds(goalMark(s)))) {
       this.goalRefused = (await this.port.submit(renderGoal(s))) !== undefined;
       if (this.goalRefused) return false;
+      this.goalsSaid++;
       this.goalSaid?.();
     }
     const g = s.guide;
@@ -2115,6 +2198,7 @@ export class Courier {
     if (g === undefined || g.setAt === s.startedAt) return true;
     if (await this.port.holds(roleMark(s, g))) return true;
     this.goalRefused = (await this.port.submit(renderRole(s, g))) !== undefined;
+    if (!this.goalRefused) this.goalsSaid++;
     return !this.goalRefused;
   }
 
@@ -2148,7 +2232,16 @@ export class Courier {
   private async receive(d: Delivery): Promise<void> {
     this.counts.taken++;
     // The goal may have changed while this waited: said first, and the rest held until it's taken.
+    const said = this.goalsSaid;
     const begun = await this.begin();
+    // A goal line, and no goal or role to say: githost asks the agent to look at the goal it has.
+    if (
+      begun &&
+      this.goalsSaid === said &&
+      isSession(this.session) &&
+      d.lines.some((l) => l.reason === "goal")
+    )
+      void this.lookAgain?.().catch(() => undefined);
     // A copy that restarted after the session took it in, or a re-offer githost made when an ack
     // was lost: the session has it already, so only acknowledge it.
     if (await this.port.holds(d.id)) {
@@ -4320,6 +4413,11 @@ export function register(on: On): void {
         (args) => callWithin($, SESSION_MS, TURN_END, args),
         (args) => callWithin($, ANSWER_MS, TURN_REST, args),
       );
+      const check = goalCheck;
+      c.lookAgain = () =>
+        check.look(
+          async (text) => (await $.prompt.submit({ text, wait: false })).drop,
+        );
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
         // Held until githost answers: ask here, as the long-poll may itself still be waiting.
@@ -4406,6 +4504,7 @@ export function register(on: On): void {
   on("turn.start", async (_$, e, next) => {
     if (isMain(e)) {
       void purse?.meter.started();
+      goalCheck?.turn(true);
     }
     return next(e);
   });
@@ -4443,6 +4542,7 @@ export function register(on: On): void {
         }
       }
       void purse?.meter.completed();
+      goalCheck?.turn(false);
       void nudge?.check();
       if (courier !== undefined) void courier.retry();
       if (desk !== undefined) void desk.settle();
