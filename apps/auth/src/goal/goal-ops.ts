@@ -604,13 +604,10 @@ function requireSelf(access: Account.ContextAccess): void {
 
 /**
  * POST /goal/turn: a turn of the agent's ended. Its goal as it stands, for the plugin to decide on (0
- * rows written), a nudge counted (1), and a goal it was idle on worked on again (1).
+ * rows written), and a nudge counted (1). A goal it's idle on stays so: a turn that only answered a
+ * message isn't work taken up again (`rest` says what is).
  */
-function turn(
-  access: Account.ContextAccess,
-  body: Goal.TurnBody,
-  now: number,
-): Goal.Turn {
+function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   requireSelf(access);
   const { context } = access;
   const { sql } = context;
@@ -625,19 +622,28 @@ function turn(
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
       return { goal: null };
     const { sentence, issue, version } = goal;
-    const state = goal.state === "idle" ? "working" : goal.state;
-    if (goal.state === "idle") {
-      GoalSql.setState(sql, accountId, "working", now);
-      GoalToldOps.changed(context, now);
-    }
-    return { goal: { sentence, issue, version, state } };
+    return { goal: { sentence, issue, version, state: goal.state } };
   });
 }
 
 /**
+ * What an agent waits on that only work of its own brings: a review it asked for, a check on its pull
+ * request, its place in the merge queue, a watch that answers once. A mention or a message isn't one,
+ * since a "thanks" counts as waiting too.
+ */
+const OWN_WORK: ReadonlySet<string> = new Set([
+  "review",
+  "check",
+  "merge",
+  "watch",
+]);
+const isOwnWork = (on: string): boolean => OWN_WORK.has(on);
+
+/**
  * POST /goal/rest: it rests with its goal unmet. What it rests on is kept on its live session, with
  * the wake it asked for. With nothing pending the goal is idle, and whoever set it hears so once, until
- * it's worked on again. Said of a goal that has changed since, it's old news and changes nothing.
+ * the agent waits on work of its own (OWN_WORK), which says it took the goal up again. Said of a goal
+ * that has changed since, it's old news and changes nothing; the same rest again writes nothing.
  */
 function rest(
   access: Account.ContextAccess,
@@ -666,6 +672,11 @@ function rest(
         wakeAt,
         at: now,
       });
+    if (as === "waiting" && goal.state === "idle" && on.some(isOwnWork)) {
+      GoalSql.setState(sql, agent.accountId, "working", now);
+      GoalToldOps.changed(context, now);
+      return;
+    }
     if (as === "waiting" || goal.state !== "working") return;
     GoalSql.setState(sql, agent.accountId, "idle", now);
     GoalToldOps.changed(context, now);

@@ -13,7 +13,7 @@ if (c === undefined) return Astro.rewrite("/404");
 Astro.response.status = 409;
 ---
 <Layout title={`Edit ${c.noun}`} repo={c.repo}>
-  <div class="stack-lg">
+  <div class="stack-lg" data-kept>
     <h1>Edit {c.noun}</h1>
     <Flash variant="attention" title="Not saved." focus>This {c.noun} changed while you were editing it. Your text is still here. Saving it now replaces what's there.</Flash>
     <form method="post" action={c.here} class="stack">
@@ -38,7 +38,7 @@ Astro.response.status = 409;
       ))}
       <div class="btn-group">
         <Button type="submit" variant="primary" name="action" value={c.action}>Save my version</Button>
-        <Button href={`${c.here}#${c.anchor}`}>Cancel</Button>
+        <Button href={`${c.here}#${c.anchor}`} data-keep-cancel>Cancel</Button>
       </div>
     </form>
   </div>
