@@ -208,7 +208,8 @@ function landHere(
 
 /**
  * What an entry already here was answered when it was written; undefined when it isn't here. Another
- * amount or agent under its id is refused.
+ * amount or agent under its id is refused. An entry of many calls counts whole from its first, so what was
+ * spent may be said a little higher than it was then: no money moves by it.
  */
 function replayOf(
   context: Account.Context,

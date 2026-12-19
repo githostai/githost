@@ -1464,6 +1464,7 @@ async function routeProjects(
 
 export {
   BOUNDS,
+  escapeHtml,
   fieldShape,
   itemShape,
   projectShape,

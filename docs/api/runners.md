@@ -120,6 +120,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners \
   "owner": "maya",
   "created_at": "2026-12-13T23:10:00Z",
   "created_by": "maya",
+  "online": false,
   "last_used_at": null,
   "token": "ghn_…maya"
 }
@@ -130,6 +131,11 @@ authenticates as no account: it can only speak the runner protocol below. `capac
 default 4) is a hard limit on the sessions the runner runs at once; githost never hands it more. An
 owner registers at most 100 runners, unless a site administrator has raised its
 [limit](../using/limits.md).
+`online` says whether githost can reach it: its `githostd` is connected, or, where it can't hold a
+connection, called in the last 3 minutes. A computer that shuts `githostd` down is offline within
+seconds. One that drops has 5 minutes to come back first, and one that goes quiet without a word, as a
+laptop does when it's closed, can take up to 20 to be noticed. `GET …/runners/<id>` asks the computer's
+own queue, so it's right at once.
 `kind` is `local`. An agent's container is a runner of kind `container`, which githost makes when it
 first starts the agent; it isn't listed here, and isn't yours to size or remove.
 
@@ -279,8 +285,8 @@ keeps no Claude credential (a Codespaces secret named `CLAUDE_CODE_OAUTH_TOKEN` 
 or that secret isn't for this agent. If githost can't check, it answers 503 and
 starts nothing. `runner` left out, a helper started by an agent running on one of the owner's computers
 starts beside it while that computer has room; otherwise the agent runs in its own container when its
-owner keeps a Claude credential for it. Without one, githost picks one of the owner's machines: an online one (it called in the last
-3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
+owner keeps a Claude credential for it. Without one, githost picks one of the owner's machines: an online one (its githostd is
+connected, or called in the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
 not, since its queue holds the start until it has a place. The answer then has `picked`: `{"id",
 "name", "online", "seen_at", "sessions", "capacity"}`, so the starter knows whether the session
 starts now or waits (`sessions` counts the owner's live sessions on it, this one not yet). Only an

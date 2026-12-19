@@ -6,6 +6,7 @@ import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { fetchDomainStream } from "@githost/lib/domain-fetch-stream";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { pathSegment as seg, queryString } from "../client-url.ts";
+import { fixedLength } from "../fixed-length.ts";
 import type * as Releases from "./releases.ts";
 import type { ReleasesServiceAccess } from "./releases-download-client.ts";
 
@@ -22,9 +23,6 @@ async function uploadAsset(
   meta: Releases.AssetUploadMeta,
   body: ReadableStream<Uint8Array>,
 ): Promise<Releases.AssetVal> {
-  // A stream of known length, so the call carries its Content-Length.
-  const { readable, writable } = new FixedLengthStream(meta.bytes);
-  void body.pipeTo(writable).catch(() => undefined);
   const response = await fetchDomainStream(
     access.RepoService,
     "https://repo/repos/" +
@@ -40,7 +38,7 @@ async function uploadAsset(
         "Content-Type": meta.contentType,
         "Content-Length": String(meta.bytes),
       },
-      body: readable,
+      body: fixedLength(body, meta.bytes),
     },
   );
   if (!response.ok) throw await fromHttpErrorResponse(response);
@@ -60,8 +58,6 @@ async function uploadAssetPart(
   bytes: number,
   body: ReadableStream<Uint8Array>,
 ): Promise<Releases.AssetPart> {
-  const { readable, writable } = new FixedLengthStream(bytes);
-  void body.pipeTo(writable).catch(() => undefined);
   const response = await fetchDomainStream(
     access.RepoService,
     "https://repo/repos/" +
@@ -76,7 +72,7 @@ async function uploadAssetPart(
         ...formatAuthorization(access.token),
         "Content-Length": String(bytes),
       },
-      body: readable,
+      body: fixedLength(body, bytes),
     },
   );
   if (!response.ok) throw await fromHttpErrorResponse(response);
