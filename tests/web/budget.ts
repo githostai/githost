@@ -272,7 +272,6 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/teams/index.astro": 7, // the org (directory, account, who you are in it), its teams, plus the shell's fixed calls
   "orgs/index.astro": 6, // the shell's 2, the viewer's organizations and their names (2), the invitations waiting for them and theirs (2)
   "pulls.astro": 5,
-  "r/[...path].ts": 2,
   "repos.astro": 7,
   "reviews.astro": 2,
   // The search (one call), and, when a line links to your repositories, your repositories.

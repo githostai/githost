@@ -695,9 +695,6 @@
     "page /pulls renders real data and is axe-clean",
     "page /pulls?state=closed renders real data and is axe-clean"
   ],
-  "r/[...path].ts": [
-    "URLs: /r/<name>/… redirects to /acceptance/<name>/… keeping path and query"
-  ],
   "repos.astro": [
     "feeds say \"created\" for a new ref, never a zero oid",
     "page /repos renders real data and is axe-clean",

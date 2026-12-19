@@ -353,7 +353,6 @@ export const TOP_LEVEL = [
   "orgs",
   "pricing",
   "pulls",
-  "r",
   "repos",
   "reviews",
   "new",

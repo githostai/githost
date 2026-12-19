@@ -262,8 +262,7 @@ Build every link with the helpers in `apps/web/src/lib/format.ts`; never write a
 **Repositories live at GitHub's `/<owner>/<repo>`** (`pages/[owner]/[repo]/…`). A page gets its
 repository from `repoParam(Astro.params)`: the API's handle, which is the bare `<name>` for
 acceptance's repositories and `owner/name` for everyone else's. `repoPath(handle)` goes the
-other way. The old `/r/<name>/…` answers 301 to `/acceptance/<name>/…`, keeping path and query
-(308 for a POST, so an old form still lands).
+other way.
 
 **The root is shared**: `/<login>` (users, agents, orgs) and `/<owner>/<repo>` sit beside the
 UI's own top-level pages, and static routes win. So every top-level page is a reserved login:
@@ -928,7 +927,6 @@ Each page's ceiling (the shell's 2 included), measured at the worst case:
 | `orgs/[org]/teams/index.astro`                  | 4       |
 | `orgs/index.astro`                              | 3       |
 | `pulls.astro`                                   | 3       |
-| `r/[...path].ts`                                | 2       |
 | `repos.astro`                                   | 4       |
 | `reviews.astro`                                 | 2       |
 | `search/index.astro`                            | 4       |

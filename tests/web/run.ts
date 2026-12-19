@@ -9705,28 +9705,6 @@ jobs:
   }
 
   await check(
-    "URLs: /r/<name>/… redirects to /acceptance/<name>/… keeping path and query",
-    async () => {
-      const moved: [from: string, to: string][] = [
-        ["/r/atlas", "/acceptance/atlas"],
-        ["/r/atlas/pulls?state=closed", "/acceptance/atlas/pulls?state=closed"],
-        [
-          "/r/atlas/blame?ref=main&path=README.md",
-          "/acceptance/atlas/blame?ref=main&path=README.md",
-        ],
-        ["/r/atlas/compare", "/acceptance/atlas/compare"],
-      ];
-      for (const [from, to] of moved) {
-        const r = await b.get(from);
-        expect(
-          r.status === 301 && r.location === to,
-          `${from}: ${r.status} ${r.location}`,
-        );
-      }
-    },
-  );
-
-  await check(
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     async () => {
       await seedCi();
