@@ -2,7 +2,7 @@
 // (apps/auth/src/transcript/transcript-rescan-ops.ts): each agent's Account runs its rescan on its
 // own queue, a part a message, so this only asks each to start, and later how far each is.
 //
-//   GITHOST=https://git.example.com GITHOST_TOKEN=<a site administrator's token> node scripts/rescan-transcripts.ts [--again] [--status]
+//   GITHOST=https://git.example.com GITHOST_TOKEN=<a site administrator's token> node scripts/rescan-transcripts.ts [--again] [--status] [--holders]
 //
 // The agents are the accounts export's (GET /api/admin/export/accounts, a page of 500 at a time): every
 // live owned agent, as `owner/name` with type "Bot". For each, POST /api/admin/accounts/:agent/
@@ -10,6 +10,12 @@
 // running is queued again). With --status it reads each one's (GET, starting nothing) instead. Either
 // way it prints each agent's login and counts, then the totals: never a token, a session id or
 // any transcript text.
+//
+// With --holders it reads each one's too, and prints instead the distinct (holder, kind) pairs its
+// rescan found outside the agent's chain, across every agent: a line each with the holder's id, login
+// and type (from the same export), the kind letter, and how many agents' transcripts held it; then
+// how many pairs there are by type and kind. For site administrators only: ids and logins, never a
+// token.
 import { parseArgs } from "node:util";
 
 /** Where an agent's rescan stands, as its Account answers (auth's Session.TranscriptRescanState). */
@@ -20,10 +26,14 @@ interface RescanState {
   readonly at: number;
   readonly redacted: number;
   readonly ended: number;
+  /** GET's only: whose credentials it found outside the agent's chain, and their kind letters. */
+  readonly holders?: readonly { readonly id: number; readonly kind: string }[];
+  readonly holders_more?: boolean;
 }
 
 interface ExportedAccount {
   readonly name: string;
+  readonly id: number;
   readonly type: string;
 }
 
@@ -59,19 +69,70 @@ async function call(
   });
 }
 
-/** Every agent's login, page by page (Link: rel="next"). */
-async function agents(base: string, token: string): Promise<string[]> {
-  const logins: string[] = [];
+/** Every account the export lists, page by page (Link: rel="next"). */
+async function accounts(
+  base: string,
+  token: string,
+): Promise<ExportedAccount[]> {
+  const all: ExportedAccount[] = [];
   let path: string | undefined = "/api/admin/export/accounts?limit=500";
   while (path !== undefined) {
     const r = await call(base, token, "GET", path);
     if (!r.ok)
       throw new Error("the accounts export answered " + String(r.status));
-    const page = (await r.json()) as ExportedAccount[];
-    for (const a of page) if (a.type === "Bot") logins.push(a.name);
+    all.push(...((await r.json()) as ExportedAccount[]));
     path = /<([^>]+)>;\s*rel="next"/.exec(r.headers.get("link") ?? "")?.[1];
   }
-  return logins;
+  return all;
+}
+
+/**
+ * The distinct (holder, kind) pairs across every agent's rescan, a line each, and the counts by type
+ * and kind. `states` are the agents' GET answers.
+ */
+function printHolders(
+  everyone: readonly ExportedAccount[],
+  states: ReadonlyMap<string, RescanState>,
+): void {
+  const byId = new Map(everyone.map((a) => [a.id, a]));
+  const pairs = new Map<
+    string,
+    { readonly id: number; readonly kind: string; agents: number }
+  >();
+  for (const [login, state] of states) {
+    if (state.holders_more === true)
+      console.log(login + ": more holders than it lists");
+    for (const h of state.holders ?? []) {
+      const key = String(h.id) + " " + h.kind;
+      const pair = pairs.get(key) ?? { id: h.id, kind: h.kind, agents: 0 };
+      pair.agents++;
+      pairs.set(key, pair);
+    }
+  }
+  const counts = new Map<string, number>();
+  const sorted = [...pairs.values()].sort((a, b) =>
+    a.id !== b.id ? a.id - b.id : a.kind < b.kind ? -1 : 1,
+  );
+  for (const p of sorted) {
+    const who = byId.get(p.id);
+    const type = who?.type ?? "unknown";
+    console.log(
+      String(p.id) +
+        " " +
+        (who?.name ?? "(not in the export)") +
+        " " +
+        type +
+        " " +
+        p.kind +
+        " agents " +
+        String(p.agents),
+    );
+    const count = type + " " + p.kind;
+    counts.set(count, (counts.get(count) ?? 0) + 1);
+  }
+  console.log("holders " + String(sorted.length) + ":");
+  for (const [count, n] of [...counts].sort(([a], [b]) => (a < b ? -1 : 1)))
+    console.log("  " + count + ": " + String(n));
 }
 
 /** One agent's rescan: started (or re-armed), or only read; an error's status otherwise. */
@@ -99,11 +160,15 @@ async function main(): Promise<void> {
     options: {
       status: { type: "boolean", default: false },
       again: { type: "boolean", default: false },
+      holders: { type: "boolean", default: false },
     },
   });
   const base = env("GITHOST");
   const token = env("GITHOST_TOKEN");
-  const logins = await agents(base, token);
+  const everyone = await accounts(base, token);
+  const logins = everyone.filter((a) => a.type === "Bot").map((a) => a.name);
+  const read = values.status || values.holders;
+  const states = new Map<string, RescanState>();
   const totals = {
     agents: logins.length,
     none: 0,
@@ -118,7 +183,15 @@ async function main(): Promise<void> {
     for (;;) {
       const login = logins[next++];
       if (login === undefined) return;
-      const state = await one(base, token, login, values.status, values.again);
+      const state = await one(base, token, login, read, values.again);
+      if (state !== null && typeof state !== "number") states.set(login, state);
+      if (values.holders) {
+        if (typeof state === "number") {
+          totals.failed++;
+          console.log(login + ": failed (" + String(state) + ")");
+        }
+        continue;
+      }
       if (typeof state === "number") {
         totals.failed++;
         console.log(login + ": failed (" + String(state) + ")");
@@ -143,6 +216,11 @@ async function main(): Promise<void> {
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  if (values.holders) {
+    printHolders(everyone, states);
+    if (totals.failed > 0) process.exitCode = 1;
+    return;
+  }
   console.log(
     "agents " +
       String(totals.agents) +
