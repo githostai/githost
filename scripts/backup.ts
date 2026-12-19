@@ -2632,6 +2632,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         name: string;
         undo: string;
         missing_packs?: unknown[];
+        warning?: string;
       }>("POST", "/api/admin/pitr", {
         body: {
           object: a,
@@ -2644,6 +2645,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       log(
         `recovered ${r.object} ${r.name}. To undo: pnpm backup pitr ${a} ${b} --bookmark ${r.undo}`,
       );
+      if (r.warning !== undefined) log(`WARNING: ${r.warning}`);
       if (r.missing_packs !== undefined && r.missing_packs.length > 0)
         log(
           `WARNING: ${r.missing_packs.length} packs the recovered refs need are gone from R2; restore this repository from its export instead`,

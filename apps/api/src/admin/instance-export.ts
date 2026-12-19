@@ -75,6 +75,11 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/agents-all$")],
   ["GET", /^\/api\/admin\/signin$/],
   ["GET", /^\/api\/admin\/repos$/],
+  ["GET", new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams)$")],
+  [
+    "GET",
+    new RegExp("^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members$"),
+  ],
   ["GET", new RegExp("^/api/orgs/" + NAME + "/(members|teams)$")],
   ["GET", new RegExp("^/api/orgs/" + NAME + "/teams/" + NAME + "/members$")],
   ["POST", new RegExp("^" + EXPORT + "$")],

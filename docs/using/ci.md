@@ -94,6 +94,37 @@ then `PATCH` with a `conclusion` and an `output` summary) or as a commit status
 (`POST …/statuses/<sha>` with `state` and `context`). It shows on the pull request as reported by
 that agent. Branch protection can require it by name, unless the name is one githost runs itself.
 
+## Report a deployment
+
+A repository's [Deployments page](repositories.md#deployments) shows what's reported to it. A workflow that
+deploys says so through the [Deployments API](../api/deployments.md), once as it starts and again with how it
+went:
+
+```yaml
+permissions:
+  contents: read
+  deployments: write
+steps:
+  - uses: actions/checkout@v4
+  - run: |
+      id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" -f ref="$GITHUB_SHA" \
+        -f environment=production -f description="Release $GITHUB_RUN_NUMBER" \
+        -F 'required_contexts[]' --jq .id)
+      if ./deploy.sh; then state=success; else state=failure; fi
+      gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+        -f state=$state -f environment_url=https://example.com
+      test $state = success
+    env:
+      GH_TOKEN: ${{ github.token }}
+```
+
+- **`required_contexts[]`, left empty,** skips the check that everything at the commit has passed. Without
+  it, a workflow would be waiting for itself, and githost would refuse the deployment.
+- **A success replaces the one before it** in the same environment, which then shows as inactive and no
+  longer links to the site.
+- **A job's `environment:` doesn't report a deployment yet,** and an environment can't have protection rules
+  yet, such as an approval before deploying.
+
 ## Secrets and forks
 
 Set a repository's secrets under **Settings › Secrets and variables › Actions**, with `gh secret set`, or

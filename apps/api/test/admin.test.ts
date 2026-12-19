@@ -979,8 +979,10 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
     expect(objects).toEqual([
       ["a101", "/pitr"],
       ["a101", "/pitr/restart"],
+      ["a101", "/pitr/ended"],
       ["a" + String(2 ** 40 + 1), "/pitr"],
       ["a" + String(2 ** 40 + 1), "/pitr/restart"],
+      ["a" + String(2 ** 40 + 1), "/pitr/ended"],
     ]);
     const first = w.sent.find((s) => s.path === "/pitr");
     if (first === undefined) throw new Error("no call");

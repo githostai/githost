@@ -147,10 +147,13 @@ function sendsOf(
   repo: Repo.Val,
   event: Events.Val,
   before: EventsSql.Payer | undefined,
+  /** With the repository's facts (recordFacts), for a write that moved refs and records an event. */
+  facts = false,
 ): Send[] {
   const { sql } = context;
   const sends: Send[] = [];
   if (!streams(repo)) return sends;
+  if (facts) sends.push({ to: "tenant", read: "facts" });
   const removed = (
     why: "repository-transferred" | "repository-purged",
   ): Outgoing => ({
@@ -894,6 +897,7 @@ function inboxEvent(v: unknown): Stream.Event | null {
 
 export type { FanoutMessage, Pending, Send, Recording, RetryMessage };
 export {
+  streams,
   SLOTS,
   batched,
   drained,

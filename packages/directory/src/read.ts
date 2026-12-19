@@ -961,6 +961,35 @@ export async function namedByIdsWithRepos(
 }
 
 /**
+ * namedByIds, and which of `logins` (owned agents' `owner/name`, at most MAX_LOOKUP) the directory has,
+ * retired ones too, lowercased as asked, in the same one batch: a page that names agents by id and
+ * shows words that mention others. None for none.
+ */
+export async function namedByIdsAndMentions(
+  r: Reads,
+  ids: readonly number[],
+  logins: readonly string[],
+): Promise<Named & { readonly mentioned: ReadonlySet<string> }> {
+  const unique = [...new Set(ids)];
+  if (logins.length === 0)
+    return { ...(await namedByIds(r, unique)), mentioned: new Set() };
+  if (unique.length > MAX_NAMED) throw new TooMany(unique.length);
+  const [a, g, found] = await batch(r, [
+    accountsIn(unique.filter((id) => !isAgentId(id) && !isBuiltinBot(id))),
+    agentsIn(unique.filter(isAgentId)),
+    agentsByLoginsQuery([...new Set(logins)], "retired-too"),
+  ] as const);
+  return {
+    accounts: new Map([
+      ...jobIn(unique),
+      ...a.map((x): [number, NamedAccount] => [x.id, account(x)]),
+    ]),
+    agents: new Map(g.map((x) => [x.id, agent(x)])),
+    mentioned: new Set(found.map((x) => x.asked)),
+  };
+}
+
+/**
  * The furthest standIns climbs: past the longest chain a seal carries, as each step leaves a retired
  * or revoked agent behind.
  */

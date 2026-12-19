@@ -179,8 +179,6 @@ const TENANT_TABLES: OwnerTables = {
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
-    agent_spend:
-      "what each agent spent here by day, kept unwritten for code from before each agent's listing row held it: started afresh on the target",
     agent_spend_total:
       "the team's money left and what it spent over the last nine days: derived from its agents' listing rows, and started afresh on the target as they spend",
   },
@@ -200,6 +198,8 @@ const PROJECT_TABLES: OwnerTables = {
     items:
       "its items: which issues and pulls it holds, in what order, and its drafts, whose title and text are nowhere else",
     item_values: "each item's value of each field",
+    item_states:
+      "each item's history as its burn-up counts it: when it was added, and each time it opened or closed",
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",
