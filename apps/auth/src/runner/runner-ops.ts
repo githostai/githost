@@ -739,7 +739,12 @@ async function pickRunner(
       ? notAllowed(context, first.runner)
       : Runner.choose(allowed, now);
   }
-  const [named, ...more] = namedIn(loads, body.runner);
+  const matches = namedIn(loads, body.runner);
+  const [named, ...more] = matches.filter(may);
+  const [other] = matches;
+  // Only others' by that name: refused as any computer they aren't allowed on.
+  if (named === undefined && other !== undefined)
+    return notAllowed(context, other.runner);
   if (named === undefined)
     return {
       picked: false,
@@ -755,14 +760,13 @@ async function pickRunner(
       name: body.runner.trim(),
       ids: [named, ...more].map((l) => l.runner.id).toSorted(),
     };
-  return may(named)
-    ? Runner.pickedOf(named, now)
-    : notAllowed(context, named.runner);
+  return Runner.pickedOf(named, now);
 }
 
 /**
  * The runners a start's name matches: the one with that id, else those with that name (trimmed, any
- * case). Two or more are refused, saying which ids to choose from.
+ * case). Of those, only the ones the asker may start on count: two or more are refused, saying which
+ * ids to choose from.
  */
 function namedIn(
   loads: readonly Runner.Load[],

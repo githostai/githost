@@ -1000,6 +1000,31 @@ describe("pick", () => {
       },
     ]);
   });
+  it("counts only the computers the asker may start on when two share a name", async () => {
+    await world();
+    const a = await register("person", "person", "studio");
+    const b = await register("person", "person", "studio");
+    const other = ACCOUNTS.agent;
+    // Neither is theirs to use: refused as one computer would be, with no ids.
+    expect((await pickBy(other, "studio")).body).toEqual({
+      picked: false,
+      why: "not-allowed",
+      name: "studio",
+      owner: "mona",
+    });
+    // One is: nothing left to choose between.
+    await allowed("person", "PUT", b.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      picked: true,
+      id: b.id,
+    });
+    // Both are: which one is theirs to say.
+    await allowed("person", "PUT", a.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      why: "ambiguous",
+      ids: [a.id, b.id].toSorted(),
+    });
+  });
   it("takes githost's own container when it's asked for by name, or says why there's none", async () => {
     await world();
     const a = await register("person", "person", "a");

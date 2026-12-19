@@ -314,7 +314,7 @@ type RunnerPick =
       }[];
     }
   | {
-      /** Two or more of the owner's computers have the name asked for. */
+      /** Two or more of the owner's computers that `by` may start on have the name asked for. */
       readonly picked: false;
       readonly why: "ambiguous";
       readonly name: string;

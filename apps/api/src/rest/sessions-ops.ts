@@ -75,7 +75,6 @@ const PAGE = 30;
 const MAX_PAGE = 100;
 /** A session's id, as auth mints them. */
 const SESSION_ID = /^[0-9a-f]{20}$/;
-/** A runner's id, or `githost` for a container of githost's. */
 /** A runner's id, "githost", or one of the owner's computers by name (auth's MAX_RUNNER_NAME). */
 const MAX_RUNNER = 100;
 /** A repository, `owner/name`. */
