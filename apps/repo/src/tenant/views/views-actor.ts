@@ -1,4 +1,4 @@
-// The views aspect's queued work: one delivery per home at a time, joined to one like it waiting
+// The views aspect's queued work: a home's deliveries, joined to one waiting at the same attempt
 // (views-ops.ts scheduleDelivery).
 import * as Queue from "@githost/lib/queue";
 import type * as Tenant from "../tenant.ts";

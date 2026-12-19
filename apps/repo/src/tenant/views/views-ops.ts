@@ -532,7 +532,10 @@ async function deliverNow(
   await deliver(context, home);
 }
 
-/** Queue `home`'s delivery for `dueAt`, or join the one like it waiting. */
+/**
+ * Queue `home`'s delivery for `dueAt`, or join one waiting at the same `attempt`: while a home fails,
+ * a new item is tried at once, beside the retry waiting for the items before it.
+ */
 function scheduleDelivery(
   context: Tenant.Context,
   home: number,
