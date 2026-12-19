@@ -693,6 +693,25 @@ type TranscriptAppended =
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
+/** POST /transcripts/rescan's body: `again` starts a rescan over once the last one is done. */
+interface TranscriptRescanBody {
+  readonly again?: boolean | undefined;
+}
+
+/**
+ * POST /transcripts/rescan: where the agent's rescan of its stored transcripts stands. Its cursor
+ * (the next byte, `at` of `session`), when it started and finished (null while it runs), the chain's
+ * credentials it redacted and the others it ended.
+ */
+interface TranscriptRescanState {
+  readonly startedAt: number;
+  readonly doneAt: number | null;
+  readonly session: string;
+  readonly at: number;
+  readonly redacted: number;
+  readonly ended: number;
+}
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -1264,6 +1283,8 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   TranscriptPage,
+  TranscriptRescanBody,
+  TranscriptRescanState,
   TranscriptWholeState,
 };
 
