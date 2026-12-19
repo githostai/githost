@@ -2478,7 +2478,15 @@ async function makeProject(): Promise<{ number: number; view: number }> {
     createProjectV2View: { projectV2View: { number: number } };
   }>(
     "mutation($i:CreateProjectV2ViewInput!){createProjectV2View(input:$i){projectV2View{number}}}",
-    { i: { projectId, name: "Board", layout: "BOARD_LAYOUT" } },
+    {
+      i: {
+        projectId,
+        name: "Board",
+        layout: "BOARD_LAYOUT",
+        // Every item has a Status, so No Status would be an empty first column.
+        configuration: { columns: { hidden: ["none"] } },
+      },
+    },
   );
   return { number, view: view.projectV2View.number };
 }
