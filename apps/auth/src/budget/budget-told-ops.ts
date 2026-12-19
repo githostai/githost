@@ -1,7 +1,7 @@
 // The agent's spend as its home Tenant hears it (account/spend, MECHANISMS.md §1's listing row): its
 // budget as its own pages say it, or, for one that spends from a budget above, what it has spent. Money
 // moving, a budget used up, the first it spends and its session's end are told at once; any other spend at
-// most every SPEND_EVERY_MS, the last of a burst included. So its owner's list never says it spent nothing
+// most every five minutes, the last of a burst included. So its owner's list never says it spent nothing
 // once it has, and is right as soon as it's done. One budget/told message does it, since what an agent spent from a budget above is in
 // that budget's ledger (1 call each). A spend with a telling already queued writes nothing here.
 import * as Queue from "@githost/lib/queue";
@@ -11,10 +11,8 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
 import type * as Budget from "./budget.ts";
+import * as Ledger from "./ledger.ts";
 import * as LedgerSql from "./ledger-sql.ts";
-
-/** Spend alone is told at most this often; a telling that failed is tried again after as long. */
-const SPEND_EVERY_MS = 5 * 60_000;
 
 /** Queue the telling for `at`, unless one is due by then. In the caller's transaction. */
 function queue(context: Account.Context, at: number): void {
@@ -57,8 +55,8 @@ function toldNothing(said: string | null): boolean {
 }
 
 /**
- * It spent: its home hears now if that's the first it hears of any, else when it last heard long
- * enough ago. In a transaction.
+ * It spent: its home hears now if that's the first it hears of any, else Ledger.SPEND_EVERY_MS after it
+ * last heard. In a transaction.
  */
 function spent(context: Account.Context): void {
   const { sql, entity } = context;
@@ -69,7 +67,7 @@ function spent(context: Account.Context): void {
     context,
     toldNothing(told?.said ?? null)
       ? now
-      : Math.max(now, (told?.toldAt ?? 0) + SPEND_EVERY_MS),
+      : Math.max(now, (told?.toldAt ?? 0) + Ledger.SPEND_EVERY_MS),
   );
 }
 
@@ -94,7 +92,9 @@ async function tell(context: Account.Context): Promise<void> {
     state = await BudgetOps.askShownState(context, crypto.randomUUID());
   } catch (error) {
     console.error("budget/told:", accountId, error);
-    storage.transactionSync(() => queue(context, Date.now() + SPEND_EVERY_MS));
+    storage.transactionSync(() =>
+      queue(context, Date.now() + Ledger.SPEND_EVERY_MS),
+    );
     return;
   }
   const { spent, budget, allotted, exhaustedAt } = state;
@@ -126,4 +126,4 @@ async function tell(context: Account.Context): Promise<void> {
   });
 }
 
-export { SPEND_EVERY_MS, ended, moved, retell, spent, tell };
+export { ended, moved, retell, spent, tell };
