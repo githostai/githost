@@ -2559,13 +2559,11 @@ describe("assigning an issue to an agent", () => {
       () => {},
       async (w) => {
         // Triage may assign, and can't push: no start.
-        assign(w, { ...acting(STRANGER), role: "triage" }, [SCOUT]);
+        assign(w, { ...withRole(acting(STRANGER), "triage"), full: true }, [
+          SCOUT,
+        ]);
         // A writer whose credential can't push.
-        assign(
-          w,
-          { ...acting(WRITER), role: "write", pushes: false, full: true },
-          [SCOUT],
-        );
+        assign(w, { ...cantPush(acting(WRITER)), full: true }, [SCOUT]);
         // A writer whose credential couldn't start it by hand (a fine-grained token, a connector).
         assign(w, acting(WRITER), [SCOUT]);
         // The agent assigning itself is running already.

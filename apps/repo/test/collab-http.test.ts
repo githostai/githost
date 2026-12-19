@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import { AGENT_IDS } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
-import { AGENT_IDS } from "@githost/directory/read";
 import type * as Issues from "../src/issues/issues.ts";
 import type * as Merge from "../src/merge/merge.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
