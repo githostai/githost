@@ -238,6 +238,9 @@ async function cargoNative(
       "githost-job-runner",
     ],
     {
+      // Without link-time optimization, which the images' own builds keep (crates/*/Dockerfile): with it, a change to the
+      // engine took 20 minutes to build on the program's busy machine, and 4 without (2026-12-19).
+      env: { ...process.env, CARGO_PROFILE_RELEASE_LTO: "off" },
       onStdout: (l) => {
         let m: CargoMessage;
         try {
