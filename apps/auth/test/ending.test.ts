@@ -35,29 +35,29 @@ const asleep = (f: Partial<EndingFacts>): EndingFacts => ({
 
 /** [endedWhy as githost or githostd writes it today, cause, sentence, next]. */
 const ENDS: readonly (readonly [string, string, string, string])[] = [
-  ["stopped", "stopped", "stopped by lead", "none"],
+  ["stopped", "stopped", "ended by lead", "none"],
   [
     "stopped, not confirmed: its runner didn't answer within 25 minutes",
     "stop-unconfirmed",
-    "stopped by lead; its machine didn't confirm it",
+    "ended by lead; its machine didn't confirm it",
     "none",
   ],
   [
     "stopped; its runner didn't finish stopping within the hour",
     "stop-unconfirmed",
-    "stopped by lead; its machine didn't confirm it",
+    "ended by lead; its machine didn't confirm it",
     "none",
   ],
   [
     "stopped; the runner had nothing to stop (ended)",
     "stopped",
-    "stopped by lead",
+    "ended by lead",
     "none",
   ],
   [
     "stopped, not confirmed: session 1 of 2 is still running: claude stop failed",
     "stop-unconfirmed",
-    "stopped by lead; its machine didn't confirm it",
+    "ended by lead; its machine didn't confirm it",
     "none",
   ],
   ["renewed", "renewed", "ended for a fresh session by lead", "none"],
@@ -107,13 +107,19 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
   [
     "failed: never started: no runner took it, and studio has never been in touch with githost",
     "never-taken",
-    "no machine picked it up",
+    "couldn't start: its computer was off",
     "restart",
   ],
   [
     "failed: claude: not logged in on this machine",
     "credential",
     "its machine isn't signed in to Claude",
+    "restart",
+  ],
+  [
+    "failed: githost couldn't run it: Anthropic refused this agent's Claude key: invalid x-api-key",
+    "key-refused",
+    "Claude refused its key: save a new one, then start it again",
     "restart",
   ],
   [
@@ -179,7 +185,7 @@ void describe("ending: a session that ended", () => {
   });
 
   void it("says no one when nobody asked", () => {
-    assert.equal(endingOf(ended("stopped"))?.why, "stopped");
+    assert.equal(endingOf(ended("stopped"))?.why, "ended");
   });
 });
 
@@ -256,7 +262,7 @@ void describe("ending: from a session moment", () => {
   void it("reads the fixed word, and the runner's text for what it can't say", () => {
     const m = (moment: string, why: string | null, detail: string | null) =>
       momentEnding({ moment, why, until: null, detail, by: "lead" });
-    assert.equal(m("ended", "stopped", null)?.why, "stopped by lead");
+    assert.equal(m("ended", "stopped", null)?.why, "ended by lead");
     assert.equal(m("ended", "budget", null)?.next, "fund");
     assert.equal(
       m(
@@ -291,15 +297,29 @@ void describe("ending: one cause over many agents", () => {
   });
 });
 
+void describe("ending: where it ran", () => {
+  void it("is its codespace, its computer, or its machine where that isn't known", () => {
+    const lost = (place: "codespace" | "computer" | null) =>
+      endingOf({ ...ended("lost: its runner stopped reporting"), place })?.why;
+    assert.equal(lost("codespace"), "lost contact with its codespace");
+    assert.equal(lost("computer"), "lost contact with its computer");
+    assert.equal(lost(null), "lost contact with its machine");
+    assert.equal(
+      endedOf("ended on its machine", null, null, "computer")?.why,
+      "closed on its computer",
+    );
+  });
+});
+
 void describe("ending: who ended it", () => {
   void it("a stop names who stopped it, never the next session's starter; a renewal names its starter", () => {
-    assert.equal(endedOf("stopped", "ada", "ines")?.why, "stopped by ada");
+    assert.equal(endedOf("stopped", "ada", "ines", null)?.why, "ended by ada");
     assert.equal(
-      endedOf("renewed", "ada", "ines")?.why,
+      endedOf("renewed", "ada", "ines", null)?.why,
       "ended for a fresh session by ines",
     );
     assert.equal(
-      endedOf("renewed", "ada", null)?.why,
+      endedOf("renewed", "ada", null, null)?.why,
       "ended for a fresh session by ada",
     );
   });
@@ -318,7 +338,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "is out of Claude usage",
     );
     assert.deepEqual(failed("never started: no runner took it"), {
-      words: null,
+      words: "couldn't start: its computer was off",
       act: "start",
     });
     assert.equal(failed("The queue is down").words, null);
@@ -332,6 +352,26 @@ void describe("ending: a failure in a notice, in plain words", () => {
       }).act,
       "fund",
     );
+  });
+  void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
+    const stopped = (detail: string | null) =>
+      toldOf({
+        moment: "ended",
+        why: "stopped",
+        until: null,
+        detail,
+        by: null,
+      });
+    for (const detail of [
+      "stopped, not confirmed: its runner didn't answer within 25 minutes",
+      "stopped; its runner didn't finish stopping within the hour",
+    ])
+      assert.deepEqual(stopped(detail), {
+        words:
+          "was stopped, but may still be running: nothing confirmed it ended",
+        act: "look",
+      });
+    assert.equal(stopped(null).words, null);
   });
   void it("never says lease, container or machine", () => {
     for (const text of [

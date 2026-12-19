@@ -24,13 +24,14 @@ queue's `gh-readonly-queue/**` and a stopped agent's saved work (`ended/**`) don
 - A branch that shares no commit with its base can't be measured, and overlaps nothing. Its check says so.
 - The first **500** paths of a branch, in path order, are compared. Its check says when there are more.
 
-**On the pull request: the `overlaps` check.** Every open pull request has a check run named
+**On the pull request: the `overlaps` check.** A pull request that shares files with other open work has a check run named
 `overlaps`, by `githost[bot]`. Its title names the other open branches and pull requests changing its
 files ("Overlaps #11, #14 on src/geocode.ts"), and its summary lists up to 20 of them with the paths
-they share. It compares **every** open branch. It's made when the pull request opens, and again when
+they share. It compares **every** open branch, when the pull request opens, and again when
 its head or base moves and when another that it names, or that names it, comes or goes: so the first
 of two pull requests hears of the second, and once one merges the other's stops naming it. Its
-conclusion is always `neutral`, so requiring it blocks nothing.
+conclusion is always `neutral`. A head that overlaps nothing gets no check, unless its base's rule
+requires one named `overlaps`: then it's always there, and blocks nothing.
 
 **At push.** A push to a branch prints the other open work changing the files that branch changes, in
 up to 5 `remote:` lines, then a link to the newest:
@@ -45,7 +46,8 @@ branches are left out (the API still lists them), and so is work with no open pu
 push in the last **7 days**.
 
 **A push and the list below compare the 100 most recently pushed open branches.** When there are
-older ones they say so, and the pull request's `overlaps` check has the whole answer.
+older ones they say so. The pull request's `overlaps` check compares them all, and is there when it
+finds any.
 
 **When the guidance changes**, agents do hear of it as a
 [notification](v3.md#notifications-apiv3notifications), reason `subscribed`, subject type `Commit`:

@@ -17,7 +17,10 @@ import { RESTORE_WINDOW_DAYS } from "@githost/lib/versions";
 import * as UsageSql from "./usage-sql.ts";
 import type * as Usage from "./usage.ts";
 
-/** A reservation not settled in this time is released (a dead push's room comes back). */
+/**
+ * A reservation not settled in this time holds nothing (a dead push's room comes back). Its row is
+ * kept KEEP_MS more, so a settle later than this still finds it and counts (settle).
+ */
 const RESERVATION_TTL_MS = 24 * 3600_000;
 /** Settle, engine and charge ids are kept this long; a repeat (a retried message) arrives within days. */
 const KEEP_MS = 45 * 24 * 3600_000;
@@ -303,7 +306,6 @@ function reserve(
   now: number,
 ): Usage.ReserveAnswer {
   checkReserve(body);
-  UsageSql.deleteExpiredReservations(sql, now, PRUNE_PAGE);
   const limits = limitsOf(sql);
   const before = metersOf(sql, now);
   // The instance's own cap holds whatever the plan says, plans off included.
@@ -395,7 +397,18 @@ function reserve(
         );
     }
   }
+  const notice = storageNotice(limits, before.storageBytes);
+  if (
+    body.counted === true &&
+    (limits.unlimited ||
+      levelOf(
+        before.storageBytes + before.reservedBytes + body.bytes,
+        limits.storageBytes,
+      ) === 0)
+  )
+    return { reservationId: "", warnings: warningsOf(limits, before), notice };
   const held = UsageSql.insertReservation(sql, {
+    reservationId: randomId(),
     repoId: body.repoId,
     bytes: body.bytes,
     repo: body.repo === true,
@@ -406,8 +419,14 @@ function reserve(
   return {
     reservationId: "r" + String(held.reservationId),
     warnings: warningsOf(limits, metersOf(sql, now)),
-    notice: storageNotice(limits, before.storageBytes),
+    notice,
   };
+}
+
+/** A random row key, of 53 bits: never one given before. */
+function randomId(): number {
+  const [high = 0, low = 0] = crypto.getRandomValues(new Uint32Array(2));
+  return (high >>> 11) * 2 ** 32 + low;
 }
 
 /** A reservation id's row key ("r12" → 12); undefined when it isn't one. */
@@ -429,12 +448,17 @@ function checkSettle(body: Usage.SettleBody): void {
 }
 
 /**
- * Apply a change to the counters, once by `id`: release the reservation (if any, and still held),
+ * Apply a change to the counters, once: release the reservation (if any),
  * add `bytes` to storage and to the repository's, and count or release a repository's slot. With
  * `repos` left out, a reservation that held a slot counts it. A deleted repository's bytes stay
  * counted, since they're kept for a restore, until it's `gone`: then all it counted is released. Answers the notice to send when the
  * payer's stored bytes just crossed 80% or 100% of its plan: once a crossing, so again only after
  * they went back under.
+ *
+ * What makes a repeat a no-op: a reservation is there until its settle takes it, and no two
+ * settles name the same one, so a settle that doesn't find it was applied before. Any other change
+ * is recorded by its `id`. A total is written only when it changes, but a repository counted here
+ * has its row from the start.
  */
 function settle(
   sql: SqlStorage,
@@ -442,29 +466,61 @@ function settle(
   now: number,
 ): StorageCrossing | null {
   checkSettle(body);
-  if (!UsageSql.insertApplied(sql, "settle", body.id, now)) return null;
   const key =
     body.reservationId === undefined
       ? undefined
       : reservationKey(body.reservationId);
   const held =
     key === undefined ? undefined : UsageSql.deleteReservation(sql, key);
+  const first =
+    key === undefined
+      ? UsageSql.insertApplied(sql, "settle", body.id, now)
+      : held !== undefined;
+  if (!first) return null;
   const repos = body.repos ?? (held !== undefined && held.repo === 1 ? 1 : 0);
   const before = UsageSql.selectTotals(sql).storageBytes;
-  UsageSql.addRepoBytes(sql, body.repoId, body.bytes);
+  if (body.bytes !== 0 || repos === 1)
+    UsageSql.addRepoBytes(sql, body.repoId, body.bytes);
   const released =
     body.gone === true ? UsageSql.deleteRepoBytes(sql, body.repoId) : 0;
-  const used = UsageSql.addTotals(
-    sql,
-    body.bytes - released,
-    repos,
-  ).storageBytes;
+  const bytes = body.bytes - released;
+  if (bytes === 0 && repos === 0) return null;
+  const used = UsageSql.addTotals(sql, bytes, repos).storageBytes;
+  return crossing(sql, before, used);
+}
+
+/** The notice to send when stored bytes went from `before` to `used`: the level just crossed. */
+function crossing(
+  sql: SqlStorage,
+  before: number,
+  used: number,
+): StorageCrossing | null {
   const limits = limitsOf(sql);
   if (limits.unlimited) return null;
   const level = levelOf(used, limits.storageBytes);
   return level !== 0 && level > levelOf(before, limits.storageBytes)
     ? { level, used, included: limits.storageBytes, plan: limits.label }
     : null;
+}
+
+/**
+ * A listed repository's count of the bytes its pushes stored, as its facts bring it: what's new
+ * since the last one heard is added, so hearing it again adds nothing. One lower than the last (a
+ * backup took the Repo earlier than this Tenant) is kept and adds nothing. Answers the notice to
+ * send, as settle does.
+ */
+function heard(
+  sql: SqlStorage,
+  repoId: number,
+  count: number,
+): StorageCrossing | null {
+  const last = UsageSql.selectHeard(sql, repoId);
+  if (count === last) return null;
+  const bytes = Math.max(0, count - last);
+  UsageSql.addHeard(sql, repoId, count, bytes);
+  if (bytes === 0) return null;
+  const before = UsageSql.selectTotals(sql).storageBytes;
+  return crossing(sql, before, UsageSql.addTotals(sql, bytes, 0).storageBytes);
 }
 
 /** The payer's largest repositories by stored bytes, for the directory to name. */
@@ -642,9 +698,9 @@ function usage(sql: SqlStorage, now: number): Usage.UsageAnswer {
   };
 }
 
-/** `retention/prune`'s part: expired reservations, and ids past the keep, a bounded page each. */
+/** Reservations long expired, and ids past the keep, forgotten: a bounded page each. */
 function prune(sql: SqlStorage, now: number): void {
-  UsageSql.deleteExpiredReservations(sql, now, PRUNE_PAGE);
+  UsageSql.pruneReservations(sql, now - KEEP_MS, PRUNE_PAGE);
   UsageSql.pruneApplied(sql, now - KEEP_MS, PRUNE_PAGE);
   UsageSql.pruneCharges(sql, now - KEEP_MS, PRUNE_PAGE);
 }
@@ -663,6 +719,7 @@ export {
   setLimits,
   reserve,
   settle,
+  heard,
   largestRepos,
   ciAdmit,
   containerAdmit,

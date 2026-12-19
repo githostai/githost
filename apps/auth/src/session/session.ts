@@ -10,6 +10,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
+import type { Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -235,8 +236,12 @@ interface SessionView {
    * the reader can't see: show it only to someone who reads that repository.
    */
   readonly wokenFrom: Inbound.WakeFrom | null;
+  /** On githost, though its agent runs on a computer first: why it wasn't that. Null otherwise. */
+  readonly overflowed: SessionShort | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
+  /** Where it runs: githost's own container or a person's computer; null for one from before it was kept. */
+  readonly place: Place | null;
 }
 
 /** Why a session can't go on by itself, as its supervisors read it (the home's session moments). */
@@ -370,6 +375,9 @@ interface SessionModelBody {
 /** What a start or recast still has to do from the agent's queue: its role's guide to read, its runner's job to queue. */
 type SessionPending = "guide" | "runner";
 
+/** Why a computer can't run a session now: it's offline, or runs as many as it may. */
+type SessionShort = "offline" | "full";
+
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
  * once it's all done), and whether this was the same start asked again (`again`), answered with the
@@ -378,6 +386,8 @@ type SessionPending = "guide" | "runner";
 interface SessionStarted extends SessionView {
   readonly pending: readonly SessionPending[];
   readonly again: boolean;
+  /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
+  readonly waits?: SessionShort;
 }
 
 /** PUT /session/goal. */
@@ -485,6 +495,14 @@ type SessionRenewedBy = {
 interface SessionDetail extends SessionView {
   readonly usage: SessionUsage | null;
   readonly renewedBy: SessionRenewedBy | null;
+}
+
+/** One session read by its id, with who deleted its transcript for good and when; null where nobody did. */
+interface SessionById extends SessionDetail {
+  readonly transcriptDeleted: {
+    readonly at: number;
+    readonly by: number;
+  } | null;
 }
 
 interface SessionList {
@@ -769,7 +787,13 @@ interface TranscriptCheckBody {
  * Why a part isn't taken. `not-chosen`: the agent's own session on a person's machine, whose person
  * hasn't said its transcripts go to githost (requirements §7); it stays on the machine.
  */
-type TranscriptRefusal = "closed" | "too-big" | "no-session" | "not-chosen";
+type TranscriptRefusal =
+  | "closed"
+  | "too-big"
+  | "no-session"
+  | "not-chosen"
+  /** A person deleted it for good: nothing more of it is taken. */
+  | "deleted";
 
 /** PUT's answer: go ahead, or the bytes already held. */
 type TranscriptCheck =
@@ -829,8 +853,11 @@ interface SessionDef extends SessionRef {
   readonly resumes: string | null;
   /** A mod's start; left out, by hand. */
   readonly cause?: SessionCause | null | undefined;
+  readonly place: Place;
   /** githost's own door counts its calls to Claude. */
   readonly metered: boolean;
+  /** On githost because the computer its agent runs on was offline or full. */
+  readonly overflowed?: SessionShort | undefined;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
   readonly chosen?: ModelChoice | undefined;
 }
@@ -864,6 +891,7 @@ type SessionRow = {
   readonly wokenBy: number | null;
   readonly wokenAt: number | null;
   readonly wokenFrom: string | null;
+  readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
   readonly wakeRefused: string | null;
@@ -880,6 +908,7 @@ type SessionRow = {
   readonly effortFrom: string | null;
   readonly ranModel: string | null;
   readonly ranEffort: string | null;
+  readonly place: string | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -986,6 +1015,15 @@ function readGoal(value: unknown): SessionGoal | undefined {
   )
     return { repo, path, ...words };
   return undefined;
+}
+
+/**
+ * A goal someone sets now, or undefined when it isn't one: an issue by its number, or words. One
+ * stored earlier may still name an issue file's path, and readGoal reads it.
+ */
+function readNewGoal(value: unknown): SessionGoal | undefined {
+  const goal = readGoal(value);
+  return goal !== undefined && "path" in goal ? undefined : goal;
 }
 
 /** The repository a goal names; undefined for words alone. */
@@ -1117,6 +1155,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     wokenBy: row.wokenBy,
     wokenAt: row.wokenAt,
     wokenFrom: wokenFromOf(row.wokenFrom),
+    overflowed: shortOf(row.overflowed),
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
@@ -1131,9 +1170,15 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
+    place:
+      row.place === "codespace" || row.place === "computer" ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
     failed: failedOf({ ...row, state: row.state }),
   };
+}
+
+function shortOf(text: string | null): SessionShort | null {
+  return text === "offline" || text === "full" ? text : null;
 }
 
 /** The comment or review a row says woke it; null for none, or for one that doesn't read. */
@@ -1181,9 +1226,11 @@ function viewOfSession(session: SessionVal): SessionView {
     wokenBy: session.wokenBy,
     wokenAt: session.wokenAt,
     wokenFrom: session.wokenFrom,
+    overflowed: session.overflowed,
     kept: session.kept,
     guide: session.guide,
     cause: session.cause,
+    place: session.place,
   };
 }
 
@@ -1331,6 +1378,7 @@ export type {
   SessionCompact as Compact,
   SessionStartBody as StartBody,
   SessionStarted as Started,
+  SessionShort as Short,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,
   SessionModelBody as ModelBody,
@@ -1340,6 +1388,7 @@ export type {
   SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
+  SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,
   SessionUsage,
@@ -1402,6 +1451,7 @@ export {
   listedRetryMs,
   UNHEARD_TOLD_MS,
   readGoal,
+  readNewGoal,
   viewOfSession as viewOf,
   GOALS_TOP,
   HARNESS,

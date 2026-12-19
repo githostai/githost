@@ -423,12 +423,9 @@ function sameMigrations(m: Snapshot, list: readonly MigrationRef[]): boolean {
 const SNAPSHOT_TRIGGERS =
   "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '\\_x\\_%' ESCAPE '\\'";
 
-/** Whether any snapshot trigger is there; with `legacy`, only one that copies `SELECT rowid, *`. */
-function hasTriggers(sql: SqlStorage, legacy: boolean): boolean {
-  return sql
-    .exec<{ name: string; sql: string }>(SNAPSHOT_TRIGGERS)
-    .toArray()
-    .some((t) => !legacy || t.sql.includes("SELECT rowid, *"));
+/** Whether any snapshot trigger is there. */
+function hasTriggers(sql: SqlStorage): boolean {
+  return sql.exec(SNAPSHOT_TRIGGERS).toArray().length > 0;
 }
 
 /** Whether a snapshot is open, or its triggers are left on the live tables. */
@@ -436,20 +433,8 @@ function hasSnapshot(sql: SqlStorage): boolean {
   if (!hasTable(sql, "exports")) return false;
   return (
     sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM exports").one().n > 0 ||
-    hasTriggers(sql, false)
+    hasTriggers(sql)
   );
-}
-
-/**
- * Before migrating: drop a snapshot whose triggers copy `SELECT rowid, *` (taken by code before
- * they named their columns), and say whether one was dropped. Under those, a migration that adds a
- * column and fills it fires the trigger a column short and throws on every wake (githost.ai,
- * 2026-12-16). A snapshot with named columns stays: migrate tries the migrations under it.
- */
-function dropBeforeMigrating(sql: SqlStorage): boolean {
-  if (!hasTable(sql, "exports") || !hasTriggers(sql, true)) return false;
-  drop(sql);
-  return true;
 }
 
 /**
@@ -473,12 +458,11 @@ function keepAfterMigrating(
   const open =
     rows.length === 1 ? selectExport(sql, rows[0]?.export_id ?? "") : undefined;
   if (open === undefined) {
-    if (rows.length === 0 && !hasTriggers(sql, false)) return "unchanged";
+    if (rows.length === 0 && !hasTriggers(sql)) return "unchanged";
     drop(sql);
     return "dropped";
   }
-  if (sameMigrations(open.manifest, list) && !hasTriggers(sql, true))
-    return "unchanged";
+  if (sameMigrations(open.manifest, list)) return "unchanged";
   // A table rebuilt (SQLite's recipe for what ALTER can't do: copy into a new table, drop, rename)
   // may have renumbered its rowids, so the moment's top and saved rows name other rows (rev-wire).
   // Dropping it took its triggers with it, so a held table without them isn't whole, even one
@@ -603,7 +587,6 @@ export {
   exportMigrations as migrations,
   PINNED,
   drop,
-  dropBeforeMigrating,
   hasSnapshot,
   keepAfterMigrating,
   holdExport as hold,

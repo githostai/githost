@@ -79,7 +79,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
       {r.bodyHtml !== undefined ? <div class="markdown notes panel-pad rel-body" set:html={nested(r.bodyHtml)} /> : r.body ? <p class="panel-pad rel-body rel-text">{r.body}</p> : <p class="panel-pad muted">No release notes.</p>}
     </section>
     <section class="panel" aria-labelledby="assets">
-      <h2 id="assets" class="panel-pad assets-h">Assets <span class="muted small">{r.assets.length + (commit ? 2 : 0)}</span></h2>
+      <h2 id="assets" class="panel-pad assets-h">Assets{(commit || r.assets.length > 0) && <> <span class="muted small">{r.assets.length + (commit ? 2 : 0)}</span></>}</h2>
       <ul class="assets">
         {r.assets.map((a) => (
           <li>
@@ -96,7 +96,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
             <li><a href={archivePath(name, `refs/tags/${r.tag}`, "tar.gz")} class="icon-text"><Icon name="file-diff" />Source code (tar.gz)</a></li>
           </>
         )}
-        {r.assets.length === 0 && !commit && <li class="muted">No assets.</li>}
+        {!commit && (r.draft ? <li class="muted">The source code archives come with the tag, made when you publish.</li> : r.assets.length === 0 && <li class="muted">No assets.</li>)}
       </ul>
       {commit && <p class="panel-pad small"><a href={treePath(name, `refs/tags/${r.tag}`)}>Browse the files at {r.tag}</a></p>}
     </section>
@@ -113,6 +113,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
   .assets { list-style: none; margin: 0; padding: 0; }
   .assets li { display: flex; gap: var(--space-2); align-items: baseline; padding: var(--space-2) var(--sheet-inset); border-bottom: 1px solid var(--border-muted); overflow-wrap: anywhere; }
   .assets li:last-child { border-bottom: 0; }
+  .assets :global(svg) { flex: none; }
   /* Icon and name as one link: the underline starts at the name, not a space. */
   /* The words carry the link's baseline (so a row beside it lines up); the icon centers. */
   .icon-text { display: inline-flex; align-items: baseline; gap: 0.25rem; }
