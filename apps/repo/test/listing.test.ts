@@ -701,6 +701,8 @@ describe("the owner's listing row", () => {
           until: null,
           agents: 3,
           login: "mona/bot-0",
+          // One of them, by its name here: an index lookup, the first by account.
+          agent: "bot-0",
         },
         {
           cause: "limit",
@@ -709,6 +711,7 @@ describe("the owner's listing row", () => {
           until: 2_000,
           agents: 1,
           login: null,
+          agent: "bot-3",
         },
       ],
       total: { incidents: 2, agents: 4 },

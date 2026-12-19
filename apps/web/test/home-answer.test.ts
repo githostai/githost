@@ -34,6 +34,7 @@ const incident = (
   until: by_itself ? "2026-12-18T22:00:00Z" : null,
   next: { act: by_itself ? "wait" : "restart", by_itself },
   agents_count: n,
+  agent: null,
   agents_url: "",
 });
 const stops = (
@@ -100,6 +101,25 @@ void test("a spent budget is one thing, however many agents it stopped, and says
     "mara",
   );
   assert.match(org!.detail!, /^The money comes from harbor\. It goes on/);
+});
+
+void test("one agent out of the reader's own budget is named, with Fund beside it", () => {
+  const one = {
+    ...incident("budget", 1, { type: "User", login: "mara" }),
+    agent: { login: "mara/scout" },
+  };
+  const [t] = troublesOf(stops([one]), "mara");
+  assert.equal(t!.title, "scout is out of budget");
+  assert.equal(t!.agent, "mara/scout");
+  assert.deepEqual(t!.act, { kind: "fund", agent: "mara/scout" });
+  assert.equal(say(stops([one])), "scout is out of budget.|");
+  // Someone else's money: named, and only they can fund it, so no Fund here.
+  const [theirs] = troublesOf(
+    stops([{ ...one, about: { ...one.about, login: "ines" } }]),
+    "mara",
+  );
+  assert.equal(theirs!.title, "scout is out of budget");
+  assert.deepEqual(theirs!.act, { kind: "agents" });
 });
 
 void test("the cause leads, spend far past usual joins it, and the rest is one clause", () => {

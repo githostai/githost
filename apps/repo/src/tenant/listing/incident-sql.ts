@@ -113,11 +113,17 @@ function move(
   );
 }
 
-/** The `limit` with the most agents, the oldest first among equals. */
+/**
+ * The `limit` with the most agents, the oldest first among equals, each with one of its agents' names
+ * (the listing's name part): an index lookup each, so a page can say which agent where it's one.
+ */
 function most(
   sql: SqlStorage,
   limit: number,
-): (Listing.Incident & { readonly agents: number })[] {
+): (Listing.Incident & {
+  readonly agents: number;
+  readonly agent: string | null;
+})[] {
   return sql
     .exec<{
       cause: string;
@@ -125,9 +131,13 @@ function most(
       since: number;
       until: number | null;
       agents: number;
+      agent: string | null;
     }>(
-      "SELECT cause, about, since, until, agents FROM agent_incident " +
-        "INDEXED BY agent_incident_most ORDER BY agents DESC, since LIMIT ?",
+      "SELECT i.cause, i.about, i.since, i.until, i.agents, " +
+        "(SELECT l.login FROM agent_listing l INDEXED BY agent_listing_incident " +
+        "WHERE l.incident_cause = i.cause AND l.incident_about = i.about " +
+        "AND l.stopped_at IS NULL AND l.revoked_at IS NULL LIMIT 1) AS agent " +
+        "FROM agent_incident i INDEXED BY agent_incident_most ORDER BY i.agents DESC, i.since LIMIT ?",
       limit,
     )
     .toArray();

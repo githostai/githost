@@ -4915,6 +4915,7 @@ const TENANTS: Record<
             until: null,
             agents: 1,
             login: "ada",
+            agent: "ledger-bot",
           },
           {
             cause: "budget",
@@ -4923,6 +4924,7 @@ const TENANTS: Record<
             until: null,
             agents: 1,
             login: "ada/builder-1",
+            agent: "scout",
           },
         ],
         total: { incidents: 2, agents: 2 },
