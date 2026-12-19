@@ -65,13 +65,16 @@ interface Props {
   restore?: string | null | undefined;
   /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
   goalAt?: string | null | undefined;
+  /** Opening this page reaches for it, so an agent done for now is started; not on a past conversation, which is read. */
+  reaches?: boolean | undefined;
   /** Revoked with its person, whose account an administrator revoked: said to those who may revoke it. */
   personRevoked?: boolean | undefined;
-  /** Its name's heading level: the page's title (1), or lower in a picture of this header on another page. */
+  /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, personRevoked = false, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
 const here = agentPath(login);
+const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 // Whose it is, to everyone signed in who sees the page, wherever the line doesn't already say so
@@ -91,7 +94,7 @@ const steer = canAct && !gone;
 // For whoever may steer it, the page's script posts the wake as it opens, and Wake beside its state does the same by hand.
 // One whose last turn was refused starts the same way; one out of budget waits to be funded, and nothing
 // here starts one on a person's own machine.
-const asleep = state.live && state.state !== "running" && state.next !== "fund" && live !== undefined && live.state === "asleep" && !closedThere(live);
+const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
@@ -131,11 +134,11 @@ const hasActs = steer || hasMore || actsSlot !== "";
   <div class="ah-top">
     <IdentityMark name={login} kind="Bot" size={48} class="ah-mark" />
     <div class="ah-names">
-      <h1 class="ah-name" aria-level={level === 1 ? undefined : level}>{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</h1>
+      <Title class="ah-name">{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
       {name !== null && <p class="ah-login mono">{login}</p>}
       <p class="ah-line">
         {stateKnown && <span class="ah-state">
-          {state.session !== null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel kind="session" state={state.state} label={state.label} size="sm" /></a> : <StateLabel kind="session" state={state.state} label={state.label} size="sm" />}
+          {state.session !== null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" /></a> : <StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" />}
           {working !== null && <span>on {working.href !== null ? <a href={working.href}>{working.words}</a> : <q>{working.words}</q>}</span>}
           {state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
@@ -211,7 +214,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
   </div>
 </header>
 {/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets. */}
-{steer && !halted && asleep && state.next !== "wait" && (
+{reaches && steer && !halted && asleep && state.next !== "wait" && (
   <form method="post" action={sessionsPath(login)} data-wake-on-open hidden>
     <input type="hidden" name="session" value={live.id} />
     <input type="hidden" name="action" value="wake" />

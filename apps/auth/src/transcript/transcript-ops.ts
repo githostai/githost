@@ -179,12 +179,10 @@ async function machinesSession(
     session,
   );
   if (on === undefined) return "not-chosen";
-  const answer = await MachineOps.askPerson(
-    access,
-    agent,
-    on.askedId ?? agent.ownerId,
-    { id: on.machineId, name: on.name },
-  );
+  const answer = await MachineOps.askPerson(access, agent, on.askedId, {
+    id: on.machineId,
+    name: on.name,
+  });
   if (answer !== "githost") return "not-chosen";
   // After the await: the session as it stands now.
   return SessionSql.select(context.sql, ref) ?? "no-session";

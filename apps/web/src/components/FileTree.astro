@@ -35,7 +35,8 @@ const letter = (s: string) => (s === "added" ? "A" : s === "removed" || s === "d
   {/* On a phone the list folds under its summary (a few files stay open): the diffs come first.
      Wide, it's always open beside them, and the toggle isn't shown. */}
   <details class="ft-fold" open={files.length <= 8}>
-  <summary class="ft-show">List the {files.length.toLocaleString("en-US")} files</summary>
+  {/* One file is its own list: nothing to open. */}
+  <summary class="ft-show" hidden={files.length === 1}>List the {files.length.toLocaleString("en-US")} files</summary>
   <ol class="ftree-list">
     {files.map((f, i) => {
       const cut = f.path.lastIndexOf("/");

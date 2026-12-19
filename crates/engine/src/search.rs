@@ -998,14 +998,21 @@ impl Drop for GitOp {
     }
 }
 
-/// The calling thread gives way to every other from here on.
-pub(crate) fn lower_thread_priority() {
+/// The calling thread's nice value from here on, 0 to 19 (Linux's, which has one a thread).
+#[cfg(target_os = "linux")]
+pub(crate) fn nice_thread(nice: i32) {
     // SAFETY: plain syscalls on the calling thread.
-    #[cfg(target_os = "linux")]
     unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 19);
+        libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, nice);
     }
+}
+
+/// The calling thread gives way to every other from here on.
+fn lower_thread_priority() {
+    #[cfg(target_os = "linux")]
+    nice_thread(19);
     #[cfg(target_os = "macos")]
+    // SAFETY: a plain syscall on the calling thread.
     unsafe {
         libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
     }

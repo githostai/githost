@@ -43,19 +43,8 @@ function issueRow(
 ): IssuesSql.IssueRow {
   const { sql } = access.context;
   const row = IssuesSql.selectRow(sql, number);
-  if (row === undefined) {
-    const path = IssuesSql.selectFilePath(sql, number);
-    if (path !== undefined)
-      invalid(
-        "#" +
-          String(number) +
-          " is the issue file " +
-          path +
-          ", whose parent is in its front matter: it can't be a " +
-          role,
-      );
+  if (row === undefined)
     return IssuesOps.notFound("issue " + String(number) + " not found");
-  }
   if (row.isPull !== 0)
     invalid(
       "#" + String(number) + " is a pull request, which can't be a " + role,

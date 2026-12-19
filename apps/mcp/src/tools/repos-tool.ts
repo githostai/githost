@@ -149,7 +149,7 @@ const createRepository: Tool = {
           "Or write files without a clone: commit_files with repo " +
             full +
             ".",
-          "To keep its plans, status and issues as files the record reads, commit a .githost/ folder (record explains what it reads).",
+          "To say where it stands, commit a STATUS.md and a PLAN.md: `record` reads them, at the root and in any folder below.",
         ],
       },
       "created " + full,

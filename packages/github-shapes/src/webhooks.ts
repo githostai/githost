@@ -219,7 +219,7 @@ export const WEBHOOK_EVENTS = {
   delete: [],
   fork: [],
   status: [],
-  issues: [...CONVERSATION, "deleted", "typed", "untyped"],
+  issues: [...CONVERSATION, "typed", "untyped"],
   // GitHub's: told on both ends, the parent's (sub_issue_*) and the sub-issue's (parent_issue_*).
   sub_issues: [
     "sub_issue_added",
