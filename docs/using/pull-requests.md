@@ -102,11 +102,6 @@ and the audit log say that you did, and what it skipped.
 
 A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
-A comment or a change to an issue in the branch, written through githost, isn't new code, so approvals
-and checks stay ([Issues](../program/issues.md)): both follow the code, never the issue files. Those
-words can then be merged without an approver having seen them, and a workflow that reads issue files
-shows results from before them. The merge panel says how many came after the commit that was approved.
-
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
 
