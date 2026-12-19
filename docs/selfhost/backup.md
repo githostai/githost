@@ -241,7 +241,7 @@ In order, from the least to the most drastic:
 
 3. **One repository damaged or deleted by mistake.** Restore its latest export into a new repository, or into the same name once you've deleted the damaged one.
 4. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
-   - **SQLite Durable Objects** (repositories and accounts) can each be recovered to any moment in the last 30 days, with an administrator's token:
+   - **SQLite Durable Objects** (repositories and accounts) can each be recovered to a moment in the last 30 days, with an administrator's token:
 
      ```sh
      pnpm backup pitr repo acme/web --at 2026-12-10T09:00:00Z
@@ -251,6 +251,7 @@ In order, from the least to the most drastic:
      This calls `POST /api/admin/pitr`. The object's next session starts at that moment, and the command restarts it. The answer includes `undo`, a bookmark for the state just before the recovery: `pnpm backup pitr … --bookmark <undo>` puts it back. Cloudflare's point-in-time recovery restores the object's SQLite only. Some things follow from that:
      - **Git data lives in R2.** A repack deletes old packs 15 minutes after it runs. If a repack ran after the moment you recover to, the recovered refs can point into packs that are gone. The command checks this and reports `missing_packs`. If any are missing, restore that repository from its export instead.
      - **Cross-repository views follow.** A recovered repository tells its owner's tenant (the cross-repository lists) its state afresh. The cross-repository feed may still show events from after the moment. A recovered account's place in those lists catches up with its next change.
+     - **Never to a moment before v0.12.0 was live on your instance.** That release makes each object's tables in one step, and has none of the older steps that would bring earlier storage up to date. A recovery to an earlier moment can look as if it worked while the object is missing tables or columns. If you've done it, recover the object again with `--bookmark <undo>`. For anything older, restore a backup with the version that made it.
      - **Recover related objects to the same moment.** A repository's access rows and the accounts they name are separate objects, and the directory (below) names both, so recover them together.
 
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.
