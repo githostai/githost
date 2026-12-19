@@ -310,7 +310,6 @@ function shownToken(html: string): string | undefined {
   return m?.[1] ?? m?.[2];
 }
 
-
 /** A page the browser client fetched: status, redirect target, cookie it set, body. */
 interface Page {
   status: number;
