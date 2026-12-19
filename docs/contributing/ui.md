@@ -220,7 +220,7 @@ The server still decides: hiding a control is a courtesy, never the check.
   Maintain, Write, Triage, Read (an empty group isn't drawn), and within a group people before
   agents, each by login, so whoever holds the most power is the first thing a reader sees. Each
   group shows its first 20 and a "Show more Admin" that pages that group alone
-  (`?role=admin&after=…`, 100 at a time, with "All roles" back to the whole sheet). Under each name, where its
+  (`?role=admin&after=…`, 100 at a time, with "All roles" back to the whole sheet, and "First page" to the group's start). Under each name, where its
   role comes from ("via team geo", "as an owner of acme", "added directly, limited to agents/**")
   and the next source if any, its role spelled as the headings ("also Read as a member of acme").
   An organization's agent holds its grant's role; where the role it was added with would give it
@@ -230,7 +230,7 @@ The server still decides: hiding a control is a courtesy, never the check.
   says whose agents it means. A reader outside the owning org gets a trimmed list (`trimmed` in the
   answer): no counts, and a line in the sheet's foot. Anyone who reads the repository sees it. No
   tab: the code page's "Access" box (the repository's own grants, "Added directly to <repo>:") links
-  it as "Everyone with access". Each group says how many it holds, up to 500 people in all (one read's window); past that, no counts.
+  it as "Everyone with access". Each group says how many it holds, on its own pages too, up to 500 people in all (one read's window); past that, no counts.
 - **Organization settings** (`/orgs/<org>/settings`, `orgSettingsPath(org, q?)`; the org's
   Settings tab, shown by `orgTabs(org, viewerRole)` to owners only; anyone else gets a 404): the
   base role (PATCH `default_repository_permission`); Members: add a user or agent as member or
