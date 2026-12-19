@@ -276,6 +276,14 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.postLeaked(access, ref, f.body);
   },
+  "POST /credentials/end-before": (
+    f: Fixture<Credential.EndBeforeBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.postEndBefore(access, ref, f.body);
+  },
   "POST /tokens/made-by": (
     f: Fixture<{ readonly memberId: number }, unknown>,
     sent: Sent[],
@@ -579,6 +587,8 @@ const CALLS = {
     const ref = refOf(f);
     return RunnerClient.verifyRunner(access, ref);
   },
+  "POST /runner/leave": (f: AnyFixture, sent: Sent[]) =>
+    RunnerClient.leaveRunner(account(f, sent), refOf(f)),
   "POST /runner/container": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.verifyContainer(account(f, sent), refOf(f)),
   "POST /codespaces/claim": (
@@ -663,6 +673,8 @@ const CALLS = {
     f: Fixture<Session.ModelBody, unknown>,
     sent: Sent[],
   ) => SessionClient.setSessionModel(account(f, sent), refOf(f), f.body),
+  "GET /session/model": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getSessionModel(account(f, sent), refOf(f)),
   "GET /session/runs-on": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getRunsOn(account(f, sent), refOf(f)),
   "PUT /session/role": (
@@ -885,6 +897,19 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return SessionClient.checkTranscript(access, ref, arg(f, 0), f.body);
+  },
+  "GET /transcripts/rescan": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return SessionClient.getTranscriptsRescan(access, ref);
+  },
+  "POST /transcripts/rescan": (
+    f: Fixture<Session.TranscriptRescanBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return SessionClient.rescanTranscripts(access, ref, f.body);
   },
   "POST /transcripts/:session": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
