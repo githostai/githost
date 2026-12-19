@@ -437,7 +437,18 @@ fn main() {
             };
             let token = config::runner_token(&home).unwrap_or_else(|e| die(e));
             let (cfg, memory) = if cmd == "run" {
-                let cfg = config::Config::load(&home).unwrap_or_else(|e| die(e));
+                let mut cfg = config::Config::load(&home).unwrap_or_else(|e| die(e));
+                if let Some(dir) = &cfg.plugin_dir {
+                    // Someone who set it before githostd carried a plugin would go on with an old one.
+                    eprintln!(
+                        "githostd: using githost's plugin in {}, which config.json names, not the one githostd carries",
+                        dir.display()
+                    );
+                } else {
+                    let dir = githostd::plugin::put(&home)
+                        .unwrap_or_else(|e| die(format!("writing githost's plugin: {e}")));
+                    cfg.plugin_dir = Some(dir);
+                }
                 (cfg, None)
             } else {
                 let cfg = config::Config::in_container(|k| std::env::var(k).ok())

@@ -137,9 +137,9 @@ const replyId = `reply-${t.id}`;
             <input type="hidden" name="comment" value={String(c.id)} />
             <input type="hidden" name="body_was" value={c.body} />
             <label for={`line-text-${c.id}`} class="sr-only">Comment text</label>
-            <textarea id={`line-text-${c.id}`} name="body" rows="4" required data-focus-on-load>{c.body}</textarea>
+            <textarea id={`line-text-${c.id}`} name="body" data-keep={`line-edit:${c.id}`} rows="4" required data-focus-on-load>{c.body}</textarea>
             <div class="tc-change-acts">
-              <a class="btn" href={`${change.here}#discussion_r${c.id}`}>Cancel</a>
+              <a class="btn" href={`${change.here}#discussion_r${c.id}`} data-keep-cancel>Cancel</a>
               <button class="btn btn-primary" type="submit" name="action" value="line-edit">Update comment</button>
             </div>
           </form>
@@ -153,7 +153,7 @@ const replyId = `reply-${t.id}`;
                 <input type="hidden" name="comment" value={String(c.id)} />
                 <input type="hidden" name="body_was" value={c.body} />
                 <label for={`edit-${c.id}`} class="sr-only">Edit your pending comment on {t.path}{t.line ? ` line ${t.line}` : ""}</label>
-                <textarea id={`edit-${c.id}`} name="body" rows="3" required>{c.body}</textarea>
+                <textarea id={`edit-${c.id}`} name="body" data-keep={`pending-edit:${c.id}`} rows="3" required>{c.body}</textarea>
                 <div class="btn-group"><button type="submit" class="btn btn-sm">Save</button></div>
               </form>
             </details>
@@ -187,7 +187,7 @@ const replyId = `reply-${t.id}`;
         <input type="hidden" name="action" value="reply" />
         <input type="hidden" name="comment" value={String(t.id)} />
         <label for={replyId} class="sr-only">Reply to the thread on {t.path}{t.line ? ` line ${t.line}` : ""}</label>
-        <textarea id={replyId} name="body" rows="3" required></textarea>
+        <textarea id={replyId} name="body" data-keep={`reply:${t.id}`} rows="3" required></textarea>
         {here !== undefined && <Reach repo={here.repo} here={here} />}
         <div class="btn-group"><button type="submit" class="btn btn-sm">Reply</button></div>
       </form>
