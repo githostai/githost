@@ -940,12 +940,21 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             };
             upload_pack(cfg, &view, &repo, &body, v2, &tags, not.as_deref(), judge.as_ref(), follow, req);
         }
-        // A clone's tail beyond its cover (tail.rs): the pack itself, or why not. Too large or busy
-        // are said apart (413, 503): the clone is built by the engine instead.
+        // A clone's tail beyond its cover (tail.rs): the pack itself, with its length, or why not.
+        // Too large or too slow, and busy, are said apart (413, 503); either way the clone is built
+        // by the engine instead.
         "tail" => match tail::tail(cfg, &repo, &body) {
             Ok(pack) => {
+                // Its length said twice: content-length for HTTP, and x-githost-bytes for EngineService,
+                // which splices the tail after a cover and must know before its first byte that the
+                // stream stays within its bounds (service.ts concat), whatever a hop does to the former.
+                let bytes = match pack.metadata() {
+                    Ok(m) => m.len(),
+                    Err(e) => return respond_json(req, 500, &serde_json::json!({"error": e.to_string()})),
+                };
                 let ctype = tiny_http::Header::from_bytes("content-type", "application/x-git-packfile").unwrap();
-                answer(req, tiny_http::Response::from_data(pack).with_header(ctype));
+                let len = tiny_http::Header::from_bytes("x-githost-bytes", bytes.to_string()).unwrap();
+                answer(req, tiny_http::Response::from_file(pack).with_header(ctype).with_header(len));
             }
             Err(e) if e.downcast_ref::<tail::TooLarge>().is_some() => respond_json(req, 413, &serde_json::json!({"type": "tail-too-large", "error": e.to_string()})),
             Err(e) if e.downcast_ref::<flight::Busy>().is_some() => respond_json(req, 503, &serde_json::json!({"type": "busy", "error": e.to_string()})),
@@ -5987,7 +5996,11 @@ mod drop_merged_tests {
 
     /// A real pack of one blob in the repository's cache under `key` (git writes it) → its name.
     fn put_real(cfg: &Cfg, repo: &str, key: &str, content: &str) -> String {
-        let git = std::env::temp_dir().join(format!("put-real-{}-{content}", std::process::id()));
+        // A folder of its own each call: tests run in parallel in one process, and two that wrote the
+        // same content shared one, which the first to finish deleted under the other.
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let git = std::env::temp_dir().join(format!("put-real-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&git).unwrap();
         let run = |args: &[&str], input: &str| {
             let mut c = std::process::Command::new("git").arg("-C").arg(&git).args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();

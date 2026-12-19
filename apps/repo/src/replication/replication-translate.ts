@@ -3,7 +3,6 @@
 // It reads only this repository's rows (the repository, an issue or pull request), never a call.
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
-import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as PullsChecks from "../pulls/pulls-checks.ts";
@@ -13,6 +12,7 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { MAX_VERDICTS } from "../tenant/reviews/reviews.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
@@ -45,6 +45,7 @@ function facts(sql: SqlStorage, repo: Repo.Val): Outgoing {
     parentId: repo.parentId,
     updatedAt: repo.updatedAt,
     pushedAt: repo.pushedAt,
+    pushedBytes: RepoSql.selectPushedBytes(sql),
     lastPush:
       refs.lastPushRef === null
         ? null
@@ -161,12 +162,11 @@ function verdictsOf(
 const SEARCH_COMMENTS = 100;
 
 /**
- * What the Tenant's search finds words in: the body, the file an imported issue came from, so its
- * old path still finds it, then the comments oldest first, to SEARCH_TEXT characters (never half a surrogate pair).
+ * What the Tenant's search finds words in: the body, then the comments oldest first, to SEARCH_TEXT
+ * characters (never half a surrogate pair).
  */
 function searchText(sql: SqlStorage, number: number, body: string): string {
-  const path = IssuesImportSql.selectPath(sql, number);
-  let text = path === undefined ? body : body + "\n" + path;
+  let text = body;
   for (const c of IssuesSql.selectCommentBodies(sql, number, SEARCH_COMMENTS)) {
     if (text.length >= SEARCH_TEXT) break;
     text += "\n" + c;

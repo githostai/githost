@@ -36,7 +36,7 @@ import {
 import { parseNodeId, parseProjectNodeId } from "@githost/github-shapes/ids";
 import { MAX_STATUS } from "@githost/repo/pulls";
 import { loginsIn, reposNamed } from "@githost/rest/search";
-import { issueQuery } from "@githost/rest/search-query";
+import { accountLogin, issueQuery } from "@githost/rest/search-query";
 import { CALLER_CALLS, GRAPHQL_SUBREQUESTS } from "../routes.ts";
 import {
   searchKey,
@@ -52,6 +52,7 @@ import {
   FREE_WITH,
   LEVEL_IMPLIES,
   LEVEL_WITHIN,
+  LINK_FIELDS,
   NEEDED_UNLESS,
   NEEDS,
   PAGE_CALLS,
@@ -103,7 +104,7 @@ interface GraphqlPlan {
   readonly contextsAfter: string | null;
   /** Every `search`, run together: one read each, then their results' pulls, issues and names once. */
   readonly searches: readonly GraphqlSearchAsk[];
-  /** The logins those name, resolved in the batch that opens the repositories. */
+  /** The logins those and issue lists' filters name, resolved in the batch that opens the repositories. */
   readonly logins: readonly string[];
   /** A listed pull is asked a STATUS_FIELDS field: the lists' reads answer each pull's `status`. */
   readonly pullStatus: boolean;
@@ -114,6 +115,17 @@ interface GraphqlPlan {
   readonly headOne: boolean;
   readonly errors: readonly GraphQLError[];
 }
+
+/** The logins an issue list's `filterBy` names: `*` and `none` are anyone and no one. */
+const filterLoginsOf = (filter: unknown): readonly string[] => {
+  if (typeof filter !== "object" || filter === null) return [];
+  const f: Readonly<Record<string, unknown>> = { ...filter };
+  return [f["assignee"], f["createdBy"], f["mentioned"]].flatMap((l) =>
+    typeof l === "string" && l !== "" && l !== "*" && l !== "none"
+      ? [accountLogin(l)]
+      : [],
+  );
+};
 
 /** Opening `n` repositories: one directory batch for them all, and each one's Repo GET /. */
 const openCost = (n: number): number => (n === 0 ? 0 : 1 + n);
@@ -278,6 +290,8 @@ function planOf(
   /** The contexts cursor the request asks from (set inside the walk). */
   const contexts: { after: string | null | undefined } = { after: undefined };
   const searches = new Map<string, GraphqlSearchAsk>();
+  /** The logins issue lists' `filterBy` names (assignee, author, mentioned). */
+  const filterLogins: string[] = [];
   /** Set inside the walk: whether a list's pulls are asked their status. */
   const status = { asked: false };
   const head = { one: false };
@@ -446,6 +460,8 @@ function planOf(
       )
         addName(ownerArg, nameArg);
       if (key === "Query.search") addSearch(a, f, fieldPath);
+      if (key === "Repository.issues")
+        filterLogins.push(...filterLoginsOf(a["filterBy"]));
       // An issue's or pull request's URL names its repository, opened as `repository(…)` is.
       const urlArg = a["url"];
       const at =
@@ -520,6 +536,12 @@ function planOf(
       // (`first: 0` asks a count alone: there's no page to read.)
       if (paging !== undefined && w.have.has(paging.on) && w.mult > 0)
         chargeOnce(sourceOf(paging.source), "");
+      // An issue's links to other repositories: gathered for the whole request, so charged once.
+      if (LINK_FIELDS.has(key) && !sources.includes("linksElsewhere")) {
+        const links = sourceOf("linksElsewhere");
+        routeCost += links.cost;
+        sources.push(links.name);
+      }
       const after = CALLS_AFTER.get(key);
       if (after !== undefined && (call === undefined || free) && cursor)
         charge(sourceOf(after), argsKey);
@@ -889,9 +911,10 @@ function planOf(
     searches: [...searches.values()],
     logins: [
       ...new Set(
-        [...searches.values()].flatMap((s) =>
-          loginsIn(s.q).map((l) => l.toLowerCase()),
-        ),
+        [
+          ...[...searches.values()].flatMap((s) => loginsIn(s.q)),
+          ...filterLogins,
+        ].map((l) => l.toLowerCase()),
       ),
     ],
     pullStatus: status.asked,

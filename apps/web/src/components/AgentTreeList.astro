@@ -18,6 +18,7 @@
  * @example <AgentTreeList nodes={nestTeam(team.agents)} owner="ada" top />
  */
 import StatusText from "./StatusText.astro";
+import { statusWords } from "../lib/status-html";
 import Time from "./Time.astro";
 import type { TeamAgent, TeamNode } from "../lib/account/team";
 import { UNHEARD } from "../lib/account/agent-state";
@@ -89,25 +90,24 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
             {a.spent !== null && a.spent > 0 && <span class:list={{ "at-hot": hot(a) }}><span class="sr-only">spent </span>{usdDown(a.spent)}</span>}
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
-          <p class="at-on">
+          <div class="at-on">
             {why(a) !== null ? (
               <>
                 <span class:list={["at-why", { "at-chosen": a.condition.chosen }]}>{capital(why(a)!)}</span>
-                {a.said !== null && <> · last said <Time at={a.said.at} format="words" />: {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} /> : a.said.text}</>}
+                {a.said !== null && <> · last said <Time at={a.said.at} format="words" />: {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</>}
               </>
             ) : a.said !== null && live(a) ? (
-              <span>{full ? <StatusText text={a.said.text} home={a.said.issue?.repo} /> : a.said.text}</span>
+              <span>{full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : a.said !== null ? (
               // Not working: its words are its last, said with their age, so they don't read as now.
-              <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} /> : a.said.text}</span>
+              <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : (
               <span class="at-old">{a.withheld ? "You can't see this agent's statuses" : full ? "It hasn't said anything yet." : "No status yet"}</span>
+            )}{/* Its dot is held to the word before it, with no space between, so a line never begins with one. */
+            full && a.said !== null && live(a) && why(a) === null && <span class="at-old">&nbsp;· <Time at={a.said.at} /></span>}{issue !== null && (
+              <span class="at-old">&nbsp;· on <a href={"number" in issue ? issuePath(issue.repo, issue.number) : issueFilePath(issue.repo, issue.path)}>{"number" in issue ? `${issue.repo}#${String(issue.number)}` : (issue.path.split("/").at(-1) ?? issue.path)}</a></span>
             )}
-            {full && a.said !== null && live(a) && why(a) === null && <span class="at-old"> · <Time at={a.said.at} /></span>}
-            {issue !== null && (
-              <span class="at-old"> · on <a href={"number" in issue ? issuePath(issue.repo, issue.number) : issueFilePath(issue.repo, issue.path)}>{"number" in issue ? `${issue.repo}#${String(issue.number)}` : (issue.path.split("/").at(-1) ?? issue.path)}</a></span>
-            )}
-          </p>
+          </div>
         </div>
         {below.length > 0 ? (
           <Astro.self nodes={below} owner={owner} landed={landed} full={full} teams={teams} />

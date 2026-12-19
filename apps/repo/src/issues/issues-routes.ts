@@ -80,6 +80,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary: "An issue, or a pull request's issue part.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",
@@ -108,6 +109,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 17,
     summary:
       "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "issues",
@@ -117,6 +119,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "Make an unticked checklist item of the issue's body an issue of its own, {item, title?, body?, mentions?}, its last sub-issue, and the item a plain line naming it, `- item (#12)` (issues:write; the author or triage). Where it can't be a sub-issue (Issues.Promoted's parentRefused says why) it's opened all the same. 422 when there's no such item, or on a pull request. 201 with Issues.Promoted.",
+    rows: { read: 102, written: 55 },
   },
   {
     aspect: "issues",
@@ -176,32 +179,6 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "issues",
-    method: "POST",
-    path: "/issues/import",
-    accepts: [principal, COLLAB],
-    // can() 1, the file's history 1, its comments' 1, its text when added 1, the people it names 2,
-    // the identity mapping 4 (its history, its text, its committer's ownership, the agents it names).
-    // The owner's imported identities 1. A walk's step: can() 1, the history 1, the mapping 4, the
-    // text it stood at and the next 2, the imported identity 1. Either way the owner's agents its
-    // commits name 2, and whether at most 3 pushers own the organization 3. A file changed since:
-    // can() 1, its histories 3, its comments' 1, its text 1, the mapping 4, those 6, the people 2.
-    subrequests: 18,
-    summary:
-      "{path}: the issue file at `path` made a numbered issue (a repository admin), keeping its number, then walked one commit of its file per call (issues-import.ts): its text when added, its comments and its front matter's history as events, then each later commit's body change as the opener's version, another's comment or another's version. Each part is credited by its commit's verified pusher, or to the owner's agent it names when the owner's side pushed it, else by the owner's identity mapping (.githost/imported-identities.yml, its last commit pushed by a person who owns the repository: 409 otherwise, and only commits pushed before it), else to the owner's imported identity (placeholder agent) of a legacy `<name>@agents.invalid` for commits pushed before the import began, else to ghost, and each write is in the audit log. 201 with Issues.Val when made, 202 when walked one more commit, 200 when the walk is done. 413 past 100 commits, comments or mapped identities.",
-  },
-  {
-    aspect: "issues",
-    method: "POST",
-    path: "/issues/import/links",
-    accepts: [principal, COLLAB],
-    // can() 1, the owner's login 1, the statuses' home 1.
-    subrequests: 3,
-    summary:
-      "Once the issue files are issues, the paths to them in descriptions, comments, reviews and statuses become references, a page a call (a repository admin): {part, after}, the last answer's `next`, or {} to begin. 200 {changed, next}, `next` null when all are done.",
-    rows: { read: 2000, written: 1000 },
-  },
-  {
-    aspect: "issues",
     method: "PUT",
     path: "/issues/:number(\\d+)/lock",
     accepts: write,
@@ -224,6 +201,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "Add labels by name, creating unknown names (triage). At most 100 on an issue.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "issues",
@@ -240,6 +218,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Take a label off the issue (triage). 404 if it isn't on it.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "issues",
@@ -265,6 +244,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "The issue's sub-issues in their order (GitHub's sub-issues): `limit` of them (at most 100) past `skip`.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",
@@ -365,6 +345,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "The issues that block it, whole, the latest linked first: `limit` of them (at most 100) past `skip`.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",
@@ -374,6 +355,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "The issues it blocks, whole, the latest linked first: `limit` of them (at most 100) past `skip`.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",
@@ -392,6 +374,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{add?, remove?}, lists of issue numbers: those taken off and those put on as what blocks this one (triage), all or none, this one after. POST and DELETE's rules.",
+    rows: { read: 36, written: 18 },
   },
   {
     aspect: "issues",
@@ -446,7 +429,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 3,
     summary:
-      "The issue's parent, its sub-issues in their order, and what blocks it and what it blocks (at most Issues.MAX_DEPENDENCIES each, the latest linked first), each as a link shows it (Issues.Family: number, title, state): GraphQL's parent, subIssues, blockedBy and blocking in one read.",
+      "The issue's parent, its sub-issues in their order, and what blocks it and what it blocks (at most Issues.MAX_DEPENDENCIES each, the latest linked first), each as a link shows it (Issues.Family: number, title, state), and those in other repositories by repository id and number alone: GraphQL's parent, subIssues, blockedBy and blocking in one read.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",
@@ -455,6 +439,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary: "The issue's parent, as an issue; 404 when it has none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -464,6 +449,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the issue's comments, oldest first; `last` (1..100) instead: its last N, oldest first, with no next.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",
@@ -483,6 +469,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the timeline: comments and events, in time order, from offset `after` (`limit` items, and their bodies within Issues.TIMELINE_BYTES; the first always comes). `next` is the offset to read from next. Reviews are listed by id, the pulls aspect's to read.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",
@@ -492,6 +479,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A page of the repository's live comments on every issue and pull request, in id order (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -501,6 +489,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A page of an issue's events, oldest first (cursor, limit); its comments aren't events.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -509,6 +498,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "A comment by id.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -518,6 +508,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 15,
     summary:
       "Edit a comment (its author or triage). The prior body is kept, restorable for the window.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "issues",
@@ -527,6 +518,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 15,
     summary:
       "Delete a comment (its author or triage): hidden at once, restorable for the window, purged after. 204.",
+    rows: { read: 28, written: 16 },
   },
   {
     aspect: "issues",
@@ -535,6 +527,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 3,
     summary: "A page of the issue's reactions, each with its account.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -560,6 +553,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "A page of a comment's reactions.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -585,6 +579,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the repository's labels, by name, or by when each was made (?sort=name|created&direction=asc|desc); `q` narrows to names containing it (a picker past its first 100), with the total.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -593,6 +588,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "A live label by its name; 404 for none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -620,6 +616,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of milestones with their open and closed counts: state, cursor, limit. With `q`, the picker instead (Issues.Picker): open milestones whose title contains it, soonest due first, the first `limit` and the total.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -629,6 +626,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A live milestone by its number, with its open and closed counts; 404 for none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",

@@ -425,6 +425,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: loginOf(named, s.endedBy),
+    place: s.place,
   });
   return e === null
     ? {}
@@ -942,7 +943,7 @@ const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
   description:
-    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, githost picks your person's runner: an online one with room, else the one seen last, where the start waits. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record.",
+    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, githost picks: its own container when your person keeps a Claude credential for it, else a computer of theirs, an online one with room first, else the one seen last, where the start waits. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record.",
   inputSchema: object(
     {
       agent: {
@@ -960,7 +961,7 @@ const startAgent: Tool = {
       runner: {
         type: "string",
         description:
-          "A runner's id, or \"githost\" for a container of githost's, to choose it yourself.",
+          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
       },
       role: ROLE,
       program: PROGRAM,
@@ -1992,7 +1993,7 @@ const fund: Tool = {
         minLength: 1,
         maxLength: 255,
         description:
-          "Any text naming this funding, so asking again (after a timeout, say) adds it once: the same key and amount for the same agent answers what the first did. Optional.",
+          "Any text naming this funding, so asking again (after a timeout, say) adds it once: the same key and amount for the same agent moves nothing and answers with its budget as it stands. Optional.",
       },
     },
     ["agent", "amount_usd"],

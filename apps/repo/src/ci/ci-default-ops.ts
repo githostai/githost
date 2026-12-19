@@ -132,6 +132,7 @@ function recorded(
     CiDefaultSql.markActive(sql, now);
   if (event.type === "refs.pushed") {
     if (event.payload["ref"] !== refOf(repo)) return;
+    if (readAlready(sql, refOf(repo), event.payload)) return;
     enqueue(sql, { type: "ci/learn" }, now);
     return;
   }
@@ -252,6 +253,33 @@ function nextRead(context: Repo.Context): CiDefaultSql.Unread | undefined {
   )
     CiDefaultSql.setStart(sql, ActsSql.put(sql, ownersOwn(entity)));
   return CiDefaultSql.unread(sql, ref);
+}
+
+/**
+ * Whether a push of `ref`, the default branch, needs no ci/learn, as it's recorded: its tip has no
+ * workflow file and nothing had a schedule, or it left the files as they were at the commit read
+ * last. It's marked read here, so the next push is judged from it. One write, where a message is five
+ * and an engine call.
+ */
+function readAlready(
+  sql: Repo.Context["sql"],
+  ref: string,
+  push: Events.Def["payload"],
+): boolean {
+  const next = CiDefaultSql.unread(sql, ref);
+  if (next === undefined || next.commit !== push["new"]) return false;
+  const { learned, startTo } = CiDefaultSql.state(sql);
+  if (startTo !== null) return false;
+  if (push["workflowsKept"] === true && learned === push["old"]) {
+    CiDefaultSql.setRead(sql, next);
+    return true;
+  }
+  if (push["workflows"] !== false || CiDefaultSql.schedules(sql).length > 0)
+    return false;
+  CiDefaultSql.clearListeners(sql);
+  CiRunsSql.clearAsks(sql);
+  CiDefaultSql.setRead(sql, next);
+  return true;
 }
 
 /**

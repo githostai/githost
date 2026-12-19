@@ -134,6 +134,15 @@ async function exportClaim(who: Principal): Promise<string> {
   });
 }
 
+/** api's S(api, instance-restore) acting for the account `forId`: the only claim a restore takes. */
+function restoreClaim(forId: number): Promise<string> {
+  return testSeal({
+    iss: "api",
+    key: TEST_KEYS.apiPrivate,
+    sub: { kind: "service", purpose: "instance-restore", for: forId },
+  });
+}
+
 /** RepoService's /export/acme/:name + `path`, as api calls it. */
 async function call(
   name: string,
@@ -156,7 +165,7 @@ async function restore(
   method: string,
   path: string,
   body?: unknown,
-  who: Principal = OWNER,
+  forId: number = OWNER_ID,
 ): Promise<Response> {
   const bytes =
     body instanceof Uint8Array
@@ -168,7 +177,7 @@ async function restore(
     new Request("https://repo/restore/acme/" + name + path, {
       method,
       headers: {
-        authorization: "Bearer " + (await exportClaim(who)),
+        authorization: "Bearer " + (await restoreClaim(forId)),
         ...(bytes === undefined
           ? {}
           : { "content-length": String(bytes.length) }),
@@ -430,13 +439,7 @@ describe("RepoService /export", () => {
     // Unpinned, it's collectable once a grace from the unpin has passed, however long it was
     // garbage before: a download begun under the snapshot has the grace to finish (rev-wire).
     const after = (dt: number): Promise<string[]> =>
-      sql(r.repoId, (s) =>
-        PacksSql.selectCollectable(
-          s,
-          Date.now() + dt - PacksSql.COLLECT_GRACE_MS,
-          10,
-        ),
-      );
+      sql(r.repoId, (s) => PacksSql.selectCollectable(s, Date.now() + dt, 10));
     expect(await after(0)).toEqual([]);
     expect(await after(PacksSql.COLLECT_GRACE_MS + 1000)).toEqual([pack]);
     // B-2: an export that's gone is 404, and its triggers and saved rows went with it.
@@ -621,29 +624,8 @@ describe("RepoService /export", () => {
     expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
   });
 
-  it("a snapshot whose triggers copy `*` (older code) is dropped before migrating", async () => {
+  it("a snapshot under the current migrations is kept by a wake", async () => {
     const r = await repository("private");
-    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
-    await sql(r.repoId, (s) => {
-      s.exec('DROP TRIGGER "_x_u_refs"');
-      s.exec(
-        'CREATE TRIGGER "_x_u_refs" BEFORE UPDATE ON refs BEGIN INSERT INTO "_x_o_refs" SELECT rowid, * FROM refs WHERE rowid = OLD.rowid; END',
-      );
-    });
-    const later: Migration = {
-      aspect: "later",
-      version: 1,
-      name: "later",
-      sql: "ALTER TABLE refs ADD COLUMN later INTEGER; UPDATE refs SET later = 1;",
-    };
-    await runInDurableObject(
-      domain(r.repoId),
-      (_: RepoDomain, state: DurableObjectState) => {
-        ExportOps.migrate(state.storage, [...MIGRATIONS, later]);
-      },
-    );
-    expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
-    // A snapshot under the current migrations is kept by a wake.
     const kept = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
       instance.context = undefined;
@@ -907,14 +889,20 @@ describe("RepoService /export", () => {
     );
     const into = await repository("private");
     const bytes = new TextEncoder().encode(JSON.stringify({ manifest: m }));
-    const begun = await handleRepoService(
-      new Request("https://repo/restore/acme/" + into.name, {
-        method: "POST",
-        headers: as(forAdmin, { "content-length": String(bytes.length) }),
-        body: bytes,
-      }),
-      env,
-    );
+    const restoreAt = (claim: string) =>
+      handleRepoService(
+        new Request("https://repo/restore/acme/" + into.name, {
+          method: "POST",
+          headers: as(claim, { "content-length": String(bytes.length) }),
+          body: bytes,
+        }),
+        env,
+      );
+    // The restore takes only the instance's own claim: the administrator's "admin" is refused on it.
+    const adminOnRestore = await restoreAt(forAdmin);
+    expect(adminOnRestore.status).toBe(403);
+    await adminOnRestore.body?.cancel();
+    const begun = await restoreAt(await restoreClaim(OTHER_ID));
     expect(begun.status, await begun.clone().text()).toBe(201);
     // The same purpose acting on someone's seal decides nothing for them: refused, not their role.
     const onSeal = await testSeal({
@@ -948,6 +936,7 @@ describe("a table the classification doesn't name", () => {
       key: TEST_KEYS.apiPrivate,
       sub: { kind: "service", purpose: "admin", for: OTHER_ID },
     });
+    const forRestore = await restoreClaim(OTHER_ID);
     const asAdmin = (method: string, path: string, value?: unknown) => {
       const bytes =
         value === undefined
@@ -957,7 +946,9 @@ describe("a table the classification doesn't name", () => {
         new Request("https://repo" + path, {
           method,
           headers: {
-            authorization: "Bearer " + forAdmin,
+            authorization:
+              "Bearer " +
+              (path.startsWith("/restore/") ? forRestore : forAdmin),
             ...(bytes === undefined
               ? {}
               : { "content-length": String(bytes.length) }),
@@ -1050,6 +1041,8 @@ describe("restore", () => {
     const src = await repository("private");
     const srcKey = "r" + String(src.repoId);
     await sql(src.repoId, (s) => {
+      // What the source's payer was told its pushes stored: the copy counts its own.
+      s.exec("UPDATE repo SET pushed_bytes = 5000");
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1182,9 +1175,17 @@ describe("restore", () => {
         })
       ).status,
     ).toBe(409);
-    expect(
-      (await restore(dst.name, "POST", "", { manifest: m }, OTHER)).status,
-    ).toBe(404);
+    // A repository administrator's own seal restores nothing: refused, with the export claim too.
+    const onOwn = await handleRepoService(
+      new Request("https://repo/restore/acme/" + dst.name, {
+        method: "POST",
+        headers: { authorization: "Bearer " + (await exportClaim(OTHER)) },
+        body: JSON.stringify({ manifest: m }),
+      }),
+      env,
+    );
+    expect(onOwn.status).toBe(403);
+    await onOwn.body?.cancel();
     const { id } = await body<{ id: string }>(
       await restore(dst.name, "POST", "", { manifest: m }),
       201,
@@ -1273,13 +1274,7 @@ describe("restore", () => {
         new Request(`https://repo/restore/acme/${dst.name}/${id}/commit`, {
           method: "POST",
           headers: {
-            authorization:
-              "Bearer " +
-              (await testSeal({
-                iss: "api",
-                key: TEST_KEYS.apiPrivate,
-                sub: { kind: "service", purpose: "admin", for: OTHER_ID },
-              })),
+            authorization: "Bearer " + (await restoreClaim(OTHER_ID)),
           },
         }),
         env,
@@ -1329,7 +1324,9 @@ describe("restore", () => {
         .exec("SELECT home_id, status_id, text FROM said ORDER BY seq")
         .toArray(),
       repo: s
-        .exec("SELECT repo_id, name, description, default_branch FROM repo")
+        .exec(
+          "SELECT repo_id, name, description, default_branch, pushed_bytes FROM repo",
+        )
         .toArray(),
       checks: s
         .exec("SELECT name, check_id, rank FROM ci_check_latest ORDER BY name")
@@ -1370,6 +1367,7 @@ describe("restore", () => {
           name: dst.name,
           description: "restored",
           default_branch: "trunk",
+          pushed_bytes: 0,
         },
       ],
       // Built again, as no export carries them. The job that never ended ends cancelled: failing.
@@ -1565,13 +1563,14 @@ describe("restore", () => {
     });
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
     await payer(made.wikiId);
+    const forRestore = await restoreClaim(OTHER_ID);
     const at = (path: string, json?: unknown) => {
       const bytes = new TextEncoder().encode(JSON.stringify(json ?? {}));
       return handleRepoService(
         new Request(`https://repo/restore/acme/${parent.name}.wiki${path}`, {
           method: "POST",
           headers: {
-            authorization: "Bearer " + forAdmin,
+            authorization: "Bearer " + forRestore,
             "content-length": String(bytes.length),
           },
           body: bytes,
@@ -1856,8 +1855,15 @@ describe("restore", () => {
         ),
       );
     // As a githost before pulls/14 (head_kept_at) and pulls/15 (an index) wrote it: those
-    // migrations unknown to it, and its pulls without the column.
-    const later = ["pulls/14", "pulls/15"];
+    // migrations and the roots log's, which came after, unknown to it, and its pulls without the
+    // column.
+    const later = [
+      "pulls/14",
+      "pulls/15",
+      ...MIGRATIONS.filter((x) => x.name === "roots-log").map(
+        (x) => x.aspect + "/" + String(x.version),
+      ),
+    ];
     expect(m.migrations).toEqual(expect.arrayContaining(later));
     const pulls = pages.get("pulls")!;
     const kept = pulls.columns.indexOf("head_kept_at");

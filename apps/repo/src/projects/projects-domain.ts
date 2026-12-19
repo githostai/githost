@@ -38,6 +38,7 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
 import * as ProjectsExport from "./projects-export.ts";
+import { requireRestoreClaims } from "../export/export.ts";
 import { requireAdministrator } from "./projects-export.ts";
 import * as ProjectsRestore from "./projects-restore.ts";
 import * as ProjectsOps from "./projects-ops.ts";
@@ -283,7 +284,9 @@ class ProjectDomain extends DurableObject<Env> {
 
   /**
    * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, a page of
-   * open_values' filling, then the end of an export or a restore left open, each of which sets the alarm again for its own time.
+   * open_values' filling and one of the items' past while it's being seeded (projects-sql.ts
+   * fillItemStates), then the end of an export or a restore left open, each of which sets the alarm
+   * again for its own time.
    * At most 3 subrequests (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
@@ -303,17 +306,23 @@ class ProjectDomain extends DurableObject<Env> {
         console.error("project auto-archive:", error);
       }
       ProjectsSql.fillOpenValues(storage.sql);
+      ProjectsSql.fillItemStates(storage.sql);
       await ProjectsExport.expire(storage);
     }
     await ProjectsRestore.expire(env, storage, built);
     if (this.schema.built()) await this.schedule();
   }
 
-  /** The alarm, no later than auto-archive is next due, and at once while open_values has pages left. */
+  /**
+   * The alarm, no later than auto-archive is next due, and at once while open_values or the items' past
+   * has pages left.
+   */
   private async schedule(): Promise<void> {
-    const due = ProjectsSql.openValuesPending(this.sql)
-      ? Date.now()
-      : ProjectsOps.archiveNext(this.sql);
+    const due =
+      ProjectsSql.openValuesPending(this.sql) ||
+      ProjectsSql.itemStatesPending(this.sql)
+        ? Date.now()
+        : ProjectsOps.archiveNext(this.sql);
     if (due === null) return;
     const at = await this.ctx.storage.getAlarm();
     if (at === null || at > due) await this.ctx.storage.setAlarm(due);
@@ -329,7 +338,7 @@ class ProjectDomain extends DurableObject<Env> {
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {
-      requireAdministrator(opened);
+      requireRestoreClaims(opened);
       const answer = await this.restore(request, opened, matched);
       // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
       if (this.schema.built()) await this.schedule();
@@ -674,6 +683,10 @@ class ProjectDomain extends DurableObject<Env> {
             ctx,
             ProjectsParse.parseInsightsQuery(url),
           ),
+        );
+      case "GET /insights/burnup":
+        return json(
+          await ProjectsOps.burnup(ctx, ProjectsParse.parseBurnupQuery(url)),
         );
       case "POST /charts":
         return json(

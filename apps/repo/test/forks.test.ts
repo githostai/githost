@@ -16,6 +16,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { Principal } from "@githost/lib/claims";
 import type * as Forks from "../src/forks/forks.ts";
+import * as ForksActor from "../src/forks/forks-actor.ts";
 import * as ForksAdopt from "../src/forks/forks-adopt.ts";
 import * as ForksOps from "../src/forks/forks-ops.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
@@ -41,7 +42,7 @@ import type * as Tenant from "../src/repo/tenant-port.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { withCollab } from "./fixtures/collab-world.ts";
+import { ALL_WRITE, withCollab } from "./fixtures/collab-world.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { testSeal } from "./seal.ts";
 
@@ -75,7 +76,6 @@ const tenant: Tenant.Port = {
   admitCi: () => Promise.resolve({ ok: true as const }),
   settle: async () => {},
   deliver: async (_t, b) => ({ acked: b.events.at(-1)?.seq ?? 0, refused: [] }),
-  linkStatuses: async () => [],
   removeStatus: () => Promise.resolve(),
   audit: () => Promise.resolve(),
   unlist: async () => {},
@@ -426,6 +426,96 @@ describe("forks", () => {
       counts: null,
     });
     expect(none.compared).toEqual([]);
+
+    // The parent compares its main with the fork's: the fork's branch read there, its packs lent for
+    // the one read, which is never kept where the parent's other readers would be given it.
+    const across = async (
+      headRepoId: number | null,
+      head: string,
+      who: string | null = "upstreamer",
+      forks: Partial<ReturnType<typeof portsFromEnv>["forks"]> = {},
+    ): Promise<{ body: unknown; compared: unknown[]; keys: unknown[] }> => {
+      const compared: unknown[] = [];
+      const keys: unknown[] = [];
+      await runInDurableObject(domain(parentId), (instance: RepoDomain) => {
+        const ports = instance.portsOf();
+        instance.ports = {
+          ...ports,
+          forks: { ...ports.forks, ...forks },
+          engine: {
+            ...ports.engine,
+            code: async <T>(
+              grant: { scope: { keys: readonly string[] } },
+              action: string,
+              params: { base?: unknown; head?: unknown },
+            ) => {
+              compared.push([action, params.base, params.head]);
+              keys.push(JSON.stringify(grant));
+              return { ok: true as const, value: { commits: [] } as T };
+            },
+          },
+        };
+        instance.context = undefined;
+      });
+      const res = await domain(parentId).fetch("https://repo/code/compare", {
+        method: "POST",
+        headers: {
+          authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "api",
+              key: TEST_KEYS.apiPrivate,
+              sub:
+                who === null
+                  ? { kind: "service", purpose: "code", anonymous: true }
+                  : {
+                      kind: "service",
+                      purpose: "code",
+                      on: await seal(user(OWNER, who)),
+                    },
+            })),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          repo: { owner: "upstreamer", name: "upstream" },
+          params: { base: "main", head },
+          headRepoId,
+        }),
+      });
+      const body = await res.json();
+      await runInDurableObject(domain(parentId), (instance: RepoDomain) => {
+        instance.ports = undefined;
+        instance.context = undefined;
+      });
+      return { body, compared, keys };
+    };
+    // Both public, so a visitor reads it too; asked twice, the engine answers twice.
+    for (const who of ["upstreamer", null]) {
+      const read = await across(forkId, "main", who);
+      expect(read.body).toMatchObject({
+        ok: true,
+        value: { baseRef: "refs/heads/main", headRef: "refs/heads/main" },
+      });
+      expect(read.compared).toEqual([["compare", ahead, oid(9999)]]);
+      expect(read.keys[0]).toContain(second);
+    }
+    // One sentence for a branch it lacks, a commit id, no such repository, one outside the network
+    // and one the reader can't read, so it says nothing of which; and the engine isn't asked.
+    for (const refused of [
+      await across(forkId, "nothing-here"),
+      await across(forkId, oid(9999)),
+      await across(null, "main"),
+      await across(forkId, "main", "upstreamer", {
+        upstream: async () => "refused",
+      }),
+      await across(forkId, "main", "upstreamer", {
+        upstream: async () => "unreadable",
+      }),
+    ]) {
+      expect(refused.body).toMatchObject({ ok: false, status: 404 });
+      expect(JSON.stringify(refused.body)).toContain("that you can read");
+      expect(refused.compared).toEqual([]);
+    }
 
     const asked: unknown[] = [];
     const reserved: number[] = [];
@@ -1938,7 +2028,7 @@ describe("forks", () => {
         });
         const { approvals } = MergeOps.gate(
           { context, claims: undefined, iss: undefined },
-          { acting: null, bypass: false },
+          { acting: null, bypass: false, reviewers: ALL_WRITE },
           number,
         );
         sql.exec("DELETE FROM reviews WHERE review_id = 9000");
@@ -2146,6 +2236,199 @@ describe("forks", () => {
     // Restored: back.
     await hear(true, 4);
     expect(await count()).toBe(1);
+  });
+
+  it("recounts once: a fork deleted before its parent was told leaves the count; a reader's own private fork is counted for them", async () => {
+    await addAccount(env.directory, { id: 4306, login: "recounter" });
+    const claim = await createClaim(user(4306, "recounter"));
+    const made = await service("/repos", claim, {
+      owner: { id: 4306 },
+      name: "recounted",
+      visibility: "public",
+    });
+    const parentId = (made.body as { repoId: number }).repoId;
+    await seed(parentId, 1, `r${String(parentId)}/r1.pack`);
+    const forked = await service("/forks", claim, {
+      parent: { id: parentId },
+      owner: { id: 4306 },
+      name: "recounted-fork",
+    });
+    const forkId = (forked.body as Forks.Created).repoId;
+    const asked: number[][] = [];
+    const counted = await runInDurableObject(
+      domain(parentId),
+      async (instance: RepoDomain) => {
+        const real = instance.portsOf();
+        instance.ports = {
+          ...real,
+          directory: {
+            ...real.directory,
+            liveRepos: async (ids) => {
+              asked.push([...ids]);
+              // The deleted one and the new one aren't in the directory: only the old one is marked.
+              return new Set(
+                ids.filter((id) => id !== 990601 && id !== 990602),
+              );
+            },
+          },
+        };
+        instance.context = undefined;
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no parent");
+        const { sql } = context;
+        const old = Date.now() - 2 * 60 * 60 * 1000;
+        context.storage.transactionSync(() => {
+          // A fork deleted before the count was kept, and one made a moment ago, not in the directory yet.
+          ForksSql.insertFork(
+            sql,
+            {
+              repoId: 990601,
+              ownerId: 4306,
+              name: "gone",
+              visibility: "public",
+              createdAt: old,
+            },
+            4306,
+          );
+          ForksSql.insertFork(
+            sql,
+            {
+              repoId: 990602,
+              ownerId: 4306,
+              name: "new",
+              visibility: "public",
+              createdAt: Date.now(),
+            },
+            4306,
+          );
+          // Another's private fork, and the reader's own.
+          ForksSql.insertFork(
+            sql,
+            {
+              repoId: 990603,
+              ownerId: 9999,
+              name: "theirs",
+              visibility: "private",
+              createdAt: old,
+            },
+            9999,
+          );
+          ForksSql.insertFork(
+            sql,
+            {
+              repoId: 990604,
+              ownerId: 9998,
+              name: "made",
+              visibility: "private",
+              createdAt: old,
+            },
+            4306,
+          );
+        });
+        const before = ForksSql.selectForkCount(sql);
+        await ForksOps.recountStep(
+          context,
+          { type: "forks/recount", after: 0 },
+          Date.now(),
+        );
+        const out = {
+          before,
+          after: ForksSql.selectForkCount(sql),
+          own: ForksSql.selectOwnForkCount(sql, 4306),
+          other: ForksSql.selectOwnForkCount(sql, 1234),
+        };
+        instance.ports = real;
+        instance.context = undefined;
+        return out;
+      },
+    );
+    expect(asked).toEqual([
+      [forkId, 990601, 990602, 990603, 990604].sort((a, b) => a - b),
+    ]);
+    // 3 public: the real fork, the deleted one and the new one; the deleted one leaves. The reader
+    // made one private fork, which is theirs to count; another reader has none.
+    expect(counted).toEqual({ before: 3, after: 2, own: 1, other: 0 });
+  });
+
+  it("recounts a full page within the rows it declares, however many are marked gone already", async () => {
+    await addAccount(env.directory, { id: 4307, login: "pager" });
+    const claim = await createClaim(user(4307, "pager"));
+    const made = await service("/repos", claim, {
+      owner: { id: 4307 },
+      name: "paged",
+      visibility: "public",
+    });
+    const parentId = (made.body as { repoId: number }).repoId;
+    const steps = await runInDurableObject(
+      domain(parentId),
+      async (instance: RepoDomain) => {
+        const real = instance.portsOf();
+        instance.ports = {
+          ...real,
+          directory: {
+            ...real.directory,
+            liveRepos: async () => new Set<number>(),
+          },
+        };
+        instance.context = undefined;
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no parent");
+        const { sql } = context;
+        const old = Date.now() - 2 * 60 * 60 * 1000;
+        context.storage.transactionSync(() => {
+          for (let i = 0; i < 250; i++)
+            ForksSql.insertFork(
+              sql,
+              {
+                repoId: 991000 + i,
+                ownerId: 4307,
+                name: `f${String(i)}`,
+                visibility: "public",
+                createdAt: old,
+              },
+              4307,
+            );
+        });
+        // The runtime's own counts, each statement's cursor read once it's done.
+        const step = async (after: number) => {
+          const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+          const metered = new Proxy(sql, {
+            get: (target, name) =>
+              name === "exec"
+                ? (query: string, ...bindings: unknown[]) => {
+                    const cursor = target.exec(query, ...bindings);
+                    cursors.push(cursor);
+                    return cursor;
+                  }
+                : (Reflect.get(target, name, target) as unknown),
+          });
+          await ForksOps.recountStep(
+            { ...context, sql: metered },
+            { type: "forks/recount", after },
+            Date.now(),
+          );
+          return {
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+            written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+            count: ForksSql.selectForkCount(sql),
+          };
+        };
+        const out = [await step(0), await step(0), await step(991099)];
+        instance.ports = real;
+        instance.context = undefined;
+        return out;
+      },
+    );
+    // The first page leaves the count; a page already gone changes nothing; the next page leaves too.
+    expect(steps.map((s) => s.count)).toEqual([150, 150, 50]);
+    const most = ForksActor.policies["forks/recount"].rows;
+    if (most === undefined) throw new Error("forks/recount declares no rows");
+    expect(Math.max(...steps.map((s) => s.read))).toBeLessThanOrEqual(
+      most.read,
+    );
+    expect(Math.max(...steps.map((s) => s.written))).toBeLessThanOrEqual(
+      most.written,
+    );
   });
 
   it("adopts a deleted head's pulls: only what each head reaches, then gives its packs back", async () => {

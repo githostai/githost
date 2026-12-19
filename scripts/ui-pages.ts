@@ -18,6 +18,8 @@ export interface Seed {
     /** orbit's Links runs: the failing run, its job, and the run that passes. */
     links?: Record<string, string | number | undefined>;
   };
+  /** geo's Project, and its board view. */
+  project?: { number: number; view: number };
   /** Runners and sessions (seed-runners). */
   runners?: {
     runner: string | undefined;
@@ -127,16 +129,20 @@ export function shots(s: Seed): Shot[] {
         "A project's overview: geocoding in orbit (status, plan, what's being worked)",
       path: "/geo/orbit/projects/projects/geocoding",
     },
+    ...(s.project === undefined
+      ? []
+      : [
+          {
+            id: "project-board",
+            title:
+              "A Project's board: geo's launch, issues from orbit and atlas by Status",
+            path: `/orgs/geo/projects/${s.project.number}/views/${s.project.view}`,
+          },
+        ]),
     {
       id: "projects-tab",
       title: "Projects: what's linked to orbit, then its project folders",
       path: "/geo/orbit/projects",
-    },
-    {
-      id: "issue-file",
-      title:
-        "An issue file's page: orbit's reverse geocoding GA, its children by state, its text and who it's for",
-      path: "/geo/orbit/issues/issues/reverse-ga.md",
     },
     { id: "branches", title: "Branches", path: "/geo/atlas/branches" },
     { id: "tags", title: "Tags", path: "/geo/atlas/tags" },

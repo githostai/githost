@@ -153,7 +153,7 @@ interface GoalTurn {
 /** POST /goal/rest: it rests, its goal unmet. */
 interface GoalRestBody extends Pick<
   Session.Rest,
-  "as" | "on" | "personOnly" | "wakeAt"
+  "as" | "on" | "personOnly" | "wakeAt" | "lookAt"
 > {
   /** The goal's version it rested on. */
   readonly version: number;

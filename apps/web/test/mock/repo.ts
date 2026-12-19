@@ -4,11 +4,12 @@
 // (POST /code/:action) in the engine's shapes. A caller with no seal is refused the view as repo
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
 // imports nothing but the runtime and types.
-import { isAgentId } from "@githost/directory/read";
 import type * as Audit from "@githost/lib/audit";
 import type { Listing } from "@githost/repo/tenant";
 
 const H = 3600_000;
+/** An agent's id, as the directory tells one (its isAgentId): nothing can be imported here but types. */
+const isAgentId = (id: number): boolean => id >= 2 ** 30;
 const NO_REACTIONS = {
   "+1": 0,
   "-1": 0,
@@ -969,6 +970,7 @@ const notesEntry = {
   ownerId: 101,
   ownerLogin: "ada",
   description: "ada's notes.",
+  archived: true,
 };
 
 /** grace's public notes, as her Tenant lists them to anyone. */
@@ -2518,6 +2520,7 @@ export class RepoDomain {
             linearHistory: false,
             forcePushes: false,
             deletions: false,
+            blockCreations: false,
             lock: false,
             conversationResolution: false,
             bypass: [],
@@ -4653,7 +4656,9 @@ const TENANTS: Record<
                 Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
               return kind !== 0 ? kind : a.accountId - b.accountId;
             });
-          return people.length === 0 ? [] : [{ role, people, next: null }];
+          return people.length === 0
+            ? []
+            : [{ role, people, next: null, total: people.length }];
         }),
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
@@ -5579,6 +5584,37 @@ const threads = [
     ago: 30,
     actor: null,
   }),
+  // A fork's pull request whose run waits for ada's approval.
+  thread(46, {
+    repo: true,
+    subject: {
+      type: "PullRequest",
+      number: 4,
+      title: "Stream large files",
+      url: "/repos/7/pulls/4",
+    },
+    reason: "approval_requested",
+    unread: false,
+    ago: 31,
+    actor: 102,
+  }),
+  // A review asked for in ada's notes before they were archived.
+  {
+    ...thread(47, {
+      repo: true,
+      subject: {
+        type: "PullRequest",
+        number: 2,
+        title: "Tidy the old notes",
+        url: "/repos/10/pulls/2",
+      },
+      reason: "review_requested",
+      unread: false,
+      ago: 32,
+      actor: 102,
+    }),
+    repo: { repoId: 10, tenantId: 101, visibility: "private" },
+  },
 ];
 
 export class InboxDomain {

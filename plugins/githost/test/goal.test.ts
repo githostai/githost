@@ -252,6 +252,100 @@ void describe("continue or rest", () => {
     ]);
   });
 
+  const told = Date.parse("2026-12-18T09:00:00Z");
+  const asked = (until = told) => ({
+    ...answer(),
+    waiting: [
+      { on: "message", person: false, until: new Date(until).toISOString() },
+    ],
+  });
+
+  void test("waiting only on words to agents, it says when to look again; on anything else too, it doesn't", async () => {
+    const { check, rested, githost } = setUp();
+    const last = () => rested.at(-1)?.look_at;
+    githost(async () => asked());
+    await check.stopping({ background: false }, false);
+    assert.equal(last(), "2026-12-18T09:00:00.000Z");
+    await check.stopping({ background: true }, false);
+    assert.equal(last(), undefined);
+    await check.stopping({ background: false, wakeAt: told }, false);
+    assert.equal(last(), undefined);
+    githost(async () => ({
+      ...asked(),
+      waiting: [...asked().waiting, { on: "check", person: false }],
+    }));
+    await check.stopping({ background: false }, false);
+    assert.equal(last(), undefined);
+    // Two: the later one.
+    githost(async () => ({
+      ...asked(),
+      waiting: [...asked().waiting, ...asked(told + 60_000).waiting],
+    }));
+    await check.stopping({ background: false }, false);
+    assert.equal(last(), "2026-12-18T09:01:00.000Z");
+  });
+
+  void test("nobody answered: at the second look it's nudged once, by a prompt; its turn over, it rests idle", async () => {
+    const { check, asked: calls, rested, githost } = setUp();
+    const prompts: string[] = [];
+    const submit = async (text: string) => void prompts.push(text);
+    check.turn(true);
+    githost(async () => asked());
+    assert.equal(await check.stopping({ background: false }, false), undefined);
+    check.turn(false);
+    // The hour is up.
+    githost(async () => answer());
+    await check.look(submit);
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0] ?? "", /\n> Index the field notes\n/);
+    // Asked again before the prompt's turn starts, or during it: nothing more.
+    check.turn(true);
+    await check.look(submit);
+    check.tool();
+    assert.equal(await check.stopping({ background: false }, false), undefined);
+    check.turn(false);
+    assert.deepEqual(calls.at(-1), { nudged: { used_tool: true } });
+    assert.deepEqual(
+      rested.map((r) => r.as),
+      ["waiting", "idle"],
+    );
+    githost(async () => answer("none", "idle"));
+    await check.look(submit);
+    assert.equal(prompts.length, 1);
+  });
+
+  void test("the second look leaves alone a turn under way, work of its own, and a new wait", async () => {
+    const { check, asked: calls, rested, githost } = setUp();
+    const prompts: string[] = [];
+    const submit = async (text: string) => void prompts.push(text);
+    check.turn(true);
+    await check.look(submit);
+    assert.deepEqual(calls, []);
+    check.turn(false);
+    // A turn that starts while githost is asked.
+    githost(async () => {
+      check.turn(true);
+      return answer();
+    });
+    await check.look(submit);
+    check.turn(false);
+    githost(async () => answer());
+    await check.stopping({ background: true }, false);
+    await check.look(submit);
+    // It asked someone again meanwhile: githost hears when to look next.
+    githost(async () => asked(told + 60_000));
+    await check.stopping({ background: false }, false);
+    rested.length = 0;
+    await check.look(submit);
+    assert.equal(rested[0]?.look_at, "2026-12-18T09:01:00.000Z");
+    assert.deepEqual(prompts, []);
+    // Refused by the session (stopped by a person): not counted as a nudge.
+    githost(async () => answer());
+    await check.look(async () => "stopped");
+    await check.stopping({ background: false }, false);
+    assert.deepEqual(calls.at(-1), {});
+  });
+
   void test("a wake-up's time, from its cron schedule in this computer's time", () => {
     // Friday, 18 December 2026, 14:30:20.
     const now = new Date(2026, 11, 18, 14, 30, 20).getTime();
@@ -312,6 +406,7 @@ async function started(agent: boolean) {
       void hooks.set(event, (b ?? a) as Hook),
   );
   const asked: string[] = [];
+  const ticks: (() => unknown)[] = [];
   const host: Host = {
     mcp: {
       call: async (_server, tool) => {
@@ -324,7 +419,9 @@ async function started(agent: boolean) {
               ? answer()
               : tool === "session"
                 ? { agent, session: null }
-                : {},
+                : tool === "waiting_delivery"
+                  ? { delivery: null, elsewhere: { count: 2, id: "d1" } }
+                  : {},
         };
       },
       connect: async () => ({ isConnected: true }),
@@ -333,10 +430,14 @@ async function started(agent: boolean) {
     session: { ...NO_TRANSCRIPT, messages: async () => [] },
     env: { get: async () => undefined },
     clock: {
-      every: () => undefined,
+      every: (_ms, fn) => void ticks.push(fn),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms).unref()),
     },
-    ui: { log: () => undefined, status: () => undefined },
+    ui: {
+      log: () => undefined,
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
+    },
     store: {
       get: async () => undefined,
       set: async () => undefined,
@@ -357,8 +458,32 @@ async function started(agent: boolean) {
   const at = (input: unknown, below: unknown = {}) =>
     stop(host, input, async () => below);
   const asks = () => asked.filter((t) => t === "turn_end").length;
-  return { at, e, asks };
+  /** The row above the prompt, `next`'s own when the plugin has nothing to say there. */
+  const row = async (props: object) =>
+    await hooks.get("ui.render")?.(host, { props }, async () => "none");
+  const tick = async () => {
+    for (const t of ticks) await t();
+    await new Promise((r) => setImmediate(r));
+  };
+  return { at, e, asks, row, tick };
 }
+
+void test("a person's line is a dim row above their prompt, and gives way to a survey", async () => {
+  const { row, tick } = await started(false);
+  assert.equal(await row({}), "none");
+  await tick();
+  Reflect.set(globalThis, "h", (...of: unknown[]) => of);
+  try {
+    assert.deepEqual(await row({ hasSurvey: false }), [
+      "Text",
+      { dimColor: true },
+      "githost: 2 more for you on githost, in your notifications",
+    ]);
+    assert.equal(await row({ hasSurvey: true }), "none");
+  } finally {
+    Reflect.deleteProperty(globalThis, "h");
+  }
+});
 
 void test("a person's stop asks githost nothing", async () => {
   const { at, e, asks } = await started(false);

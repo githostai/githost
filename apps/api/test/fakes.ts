@@ -895,6 +895,28 @@ async function fakeAuth(
     return await fakeSignInSettings(s);
   if (s.method === "GET" && s.path === "/service/site-admin")
     return await fakeSiteAdmin(s);
+  if (s.method === "POST" && s.path === "/service/restore-seal") {
+    const opened = await claimsOr(s, "auth", {
+      iss: ["api"],
+      purpose: "instance-restore",
+    });
+    if (isAnswer(opened)) return opened;
+    const mona = accounts.find((a) => a.principal.id === 101);
+    if (mona === undefined) return { status: 403, body: {} };
+    const restore = String(field(s.body, "restore"));
+    return {
+      status: 200,
+      body: {
+        seal: await sealFor(
+          {
+            ...mona.principal,
+            credential: { kind: "instance-restore", restore },
+          },
+          ["api", "auth", "repo"],
+        ),
+      },
+    };
+  }
   if (
     s.method === "POST" &&
     /^\/service\/signin\/accounts\/[^/]+\/identities$/.test(s.path)
@@ -961,6 +983,7 @@ function fakePitr(s: Sent): Answer | undefined {
   if (s.method !== "POST") return undefined;
   if (s.path === "/pitr/restart")
     return { status: 500, body: { message: "the session ended" } };
+  if (s.path === "/pitr/ended") return { status: 204, body: null };
   if (s.path !== "/pitr") return undefined;
   if (field(s.body, "bookmark") === "gone")
     return {
@@ -1907,6 +1930,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerId: 1,
       ownerLogin: "acceptance",
       visibility: "public",
+      archived: false,
       createdAt: 1,
       description: "The pin",
       defaultBranch: "main",
@@ -2591,7 +2615,12 @@ async function fakeTenant(
       status: 200,
       body: {
         reads: false,
-        named: [501, 502, 503, 504].map((repoId) => ({ repoId, statusId: 4 })),
+        named: [501, 502, 503, 504].map((repoId) => ({
+          repoId,
+          statusId: 4,
+          user: { emoji: null, expiresAt: null, limited: false, scope: null },
+        })),
+        open: null,
       } satisfies Status.Newest,
     };
   // What agents said they were on (statuses-ops.ts): mona/scout's one status.
@@ -4102,6 +4131,7 @@ function fakeCi(s: Sent): Answer | undefined {
           linearHistory: false,
           forcePushes: false,
           deletions: false,
+          blockCreations: false,
           lock: false,
           conversationResolution: false,
           bypass: [],
@@ -4449,9 +4479,7 @@ function fakeIssues(s: Sent): Answer | undefined {
       status: 201,
       body: {
         ...issue,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (/^\/issues\/\d+$/.test(s.path))
     return {

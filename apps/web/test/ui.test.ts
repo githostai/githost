@@ -101,8 +101,8 @@ function findChrome() {
   return candidates.find((p) => p !== undefined && existsSync(p));
 }
 
-/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3). */
-const SUBREQUESTS_NOTIFICATIONS = "13";
+/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3), and which of the asks' repositories are archived. */
+const SUBREQUESTS_NOTIFICATIONS = "14";
 
 // Pages as ada sees them, signed in; "signed out" pages as a stranger does (/signin's form is
 // only shown signed out: signed in, it says who you are); "joining" ones as someone new does,
@@ -660,7 +660,7 @@ void describe("server rendering", () => {
     // Who else reads a message: everyone above it, by name, the viewer left out.
     assert.match(
       on,
-      /Only you and builder-1 can read this\.|Only you, builder-1, [^<.]+ can read this\./,
+      /Only you and builder-1 can read this\.|Only you, builder-1[^<.]* and [^<.]+ can read this\./,
     );
     assert.match(on, /value="message"[^>]*>[\s\S]*?Send/);
     assert.match(on, /name="number" value="3"/);
@@ -865,10 +865,12 @@ void describe("server rendering", () => {
       asked,
       /It leaves quarry with no owner who can act\. You can name one straight after/,
     );
+    // How many agents stop with her, and whose: both are the acceptance organization's.
     assert.match(
       asked,
-      /every agent those made, including agents made for an organization/,
+      /2 agents are revoked with them, and their sessions stop[\s\S]*?Among them are 2 of acceptance’s agents, so what acceptance uses them for stops too\./,
     );
+    assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
     const revoke = await fetch(`${base}/grace`, {
       method: "POST",
@@ -885,7 +887,7 @@ void describe("server rendering", () => {
     assert.equal(after.pathname, "/settings/instance/organizations");
     assert.match(
       after.searchParams.get("done")!,
-      /grace is revoked, with every agent they made\. They can't sign in again\. It left 1 organization with no owner who can act: name one here\./,
+      /grace is revoked, with 2 agents, and can't sign in again\. quarry has no owner now\. Name one here\./,
     );
     // Her own notes, which ada reads; her grants elsewhere are hers to see (gap person-repos).
     assert.match(grace, /Repositories<\/dt><dd[^>]*>1</);
@@ -1574,12 +1576,27 @@ void describe("server rendering", () => {
     );
     assert.match(page, /Quoted fields with commas split in two\./);
     assert.match(page, /href="\/notifications\/44"/);
+    // A run waiting for approval says who has it, and its button opens the pull request.
+    assert.match(
+      page,
+      /has a run waiting for your approval on <a class="n-title"[^>]*href="\/notifications\/46"[^>]*>Stream large files/,
+    );
+    assert.match(
+      page,
+      /aria-label="Open #4: Stream large files"[^>]*>[\s\S]*?Open #4/,
+    );
+    // A review asked for in a repository since archived waits on no one: information, with no button.
+    assert.match(
+      page,
+      /<h2 id="g-info"[\s\S]*?Tidy the old notes[\s\S]*?Repository archived/,
+    );
+    assert.doesNotMatch(page, /aria-label="Review: Tidy the old notes"/);
     // An offer, not a backlog: no count beside Ready for you.
     assert.doesNotMatch(
       page,
       /<h2 id="g-ready"[^>]*>Ready for you<\/h2>\s*<span/,
     );
-    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), and what waits on them to merge (3).
+    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), what waits on them to merge (3), and which repositories asking something are archived.
     assert.equal(
       res.headers.get("x-githost-web-subrequests"),
       SUBREQUESTS_NOTIFICATIONS,
@@ -4886,6 +4903,10 @@ void describe("server rendering", () => {
     // The goal as its title, the runner by name, renewed from s1, what it reported, and the
     // island tailing it through web's own routes.
     assert.match(live, /<h1 class="ss-title"[^>]*><a [^>]*>[^<]*atlas#3/);
+    // Under the agent's own header and tabs, as the rest of its pages; opening it wakes nothing.
+    assert.match(live, /<h2 class="ah-name"[^>]*>Builder/);
+    assert.match(live, /id="ah-state"/);
+    assert.doesNotMatch(live, /<form[^>]*data-wake-on-open/);
     assert.match(live, /href="\/settings\/runners\/r1"[^>]*>laptop</);
     assert.match(
       live,
@@ -4928,9 +4949,9 @@ void describe("server rendering", () => {
     assert.equal((await get("/agents/ada/builder-1/sessions/s9")).status, 404);
     // Waiting on someone reads as attention, never danger: asleep, not getting messages, out of budget.
     for (const [path, word] of [
-      ["/agents/ada/builder-1/sessions/s3", "Asleep"],
+      ["/agents/ada/builder-1/sessions/s3", "Nothing for it to do now"],
       ["/agents/ada/builder-1/sessions/s4", "Not getting messages"],
-      ["/agents/acceptance/scout/sessions/s5", "Waiting for budget"],
+      ["/agents/acceptance/scout/sessions/s5", "Out of budget"],
     ] as const) {
       const waiting = await (await get(path)).text();
       assert.match(waiting, new RegExp(word));
@@ -4939,7 +4960,7 @@ void describe("server rendering", () => {
         // Asleep reads as done for now, with what wakes it (agent-programs' staffing trial).
         assert.match(
           waiting,
-          /Asleep: nothing for it to do now\. A comment, a message or an assignment wakes it\./,
+          /Nothing for it to do now\. A comment, a message or an assignment wakes it\./,
         );
       }
     }
@@ -4949,21 +4970,21 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       refused,
-      /Asleep: Claude refused its last turn\. A comment, a message or an assignment starts it again\./,
+      /Claude refused its last turn\. A comment, a message or an assignment starts it again\./,
     );
-    assert.doesNotMatch(refused, /nothing for it to do now/);
+    assert.doesNotMatch(refused, /[Nn]othing for it to do now/);
     const limited = await (
       await get("/agents/ada/builder-1/sessions/s7")
     ).text();
     assert.match(
       limited,
-      /Asleep: out of Claude usage\. It starts again by itself <time/,
+      /Out of Claude usage\. It starts again by itself <time/,
     );
     // On a person's own machine nothing here wakes it, so the page doesn't offer to.
     const there = await (await get("/agents/ada/builder-1/sessions/s8")).text();
     assert.match(
       there,
-      /Asleep: Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
+      /Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
     );
     assert.doesNotMatch(there, /value="wake"/);
     // Just funded and resumed (the Fund form's redirect says when), scout reads Working, in its
@@ -5032,7 +5053,8 @@ void describe("server rendering", () => {
     const newest = await (
       await get("/agents/ada/builder-1/sessions/s3?latest=1")
     ).text();
-    assert.match(newest, /The newest words\./);
+    // Its words are drawn, with a goal in a repository or without one.
+    assert.match(newest, /<p>The <strong>newest<\/strong> words\.<\/p>/);
     assert.match(
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
@@ -5895,6 +5917,19 @@ void describe("server rendering", () => {
         await post("/acceptance/atlas/settings/branches/release/*", [
           ["strict_was", "off"],
           ["action", "save"],
+        ]),
+      ),
+      /done=release\/\* is protected\./,
+    );
+    // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
+    assert.match(fresh, /name="block-creations"(?![^>]*\bchecked\b)[^>]*>/);
+    assert.match(fresh, /commits nobody has reviewed/);
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["action", "lands"],
+          ["lands", "1"],
+          ["block-creations", "on"],
         ]),
       ),
       /done=release\/\* is protected\./,

@@ -443,6 +443,7 @@ const WHO: Account.WhoAmI = {
     runner: "laptop",
     runnerOwnerId: 101,
     harness: "claude-code",
+    place: null,
     state: "running",
     since: Date.UTC(2026, 11, 3),
     startedAt: Date.UTC(2026, 11, 3),
@@ -476,6 +477,7 @@ const WHO: Account.WhoAmI = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
   },
@@ -506,6 +508,7 @@ const SCOUT_SESSION: Session.View = {
   runner: "r-1",
   runnerOwnerId: 101,
   harness: "claude-code",
+  place: null,
   state: "running",
   since: Date.UTC(2026, 11, 3),
   startedAt: Date.UTC(2026, 11, 3),
@@ -539,6 +542,7 @@ const SCOUT_SESSION: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  overflowed: null,
   kept: null,
   guide: null,
 };
@@ -692,6 +696,7 @@ function accountAnswer(s: Sent): Answer {
         sessions: [{ ...SCOUT_SESSION, usage: null, renewedBy: null }],
         next: null,
         chosen: { model: null, effort: null },
+        yourLogin: false,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -1039,8 +1044,6 @@ function repoAnswer(s: Sent): Answer {
       status: 201,
       body: {
         number: 12,
-        path: null,
-        commit: null,
         parentRefused: null,
       } satisfies Issues.Promoted,
     };
@@ -1049,8 +1052,6 @@ function repoAnswer(s: Sent): Answer {
       status: 201,
       body: {
         number: 14,
-        path: null,
-        commit: null,
         parentRefused: "#9 has 100 sub-issues, the most an issue can have",
       } satisfies Issues.Promoted,
     };
@@ -1323,9 +1324,7 @@ function repoAnswer(s: Sent): Answer {
       body: {
         ...ISSUE,
         number: 8,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (s.path === "/issues/7") return { status: 200, body: ISSUE };
   if (s.path === "/issues/9" && s.method === "GET")
@@ -1519,7 +1518,7 @@ function tenantAnswer(s: Sent): Answer {
 }
 
 /** mona/kiosk, as the merged reads answer it to mona. */
-const KIOSK: Reads.ReposAnswer["repos"][number] = {
+const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   repoId: 501,
   name: "kiosk",
   ownerId: 101,
@@ -1534,6 +1533,7 @@ const KIOSK: Reads.ReposAnswer["repos"][number] = {
   lastPush: null,
   refs: 1,
   openPulls: 0,
+  archived: false,
   role: "admin",
 };
 
@@ -4349,7 +4349,7 @@ describe("the merge tools", () => {
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       pending: false,
-      config: { issues: "issues" },
+      config: { status: ["STATUS.md"], plan: ["PLAN.md"] },
       status: { path: "STATUS.md", markdown: "# Kiosk" },
       branches: [
         { name: "refs/heads/wrap", ahead_capped: false, behind_capped: true },
@@ -6072,7 +6072,11 @@ describe("turn_end and turn_rest", () => {
     version: 3,
     state: "working",
   };
-  const facts = [{ on: "review", person: true }];
+  const until = Date.UTC(2026, 11, 18, 9);
+  const facts = [
+    { on: "review", person: true, until: null },
+    { on: "message", person: false, until },
+  ];
   const answers = (
     turn: object | null,
     waiting: { status: number; body: unknown },
@@ -6105,7 +6109,11 @@ describe("turn_end and turn_rest", () => {
         version: 3,
         state: "working",
       },
-      waiting: [...facts, { on: "watch", person: false }],
+      waiting: [
+        { on: "review", person: true },
+        { on: "message", person: false, until: "2026-12-18T09:00:00.000Z" },
+        { on: "watch", person: false },
+      ],
     });
     const sent = w.repoCalls().filter((s) => s.to !== "directory");
     expect(sent.map((s) => [s.to, s.method, s.path])).toEqual([
@@ -6149,6 +6157,7 @@ describe("turn_end and turn_rest", () => {
       on: ["review", "wake"],
       person_only: false,
       wake_at: "2026-12-18T09:00:00Z",
+      look_at: "2026-12-18T10:00:00Z",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
       rested: "waiting",
@@ -6162,12 +6171,14 @@ describe("turn_end and turn_rest", () => {
       as: "waiting",
       on: ["review", "wake"],
       personOnly: false,
-      wakeAt: Date.UTC(2026, 11, 18, 9),
+      wakeAt: until,
+      lookAt: until + 3_600_000,
     });
     for (const bad of [
       { version: 3, as: "asleep" },
       { version: 3, as: "idle", on: ["Not a kind!"] },
       { version: 3, as: "idle", wake_at: "soon" },
+      { version: 3, as: "waiting", look_at: "in an hour" },
     ]) {
       const refused = await callTool(
         w,
@@ -7703,7 +7714,7 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
     expect(two.next).toBeNull();
   });
 
-  it("refuses an older list's before, a Project's number, rather than answer another page", async () => {
+  it("refuses a Project's number as `before`, rather than answer another page", async () => {
     const w = outside();
     for (const before of [2, "2"]) {
       const r = await callTool(w, w.accounts.person.token, "projects", {
@@ -7712,7 +7723,7 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
       });
       expect(at(r.body, "result", "isError")).toBe(true);
       expect(String(at(r.body, "result", "content", 0, "text"))).toContain(
-        "older list of Projects",
+        "before must be the `next` of the page before",
       );
     }
   });

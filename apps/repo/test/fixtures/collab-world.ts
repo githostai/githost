@@ -34,6 +34,7 @@ import * as StoredSql from "../../src/stored/stored-sql.ts";
 import * as PullsSql from "../../src/pulls/pulls-sql.ts";
 import * as CiSql from "../../src/ci/ci-sql.ts";
 import * as MergeSql from "../../src/merge/merge-sql.ts";
+import type * as Merge from "../../src/merge/merge.ts";
 import * as MergeQueueSql from "../../src/merge-queue/merge-queue-sql.ts";
 import * as PacksSql from "../../src/packs/packs-sql.ts";
 import * as ProtectionSql from "../../src/protection/protection-sql.ts";
@@ -91,6 +92,13 @@ const onBranches = (
 ): Issues.Acting =>
   withAct(acting, { credential: { ...acting.act.credential, refs } });
 
+/** Reviewers who all may still write here, whoever they are. */
+const ALL_WRITE: Merge.Reviewers = new (class extends Map<number, boolean> {
+  override get(): boolean {
+    return true;
+  }
+})();
+
 const ports: Repo.Ports = {
   beacon: NO_BEACON,
   crossRefs: NO_CROSS_REFS,
@@ -127,7 +135,6 @@ const ports: Repo.Ports = {
     owns: async () => false,
     issueTypes: async () => [],
     deliver: () => Promise.reject(new Error("collab ops never deliver")),
-    linkStatuses: async () => [],
     removeStatus: () => Promise.resolve(),
     audit: () => Promise.resolve(),
     unlist: () => Promise.reject(new Error("collab ops never unlist")),
@@ -139,6 +146,7 @@ const ports: Repo.Ports = {
   directory: {
     claimWiki: () => Promise.reject(new Error("unused")),
     settle: () => Promise.reject(new Error("unused")),
+    liveRepos: async (ids: readonly number[]) => new Set(ids),
     wikiOf: async () => null,
     markDeleted: () => Promise.reject(new Error("unused")),
     restore: () => Promise.reject(new Error("unused")),
@@ -169,6 +177,7 @@ async function withCollab<T>(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
       applyAspectMigrations(state.storage, [
+        ...PacksSql.rootsLogMigrations,
         ...QueueSql.migrations,
         ...AuditSql.migrations,
         // As RepoDomain orders them: later aspects' migrations read it.
@@ -245,6 +254,7 @@ function eventTypes(access: Repo.ContextAccess): string[] {
 }
 
 export {
+  ALL_WRITE,
   T0,
   OWNER,
   PERSON,

@@ -40,6 +40,8 @@ function underMcp(opened: OpenedClaims | undefined) {
 
 /** api for a site administrator, or for the instance's backup acting as one: a Project's export and restore. */
 const ADMIN = service(["api"], "admin");
+/** api for the instance's own restore (export.ts API_RESTORE): nothing else restores a Project. */
+const RESTORE = service(["api"], "instance-restore");
 
 // A Project's export and restore touch the whole Project, so their rows are bounded by its limits,
 // not by a page: what backing a Project up costs. Written here for the same reason as MAX_TEXT_REPOS.
@@ -50,10 +52,11 @@ const MAX_STANDING_REPOS: typeof Projects.MAX_STANDING_REPOS = 1000;
 const PAGE_ROWS = 5000;
 /**
  * The rows a Project holds at its limits: each item with a value in every field, its kept-from-archive
- * row and its number, and 10,000 for the small tables (fields, their options and iterations, views,
- * collaborators, workflows, charts, auto-adds).
+ * row and its number, four rows of its burn-up history (added, closed, reopened, closed: an allowance,
+ * since nothing caps how often one is reopened), and 10,000 for the small tables (fields, their options
+ * and iterations, views, collaborators, workflows, charts, auto-adds).
  */
-const PROJECT_ROWS = MAX_ITEMS * (MAX_FIELDS + 3) + 10_000;
+const PROJECT_ROWS = MAX_ITEMS * (MAX_FIELDS + 7) + 10_000;
 /** Rows one written row costs at most, its indexes' entries counted: an item and its three indexes. */
 const PER_ROW = 4;
 /** The accounts its rows can name: each item's creator, author and at most 10 assignees. */
@@ -290,8 +293,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts (1).",
-    // §4's figure: the items counted on the Project's row, so a draft costs the same at any size.
-    rows: { read: 40, written: 15 },
+    // §4's figure: the items counted on the Project's row, so a draft costs the same at any size. Its
+    // burn-up row (item_states and its index) is an allowance in both: 4 read, 2 written.
+    rows: { read: 44, written: 17 },
   },
   {
     aspect: "projects",
@@ -337,6 +341,19 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Projects.Insights: GitHub's Insights (current charts), one chart drawn from the items (`chart`, a saved chart's number, else the first or the default by Status), with unsaved `layout`, `xField`, `groupField`, `sumField` (empty: none) and `filter`; and every saved chart. Redacted before filtering. The Tenant (1), whatever the items.",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/insights/burnup",
+    accepts: READ,
+    subrequests: 1,
+    summary:
+      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max), through `filter`; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), whatever the items.",
+    // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
+    // the Project, its fields and the caller's role. The open items' copy is kept warm, as the
+    // Project page's is (its first read after a wake reads them whole). Estimated from the query.
+    rows: { read: 5_200, written: 0 },
   },
   {
     aspect: "projects",
@@ -388,10 +405,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 7,
     summary:
-      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
+      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed, and to close it or, with `reopen`, take that close back (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
-    // 2 for each value set, up to all 50 in one call (MECHANISMS §4).
-    rows: { read: 70, written: 102 },
+    // 2 for each value set, up to all 50 in one call (MECHANISMS §4). Closing or reopening its issue
+    // adds its row read and written again, and its change of state for the burn-up (2, and 4 more for
+    // a Project whose past is still being seeded).
+    rows: { read: 80, written: 110 },
   },
   {
     aspect: "projects",
@@ -634,7 +653,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 0,
     summary:
       "{id, owner, manifest}, from RepoService once the directory has numbered it (projects-service.ts): a restore begun in this new object (projects-restore.ts). 201 {id}; 409 for a Project that's made already, or an export this githost can't restore.",
@@ -644,7 +663,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore/:restore/tables/:table",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 3,
     summary:
       "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1).",
@@ -657,7 +676,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore/:restore/commit",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 2,
     summary:
       "The staged rows made the Project, private → {rows, repositories}. The directory's row (1) and counts (1).",
@@ -674,7 +693,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore/:restore/repositories/:repoId(\\d+)",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 2,
     summary:
       "One repository restored with it told its issues that are items here (1), and linked again if it was (the directory, 1). 204.",
@@ -684,7 +703,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "DELETE",
     path: "/restore/:restore",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 1,
     summary:
       "The restore over. One not committed gives its number back (the directory, 1) and the object is emptied. 204.",
@@ -703,7 +722,7 @@ const PROJECTS_SERVICE_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/projects/restore",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 4,
     summary:
       "{manifest}: a backup's Project numbered in the directory as it was, under the owner's login (2), and its restore begun in its new object (1); the number given back if that refuses (1). 201 {id, restore}; 404 no such owner; 409 the number is taken.",

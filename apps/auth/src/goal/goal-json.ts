@@ -104,6 +104,8 @@ function rest(text: string): Session.Rest {
     personOnly,
     at: int(v.at, "rest"),
     wakeAt: v.wakeAt === null ? null : int(v.wakeAt, "rest"),
+    // A rest kept before there was one has none.
+    lookAt: (v.lookAt ?? null) === null ? null : int(v.lookAt, "rest"),
   };
 }
 

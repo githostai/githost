@@ -105,7 +105,7 @@ function issueKey(
       IssuesSql.selectFilePath(sql, issue.number) !== undefined
       ? "#" + String(issue.number)
       : undefined;
-  const number = IssuesSql.selectFileNumber(sql, issue.path);
+  const number = IssuesSql.selectPathNumber(sql, issue.path);
   return number === undefined ? undefined : "#" + String(number);
 }
 

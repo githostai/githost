@@ -54,6 +54,9 @@ const administrator = (purpose = "admin"): Promise<string> =>
     sub: { kind: "service", purpose, for: OTHER },
   });
 
+/** api's claim for the instance's own restore, acting for a site administrator: all a restore takes. */
+const restorer = (): Promise<string> => administrator("instance-restore");
+
 interface Stub {
   fetch(url: string, init: RequestInit): Promise<Response>;
 }
@@ -160,7 +163,7 @@ async function bringBack(
   copy: Copy,
   repos: readonly string[],
 ): Promise<{ id: number; rows: number; repositories: number[] }> {
-  const token = await administrator();
+  const token = await restorer();
   const { id, restore } = await ok<{ id: number; restore: string }>(
     service,
     token,
@@ -482,14 +485,21 @@ describe("a Project's backup", () => {
                   !m.startsWith("projects/") ||
                   Number(m.slice("projects/".length)) < 11,
               ),
-              tables: made.manifest.tables.map((t) =>
-                t.name === "project"
-                  ? { ...t, columns: kept.map((i) => t.columns[i] ?? "") }
-                  : t,
-              ),
+              // Nor the tables made since: the burn-up's history (projects/18).
+              tables: made.manifest.tables
+                .filter((t) => t.name !== "item_states")
+                .map((t) =>
+                  t.name === "project"
+                    ? { ...t, columns: kept.map((i) => t.columns[i] ?? "") }
+                    : t,
+                ),
             },
             tables: {
-              ...made.tables,
+              ...Object.fromEntries(
+                Object.entries(made.tables).filter(
+                  ([t]) => t !== "item_states",
+                ),
+              ),
               project: {
                 columns: kept.map(
                   (i) => made.tables["project"]?.columns[i] ?? "",
@@ -659,6 +669,20 @@ describe("a Project's backup", () => {
         await statusOf(service, token, "POST", "/projects/restore", {}),
       ).not.toBeLessThan(400);
     }
+    // A restore is the instance's own: the administrator's claim, which exports, is refused on it.
+    // (The Domain's route table doesn't take the claim at all: 401, as for any claim it doesn't name.)
+    expect([401, 403]).toContain(
+      await statusOf(P, await administrator(), "POST", "/restore"),
+    );
+    expect(
+      await statusOf(
+        service,
+        await administrator(),
+        "POST",
+        "/projects/restore",
+        {},
+      ),
+    ).toBe(403);
     // And the administrator's claim opens nothing else of the Project's that a stranger can't read.
     for (const [method, path] of [
       ["PATCH", "/"],
@@ -674,13 +698,9 @@ describe("a Project's backup", () => {
     const { project } = await makeFull("Still here");
     const copy = await copyOf(project.id);
     expect(
-      await statusOf(
-        service,
-        await administrator(),
-        "POST",
-        "/projects/restore",
-        { manifest: copy.manifest },
-      ),
+      await statusOf(service, await restorer(), "POST", "/projects/restore", {
+        manifest: copy.manifest,
+      }),
     ).toBe(409);
     expect(
       (await projectByNumber(reads(env.directory), "b5801", project.number))
@@ -706,7 +726,7 @@ describe("a Project's backup", () => {
     await ok(P, await sealOf(OWNER), "DELETE", "/");
     const begun = await ok<{ id: number }>(
       service,
-      token,
+      await restorer(),
       "POST",
       "/projects/restore",
       { manifest: copy.manifest },

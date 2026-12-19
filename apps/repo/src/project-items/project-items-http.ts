@@ -3,10 +3,12 @@ import type { OpenedClaims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
+import type * as Issues from "../issues/issues.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as IssuesTypes from "../issues/issues-types.ts";
 import * as Projects from "../projects/projects.ts";
+import { actingOf } from "../repo/acting.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -141,14 +143,103 @@ async function batchOf(request: Request): Promise<Projects.BatchJoin> {
   };
 }
 
-/** PUT's body: the item and its Status. */
-async function statusOf(request: Request): Promise<{
-  readonly itemId: number;
-  readonly status: ProjectItemsSql.ItemStatus;
-}> {
-  return itemStatusOf(await bodyOf(request));
+/** An issue (not a pull request) that's this Project's item, or undefined. */
+function itemIssue(
+  access: Repo.ContextAccess,
+  number: number,
+  projectId: number,
+): IssuesSql.IssueRow | undefined {
+  const { sql } = access.context;
+  const row = IssuesSql.selectRow(sql, number);
+  return row !== undefined &&
+    row.isPull === 0 &&
+    ProjectItemsSql.memberships(sql, number, {
+      first: 1,
+      after: projectId - 1,
+    }).rows[0]?.projectId === projectId
+    ? row
+    : undefined;
 }
 
+/** The issue closed or reopened as the person, through the edit its own buttons make, so who may is one rule. */
+function editState(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  number: number,
+  patch: Pick<Issues.Patch, "state" | "stateReason">,
+  now: number,
+): Projects.IssueState {
+  const { state, stateReason, updatedAt, closedAt } = IssuesOps.editIssue(
+    access,
+    acting,
+    { number, patch, mentions: [] },
+    now,
+  );
+  return { state, stateReason, updatedAt, closedAt };
+}
+
+/** Whether can() or the edit said they may not. */
+const isRefusal = (e: unknown): boolean =>
+  e instanceof HttpError && (e.status === 403 || e.status === 404);
+
+/**
+ * The issue closed as the person who set its Status: `refused` when they may not, with nothing
+ * changed. Null when there's nothing to close: not here, not that Project's item, a pull request, or
+ * closed already.
+ */
+async function autoClose(
+  access: Repo.ContextAccess,
+  number: number,
+  projectId: number,
+  now: number,
+): Promise<Pick<Projects.StatusTold, "autoClose" | "issue">> {
+  const nothing = { autoClose: null, issue: null };
+  const open = (): boolean =>
+    itemIssue(access, number, projectId)?.state === "open";
+  if (!open()) return nothing;
+  try {
+    const acting = actingOf(access, await can(access, "issues:write"));
+    // As it is after can() asked: closed meanwhile, there's nothing to do.
+    if (!open()) return nothing;
+    const patch = { state: "closed", stateReason: "completed" } as const;
+    return {
+      autoClose: "closed",
+      issue: editState(access, acting, number, patch, now),
+    };
+  } catch (e) {
+    if (isRefusal(e)) return { autoClose: "refused", issue: null };
+    throw e;
+  }
+}
+
+/**
+ * That close taken back, as the person: only while the issue is as the close at `closedAt` left it, so
+ * nothing anyone did since is undone with it. Null when there's nothing to reopen.
+ */
+async function reopen(
+  access: Repo.ContextAccess,
+  number: number,
+  projectId: number,
+  closedAt: number,
+  now: number,
+): Promise<Pick<Projects.StatusTold, "reopened" | "issue">> {
+  try {
+    const acting = actingOf(access, await can(access, "issues:write"));
+    const row = itemIssue(access, number, projectId);
+    if (row?.state !== "closed") return { reopened: null, issue: null };
+    if (row.closedAt !== closedAt || row.updatedAt !== closedAt)
+      return { reopened: "changed", issue: null };
+    return {
+      reopened: "reopened",
+      issue: editState(access, acting, number, { state: "open" }, now),
+    };
+  } catch (e) {
+    if (isRefusal(e)) return { reopened: "refused", issue: null };
+    throw e;
+  }
+}
+
+/** PUT's body: the item and its Status. */
 function itemStatusOf(body: object): {
   readonly itemId: number;
   readonly status: ProjectItemsSql.ItemStatus;
@@ -361,14 +452,30 @@ async function routeProjectItems(
       return new Response(null, { status: 204 });
     }
     case "PUT /project-items/:number(\\d+)/:projectId(\\d+)": {
-      const told = await statusOf(request);
+      const body = await bodyOf(request);
+      const told = itemStatusOf(body);
+      const close = "close" in body && body.close === true;
+      const closedAt = "reopen" in body ? body.reopen : null;
+      if (closedAt !== null && typeof closedAt !== "number")
+        return contract("reopen is the issue's closedAt, or null");
+      const projectId = idParam(params, "projectId");
       storage.transactionSync(() => {
         ProjectItemsSql.rejoin(sql, number(), {
-          projectId: idParam(params, "projectId"),
+          projectId,
           ...told,
         });
       });
-      return new Response(null, { status: 204 });
+      const answer: Projects.StatusTold = {
+        autoClose: null,
+        reopened: null,
+        issue: null,
+        ...(close
+          ? await autoClose(access, number(), projectId, now)
+          : closedAt === null
+            ? {}
+            : await reopen(access, number(), projectId, closedAt, now)),
+      };
+      return json(answer);
     }
     case "DELETE /project-items/:number(\\d+)/:projectId(\\d+)": {
       const projectId = idParam(params, "projectId");

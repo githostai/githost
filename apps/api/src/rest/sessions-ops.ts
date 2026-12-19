@@ -75,8 +75,8 @@ const PAGE = 30;
 const MAX_PAGE = 100;
 /** A session's id, as auth mints them. */
 const SESSION_ID = /^[0-9a-f]{20}$/;
-/** A runner's id, or `githost` for a container of githost's. */
-const RUNNER_ID = /^(?:[0-9a-f]{16}|githost)$/;
+/** A runner's id, "githost", or one of the owner's computers by name (auth's MAX_RUNNER_NAME). */
+const MAX_RUNNER = 100;
 /** A repository, `owner/name`. */
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 /** A role: the file roles/<role>.md in its program. */
@@ -218,6 +218,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
+    place: s.place,
   });
   return e === null
     ? null
@@ -265,6 +266,7 @@ function sessionOut(
     agent,
     runner: s.runner,
     harness: s.harness,
+    place: s.place,
     state: s.state,
     since: iso(s.since),
     started_at: iso(s.startedAt),
@@ -277,6 +279,8 @@ function sessionOut(
     goal_version: s.goalVersion,
     ended_by: login(s.endedBy),
     kept: s.kept,
+    // On githost because its agent's computer was "offline" or "full".
+    overflowed: s.overflowed ?? null,
     ...(s.state === "asleep" && s.wakeRefused !== null
       ? { wake_refused: s.wakeRefused.replace(/^failed: /, "") }
       : {}),
@@ -401,10 +405,16 @@ function reasonOf(b: Record<string, unknown>): string | null {
 function runnerOf(b: Record<string, unknown>): string | null {
   const v = b["runner"];
   if (v === undefined || v === null) return null;
-  if (typeof v === "string" && RUNNER_ID.test(v)) return v;
+  if (
+    typeof v === "string" &&
+    v.trim() !== "" &&
+    v.length <= MAX_RUNNER &&
+    !/\p{Cc}/u.test(v)
+  )
+    return v;
   throw fail(
     422,
-    "runner is a runner's id, or \"githost\" for a container of githost's",
+    "runner is a runner's id or name, or \"githost\" for a container of githost's",
   );
 }
 
@@ -636,7 +646,12 @@ async function startedOut(
 ): Promise<Response> {
   const name = await namesOf(call, [s]);
   return json(
-    { ...sessionOut(r.agent, s, name), pending: s.pending },
+    {
+      ...sessionOut(r.agent, s, name),
+      pending: s.pending,
+      // Its computer is "offline" or "full": it starts there when it isn't.
+      waits: s.waits ?? null,
+    },
     s.again ? 200 : 202,
   );
 }
@@ -1125,7 +1140,7 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
     throw fail(422, "amount_usd is the US dollars to add, more than 0");
   const amount = Math.round(dollars * 1_000_000);
   if (amount < 1) throw fail(422, "amount_usd is too small to add");
-  // A retry with the same Idempotency-Key applies once and answers as the first did.
+  // A retry with the same Idempotency-Key applies once, then answers with the budget as it stands.
   const key = call.request.headers.get("idempotency-key") ?? undefined;
   if (key !== undefined && !Budget.IDEMPOTENCY_KEY.test(key))
     throw fail(422, "Idempotency-Key is 1 to 255 printable ASCII characters");

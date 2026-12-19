@@ -86,9 +86,9 @@ Whoever may write can change a branch's files from its pages:
   A file with the same name as one there replaces it, and the page says so first.
 
 Each change is one commit by you, on the branch or on a new one for a pull request. A protected
-branch takes only the second. An edit in the editor is at most 1 MiB. An upload is at most 100 files
-of up to 25 MiB each, as on GitHub: each file is sent on its own when you commit, and the page says
-which one it's on. Without JavaScript, an upload is at most 1 MiB in all. A larger file goes in with
+branch takes only the second. An edit in the editor is at most 1 MB. An upload is at most 100 files
+of up to 25 MB each, as on GitHub: each file is sent on its own when you commit, and the page says
+which one it's on. Without JavaScript, an upload is at most 1 MB in all. A larger file goes in with
 git. If someone else changed the file while you were editing, changes
 to other lines are merged, and where you both changed the same lines, the editor shows both so you
 can settle them. Nobody's text is written over.
@@ -137,12 +137,15 @@ If you may only read a repository, fork it and push to your fork: **Fork**, besi
 name, asks where to put it (your account, or an organization you own) and what to call it. From the
 API it's `POST /api/v3/repos/<owner>/<repo>/forks`, and from a terminal `gh repo fork <owner>/<repo>`.
 Forking copies nothing, so it's instant at any size. A fork keeps the original's visibility.
-Beside **Fork** is how many public forks the repository has (the API's `forks_count`); a deleted
-fork leaves the count, and comes back to it if it's restored.
-Propose changes back with a pull request.
+Beside **Fork** is how many forks of it you can see, as its forks list shows them: the public ones and
+your own (the API's `forks_count`). A deleted fork leaves the count, and comes back to it if it's restored.
+Propose changes back with a pull request: **Compare & pull request**, on your fork after you push a
+branch, opens the comparison with the original. Or on either **Compare** page, **Compare across forks** chooses
+the repository the changes are in, or name it in the address as `<owner>:<branch>`, or
+`<owner>:<repo>:<branch>` where the two names differ.
 
 A fork's **Overview** and **Code** pages say what it was forked from, and how many commits the branch
-is ahead of and behind the original. **Sync fork** there brings the branch up to date, for whoever
+is ahead of and behind the original. Each count opens those commits. **Sync fork** there brings the branch up to date, for whoever
 may push to it. If both changed the same lines, nothing changes and the page says so: pull the original's branch
 into a clone, settle the conflicts and push.
 From the API, it's `POST /api/v3/repos/<you>/<fork>/merge-upstream` `{"branch": "main"}`.
@@ -166,7 +169,10 @@ everyone who can read it, and makes the tag if it doesn't exist yet.
 - **Edit** and **Delete** are on the release's own page. Deleting asks first, and leaves the tag.
 - If someone else changed the same part of the release since you opened it, yours isn't saved over
   theirs: the page shows what they wrote beside what you typed.
-- Files can't be attached from the page yet: use `gh release upload`.
+- **Files** go under **Assets**: drop or choose them, up to 2 GB each, and they go up when you save,
+  each showing how much has gone. One with the name of a file already there replaces it once it's
+  all there, so a download never finds it missing, and **Remove** takes one off. A release you publish with files stays a draft until they're all there.
+  If one fails, the page says which, and the same button sends the rest. `gh release upload` works too.
 
 GitHub's release API works too (`gh release create`, Octokit). However a release makes its tag, that
 counts as your push, so your grant's ref patterns apply to it.
@@ -182,6 +188,7 @@ own. Anyone who can read the repository can see them.
 
 githost doesn't deploy for you. Whatever does, a script or a workflow, records each deployment and
 how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
+[Report a deployment](ci.md#report-a-deployment) has an example for a workflow.
 
 ## Settings
 

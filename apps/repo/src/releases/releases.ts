@@ -102,6 +102,11 @@ interface ReleasePatch {
   readonly targetWas?: string | undefined;
   readonly nameWas?: string | null | undefined;
   readonly bodyWas?: string | null | undefined;
+  /**
+   * Its assets to delete with the edit, at most LISTED_ASSETS (all its value lists). One that's gone
+   * already, or another release's, is passed over.
+   */
+  readonly removeAssets?: readonly number[] | undefined;
 }
 
 /** `GET /releases?before=&limit=`: newest first, by id. */
@@ -160,9 +165,13 @@ interface AssetPart {
   readonly etag: string;
 }
 
-/** `POST /releases/assets/:assetId/parts/complete`: the upload's parts, each once. */
+/**
+ * `POST /releases/assets/:assetId/parts/complete`: the upload's parts, each once. `as` is the name
+ * it takes as it completes, in place of the file that has it: that one stays until then.
+ */
 interface AssetParts {
   readonly parts: readonly AssetPart[];
+  readonly as?: string | undefined;
 }
 
 /** What `POST /releases/assets/:assetId/download` answers (RepoService only): where the bytes are. */

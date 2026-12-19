@@ -183,19 +183,6 @@ function tenantPort(env: Env): Tenant.Port {
         if (!(error instanceof HttpError && error.status === 404)) throw error;
       }
     },
-    async linkStatuses(homeId, body) {
-      const ref = { tenantId: homeId };
-      try {
-        return await TenantClient.linkStatuses(
-          await tenantAccess(env, ref, "status"),
-          ref,
-          body,
-        );
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 404) return [];
-        throw error;
-      }
-    },
     async unlist(tenantId, repoId, cause) {
       const ref = { tenantId };
       await TenantClient.unlist(
@@ -311,6 +298,11 @@ function directoryPort(env: Env): Directory.Port {
     },
     async wikiOf(parentId) {
       return (await wikiOf(writer().reads, parentId))?.id ?? null;
+    },
+    async liveRepos(ids) {
+      return new Set(
+        (await DirectoryRead.reposByIds(writer().reads, ids)).keys(),
+      );
     },
     // packages/directory's markDeleted and restoreRepo, statement for statement: its wiki's row goes
     // and comes back with it.

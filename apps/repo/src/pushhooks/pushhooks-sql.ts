@@ -11,6 +11,7 @@ import type {
   Registration,
   Run,
   RunCause,
+  Schedule,
 } from "@githost/hooks/types";
 import migration0001 from "../../migrations/pushhooks/0001-pushhooks.sql";
 import migration0002 from "../../migrations/pushhooks/0002-pushed.sql";
@@ -23,6 +24,7 @@ import migration0008 from "../../migrations/pushhooks/0008-mods-bot.sql";
 import migration0009 from "../../migrations/pushhooks/0009-wakes.sql";
 import migration0010 from "../../migrations/pushhooks/0010-bounded.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
+import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -50,6 +52,12 @@ const pushhooksMigrations: readonly Migration[] = [
   { aspect: "pushhooks", version: 9, name: "wakes", sql: migration0009 },
   { aspect: "pushhooks", version: 10, name: "bounded", sql: migration0010 },
   { aspect: "pushhooks", version: 11, name: "no-commits", sql: migration0011 },
+  {
+    aspect: "pushhooks",
+    version: 12,
+    name: "no-comment-file",
+    sql: migration0012,
+  },
 ];
 
 const DAY_MS = 86_400_000;
@@ -476,7 +484,81 @@ function addSpent(
   sql.exec("DELETE FROM push_hook_spent WHERE day < ?", dayOf(now) - 1);
 }
 
+/** One schedule hook's row: when it's next due, and its last run. */
+interface PushHooksPlanned {
+  readonly hook: string;
+  readonly every: Schedule["every"];
+  readonly at: string;
+  readonly due: number;
+  readonly last_due: number | null;
+  readonly last_run: number | null;
+  readonly last_at: number | null;
+  readonly last_outcome: string | null;
+}
+
+/** Every schedule hook, earliest due first: a whole table of at most MAX_MATCHERS rows. */
+function selectSchedules(sql: SqlStorage): PushHooksPlanned[] {
+  return sql
+    .exec<PushHooksPlanned & Record<string, string | number | null>>(
+      "SELECT hook, every, at, due, last_due, last_run, last_at, last_outcome FROM push_hook_schedules",
+    )
+    .toArray()
+    .toSorted((a, b) =>
+      a.due === b.due ? (a.hook < b.hook ? -1 : 1) : a.due - b.due,
+    );
+}
+
+function insertSchedule(
+  sql: SqlStorage,
+  hook: string,
+  schedule: Schedule,
+  due: number,
+): void {
+  sql.exec(
+    "INSERT INTO push_hook_schedules (hook, every, at, due) VALUES (?, ?, ?, ?)",
+    hook,
+    schedule.every,
+    schedule.at,
+    due,
+  );
+}
+
+function deleteSchedule(sql: SqlStorage, hook: string): void {
+  sql.exec("DELETE FROM push_hook_schedules WHERE hook = ?", hook);
+}
+
+function setScheduleDue(sql: SqlStorage, hook: string, due: number): void {
+  sql.exec("UPDATE push_hook_schedules SET due = ? WHERE hook = ?", due, hook);
+}
+
+/** A schedule hook's last run: the time it was due, and how it went. */
+function setScheduleRun(
+  sql: SqlStorage,
+  hook: string,
+  last: {
+    readonly due: number;
+    readonly run: number;
+    readonly at: number;
+    readonly outcome: Run["outcome"];
+  },
+): void {
+  sql.exec(
+    `UPDATE push_hook_schedules SET last_due = ?, last_run = ?, last_at = ?, last_outcome = ?
+     WHERE hook = ?`,
+    last.due,
+    last.run,
+    last.at,
+    last.outcome,
+    hook,
+  );
+}
+
 export {
+  selectSchedules,
+  insertSchedule,
+  deleteSchedule,
+  setScheduleDue,
+  setScheduleRun,
   answerStart,
   insertStart,
   insertWakes,

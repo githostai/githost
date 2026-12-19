@@ -572,10 +572,6 @@ async function getProjects(
   const perPage = perPageOf(call.url);
   const raw = call.url.searchParams.get("after");
   const after = raw === null || raw === "" ? undefined : listAfter(raw);
-  if (after === "older")
-    return unprocessable(
-      "after is a cursor from an older list of projects: start again without it",
-    );
   if (after === "invalid") return unprocessable("after isn't a valid cursor");
   const q = call.url.searchParams.get("q") ?? "";
   // Open and closed together, newest number first, as GitHub lists them.
@@ -1464,6 +1460,7 @@ async function routeProjects(
 
 export {
   BOUNDS,
+  escapeHtml,
   fieldShape,
   itemShape,
   projectShape,

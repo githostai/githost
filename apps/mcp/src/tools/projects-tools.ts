@@ -284,18 +284,10 @@ const projects: Tool = {
     if (typeof repo === "string") return badArguments(repo);
     if ((owner === undefined) === (repo === undefined))
       return badArguments("give owner or repo, one of them");
-    // A number was a Project's number, the cursor before lists went by the last row's id.
-    if (typeof a["before"] === "number")
-      return badArguments(
-        "before is a number from an older list of Projects: start again without it",
-      );
     const raw = str(a, "before");
     const before = raw === undefined ? undefined : listAfter(raw);
-    if (before === "older")
-      return badArguments(
-        "before is a cursor from an older list of Projects: start again without it",
-      );
-    if (before === "invalid")
+    // A number (a Project's) is refused too, never read as the first page.
+    if (before === "invalid" || typeof a["before"] === "number")
       return badArguments("before must be the `next` of the page before");
     const limit = int(a, "limit", 1, MAX_PROJECTS_PAGE);
     if (typeof limit === "string") return badArguments(limit);
@@ -766,9 +758,22 @@ const projectSetItem: Tool = {
           ? " archived: it's out of the Project's views until project_set_item with archived false brings it back."
           : archived === false
             ? " is in the Project's views again."
-            : " set."),
+            : " set.") +
+        ("changed" in wrote
+          ? AUTO_CLOSE[wrote.changed.autoClose ?? "none"]
+          : ""),
     );
   },
+};
+
+/** What the Project's "Auto-close issue" workflow did with a Status. */
+const AUTO_CLOSE: Readonly<Record<Projects.AutoClose | "none", string>> = {
+  none: "",
+  closed: " That Status closed the issue.",
+  refused:
+    " The issue is still open: you can't close issues in its repository.",
+  failed:
+    " The issue may still be open: its repository didn't answer, so check there.",
 };
 
 // ---- project_add_field ----

@@ -35,10 +35,9 @@ import {
 } from "../export/export.ts";
 import { PROJECT_TABLES } from "../export/owner-tables.ts";
 import { portsFromEnv } from "../repo/ports.ts";
+import * as ProjectsExportSql from "./projects-export-sql.ts";
+import { REPOSITORIES } from "./projects-export-sql.ts";
 import * as ProjectsSql from "./projects-sql.ts";
-
-/** The export's own table of the repositories its rows name: each id, with its owner/name. */
-const REPOSITORIES = "repositories";
 
 const isProjectManifest = (m: Snapshot): m is ProjectManifest => "project" in m;
 
@@ -50,6 +49,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   field_iterations: {},
   items: { repo_id: "repo" },
   item_values: {},
+  item_states: {},
   item_ids: {},
   views: {},
   collaborators: { account_id: "account" },
@@ -114,24 +114,6 @@ function inOrder(tables: readonly Table[]): Table[] {
   return [...tables].sort((a, b) => at(a) - at(b));
 }
 
-/** The repositories the rows name, and those the Project is linked to, kept with the snapshot. */
-function copyRepositories(sql: SqlStorage, linked: readonly number[]): number {
-  const t = ExportSql.copied(REPOSITORIES);
-  sql.exec(
-    `CREATE TABLE ${t} (repo_id INTEGER PRIMARY KEY, linked INTEGER NOT NULL)`,
-  );
-  sql.exec(
-    `INSERT INTO ${t} (repo_id, linked) SELECT value, 1 FROM json_each(?)`,
-    JSON.stringify(linked),
-  );
-  sql.exec(
-    `INSERT OR IGNORE INTO ${t} (repo_id, linked)
-     SELECT repo_id, 0 FROM items WHERE repo_id IS NOT NULL
-     UNION SELECT CAST(substr(folder, 1, instr(folder, ':') - 1) AS INTEGER), 0 FROM project WHERE folder IS NOT NULL`,
-  );
-  return sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${t}`).one().n;
-}
-
 /**
  * Snapshot the Project and describe it; replaces any snapshot open. The directory for the
  * repositories it's linked to and its owner's login (2).
@@ -175,7 +157,7 @@ async function start(
         {
           name: REPOSITORIES,
           columns: ["id", "full_name", "linked"],
-          rows: copyRepositories(sql, linked),
+          rows: ProjectsExportSql.copyRepositories(sql, linked),
           ids: { id: "repo" },
         },
       ]),
@@ -211,31 +193,6 @@ function openExport(
 const manifest = (sql: SqlStorage, id: string): ProjectManifest =>
   openExport(sql, id).manifest;
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * An items row without the text of its issue or pull request, which a Project keeps no copy of
- * (projects/0007) and one from before that may hold: an export and a restore both leave it out. A
- * draft's row stays whole.
- */
-function withoutContentText(
-  columns: readonly string[],
-  row: readonly unknown[],
-): readonly unknown[] {
-  const at = columns.indexOf("facts");
-  const text = row[at];
-  if (
-    row[columns.indexOf("content_type")] === "DraftIssue" ||
-    typeof text !== "string"
-  )
-    return row;
-  const facts: unknown = JSON.parse(text);
-  if (!isObject(facts) || !("body" in facts)) return row;
-  const { body: _, ...rest } = facts;
-  return row.with(at, JSON.stringify(rest));
-}
-
 /** A page of `table` as it was at the snapshot's moment, after row `after`. The directory for a list's names (1). */
 async function page(
   env: Env,
@@ -265,40 +222,28 @@ async function page(
     };
   }
   if (table === REPOSITORIES) {
-    const rows = sql
-      .exec<{ repo_id: number; linked: number }>(
-        `SELECT repo_id, linked FROM ${ExportSql.copied(REPOSITORIES)} WHERE repo_id > ? ORDER BY repo_id LIMIT ?`,
-        after,
-        MAX_LOOKUP,
-      )
-      .toArray();
+    const rows = ProjectsExportSql.selectRepositories(sql, after, MAX_LOOKUP);
     const named = await reposByIds(
       reads(env.directory),
-      rows.map((r) => r.repo_id),
+      rows.map((r) => r.repoId),
     );
     return {
       columns: t.columns,
       // One deleted since has no name: a restore has nothing to match it to.
       rows: rows.map((r) => {
-        const repo = named.get(r.repo_id);
+        const repo = named.get(r.repoId);
         return [
-          r.repo_id,
+          r.repoId,
           repo === undefined ? null : repo.owner + "/" + repo.name,
           r.linked,
         ];
       }),
-      next: rows.length === MAX_LOOKUP ? (rows.at(-1)?.repo_id ?? null) : null,
+      next: rows.length === MAX_LOOKUP ? (rows.at(-1)?.repoId ?? null) : null,
     };
   }
   const top = open.tops[table];
   if (top === undefined) return noSuchExport();
-  const got = ExportSql.selectPage(sql, t, top, after);
-  return table === "items"
-    ? {
-        ...got,
-        rows: got.rows.map((r) => withoutContentText(got.columns, r)),
-      }
-    : got;
+  return ExportSql.selectPage(sql, t, top, after);
 }
 
 /** End the snapshot `id`, if it's the one open. */
@@ -314,10 +259,8 @@ async function expire(storage: DurableObjectStorage): Promise<void> {
   const { sql } = storage;
   if (!hasTable(sql, "exports")) return;
   const until = storage.transactionSync(() => {
-    const [open] = sql
-      .exec<{ until: number }>("SELECT until FROM exports")
-      .toArray();
-    if (open === undefined || open.until > Date.now()) return open?.until;
+    const held = ProjectsExportSql.heldUntil(sql);
+    if (held === undefined || held > Date.now()) return held;
     ExportSql.drop(sql);
     return undefined;
   });
@@ -326,7 +269,6 @@ async function expire(storage: DurableObjectStorage): Promise<void> {
 
 export {
   CLASSES,
-  REPOSITORIES,
   drop,
   expire,
   manifest,
@@ -334,5 +276,4 @@ export {
   requireAdministrator,
   start,
   wakeBy,
-  withoutContentText,
 };

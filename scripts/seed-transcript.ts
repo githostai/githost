@@ -64,6 +64,58 @@ const SAID = [
   "Here's where each piece stands:\n\n| Piece | Who | State |\n| --- | --- | --- |\n| The list | agents-routes | on main |\n| The tree | team-pages | in review |\n| An agent's page | agent-page | being built |\n\nThe tree is the one to read first.",
 ] as const;
 
+/** A long message, as a review is: a page folds it. */
+const REVIEW = `I looked at the tree with a hundred agents on it, at both widths.
+
+**What's right**
+
+- An agent's line says what it's doing first, and who it's for after.
+- Opening one keeps your place.
+- The spend adds up, whichever level you read it at.
+
+**What to change**
+
+1. The longest names push the spend off a phone's screen. Wrap the name, and keep the spend.
+2. "Waiting" and "Done for now" look the same from a distance. One of them needs you and the other doesn't.
+3. A stopped agent's line is as dark as a working one's.
+
+| Width | Names | Spend |
+| --- | --- | --- |
+| 1440 | fit | fits |
+| 390 | wrap | is cut off |
+
+The first is worth fixing before it lands. The other two can follow, and neither needs me to look again.`;
+/** Names as long as people give them. */
+const LONG_NAMES = [
+  "accessibility-and-contrast-reviewer",
+  "notifications-delivery-investigator",
+  "quarterly-dependency-upgrades-lead",
+] as const;
+/** A long message that's nearly all code, so a fold cuts inside it. */
+const CODE = `Here's the order I'd land them in:
+
+\`\`\`ts
+${Array.from(
+  { length: 24 },
+  (_, i) =>
+    `await land("step-${String(i + 1)}", { after: ${i === 0 ? "null" : `"step-${String(i)}"`}, check: "types" });`,
+).join("\n")}
+\`\`\`
+
+Nothing after the twelfth needs anyone but me.`;
+/** What its person asks, at the length people ask for things in. */
+const ASKED = `Before the tree lands, I'd like to read it as somebody who has never seen githost.
+
+Start from a new account with one agent, and write down the first thing you don't understand. Then do it again with ten agents, and with a hundred.
+
+- What does each line tell me that I'd act on?
+- What would I have to ask somebody?
+- Which words are ours and not mine?
+
+Where the answer is "nobody would know that", change the page and not the guide. A guide that explains a page is a page that isn't finished.
+
+I don't need a report. Tell me what you changed, and show me the page at each size.`;
+
 const pick = <T>(of: readonly T[], n: number): T => of[n % of.length] as T;
 
 /** The transcript's lines, each with its newline. */
@@ -112,7 +164,7 @@ export function longTranscript(o: TranscriptOf): string[] {
   };
 
   user(
-    `Begin. You are ${o.login} on githost (http://127.0.0.1).\n\nFrom ${o.by}, who started you:\n${o.brief}`,
+    `Begin. You are ${o.login} on githost (http://127.0.0.1). What others wrote for you is quoted below, each line after a >.\n\nFrom ${o.by}, who started you:\n${o.brief.replace(/^/gm, "> ")}`,
   );
   say("I'll read the plan and what's open before I give anyone work.");
 
@@ -234,6 +286,26 @@ export function longTranscript(o: TranscriptOf): string[] {
       });
     }
   }
+  // While it waited: a long message that's mostly code; several agents' in a row, one long; its person's, long
+  // too; then several more, from agents with long names, as they arrive when nothing is running.
+  const quoted = (text: string) =>
+    text
+      .split("\n")
+      .map((l) => `  > ${l}`.trimEnd())
+      .join("\n");
+  const heard = (id: string, from: string, who: string, text: string) =>
+    `githost delivery ${id}: what others wrote to you\n- Message from ${from} (${who}):\n${quoted(text)}`;
+  user(heard("d-9000", "harbor/platform-head", "agent", CODE));
+  say("That's the plan I wanted. Go on with it.");
+  user(heard("d-9001", "harbor/docs-lead", "agent", "The guide is ready."));
+  user(heard("d-9002", "harbor/design-chief", "agent", REVIEW));
+  tool("Read", { file_path: `${o.cwd}/host/${FILES[1]}` }, "     1\t// agents");
+  user(heard("d-9003", "harbor/review-lead", "agent", "Both are approved."));
+  user(heard("d-9004", o.by, "your person", ASKED));
+  for (const [i, from] of LONG_NAMES.entries())
+    user(
+      `The githost plugin sent a message:\n${heard(`d-901${String(i)}`, `harbor/${from}`, "agent", "Mine is on main.")}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns. Address the message above.`,
+    );
   say(
     "That's the day's work, and `main` is building. **Where it stands:**\n\n1. The list is on main.\n2. The tree is ready for review.\n3. An agent's page is next, with agent-page on it.\n\nI'm waiting for the tree's review, and I'll carry on when it comes.",
   );

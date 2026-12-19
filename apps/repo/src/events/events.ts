@@ -183,7 +183,7 @@ type CollabEventType =
   | "merge.checked"
   | "merge_queue.added"
   | "merge_queue.removed"
-  // The record (record-ops.ts): a diff changed an issue file or its comments; tells whom it names.
+  // Nothing sends it now: feeds and inboxes keep ones from before, read by what they ask for.
   | "record.file_changed"
   // Provenance (provenance-http.ts): a session attached to commits by API, its own audit trail.
   | "provenance.session_attached"
@@ -235,6 +235,8 @@ interface EventBy {
    * another repository. A hook hears it as a stranger's, whoever the actor is.
    */
   readonly foreign?: boolean | undefined;
+  /** The repository's facts go to its Tenant with this event, on its row (Refs.Write.factsWithEvent). */
+  readonly facts?: boolean | undefined;
   /**
    * A push's: every path it changed between its old tip and its new one, when its writer knows them
    * all, so a register.ts's hook on other paths is never queued. Undefined: unknown. Never a

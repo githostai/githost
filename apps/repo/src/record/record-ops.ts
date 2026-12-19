@@ -339,7 +339,7 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
   context.storage.transactionSync(() => {
     // The input gate opens across the awaits, so a write's settle and the armed pass can both be
     // out at once: one that read older branches than what's stored has nothing to add.
-    if ((RecordSql.selectSummary(sql)?.gen ?? 0) > g) return;
+    if (RecordSql.summaryGen(sql) > g) return;
     RecordSql.putWorkers(sql, [...workers], now);
     if (raw === null) {
       // No branches, or no default branch: nothing to read. Kept as a row, so a read isn't pending.

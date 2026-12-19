@@ -131,6 +131,7 @@ import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as PlacesOps from "./places/places-ops.ts";
 import * as PlacesSql from "./places/places-sql.ts";
 import type * as Places from "./places/places.ts";
+import * as UsageActor from "./usage/usage-actor.ts";
 import * as UsageOps from "./usage/usage-ops.ts";
 import * as UsageSql from "./usage/usage-sql.ts";
 import * as DirectoryArchivedOps from "./directory/directory-archived-ops.ts";
@@ -445,6 +446,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("repo must be a boolean");
   if (body.deletes !== undefined && typeof body.deletes !== "boolean")
     return contract("deletes must be a boolean");
+  if (body.counted !== undefined && typeof body.counted !== "boolean")
+    return contract("counted must be a boolean");
   if (body.creator !== undefined && !isInt(body.creator))
     return contract("creator must be an id");
   return {
@@ -453,6 +456,7 @@ function reserveOf(body: Json): Usage.ReserveBody {
     use: body.use,
     repo: body.repo,
     deletes: body.deletes,
+    counted: body.counted,
     creator: body.creator,
     agent: body.agent === undefined ? undefined : makingAgentOf(body.agent),
   };
@@ -1861,12 +1865,6 @@ class TenantDomain extends DurableObject<Env> {
         const def = StatusOps.parseBody(await readObject(request));
         return json(StatusOps.say(access, def, Date.now()), 201);
       }
-      case "POST /statuses/links": {
-        const linking = StatusOps.parseLinking(await readObject(request));
-        return json({
-          statuses: StatusOps.link(access.context, linking, Date.now()),
-        });
-      }
       case "GET /statuses": {
         const agentId = idParam("accountId");
         const creatorId = idParam("creatorId");
@@ -1926,8 +1924,21 @@ class TenantDomain extends DurableObject<Env> {
         );
       case "GET /statuses/newest":
         return json(
-          StatusOps.newest(access, requiredIntParam(url, "accountId")),
+          await StatusOps.newest(
+            access,
+            requiredIntParam(url, "accountId"),
+            Date.now(),
+          ),
         );
+      case "GET /statuses/inside":
+        return json({ inside: StatusOps.inside(access) });
+      case "PUT /user-status": {
+        const def = StatusOps.parseUserBody(await readObject(request));
+        return json(StatusOps.changeUser(access, def, Date.now()));
+      }
+      case "DELETE /user-status":
+        StatusOps.clearUser(access, Date.now());
+        return noContent();
       default:
         return notFound();
     }
@@ -2165,19 +2176,7 @@ class TenantDomain extends DurableObject<Env> {
         const body = settleOf(await readObject(request));
         // A crossing of 80% or 100% of the plan's storage is queued with the change that made it.
         storage.transactionSync(() => {
-          const crossed = UsageOps.settle(sql, body, now);
-          if (crossed === null) return;
-          QueueSql.enqueue(
-            sql,
-            {
-              type: "usage/notice",
-              metric: "storage",
-              period: UsageOps.periodOf(now),
-              ...crossed,
-              at: now,
-            },
-            { priority: Queue.PRIORITY_BACKGROUND },
-          );
+          UsageActor.enqueueCrossing(sql, UsageOps.settle(sql, body, now), now);
         });
         return noContent();
       }

@@ -17,7 +17,7 @@ import * as CommitsOps from "../src/commits/commits-ops.ts";
 import * as CommitsSave from "../src/commits/commits-save.ts";
 import * as CommitsStage from "../src/commits/commits-stage.ts";
 import { blobPackBytes } from "../src/commits/blob-pack.ts";
-import type * as Commits from "../src/commits/commits.ts";
+import * as Commits from "../src/commits/commits.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
@@ -565,6 +565,41 @@ describe("POST /commits", () => {
     expect(out.settles).toContain(out.staged.bytes);
     expect(out.twice).toMatchObject({ status: 409, type: "gone" });
     expect(out.tooBig.status).toBe(422);
+  });
+
+  it("commits as many uploaded files as a commit may edit (#286)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const edits: Commits.Edit[] = [];
+      for (let i = 0; i < Commits.MAX_EDITS; i++) {
+        const bytes = enc.encode(`day ${String(i)}\n`);
+        const staged = await CommitsStage.stage(ctx, owner(), bytes.length);
+        const blob = await objectOid("blob", bytes);
+        CommitsStage.stored(ctx, owner(), staged.id, blob);
+        edits.push({
+          path: `logs/${String(i)}.txt`,
+          content: null,
+          staged: staged.id,
+          base: null,
+        });
+      }
+      const c = await CommitsOps.commitFiles(w.access, owner(), {
+        branch: "main",
+        message: "Add logs\n",
+        edits,
+      });
+      return {
+        named: Object.keys(c.blobs).length,
+        receives: ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE staged_by IS NOT NULL",
+          )
+          .one().n,
+      };
+    });
+    expect(out).toEqual({ named: 100, receives: 0 });
   });
 
   it("refuses an upload in which secret scanning found a githost token: its receive ended and its pack garbage (#286)", async () => {
@@ -1221,6 +1256,54 @@ describe("POST /commits", () => {
     // The first commit's put, the lost try's, and the one that landed.
     expect(out.puts).toBe(3);
     expect(out.garbage).toContain("branch moved");
+  });
+
+  it("stops when its receive expired between two tries, whose reservation went with it", async () => {
+    const out = await withCollab(async (base) => {
+      let w: World | undefined;
+      let racing = false;
+      w = world(base, () => {
+        if (!racing || w === undefined) return;
+        racing = false;
+        // The branch moves, so this try is lost, and before the next one its receive expires.
+        const tip = tipOf(w.access) ?? "";
+        const other = "9".repeat(40);
+        w.roots.set(other, w.roots.get(tip) ?? []);
+        const { sql } = w.access.context;
+        sql.exec(
+          "UPDATE refs SET oid = ? WHERE name = 'refs/heads/main'",
+          other,
+        );
+        sql.exec("DELETE FROM receives");
+      });
+      const one = await first(w);
+      const count = () =>
+        w.access.context.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM packs")
+          .one().n;
+      const packs = count();
+      racing = true;
+      const lost = await refused(
+        CommitsOps.commitFiles(w.access, owner(), {
+          branch: "main",
+          message: "Edit\n",
+          edits: [edit("README.md", "# web 2\n", one.blobs["README.md"])],
+        }),
+      );
+      return {
+        lost,
+        stored: count() === packs,
+        puts: w.calls.filter((c) => c.startsWith("put")).length,
+      };
+    });
+    expect(out.lost).toEqual({
+      status: 409,
+      type: "conflict",
+      message: "this took too long; try it again",
+    });
+    // Nothing of it was stored, so nothing went uncounted: the first commit's put, and the lost try's.
+    expect(out.stored).toBe(true);
+    expect(out.puts).toBe(2);
   });
 
   it.each([

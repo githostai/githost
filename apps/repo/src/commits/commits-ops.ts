@@ -661,12 +661,7 @@ async function commitFiles(
           };
         }
         const write: Refs.Write = {
-          // githost commits an issue's file for someone who can't push here, as what they are here.
-          act: {
-            ...answer.act,
-            login,
-            ...(req.role === undefined ? {} : { role: req.role }),
-          },
+          act: { ...answer.act, login },
           reason: "push",
           session: null,
           choosesDefault: RefsOps.mayChoose(answer),
@@ -865,7 +860,12 @@ function hold(
     startedAt: now,
   };
   context.storage.transactionSync(() => {
-    if (prior !== undefined) PacksSql.takeReceive(context.sql, prior.id);
+    // Its last try's receive expired, which released the reservation: this pack would go uncounted.
+    if (
+      prior !== undefined &&
+      PacksSql.takeReceive(context.sql, prior.id) === undefined
+    )
+      fail(409, "conflict", "this took too long; try it again");
     PacksSql.insertReceive(context.sql, receive);
     QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
       context.sql,

@@ -36,7 +36,8 @@
 //   grant}` rebuilds it no wider than it was, its creator by login and its grant to come empty until
 //   PUT /api/admin/accounts/:login/grant (B-22) sets it. Different from main: an agent is always
 //   `owner/name` (main also made the acceptance interface's unscoped ones, which POST
-//   /acceptance/agents makes now). Its first token is answered once, unless `token: false`.
+//   /acceptance/agents makes now). Its first token is answered once, unless `token: false` or
+//   the caller is the instance's restore (admin/instance-restore.ts), which never gets one.
 // - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
 //   accounts don't carry: made already retired, with no token, grant or budget, so the restored rows
 //   still say who acted (its Account's POST /agents/placeholders with S(api, admin)). 200 when it's
@@ -59,6 +60,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { adminAccess, siteAdmin } from "../admin/admin-ops.ts";
 import { ownSeal } from "../admin/instance-export.ts";
+import { isRestoreCaller } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { json } from "./rest-http.ts";
 import { WRITE_METER, callerOf, type RestCall } from "./rest-ops.ts";
@@ -102,6 +104,19 @@ function optText(v: unknown, what: string, max: number): string | undefined {
   return typeof v === "string" && v.length <= max
     ? v
     : fail(400, what + " must be a string of at most " + String(max));
+}
+
+/** An organization's login, display name and bio, as a create gives them. */
+function orgTextsOf(v: Readonly<Record<string, unknown>>): {
+  readonly login: string;
+  readonly fullName: string;
+  readonly bio: string | undefined;
+} {
+  return {
+    login: text(v["login"] ?? v["name"], "login", MAX_LOGIN),
+    fullName: optText(v["fullName"], "fullName", MAX_FULL_NAME) ?? "",
+    bio: optText(v["bio"], "bio", MAX_BIO),
+  };
 }
 
 /** main's baseRole: none (null), read, write or admin. */
@@ -166,11 +181,9 @@ async function postOrg(call: RestCall): Promise<Response> {
   if (me.kind !== "user")
     return fail(403, "only people and administrators create organizations");
   const v = await readBody(call.request);
-  const login = text(v["login"] ?? v["name"], "login", MAX_LOGIN);
+  const { login, fullName, bio } = orgTextsOf(v);
   if (!validLogin(login))
     return fail(400, invalidLogin("invalid login", login));
-  const fullName = optText(v["fullName"], "fullName", MAX_FULL_NAME) ?? "";
-  const bio = optText(v["bio"], "bio", MAX_BIO);
   const base =
     v["baseRole"] === undefined ? DEFAULT_BASE : baseRoleOf(v["baseRole"]);
   const asked = v["owners"] ?? [];
@@ -423,7 +436,8 @@ async function postPrincipal(call: RestCall): Promise<Response> {
     displayName: fullName === "" ? null : fullName,
     creator: rebuild.creator,
     grant: rebuild.grant,
-    token: v["token"] !== false,
+    // Never a restore's, whatever it asks: a run makes accounts, and no credential.
+    token: v["token"] !== false && !isRestoreCaller(caller),
   };
   const made = await restoreOwnedAgent(
     {
@@ -448,4 +462,11 @@ async function postPrincipal(call: RestCall): Promise<Response> {
   );
 }
 
-export { postOrg, postPrincipal };
+export {
+  DEFAULT_BASE,
+  baseRoleOf,
+  orgTextsOf,
+  postOrg,
+  postPrincipal,
+  takenAs409,
+};

@@ -69,7 +69,6 @@ const CONNECTOR_TOOLS = [
   "program_status",
   "record",
   "project",
-  "board",
   "projects",
   "project_view",
   "search",

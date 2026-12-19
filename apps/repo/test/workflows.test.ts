@@ -718,7 +718,13 @@ describe("a hook on an issue", () => {
       for (let i = 0; i < 4; i += 1) last = await opened(WRITER);
       const over = await opened(WRITER);
       w.access.context.sql.exec("UPDATE push_hook_wakes SET at = at - 3600000");
-      return { first, own, last, over, later: await opened(WRITER) };
+      const later = await opened(WRITER);
+      const runs = w.access.context.sql
+        .exec<{ outcome: string; message: string | null }>(
+          "SELECT outcome, message FROM push_hook_runs WHERE hook = 'ask' ORDER BY seq",
+        )
+        .toArray();
+      return { first, own, last, over, later, runs };
     });
     const now = {
       "ada hook": ["send"],
@@ -744,6 +750,18 @@ describe("a hook on an issue", () => {
       "octo/scout mention": ["send"],
     });
     expect(got.later).toEqual(now);
+    // The run says who the hour held back, and passes; not that scout set the second off itself.
+    const held = (who: string) => ({
+      outcome: "pass",
+      message: `didn't wake ${who}: a hook wakes agents at most 10 times an hour`,
+    });
+    const quiet = { outcome: "pass", message: null };
+    expect(got.runs).toEqual([
+      ...Array<typeof quiet>(5).fill(quiet),
+      held("scout"),
+      held("octo/mate, scout"),
+      quiet,
+    ]);
   });
 
   it("wakes no one its comment doesn't name, and says first whose comment it is", async () => {

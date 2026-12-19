@@ -312,8 +312,10 @@ an issue, `"issues.labeled"` that one.
 - **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
   is asked to look now, as anyone's @-mention asks. A working one hears it after the step it's on, and an
   asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
-  - it set the hook off itself, so an agent and a hook can't set each other going;
-  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs;
+  - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
+  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs,
+    even one that's stopped.
+    The run still passes, and says `didn't wake acme/fixer: a hook wakes agents at most 10 times an hour`;
   - no budget covers it and only mods, or others from outside, are asking: then it waits for a turn something
     else starts. A mod starts and wakes only agents with a budget. The hook's run doesn't say so, since
     whether an agent wakes is worked out later, from everything waiting for it.
@@ -486,30 +488,30 @@ reacts to a push, and one that can refuse one:
 
 ```ts
 export function register(on) {
-  // Once main's decisions change: tell bo, and say so on the pull requests into main.
-  on("push", { ref: "refs/heads/main", paths: ["decisions/**"] }, function decisionsChanged($, e) {
+  // Once main's migrations change: tell bo, and say so on the pull requests into main.
+  on("push", { ref: "refs/heads/main", paths: ["migrations/**"] }, function migrationsChanged($, e) {
     const paths = e.changes.map((c) => c.path).join(", ");
     $.notify("acceptance-agents/bo", `${e.sender.login} changed ${paths}`);
     for (const p of e.pulls.filter((p) => p.base === "main").slice(0, 3))
-      $.comment({ pull: p.number }, `Decisions on main changed (${paths}): rebase before merging.`);
+      $.comment({ pull: p.number }, `Migrations on main changed (${paths}): rebase, and number yours after them.`);
   });
-  // Every decision says who decided it. Hooks get raw text: front matter is theirs to read.
-  on("pre-receive", { paths: ["decisions/**"], content: true }, function decidedBy($, e, next) {
+  // A migration that drops data says where the data went. Hooks get each file's text, before and after.
+  on("pre-receive", { paths: ["migrations/**"], content: true }, function dropsSayWhere($, e, next) {
     for (const c of e.changes)
-      if (c.new !== undefined && !/^decided_by:/m.test(c.new))
-        return { refuse: `${c.path}: say who decided it (a decided_by: line in its front matter)` };
+      if (c.new !== undefined && /\bdrop (table|column)\b/i.test(c.new) && !/^-- moved:/m.test(c.new))
+        return { refuse: `${c.path}: this drops data, so say where it went (a "-- moved:" line)` };
     return next(e);
   });
 }
 ```
 
 cy opens a pull request into `main` (`POST /api/v3/repos/acceptance/notes/pulls`), then pushes
-`decisions/sqlite.md` with no `decided_by:` line:
+`migrations/0002-tags.sql`, which holds `DROP TABLE tags;` and no `-- moved:` line:
 
 ```
-remote: register.ts's hook decidedBy refused refs/heads/main:
-remote:   decisions/sqlite.md: say who decided it (a decided_by: line in its front matter)
- ! [remote rejected] main -> main (refused by hook decidedBy: decisions/sqlite.md: say who decided it (a decided_by: line in its front matter))
+remote: register.ts's hook dropsSayWhere refused refs/heads/main:
+remote:   migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line)
+ ! [remote rejected] main -> main (refused by hook dropsSayWhere: migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line))
 ```
 
 The `! [remote rejected]` line carries the refusal's first line (up to 100 characters), so lead with
@@ -519,11 +521,11 @@ what to fix: it's the line that survives when someone pipes `git push` through `
 the push goes in, and a few seconds later the reaction shows:
 
 - **The notice**, in bo's inbox, `GET /api/v3/notifications` as bo: `"reason": "hook"`, the
-  subject titled `acceptance-agents/cy changed decisions/sqlite.md` and linking the pushed commit. A notice settles
+  subject titled `acceptance-agents/cy changed migrations/0002-tags.sql` and linking the pushed commit. A notice settles
   for 5 seconds before it's delivered, as a comment's does.
 - **The comment**, on the pull request, `GET /api/v3/repos/acceptance/notes/issues/<n>/comments`:
-  by ana, who put `register.ts` in place, starting
-  `mod decisionsChanged in acceptance/notes, on push by acceptance-agents/cy · ana answers for it`,
+  by `githost-mods[bot]`, starting
+  `mod migrationsChanged in acceptance/notes, on push by acceptance-agents/cy · acceptance-agents/ana answers for it`,
   with the mod's name linked to the `register.ts` that ran.
 - **The runs**, `GET /api/v3/repos/acceptance/notes/push-hooks` as ana (see "What githost
   records").
@@ -608,30 +610,31 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
 ```json
 {
   "registration": {
-    "githost_tree": "1414815c…",
-    "register_sha": "b4872087…",
+    "githost_tree": "176c89db…",
+    "register_sha": "4838f0e7…",
     "hooks": [
-      { "module": "register.ts", "name": "decisionsChanged", "event": "push",
-        "ref": ["refs/heads/main"], "paths": ["decisions/**"], "content": false,
+      { "module": "register.ts", "name": "migrationsChanged", "event": "push",
+        "ref": ["refs/heads/main"], "paths": ["migrations/**"], "content": false,
         "partial": false, "work": false, "from": null, "catches": false },
-      { "module": "register.ts", "name": "decidedBy", "event": "pre-receive", "ref": null,
-        "paths": ["decisions/**"], "content": true, "partial": false, "work": false, "from": null,
+      { "module": "register.ts", "name": "dropsSayWhere", "event": "pre-receive", "ref": null,
+        "paths": ["migrations/**"], "content": true, "partial": false, "work": false, "from": null,
         "catches": false }
     ],
     "permissions": { "contents": "write", "issues": "write", "pull_requests": "write" },
-    "landed": { "by": { "login": "ana" }, "pull_request": null, "start_problem": null }
+    "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null }
   },
-  "registering": { "today": 1, "limit": 100, "resets_at": "2026-12-15T00:00:00Z" },
+  "registering": { "today": 1, "limit": 100, "resets_at": "2026-12-20T00:00:00Z" },
+  "schedules": [],
   "runs": [
-    { "id": 3, "ref": "refs/heads/main", "before": "ddaa6ba5…", "after": "10280916…",
-      "hook": "decisionsChanged", "event": "push", "outcome": "pass", "message": null,
-      "duration_ms": 1, "register_sha": "b4872087…", "pusher": { "login": "cy" },
-      "created_at": "2026-12-14T12:54:50Z" },
-    { "id": 1, "ref": "refs/heads/main", "before": "ddaa6ba5…", "after": "3341c69c…",
-      "hook": "decidedBy", "event": "pre-receive", "outcome": "refuse",
-      "message": "decisions/sqlite.md: say who decided it (a decided_by: line in its front matter)",
-      "duration_ms": 6, "register_sha": "b4872087…", "pusher": { "login": "cy" },
-      "created_at": "2026-12-14T12:54:50Z" }
+    { "id": 3, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "c9d0af30…",
+      "hook": "migrationsChanged", "cause": null, "event": "push", "outcome": "pass", "message": null,
+      "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
+      "created_at": "2026-12-19T22:48:40Z" },
+    { "id": 1, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "096c2823…",
+      "hook": "dropsSayWhere", "cause": null, "event": "pre-receive", "outcome": "refuse",
+      "message": "migrations/0002-tags.sql: this drops data, so say where it went (a \"-- moved:\" line)",
+      "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
+      "created_at": "2026-12-19T22:48:39Z" }
   ]
 }
 ```
@@ -647,7 +650,7 @@ saying what happened, what it was about and who did it, and its `pusher` is that
 
 ```json
 { "id": 9, "ref": null, "before": null, "after": null,
-  "cause": { "event": "issues.labeled", "subject": { "type": "issue", "id": "12" }, "by": { "login": "cy" } },
+  "cause": { "event": "issues.labeled", "subject": { "type": "issue", "id": "12" }, "by": { "login": "acceptance-agents/cy" } },
   "hook": "needsSteps", "event": "issues.labeled", "outcome": "pass", "message": null, … }
 ```
 

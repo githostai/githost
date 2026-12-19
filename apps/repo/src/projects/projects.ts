@@ -363,6 +363,11 @@ interface ItemPatch {
    * assigned to, changed there as the caller, so its Repo decides whether they may.
    */
   readonly assignees?: AssigneesChange | undefined;
+  /**
+   * githost's web alone (Undo of a write that closed the issue, "Auto-close issue"): reopen it as the
+   * caller, if it's still as that close left it. The value is the close's own time, its `closedAt`.
+   */
+  readonly reopen?: number | undefined;
 }
 
 /** People put on an issue and taken off it, by account id. */
@@ -528,12 +533,13 @@ interface ItemConvert {
   readonly repo: string;
 }
 
-/** GitHub's built-in workflows that set an item's Status (ProjectV2Workflow), by what sets them off. */
+/** GitHub's built-in workflows on an item's Status (ProjectV2Workflow), by what sets them off; the last, by what it does. */
 type WorkflowKind =
   | "item_added"
   | "item_reopened"
   | "item_closed"
-  | "pull_request_merged";
+  | "pull_request_merged"
+  | "issue_auto_close";
 
 /**
  * Each workflow as GitHub has it: its number and name, on or off by default, and the Status option
@@ -572,6 +578,14 @@ const WORKFLOWS: readonly {
     number: 4,
     name: "Pull request merged",
     enabled: true,
+    status: "Done",
+  },
+  // The one that runs the other way: its Status option is what sets it off, and it closes the issue.
+  {
+    kind: "issue_auto_close",
+    number: 5,
+    name: "Auto-close issue",
+    enabled: false,
     status: "Done",
   },
 ];
@@ -733,6 +747,87 @@ type Insights = Framed & {
   readonly values: readonly (readonly number[])[];
   /** X values or groups past MAX_CHART_KEYS, left out. */
   readonly more: { readonly x: number; readonly groups: number };
+  readonly total: number;
+  /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
+  readonly unread: number;
+  readonly filterErrors: readonly FilterError[];
+};
+
+/**
+ * An item's state as GitHub's burn-up counts it, never its Status: open (a draft is), completed
+ * (an issue closed as completed, or a pull request merged), not planned (closed as not planned, or as
+ * a duplicate), or closed (a pull request closed unmerged).
+ */
+type ItemState = "open" | "completed" | "not_planned" | "closed";
+
+const ITEM_STATES: readonly ItemState[] = [
+  "open",
+  "completed",
+  "not_planned",
+  "closed",
+];
+
+/** An item's state from what it holds. */
+function itemStateOf(c: StoredContent): ItemState {
+  if (c.type === "DraftIssue" || c.facts.state === "open") return "open";
+  if (c.facts.isPull) return c.facts.merged ? "completed" : "closed";
+  return c.facts.stateReason === "not_planned" ||
+    c.facts.stateReason === "duplicate"
+    ? "not_planned"
+    : "completed";
+}
+
+/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, and everything). */
+const BURNUP_RANGES = ["2w", "1m", "3m", "max"] as const;
+type BurnupRange = (typeof BURNUP_RANGES)[number];
+
+/** GET /insights/burnup. */
+interface BurnupQuery {
+  readonly range: BurnupRange;
+  /** A view's filter; null: none. */
+  readonly filter: string | null;
+}
+
+/** The items in each state at the end of one day (or week): those added by then, not since archived or deleted. */
+interface BurnupPoint {
+  readonly at: number;
+  readonly open: number;
+  readonly completed: number;
+  readonly notPlanned: number;
+  readonly closed: number;
+}
+
+/**
+ * The most state changes one burn-up reads, newest first. Past it, the chart starts at the oldest
+ * change read (`cut`), since before it a state would be a guess.
+ */
+const MAX_STATE_ROWS = 5_000;
+
+/** A range past this many days draws a point a week, not a day. */
+const BURNUP_DAILY_DAYS = 120;
+
+type Burnup = Framed & {
+  readonly role: ProjectRole;
+  readonly range: BurnupRange;
+  /** The saved charts, for the list beside it. */
+  readonly charts: readonly ChartVal[];
+  /** Its points' spacing. */
+  readonly step: "day" | "week";
+  /** Oldest first, the last at `to`. */
+  readonly points: readonly BurnupPoint[];
+  readonly from: number;
+  readonly to: number;
+  /**
+   * When the Project began keeping each change (migration 0018). Before it, an item is open from
+   * when it was added and closed from when it closed: a reopen and close then aren't seen. Null:
+   * kept from the Project's start.
+   */
+  readonly historyFrom: number | null;
+  /** Its items' past is still being seeded (soon after historyFrom): no points yet, rather than a short past. */
+  readonly reading: boolean;
+  /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
+  readonly cut: number | null;
+  /** The filter's items now, the counts' last point. */
   readonly total: number;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
   readonly unread: number;
@@ -1360,6 +1455,30 @@ function itemCursor(item: ItemVal): string {
     .replace(/=+$/, "");
 }
 
+/** The cursor before every item: a cell's whose cards a read counted and didn't draw. */
+const START_CURSOR = btoa(String(-Number.MAX_VALUE) + ":0")
+  .replace(/\+/g, "-")
+  .replace(/\//g, "_")
+  .replace(/=+$/, "");
+
+/** The place an itemCursor names; null for anything else. */
+function parseItemCursor(
+  raw: string,
+): { readonly position: number; readonly itemId: number } | null {
+  let s: string;
+  try {
+    s = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
+  } catch {
+    return null;
+  }
+  const m = /^(-?[\d.e+-]+):(\d+)$/.exec(s);
+  const position = Number(m?.[1]);
+  const itemId = Number(m?.[2]);
+  return m !== null && Number.isFinite(position) && Number.isSafeInteger(itemId)
+    ? { position, itemId }
+    : null;
+}
+
 /**
  * What a field's or an item's route answers beside its own value: the Project and its fields, so a
  * front shapes GitHub's answer (its URLs, an item's values by field) from the one call.
@@ -1384,8 +1503,38 @@ interface FieldUse {
 /** GET /fields/:id/use's answer, a writer's. */
 type FramedFieldUse = FramedField & FieldUse;
 type FramedItem = Framed & { readonly item: ItemVal };
-/** A write's answer: the item now, and what it changed as it was (ItemBefore). */
-type ChangedItem = FramedItem & { readonly before: ItemBefore };
+/**
+ * What "Auto-close issue" did with a Status write: closed the issue; left it open, as whoever set the
+ * Status may not close it in its repository; or couldn't tell, as the repository didn't answer.
+ */
+type AutoClose = "closed" | "refused" | "failed";
+/**
+ * What became of reopening the issue (ItemPatch.reopen). `changed`: it's closed, and it has changed
+ * since that close; `refused`: the caller may not reopen it; `failed`: its Repo didn't answer.
+ */
+type Reopened = "reopened" | "changed" | "refused" | "failed";
+/** An issue's state as its Repo just set it, for the item's copy of it. */
+type IssueState = Pick<
+  ContentFacts,
+  "state" | "stateReason" | "updatedAt" | "closedAt"
+>;
+/** The Repo's answer to an item's Status (PUT /project-items/:n/:projectId). */
+interface StatusTold {
+  readonly autoClose: AutoClose | null;
+  readonly reopened: Reopened | null;
+  /** The issue's state now, when this closed or reopened it. */
+  readonly issue: IssueState | null;
+}
+/**
+ * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
+ * null when it had nothing to do (off, another Status, a pull request, an issue closed already).
+ */
+type ChangedItem = FramedItem & {
+  readonly before: ItemBefore;
+  readonly autoClose: AutoClose | null;
+  /** What reopening did; null when the write didn't ask, or the issue was open already. */
+  readonly reopened: Reopened | null;
+};
 type FramedItems = Framed & { readonly page: Page<ItemVal> };
 /**
  * GET /views/:n/items's answer: the page, with the view it's of and every view (≤ MAX_VIEWS), so
@@ -1413,13 +1562,20 @@ const MAX_PAGE = 100;
 const MAX_FIELDS = 50;
 /** The most options a single select has. */
 const MAX_OPTIONS = 50;
+/**
+ * The most columns a board read from open_values draws cards in: every option and "No <field>". An
+ * iteration field can have more columns, its old ones, which show their count and load their cards
+ * when asked.
+ */
+const MAX_DRAWN_COLUMNS = MAX_OPTIONS + 1;
 /** The most items a Project holds, archived included (GitHub's 50,000). */
 const MAX_ITEMS = 50_000;
 /**
  * The most open items a Project filters, sorts by a field, groups, sums, charts or auto-archives
  * from: those work from a copy of its open items kept in memory (projects-sql.ts selectLiveItems),
  * which at 50,000 took 3.5 s and some 60 MB. Past this, they answer `tooLarge` (or, in the
- * background, stand paused) until a stored index serves them; views in the Project's order work.
+ * background, stand paused) until a stored index serves them; views in the Project's order work,
+ * and so does a board by one select or iteration (projects-ops.ts boardInOrder).
  */
 const MAX_COPIED_ITEMS = 10_000;
 
@@ -1446,6 +1602,10 @@ interface ProjectAccess {
 }
 
 export type {
+  AutoClose,
+  StatusTold,
+  IssueState,
+  Reopened,
   AutoAddPatch,
   AutoAddSave,
   AutoAddVal,
@@ -1511,6 +1671,11 @@ export type {
   ChartSave,
   ChartVal,
   Insights,
+  ItemState,
+  BurnupRange,
+  BurnupQuery,
+  BurnupPoint,
+  Burnup,
   InsightsQuery,
   ProjectCopy,
   ProjectTemplate,
@@ -1573,6 +1738,11 @@ export type {
 };
 export {
   MAX_COPIED_ITEMS,
+  ITEM_STATES,
+  itemStateOf,
+  BURNUP_RANGES,
+  MAX_STATE_ROWS,
+  BURNUP_DAILY_DAYS,
   tooLarge,
   WORKFLOWS,
   ARCHIVE_EVERY,
@@ -1596,6 +1766,9 @@ export {
   SUMS_DEFAULT,
   ZOOMS,
   itemCursor,
+  parseItemCursor,
+  START_CURSOR,
+  MAX_DRAWN_COLUMNS,
   COLORS,
   CUSTOM_TYPES,
   MAX_BODY,

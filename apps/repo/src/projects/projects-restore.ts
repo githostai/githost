@@ -46,7 +46,9 @@ import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import { portsFromEnv } from "../repo/ports.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
-import { REPOSITORIES, wakeBy, withoutContentText } from "./projects-export.ts";
+import { wakeBy } from "./projects-export.ts";
+import { REPOSITORIES } from "./projects-export-sql.ts";
+import * as ProjectsRestoreSql from "./projects-restore-sql.ts";
 import type * as Projects from "./projects.ts";
 import * as ProjectsSql from "./projects-sql.ts";
 
@@ -161,24 +163,13 @@ const directoryWriter = (env: Env): Writer => ({
 
 // ---- staging ----
 
-const STAGING = ["_r_project", "_r_people", "_r_repos", "_r_rows"] as const;
-
-function dropStaging(sql: SqlStorage): void {
-  for (const t of STAGING) sql.exec(`DROP TABLE IF EXISTS ${t}`);
-}
-
 /** The restore in progress here, if any; with `id`, only that one. */
 function selectRestore(
   sql: SqlStorage,
   id?: string,
 ): { readonly restoring: Restoring; readonly until: number } | undefined {
-  if (!hasTable(sql, "_r_project")) return undefined;
-  const [row] = sql
-    .exec<{ restore_id: string; body: string; until: number }>(
-      "SELECT restore_id, body, until FROM _r_project",
-    )
-    .toArray();
-  if (row === undefined || (id !== undefined && row.restore_id !== id))
+  const row = ProjectsRestoreSql.selectRestore(sql);
+  if (row === undefined || (id !== undefined && row.id !== id))
     return undefined;
   // Written by start() from a checked RestoreStart.
   return { restoring: JSON.parse(row.body) as Restoring, until: row.until };
@@ -205,26 +196,7 @@ async function start(
   const id = crypto.randomUUID();
   const until = Date.now() + KEEP_MS;
   storage.transactionSync(() => {
-    dropStaging(sql);
-    sql.exec(
-      "CREATE TABLE _r_project (restore_id TEXT PRIMARY KEY, body TEXT NOT NULL, until INTEGER NOT NULL)",
-    );
-    // `login` as the account has it here; `live` 0 for a retired agent, which holds no role.
-    sql.exec(
-      "CREATE TABLE _r_people (source INTEGER PRIMARY KEY, target INTEGER NOT NULL, login TEXT NOT NULL, live INTEGER NOT NULL)",
-    );
-    sql.exec(
-      "CREATE TABLE _r_repos (source INTEGER PRIMARY KEY, target INTEGER NOT NULL, linked INTEGER NOT NULL)",
-    );
-    sql.exec(
-      "CREATE TABLE _r_rows (seq INTEGER PRIMARY KEY, tbl TEXT NOT NULL, cols TEXT NOT NULL, row TEXT NOT NULL)",
-    );
-    sql.exec(
-      "INSERT INTO _r_project (restore_id, body, until) VALUES (?, ?, ?)",
-      id,
-      JSON.stringify(restoring),
-      until,
-    );
+    ProjectsRestoreSql.createStaging(sql, id, JSON.stringify(restoring), until);
   });
   await wakeBy(storage, until);
   return { id };
@@ -245,23 +217,10 @@ interface Maps {
 
 function mapsOf(sql: SqlStorage): Maps {
   const people = new Map(
-    sql
-      .exec<{ source: number; target: number; login: string; live: number }>(
-        "SELECT source, target, login, live FROM _r_people",
-      )
-      .toArray()
-      .map((r) => [
-        r.source,
-        { target: r.target, login: r.login, live: r.live === 1 },
-      ]),
+    ProjectsRestoreSql.selectPeople(sql).map((p) => [p.source, p]),
   );
   const repos = new Map(
-    sql
-      .exec<{ source: number; target: number }>(
-        "SELECT source, target FROM _r_repos",
-      )
-      .toArray()
-      .map((r) => [r.source, r.target]),
+    ProjectsRestoreSql.selectRepos(sql).map((r) => [r.source, r.target]),
   );
   return { person: (id) => people.get(id), repo: (id) => repos.get(id) };
 }
@@ -297,9 +256,8 @@ function rowHere(
   to: Restoring,
   table: string,
   columns: readonly string[],
-  given: readonly unknown[],
+  row: readonly unknown[],
 ): readonly unknown[] | undefined {
-  const row = table === "items" ? withoutContentText(columns, given) : given;
   const is = Object.fromEntries(columns.map((c, i) => [c, row[i]]));
   const set: Record<string, unknown> = {};
   if (typeof is["creator"] === "string")
@@ -367,7 +325,7 @@ async function rows(
   const to = restoringOf(sql, id);
   if (!to.tables.includes(table))
     return invalid(404, "no such table in this restore's manifest");
-  if (!hasTable(sql, "_r_rows"))
+  if (!ProjectsRestoreSql.staging(sql))
     return invalid(409, "this restore is committed already");
   const most = table === REPOSITORIES ? MAX_LOOKUP : PAGE_ROWS * 2;
   if (page.length > most)
@@ -396,13 +354,12 @@ async function rows(
       for (const { source, login } of asked) {
         const target = all.get(login);
         if (target === undefined) continue;
-        sql.exec(
-          "INSERT OR REPLACE INTO _r_people (source, target, login, live) VALUES (?, ?, ?, ?)",
+        ProjectsRestoreSql.putPerson(sql, {
           source,
           target,
-          named.get(target) ?? login,
-          live.has(login) ? 1 : 0,
-        );
+          login: named.get(target) ?? login,
+          live: live.has(login),
+        });
         staged++;
       }
       return { staged };
@@ -418,7 +375,7 @@ async function rows(
         owner !== undefined &&
         name !== undefined &&
         more === undefined
-        ? [{ source, owner, name, linked: cell(r, "linked") === 1 ? 1 : 0 }]
+        ? [{ source, owner, name, linked: cell(r, "linked") === 1 }]
         : [];
     });
     const found = await reposByNames(reads(env.directory), asked);
@@ -428,12 +385,11 @@ async function rows(
         const repo = found[i];
         // An old name's repository isn't the one restored under it.
         if (repo === undefined || repo.redirected) return;
-        sql.exec(
-          "INSERT OR REPLACE INTO _r_repos (source, target, linked) VALUES (?, ?, ?)",
-          a.source,
-          repo.id,
-          a.linked,
-        );
+        ProjectsRestoreSql.putRepo(sql, {
+          source: a.source,
+          target: repo.id,
+          linked: a.linked,
+        });
         staged++;
       });
       return { staged };
@@ -484,7 +440,7 @@ async function commit(
   const n = storage.transactionSync(() => {
     const to = restoringOf(sql, id);
     // Committed already: asked again, it's only the directory's row that may be behind.
-    if (!hasTable(sql, "_r_rows")) return 0;
+    if (!ProjectsRestoreSql.staging(sql)) return 0;
     const tables = RestoreSql.restoredTables({
       tables: to.tables
         .filter((t) => t !== REPOSITORIES)
@@ -517,8 +473,7 @@ async function commit(
         // `build` runs 0011, which fills them the same way.
         if (had.has("projects/11")) ProjectsSql.recountItems(sql);
         ProjectsSql.dropGoneValues(sql);
-        sql.exec("DROP TABLE _r_rows");
-        sql.exec("DROP TABLE _r_people");
+        ProjectsRestoreSql.dropRows(sql);
         return put;
       },
     );
@@ -528,10 +483,7 @@ async function commit(
   await tellDirectory(env, sql);
   return {
     rows: n,
-    repositories: sql
-      .exec<{ target: number }>("SELECT target FROM _r_repos ORDER BY target")
-      .toArray()
-      .map((r) => r.target),
+    repositories: ProjectsRestoreSql.selectRepos(sql).map((r) => r.target),
   };
 }
 
@@ -559,33 +511,6 @@ async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
   });
 }
 
-/** Every item of `repoId`'s, with its Status option. */
-function itemsOf(sql: SqlStorage, repoId: number): RestoredItems["items"] {
-  return sql
-    .exec<{
-      number: number;
-      item_id: number;
-      option_id: string | null;
-      name: string | null;
-    }>(
-      `SELECT i.number, i.item_id, o.option_id, o.name FROM items i
-       LEFT JOIN fields f ON f.name_lc = 'status' AND f.data_type = 'SINGLE_SELECT'
-       LEFT JOIN item_values v ON v.item_id = i.item_id AND v.field_id = f.field_id AND v.kind = 'option'
-       LEFT JOIN field_options o ON o.field_id = f.field_id AND o.option_id = v.text
-       WHERE i.repo_id = ? ORDER BY i.number`,
-      repoId,
-    )
-    .toArray()
-    .map((r) => ({
-      number: r.number,
-      itemId: r.item_id,
-      status:
-        r.option_id === null
-          ? null
-          : { optionId: r.option_id, name: r.name ?? "" },
-    }));
-}
-
 /**
  * One restored repository: told its issues that are items here, so it tells this Project when they
  * change, and linked to the Project again if it was. The Repo (1), the directory (1). Safe to repeat.
@@ -601,13 +526,8 @@ async function repository(
   const project =
     (hasTable(sql, "project") ? ProjectsSql.selectProject(sql) : undefined) ??
     invalid(409, "commit the restore first");
-  const [row] = sql
-    .exec<{ linked: number }>(
-      "SELECT linked FROM _r_repos WHERE target = ?",
-      repoId,
-    )
-    .toArray();
-  if (row === undefined)
+  const linked = ProjectsRestoreSql.selectLinked(sql, repoId);
+  if (linked === undefined)
     return invalid(404, "no such repository in this restore");
   const at = String(repoId) + ":";
   await ProjectItemsClient.restored(
@@ -625,7 +545,7 @@ async function repository(
     repoId,
     project.id,
     {
-      items: itemsOf(sql, repoId),
+      items: ProjectsRestoreSql.selectItemsOf(sql, repoId),
       folder:
         project.folder !== null && project.folder.startsWith(at)
           ? project.folder.slice(at.length)
@@ -636,7 +556,7 @@ async function repository(
       ),
     },
   );
-  if (row.linked === 1)
+  if (linked)
     await DirectoryProjects.setLink(
       directoryWriter(env),
       project.id,
@@ -659,7 +579,7 @@ async function drop(
   if (found === undefined) return;
   if (built) {
     storage.transactionSync(() => {
-      dropStaging(storage.sql);
+      ProjectsRestoreSql.dropStaging(storage.sql);
     });
     return;
   }
@@ -678,13 +598,10 @@ async function expire(
   built: boolean,
 ): Promise<void> {
   const { sql } = storage;
-  const open = selectRestore(sql);
+  const open = ProjectsRestoreSql.selectRestore(sql);
   if (open === undefined) return;
   if (open.until > Date.now()) return wakeBy(storage, open.until);
-  const [row] = sql
-    .exec<{ restore_id: string }>("SELECT restore_id FROM _r_project")
-    .toArray();
-  if (row !== undefined) await drop(env, storage, row.restore_id, built);
+  await drop(env, storage, open.id, built);
 }
 
 /** RepoService's POST body for this object (projects-service.ts). */

@@ -49,6 +49,11 @@ export interface WorkerSpec {
   readonly dir: string;
   /** The Durable Object classes this Worker defines: each has exactly one definer. */
   readonly defines: readonly string[];
+  /**
+   * Classes it defined once and the next deploy deletes, with every object of theirs and what those
+   * store. Nothing may bind one any more (selfhost/drops.ts). Once that deploy is out, its name goes.
+   */
+  readonly deletes?: readonly string[] | undefined;
   readonly binds: readonly Edge[];
   /**
    * Path patterns this Worker takes on the instance's own host by Cloudflare route, ahead of web's
@@ -218,16 +223,14 @@ export const WORKERS: readonly WorkerSpec[] = [
   {
     role: "engine",
     dir: "apps/engine",
-    // RunnerDomain is retired: defined for one release more, while a repo from before jobs-apart
-    // still binds it, and then declared deleted (runner-domain.ts).
     // EngineReader: the pool of read-only engines that build fetches (engine-reader.ts).
     defines: [
       "EngineDomain",
       "EngineReader",
       "JobDomain",
       "ContainerDomain",
-      "RunnerDomain",
       "BackupDomain",
+      "RestoreDomain",
     ],
     // A scheduled backup names the commit it was taken on (backup-domain.ts).
     version: true,

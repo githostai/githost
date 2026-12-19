@@ -29,6 +29,7 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's webhooks, oldest first (hooks:admin, else 404): at most MAX_HOOKS Webhooks.Val.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "webhooks",
@@ -46,6 +47,7 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     accepts: admin,
     subrequests: 1,
     summary: "One webhook (hooks:admin, else 404). 404 when there's none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "webhooks",
@@ -81,6 +83,7 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the hook's deliveries, newest first (hooks:admin, else 404): ?limit (at most MAX_DELIVERY_PAGE) and ?cursor (a delivery id). Repo.Page of Webhooks.DeliverySummary.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "webhooks",
@@ -90,6 +93,7 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One delivery with its request and response (hooks:admin, else 404): Webhooks.DeliveryVal.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "webhooks",

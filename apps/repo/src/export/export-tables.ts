@@ -40,7 +40,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // Issues: one number sequence for issues, pulls and issue files, the issues and their labels,
+  // Issues: one number sequence for issues and pulls, the issues and their labels,
   // milestones, assignees, mentions, comments, reactions, timeline and prior versions.
   issue_numbers: {},
   issues: {
@@ -327,6 +327,12 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   imports: "imports in flight",
   receives: "pushes in flight",
   pack_jobs: "pack jobs in flight",
+  pack_roots:
+    "reclaim's roots as of its last sync: derived from the roots, and a restored repository seeds its own",
+  pack_roots_base:
+    "the roots object in force: a restored repository stores its own",
+  pack_roots_changed:
+    "changes to roots reclaim hasn't folded in yet: derived, and a restored repository seeds its own",
   pack_job_roots:
     "the roots the last pack job was given, kept for the next: derived, and a restored repository's first job copies its own",
   pack_work: "the pack aspect's marks and cursors: restore arms its own",
@@ -386,7 +392,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   merge_checks:
     "derived: mergeability and code owners, computed again by merge/compute",
   merge_open: "derived: the open pulls by base, rebuilt from pulls and issues",
-  merge_compute: "merge/compute's mark: work in flight",
   merge_attempt: "merge/auto's mark: work in flight",
   merge_sweep:
     "the retention sweep's mark: restore arms it for the versions it restores",

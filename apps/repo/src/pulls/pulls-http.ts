@@ -7,6 +7,7 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import type { Routing } from "@githost/lib/routing";
+import { countItems } from "@githost/lib/row-meter-part";
 import { listVersions } from "@githost/lib/versions";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -35,6 +36,7 @@ import {
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
+import * as MergeReviewers from "../merge/merge-reviewers.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
 import * as MergeArranged from "../merge-queue/merge-arranged.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
@@ -169,6 +171,7 @@ async function pullView(
   const { sql, entity } = access.context;
   const repoId = entity.repoId;
   const number = stored.number;
+  const reviewers = await MergeReviewers.reviewersToShow(access, [number]);
   return {
     pull: MergeQueueOps.pullVal(access, stored),
     reviews: PullsSql.selectReviews(sql, repoId, number, 0, Pulls.VIEW_PAGE),
@@ -189,7 +192,7 @@ async function pullView(
         )
       : null,
     required: PullsChecks.requiredContexts(sql, stored.base.ref),
-    standing: MergeOps.standing(access, number),
+    standing: MergeOps.standing(access, number, reviewers),
   };
 }
 
@@ -241,7 +244,15 @@ async function routePulls(
         : null;
       const status =
         query.status === true
-          ? MergeOps.listedStatus(access, page.items, checks !== null)
+          ? MergeOps.listedStatus(
+              access,
+              page.items,
+              checks !== null,
+              await MergeReviewers.reviewersToShow(
+                access,
+                page.items.map((p) => p.number),
+              ),
+            )
           : null;
       const listed: Issues.List<Pulls.Listed> = {
         ...page,
@@ -438,6 +449,7 @@ async function routePulls(
     }
     case "POST /pulls/:number(\\d+)/reviews": {
       const asked = PullsParse.parseReview(await readBody(request));
+      countItems(asked.comments?.length ?? 0);
       const { acting, teams } = await reviewer(access, number(), asked.event);
       // A pending review tells nobody yet: its mentions are asked when it's submitted. Before
       // the hunks, after which nothing may wait (withHunks).

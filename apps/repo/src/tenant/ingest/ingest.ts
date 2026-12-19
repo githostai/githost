@@ -386,6 +386,11 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly updatedAt: number;
   /** The last push to any ref; null before the first. */
   readonly pushedAt: number | null;
+  /**
+   * The bytes its pushes have stored and not settled, counted from 0 (usage-ops heard). Absent from
+   * an event recorded before Repo sent it.
+   */
+  readonly pushedBytes?: number;
   /** The latest push to a ref that isn't a review ref; null before the first. */
   readonly lastPush: Directory.LastPush | null;
   /** How many refs, leaving out review refs (refs/reviews/*). */
@@ -488,9 +493,9 @@ interface ReviewUpsertEvent extends StreamEventBase {
   readonly added: Reviews.PeopleAdded;
   /**
    * What search finds words in besides the title: the body, then the comments, oldest first, at
-   * most SEARCH_TEXT characters. Absent from an older sender: the title alone is indexed.
+   * most SEARCH_TEXT characters.
    */
-  readonly text?: string;
+  readonly text: string;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
