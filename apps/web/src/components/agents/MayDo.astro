@@ -1,0 +1,42 @@
+---
+/**
+ * "What it may do" on an agent's page (lib/account/may-do.ts): a sentence for each limit it has, and
+ * where whoever made it can do less than it was given, the repositories that lowers. Reading only.
+ *
+ * @example <MayDo may={a.mayDo} narrowed={a.narrowed} repositories="/agents/ines/builder-7?tab=repositories" />
+ */
+import type { MayDo } from "../../lib/account/may-do";
+import type { Narrowed } from "../../lib/account/profile";
+import { repoPath } from "../../lib/format";
+import Time from "../Time.astro";
+
+interface Props {
+  may: MayDo;
+  narrowed: readonly Narrowed[];
+  /** Its Repositories tab, with its role in each; null where the viewer isn't shown them. */
+  repositories: string | null;
+}
+const { may, narrowed, repositories } = Astro.props;
+// What joins the i-th of `n` things to the one before it, in a sentence.
+const join = (i: number, n: number) => (i === 0 ? " " : i === n - 1 ? " and " : ", ");
+---
+{(may !== null || narrowed.length > 0) && (
+  <section aria-labelledby="may-h" class="pf-sec">
+    <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
+      <ul class="sheet sheet-rows may-list">
+        {may !== null && may.map((m) => {
+          const n = m.repos.length + (m.more > 0 ? 1 : 0);
+          return (
+            <li class="item-row may-row">{m.words}{m.repos.map((r, i) => <>{join(i, n)}<a href={repoPath(r)}>{r}</a></>)}{m.more > 0 && `${join(m.repos.length, n)}${m.more} more`}{m.code.map((c, i) => <>{join(i, m.code.length)}<code>{c}</code></>)}{m.on !== null && <> <Time at={m.on} format="date" /></>}{m.roles && <> {repositories !== null ? <a href={repositories}>its repositories</a> : "its repositories"}</>}.</li>
+          );
+        })}
+        {narrowed.map((x) => (
+          <li class="item-row may-row">{x.now === null ? "Has no access to" : `Has only ${x.now} access to`} {x.repo !== null ? <a href={repoPath(x.repo)}>{x.repo}</a> : "a repository you can't see"}. It was given {x.was}, but {x.by} has {x.now ?? "none"} there, and it has the lower of the two.</li>
+        ))}
+      </ul>
+  </section>
+)}
+<style>
+  .may-list { list-style: none; margin: 0; padding: 0; }
+  .may-row { overflow-wrap: anywhere; }
+</style>
