@@ -1816,19 +1816,19 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     [
       "GET",
       "/api/admin/orgs/:org/members",
-      "/api/admin/orgs/acceptance/members?after=hubot",
+      "/api/admin/orgs/acceptance/members?after=1",
       undefined,
     ],
     [
       "GET",
       "/api/admin/orgs/:org/teams",
-      "/api/admin/orgs/acceptance/teams?after=core",
+      "/api/admin/orgs/acceptance/teams?after=1",
       undefined,
     ],
     [
       "GET",
       "/api/admin/orgs/:org/teams/:slug/members",
-      "/api/admin/orgs/acceptance/teams/core/members?after=mona",
+      "/api/admin/orgs/acceptance/teams/core/members?after=1",
       undefined,
     ],
     [

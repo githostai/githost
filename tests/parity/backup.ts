@@ -180,7 +180,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:659",
       check:
         "PUT /api/repos/:r/teams/:slug (a restore's team grants) is for the repository's admins (members:admin); only an organization's repositories have team grants (422); a slug that isn't one is 404.",
-      system: "apps/api/src/admin/admin-orgs.ts:375",
+      system: "apps/api/src/admin/admin-orgs.ts:368",
       anchor: "async function putTeamRepo(",
       status: "different",
       how: "PUT /api/admin/orgs/:org/teams/:slug/repos/:repo. For site administrators alone, as a backup's restore is run (admin/admin-orgs.ts, siteAdmin: 401 signed out, 403 for anyone else, an agent or a token with chosen permissions included). No such repository of the organization's or no such team is 404, a role that isn't one 400. The organization's owners give a team a role through GitHub's PUT /api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo; a repository admin who isn't an owner can't, which is the Tenant's rule. backup.ts carries the grants in grants.json, read through GET /api/v3/repos/:o/:r/teams (apps/api/test/org-people.test.ts; apps/repo/test/tenant-domain.test.ts).",
@@ -339,7 +339,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1656",
       check:
         "PUT /api/admin/orgs/:org/members/:login (a restore's members, without invitations) is for administrators only (403); the role is member or owner (400).",
-      system: "apps/api/src/admin/admin-orgs.ts:417",
+      system: "apps/api/src/admin/admin-orgs.ts:410",
       anchor: 'return badRequest("role must be member or owner");',
       status: "same",
       how: "api's putRestoredMember: siteAdmin() first (401 with no credential; 403 for an agent, a connector, a token or anyone auth doesn't call a site administrator), then the role, member or owner (400), then the org and a person who isn't retired (404). The Tenant writes the member through its new PUT /reach/members/:id/restore, which only api's S(api, admin) opens: added with the role it had, with no invitation (an open one goes), the member's home told in the request; the last owner isn't demoted (409) and only a person is a member (422). test/org-people.test.ts; repo test/tenant-domain.test.ts.",
@@ -355,7 +355,7 @@ export const area: Area = {
       anchor:
         "async function getMembers(call: RestCall, org: string): Promise<Response> {",
       status: "different",
-      how: "GET /api/admin/orgs/:org/members. For site administrators alone, as a backup's restore is run (admin/admin-orgs.ts, siteAdmin: 401 signed out, 403 for anyone else, an agent or a token with chosen permissions included), and the instance's scheduled backup. A page is at most 100, the Tenant's, and links the next; an `after` that names nothing is 422, so a backup never takes a lost place for the end of the list. The organization's members read it through GitHub's GET /api/v3/orgs/:org/members.",
+      how: "GET /api/admin/orgs/:org/members. For site administrators alone, as a backup's restore is run (admin/admin-orgs.ts, siteAdmin: 401 signed out, 403 for anyone else, an agent or a token with chosen permissions included), and the instance's scheduled backup. A page is at most 100, the Tenant's, and links the next by the last row's id, which a rename, a retired agent or a removed member can't lose. The organization's members read it through GitHub's GET /api/v3/orgs/:org/members.",
       owner: "plat-webhooks",
     },
     {
@@ -368,7 +368,7 @@ export const area: Area = {
       anchor:
         "async function getTeams(call: RestCall, org: string): Promise<Response> {",
       status: "different",
-      how: "GET /api/admin/orgs/:org/teams, and …/teams/:slug/members. For site administrators alone, as a backup's restore is run (admin/admin-orgs.ts, siteAdmin: 401 signed out, 403 for anyone else, an agent or a token with chosen permissions included), and the instance's scheduled backup. Paged as the members are, by slug. The organization's members read them through GitHub's GET /api/v3/orgs/:org/teams.",
+      how: "GET /api/admin/orgs/:org/teams, and …/teams/:slug/members. For site administrators alone, as a backup's restore is run (admin/admin-orgs.ts, siteAdmin: 401 signed out, 403 for anyone else, an agent or a token with chosen permissions included), and the instance's scheduled backup. Paged as the members are. The organization's members read them through GitHub's GET /api/v3/orgs/:org/teams.",
       owner: "plat-webhooks",
     },
     {
@@ -377,7 +377,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/orgs.ts:250",
       check:
         "POST /api/orgs/:org/teams is for the organization's owners (manage); the slug is valid (400), not taken (409) and not one of its agents' names (409).",
-      system: "apps/api/src/admin/admin-orgs.ts:324",
+      system: "apps/api/src/admin/admin-orgs.ts:317",
       anchor: 'const slug = teamSlugOf(body["slug"]);',
       status: "different",
       how: "POST /api/admin/orgs/:org/teams. For site administrators alone, as a backup's restore is run (admin/admin-orgs.ts, siteAdmin: 401 signed out, 403 for anyone else, an agent or a token with chosen permissions included). The name is 1 to 100 characters and the slug is required and one the Tenant keeps (400): lowercase letters, digits and dashes. The Tenant refuses a slug another team or one of the organization's agents has (409). Owners make teams through GitHub's POST /api/v3/orgs/:org/teams.",
@@ -389,7 +389,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/orgs.ts:299",
       check:
         "PUT /api/orgs/:org/teams/:slug/members/:login is for the organization's owners (manage); a team that isn't one is 404, someone not a member 422.",
-      system: "apps/api/src/admin/admin-orgs.ts:338",
+      system: "apps/api/src/admin/admin-orgs.ts:331",
       anchor: "async function putTeamMember(",
       status: "different",
       how: "PUT /api/admin/orgs/:org/teams/:slug/members/:login. For site administrators alone, as a backup's restore is run (admin/admin-orgs.ts, siteAdmin: 401 signed out, 403 for anyone else, an agent or a token with chosen permissions included). A slug that isn't a team is 404; someone not the organization's member is 422, as the Tenant says. Owners and the team's maintainers use GitHub's PUT …/memberships/:username.",
