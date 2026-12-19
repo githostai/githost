@@ -51,7 +51,7 @@ const title = environment === undefined ? "All deployments" : environment;
                 </span>
               </th>
               {environment === undefined && <td data-label="Environment" class="small"><a href={environmentPath(name, d.environment)}>{d.environment}</a></td>}
-              <td data-label="Commit" class="small nowrap"><Oid oid={d.sha} href={commitPath(name, d.sha)} /> <span class="ref"><span class="ref-t">{d.ref}</span></span>{d.task !== "deploy" && <span class="muted"> {d.task}</span>}</td>
+              <td data-label="Commit" class="small nowrap"><Oid oid={d.sha} href={commitPath(name, d.sha)} /> {d.ref !== "" && <span class="ref"><span class="ref-t">{d.ref}</span></span>}{d.task !== "deploy" && <span class="muted"> {d.task}</span>}</td>
               <td data-label="Deployed" class="small nowrap"><Who name={d.creator.login} kind={d.creator.kind} size={16} /> <Time at={d.createdAt} /></td>
               <td data-label={servedAt(d) === undefined && webLink(d.logUrl) === undefined ? undefined : "Links"} class="small nowrap">
                 {servedAt(d) !== undefined && <a href={servedAt(d)} rel="nofollow noopener">View deployment<span class="sr-only"> {d.id}</span></a>}

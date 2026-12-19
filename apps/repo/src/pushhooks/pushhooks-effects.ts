@@ -16,7 +16,7 @@
 // An agent a notice is to, or a comment mentions, is asked to look now, as anyone's mention asks, which
 // wakes it when it's asleep (wakesOf). Never the agent that set the hook off, so an agent and a hook
 // don't set each other going, and at most WAKES_PER_HOUR an hour for a hook, so two agents and a hook
-// don't for long. Everyone else hears it at their next pause. No mod is one of the agent's own, so what
+// don't for long; an agent past that is named on the run. Everyone else hears it at their next pause. No mod is one of the agent's own, so what
 // only mods asked for waits until a budget covers the agent (the Inbox's onlyOthers).
 import { isAgentId } from "@githost/directory/read";
 import * as ActsSql from "../acts/acts-sql.ts";
@@ -126,11 +126,14 @@ async function readersOf(
   return new Map([...ids].filter(([, id]) => readers.has(id)));
 }
 
+/** Accounts a hook named, by id, each with the first name it used. */
+type Named = ReadonlyMap<number, string>;
+
 /** Whom each of the comments mentions, by its place in `m.effects` (≤ 2 directory calls; none with no name). */
 async function mentionsIn(
   context: Repo.Context,
   m: EffectsMessage,
-): Promise<ReadonlyMap<number, readonly number[]>> {
+): Promise<ReadonlyMap<number, Named>> {
   const names = new Map(
     m.effects.flatMap((e, i) =>
       e.kind === "comment" ? [[i, RecordOps.mentionsOf(e.body)] as const] : [],
@@ -142,34 +145,61 @@ async function mentionsIn(
   return new Map(
     [...names].map(([i, ns]) => [
       i,
-      [...new Set(ns.flatMap((n) => people.account(n) ?? []))],
+      byId(
+        ns.flatMap((n) => {
+          const id = people.account(n);
+          return id == null ? [] : [[id, n] as const];
+        }),
+      ),
     ]),
   );
+}
+
+/** `named` by id, each with the first name it has there. */
+function byId(named: readonly (readonly [number, string])[]): Named {
+  const out = new Map<number, string>();
+  for (const [id, name] of named) if (!out.has(id)) out.set(id, name);
+  return out;
 }
 
 /**
  * The agents this hook asks to look now: those its notices are to, and the first MAX_REACH each of its
  * comments mentions, in the order it asked, as far as its hour goes. Never the one that set it off.
- * They're counted here, in the transaction that tells them.
+ * They're counted here, in the transaction that tells them, and the run names those past its hour,
+ * which whoever wrote the mod can't see from outside.
  */
 function wakesOf(
   sql: Repo.Context["sql"],
   m: EffectsMessage,
   readers: ReadonlyMap<string, number>,
-  mentions: ReadonlyMap<number, readonly number[]>,
+  mentions: ReadonlyMap<number, Named>,
   now: number,
 ): ReadonlySet<number> {
   const by = m.by === null ? null : ActsSql.select(sql, m.by).accountId;
   const asked = m.effects.flatMap((e, i) =>
     e.kind === "notify"
-      ? e.to.flatMap((l) => readers.get(l.toLowerCase()) ?? [])
-      : (mentions.get(i) ?? []).filter(isAgentId).slice(0, MAX_REACH),
+      ? e.to.flatMap((l) => {
+          const id = readers.get(l.toLowerCase());
+          return id === undefined ? [] : [[id, l] as const];
+        })
+      : [...(mentions.get(i) ?? [])]
+          .filter(([id]) => isAgentId(id))
+          .slice(0, MAX_REACH),
   );
-  const left = WAKES_PER_HOUR - PushHooksSql.wakesLately(sql, m.hook, now);
-  const wakes = [...new Set(asked)]
-    .filter((id) => isAgentId(id) && id !== by)
-    .slice(0, Math.max(0, left));
+  const agents = [...byId(asked)].filter(([id]) => isAgentId(id) && id !== by);
+  const left = Math.max(
+    0,
+    WAKES_PER_HOUR - PushHooksSql.wakesLately(sql, m.hook, now),
+  );
+  const wakes = agents.slice(0, left).map(([id]) => id);
   PushHooksSql.insertWakes(sql, m.hook, m.run, wakes, now);
+  const held = agents.slice(left).map(([, name]) => name);
+  if (held.length > 0)
+    PushHooksSql.headRun(
+      sql,
+      m.run,
+      `didn't wake ${held.join(", ")}: a hook wakes agents at most ${String(WAKES_PER_HOUR)} times an hour`,
+    );
   return new Set(wakes);
 }
 
@@ -256,7 +286,7 @@ async function receiveEffects(
   const { context } = access;
   const { sql } = context;
   let readers: ReadonlyMap<string, number>;
-  let mentions: ReadonlyMap<number, readonly number[]>;
+  let mentions: ReadonlyMap<number, Named>;
   let writers: Writers;
   try {
     readers = await readersOf(context, m);
@@ -300,7 +330,7 @@ async function receiveEffects(
           notify(context, m, i, e, readers, wakes, outbox, now);
         continue;
       }
-      const named = mentions.get(i) ?? [];
+      const named = [...(mentions.get(i)?.keys() ?? [])];
       const got = comment(access, m, e, named, wakes, writers, now);
       if (typeof got === "string")
         PushHooksSql.failRun(sql, m.run, `couldn't comment on ${got}`);
