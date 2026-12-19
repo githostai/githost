@@ -11,6 +11,7 @@
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
+import * as LinkActor from "../link/link-actor.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as BootActor from "./boot-actor.ts";
@@ -30,46 +31,109 @@ function cutOff(
   now: number,
 ): RunnerQueue.QueueSession[] {
   if (context.entity.kind !== "container") return [];
-  const { sql } = context;
   const moved: RunnerQueue.QueueSession[] = [];
-  for (const s of SessionsSql.selectLive(sql)) {
-    if (s.state !== "running" || JobsSql.inFlight(sql, s.id)) continue;
-    const agent = JobsSql.selectAgent(sql, s.id);
-    const cuts = SessionsSql.setCuts(
-      sql,
-      s.id,
-      now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
-    );
-    const wakes = agent !== undefined && cuts < MAX_CUTS;
-    const m = SessionsOps.moveSession(
-      context,
-      s.id,
-      "asleep",
-      now,
-      wakes
-        ? {}
-        : {
-            why:
-              "failed: " +
-              (cuts < MAX_CUTS
-                ? how
-                : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
-          },
-    );
+  for (const s of SessionsSql.selectLive(context.sql)) {
+    if (s.state !== "running" || JobsSql.inFlight(context.sql, s.id)) continue;
+    const m = cut(context, s, how, now);
     if (m !== undefined) moved.push(m);
-    if (!wakes) continue;
-    JobsSql.insertJob(
-      sql,
-      {
-        id: crypto.randomUUID().replace(/-/g, "").slice(0, 16),
-        agentId: s.agentId,
-        spec: { kind: "wake", agent, session: s.id, cut: how },
-      },
-      now,
-    );
-    BootActor.queueAsk(context, now);
   }
   return moved;
 }
 
-export { MAX_CUTS, RAN_WELL_MS, cutOff };
+/**
+ * Its runner says the machine stopped in the middle of the session's turn (`machine-stopped`): a
+ * person's computer shut down under it, its githostd with it, and the new githostd found it so. Asleep,
+ * saying how (`cut`), for the agent's Account to wake it: only that knows what holds the agent (a stop,
+ * a spent budget, a goal done or cleared), and its wake reaches this runner as any other does. The
+ * MAX_CUTS-th in a row is asleep, failed, and not woken. Not found: a 404.
+ *
+ * A computer off for longer than the link's grace had its session put to sleep as lost, before anyone
+ * could know whether a turn was under way. Back now, its githostd says one was: the session was running
+ * after all, and is cut off as any other. How long it had run is no longer known, so that cut counts
+ * toward the row. One that isn't running for any other reason is already settled, and moves no further.
+ */
+function stopped(
+  context: Ctx.Context,
+  id: string,
+  now: number,
+): {
+  readonly found: boolean;
+  readonly moved: RunnerQueue.QueueSession | undefined;
+} {
+  const { sql } = context;
+  const s = SessionsSql.selectSession(sql, id);
+  if (s === undefined) return { found: false, moved: undefined };
+  const lost = s.state === "asleep" && s.why === LinkActor.LOST_WHY;
+  if ((s.state !== "running" && !lost) || JobsSql.inFlight(sql, s.id))
+    return { found: true, moved: undefined };
+  // Its Account hears it run before it hears it cut off: a sleep after a sleep is no move there.
+  if (lost) SessionsOps.moveSession(context, s.id, "running", now);
+  const cuts = SessionsSql.setCuts(
+    sql,
+    s.id,
+    !lost && now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
+  );
+  return {
+    found: true,
+    moved: SessionsOps.moveSession(
+      context,
+      s.id,
+      "asleep",
+      now,
+      cuts < MAX_CUTS
+        ? { cut: MACHINE_STOPPED }
+        : {
+            why: `failed: stopped ${String(cuts)} times in a row while it worked, the last time because ${MACHINE_STOPPED}`,
+          },
+    ),
+  };
+}
+
+/** How a session's machine stopped under it, as its runner says it. */
+const MACHINE_STOPPED = "its machine stopped in the middle of its turn";
+
+/** One running session of a container cut off: asleep, and woken to carry on unless it's been cut MAX_CUTS in a row. */
+function cut(
+  context: Ctx.Context,
+  s: SessionsSql.SessionRow,
+  how: string,
+  now: number,
+): RunnerQueue.QueueSession | undefined {
+  const { sql } = context;
+  const agent = JobsSql.selectAgent(sql, s.id);
+  const cuts = SessionsSql.setCuts(
+    sql,
+    s.id,
+    now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
+  );
+  const wakes = agent !== undefined && cuts < MAX_CUTS;
+  const m = SessionsOps.moveSession(
+    context,
+    s.id,
+    "asleep",
+    now,
+    wakes
+      ? {}
+      : {
+          why:
+            "failed: " +
+            (cuts < MAX_CUTS
+              ? how
+              : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
+        },
+  );
+  if (!wakes) return m;
+  JobsSql.insertJob(
+    sql,
+    {
+      id: crypto.randomUUID().replace(/-/g, "").slice(0, 16),
+      agentId: s.agentId,
+      spec: { kind: "wake", agent, session: s.id, cut: how },
+    },
+    now,
+  );
+  BootActor.queueAsk(context, now);
+  return m;
+}
+
+export { MACHINE_STOPPED, MAX_CUTS, RAN_WELL_MS, cutOff, stopped };

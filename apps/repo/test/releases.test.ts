@@ -150,6 +150,7 @@ function fakes(
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => undefined,
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async () => undefined,
         release: async () => undefined,
@@ -703,6 +704,39 @@ describe("releases", () => {
     expect(tags(rest)).toEqual(["v1"]);
   });
 
+  it("lists a full page of releases, each with its assets", async () => {
+    const stub = await repo(nextRepo++, fakes(new Map()));
+    await as(stub, OWNER, "POST", "/releases", { tag: "v1" });
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 100) " +
+            "INSERT INTO releases (repo_id, tag, target, author_id, created_at, published_at) " +
+            "SELECT repo_id, 'v' || i, target, author_id, created_at, published_at FROM releases, n WHERE release_id = 1",
+        );
+        sql.exec(
+          "INSERT INTO release_assets (repo_id, release_id, name, content_type, bytes, state, uploader_id, created_at, updated_at) " +
+            "SELECT repo_id, release_id, 'app.zip', 'application/zip', 1, 'uploaded', author_id, created_at, created_at FROM releases",
+        );
+      },
+    );
+    const page = await as(stub, OWNER, "GET", "/releases?limit=100");
+    expect(page.status).toBe(200);
+    expect(
+      (page.body as Releases.List).items.map((r) => [
+        r.tag,
+        r.assets.map((a) => a.name),
+      ]),
+    ).toEqual(
+      Array.from({ length: 100 }, (_, i) => [
+        "v" + String(100 - i),
+        ["app.zip"],
+      ]),
+    );
+  });
+
   it("answers a tags page's published releases in one read, never a draft, and at most 100 tags", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]));
     const stub = await repo(nextRepo++, f);
@@ -1015,6 +1049,50 @@ describe("releases", () => {
     await drainDeletes(stub);
     expect(await env.packs.head(keyOf(two))).toBeNull();
     expect(await queuedDeletes(stub)).toEqual([]);
+  });
+
+  it("deletes assets with an edit, in one settle, and only the release's own", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    for (const tag of ["v1", "v2"])
+      await as(stub, OWNER, "POST", "/releases", { tag });
+    const upload = async (id: number, name: string): Promise<number> => {
+      const res = await service(
+        OWNER,
+        "POST",
+        `/repos/${String(repoId)}/releases/${String(id)}/assets?name=${name}`,
+        {
+          body: new TextEncoder().encode(name),
+          headers: {
+            "Content-Type": "text/plain",
+            "Content-Length": String(name.length),
+          },
+        },
+      );
+      expect(res.status).toBe(201);
+      return (await res.json<Releases.AssetVal>()).assetId;
+    };
+    const one = await upload(1, "one.txt");
+    const two = await upload(1, "two.txt");
+    const kept = await upload(1, "kept.txt");
+    const other = await upload(2, "other.txt");
+    const edit = (removeAssets: unknown): Promise<Answer> =>
+      as(stub, OWNER, "PATCH", "/releases/1", { name: "One", removeAssets });
+    expect((await edit("1")).status).toBe(400);
+    expect((await edit(Array(101).fill(one))).status).toBe(422);
+    const after = release(await edit([one, two, two, other, 9999]));
+    expect(after.name).toBe("One");
+    expect(after.assets.map((a) => a.assetId)).toEqual([kept]);
+    expect(
+      release(await as(stub, OWNER, "GET", "/releases/2")).assets,
+    ).toHaveLength(1);
+    expect(await queuedDeletes(stub)).toEqual([
+      [one, two].map((id) => `releases/${String(repoId)}/${String(id)}`),
+    ]);
+    // Asked again, there's nothing more to do.
+    expect((await edit([one])).status).toBe(200);
+    expect(await queuedDeletes(stub)).toHaveLength(1);
   });
 
   it("frees a failed upload's name at once, and removes an upload left unfinished once it's stale", async () => {

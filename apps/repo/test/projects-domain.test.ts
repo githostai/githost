@@ -14,13 +14,14 @@ import {
 import { reads } from "@githost/directory/d1";
 import type * as Audit from "@githost/lib/audit";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
-import type * as Projects from "../src/projects/projects.ts";
+import * as Projects from "../src/projects/projects.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
+import migration0018 from "../migrations/projects/0018-item-states.sql";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { declared, rowsOf } from "./rows-of.ts";
@@ -123,6 +124,7 @@ async function join(orgId: number, accountId: number): Promise<void> {
 let names = 0;
 async function makeRepo(
   ownerId: number,
+  visibility: "private" | "public" = "private",
 ): Promise<{ id: number; name: string }> {
   const name = "proj-" + String(names++);
   const token = await testSeal({
@@ -140,7 +142,7 @@ async function makeRepo(
       body: JSON.stringify({
         owner: { id: ownerId },
         name,
-        visibility: "private",
+        visibility,
       }),
     }),
     env,
@@ -2156,6 +2158,150 @@ describe("its items follow their issues", () => {
     expect((await members(repo.id)).some((m) => m.number === four)).toBe(false);
   });
 
+  it("closes an issue when a person sets its Status to Done and the workflow is on, only as they may close it there", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Auto-close");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER, "public");
+    const R = repoOf(repo.id);
+    const issue = async () => {
+      const { number } = await ok(
+        call<{ number: number }>(R, owner, "POST", "/issues", {
+          title: "Ship it",
+          body: "",
+        }),
+      );
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/items", {
+          repoId: repo.id,
+          owner: "p4801",
+          repo: repo.name,
+          number,
+        }),
+      );
+      return { number, itemId: item.itemId };
+    };
+    const { fields, workflows } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id;
+    const set = (token: string, itemId: number, name: string) =>
+      ok(
+        call<Projects.ChangedItem>(
+          P,
+          token,
+          "PATCH",
+          "/items/" + String(itemId),
+          {
+            values: [
+              { fieldId: status?.fieldId, value: { optionId: option(name) } },
+            ],
+          },
+        ),
+      );
+    const read = (number: number) =>
+      ok(
+        call<{
+          state: string;
+          stateReason: string | null;
+          closedBy: { accountId: number } | null;
+        }>(R, owner, "GET", "/issues/" + String(number)),
+      );
+    const statusNow = async (itemId: number) => {
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "GET", "/items/" + String(itemId)),
+      );
+      const v = item.values.find((x) => x.fieldId === status?.fieldId);
+      return v?.kind === "option" ? v.optionId : null;
+    };
+
+    // Off until an admin turns it on.
+    const auto = workflows.find((w) => w.kind === "issue_auto_close");
+    expect(auto).toMatchObject({ enabled: false, optionId: option("Done") });
+    const a = await issue();
+    expect((await set(owner, a.itemId, "Done")).autoClose).toBeNull();
+    expect((await read(a.number)).state).toBe("open");
+
+    const turn = (number: number, patch: object) =>
+      ok(call(P, owner, "PATCH", "/workflows/" + String(number), patch));
+    await turn(auto?.number ?? 0, { enabled: true });
+    // Set again to what it was, nothing changed; another Status closes nothing.
+    expect((await set(owner, a.itemId, "Done")).autoClose).toBeNull();
+    expect((await set(owner, a.itemId, "Todo")).autoClose).toBeNull();
+    expect((await read(a.number)).state).toBe("open");
+    expect((await set(owner, a.itemId, "Done")).autoClose).toBe("closed");
+    expect(await read(a.number)).toMatchObject({
+      state: "closed",
+      stateReason: "completed",
+      closedBy: { accountId: OWNER },
+    });
+
+    // Someone who writes the Project, and only reads the repository.
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: STRANGER, login: "p4803", type: "User", role: "write" },
+        ],
+      }),
+    );
+    const b = await issue();
+    expect((await set(stranger, b.itemId, "Done")).autoClose).toBe("refused");
+    expect((await read(b.number)).state).toBe("open");
+    expect(await statusNow(b.itemId)).toBe(option("Done"));
+
+    // Nor can they read this one: the answer says nothing of it, and it stays open.
+    const hidden = await makeRepo(OWNER);
+    const secret = await ok(
+      call<{ number: number }>(repoOf(hidden.id), owner, "POST", "/issues", {
+        title: "Not yours to see",
+        body: "",
+      }),
+    );
+    const { item: unseen } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: hidden.id,
+        owner: "p4801",
+        repo: hidden.name,
+        number: secret.number,
+      }),
+    );
+    const answer = await set(stranger, unseen.itemId, "Done");
+    expect(answer.autoClose).toBeNull();
+    expect(JSON.stringify(answer)).not.toContain("Not yours to see");
+    expect(await statusNow(unseen.itemId)).toBe(option("Done"));
+    expect(
+      await ok(
+        call<{ state: string }>(
+          repoOf(hidden.id),
+          owner,
+          "GET",
+          "/issues/" + String(secret.number),
+        ),
+      ),
+    ).toMatchObject({ state: "open" });
+
+    // A workflow's own Status closes nothing: here, what adding an item sets.
+    const added = workflows.find((w) => w.kind === "item_added");
+    await turn(added?.number ?? 0, {
+      enabled: true,
+      optionId: option("Done"),
+    });
+    const c = await issue();
+    expect(await statusNow(c.itemId)).toBe(option("Done"));
+    expect((await read(c.number)).state).toBe("open");
+
+    // Closed at another Status, the issue's close doesn't move it on to Done.
+    await turn(auto?.number ?? 0, { optionId: option("In Progress") });
+    expect((await set(owner, c.itemId, "In Progress")).autoClose).toBe(
+      "closed",
+    );
+    await runDurableObjectAlarm(R);
+    expect(await statusNow(c.itemId)).toBe(option("In Progress"));
+  });
+
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Follow");
@@ -2651,6 +2797,301 @@ describe("its items follow their issues", () => {
     expect(at120.read).toBeLessThanOrEqual(at60.read);
   });
 
+  it("draws a board in its own order from its columns, as it draws one from every item", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "A long board");
+    const P = projectOf(p.id);
+    const { view, fields } = await ok(
+      call<Projects.Grid>(P, owner, "GET", "/views/1/grid?layout=board"),
+    );
+    expect(view.number).toBe(1);
+    const status = fields.find((f) => f.name === "Status");
+    const [todo, doing, done] = status?.options ?? [];
+    if (
+      status === undefined ||
+      todo === undefined ||
+      doing === undefined ||
+      done === undefined
+    )
+      throw new Error("no Status");
+    const { field: sprint } = await ok(
+      call<{ field: Projects.FieldVal }>(P, owner, "POST", "/fields", {
+        name: "Sprint",
+        dataType: "ITERATION",
+        iteration: {
+          startDate: "2020-01-06",
+          duration: 7,
+          iterations: [
+            { title: "Long ago", startDate: "2020-01-06", duration: 7 },
+            { title: "Ahead", startDate: "2099-01-05", duration: 7 },
+          ],
+        },
+      }),
+    );
+    const its = await runInDurableObject(P, (_o, state: DurableObjectState) =>
+      state.storage.sql
+        .exec<{ iteration_id: string }>(
+          "SELECT iteration_id FROM field_iterations WHERE field_id = ? ORDER BY start_date",
+          sprint.fieldId,
+        )
+        .toArray()
+        .map((r) => r.iteration_id),
+    );
+    const [old, ahead] = its;
+    const add = (n: number) =>
+      runInDurableObject(P, (_o, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        ProjectsSql.takeItemIds(sql, n).forEach((id, i) => {
+          ProjectsSql.insertItem(
+            sql,
+            id,
+            {
+              type: "DraftIssue",
+              draft: { title: "Card " + String(id), body: "", assignees: [] },
+            },
+            { id: OWNER, login: "p4801", type: "User" },
+            i,
+          );
+          const option = [undefined, todo, doing, done, todo][i % 5];
+          if (option !== undefined)
+            ProjectsSql.setValue(
+              sql,
+              id,
+              status.fieldId,
+              { kind: "option", text: option.id },
+              i,
+            );
+          const it = [undefined, old, ahead][i % 3];
+          if (it !== undefined)
+            ProjectsSql.setValue(
+              sql,
+              id,
+              sprint.fieldId,
+              { kind: "iteration", text: it },
+              i,
+            );
+          if (i % 7 === 6) ProjectsSql.setArchived(sql, id, i, i);
+        });
+        // Some moved, so the order isn't the ids'.
+        const all = ProjectsSql.selectLiveItems(sql).map((i) => i.itemId);
+        for (let i = 0; i < 20; i++)
+          ProjectsSql.moveItem(
+            sql,
+            all[(i * 13) % all.length] ?? 0,
+            all[(i * 29 + 5) % all.length],
+          );
+        while (ProjectsSql.openValuesPending(sql))
+          ProjectsSql.fillOpenValues(sql);
+      });
+    await add(150);
+    const mark = (state: "filled" | "filling") =>
+      runInDurableObject(P, (_o, s: DurableObjectState) => {
+        s.storage.sql.exec("UPDATE open_fields SET state = ?", state);
+      });
+    type Cell = Projects.GridCell;
+    /** The board whole, every cell paged to its end, and its first page without its cursors. */
+    const whole = async (query: string, token = owner) => {
+      const at = "/views/1/grid?layout=board&perCell=7" + query;
+      const first = await ok(call<Projects.Grid>(P, token, "GET", at));
+      const cells: Record<string, number[]> = {};
+      for (const c of first.groups[0]?.cells ?? []) {
+        const ids = c.rows.map((r) => r.itemId);
+        let after = c.after;
+        while (after !== null) {
+          const next: Projects.Grid = await ok(
+            call<Projects.Grid>(
+              P,
+              token,
+              "GET",
+              at +
+                `&group=all&column=${encodeURIComponent(c.column)}&after=${encodeURIComponent(after)}`,
+            ),
+          );
+          expect(next.total).toBe(first.total);
+          expect(next.columns).toEqual(first.columns);
+          expect(next.groups.length).toBe(1);
+          const cell: Cell | undefined = next.groups[0]?.cells[0];
+          expect(cell?.column).toBe(c.column);
+          expect(cell?.count).toBe(c.count);
+          ids.push(...(cell?.rows ?? []).map((r) => r.itemId));
+          after = cell?.after ?? null;
+        }
+        expect(ids.length).toBe(c.count);
+        cells[c.column] = ids;
+      }
+      return {
+        cells,
+        first: {
+          ...first,
+          groups: first.groups.map((g) => ({
+            ...g,
+            cells: g.cells.map((c) => ({ ...c, after: c.after !== null })),
+          })),
+        },
+      };
+    };
+    const same = async (query: string) => {
+      await mark("filling");
+      const fromAll = await whole(query);
+      await mark("filled");
+      const fromColumns = await whole(query);
+      expect(fromColumns).toEqual(fromAll);
+      return fromColumns;
+    };
+    await same("");
+    const sprints = await same("&verticalGroupBy=" + String(sprint.fieldId));
+    expect(sprints.first.columns.map((c) => c.name)).toEqual([
+      "No Sprint",
+      "Long ago",
+      "Ahead",
+    ]);
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE views SET columns = ?",
+        JSON.stringify({ limits: { [todo.id]: 3 }, hidden: [done.id] }),
+      );
+      ProjectsSql.forget(state.storage.sql);
+    });
+    const hiding = await same("");
+    expect(hiding.first.columns.find((c) => c.key === done.id)?.hidden).toBe(
+      true,
+    );
+
+    // An option removed: its items are under No Status at once, before its values are cleared.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      ProjectsSql.setOptions(state.storage.sql, status.fieldId, [todo, done]);
+      expect(ProjectsSql.openValuesPending(state.storage.sql)).toBe(true);
+    });
+    const going = await same("");
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      while (ProjectsSql.openValuesPending(state.storage.sql))
+        ProjectsSql.fillOpenValues(state.storage.sql);
+    });
+    expect((await same("")).cells).toEqual(going.cells);
+
+    // The same rows however many items, read cold.
+    const cold = (query: string) =>
+      rowsOf(P, async () => {
+        await runInDurableObject(P, (_o, state: DurableObjectState) => {
+          ProjectsSql.forget(state.storage.sql);
+        });
+        await ok(
+          call(P, owner, "GET", "/views/1/grid?layout=board&perCell=7" + query),
+        );
+      });
+    const before = await cold("");
+    await add(300);
+    const after = await cold("");
+    // Two columns of 7 and the third's 1: each row shown may hold one more value than the last time.
+    expect(after.read).toBeLessThanOrEqual(before.read + 2 * 15);
+  });
+
+  it("shows an item its caller can't read under No Status, never its column or its count", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Partly seen");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "PATCH", "/", { public: true }));
+    const { fields } = await ok(
+      call<Projects.Grid>(P, owner, "GET", "/views/1/grid?layout=board"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const done = status?.options.at(-1);
+    if (status === undefined || done === undefined)
+      throw new Error("no Status");
+    const repo = await makeRepo(OWNER);
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Private",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        owner: "p4801",
+        repo: repo.name,
+        repoId: repo.id,
+        number,
+      }),
+    );
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      ProjectsSql.setValue(
+        sql,
+        item.itemId,
+        status.fieldId,
+        { kind: "option", text: done.id },
+        1,
+      );
+      while (ProjectsSql.openValuesPending(sql))
+        ProjectsSql.fillOpenValues(sql);
+    });
+    const counts = async (token: string) =>
+      Object.fromEntries(
+        (
+          await ok(
+            call<Projects.Grid>(P, token, "GET", "/views/1/grid?layout=board"),
+          )
+        ).columns
+          .filter((c) => c.count > 0)
+          .map((c) => [c.key, c.count]),
+      );
+    expect(await counts(owner)).toEqual({ [done.id]: 1 });
+    expect(await counts(await sealOf(STRANGER))).toEqual({ none: 1 });
+  });
+
+  it("goes on from a column's cursor with what its caller can still read, once they lose a repository", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Seen, then not");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "PATCH", "/", { public: true }));
+    const repo = await makeRepo(OWNER);
+    const show = async (visibility: "public" | "private") => {
+      await ok(call(repoOf(repo.id), owner, "PATCH", "/", { visibility }));
+      // Its owner's Tenant says who reads it, once the repository's alarm has told it.
+      for (let i = 0; i < 4; i++)
+        if (!(await runDurableObjectAlarm(repoOf(repo.id)))) break;
+    };
+    await show("public");
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Not for strangers",
+        body: "",
+      }),
+    );
+    for (const title of ["First", "Second"])
+      await ok(call(P, owner, "POST", "/drafts", { title, body: "" }));
+    await ok(
+      call(P, owner, "POST", "/items", {
+        owner: "p4801",
+        repo: repo.name,
+        repoId: repo.id,
+        number,
+      }),
+    );
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      while (ProjectsSql.openValuesPending(state.storage.sql))
+        ProjectsSql.fillOpenValues(state.storage.sql);
+    });
+    const at = "/views/1/grid?layout=board&perCell=2";
+    const read = async (query: string) =>
+      (
+        await ok(
+          call<Projects.Grid>(P, await sealOf(STRANGER), "GET", at + query),
+        )
+      ).groups[0]?.cells.find((c) => c.column === "none");
+    const first = await read("");
+    expect(first?.rows.length).toBe(2);
+    // An item's place, so it was the columns that answered.
+    expect(Projects.parseItemCursor(first?.after ?? "")).not.toBeNull();
+    const more =
+      "&group=all&column=none&after=" + encodeURIComponent(first?.after ?? "");
+    expect(JSON.stringify(await read(more))).toContain("Not for strangers");
+    await show("private");
+    const hidden = await read(more);
+    expect([hidden?.rows.length, hidden?.after]).toEqual([1, null]);
+    expect(JSON.stringify(hidden)).not.toContain("Not for strangers");
+  });
+
   it("says past 10,000 open items that it can't filter yet, still pages in order, and pauses auto-archive", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Too many");
@@ -2705,6 +3146,31 @@ describe("its items follow their issues", () => {
       ),
     );
     expect(table.total).toBe(open);
+    // A board by Status too, once its columns are filled; with a filter it's refused as a table is.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      while (ProjectsSql.openValuesPending(state.storage.sql))
+        ProjectsSql.fillOpenValues(state.storage.sql);
+    });
+    const board = await ok(
+      call<Projects.Grid>(
+        P,
+        owner,
+        "GET",
+        "/views/1/grid?layout=board&perCell=5",
+      ),
+    );
+    expect([board.total, board.columns[0]?.count]).toEqual([open, open]);
+    expect(board.groups[0]?.cells[0]?.rows.length).toBe(5);
+    expect(
+      (
+        await call(
+          P,
+          owner,
+          "GET",
+          "/views/1/grid?layout=board&filter=" + encodeURIComponent("Item"),
+        )
+      ).status,
+    ).toBe(422);
     expect(await paused()).toContain("10,001 open items");
   });
 
@@ -3398,6 +3864,223 @@ describe("its items follow their issues", () => {
     expect(after[1]).toMatchObject({ body: "The draft's own text" });
   });
 
+  it("draws GitHub's burn-up from each item's kept history: added, closed, reopened, deleted, filtered, and the past seeded", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Burn up");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const issue = async (title: string) =>
+      (
+        await ok(
+          call<{ number: number }>(R, owner, "POST", "/issues", {
+            title,
+            body: "",
+          }),
+        )
+      ).number;
+    const add = async (number: number) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        )
+      ).item.itemId;
+    const told = async (number: number, change: Record<string, unknown>) => {
+      await ok(call(R, owner, "PATCH", "/issues/" + String(number), change));
+      await runDurableObjectAlarm(R);
+    };
+    const [na, nb, nc] = [await issue("A"), await issue("B"), await issue("C")];
+    const [a, b, c] = [await add(na), await add(nb), await add(nc)];
+    await ok(call(P, owner, "POST", "/drafts", { title: "D" }));
+    await told(na, { state: "closed" });
+    await told(nb, { state: "closed", stateReason: "not_planned" });
+    // A change that isn't one of state keeps no row.
+    await told(nc, { title: "C, renamed" });
+
+    const read = (q = "") =>
+      ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup" + q));
+    const today = await read();
+    expect([today.range, today.step, today.points.length]).toEqual([
+      "2w",
+      "day",
+      15,
+    ]);
+    expect(today.points.at(-1)).toMatchObject({
+      at: today.to,
+      open: 2,
+      completed: 1,
+      notPlanned: 1,
+      closed: 0,
+    });
+    expect([today.historyFrom, today.cut, today.total, today.unread]).toEqual([
+      null,
+      null,
+      4,
+      0,
+    ]);
+    const rowsOfItem = (itemId: number) =>
+      runInDurableObject(P, (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ state: string; was: string | null }>(
+            "SELECT state, was FROM item_states WHERE item_id = ? ORDER BY at",
+            itemId,
+          )
+          .toArray(),
+      );
+    expect(await rowsOfItem(a)).toEqual([
+      { state: "open", was: null },
+      { state: "completed", was: "open" },
+    ]);
+    expect(await rowsOfItem(c)).toEqual([{ state: "open", was: null }]);
+
+    // Spread over days: all added ten days ago, A completed five days ago, B not planned two.
+    const DAY = 86_400_000;
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      sql.exec(
+        "UPDATE item_states SET at = at - ? WHERE was IS NULL",
+        10 * DAY,
+      );
+      sql.exec(
+        "UPDATE item_states SET at = at - ? WHERE item_id = ? AND was IS NOT NULL",
+        5 * DAY,
+        a,
+      );
+      sql.exec(
+        "UPDATE item_states SET at = at - ? WHERE item_id = ? AND was IS NOT NULL",
+        2 * DAY,
+        b,
+      );
+    });
+    const spread = await read();
+    const day = (ago: number) => {
+      const point = spread.points[14 - ago];
+      return point === undefined
+        ? undefined
+        : [point.open, point.completed, point.notPlanned, point.closed];
+    };
+    expect(day(11)).toEqual([0, 0, 0, 0]);
+    expect(day(10)).toEqual([4, 0, 0, 0]);
+    expect(day(6)).toEqual([4, 0, 0, 0]);
+    expect(day(5)).toEqual([3, 1, 0, 0]);
+    expect(day(2)).toEqual([2, 1, 1, 0]);
+    expect(day(0)).toEqual([2, 1, 1, 0]);
+
+    // A filter like a view's, on what the items are now: the draft left out.
+    const issues = await read("?filter=is%3Aissue");
+    expect(issues.total).toBe(3);
+    expect(issues.points.at(-1)).toMatchObject({ open: 1 });
+    expect(issues.points[4]).toMatchObject({ open: 3 });
+
+    // Reopened, A's change is kept with the state it left; deleted, C and its history go.
+    await told(na, { state: "open" });
+    expect((await rowsOfItem(a)).map((r) => [r.state, r.was])).toEqual([
+      ["open", null],
+      ["completed", "open"],
+      ["open", "completed"],
+    ]);
+    await ok(call(P, owner, "DELETE", "/items/" + String(c)));
+    expect(await rowsOfItem(c)).toEqual([]);
+    const after = await read();
+    expect(after.points.at(-1)).toMatchObject({
+      open: 2,
+      completed: 0,
+      notPlanned: 1,
+    });
+    expect(after.points[9]).toMatchObject({ open: 2, completed: 1 });
+
+    // Everything: from the oldest item's add. A range it doesn't know is refused.
+    expect((await read("?range=max")).points.at(-1)).toMatchObject({ open: 2 });
+    expect(
+      (await call(P, owner, "GET", "/insights/burnup?range=1y")).status,
+    ).toBe(400);
+
+    // Its rows stay within what the route declares, warm.
+    const used = await rowsOf(P, () => read("?range=3m"));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/insights/burnup").read,
+    );
+    expect(used.written).toBe(0);
+
+    // A Project from before its history was kept: migration 0018 marks it, and its alarms seed each
+    // item's past. Until they have, the chart says it's being read, and draws nothing.
+    const before = () =>
+      runInDurableObject(P, (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        sql.exec("DELETE FROM item_states");
+        sql.exec(
+          migration0018.split(";").find((q) => q.includes("UPDATE project")) ??
+            "",
+        );
+      });
+    await before();
+    const early = await read();
+    expect([early.reading, early.points]).toEqual([true, []]);
+    await runDurableObjectAlarm(P);
+    const seeded = await read();
+    expect(seeded.reading).toBe(false);
+    expect(seeded.historyFrom).not.toBeNull();
+    expect(seeded.points.at(-1)).toMatchObject({ open: 2, notPlanned: 1 });
+    const statesOf = async (itemId: number) =>
+      (await rowsOfItem(itemId)).map((r) => [r.state, r.was]);
+    expect(await statesOf(a)).toEqual([["open", null]]);
+    expect(await statesOf(b)).toEqual([
+      ["open", null],
+      ["not_planned", "open"],
+    ]);
+    // One that changes before its page comes keeps its past, and isn't seeded twice.
+    await before();
+    await told(na, { state: "closed" });
+    await runDurableObjectAlarm(P);
+    expect(await statesOf(a)).toEqual([
+      ["open", null],
+      ["completed", "open"],
+    ]);
+    expect((await read()).points.at(-1)).toMatchObject({
+      open: 1,
+      completed: 1,
+      notPlanned: 1,
+    });
+  });
+
+  it("seeds a large Project's past a page at a time, each item once", async () => {
+    const p = await makeProject(OWNER, "p4801", OWNER, "Large past");
+    const left = await runInDurableObject(
+      projectOf(p.id),
+      (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100) " +
+            "INSERT INTO items (item_id, content_type, facts, title, position, creator, created_at, updated_at) " +
+            "SELECT i, 'DraftIssue', '{\"title\":\"d\",\"body\":\"\"}', 'd', i, '{}', i, i FROM n",
+        );
+        sql.exec("UPDATE project SET states_after = 0");
+        const pages: [number, boolean][] = [];
+        for (let k = 0; k < 4; k++) {
+          ProjectsSql.fillItemStates(sql);
+          pages.push([
+            sql
+              .exec<{ n: number }>("SELECT count(*) AS n FROM item_states")
+              .one().n,
+            ProjectsSql.itemStatesPending(sql),
+          ]);
+        }
+        return pages;
+      },
+    );
+    expect(left).toEqual([
+      [500, true],
+      [1000, true],
+      [1100, false],
+      [1100, false],
+    ]);
+  });
+
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Insights");
@@ -3589,12 +4272,13 @@ describe("its items follow their issues", () => {
         "/workflows",
       ),
     );
-    // GitHub's defaults: closed and merged set Done; the rest are off.
+    // GitHub's defaults: closed and merged set Done; the rest, auto-close among them, are off.
     expect(listed.workflows.map((w) => [w.number, w.name, w.enabled])).toEqual([
       [1, "Item added to project", false],
       [2, "Item reopened", false],
       [3, "Item closed", true],
       [4, "Pull request merged", true],
+      [5, "Auto-close issue", false],
     ]);
     const status = listed.fields.find((f) => f.name === "Status");
     const option = (name: string) =>
@@ -3625,6 +4309,7 @@ describe("its items follow their issues", () => {
       true,
       false,
       true,
+      false,
     ]);
     const refused = await call(
       projectOf(p.id),

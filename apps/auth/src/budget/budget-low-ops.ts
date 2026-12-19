@@ -46,7 +46,10 @@ function noteSpent(
   context: Account.Context,
   books: Ledger.Books,
   by:
-    | { readonly entry: Ledger.Entry; readonly chain: readonly number[] }
+    | {
+        readonly entry: Pick<Ledger.Entry, "goal" | "agentId">;
+        readonly chain: readonly number[];
+      }
     | undefined,
 ): void {
   if (BudgetOps.isHalted(context)) return;

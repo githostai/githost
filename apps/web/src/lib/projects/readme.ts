@@ -6,7 +6,8 @@
 
 import { Marked } from "marked";
 
-const escape = (s: string): string =>
+/** Text as HTML shows it, in an element or a quoted attribute. */
+export const escape = (s: string): string =>
   s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
