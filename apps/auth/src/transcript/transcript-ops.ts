@@ -84,6 +84,8 @@ function charEnd(bytes: Uint8Array): number {
   return back + 1 >= need ? i : lead;
 }
 
+const NEWLINE = 10;
+
 /** A byte offset from the query: a whole number, `fallback` when absent. */
 function offsetOf(
   params: URLSearchParams,
@@ -350,7 +352,8 @@ async function requireReader(
 
 /**
  * GET /transcripts/:session?from=: a page, the part holding `from` read from there (1). Before
- * what's still kept, from the first kept byte; at the end, empty.
+ * what's still kept, from the first kept byte; at the end, empty. `latest=1` in its place: from the
+ * first whole line in the last PAGE_BYTES, so a reader reaches the newest words of a long one in one read.
  */
 async function readTranscript(
   access: Account.ContextAccess,
@@ -361,7 +364,11 @@ async function readTranscript(
   const { context } = access;
   const ref = { accountId: context.entity.accountId, session };
   const t = transcriptOf(context, session);
-  const from = Math.max(offsetOf(params, "from", 0), t.keptFrom);
+  const latest = params.get("latest") === "1";
+  const from = Math.max(
+    latest ? t.bytes - Transcript.PAGE_BYTES : offsetOf(params, "from", 0),
+    t.keptFrom,
+  );
   const final = t.finalAt !== null;
   const part = TranscriptSql.selectPartAt(context.sql, ref, from);
   if (part === undefined) return { from, text: "", next: null, final };
@@ -394,8 +401,14 @@ async function readTranscript(
   // A cut inside the part ends before a character, never inside one.
   const kept = asked < partEnd ? charEnd(bytes) : bytes.length;
   const end = object === null ? asked : at + kept;
-  const text = new TextDecoder().decode(bytes.subarray(0, kept));
-  return { from: at, text, next: end < t.bytes ? end : null, final };
+  // The last PAGE_BYTES start anywhere in a line: what's left of it is dropped, all of this read when
+  // the line runs past it. What's kept starts at a line's start already.
+  const skip =
+    latest && at > t.keptFrom
+      ? bytes.subarray(0, kept).indexOf(NEWLINE) + 1 || kept
+      : 0;
+  const text = new TextDecoder().decode(bytes.subarray(skip, kept));
+  return { from: at + skip, text, next: end < t.bytes ? end : null, final };
 }
 
 // ---- Retention
