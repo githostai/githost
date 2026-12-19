@@ -475,6 +475,40 @@ async function getTranscript(
   return response.json<Session.TranscriptPage>();
 }
 
+/** `GET /transcripts/rescan`: where the agent's rescan of its stored transcripts stands; null for none. */
+async function getTranscriptsRescan(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Session.TranscriptRescanState | null> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/transcripts/rescan",
+    null,
+  );
+  return response.json<Session.TranscriptRescanState | null>();
+}
+
+/**
+ * `POST /transcripts/rescan`: start a rescan of the agent's stored transcripts for githost
+ * credentials (api, for a site administrator), or where the one it has stands.
+ */
+async function rescanTranscripts(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.TranscriptRescanBody,
+): Promise<Session.TranscriptRescanState> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/transcripts/rescan",
+    { json: body },
+  );
+  return response.json<Session.TranscriptRescanState>();
+}
+
 /** `PUT /transcripts/:session`: where a transcript part starts (its runner). */
 async function checkTranscript(
   access: Client.AccountAccess,
@@ -724,6 +758,8 @@ export {
   getUsageGoals,
   getUsageDays,
   getTranscript,
+  rescanTranscripts,
+  getTranscriptsRescan,
   checkTranscript,
   appendTranscript,
 };
