@@ -2370,19 +2370,6 @@ function inProjectFolder(
   return false;
 }
 
-/**
- * Whether every one of `paths` is Markdown in an issue folder the record knows: a commit of only
- * those changes no code (Refs.Write.standsFor).
- */
-function changesNoCode(sql: SqlStorage, paths: readonly string[]): boolean {
-  const folder = issuesFolderOf(sql);
-  return (
-    folder !== null &&
-    folder !== "" &&
-    paths.every((p) => p.endsWith(".md") && inProjectFolder(sql, p, folder))
-  );
-}
-
 /** GET /record/board: 404 for a project the record doesn't have. */
 function board(
   access: Repo.ContextAccess,
@@ -2516,7 +2503,6 @@ export {
   settle,
   inProjectFolder,
   keepsIssueFiles,
-  changesNoCode,
   issueKeysOf,
   assigneesOf,
   frontOf,

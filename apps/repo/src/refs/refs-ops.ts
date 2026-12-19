@@ -262,13 +262,11 @@ function applyRefs(
       // Its own row of open work (overlaps, §5): rewritten, dropped, or the sweep armed.
       OverlapsOps.refMoved(access, write, c, now);
     }
-    // The default branch moved (not created or deleted): what it gained may close issues. An issue or
-    // a comment githost wrote closes nothing by its words: its writer may have no right to. Nor does
-    // a hook's commit, whose message quotes a title anyone may have written.
+    // The default branch moved (not created or deleted): what it gained may close issues. A
+    // hook's commit closes nothing by its words: its message quotes a title anyone may have written.
     if (
       r.ok &&
       write.act.hook === null &&
-      write.as !== "issue" &&
       c !== undefined &&
       r.name === defaultRef &&
       c.old !== ZERO_OID &&
@@ -308,7 +306,6 @@ function applyRefs(
             // Unknown counts as a rewrite (protect.rs's check): the outdate then reads both sides.
             forced: c.forced !== false,
             act: write.act,
-            quiet: write.standsFor !== undefined,
           },
           now,
         );

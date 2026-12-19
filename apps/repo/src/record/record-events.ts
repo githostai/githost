@@ -111,7 +111,7 @@ const doerOf = (r: ProvenanceSql.CommitPush): Doer => ({
     r.agentId === null ? null : { accountId: r.agentId, ownerId: r.ownerId },
   act: r.act,
   foreign: isForeign(r),
-  pushed: r.as !== "issue",
+  pushed: true,
 });
 
 const byOf = (d: Doer): Events.By =>
@@ -231,7 +231,7 @@ function moverOf(
     actor: Acts.actorOf(last),
     act: tip !== undefined && tip.act.hook !== null ? tip.act : last,
     foreign: true,
-    pushed: tip === undefined || tip.as !== "issue",
+    pushed: true,
   };
 }
 
