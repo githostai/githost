@@ -445,6 +445,8 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":
         return await RunnerDomain.postLeave(access);
+      case "POST /runner/link":
+        return await RunnerDomain.postLink(access, request);
       case "POST /runner/container":
         return await RunnerDomain.postContainer(access);
       case "POST /codespaces/claim":
