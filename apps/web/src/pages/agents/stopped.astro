@@ -55,12 +55,14 @@ if (Astro.request.method === "POST") {
 
 // The tree's cursor is a path of names; a list's trail separates keys with commas.
 const at = keyAt(Astro.url, (k) => k.length > 0 && k.length <= 2000 && !k.includes(","));
-const page = await stoppedPage(services, owner, at.after);
+// An agent's are those below it, as on /agents/tree.
+const agent = services.viewerId !== null && isAgentId(services.viewerId) ? services.viewerId : null;
+const page = await stoppedPage(services, owner, org === null ? agent : null, at.after);
 // As /agents: a person whose agents all belong to an organization they own meets those, not an empty
 // "Yours", which its tab still opens (?mine=1). An agent's own list stays its own.
 const none = page !== null && page.scanned === 0 && page.next === null && at.after === null;
 const owned = asked === null && Astro.url.searchParams.get("mine") !== "1" && none ? orgs.find((o) => o.role === "owner") : undefined;
-if (owned !== undefined && services.viewerId !== null && !isAgentId(services.viewerId)) return Astro.redirect(`/agents/stopped?${new URLSearchParams({ org: owned.org })}`, 303);
+if (owned !== undefined && agent === null) return Astro.redirect(`/agents/stopped?${new URLSearchParams({ org: owned.org })}`, 303);
 const links = keyLinks(Astro.url, at, page?.next ?? null);
 const note = flash(Astro.url);
 const allHref = org !== null ? `/agents?org=${encodeURIComponent(org.org)}` : "/agents";
@@ -86,8 +88,8 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
     {page === null ? (
       <p class="st-note">Only those who answer for {owner.login}'s agents see which of them are running.</p>
     ) : none ? (
-      <Blankslate icon="cpu" title="No agents yet" level={2}>
-        {org !== null ? `${org.org} has no agents.` : "You have no agents of your own."} One that stops, fails or runs out of budget is listed here.
+      <Blankslate icon="cpu" title={org === null && agent !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
+        {org !== null ? `${org.org} has no agents. ` : agent !== null ? "" : "You have no agents of your own. "}One that stops, fails or runs out of budget is listed here.
       </Blankslate>
     ) : page.rows.length === 0 && at.after === null && page.next === null ? (
       <Blankslate icon="check-circle" title="Every agent is running" level={2}>

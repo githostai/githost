@@ -6,7 +6,7 @@
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { HttpError } from "@githost/lib/http-error";
-import type { SqlStorage } from "@cloudflare/workers-types";
+import * as DirectorySql from "./directory-sql.ts";
 import * as RepoClient from "../../repo/repo-client.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import type * as Tenant from "../tenant.ts";
@@ -17,18 +17,9 @@ import type * as Tenant from "../tenant.ts";
  */
 const ASKED_AT_ONCE = 4;
 
-/** The cursor: past this repository id; undefined when there's nothing left to ask. */
-function cursor(sql: SqlStorage): number | undefined {
-  return sql
-    .exec<{
-      readonly after: number;
-    }>("SELECT after FROM archived_backfill WHERE id = 1")
-    .toArray()[0]?.after;
-}
-
 /** At a wake: a backfill pending is queued, unless its message already waits from an earlier wake. */
 function resume(context: Tenant.Context, now: number): void {
-  if (cursor(context.sql) === undefined) return;
+  if (DirectorySql.selectArchivedAfter(context.sql) === undefined) return;
   QueueSql.ensure(
     context.sql,
     { type: "directory/archived" },
@@ -43,18 +34,9 @@ function resume(context: Tenant.Context, now: number): void {
  */
 async function step(context: Tenant.Context): Promise<void> {
   const { sql } = context;
-  const after = cursor(sql);
+  const after = DirectorySql.selectArchivedAfter(sql);
   if (after === undefined) return;
-  const ids = sql
-    .exec<{
-      readonly repoId: number;
-    }>(
-      "SELECT repo_id AS repoId FROM repos WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
-      after,
-      ASKED_AT_ONCE,
-    )
-    .toArray()
-    .map((r) => r.repoId);
+  const ids = DirectorySql.selectRepoIdsAfter(sql, after, ASKED_AT_ONCE);
   if (ids.length > 0) {
     const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
       sub: { kind: "service", purpose: "facts-backfill", anonymous: true },
@@ -75,10 +57,10 @@ async function step(context: Tenant.Context): Promise<void> {
   const last = ids.at(-1);
   context.storage.transactionSync(() => {
     if (ids.length < ASKED_AT_ONCE || last === undefined) {
-      sql.exec("DELETE FROM archived_backfill WHERE id = 1");
+      DirectorySql.deleteArchivedAfter(sql);
       return;
     }
-    sql.exec("UPDATE archived_backfill SET after = ? WHERE id = 1", last);
+    DirectorySql.setArchivedAfter(sql, last);
     QueueSql.enqueue(
       sql,
       { type: "directory/archived" },
