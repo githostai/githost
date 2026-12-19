@@ -5,6 +5,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptOps from "./transcript-ops.ts";
+import * as TranscriptRescanOps from "./transcript-rescan-ops.ts";
 
 const tooBig = (): HttpError =>
   new HttpError({
@@ -125,4 +126,43 @@ async function postTranscript(
   );
 }
 
-export { getTranscript, getWhole, postTranscript, putTranscript, readCapped };
+/** GET /transcripts/rescan: where the agent's rescan of its stored transcripts stands; null for none. */
+function getRescan(access: Account.ContextAccess): Response {
+  return AccountOps.json(TranscriptRescanOps.rescanState(access.context));
+}
+
+/** POST /transcripts/rescan `{again?}`: where the agent's rescan of its stored transcripts stands. */
+async function postRescan(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const text = await request.text();
+  let body: unknown = {};
+  if (text.trim() !== "")
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new HttpError({
+        status: 400,
+        type: "bad_json",
+        message: "The body isn't JSON",
+      });
+    }
+  return AccountOps.json(
+    TranscriptRescanOps.startRescan(
+      access.context,
+      TranscriptRescanOps.parseRescanBody(body),
+      Date.now(),
+    ),
+  );
+}
+
+export {
+  getRescan,
+  getTranscript,
+  getWhole,
+  postRescan,
+  postTranscript,
+  putTranscript,
+  readCapped,
+};
