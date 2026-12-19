@@ -61,8 +61,13 @@ function permissionsOf(p: Repo.Permission | null): RepoPermissions {
   };
 }
 
+/** No repository by that name in the directory: worded apart from the Repo object's own refusal. */
 const notFound = (): HttpError =>
-  new HttpError({ status: 404, type: "not-found", message: "Not Found" });
+  new HttpError({
+    status: 404,
+    type: "not-found",
+    message: "no repository by that name",
+  });
 
 /** `owner/name` as the pages name a repository; a bare name is the acceptance org's. */
 /** A repository's owner and name from its handle (`owner/name`, or an acceptance repository's name alone). */

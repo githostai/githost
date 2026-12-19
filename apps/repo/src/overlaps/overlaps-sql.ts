@@ -5,11 +5,13 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/overlaps/0001-branches.sql";
 import migration0002 from "../../migrations/overlaps/0002-pushed.sql";
+import migration0003 from "../../migrations/overlaps/0003-separator.sql";
 import type * as Overlaps from "./overlaps.ts";
 
 const overlapsMigrations: readonly Migration[] = [
   { aspect: "overlaps", version: 1, name: "branches", sql: migration0001 },
   { aspect: "overlaps", version: 2, name: "pushed", sql: migration0002 },
+  { aspect: "overlaps", version: 3, name: "separator", sql: migration0003 },
 ];
 
 type RowSql = {
@@ -28,9 +30,11 @@ type RowSql = {
 const COLUMNS =
   "ref, base_ref AS baseRef, head_oid AS headOid, paths, wide, pull, listed, pushed_at AS pushedAt, agent_id AS agentId, owner_id AS ownerId";
 
-/** Paths are newline-joined (a path never holds a newline: git refuses one in a tree entry). */
+/** Joins a row's paths: a name in a tree holds no slash, so no path has two in a row. A newline it may. */
+const BETWEEN = "//";
+
 const pathsOf = (text: string): string[] =>
-  text === "" ? [] : text.split("\n");
+  text === "" ? [] : text.split(BETWEEN);
 
 function numbers(json: string): number[] {
   const v: unknown = JSON.parse(json);
@@ -113,7 +117,7 @@ function putMeasure(
       row.ref,
       row.baseRef,
       row.headOid,
-      row.paths.join("\n"),
+      row.paths.join(BETWEEN),
       row.wide,
       row.pull,
       row.pushedAt,
@@ -173,7 +177,7 @@ function keepMeasured(
   paths: readonly string[],
   wide: Overlaps.Row["wide"],
 ): void {
-  const text = paths.join("\n");
+  const text = paths.join(BETWEEN);
   sql.exec(
     "UPDATE overlap_branches SET paths = ?, wide = ? WHERE ref = ? AND head_oid = ? AND pull IS NULL " +
       "AND (paths IS NOT ? OR wide IS NOT ?)",

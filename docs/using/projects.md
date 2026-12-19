@@ -10,8 +10,7 @@ A Project is one list of work drawn from as many repositories as you like. It ho
 and drafts, and gives each one fields, such as a status, a priority or a date. You look at that list through views: a
 table for the detail, a board for where things stand, a roadmap for when they're due. Projects work as GitHub's do.
 
-A Project belongs to an organization or a person. A repository's [issue files](../program/issues.md)
-have a board of their own, which is something else: it reads files in that one repository.
+A Project belongs to an organization or a person.
 
 ## Make one
 
@@ -211,4 +210,3 @@ change them.
 
 - [Issues](issues.md)
 - [Pull requests](pull-requests.md)
-- [Issue files](../program/issues.md): issues kept in the repository, and their board

@@ -192,6 +192,22 @@ beforeAll(async () => {
     kind: "Organization",
     firstOwner: OWNER,
   });
+  // Its own account's row, as auth sends it: what makes its owners its repositories' admins.
+  await fromAuth(ORG, "/replication/deliver", "replication", {
+    stream: { kind: "account", id: ORG },
+    events: [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: ORG,
+        login: "projorg",
+        kind: "Organization",
+        ownerId: null,
+        name: "",
+      },
+    ],
+  });
 });
 
 describe("a Project", () => {

@@ -99,8 +99,17 @@ interface StartAnswer {
   readonly why: string | null;
 }
 
+/** What auth knows a start by, and answers it with. */
 const keyOf = (repoId: number, run: number): string =>
   `r${String(repoId)}.${String(run)}`;
+
+/** The run a key names here; undefined: not one of this repository's. */
+function runOf(repoId: number, key: string): number | undefined {
+  const run = Number(key.slice(key.indexOf(".") + 1));
+  return Number.isSafeInteger(run) && keyOf(repoId, run) === key
+    ? run
+    : undefined;
+}
 
 /**
  * Issue or pull request `number`'s assignees, with who assigned each. An issue file's are by login,
@@ -202,12 +211,7 @@ function planStart(
   const fork = head !== undefined && head !== entity.repoId;
   PushHooksSql.insertStart(
     sql,
-    {
-      key: keyOf(entity.repoId, ask.run),
-      run: ask.run,
-      hook: ask.hook,
-      agent: named,
-    },
+    { hook: ask.hook, run: ask.run, agent: named },
     now,
   );
   QueueSql.enqueue<StartMessage>(
@@ -320,8 +324,9 @@ async function receiveStart(
   /** Refused here: answered, so auth's late answer changes nothing, and said on the run. */
   const refuse = (agent: string, why: string): void =>
     context.storage.transactionSync(() => {
-      PushHooksSql.answerStart(sql, key, Date.now());
+      PushHooksSql.answerStart(sql, m.run, Date.now());
       PushHooksSql.headRun(sql, m.run, `didn't start ${agent}: ${why}`);
+      QueueSql.finish(sql);
     });
   try {
     const { pick } = m;
@@ -386,7 +391,7 @@ async function receiveStart(
           login: logins.get(got.by.accountId) ?? "",
         };
       context.storage.transactionSync(() => {
-        PushHooksSql.setStartAgent(sql, key, agent);
+        PushHooksSql.setStartAgent(sql, m, agent);
       });
     }
     const lander = landerId === null ? undefined : logins.get(landerId);
@@ -429,13 +434,14 @@ async function receiveStart(
           },
         );
       else {
-        PushHooksSql.answerStart(sql, key, Date.now());
+        PushHooksSql.answerStart(sql, m.run, Date.now());
         PushHooksSql.failRun(
           sql,
           m.run,
           `didn't start ${m.agent}: failed after ${String(TRIES)} tries: ${messageOf(error)}`,
         );
       }
+      QueueSql.finish(sql);
     });
   }
 }
@@ -446,22 +452,24 @@ function answerStart(
   answer: StartAnswer,
   now: number,
 ): void {
-  const { sql } = context;
+  const { sql, entity } = context;
+  const run = runOf(entity.repoId, answer.key);
+  if (run === undefined) return;
   context.storage.transactionSync(() => {
-    const start = PushHooksSql.answerStart(sql, answer.key, now);
-    if (start === undefined) return;
+    const agent = PushHooksSql.answerStart(sql, run, now);
+    if (agent === undefined) return;
     // Accepted, not yet running: its guide is read and its runner's job queued after (auth's 202).
     if (answer.session !== null)
       PushHooksSql.noteRun(
         sql,
-        start.run,
-        `asked githost to start ${start.agent} (session ${answer.session})`,
+        run,
+        `asked githost to start ${agent} (session ${answer.session})`,
       );
     else
       PushHooksSql.headRun(
         sql,
-        start.run,
-        `didn't start ${start.agent}: ${answer.why ?? "auth refused it"}`,
+        run,
+        `didn't start ${agent}: ${answer.why ?? "auth refused it"}`,
       );
   });
 }
@@ -486,6 +494,7 @@ const startPolicies: Queue.Policies<StartMessage> = {
     why: "A hook's start, off the transaction that recorded its run: the agent's and the owner's logins, then the start on githost-mod-start for auth to check at the agent. Schedules its own retry, and marks the run after the last; never throws.",
     // The directory 2, the queue 1.
     cost: 3,
+    rows: { read: 60, written: 15 },
   },
 };
 

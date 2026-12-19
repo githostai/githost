@@ -1,9 +1,10 @@
 // The comparison of the role rule that decides with the one that replaces it, over every Tenant there
 // is (auth's scheduled handler): each run asks the next few pages, a Tenant at a time in the order of
 // the directory's accounts, and adds up what the Tenants count (repo's GET /reach/compare). It changes
-// no role. The log has each page that differs, each Tenant that never answered, and a last line once
-// the last account is past, so a Tenant left out can't look like one that agrees. It goes when the new
-// rule decides: this folder, its table, its step and repo's route.
+// no role. The log has each page that differs, each agent whose access someone should look at before
+// the new rule decides (by id alone where a name isn't everyone's to see), each Tenant that never
+// answered, and a last line once the last account is past, so a Tenant left out can't look like one
+// that agrees. It goes when the new rule decides: this folder, its table, its step and repo's route.
 //
 // Subrequests: where it got to (1), the accounts from there (1), PAGES Tenants' pages, and the write
 // (1). Once it's done, the first alone.
@@ -15,11 +16,13 @@ import { signService } from "../sign.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
 
 /** Goes up to compare everything again, as when the comparison or the new rule changed. */
-const RUN = 2;
+const RUN = 3;
 /** Tenants' pages one run asks, one after another. */
 const PAGES = 10;
 /** Asks a Tenant may miss, a run apart, before it's counted as unanswered and passed. */
 const MISSES = 3;
+/** Once a run has logged this much it stops, and the next goes on: Cloudflare drops an invocation's logs past 256 KB. */
+const LOGGED = 100_000;
 
 type Page = Awaited<ReturnType<typeof TenantClient.compareRoles>>;
 type From = Parameters<typeof TenantClient.compareRoles>[2];
@@ -38,8 +41,13 @@ type Progress = {
   readonly unanswered: number;
   readonly pairs: number;
   readonly roles: number;
+  readonly gains: number;
   readonly reviews: number;
   readonly limits: number;
+  /** Agents the log lists, a line each. */
+  readonly listed: number;
+  /** The longest a Tenant's page took to answer, the conversion in it. */
+  readonly slowestMs: number;
   readonly doneAt: number | null;
 };
 
@@ -53,15 +61,19 @@ const START: Progress = {
   unanswered: 0,
   pairs: 0,
   roles: 0,
+  gains: 0,
   reviews: 0,
   limits: 0,
+  listed: 0,
+  slowestMs: 0,
   doneAt: null,
 };
 
 const progressQuery: Query<Progress[]> = {
   sql:
     "SELECT run, account_id AS accountId, agent_id AS agentId, repo_id AS repoId, misses, tenants, " +
-    "unanswered, pairs, roles, reviews, limits, done_at AS doneAt FROM role_compare",
+    "unanswered, pairs, roles, gains, reviews, limits, listed, slowest_ms AS slowestMs, " +
+    "done_at AS doneAt FROM role_compare",
   params: [],
 };
 
@@ -81,7 +93,8 @@ function moveQuery(from: Progress, to: Progress): Query<{ one: number }[]> {
   return {
     sql:
       "UPDATE role_compare SET run = ?, account_id = ?, agent_id = ?, repo_id = ?, misses = ?, " +
-      "tenants = ?, unanswered = ?, pairs = ?, roles = ?, reviews = ?, limits = ?, done_at = ? " +
+      "tenants = ?, unanswered = ?, pairs = ?, roles = ?, gains = ?, reviews = ?, limits = ?, " +
+      "listed = ?, slowest_ms = ?, done_at = ? " +
       "WHERE run = ? AND account_id = ? AND agent_id = ? AND repo_id = ? AND misses = ? RETURNING one",
     params: [
       to.run,
@@ -93,8 +106,11 @@ function moveQuery(from: Progress, to: Progress): Query<{ one: number }[]> {
       to.unanswered,
       to.pairs,
       to.roles,
+      to.gains,
       to.reviews,
       to.limits,
+      to.listed,
+      to.slowestMs,
       to.doneAt,
       from.run,
       from.accountId,
@@ -129,12 +145,14 @@ async function step(
   at: Progress,
   tenantId: number,
   ask: Ask,
+  warn: (line: string) => void,
 ): Promise<Progress> {
   const here =
     at.accountId === tenantId
       ? at
       : { ...at, accountId: tenantId, agentId: 0, repoId: 0, misses: 0 };
   let page: Page;
+  const asked = Date.now();
   try {
     page = await ask(tenantId, { agentId: here.agentId, repoId: here.repoId });
   } catch (error) {
@@ -154,13 +172,22 @@ async function step(
       unanswered: here.unanswered + 1,
     };
   }
-  const { next, pairs, roles, reviews, limits } = page;
-  if (roles + reviews + limits > 0)
-    console.warn(
+  const ms = Date.now() - asked;
+  const { next, agents, ...counts } = page;
+  const { pairs, roles, gains, reviews, limits } = counts;
+  if (roles + reviews + limits > 0 || agents.length > 0)
+    warn(
       "role compare: t" +
         String(tenantId) +
-        " differs " +
-        JSON.stringify({ pairs, roles, reviews, limits }),
+        (roles + reviews + limits > 0 ? " differs " : " agrees ") +
+        JSON.stringify({ ...counts, listed: agents.length, ms }),
+    );
+  for (const agent of agents)
+    warn(
+      "role compare: t" +
+        String(tenantId) +
+        " look at " +
+        JSON.stringify(agent),
     );
   return {
     ...here,
@@ -170,8 +197,11 @@ async function step(
     tenants: here.tenants + (next === null ? 1 : 0),
     pairs: here.pairs + pairs,
     roles: here.roles + roles,
+    gains: here.gains + gains,
     reviews: here.reviews + reviews,
     limits: here.limits + limits,
+    listed: here.listed + agents.length,
+    slowestMs: Math.max(here.slowestMs, ms),
   };
 }
 
@@ -189,10 +219,15 @@ async function compareRoles(
   const accounts = await query(reads(env.directory), accountsQuery(at));
   if (accounts.length === 0) at = { ...at, doneAt: now };
   let i = 0;
-  for (let pages = 0; pages < PAGES; pages++) {
+  let logged = 0;
+  const warn = (line: string): void => {
+    logged += line.length;
+    console.warn(line);
+  };
+  for (let pages = 0; pages < PAGES && logged < LOGGED; pages++) {
     const account = accounts[i];
     if (account === undefined) break;
-    at = await step(at, account.id, ask);
+    at = await step(at, account.id, ask, warn);
     if (at.misses > 0) break;
     if (at.agentId === 0) i++;
   }
@@ -208,8 +243,11 @@ async function compareRoles(
           unanswered: at.unanswered,
           pairs: at.pairs,
           roles: at.roles,
+          gains: at.gains,
           reviews: at.reviews,
           limits: at.limits,
+          listed: at.listed,
+          slowestMs: at.slowestMs,
         }),
     );
 }

@@ -754,7 +754,7 @@ function adoptReach(
  * A rewrite's swap. Its pack left the list (a repack merged it): what it stored goes. A root moved
  * while it ran: collected again, at once. Else the output replaces the pack in place, the extras
  * are listed after the rest (holding only what the old pack alone held, so none overlaps), and the
- * old pack is garbage, forgotten by every engine from the next grant on. → whether it swapped, for
+ * old pack is garbage, which engines are told to forget (PacksSql.selectForgetNow). → whether it swapped, for
  * the caller's repack check.
  */
 function swapRewrite(

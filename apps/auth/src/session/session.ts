@@ -84,10 +84,31 @@ interface SessionRest {
 }
 
 /**
- * What started a session when no one asked by hand: a mod, a repository's register.ts hook that called
- * `$.start`, as its run and what set it off. Its words are the session's message.
+ * What started a session when no one asked by hand: a mod (SessionModCause) or an assignment
+ * (SessionAssignmentCause). Every kind names its `repo`, so what each set off can be summed by
+ * (kind, repo, hook) alike (hooks-overlap's rule-started spend).
  */
-interface SessionCause {
+type SessionCause = SessionModCause | SessionAssignmentCause;
+
+/**
+ * Someone assigned the agent an issue or a pull request, and githost started it as them, with that as
+ * its goal (program#393 journey 4). `by` is the assigner: the session's startedBy too.
+ */
+interface SessionAssignmentCause {
+  readonly kind: "assignment";
+  /** The repository the issue is in, `name` as owner/name. */
+  readonly repo: { readonly repoId: number; readonly name: string };
+  readonly issue: number;
+  /** It's a pull request. Absent: an issue. */
+  readonly pull?: true;
+  readonly by: { readonly accountId: number; readonly login: string };
+}
+
+/**
+ * A mod, a repository's register.ts hook that called `$.start`, as its run and what set it off. Its
+ * words are the session's message.
+ */
+interface SessionModCause {
   readonly kind: "mod";
   /** The repository the hook ran in, `name` as owner/name. */
   readonly repo: { readonly repoId: number; readonly name: string };
@@ -967,6 +988,15 @@ function readGoal(value: unknown): SessionGoal | undefined {
   return undefined;
 }
 
+/**
+ * A goal someone sets now, or undefined when it isn't one: an issue by its number, or words. One
+ * stored earlier may still name an issue file's path, and readGoal reads it.
+ */
+function readNewGoal(value: unknown): SessionGoal | undefined {
+  const goal = readGoal(value);
+  return goal !== undefined && "path" in goal ? undefined : goal;
+}
+
 /** The repository a goal names; undefined for words alone. */
 const goalRepo = (goal: SessionGoal): string | undefined =>
   "repo" in goal ? goal.repo : undefined;
@@ -1301,6 +1331,8 @@ export type {
   SessionState as State,
   SessionGoal as Goal,
   SessionCause as Cause,
+  SessionModCause as ModCause,
+  SessionAssignmentCause as AssignmentCause,
   SessionModStart as ModStart,
   SessionGuide as Guide,
   SessionStopped as Stopped,
@@ -1379,6 +1411,7 @@ export {
   listedRetryMs,
   UNHEARD_TOLD_MS,
   readGoal,
+  readNewGoal,
   viewOfSession as viewOf,
   GOALS_TOP,
   HARNESS,

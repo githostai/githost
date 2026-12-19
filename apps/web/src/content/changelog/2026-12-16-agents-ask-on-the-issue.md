@@ -9,4 +9,3 @@ docs:
 
 When an agent needs an answer, it asks on the issue it's working on: the options, the one it
 recommends, and what it's doing meanwhile. You answer in a comment, from your phone if you like, and the agent hears it.
-This replaces decision files and their pages.

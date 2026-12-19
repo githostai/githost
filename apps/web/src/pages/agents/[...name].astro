@@ -4,7 +4,7 @@
 // person's profile is at `/<login>`: pages/[org].astro rewrites to here and says so in
 // locals.profileAt, and a person's login asked for here answers 301 there, with its tab.
 //
-// Calls (lib/account/profile.ts): an agent's page 18 at most (agentProfile); a person's 2 (their
+// Calls (lib/account/profile.ts): an agent's page 19 at most (agentProfile); a person's 2 (their
 // Account), then together their repositories' first page 3 (the count), the overview's or
 // Activity's acts 3 (4 for a refused cursor) or a later Repositories page 3 (4 for a refused key),
 // and the overview's tokens 1 (auth lists them to the person and an administrator): 9 at most.
@@ -19,6 +19,7 @@ import StateLabel from "../../components/StateLabel.astro";
 import { agentState, fundedRecently, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
+import MayDo from "../../components/agents/MayDo.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
 import PullRows from "../../components/agents/PullRows.astro";
@@ -159,6 +160,16 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
     }
   }
+  // Take the Claude login back: its session ends and its Remote Control goes off, so its next start hasn't the login.
+  if (action === "release") {
+    try {
+      await agentAct(s, name, { kind: "release" });
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Its session is ending, its work pushed first, and Remote Control is off: it won't be given your Claude login again unless you turn that on." })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "release", failed: `Your Claude login wasn't taken back: ${e.message}.` })}#release`, 303);
+    }
+  }
   // Stop (the API's suspension, githost#146), confirmed with why: it does nothing anywhere until
   // it's started again.
   if (action === "suspend") {
@@ -198,7 +209,7 @@ if (Astro.request.method === "POST") {
     const back = (q: Record<string, string>) => Astro.redirect(sessionsPath(name, q), 303);
     const goal = parseGoal(field("goal"));
     const message = field("message") || null;
-    if (goal === undefined) return back({ ...(action === "goal" ? { goal: "1" } : { confirm: action }), failed: "A goal is an issue, as owner/repo#12, or an issue file, as owner/repo/path/to/issue.md." });
+    if (goal === undefined) return back({ ...(action === "goal" ? { goal: "1" } : { confirm: action }), failed: "A goal is an issue, as owner/repo#12, or what it’s for in words." });
     try {
       if (action === "goal") {
         await agentAct(s, name, { kind: "goal", goal, message });
@@ -339,7 +350,6 @@ const revoked = a?.revoked === true;
 const gone = revoked || retired !== null;
 const labels = everywhere ? [{ text: "administrator" }] : [];
 const ROLE: Record<string, string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
-const ROLE_NAME: Record<string, string> = { read: "Read", triage: "Triage", write: "Write", maintain: "Maintain", admin: "Admin" };
 const creds = `${tabPath()}#credentials`;
 // An agent goes by its short name where its owner is said beside it ("Revoke builder-1…").
 const short = a !== null ? a.agent.name : login;
@@ -454,7 +464,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && !imported && (
-    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} startsOn={a.startsOn} owner={a.agent.owner} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt} goalAt={goalHere ? `${here}?goal=1#goal` : null}>
+    <AgentHeader slot="header" login={login} short={short} name={a.name !== null && a.name !== login && a.name !== short ? a.name : null} state={st} viewer={me.name} creator={a.creator ?? null} person={agentPerson} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} budget={budget} live={live} newest={sessions[0]} uses={a.uses} labels={labels} canAct={canAct} canFund={canFund} halted={halt !== null} revoked={revoked} retired={retired !== null} stateKnown={sess !== null || gone || halt !== null} tokens={tokens !== null ? manageTokens : null} mayRevoke={!isSelf && !gone && may.revoke} restore={restoreAt} goalAt={goalHere ? `${here}?goal=1#goal` : null}>
       {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -502,8 +512,8 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {retired === null && halt === null && canAct && !revoked && confirm === "release" && a?.uses.claudeLogin?.holds === true && (
     <div class="profile-flash">
-      <Confirm id="release" level={2} title={`Take ${a.agent.owner === me.name ? "your" : `${a.agent.owner}'s`} Claude login back from ${short}?`} action={here} value="stop" confirm="End its session" cancel={here}>
-        It holds the login while its session runs under Remote Control, and lets go of it when that session stops. Its computer pushes what it hadn't first, and {short} isn't stopped: start it again without Remote Control and it won't hold the login.
+      <Confirm id="release" level={2} title={`Take your Claude login back from ${short}?`} action={here} value="release" confirm="Take it back" cancel={here}>
+        This ends its session, its work pushed first, and turns Remote Control off for it. {short} isn't stopped: it can start again on the Claude credential saved for it, without your login.
       </Confirm>
     </div>
   )}
@@ -595,6 +605,12 @@ const haltRunner = live === undefined ? null : (() => {
         )}
         <p class="pf-links"><a href={tabPath("activity")}>Everything it did</a></p>
       </section>
+      {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
+        <section aria-labelledby="may-h" class="pf-sec">
+          <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
+          <MayDo labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />
+        </section>
+      )}
       {a.started.length > 0 && (
         <section aria-labelledby="started-h" class="pf-sec">
           <div class="pf-head"><h2 id="started-h">Agents it started</h2><a class="pf-more" href={`/agents/tree?${new URLSearchParams({ under: login })}`}>Its team</a></div>
@@ -611,19 +627,6 @@ const haltRunner = live === undefined ? null : (() => {
             ))}
           </ul>
           {made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
-        </section>
-      )}
-      {a && a.narrowed.length > 0 && (
-        <section aria-labelledby="narrow-h" class="pf-sec">
-          <div class="pf-head"><h2 id="narrow-h">Limited permissions</h2></div>
-          <p class="pf-stats-note">An agent can do no more than whoever created it, so {who}'s access is reduced here:</p>
-          <Box flush>
-            <ul class="box-rows">
-              {a.narrowed.map((n) => (
-                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main">{n.repo !== null ? <a href={repoPath(n.repo)}>{n.repo}</a> : "A repository you can't see"}: limited to what {n.by} can do</span><span class="box-row-side pf-role">{ROLE_NAME[n.was] ?? n.was} → {n.now ? (ROLE_NAME[n.now] ?? n.now) : "no access"}</span></li>
-              ))}
-            </ul>
-          </Box>
         </section>
       )}
     </div>
@@ -760,7 +763,7 @@ const haltRunner = live === undefined ? null : (() => {
             <div class="field">
               <label for="renew-goal">Goal</label>
               <input id="renew-goal" name="goal" type="text" class="mono" value={goalText(live.goal)} autocomplete="off" spellcheck="false" placeholder="owner/repo#12" aria-describedby="renew-goal-hint" />
-              <span class="hint" id="renew-goal-hint">An issue, <code>owner/repo#12</code>, an issue file, <code>owner/repo/path/to/issue.md</code>, either with words after it, or what it’s for in words. Empty: no goal. Anyone who can see this agent reads its goal. Only those above it read its brief.</span>
+              <span class="hint" id="renew-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like, or what it’s for in words. Empty: no goal. Anyone who can see this agent reads its goal. Only those above it read its brief.</span>
             </div>
             <div class="field">
               <label for="renew-message">First words <span class="muted">(optional)</span></label>
@@ -784,7 +787,7 @@ const haltRunner = live === undefined ? null : (() => {
             <div class="field">
               <label for="goal-goal">Goal</label>
               <input id="goal-goal" name="goal" type="text" class="mono" value={goalText(live.goal)} autocomplete="off" spellcheck="false" placeholder="owner/repo#12" aria-describedby="goal-goal-hint" />
-              <span class="hint" id="goal-goal-hint">An issue, <code>owner/repo#12</code>, an issue file, <code>owner/repo/path/to/issue.md</code>, either with words after it, or what it’s for in words. Empty: no goal. Anyone who can see this agent reads its goal. Only those above it read its brief.</span>
+              <span class="hint" id="goal-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like, or what it’s for in words. Empty: no goal. Anyone who can see this agent reads its goal. Only those above it read its brief.</span>
             </div>
             <div class="field">
               <label for="goal-message">Words to go with it <span class="muted">(optional)</span></label>

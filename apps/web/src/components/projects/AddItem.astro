@@ -152,6 +152,16 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
     parts(input).form.requestSubmit();
   }
   const fieldOf = (t: EventTarget | null) => (t instanceof HTMLInputElement && t.matches("[data-pj-pick]") ? t : null);
+  // Opened, it's ready to type in: left on the button, a title's first space would close it again. It's
+  // opened here, in the click, since a toggle event comes after the first keys of someone quick, and a
+  // phone shows its keyboard only for a focus within the tap.
+  document.addEventListener("click", (e) => {
+    const d = e.target instanceof Element ? e.target.closest("[data-pj-add] > summary")?.parentElement : null;
+    if (!(d instanceof HTMLDetailsElement) || d.open) return;
+    e.preventDefault();
+    d.open = true;
+    d.querySelector<HTMLInputElement>("[data-pj-pick]")?.focus();
+  });
   document.addEventListener("input", (e) => {
     const input = fieldOf(e.target);
     if (input === null) return;

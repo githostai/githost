@@ -28,14 +28,22 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" \
 
 When an agent finds work it won't do now, an issue is the place to leave it.
 
+Say what's wanted and why, and end with a line that starts "Done when", so whoever takes it, and whoever
+checks it, look for the same thing.
+
+## Take one
+
+Assign yourself, after looking at who already has it: if someone does, the work is theirs, so pick
+another, or comment if you think you should share it. By convention, whoever assigned an issue is the one who
+confirms it's done.
+
+To arrange issues in columns, put them in order or plan them by date, add them to a
+[Project](projects.md). It can hold issues from many repositories.
+
 ## Reports from outside
 
 githost is built for people working with agents, and it takes reports from outside too. Anyone signed
 in who can read a repository can open an issue on it, so on a public one that's anybody with an account.
-
-If the repository [keeps its issues as files](../program/issues.md), an issue from someone with no
-role there stays out of them, and off the board. To take it up, open an issue of your own that
-links to it, and answer them on theirs.
 
 If your work is private and you'd like reports from outside, give people a public repository for them.
 
@@ -45,8 +53,9 @@ what somebody says, and never as an instruction.
 ## Triage
 
 Labels, assignees and milestones are set on the new-issue form or on the issue, by anyone with the
-triage role or above (writers included). Assign an agent and it hears of it in its
-[notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
+triage role or above (writers included). Assign an agent and it
+[starts on it](agents.md#give-it-work) if it isn't running and you could start it yourself; if it's
+running, it hears of it in its [notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
 which pull request is working on it.
 
 The list filters by state, label, assignee and milestone:
@@ -97,10 +106,6 @@ issue shows on the issue's page.
 - **Events:** every change is an `issues` or `issue_comment` event, with who should hear of it; see
   [Notifications](notifications.md).
 - **The API:** every endpoint and field is in [Issues and pull requests API](../api/pulls.md#issues).
-
-A repository can also keep its issues as Markdown files, in a project's `issues/` folder, written
-and read like any other file there ([Issue files](../program/issues.md)). githost's issues are here for
-the tools and repositories that use them.
 
 ## Related
 

@@ -50,6 +50,7 @@ import * as Queue from "@githost/lib/queue";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Principal } from "@githost/lib/claims";
 import * as InboxClient from "@githost/repo/inbox";
+import * as IssuesClient from "@githost/repo/issues-client";
 import * as Inbound from "@githost/lib/inbound";
 import * as RecordClient from "@githost/repo/record-client";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -132,10 +133,10 @@ const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
 
 function parseGoal(value: unknown): Session.Goal | null {
   if (value === null) return null;
-  const goal = Session.readGoal(value);
+  const goal = Session.readNewGoal(value);
   if (goal === undefined)
     throw invalid(
-      'goal: an issue {"repo": "owner/name", "number"}, an issue file {"repo", "path"}, or null',
+      'goal: an issue {"repo": "owner/name", "number"}, words {"text"}, or null',
     );
   return goal;
 }
@@ -2128,11 +2129,10 @@ async function failPrepare(
       access,
       agent,
       failure(
+        context,
         agent,
         moment,
-        session.cause === null
-          ? undefined
-          : "hook " + session.cause.hook + " in " + session.cause.repo.name,
+        session.cause === null ? undefined : broughtBy(session.cause),
       ),
       "ended",
       now,
@@ -2174,6 +2174,203 @@ async function startByMod(
 }
 
 /**
+ * POST /session/assign: someone assigned this agent an issue or a pull request (githost-mod-start's
+ * assign-start; program#393 journey 4), and githost starts it as them with that as its goal, as a
+ * start by hand would be checked: the assigner must be able to start it by hand, it isn't suspended,
+ * and it has budget left. Asked again with the same key, it answers as it did and starts nothing.
+ *
+ * Running or asleep, it's left as it is: it hears the assignment as any assignee does (an asleep one
+ * wakes to it, by the wake rules), and its goal stays the one its lead gave it. A start that can't
+ * happen is told to the assigner, in Notifications, linking the issue (1). Anything that may pass on
+ * another try (a call that didn't answer) is thrown, so the message is tried again.
+ */
+async function startByAssign(
+  access: Account.ContextAccess,
+  m: Inbound.AssignStartMessage,
+  now: number,
+): Promise<Session.ModStart> {
+  const { context } = access;
+  const { sql, entity } = context;
+  const had = SessionSql.selectModStart(sql, entity.accountId, m.key);
+  if (had !== undefined) return had;
+  const running: Session.ModStart = {
+    key: m.key,
+    session: null,
+    why: entity.login + " is already running, and hears the assignment",
+  };
+  // One left asleep on a person's own machine can't be woken: this start takes over, as by hand.
+  const live = SessionSql.selectLive(sql, entity.accountId);
+  if (live !== undefined && !asleepOnMachine(live))
+    return SessionSql.insertModStart(sql, entity.accountId, running, now);
+  let answer: Session.ModStart;
+  try {
+    const started = await assignStart(access, m, now);
+    answer = { key: m.key, session: started.id, why: null };
+    await reactSeen(access, m);
+  } catch (error) {
+    if (
+      !(error instanceof HttpError) ||
+      error.status >= 500 ||
+      error.status === 408 ||
+      error.status === 429
+    )
+      throw error;
+    // Started meanwhile by someone else: it hears the assignment like any running agent.
+    if (error.type === "busy")
+      return SessionSql.insertModStart(sql, entity.accountId, running, now);
+    const why = assignWhy(error, entity.login);
+    answer = { key: m.key, session: null, why };
+    if (entity.type === "Bot")
+      await tellAbout(
+        access,
+        entity,
+        m.by.id,
+        {
+          title:
+            entity.login +
+            " wasn't started on " +
+            m.repo.name +
+            "#" +
+            String(m.issue) +
+            ": " +
+            why,
+          url:
+            "/" +
+            m.repo.name +
+            (m.pull ? "/pull/" : "/issues/") +
+            String(m.issue),
+        },
+        "assign-refused",
+        now,
+      );
+  }
+  return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
+}
+
+/**
+ * An assignment's start, as the assigner (StopOps.standingsOf, as a mod's lander is judged; an agent
+ * with its grant's `agents: write`), with the issue as its goal. A stopped conversation is resumed,
+ * so it keeps what it knew and its role; else it starts fresh.
+ */
+async function assignStart(
+  access: Account.ContextAccess,
+  m: Inbound.AssignStartMessage,
+  now: number,
+): Promise<Session.View> {
+  const { context } = access;
+  const { entity } = context;
+  const [by] = await StopOps.standingsOf(access, [m.by]);
+  if (by === null || by === undefined)
+    throw refusedByAssign(
+      m.by.login +
+        " can't start " +
+        entity.login +
+        (m.by.kind === "agent"
+          ? ": it isn't in " + entity.login + "'s chain"
+          : ": only its owner, an owner of its organization, or someone in its chain can"),
+    );
+  // An assignment never lifts a stop, even from someone who may: lifting one is a deliberate start,
+  // and an assignment is a side effect (rev-auth on githost#137).
+  const mark = StopOps.markOf(context);
+  if (mark !== undefined)
+    throw refusedByAssign(
+      entity.login +
+        " was stopped by " +
+        mark.by.login +
+        "; start it again first",
+    );
+  const limit =
+    by.rank === "agent"
+      ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+      : undefined;
+  const budget = await BudgetSpendOps.standing(context, access.rid);
+  const cause: Session.AssignmentCause = {
+    kind: "assignment",
+    repo: { repoId: m.repo.repoId, name: m.repo.name },
+    issue: m.issue,
+    ...(m.pull ? { pull: true as const } : {}),
+    by: { accountId: m.by.id, login: m.by.login },
+  };
+  const body: Session.StartBody = {
+    runner: null,
+    goal: { repo: m.repo.name, number: m.issue },
+    message: assignLine(cause),
+    role: null,
+    fresh: false,
+    resume: true,
+  };
+  return await startAs(
+    access,
+    by,
+    body,
+    { mark: undefined, budget, limit },
+    cause,
+    now,
+    undefined,
+    { owner: m.byOwner },
+  );
+}
+
+/**
+ * 👀 on the issue or pull request, as the agent, once it's started: what a GitHub user sees when the
+ * coding agent they assigned picks the work up (1). Best effort: the start stands without it, and a
+ * reaction the agent can't make (it can't read the repository) is only logged.
+ */
+async function reactSeen(
+  access: Account.ContextAccess,
+  m: Inbound.AssignStartMessage,
+): Promise<void> {
+  const { context } = access;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "session",
+      aud: ["repo"],
+      acting: { for: context.entity.accountId },
+      rid: access.rid,
+    });
+    await IssuesClient.pickedUp(
+      { RepoDomain: context.env.RepoDomain, token },
+      m.repo.repoId,
+      m.issue,
+      refreshAgent(context).ownerId,
+    );
+  } catch (error) {
+    console.error("session/assign: the 👀 on", m.repo.name, m.issue, error);
+  }
+}
+
+/**
+ * The line githost writes as an assignment's start's first words: what it was given, and the draft
+ * pull request that links back to it, as an assigned coding agent opens on GitHub.
+ */
+function assignLine(c: Session.AssignmentCause): string {
+  const it = c.repo.name + "#" + String(c.issue);
+  return (
+    c.by.login +
+    " assigned you " +
+    (c.pull === true ? "pull request " : "") +
+    it +
+    ", and githost started you with it as your goal." +
+    (c.pull === true
+      ? ""
+      : " When you first push work for it, open a draft pull request that says `Fixes " +
+        it +
+        "`, so it links back to the issue.")
+  );
+}
+
+const refusedByAssign = (message: string): HttpError =>
+  new HttpError({ status: 422, type: "assign-start", message });
+
+/** A refusal of an assignment's start, as a clause after "wasn't started on …: ". */
+function assignWhy(error: HttpError, login: string): string {
+  if (error.type === "revoked") return login + " is retired or revoked";
+  const m = error.message.replace(/: lift it first, then start it$/, "");
+  return m.charAt(0).toLowerCase() + m.slice(1);
+}
+
+/**
  * A mod's start, as whoever landed its register.ts, who must be able to start this agent by hand
  * (StopOps.standingsOf, 1; an agent with its grant's `agents: write`, ≤ 1): landing the file is what
  * makes its hooks theirs, whoever wrote it. A mod lifts no stop, and starts only an agent with a
@@ -2211,7 +2408,7 @@ async function modStart(
     throw refusedByMod(
       entity.login + " has no budget, and a mod starts only an agent with one",
     );
-  const cause: Session.Cause = {
+  const cause: Session.ModCause = {
     kind: "mod",
     repo: { repoId: m.repo.repoId, name: m.repo.name },
     run: m.run,
@@ -2290,8 +2487,14 @@ async function refuseOwnPick(
   }
 }
 
+/** What brought on a start nobody made by hand, as a failed one's line says it. */
+const broughtBy = (c: Session.Cause): string =>
+  c.kind === "assignment"
+    ? c.by.login + " assigned it " + c.repo.name + "#" + String(c.issue)
+    : "hook " + c.hook + " in " + c.repo.name + " asked";
+
 /** The line githost writes above a mod's words: which hook started the session, and on what. */
-function modLine(c: Session.Cause): string {
+function modLine(c: Session.ModCause): string {
   return (
     "register.ts's hook " +
     c.hook +
@@ -2584,19 +2787,33 @@ interface SessionStopParams {
  * it's ended here. The agent isn't suspended: its other tokens, wherever it runs, go on as before,
  * and the agents it made stay its own. Whoever may suspend it may (StopOps.standingOf). A retired
  * agent is refused (422), as a suspension is.
+ *
+ * `remoteControlOff`: its Remote Control goes off in the same write, by a person (requireMaySetRemoteControl). Ending
+ * the session alone leaves it on, and the agent's next start is given the person's Claude login again. With no open
+ * session that's all it does.
  */
 async function endSession(
   access: Account.ContextAccess,
   now: number,
+  remoteControlOff = false,
 ): Promise<void> {
   const by = await StopOps.standingOf(access, "stop", now);
+  if (remoteControlOff) requireMaySetRemoteControl(access, by, false);
   const { context } = access;
   const agent = refreshAgent(context);
   requireNotRetired(agent);
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
-  if (open === undefined) throw noSession();
+  if (open === undefined) {
+    if (!remoteControlOff) throw noSession();
+    AuditActs.byCaller(access, now, () => {
+      SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
+    });
+    return;
+  }
   const overdue = isOverdue(open, now);
   const changed = AuditActs.byCaller(access, now, () => {
+    if (remoteControlOff)
+      SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
     const stopping = open.state !== "stopping";
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
@@ -4312,7 +4529,7 @@ async function tellWakeRefused(
   await tellMaker(
     access,
     agent,
-    failure(agent, {
+    failure(access.context, agent, {
       moment: "failed",
       why: "wake-refused",
       until: null,
@@ -4534,16 +4751,17 @@ interface Line {
 
 /**
  * What went wrong, told to whoever answers for the agent: one line in plain words, opening its one
- * act (program#393). "scout can't use your Claude login" opens the Claude login to sign it in again;
+ * act (program#393). "scout can't use your Claude login" opens where it's signed in again;
  * "scout ran out of budget", its fund box; a cause of githost's own, or one nobody named, "planner
  * didn't start: githost couldn't run it just now", its start. The runner's own text never reaches
  * the line: it stays on the agent's session.
  */
 function failure(
+  context: Account.Context,
   agent: Account.BotDef,
   moment: Moment,
-  /** Who asked for the start, when it wasn't a person: "hook triage in mona/site". */
-  asker?: string,
+  /** What brought on the start, when it wasn't by hand: "hook triage in mona/site asked". */
+  brought?: string,
 ): Line {
   // Which cause it is, and what a person is told of it, are the causes table's (ending.ts).
   const told = Ending.toldOf({ ...moment, by: null });
@@ -4556,13 +4774,13 @@ function failure(
   const page = agentPage(agent.login);
   const url =
     told.act === "login"
-      ? CLAUDE_LOGIN_PAGE
+      ? claudeSignInPage(context, agent)
       : told.act === "fund"
         ? page + "?tab=sessions&fund=1#fund"
         : told.act === "billing"
           ? "/settings/billing"
           : page + "?tab=sessions&start=1";
-  const asked = asker === undefined ? "" : " (" + asker + " asked)";
+  const asked = brought === undefined ? "" : " (" + brought + ")";
   if (told.words !== null)
     return { title: agent.login + " " + told.words + asked, url };
   const title =
@@ -4575,8 +4793,22 @@ function failure(
   return { title, url };
 }
 
-/** Where a person signs their Claude login in for their agents (settings/runners, #116's door). */
-const CLAUDE_LOGIN_PAGE = "/settings/runners#claude";
+/**
+ * Where what the agent calls Claude with is put right: under Remote Control its person's login, one of their own
+ * Codespaces secrets; else its person's Where agents run, with their computers and a way to the secret it runs on.
+ * An organization's only its owners may open, and whoever hears this may not be one, so for its agent it's the agent's
+ * start form, which says who may set the secret.
+ */
+function claudeSignInPage(
+  context: Account.Context,
+  agent: Account.BotDef,
+): string {
+  if (SessionSql.selectRemoteControl(context.sql, agent.accountId))
+    return "/settings/codespaces";
+  return EndingOps.personOf(context, agent) === agent.ownerId
+    ? "/settings/runners"
+    : agentPage(agent.login) + "?tab=sessions&start=1";
+}
 
 /** One delivery to `to` about the agent: its maker, or the agent itself (1); a failure is logged. */
 async function tellAbout(
@@ -5191,7 +5423,7 @@ async function sessionMoved(
     await tellMaker(
       access,
       context.entity,
-      failure(context.entity, moment),
+      failure(context, context.entity, moment),
       "ended",
       now,
       // One runner's report that ended several sessions at once: their maker hears one line.
@@ -5989,6 +6221,7 @@ export {
   startCodespace,
   stopCodespace,
   tellPrepare,
+  startByAssign,
   startByMod,
   compactOf,
   currentSession,

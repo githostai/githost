@@ -452,12 +452,6 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /runner/start-secrets":
         return await RunnerDomain.postStartSecrets(access);
-      case "PUT /claude-key":
-        return await ClaudeDomain.putKey(access, request);
-      case "GET /claude-key":
-        return await ClaudeDomain.getKey(access);
-      case "DELETE /claude-key":
-        return await ClaudeDomain.deleteKey(access);
       case "GET /claude":
         return await ClaudeDomain.getHere(access, url.searchParams);
       case "POST /claude/spend":
@@ -466,14 +460,12 @@ class AccountDomain extends DurableObject<Env> {
         return await ClaudeDomain.getLogin(access);
       case "POST /claude-login/standing":
         return await ClaudeDomain.postLoginStanding(access, request);
-      case "DELETE /claude-login/old":
-        return await ClaudeDomain.deleteOldLogin(access);
       case "POST /runners/pick":
         return await RunnerDomain.postPick(access, request);
       case "POST /session":
         return await SessionDomain.postSession(access, request);
       case "DELETE /session":
-        return await SessionDomain.deleteSession(access);
+        return await SessionDomain.deleteSession(access, request);
       case "PUT /stop":
         return await SessionDomain.putStop(access, request);
       case "DELETE /stop":
@@ -537,6 +529,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.getToken(access, url);
       case "POST /session/mod":
         return await SessionDomain.postMod(access, request);
+      case "POST /session/assign":
+        return await SessionDomain.postAssign(access, request);
       case "GET /session/ends":
         return SessionDomain.getEnds(access);
       case "GET /session/start-of":
