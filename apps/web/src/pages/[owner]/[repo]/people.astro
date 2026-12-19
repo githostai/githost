@@ -49,7 +49,7 @@ const more = (key: string, cursor: string) => peoplePath(name, cursor, key);
     )}
     {role !== undefined && (
       <nav class="pagination pager" aria-label={`More ${GROUP_TITLE[role]}`}>
-        <a class="btn" href={peoplePath(name)}>First page</a>
+        <a class="btn" href={peoplePath(name)}>All roles</a>
         {page.next !== undefined && <a class="btn" href={peoplePath(name, page.next, role)} rel="next">Next<Icon name="chevron-right" /></a>}
       </nav>
     )}
