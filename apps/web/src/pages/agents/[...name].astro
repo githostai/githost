@@ -77,7 +77,7 @@ const tabPath = (t?: ProfileTabKey) => (t !== undefined && t !== "overview" ? `$
 
 const confirm = Astro.url.searchParams.get("confirm");
 /** "a", "a and b", "a, b and c". */
-const listed = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
+const inWords = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 // Sessions (docs/api/runners.md): start, change the goal, renew, stop and wake; fund it ("Budgets");
 // revoke it. auth decides who may (its person, its chain, an administrator; never the agent on
 // itself); its refusal comes back as a flash. A person's profile takes one: an administrator signs
@@ -105,7 +105,7 @@ if (Astro.request.method === "POST") {
         const n = left.organizations.length;
         const names = left.organizations.slice(0, 3).map((o) => o.login);
         const rest = left.more ? "more" : n > names.length ? `${n - names.length} more` : null;
-        const orgs = n === 0 ? "" : ` ${listed(rest === null ? names : [...names, rest])} ${n === 1 && !left.more ? "has no owner now. Name one here." : "have no owner now. Name one for each here."}`;
+        const orgs = n === 0 ? "" : ` ${inWords(rest === null ? names : [...names, rest])} ${n === 1 && !left.more ? "has no owner now. Name one here." : "have no owner now. Name one for each here."}`;
         return Astro.redirect(`/settings/instance/organizations?${new URLSearchParams({ done: done + orgs })}`, 303);
       } catch (e) {
         if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -353,13 +353,13 @@ const personRevoked = person?.revoked === true;
 const canCutOff = person !== null && !isSelf && tokens !== null && !personRevoked;
 // Revoking a person warns which organizations it leaves with no owner who can act, read only when asked.
 const alone = confirm === "revoke-person" && canCutOff && person !== null ? await ownsAlone(s, person.id).catch((e: unknown) => { if (e instanceof HttpError && e.status < 500) return null; throw e; }) : null;
-const aloneNames = alone === null ? "" : listed(alone.more ? [...alone.organizations.map((o) => o.login), "more"] : alone.organizations.map((o) => o.login));
+const aloneNames = alone === null ? "" : inWords(alone.more ? [...alone.organizations.map((o) => o.login), "more"] : alone.organizations.map((o) => o.login));
 // And how many agents stop with them, an organization's counted apart: others may rely on those.
 const stops = alone !== null && person !== null ? await agentsStopped(s, person.id) : null;
 const stopCount = (stops ?? []).reduce((n, o) => n + o.n, 0);
 const agentsWord = (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`;
 const orgStops = (stops ?? []).filter((o) => o.type === "Organization");
-const orgStopNames = listed([...orgStops.slice(0, 5).map((o, i) => `${o.n} of ${o.owner}’s${i === 0 ? " agents" : ""}`), ...(orgStops.length > 5 ? [`${orgStops.slice(5).reduce((n, o) => n + o.n, 0)} of other organizations’`] : [])]);
+const orgStopNames = inWords([...orgStops.slice(0, 5).map((o, i) => `${o.n} of ${o.owner}’s${i === 0 ? " agents" : ""}`), ...(orgStops.length > 5 ? [`${orgStops.slice(5).reduce((n, o) => n + o.n, 0)} of other organizations’`] : [])]);
 // The Revoke confirm names the agents it made, as many as MADE_NAMED, and counts the rest.
 const made = a?.made ?? null;
 const madeCount = made === null ? null : made.total;
