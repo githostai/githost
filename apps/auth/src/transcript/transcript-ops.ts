@@ -403,10 +403,9 @@ async function readTranscript(
   const end = object === null ? asked : at + kept;
   // The last PAGE_BYTES start anywhere in a line: what's left of it is dropped, all of this read when
   // the line runs past it. What's kept starts at a line's start already.
-  const skip =
-    latest && at > t.keptFrom
-      ? bytes.subarray(0, kept).indexOf(NEWLINE) + 1 || kept
-      : 0;
+  const broken = latest && at > t.keptFrom;
+  const newline = broken ? bytes.subarray(0, kept).indexOf(NEWLINE) : -1;
+  const skip = !broken ? 0 : newline === -1 ? kept : newline + 1;
   const text = new TextDecoder().decode(bytes.subarray(skip, kept));
   return { from: at + skip, text, next: end < t.bytes ? end : null, final };
 }
