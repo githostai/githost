@@ -319,6 +319,93 @@ if (step === "land") {
   );
   const h = await call("GET", `/api/v3/repos/${REPO}/push-hooks?per_page=2`);
   console.log("landed", JSON.stringify(h.json.registration?.landed));
+} else if (step === "fork") {
+  // nell, with read only, forks harbor/host and proposes a register.ts with a hook of its own; then a label.
+  const NELL = process.env.NELL ?? "";
+  const added = await call("PUT", `/api/v3/repos/${REPO}/collaborators/nell`, {
+    permission: "read",
+  });
+  console.log("nell reads", added.status);
+  const fork = await call("POST", `/api/v3/repos/${REPO}/forks`, {}, NELL);
+  console.log(
+    "fork",
+    fork.status,
+    fork.json?.full_name ?? JSON.stringify(fork.json).slice(0, 300),
+  );
+  const theirs = fork.json?.full_name ?? "nell/host";
+  for (let i = 0; i < 10; i++) {
+    const at = await call(
+      "GET",
+      `/api/v3/repos/${theirs}/contents/.githost/register.ts`,
+      undefined,
+      NELL,
+    );
+    if (at.status === 200) {
+      const put = await call(
+        "PUT",
+        `/api/v3/repos/${theirs}/contents/.githost/register.ts`,
+        {
+          message: "mods: say so on an issue labeled fork",
+          content: Buffer.from(`export function register(on) {
+  on("issues.labeled", function fromFork($, e) {
+    if (e.label.name !== "fork") return;
+    $.comment({ issue: e.issue.number }, "From nell's pull request.");
+  });
+}
+`).toString("base64"),
+          sha: at.json.sha,
+        },
+        NELL,
+      );
+      console.log("nell changes register.ts on the fork", put.status);
+      break;
+    }
+    await new Promise((d) => setTimeout(d, 3000));
+  }
+  const pr = await call(
+    "POST",
+    `/api/v3/repos/${REPO}/pulls`,
+    { title: "A mod from a fork", head: "nell:main", base: "main" },
+    NELL,
+  );
+  console.log(
+    "pull",
+    pr.status,
+    pr.json?.number ?? JSON.stringify(pr.json).slice(0, 300),
+  );
+  const direct = await call(
+    "PUT",
+    `/api/v3/repos/${REPO}/contents/.githost/register.ts`,
+    {
+      message: "nell, directly",
+      content: Buffer.from("export function register(on) {}\n").toString(
+        "base64",
+      ),
+    },
+    NELL,
+  );
+  console.log(
+    "nell writes register.ts on harbor/host directly",
+    direct.status,
+    direct.json?.message,
+  );
+} else if (step === "merge") {
+  const pulls = await call(
+    "GET",
+    `/api/v3/repos/${REPO}/pulls?state=open&per_page=50`,
+  );
+  const pr = (pulls.json as any[]).find((p) => p.title === "A mod from a fork");
+  const m = await call(
+    "PUT",
+    `/api/v3/repos/${REPO}/pulls/${pr?.number}/merge`,
+    { merge_method: "merge" },
+  );
+  console.log(
+    "mara merges",
+    pr?.number,
+    m.status,
+    m.json?.sha ?? m.json?.message,
+  );
 } else if (step === "get") {
   const r = await call(
     process.argv[4] ?? "GET",

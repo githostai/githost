@@ -163,6 +163,25 @@ try {
     "overview",
   );
   // A job's comment that mentions a sleeping agent, then a mod's comment and notice.
+  // A register.ts from someone without write runs only once someone with write merges it.
+  const nell = spawnSync(
+    process.execPath,
+    ["scripts/demo-signin.ts", BASE, "nell"],
+    { cwd: root, encoding: "utf8" },
+  );
+  env.NELL = /githost_session=(\S+)/.exec(nell.stdout)?.[1] ?? "";
+  console.log("nell signed in:", env.NELL !== "", nell.stderr.slice(0, 300));
+  use("fork");
+  await sleep(10);
+  use("issue", "fork");
+  await sleep(20);
+  use("look", "1");
+  use("merge");
+  await sleep(10);
+  use("issue", "fork");
+  await sleep(20);
+  use("look", "1");
+  use("get", "/api/v3/repos/harbor/host/push-hooks?per_page=3");
   // A start refused: whoever put the file in place couldn't start the agent by hand.
   use("limited-land");
   use("label");
