@@ -122,6 +122,8 @@ const OWN_PRESS = {
   budget:
     "Funding an agent or changing its budget takes you, signed in to githost: do it on the agent's page.",
   goal: "Setting an agent's goal takes you, signed in to githost: do it on the agent's page.",
+  role: "Setting an agent's role takes you, signed in to githost: do it on the agent's page.",
+  make: "Making an agent takes you, signed in to githost: do it on the Agents page.",
   computer:
     "Adding a computer takes you, signed in to githost: do it at Settings → Runners.",
   allow:
@@ -354,6 +356,7 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /caps":
         return await CapsDomain.putCaps(access, request);
       case "POST /agents":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.make);
         return await AgentsDomain.postAgents(access, request);
       case "POST /agents/restore":
         return await AgentsDomain.postAgentRestore(access, request);
@@ -487,6 +490,7 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /goal/calls":
         return await GoalDomain.postCall(access, request);
       case "PUT /session/goal":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.goal);
         return await SessionDomain.putGoal(access, request);
       case "GET /session/model":
         return await SessionDomain.getModel(access);
@@ -495,6 +499,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /session/runs-on":
         return SessionDomain.getRunsOn(access);
       case "PUT /session/role":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.role);
         return await SessionDomain.putRole(access, request);
       case "GET /machine/:op":
         return await SessionDomain.machine(access, params["op"] ?? "", request);
