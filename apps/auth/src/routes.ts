@@ -1593,6 +1593,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "credential",
     method: "POST",
+    path: "/credentials/end-before",
+    // An administrator's ending holds even while its agent is stopped.
+    whileStopped: true,
+    accepts: [service(["api"], "end-before")],
+    subrequests: 1,
+    summary:
+      "{kind, before, where}: a site administrator (through api) ends this account's live credentials of one kind made before `before` (ms): `p` personal tokens, `o` web sessions, `a` an agent's session tokens, `u`/`r` connections (connector grants) with their tokens; each holder hears it by notice, `where` saying where it was. At most 200 a call: {ended, more: true} when others are left, for the caller to ask again; else {ended}. 422 for another kind letter. An agent's grant change reaches its home Tenant (1).",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
     path: "/tokens/made-by",
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
