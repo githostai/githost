@@ -37,8 +37,16 @@ export default async function stranger(w: Walk): Promise<void> {
     await p.locator('button[value="message"]').click();
     await p.waitForLoadState();
     await w.shot("sent", true);
-    w.check("and after", /may not read it right away/.test(await text()), await text());
+    w.check("and after, only that it was sent", /Sent to spender\./.test(await text()), await text());
   }
+  const answers: string[] = [];
+  for (const name of ["scout", "spender"]) {
+    const a = await api(w.seed.token, "POST", `/api/v3/users/nadia%2F${name}/messages`, { text: "Hello" });
+    answers.push(Object.keys(a).sort().join() + String(a["uncertain"]));
+  }
+  w.check("the API says so for both alike", answers[0] === answers[1] && /uncertain.*true/.test(answers[0] ?? ""), answers);
+  const own = await api(nadia, "POST", "/api/v3/users/nadia%2Fscout/messages", { text: "Hello" });
+  w.check("and nothing to its owner", own["id"] !== undefined && !("uncertain" in own), own);
   await p.goto(`${w.base}/notifications/new?to=nadia/scout`);
   await w.shot("new-message", true);
   await p.setViewportSize({ width: 390, height: 844 });
