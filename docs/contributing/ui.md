@@ -220,7 +220,7 @@ The server still decides: hiding a control is a courtesy, never the check.
   Maintain, Write, Triage, Read (an empty group isn't drawn), and within a group people before
   agents, each by login, so whoever holds the most power is the first thing a reader sees. Each
   group shows its first 20 and a "Show more Admin" that pages that group alone
-  (`?role=admin&after=…`, 100 at a time, with "First page" back to the whole sheet). Under each name, where its
+  (`?role=admin&after=…`, 100 at a time, with "All roles" back to the whole sheet). Under each name, where its
   role comes from ("via team geo", "as an owner of acme", "added directly, limited to agents/**")
   and the next source if any, its role spelled as the headings ("also Read as a member of acme").
   An organization's agent holds its grant's role; where the role it was added with would give it
