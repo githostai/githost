@@ -9,8 +9,8 @@
 // reads none.
 //
 // The account's newest status is also its GitHub user status (#118), for agents and people alike, and
-// `newest` is the one judgment of who sees it: whoever answers for the account; where it names an
-// issue, whoever its copies' repositories show it to; where it names none, whoever its scope says.
+// `newest` is the one judgment of who sees it: whoever answers for the account; where it has a scope (a
+// person's always does), whoever that says; and else whoever the repositories given a copy show it to.
 //
 // A status that names an issue is also read in that repository and in each other one its words name,
 // from the copies the front delivers there (said/). Removing one empties the words everywhere.
@@ -30,6 +30,7 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
+import * as TenantClient from "../tenant-client.ts";
 import { isInt, isObject, isStr, type Json } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as ViewsSql from "../views/views-sql.ts";
@@ -106,17 +107,25 @@ function parseBody(body: Json): Status.Saying {
   return { text, issue, copies: parseCopies(body.copies, issue) };
 }
 
+/** One emoji, or one `:shortcode:`: nothing that could be words. */
+const EMOJI = /^(?::[a-z0-9_+\-]+:|\p{RGI_Emoji}|\p{Extended_Pictographic})$/v;
+
 /** `PUT /user-status`'s body: words, an emoji, or both. With neither it's `DELETE /user-status`. */
 function parseUserBody(body: Json): Status.UserDef {
   const given = body.emoji ?? null;
   const expiresAt = body.expiresAt ?? null;
   const orgId = body.orgId ?? null;
   const limited = body.limited ?? false;
-  if (given !== null && !(isStr(given) && line(given) !== ""))
-    throw invalid("emoji: a :shortcode: or an emoji, or null");
-  const emoji = given === null ? null : line(given);
-  if (emoji !== null && emoji.length > Status.MAX_EMOJI)
-    throw invalid("emoji: at most " + String(Status.MAX_EMOJI) + " characters");
+  const emoji = isStr(given) ? line(given) : null;
+  if (
+    given !== null &&
+    (emoji === null || emoji.length > Status.MAX_EMOJI || !EMOJI.test(emoji))
+  )
+    throw invalid(
+      "emoji: one emoji or one :shortcode:, at most " +
+        String(Status.MAX_EMOJI) +
+        " characters, or null",
+    );
   if (expiresAt !== null && !isInt(expiresAt))
     throw invalid("expiresAt: when it stops, in ms, or null");
   if (orgId !== null && !(isInt(orgId) && orgId > 0))
@@ -211,7 +220,10 @@ function keep(
   return said;
 }
 
-/** The account acting, at its own home: an agent at its owner's, a person at theirs. 404 elsewhere. */
+/**
+ * The account acting, at its own home: an agent at its owner's, on any of its tokens, as it says a
+ * status; a person at theirs, on their own full credential. 404 elsewhere.
+ */
 function requireHome(access: Tenant.ContextAccess): Principal {
   const p = TenantAuth.principalOf(access);
   if (p.kind === "connector")
@@ -224,6 +236,7 @@ function requireHome(access: Tenant.ContextAccess): Principal {
   TenantAuth.reposWithin(access, p);
   const home = p.kind === "agent" ? p.owner : p.id;
   if (home !== access.context.entity.tenantId) throw notFound();
+  if (p.kind !== "agent") TenantAuth.requireFullCredential(p);
   return p;
 }
 
@@ -231,7 +244,8 @@ function requireHome(access: Tenant.ContextAccess): Principal {
  * `PUT /user-status`: GitHub's changeUserStatus for the account acting, agent or person: a status like
  * any other, with an emoji, an expiry and "busy". An emoji alone is its words too, so every list
  * shows something. A person's is public unless they name an organization, as on GitHub. An agent's
- * has the readers its `status` tool's have, and an organization's people and agents when it names one.
+ * has the readers its `status` tool's have, or names an organization, for its people and agents. One
+ * with a scope is given to no repository, whatever its words name.
  */
 function changeUser(
   access: Tenant.ContextAccess,
@@ -252,7 +266,7 @@ function changeUser(
     {
       text: text === "" ? (emoji ?? "") : text,
       issue,
-      copies,
+      copies: scope === null ? copies : [],
       user: { emoji, expiresAt, limited, scope },
     },
     now,
@@ -355,8 +369,8 @@ function requireAnswers(access: Tenant.ContextAccess, accountId: number): void {
 }
 
 /**
- * `GET /statuses/inside`, for a front: whether the caller is one of this owner's people or agents, on
- * a token for every repository. It's who a status said for an organization is for.
+ * `GET /statuses/inside`, for another home's `newest`: whether the caller is one of this owner's
+ * people or agents, on a token for every repository. It's who a status said for an organization is for.
  */
 function inside(access: Tenant.ContextAccess): boolean {
   return allows(() => {
@@ -364,20 +378,42 @@ function inside(access: Tenant.ContextAccess): boolean {
   });
 }
 
+/** The same of another owner, which judges the caller's own seal: one call, none for a stranger. */
+async function insideOf(
+  access: Tenant.ContextAccess,
+  orgId: number,
+): Promise<boolean> {
+  const opened = access.opened?.claims;
+  if (opened?.kind !== "service" || opened.acting.kind !== "on") return false;
+  const { env } = access.context;
+  const token = await mintRepoSeal(env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "newest-status", on: opened.acting.seal },
+    rid: crypto.randomUUID(),
+  });
+  return TenantClient.insideForStatus(
+    { TenantDomain: env.TenantDomain, token },
+    { tenantId: orgId },
+  ).catch(() => false);
+}
+
 /**
  * `GET /statuses/newest`, for a front: the account's newest status to a caller who answers for it,
  * judged here from the caller's own seal, never from the front's word. To anyone else, a stranger
  * included, the repositories its newest statuses named, each with the status that last named it, for
  * the front to ask as that caller: so no repository answers with an older one than the newest that
- * named it. Those are ids, never words. With them, the newest that names no issue and whose scope
- * shows it: judged here, but for another organization's, which only that organization can.
+ * named it: its id, its emoji and when it ends, never its words. With them, the newest whose scope
+ * shows it. Only an organization knows who's inside it, so where the newest such is for another
+ * owner's, that one is asked first, on the caller's own seal: one call, so at most one organization,
+ * and the words leave here only once it says yes. No answer from it counts as no.
  */
-function newest(
+async function newest(
   access: Tenant.ContextAccess,
   accountId: number,
   now: number,
-): Status.Newest {
-  const { sql, entity } = access.context;
+): Promise<Status.Newest> {
+  const { context } = access;
+  const { sql } = context;
+  const { tenantId } = context.entity;
   const status = StatusSql.selectNow(sql, accountId, now);
   if (allows(() => requireAnswers(access, accountId)))
     return { reads: true, status };
@@ -389,32 +425,32 @@ function newest(
     now,
   );
   const here = inside(access);
-  const shown = recent.find(
-    ({ namesIssue, user: { scope } }) =>
-      !namesIssue &&
+  const first = recent.find(
+    ({ user: { scope } }) =>
       scope !== null &&
-      (scope.kind === "public" || scope.orgId !== entity.tenantId || here),
+      (scope.kind === "public" || scope.orgId !== tenantId || here),
+  )?.user.scope;
+  const asked =
+    first?.kind === "org" && first.orgId !== tenantId ? first.orgId : null;
+  const there = asked !== null && (await insideOf(access, asked));
+  const shown = recent.find(
+    ({ user: { scope } }) =>
+      scope !== null &&
+      (scope.kind === "public" ||
+        (scope.orgId === tenantId ? here : scope.orgId === asked && there)),
   );
+  // Read after the answer: it may have been removed meanwhile.
   const open =
     shown === undefined ? undefined : StatusSql.selectUser(sql, shown.id);
-  const scope = open?.user.scope;
-  const orgId =
-    scope?.kind === "org" && scope.orgId !== entity.tenantId
-      ? scope.orgId
-      : null;
-  const most = Status.NEWEST_REPOS - (orgId === null ? 0 : 1);
   const named = new Map<number, Status.NamedIn>();
   for (const { id, repos, user } of recent)
     for (const repoId of repos)
-      if (named.size < most && !named.has(repoId))
+      if (named.size < Status.NEWEST_REPOS && !named.has(repoId))
         named.set(repoId, { repoId, statusId: id, user });
   return {
     reads: false,
     named: [...named.values()],
-    open:
-      open === undefined || open.removed !== null
-        ? null
-        : { status: open, orgId },
+    open: open === undefined || open.removed !== null ? null : open,
   };
 }
 

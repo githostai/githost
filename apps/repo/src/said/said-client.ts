@@ -274,15 +274,14 @@ type SaidNewest =
     };
 
 /**
- * The newest status of `accountId` its caller may read, or null: its GitHub user status. Its home judges the caller
- * from its seal (`home` carries a front's service claim on it, purpose `newest-status`) and answers a
+ * The newest status of `accountId` its caller may read, or null: its GitHub user status. Its home
+ * judges the caller from its seal (`home` carries a front's service claim on it, purpose `newest-status`) and answers a
  * reader of its statuses itself. For anyone else it names the repositories its newest statuses named,
  * each with the newest status that named it, and each is asked, as the caller (`repos`), for that
  * status, by its own rules: so no repository shows an older one in place of one hidden there. The
  * newest by its own time wins, and one that was removed is null, as at home. Every answer from a
- * repository that isn't the status counts alike, as nothing. With them, the newest that names no issue
- * and is open to the caller, its home having judged it or an organization asked on the same claim.
- * 1 call, then at most NEWEST_REPOS at once.
+ * repository that isn't the status counts alike, as nothing. With them, the newest whose scope
+ * shows it to the caller, as its home has judged. 1 call, then at most NEWEST_REPOS at once.
  */
 async function newestSaid(
   home: Tenant.DomainAccess,
@@ -296,14 +295,6 @@ async function newestSaid(
       ? null
       : { from: "home", status: asked.status };
   const { open } = asked;
-  const openTo =
-    open === null
-      ? Promise.resolve(false)
-      : open.orgId === null
-        ? Promise.resolve(true)
-        : TenantClient.insideForStatus(home, { tenantId: open.orgId }).catch(
-            () => false,
-          );
   const found = await Promise.all(
     asked.named.map(async ({ repoId, statusId, user }) => {
       const said = await getSaid(repos, repoId, {
@@ -322,12 +313,8 @@ async function newestSaid(
       (best, x) => (best === null || x.said.at > best.said.at ? x : best),
       null,
     );
-  if (
-    open !== null &&
-    (newest === null || open.status.at >= newest.said.at) &&
-    (await openTo)
-  )
-    return { from: "home", status: open.status };
+  if (open !== null && (newest === null || open.at >= newest.said.at))
+    return { from: "home", status: open };
   return newest === null || newest.said.removed !== null
     ? null
     : { from: "repo", ...newest };

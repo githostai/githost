@@ -2265,13 +2265,12 @@ describe("what agents said, over HTTP", () => {
   /**
    * SaidClient.newest as `who` (null: a stranger), its home answering as it does anyone who doesn't
    * read the agent's statuses: the repositories to ask, each with the status that last named it, and
-   * the newest its scope may show them. An organization asked says whether `who` is `inside`.
+   * the newest its scope may show them.
    */
   const newestFor = async (
     named: readonly Named[],
     who: number | null,
     open: Open = null,
-    inside = false,
   ): Promise<SaidClient.Newest | null> => {
     const user = { emoji: null, expiresAt: null, limited: false, scope: null };
     const answer: Status.Newest = {
@@ -2284,12 +2283,7 @@ describe("what agents said, over HTTP", () => {
       {
         TenantDomain: {
           getByName: () => ({
-            fetch: async (url: string | Request) =>
-              Response.json(
-                new Request(url).url.endsWith("/statuses/inside")
-                  ? { inside }
-                  : answer,
-              ),
+            fetch: () => Promise.resolve(Response.json(answer)),
           }),
         },
         token: undefined,
@@ -2596,41 +2590,30 @@ describe("what agents said, over HTTP", () => {
     ).toBeNull();
     for (const who of [OTHER, null])
       expect(await newestFor(asked, who), String(who)).toBeNull();
-    // One that names no issue, open to them: the newer of the two is their newest. Said for an
-    // organization, only where it says they're inside.
-    const open = (at: number, orgId: number | null): Open => ({
-      orgId,
-      status: {
-        id: 8,
-        at,
-        agentId: AGENT,
-        session: null,
-        text: "Open",
-        issue: null,
-        removed: null,
-        sessionNow: null,
-        agentNow: null,
-        user: {
-          emoji: null,
-          expiresAt: null,
-          limited: false,
-          scope: orgId === null ? { kind: "public" } : { kind: "org", orgId },
-        },
+    // One its home shows them: the newer of the two is their newest.
+    const open = (at: number): Open => ({
+      id: 8,
+      at,
+      agentId: AGENT,
+      session: null,
+      text: "Open",
+      issue: null,
+      removed: null,
+      sessionNow: null,
+      agentNow: null,
+      user: {
+        emoji: null,
+        expiresAt: null,
+        limited: false,
+        scope: { kind: "public" },
       },
     });
     const newer = { from: "home", status: { text: "Open" } };
     const copy = { from: "repo", said: { statusId: 1 } };
     const later = Date.now() + 60_000;
-    expect(await newestFor(asked, MEMBER, open(later, null))).toMatchObject(
-      newer,
-    );
-    expect(await newestFor(asked, MEMBER, open(0, null))).toMatchObject(copy);
-    expect(await newestFor(asked, null, open(0, null))).toMatchObject(newer);
-    expect(await newestFor(asked, MEMBER, open(later, 77), true)).toMatchObject(
-      newer,
-    );
-    expect(await newestFor(asked, MEMBER, open(later, 77))).toMatchObject(copy);
-    expect(await newestFor(asked, null, open(later, 77))).toBeNull();
+    expect(await newestFor(asked, MEMBER, open(later))).toMatchObject(newer);
+    expect(await newestFor(asked, MEMBER, open(0))).toMatchObject(copy);
+    expect(await newestFor(asked, null, open(0))).toMatchObject(newer);
     // Removed there, it's null, as at its home: not the next one down.
     const last = stubs[3];
     if (last === undefined) throw new Error("four repositories");

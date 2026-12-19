@@ -1896,7 +1896,7 @@ class TenantDomain extends DurableObject<Env> {
         );
       case "GET /statuses/newest":
         return json(
-          StatusOps.newest(
+          await StatusOps.newest(
             access,
             requiredIntParam(url, "accountId"),
             Date.now(),

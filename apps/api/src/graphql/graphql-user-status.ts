@@ -10,7 +10,8 @@
 //   its Tenant's GET /statuses/newest (1), and what that leaves to ask (≤ 4).
 // - `changeUserStatus` (source changeUserStatus): the repositories its words name, as the viewer reads
 //   them (1, when they name an issue), the home's PUT /user-status (1), and the copies (≤ 5); or its
-//   DELETE /user-status alone, to clear it.
+//   DELETE /user-status alone, to clear it. One with a scope (a person's, or one for an organization)
+//   is read at its home alone, so no repository is given a copy.
 import {
   accountsByIds,
   agentsByLogins,
@@ -266,13 +267,14 @@ async function changeUserStatus(
       limited: input.limitedAvailability === true,
       orgId,
     });
-    await SaidClient.share(
-      deps.collab,
-      home,
-      said,
-      copies,
-      viewer.chain.length > 1 ? "agent" : "person",
-    );
+    if (said.user.scope === null)
+      await SaidClient.share(
+        deps.collab,
+        home,
+        said,
+        copies,
+        viewer.chain.length > 1 ? "agent" : "person",
+      );
     return new UserStatusNode(
       deps,
       said,

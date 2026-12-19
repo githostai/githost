@@ -40,16 +40,13 @@ const status = (
 });
 
 /**
- * Where mona/scout's home answers `newest`; acceptance/pin's copy of it is shown to the viewer or not,
- * and an organization counts them inside or not.
+ * Where mona/scout's home answers `newest`; acceptance/pin's copy of it is shown to the viewer or not.
  */
 function worldOf(newest: Newest, shown: boolean): FakeWorld {
   return fakeWorld({
     tenant: (s: Sent): Answer | undefined => {
       if (s.path.startsWith("/statuses/newest"))
         return { status: 200, body: newest };
-      if (s.path === "/statuses/inside")
-        return { status: 200, body: { inside: shown } };
       if (s.path !== "/user-status") return undefined;
       if (s.method === "DELETE") return { status: 204, body: null };
       const b = s.body as TenantClient.Status.UserDef;
@@ -59,7 +56,7 @@ function worldOf(newest: Newest, shown: boolean): FakeWorld {
           emoji: b.emoji,
           expiresAt: b.expiresAt,
           limited: b.limited,
-          scope: null,
+          scope: b.orgId === null ? null : { kind: "org", orgId: b.orgId },
         }),
       };
     },
@@ -149,24 +146,20 @@ describe("GitHub's user status over GraphQL", () => {
     );
   });
 
-  it("shows one said for an organization only to those inside it", async () => {
+  it("shows one that names no issue as its home opened it to them", async () => {
     const newest: Newest = {
       reads: false,
       named: [],
-      open: {
-        orgId: 77,
-        status: status("For octo", null, {
-          ...TRUCK,
-          scope: { kind: "org", orgId: 77 },
-        }),
-      },
+      open: status("For octo", null, {
+        ...TRUCK,
+        scope: { kind: "org", orgId: 77 },
+      }),
     };
-    expect(
-      (await gql(worldOf(newest, true), READ, "person")).data,
-    ).toMatchObject({ user: { status: { message: "For octo" } } });
-    expect((await gql(worldOf(newest, false), READ, "person")).data).toEqual(
-      NONE,
-    );
+    const w = worldOf(newest, true);
+    expect((await gql(w, READ, "person")).data).toMatchObject({
+      user: { status: { message: "For octo" } },
+    });
+    expect(w.sent.some((s) => s.path === "/statuses/inside")).toBe(false);
   });
 
   it("says one with changeUserStatus, for an agent or a person, and clears it", async () => {
@@ -228,6 +221,20 @@ describe("GitHub's user status over GraphQL", () => {
         (s) => s.to === "repo" && s.method === "POST" && s.path === "/statuses",
       ),
     ).toHaveLength(1);
+    // For an organization, it's read at its home alone: no repository is given it.
+    const org = worldOf({ reads: true, status: null }, true);
+    const said = await gql(
+      org,
+      'mutation { changeUserStatus(input: {message: "On acceptance/pin#7", organizationId: "' +
+        btoa("O_77").replace(/=+$/, "") +
+        '"}) { status { message } } }',
+      "agent",
+    );
+    expect(said.errors).toBeUndefined();
+    expect(org.sent.some((s) => s.path === "/user-status")).toBe(true);
+    expect(org.sent.some((s) => s.to === "repo" && s.method === "POST")).toBe(
+      false,
+    );
     const emoji = status(":truck:", null, TRUCK);
     expect(
       (await gql(worldOf({ reads: true, status: emoji }, true), READ, "person"))

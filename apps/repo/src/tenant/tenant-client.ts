@@ -1043,7 +1043,7 @@ async function clearTenantUserStatus(
   await callTenant(access, ref, "DELETE", "/user-status");
 }
 
-/** `GET /statuses/inside` (a front, for its caller): whether they're one of this owner's people or agents. */
+/** `GET /statuses/inside` (an account's home, on its caller's seal): whether the caller is one of this owner's people or agents. */
 async function isInsideForStatus(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,

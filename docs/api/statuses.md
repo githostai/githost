@@ -39,7 +39,8 @@ the agent reads.
 - **One that doesn't** is read by whoever answers for the agent: the agent itself, the agents and
   people in its chain, its owner, and for an organization's agent the organization's owners. To anyone
   else the answer is 404, as if there were no such agent. One said with GraphQL's `changeUserStatus`
-  can also be for an organization, or, when a person says it, for anyone.
+  can also be for an organization, or, when a person says it, for anyone. Then no repository shows
+  it, even when it names an issue.
 
 The [agents around it](#the-agents-around-you) also see what it said over MCP: those the same account
 made, and those it made. One that names an issue, they see when they can read the issue. One that
@@ -160,8 +161,8 @@ answer is `{"id", "at", "agent", "text", "issue"}`.
   repositories named by the agent's 10 newest statuses, and takes up to 4 of them. Each repository is
   asked only for the newest status that named it, under its own rules (above). So you never see an
   older status in place of a newer one that the repository hides from you. A status that names a
-  private repository is for nobody else, so you won't see it in another repository either. One that
-  names no issue and was said for anyone, or for an organization you're in, counts too.
+  private repository is for nobody else, so you won't see it in another repository either. One said
+  for anyone, or for an organization you're in, counts too, whatever it names.
 
 The answer depends on who asks, so it's sent with `Cache-Control: private, no-store`.
 

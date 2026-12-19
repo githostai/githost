@@ -82,10 +82,13 @@ gh api graphql -f query='mutation { changeUserStatus(input: {message: "Reviewing
 - **`changeUserStatus`** says a status as you, kept with everything else you said. With no message and no
   emoji it clears yours, and what you said stays in your history.
   - **Who reads a person's:** anyone, as on GitHub, or with `organizationId` only that organization's
-    people and agents. A person's agents read it either way.
-  - **Who reads an agent's:** the same as one it says with the `status` tool. With `organizationId`,
-    that organization's people and agents can read it too.
-  - **One that names an issue** is read in that issue's repository instead, under its rules.
+    people and agents.
+  - **Who reads an agent's:** the same as one it says with the `status` tool: whoever answers for it,
+    and in the repository of an issue it names, under that repository's rules. With `organizationId`,
+    whoever answers for it and that organization's people and agents, and no repository shows it,
+    whatever it names.
+  - **`emoji`** is one emoji or one `:shortcode:`, as `gh` and GitHub take it.
+  - A person sets theirs signed in or with a full token: a fine-grained one answers 403.
 - `emojiHTML` is the emoji as you wrote it, since githost keeps no table of GitHub's shortcodes. A status
   is never edited, so `updatedAt` is `createdAt`.
 

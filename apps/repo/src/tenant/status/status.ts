@@ -42,9 +42,9 @@ interface StatusSaying extends StatusDef {
 }
 
 /**
- * Who reads a status that names no issue, past whoever answers for its account (GitHub's user status
- * scope): anyone, or an organization's people and agents. One that names an issue is read where its
- * copies are, whatever its scope.
+ * Who reads a status past whoever answers for its account (GitHub's user status scope): anyone, or an
+ * organization's people and agents. One with a scope is read at its home alone, the issue it names
+ * included: no repository is given a copy, which would have readers of its own.
  */
 type StatusScope =
   | { readonly kind: "public" }
@@ -322,7 +322,7 @@ function wordsOf(
 /**
  * `GET /statuses/newest` looks through an agent's newest NEWEST_LOOKED statuses for the repositories
  * they named, and gives the first NEWEST_REPOS of them, each with the newest status that named it: a
- * front asks each, as its caller, for that status there. One fewer when it also has an organization to ask.
+ * front asks each, as its caller, for that status there.
  */
 const NEWEST_LOOKED = 10;
 const NEWEST_REPOS = 4;
@@ -337,20 +337,16 @@ interface StatusNamedIn {
 /**
  * `GET /statuses/newest`, to a front only: for a caller who reads the account's statuses, its newest
  * (null where it said nothing, or that one was removed, cleared or has expired). For anyone else, the
- * repositories its newest statuses named, newest first, each with the status that last named it, ids
- * and never words, for the front to ask as the caller; and `open`, the newest that names no issue and
- * that its scope may show them. With an `orgId`, only to that organization's people and agents: the
- * front asks it (`GET /statuses/inside`) before it shows the words to anyone.
+ * repositories its newest statuses named, newest first, each with the status that last named it: its
+ * id, its emoji and when it ends, never its words, for the front to ask as the caller; and `open`, the newest that its scope shows them:
+ * no front is ever given words its caller may not read.
  */
 type StatusNewest =
   | { readonly reads: true; readonly status: StatusUserVal | null }
   | {
       readonly reads: false;
       readonly named: readonly StatusNamedIn[];
-      readonly open: {
-        readonly status: StatusUserVal;
-        readonly orgId: number | null;
-      } | null;
+      readonly open: StatusUserVal | null;
     };
 
 /** An issue as it's written: `owner/name#12`, or an issue file's `owner/name:issues/x.md`. */

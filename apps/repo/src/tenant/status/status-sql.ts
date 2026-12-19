@@ -181,11 +181,11 @@ function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
   return row === undefined ? undefined : fromRow(row);
 }
 
-/** Every repository given a copy of one, by id: its issue's first. */
+/** Every repository given a copy of one, by id: its issue's first. None where it has a scope. */
 function selectCopies(sql: SqlStorage, id: number): readonly number[] {
   const row = sql
     .exec<{ issue: number | null; copies: string }>(
-      "SELECT issue_repo_id AS issue, copies FROM status WHERE seq = ?",
+      "SELECT issue_repo_id AS issue, copies FROM status WHERE seq = ? AND scope IS NULL",
       id,
     )
     .toArray()[0];
@@ -198,9 +198,8 @@ function selectCopies(sql: SqlStorage, id: number): readonly number[] {
 /** What one of an account's newest statuses named, and who its scope shows it to. */
 interface StatusRecent {
   readonly id: number;
-  /** Its issue's repository, then its copies'. */
+  /** Those given a copy: its issue's, then the others its words name. None where it has a scope. */
   readonly repos: readonly number[];
-  readonly namesIssue: boolean;
   readonly user: Status.User;
 }
 
@@ -237,11 +236,16 @@ function selectRecent(
     .map((row) => {
       // This column's own writer, insertStatus.
       const others = JSON.parse(row.copies) as readonly number[];
+      const user = userOf(row);
       return {
         id: row.seq,
-        repos: row.issue === null ? others : [row.issue, ...others],
-        namesIssue: row.issue !== null,
-        user: userOf(row),
+        repos:
+          user.scope !== null
+            ? []
+            : row.issue === null
+              ? others
+              : [row.issue, ...others],
+        user,
       };
     });
 }

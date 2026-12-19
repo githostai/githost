@@ -7435,7 +7435,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(await newest(home, "person", who), String(who)).toMatchObject({
         reads: false,
         named: [],
-        open: { orgId: null, status: { text: "Reviewing" } },
+        open: { text: "Reviewing" },
       });
     // It isn't among what the person's agents said.
     expect(await ok(home, "GET", "/statuses", as("person"))).toEqual({
@@ -7444,13 +7444,26 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     // For another owner's organization, that one says who it's for.
     await change(home, "person", { text: "For octo", orgId: A.org });
-    expect(await newest(home, "person", "stranger")).toMatchObject({
-      open: { orgId: A.org, status: { text: "For octo" } },
+    for (const who of ["member", "orgAgent"] as const)
+      expect(await newest(home, "person", who), who).toMatchObject({
+        reads: false,
+        open: { text: "For octo" },
+      });
+    // Anyone else has the newest they may see, and never its words.
+    for (const who of ["stranger", null] as const)
+      expect(await newest(home, "person", who), String(who)).toMatchObject({
+        reads: false,
+        open: { text: "Reviewing" },
+      });
+    // One that doesn't answer lets nobody read it.
+    await change(home, "person", { text: "For nobody", orgId: 999_999 });
+    expect(await newest(home, "person", "member")).toMatchObject({
+      open: { text: "Reviewing" },
     });
     const inside = (who: Account | null): Promise<unknown> =>
       ok(org, "GET", "/statuses/inside", {
         kind: "service",
-        iss: "api",
+        iss: "repo",
         purpose: "newest-status",
         for: null,
         ...(who === null ? {} : { on: who }),
@@ -7473,9 +7486,28 @@ describe("the feed and reviews, as a reader sees them", () => {
     // Said for its organization, its people read it, and nobody outside.
     await change(org, "orgAgent", { text: "Ours", orgId: A.org });
     expect(await newest(org, "orgAgent", "member")).toMatchObject({
-      open: { orgId: null, status: { text: "Ours" } },
+      open: { text: "Ours" },
     });
     expect(await newest(org, "orgAgent", "stranger")).toEqual(nothing);
+    // With a scope, whatever issue it names, no repository is given or asked for it.
+    const about = { repoId: 91_001, repo: "mona/r", number: 1 };
+    const names = { issue: about, copies: [91_002] };
+    await change(org, "orgAgent", {
+      text: "Ours, on mona/r#1",
+      orgId: A.org,
+      ...names,
+    });
+    expect(await newest(org, "orgAgent", "member")).toMatchObject({
+      named: [],
+      open: { text: "Ours, on mona/r#1", issue: { number: 1 } },
+    });
+    for (const who of ["stranger", null] as const)
+      expect(await newest(org, "orgAgent", who), String(who)).toEqual(nothing);
+    await change(home, "person", { text: "Reviewing mona/r#1", ...names });
+    expect(await newest(home, "person", null)).toMatchObject({
+      named: [],
+      open: { text: "Reviewing mona/r#1" },
+    });
 
     // An emoji alone is its words, and an expired one is nobody's status.
     expect(
@@ -7491,7 +7523,6 @@ describe("the feed and reviews, as a reader sees them", () => {
       status: null,
     });
     // Cleared: no status, for anyone, until the next one. What was said stays in its history.
-    const about = { repoId: 91_001, repo: "mona/r", number: 1 };
     await change(org, "orgAgent", { text: "On mona/r#1", issue: about });
     expect(await newest(org, "orgAgent", "stranger")).toMatchObject({
       named: [{ repoId: 91_001 }],
@@ -7521,7 +7552,10 @@ describe("the feed and reviews, as a reader sees them", () => {
       [org, "person", { text: "x", issue: null }, 404],
       [home, "person", { text: " ", issue: null }, 422],
       [home, "person", { text: "x", issue: null, orgId: "octo" }, 422],
-      [home, "person", { text: "x", issue: null, emoji: "x".repeat(65) }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "Merging" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: ":a: :b:" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "🚚🚚" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "👩🏽‍💻" }, 200],
     ] as const) {
       const r = await call(at, "PUT", "/user-status", as(who), body);
       expect(r.status, JSON.stringify(body)).toBe(status);
@@ -7607,6 +7641,23 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(narrowed.status).toBe(403);
     await narrowed.text();
+    // A person's user status takes their full credential, to set or to clear; an agent's, any of its own.
+    for (const [who, status] of [
+      ["person", 403],
+      ["agent", 200],
+    ] as const) {
+      const seal = await sealed({
+        ...principal(who),
+        token: { ...token, repos: "all" },
+      });
+      const body = { text: "On it", issue: null };
+      const set = await send(seal, "PUT", "/user-status", body);
+      expect(set.status, who).toBe(status);
+      await set.text();
+      const cleared = await send(seal, "DELETE", "/user-status");
+      expect(cleared.status, who).toBe(status === 200 ? 204 : status);
+      await cleared.text();
+    }
     // An agent's narrowed token too, even for its own; its token for every repository reads them.
     for (const [repos, status] of [
       [[REPOS.personRepo], 403],

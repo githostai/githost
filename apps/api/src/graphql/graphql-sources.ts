@@ -206,7 +206,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S(
     "userStatus",
     6,
-    "an agent's home from the directory, its Tenant's GET /statuses/newest, and at most 4 that leaves to ask: repositories' copies (said/), and an organization",
+    "an agent's home from the directory, its Tenant's GET /statuses/newest, and at most 4 repositories' copies (said/) that leaves to ask",
   ),
   S("statusOrganization", 1, "the directory's account by id"),
   S(

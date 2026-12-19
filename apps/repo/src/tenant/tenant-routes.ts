@@ -1113,16 +1113,17 @@ const TENANT_ROUTES: readonly Route[] = [
     // A front only, acting on its caller's seal or for a stranger: the repositories it answers are
     // ids the caller may not read, which only the front, asking each as the caller, may hold.
     accepts: [service(FRONTS, "newest-status")],
-    subrequests: 1,
+    // Its readers' judgment, and the one organization it may ask.
+    subrequests: 2,
     summary:
-      "The newest thing an account said that the caller may read, its GitHub user status (?accountId=, an agent homed here or the person this Tenant is): judged here from the caller's seal, {reads: true, status} (its newest, or null where it said nothing, or that one was removed, cleared or has expired) for whoever answers for it; for anyone else, {reads: false, named: [{repoId, statusId, user}], open}, the repositories its newest 10 statuses named, at most 4, newest first, each with the newest status that named it, ids only, for the front to ask each as the caller for that status; and the newest that names no issue and whose scope shows it (`open`), with the organization to ask first (`orgId`, and then at most 3 repositories) when only that one can say.",
+      "The newest thing an account said that the caller may read, its GitHub user status (?accountId=, an agent homed here or the person this Tenant is): judged here from the caller's seal, {reads: true, status} (its newest, or null where it said nothing, or that one was removed, cleared or has expired) for whoever answers for it; for anyone else, {reads: false, named: [{repoId, statusId, user}], open}, the repositories its newest 10 statuses named, at most 4, newest first, each with the newest status that named it (its id, emoji and expiry, never its words), for the front to ask each as the caller for that status; and the newest whose scope shows it (`open`), another owner's organization having been asked first, on the caller's seal, where it was said for one.",
     rows: { read: 60, written: 0 },
   },
   {
     aspect: "status",
     method: "GET",
     path: "/statuses/inside",
-    accepts: [service(FRONTS, "newest-status")],
+    accepts: [service(["repo"], "newest-status")],
     subrequests: 1,
     summary:
       "{inside}: whether the caller is one of this owner's people or agents, on a token for every repository: who a status said for this organization is for.",
