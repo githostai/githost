@@ -8,13 +8,13 @@ const of = (
   runner: string | null = null,
 ): Place.Choice => ({ place, runner });
 
-describe("what holds for an agent", () => {
-  it("is nothing while nobody chose, and its own choice with none above it", () => {
+void describe("what holds for an agent", () => {
+  void it("is nothing while nobody chose, and its own choice with none above it", () => {
     assert.equal(Place.holds([]), null);
     assert.deepEqual(Place.holds([of("githost")]), of("githost"));
   });
 
-  it("is never more than what holds above it", () => {
+  void it("is never more than what holds above it", () => {
     const cases: readonly [Place.Choice[], Place.Choice][] = [
       // Its own narrows what's above.
       [[of("computer"), of("computer-or-githost")], of("computer")],

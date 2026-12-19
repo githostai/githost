@@ -1456,11 +1456,7 @@ function applyBatch(
               return true;
             }).applied
           ) {
-            reject(
-              seq,
-              raw,
-              (type ?? "account/?") + ": unreadable; agent denied",
-            );
+            reject(seq, raw, (type ?? "account/?") + ": unreadable; agent denied");
             last = seq;
             continue;
           }

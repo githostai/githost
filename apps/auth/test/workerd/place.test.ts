@@ -2,7 +2,7 @@
 // agent runs only where its starter may.
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import * as Place from "../../src/place/place.ts";
+import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
