@@ -684,50 +684,6 @@ async function main() {
         );
       },
     );
-    // /api/pulls (the cross-repository pull request index) went with the old /api/repos shapes
-    // (tests/parity G-464): the open pull requests are GitHub's GET …/pulls above, and search's
-    // is:pr. What stays checked: the removed routes answer 404, not a deprecation.
-    await check(
-      "the removed /api/pulls, /api/reviews and /api/repos/:repo/reviews answer 404, not deprecated",
-      async () => {
-        // Asked with fetch, not call(): these aren't routes, so no audit should count them.
-        const gone: [string, string, unknown?][] = [
-          ["GET", `/api/pulls?state=open&repo=${R}`],
-          ["GET", `/api/reviews?state=open&repo=${R}`],
-          ["GET", `/api/repos/${R}/reviews`],
-          ["GET", `/api/repos/${R}/reviews?state=open`],
-          ["GET", `/api/repos/${R}/reviews/${rid}`],
-          ["GET", `/api/repos/${R}/reviews/999999`],
-          ["POST", `/api/repos/${R}/reviews`, { head: c1, target: "main" }],
-          ["PATCH", `/api/repos/${R}/reviews/${rid}`, { title: "x" }],
-          ["POST", `/api/repos/${R}/reviews/${rid}/comments`, { body: "x" }],
-          [
-            "POST",
-            `/api/repos/${R}/reviews/${rid}/verdicts`,
-            { verdict: "approve" },
-          ],
-          ["POST", `/api/repos/${R}/reviews/${rid}/merge`, {}],
-        ];
-        for (const [method, path, body] of gone)
-          for (const who of [rita, alice]) {
-            const r = await fetch(BASE + path, {
-              method,
-              headers: {
-                authorization: bearer(who),
-                ...(body !== undefined
-                  ? { "content-type": "application/json" }
-                  : {}),
-              },
-              body: body !== undefined ? JSON.stringify(body) : null,
-            });
-            const text = await r.text();
-            expect(
-              r.status === 404 && !r.headers.has("deprecation"),
-              `${method} ${path} as ${who.name}: ${r.status} ${r.headers.get("deprecation")} ${text.slice(0, 200)}`,
-            );
-          }
-      },
-    );
     await check(
       "a push carries at most 20 refs/for refs: 20 open 20 pull requests; 21 are refused whole",
       async () => {

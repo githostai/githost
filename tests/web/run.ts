@@ -9845,7 +9845,7 @@ jobs:
         done.status === 303 && done.location!.startsWith("/repos?done="),
         `delete: ${done.status} ${done.location}`,
       );
-      const gone = await fetch(`${BASE}/api/repos/ada%2Fscratch`, {
+      const gone = await fetch(`${BASE}/api/v3/repos/ada/scratch`, {
         headers: { authorization: `Bearer ${TOKEN}` },
       });
       expect(gone.status === 404, `still there: ${gone.status}`);
