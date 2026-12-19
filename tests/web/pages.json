@@ -32,7 +32,9 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
+  "-/ui.astro": [
+    "page /-/ui renders real data and is axe-clean"
+  ],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
@@ -212,14 +214,12 @@
   ],
   "[owner]/[repo]/issues/[...path].astro": [
     "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
     "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours"
   ],
   "[owner]/[repo]/issues/[n].astro": [
     "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
     "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
@@ -241,8 +241,6 @@
     "the Issues tab lists issue files and database issues together: their states, labels and assignees, each linked, both states counted, filters kept"
   ],
   "[owner]/[repo]/issues/new.astro": [
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "page /acceptance/atlas/issues/new renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
@@ -777,7 +775,6 @@
     "Convert to draft and Ready for review, for whoever may edit it; a reader sees neither",
     "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; no token makes another; another site's form is refused",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
