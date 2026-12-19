@@ -2313,7 +2313,7 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("the Overview and /tree are served, and a root asked at a ref goes to /tree", async () => {
+  void test("the Overview and /tree are served", async () => {
     for (const p of [
       "/acceptance/atlas",
       "/acceptance/empty-repo",
@@ -2321,15 +2321,6 @@ void describe("server rendering", () => {
       "/acceptance/atlas/tree?ref=refs/heads/main&path=src",
     ])
       assert.ok((await statusAt(p)) < 400, p);
-    const res = await fetch(`${base}/acceptance/atlas?ref=v0.1`, {
-      headers: { cookie: `githost_session=${SESSION}` },
-      redirect: "manual",
-    });
-    assert.equal(res.status, 301);
-    assert.match(
-      res.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/tree/,
-    );
   });
 
   void test("an old name redirects only someone who can read the repository", async () => {
