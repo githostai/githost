@@ -2036,7 +2036,7 @@ describe("restore", () => {
     expect(refusal(4)).toBeUndefined();
     expect(refusal(4, 6)).toContain("skip notes/5 yet name notes/6");
     expect(refusal()).toContain("are missing");
-    expect(refusal(3, 4)).toContain("newer githost");
+    expect(refusal(3, 4)).toContain("a newer version");
   });
 
   it("refuses a newer githost's export, and takes this one's", async () => {
@@ -2049,7 +2049,7 @@ describe("restore", () => {
       }),
       409,
     );
-    expect(newer.message).toContain("newer githost");
+    expect(newer.message).toContain("a newer version");
     // The same version's export is taken.
     await body(await restore(dst.name, "POST", "", { manifest: m }), 201);
   });

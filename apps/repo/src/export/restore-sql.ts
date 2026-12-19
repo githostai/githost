@@ -183,9 +183,9 @@ function versionRefusal(
   const unknown = m.migrations.filter((k) => !known.has(k));
   if (unknown.length > 0)
     return (
-      "the export comes from a newer githost (migrations " +
+      "this githost doesn't have the migrations the export was made with (" +
       unknown.slice(0, 5).join(", ") +
-      "): restore it on that version or a later one"
+      "): it comes from a newer version, or from one before v0.11.0. Restore it with the version that made it"
     );
   const owner = owners(list);
   const had = new Set(m.migrations);
