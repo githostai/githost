@@ -1,0 +1,144 @@
+# A trial, for this branch only: on a machine with no Rust, install the runner with Homebrew from
+# packed files, join a served githost with it, and run an agent's session. The tap is a local one.
+# Nothing is published.
+name: installed trial
+
+on:
+  push:
+    branches: ["try/runner-download-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+    env:
+      TARGET: ${{ matrix.target }}
+      GITHOST_SKIP_PREBUILD: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - name: Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown --target "$TARGET"
+          rustup default 1.98.1
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends musl-tools; fi
+      - name: The program, packed as release.yml packs it
+        run: |
+          mkdir -p "$RUNNER_TEMP/out/dl" "$RUNNER_TEMP/p"
+          cargo build --release --locked -p githostd --target "$TARGET"
+          cp "target/$TARGET/release/githostd" LICENSE "$RUNNER_TEMP/p/"
+          strip "$RUNNER_TEMP/p/githostd"
+          if [ "$RUNNER_OS" = macOS ]; then codesign --force --sign - "$RUNNER_TEMP/p/githostd"; fi
+          tar -C "$RUNNER_TEMP/p" -czf "$RUNNER_TEMP/out/dl/githostd-0.1.0-$TARGET.tar.gz" githostd LICENSE
+          # The formula names all four; a machine here takes its own.
+          for t in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+            f="$RUNNER_TEMP/out/dl/githostd-0.1.0-$t.tar.gz"; [ -e "$f" ] || echo "not built in this trial" > "$f"
+          done
+          node scripts/release/formula.ts githostd 0.1.0 "$RUNNER_TEMP/out/dl" http://127.0.0.1:8099 > "$RUNNER_TEMP/out/githostd.rb"
+      - name: The walls proof, built here to run there
+        run: |
+          cargo test --locked -p githostd --test walls --no-run --message-format=json \
+            | jq -r 'select(.executable != null and .target.name == "walls") | .executable' | tail -1 | xargs -I{} cp {} "$RUNNER_TEMP/out/walls"
+          ls -l "$RUNNER_TEMP/out/walls"
+      - name: githost, built here to serve there
+        run: |
+          pnpm install --frozen-lockfile
+          cargo fetch --locked # the build asks nothing of the network
+          node scripts/prebuild.ts "$RUNNER_TEMP/out/githost"
+      - run: tar -C "$RUNNER_TEMP/out" -czf "$RUNNER_TEMP/out.tar.gz" .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: out-${{ matrix.os }}
+          path: ${{ runner.temp }}/out.tar.gz
+          retention-days: 1
+
+  use:
+    name: install, join, run (${{ matrix.os }})
+    needs: build
+    if: "!cancelled() && github.server_url == 'https://github.com'"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    env:
+      GITHOST_SKIP_PREBUILD: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: No Rust here
+        run: |
+          rm -rf ~/.cargo ~/.rustup
+          # GitHub's Mac has it from Homebrew too.
+          if command -v brew > /dev/null; then brew uninstall --force --ignore-dependencies rustup rust 2> /dev/null || true; fi
+          hash -r
+          if command -v cargo rustc rustup; then echo "::error::there's a Rust here"; exit 1; fi
+          echo "no cargo, rustc or rustup"
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - uses: actions/download-artifact@v8
+        with:
+          name: out-${{ matrix.os }}
+          path: ${{ runner.temp }}/in
+      - run: mkdir -p "$RUNNER_TEMP/out" && tar -C "$RUNNER_TEMP/out" -xzf "$RUNNER_TEMP/in/out.tar.gz"
+      - name: Install with Homebrew
+        run: |
+          [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          (cd "$RUNNER_TEMP/out/dl" && exec nohup python3 -m http.server 8099 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1) &
+          sleep 2
+          tap="$(brew --repository)/Library/Taps/githostai/homebrew-tap"
+          mkdir -p "$tap/Formula"; cp "$RUNNER_TEMP/out/githostd.rb" "$tap/Formula/"
+          git -C "$tap" init -q; git -C "$tap" add .
+          git -C "$tap" -c user.name=trial -c user.email=trial@example.invalid commit -qm one
+          echo '$ brew install githostai/tap/githostd'
+          brew install githostai/tap/githostd
+          brew test githostai/tap/githostd
+          g="$(brew --prefix)/bin/githostd"; ls -l "$g"
+          echo "INSTALLED=$g" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Join a served githost with it, and run an agent's session (a stand-in for Claude Code)
+        if: "!cancelled()"
+        run: GITHOSTD="$INSTALLED" GITHOST_PREBUILT="$RUNNER_TEMP/out/githost" node tests/runner/githostd.ts --serve
+      - name: Claude Code
+        if: "!cancelled()"
+        run: |
+          npm install -g "$(grep -o '@anthropic-ai/claude-code@[0-9.]*' crates/githostd/Dockerfile | head -1)"
+          claude --version
+      - name: Sandbox
+        if: "!cancelled() && runner.os == 'Linux'"
+        run: |
+          # As walls.yml does it, but bubblewrap and socat are what the formula brought.
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          command -v bwrap socat
+          for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile bwrap $(readlink -f "$(command -v bwrap)") flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
+          sudo systemctl reload apparmor
+          docker run -d --name relay --add-host host.docker.internal:host-gateway node:24-trixie-slim node -e '
+            const net = require("node:net");
+            net.createServer((c) => {
+              const d = net.connect(7979, "host.docker.internal");
+              for (const [a, b] of [[c, d], [d, c]]) a.on("error", () => b.destroy()).pipe(b);
+            }).listen(7979);'
+          echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' relay) githost.test" | sudo tee -a /etc/hosts
+          echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
+      - name: A real Claude Code's session under it, and what the session can't reach
+        if: "!cancelled()"
+        run: |
+          [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          cd crates/githostd && WALLS_GITHOSTD="$INSTALLED" "$RUNNER_TEMP/out/walls" --ignored --nocapture
