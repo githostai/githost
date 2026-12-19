@@ -1688,6 +1688,8 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
+    // A phone's top bar names the page, not what was searched for.
+    assert.match(page, /class="section-title"[^>]*>Search</);
     assert.match(page, /href="\/acceptance\/atlas"/);
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.
@@ -5329,6 +5331,27 @@ void describe("server rendering", () => {
         end: 47,
       },
     );
+    // A long one: from its start, the way on and the way to its latest words; there, the way back.
+    const fromStart = await (
+      await get("/agents/ada/builder-1/sessions/s3")
+    ).text();
+    assert.match(
+      fromStart,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=47[^"]*">More of the conversation</,
+    );
+    assert.match(
+      fromStart,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?latest=1">Its latest words</,
+    );
+    assert.doesNotMatch(fromStart, />From the start of the conversation</);
+    const newest = await (
+      await get("/agents/ada/builder-1/sessions/s3?latest=1")
+    ).text();
+    assert.match(newest, /The newest words\./);
+    assert.match(
+      newest,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
+    );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as { state: string; events: { repo: string }[] };
@@ -5481,7 +5504,7 @@ void describe("server rendering", () => {
     assert.equal(bareDone.status, 200);
     assert.match(
       await bareDone.text(),
-      /<details class="gl-not" open[\s\S]*Say what shows it/,
+      /<details class="gf-open" open[\s\S]*Say what shows it/,
     );
     const bare = await answer({
       agent: String(2 ** 40 + 1),
@@ -5492,7 +5515,7 @@ void describe("server rendering", () => {
     assert.equal(bare.status, 200);
     assert.match(
       await bare.text(),
-      /<details class="gl-not" open[\s\S]*Say what&#39;s missing|<details class="gl-not" open[\s\S]*Say what's missing/,
+      /<details class="gf-open" open[\s\S]*Say what&#39;s missing|<details class="gf-open" open[\s\S]*Say what's missing/,
     );
     const refused = await answer({
       agent: String(2 ** 40 + 5),
@@ -5529,6 +5552,20 @@ void describe("server rendering", () => {
       changed.headers.get("location"),
       "/agents?answered=ada%2Fledger-bot#a-ledger-bot",
     );
+    // A page that edits the brief (an agent's own) sends the brief written, not the one it had: the
+    // mock takes ledger-bot's own brief or none, and refuses any other.
+    const briefSent = (body: string) =>
+      answer({
+        action: "goal-set",
+        agent: String(2 ** 40 + 5),
+        login: "ada/ledger-bot",
+        sentence: "The March ledger balances",
+        keep: "1",
+        brief: "1",
+        body,
+      });
+    assert.equal((await briefSent("")).status, 303);
+    assert.equal((await briefSent("A brief the mock refuses.")).status, 200);
     // No words is the form again, open, saying so; a goal it may not set says it didn't go through.
     const blank = await (
       await answer({
@@ -5541,7 +5578,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       blank,
-      /<details class="gl-not gl-set" open[\s\S]*Say what it(&#39;|')s for, in a sentence\./,
+      /<details class="gf-open gf-set" open[\s\S]*Say what it(&#39;|')s for, in a sentence\./,
     );
     const theirs = await (
       await answer({
@@ -5681,6 +5718,12 @@ void describe("server rendering", () => {
     const said = await refused.text();
     assert.match(said, /Not yours to see/);
     assert.doesNotMatch(said, /Something went wrong|Forbidden/);
+    // Nor is a 404: the page says nothing's there, and so does its status.
+    const gone = await fetch(`${base}/repos?after=c1.gone`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(gone.status, 404);
+    assert.match(await gone.text(), /<title>Not found/);
   });
 
   void test("notification settings read and change the viewer's Inbox: devices, mutes, watches", async () => {
