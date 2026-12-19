@@ -234,7 +234,10 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_set_item, archived, then brought back",
-      rows: { read: 2 * SET_ITEM.read, written: 2 * SET_ITEM.written },
+      // The item's place leaves each board's columns and comes back: a row and its count for each
+      // select field, each way (Project migration 0017).
+      rows: { read: 2 * SET_ITEM.read, written: 23 },
+      design: { read: 2 * SET_ITEM.read, written: 16 },
       act: async () => {
         await tool(me, "project_set_item", { ...at, item, archived: true });
         return tool(me, "project_set_item", { ...at, item, archived: false });
@@ -252,7 +255,8 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, three of a repository's issues at once",
-      rows: { read: 119, written: 32 },
+      // Each item takes its place in each select field's columns, a row and its count (migration 0017).
+      rows: { read: 119, written: 46 },
       design: {
         read: BATCH.read + 3 * BATCH.perItem.read,
         written: BATCH.written + 3 * BATCH.perItem.written,
