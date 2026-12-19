@@ -416,12 +416,15 @@ function likeBodyOf(body: Json): {
   const { makerId, path, repos, cap, after } = body;
   if (!isInt(makerId) || !isInt(after) || !isInt(cap))
     return contract("makerId, cap and after must be whole numbers");
-  if (typeof path !== "string" || !/^(?:[0-9a-f]{16}){2,}$/.test(path))
-    return contract("path must be a creator path");
   if (repos !== null && !(Array.isArray(repos) && repos.every(isInt)))
     return contract("repos must be null or ids");
-  return { makerId, path, repos, cap, after };
+  return { makerId, path: creatorPathOf(path), repos, cap, after };
 }
+
+const creatorPathOf = (path: unknown): string =>
+  typeof path === "string" && /^(?:[0-9a-f]{16}){2,}$/.test(path)
+    ? path
+    : contract("path must be a creator path");
 
 function roleOf(v: unknown): Role {
   return isRole(v) ? v : contract("role must be a repository role");
@@ -1605,6 +1608,16 @@ class TenantDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
+      }
+      case "POST /reach/agents/:accountId/path": {
+        const { path } = await readObject(request);
+        AccessSetOps.moveTo(
+          access.context,
+          param(params, "accountId"),
+          creatorPathOf(path),
+          Date.now(),
+        );
+        return noContent();
       }
       case "GET /reach/agents/all":
         return json(

@@ -40,6 +40,7 @@ type ReachMessage =
   | AccessSetOps.WithdrawnMessage
   | AccessSetOps.MadeCopyMessage
   | AccessSetOps.LimitedMessage
+  | AccessSetOps.MovedMessage
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage;
 
@@ -80,6 +81,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // COPY_PAGE (25) rows a page, as POST /reach/agents/:accountId/like.
     rows: { read: 150, written: 220 },
   },
+  "reach/moved": {
+    kind: "must-not-be-lost",
+    why: "Queued as an agent's chain changes, one other Tenant it has a place at a message: lost, what's withdrawn there from its new maker wouldn't reach it until its next request there names its makers. A failed call throws, and the drain tries it again. Told twice, it changes nothing.",
+    cost: 1,
+    rows: { read: 200, written: 420 },
+  },
   "reach/owners": {
     kind: "must-not-be-lost",
     why: "Queued with a change of owners: until it runs, a revoke may not say it leaves this organization without one. The receiver never throws: a failed write queues the next try a minute on, and one that was lost is queued again when the object next wakes.",
@@ -113,6 +120,9 @@ async function receiveReachMessage(
       return;
     case "reach/made-copy":
       await AccessSetOps.copyStep(access.context, message, Date.now());
+      return;
+    case "reach/moved":
+      await AccessSetOps.movedStep(access.context, message, Date.now());
       return;
     case "reach/owners":
       await OwnersOps.tellQueued(access.context, Date.now());

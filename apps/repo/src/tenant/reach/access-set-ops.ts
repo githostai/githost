@@ -54,7 +54,8 @@ async function pathOf(
 
 /**
  * On an agent's request here, its path onto rows that don't carry one yet, from what its seal says
- * (its owner and chain): two point reads, and a write only the first time.
+ * (its owner and chain): two point reads, and a write only the first time. Where they carry another,
+ * it moved, and its path is looked up.
  */
 function fillPathOnUse(
   context: Tenant.Context,
@@ -64,13 +65,26 @@ function fillPathOnUse(
   chain: readonly number[],
 ): void {
   if (!isAgentId(accountId) || ownerId === null) return;
-  if (!AccessSetSql.lacksPath(context.sql, repoId, accountId)) return;
-  AccessSetSql.fillPath(
-    context.sql,
-    repoId,
-    accountId,
-    creatorPath(ownerId, chain, accountId, isAgentId),
-  );
+  const { sql } = context;
+  const held = AccessSetSql.heldPaths(sql, repoId, accountId);
+  if (held.length === 0) return;
+  const path = creatorPath(ownerId, chain, accountId, isAgentId);
+  if (held.includes(null)) AccessSetSql.fillPath(sql, repoId, accountId, path);
+  // Moved, as its seal has it. A seal can be older than the move, so which is so is asked (movedStep).
+  // At its home, auth's stream says so.
+  if (
+    ownerId !== context.entity.tenantId &&
+    held.some((p) => p !== null && p !== path)
+  )
+    QueueSql.ensure(
+      sql,
+      {
+        type: "reach/moved",
+        agentId: accountId,
+        tenantId: null,
+      } satisfies MovedMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
+    );
 }
 
 /**
@@ -196,20 +210,95 @@ interface StepDone {
   readonly more: boolean;
 }
 
+/** Whether `mark` takes a row given at `givenAt` with `role`: given by then, and more than it leaves. */
+const takes = (
+  mark: AccessSetSql.WithdrawalRow,
+  role: Reach.Role,
+  givenAt: number,
+): boolean =>
+  givenAt <= mark.at &&
+  AccessSetSql.rankOf(role) > AccessSetSql.rankOf(mark.role);
+
+/** In a mark's act: one collaborator row under it goes, or is lowered to its cap. Whether it changed. */
+function takeRow(
+  context: Tenant.Context,
+  mark: AccessSetSql.WithdrawalRow,
+  row: AccessSetSql.BelowRow,
+  now: number,
+): boolean {
+  const { sql } = context;
+  if (mark.repoId !== 0 && row.repoId !== mark.repoId) return false;
+  if (!takes(mark, row.role, row.givenAt)) return false;
+  if (mark.role === null) {
+    ReachSql.removeAccess(sql, row.repoId, row.accountId);
+    if (keepsOut(sql, mark, row.accountId))
+      ReachSql.shutOut(sql, row.repoId, row.accountId);
+  } else AccessSetSql.lowerAccess(sql, row.repoId, row.accountId, mark.role);
+  ViewsOps.grantChanged(context, row.repoId, row.accountId, mark.role, now);
+  return true;
+}
+
+/**
+ * In a mark's act: one "all of" row under it. For a mark on every repository it goes, or is lowered. For
+ * one repository, its holder is kept out of it, or given the lower role there, unless a row of its own
+ * there decides already (takeRow's). Whether anything changed.
+ */
+function takeAll(
+  context: Tenant.Context,
+  mark: AccessSetSql.WithdrawalRow,
+  row: AccessSetSql.AgentAllRow,
+  now: number,
+): boolean {
+  const { sql } = context;
+  const { repoId, role: cap } = mark;
+  if (repoId === 0) {
+    if (!takes(mark, row.role, row.givenAt)) return false;
+    if (cap === null) AccessSetSql.deleteAgentAll(sql, row.accountId);
+    else AccessSetSql.lowerAgentAll(sql, row.accountId, cap);
+    return true;
+  }
+  if (
+    row.givenAt > mark.at ||
+    ReachSql.selectAccess(sql, repoId, row.accountId) !== undefined
+  )
+    return false;
+  if (cap === null) return ReachSql.shutOut(sql, repoId, row.accountId);
+  if (
+    !takes(mark, row.role, row.givenAt) ||
+    ReachSql.isShutOut(sql, repoId, row.accountId)
+  )
+    return false;
+  giveRow(
+    context,
+    repoId,
+    row.accountId,
+    cap,
+    row.creatorPath ?? mark.path,
+    now,
+    row,
+  );
+  return true;
+}
+
+/** Whether a mark reaches "all of" rows: each on every repository, and one on a repository that was held through it. */
+const reachesAll = (mark: AccessSetSql.WithdrawalRow): boolean =>
+  mark.repoId === 0 || mark.excepts;
+
+/** Whether a mark takes the collaborator rows of the agent it names too (withdrawOwn), not only those below. */
+const takesOwn = (mark: AccessSetSql.WithdrawalRow): boolean =>
+  mark.repoId === 0 && mark.excepts;
+
 /**
  * `reach/withdrawn`: one page of the oldest mark's subtree. A row below it given before the mark is
  * deleted (or lowered to its cap), audited as following from the withdrawal's act, and its holder's
  * home told; then the cursor moves past the page. A short page of collaborator rows moves on to the
- * "all of" rows for a mark on every repository; a short page there, or of a repository's, clears the
- * mark. The next step is queued while any mark is left.
+ * "all of" rows, where the mark reaches them; a short page there clears the mark. The next step is
+ * queued while any mark is left.
  */
 function step(context: Tenant.Context, now: number): StepDone {
   const { sql } = context;
   const mark = AccessSetSql.oldestWithdrawal(sql);
   if (mark === undefined) return { changed: 0, more: false };
-  const cap = mark.role;
-  const takes = (role: Reach.Role, givenAt: number): boolean =>
-    givenAt <= mark.at && AccessSetSql.rankOf(role) > AccessSetSql.rankOf(cap);
   const changed = AuditActs.following(
     context,
     now,
@@ -217,69 +306,26 @@ function step(context: Tenant.Context, now: number): StepDone {
     () => {
       let n = 0;
       const told = new Set<number>();
+      const took = (accountId: number): void => {
+        told.add(accountId);
+        n++;
+      };
       if (mark.cursorRepo !== -1) {
         const rows = AccessSetSql.accessBelow(
           sql,
           mark.path,
           mark.cursorPath,
-          mark.cursorRepo,
+          // From its own rows on (no repository is 0), else from past them.
+          mark.cursorRepo ?? (takesOwn(mark) ? 0 : null),
           CASCADE_PAGE,
         );
-        for (const row of rows) {
-          if (mark.repoId !== 0 && row.repoId !== mark.repoId) continue;
-          if (!takes(row.role, row.givenAt)) continue;
-          if (cap === null) {
-            ReachSql.removeAccess(sql, row.repoId, row.accountId);
-            if (keepsOut(sql, mark, row.accountId))
-              ReachSql.shutOut(sql, row.repoId, row.accountId);
-          } else AccessSetSql.lowerAccess(sql, row.repoId, row.accountId, cap);
-          ViewsOps.grantChanged(context, row.repoId, row.accountId, cap, now);
-          told.add(row.accountId);
-          n++;
-        }
+        for (const row of rows)
+          if (takeRow(context, mark, row, now)) took(row.accountId);
         const last = rows.at(-1);
         if (rows.length === CASCADE_PAGE && last !== undefined)
           AccessSetSql.setCursor(sql, mark, last.creatorPath, last.repoId);
-        else if (mark.repoId === 0 || mark.excepts)
+        else if (reachesAll(mark))
           AccessSetSql.setCursor(sql, mark, mark.path, -1);
-        else AccessSetSql.deleteWithdrawal(sql, mark);
-      } else if (mark.repoId !== 0) {
-        // One repository, for "all of" rows below: each holder is kept out of it, or given the
-        // lower role there, unless a row of its own there decides already (lowered above).
-        const rows = AccessSetSql.allBelow(
-          sql,
-          mark.path,
-          mark.cursorPath,
-          CASCADE_PAGE,
-        );
-        for (const row of rows) {
-          if (row.givenAt > mark.at) continue;
-          if (
-            ReachSql.selectAccess(sql, mark.repoId, row.accountId) !== undefined
-          )
-            continue;
-          if (cap !== null) {
-            if (!takes(row.role, row.givenAt)) continue;
-            if (ReachSql.isShutOut(sql, mark.repoId, row.accountId)) continue;
-            giveRow(
-              context,
-              mark.repoId,
-              row.accountId,
-              cap,
-              row.creatorPath ?? mark.path,
-              now,
-              row,
-            );
-            told.add(row.accountId);
-            n++;
-          } else if (ReachSql.shutOut(sql, mark.repoId, row.accountId)) {
-            told.add(row.accountId);
-            n++;
-          }
-        }
-        const last = rows.at(-1);
-        if (rows.length === CASCADE_PAGE && last?.creatorPath != null)
-          AccessSetSql.setCursor(sql, mark, last.creatorPath, -1);
         else AccessSetSql.deleteWithdrawal(sql, mark);
       } else {
         const rows = AccessSetSql.allBelow(
@@ -288,13 +334,8 @@ function step(context: Tenant.Context, now: number): StepDone {
           mark.cursorPath,
           CASCADE_PAGE,
         );
-        for (const row of rows) {
-          if (!takes(row.role, row.givenAt)) continue;
-          if (cap === null) AccessSetSql.deleteAgentAll(sql, row.accountId);
-          else AccessSetSql.lowerAgentAll(sql, row.accountId, cap);
-          told.add(row.accountId);
-          n++;
-        }
+        for (const row of rows)
+          if (takeAll(context, mark, row, now)) took(row.accountId);
         const last = rows.at(-1);
         if (rows.length === CASCADE_PAGE && last?.creatorPath != null)
           AccessSetSql.setCursor(sql, mark, last.creatorPath, -1);
@@ -314,6 +355,174 @@ function step(context: Tenant.Context, now: number): StepDone {
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
     );
   return { changed, more };
+}
+
+/**
+ * In an act in force: everything an agent or a person was given here goes, with everything below it, as
+ * `accountId` leaves the organization. A person's rows aren't an agent's, and stay: whom they gave a
+ * repository to by hand. An agent of the organization's own answers to it, so its path isn't below the
+ * person who made it, and it keeps its rows. `path`: an agent's, found before the act (pathOf).
+ */
+function left(
+  context: Tenant.Context,
+  accountId: number,
+  path: string | null,
+  now: number,
+): void {
+  const { sql } = context;
+  if (!isAgentId(accountId)) {
+    withdrawBelow(context, 0, AccessSetSql.ownerPath(accountId), null, now);
+    return;
+  }
+  AccessSetSql.deleteAgentAll(sql, accountId);
+  if (path !== null) {
+    // Its rows may not carry it yet, and the mark finds them by it.
+    AccessSetSql.fillPaths(sql, accountId, path);
+    withdrawBelow(context, 0, path, null, now, true);
+    return;
+  }
+  // Nobody knows its makers, so no row below it names it either: its own go here.
+  for (const repoId of ReachSql.heldRows(
+    sql,
+    accountId,
+    0,
+    Number.MAX_SAFE_INTEGER,
+  )) {
+    ReachSql.removeAccess(sql, repoId, accountId);
+    ViewsOps.grantChanged(context, repoId, accountId, null, now);
+  }
+}
+
+/**
+ * An agent's new path, put on its rows at a Tenant: at its own home as auth says it moved (moved), and
+ * one message for each other Tenant it has a place at, which is told (`tenantId`). Null: here, looked up.
+ */
+interface MovedMessage {
+  readonly type: "reach/moved";
+  readonly agentId: number;
+  readonly tenantId: number | null;
+}
+
+/**
+ * Put `path` on an agent's rows here, every one at once, where they carry another: it answers to someone
+ * else now, so a withdrawal from its new maker reaches it and one from its old maker doesn't. What was
+ * already withdrawn or limited above it there, and hadn't reached its rows, is done to them first: moving
+ * escapes nothing. The agents below it move by their own chains, seconds later; a withdrawal from its new
+ * maker that has finished by then leaves them their rows.
+ */
+function movedHere(
+  context: Tenant.Context,
+  accountId: number,
+  path: string,
+  now: number,
+): void {
+  const { sql } = context;
+  if (!AccessSetSql.hasOtherPath(sql, accountId, path)) return;
+  for (const mark of AccessSetSql.withdrawals(sql)) {
+    const rows = AccessSetSql.accessUnder(
+      sql,
+      accountId,
+      mark.path,
+      takesOwn(mark),
+    );
+    const all = reachesAll(mark)
+      ? AccessSetSql.allUnder(sql, accountId, mark.path)
+      : undefined;
+    if (rows.length === 0 && all === undefined) continue;
+    AuditActs.following(
+      context,
+      now,
+      "withdrawn-above",
+      () => {
+        for (const row of rows) takeRow(context, mark, row, now);
+        if (all !== undefined) takeAll(context, mark, all, now);
+      },
+      mark.cause,
+    );
+  }
+  for (const m of QueueSql.messages<LimitedMessage>(sql, "reach/limited")) {
+    // Where its path isn't known yet, that agent is somewhere on this one's.
+    const above = m.path ?? AccessSetSql.pathTo(sql, accountId, m.accountId);
+    if (above === null) continue;
+    const row = AccessSetSql.accessUnder(sql, accountId, above, false).find(
+      (r) => r.repoId === m.repoId,
+    );
+    const all = AccessSetSql.allUnder(sql, accountId, above);
+    AuditActs.following(context, now, "withdrawn-above", () => {
+      if (row !== undefined) {
+        if (row.givenAt <= m.at) limitRow(context, m, accountId, now);
+      } else if (all !== undefined) limitAll(context, m, all, above, now);
+    });
+  }
+  AccessSetSql.setPaths(sql, accountId, path);
+  ViewsOps.standingChanged(context, accountId, now);
+}
+
+/**
+ * At an agent's home, in the transaction that takes its chain: it moved from `was`. Its rows here take its
+ * new path, and each other Tenant it has a place at is told.
+ */
+function moved(
+  context: Tenant.Context,
+  accountId: number,
+  was: ReturnType<typeof AccessSetSql.selectLineage>,
+  now: number,
+): void {
+  const { sql } = context;
+  const is = AccessSetSql.selectLineage(sql, accountId);
+  if (was === undefined || is === undefined || !isAgentId(accountId)) return;
+  const path = creatorPath(is.ownerId, is.chain, accountId, isAgentId);
+  // Adopted from one person by another: the same agents above it, if any.
+  if (path === creatorPath(was.ownerId, was.chain, accountId, isAgentId))
+    return;
+  movedHere(context, accountId, path, now);
+  for (const tenantId of AccessSetSql.tenantsOf(sql, accountId))
+    if (tenantId !== context.entity.tenantId)
+      QueueSql.ensure(
+        sql,
+        {
+          type: "reach/moved",
+          agentId: accountId,
+          tenantId,
+        } satisfies MovedMessage,
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+      );
+}
+
+/** `reach/moved`: one Tenant told an agent's path as it is now, or this one finding it out (MovedMessage). */
+async function movedStep(
+  context: Tenant.Context,
+  m: MovedMessage,
+  now: number,
+): Promise<void> {
+  const path = await pathOf(context, m.agentId);
+  if (path === null) return;
+  if (m.tenantId === null) {
+    movedHere(context, m.agentId, path, now);
+    return;
+  }
+  const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "made-copy", anonymous: true },
+    rid: crypto.randomUUID(),
+  });
+  await TenantClient.moveAgent(
+    { TenantDomain: context.env.TenantDomain, token },
+    { tenantId: m.tenantId },
+    m.agentId,
+    path,
+  );
+}
+
+/** `POST /reach/agents/:agentId/path` (repo `made-copy`, from the agent's home): its rows here take `path`. */
+function moveTo(
+  context: Tenant.Context,
+  agentId: number,
+  path: string,
+  now: number,
+): void {
+  if (AccessSetSql.pathIds(path).at(-1) !== agentId)
+    throw new Error("moved: the path isn't the agent's");
+  movedHere(context, agentId, path, now);
 }
 
 /** A collaborator row's branch and path limits. */
@@ -469,28 +678,38 @@ async function limited(
       return;
     }
     const rows = AccessSetSql.allBelow(sql, path, m.cursorPath, CASCADE_PAGE);
-    for (const row of rows) {
-      if (
-        row.givenAt > m.at ||
-        ReachSql.selectAccess(sql, m.repoId, row.accountId) !== undefined ||
-        ReachSql.isShutOut(sql, m.repoId, row.accountId)
-      )
-        continue;
-      giveRow(
-        context,
-        m.repoId,
-        row.accountId,
-        row.role,
-        row.creatorPath ?? path,
-        now,
-        row,
-      );
-      limitRow(context, m, row.accountId, now);
-    }
+    for (const row of rows) limitAll(context, m, row, path, now);
     const last = rows.at(-1);
     if (rows.length === CASCADE_PAGE && last?.creatorPath != null)
       next({ cursorPath: last.creatorPath, cursorRepo: -1 });
   });
+}
+
+/** In the step's act: an "all of" row below `path` is given a row of its own there, with the new limits. */
+function limitAll(
+  context: Tenant.Context,
+  m: LimitedMessage,
+  row: AccessSetSql.AgentAllRow,
+  path: string,
+  now: number,
+): void {
+  const { sql } = context;
+  if (
+    row.givenAt > m.at ||
+    ReachSql.selectAccess(sql, m.repoId, row.accountId) !== undefined ||
+    ReachSql.isShutOut(sql, m.repoId, row.accountId)
+  )
+    return;
+  giveRow(
+    context,
+    m.repoId,
+    row.accountId,
+    row.role,
+    row.creatorPath ?? path,
+    now,
+    row,
+  );
+  limitRow(context, m, row.accountId, now);
 }
 
 /** In the step's act: one row below takes the new limits (limitedBy). */
@@ -1142,7 +1361,7 @@ function retired(context: Tenant.Context, accountId: number, at: number): void {
   });
 }
 
-export type { LimitedMessage, MadeCopyMessage, WithdrawnMessage };
+export type { LimitedMessage, MadeCopyMessage, MovedMessage, WithdrawnMessage };
 export {
   PATHS_PAGE,
   cascadeFrom,
@@ -1150,9 +1369,13 @@ export {
   copyLike,
   copyStep,
   fillPathOnUse,
+  left,
   limitBelow,
   limited,
   madeRole,
+  moveTo,
+  moved,
+  movedStep,
   pathOf,
   regranted,
   retired,

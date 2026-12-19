@@ -621,6 +621,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "reach",
+    method: "POST",
+    path: "/reach/agents/:accountId/path",
+    accepts: [service(["repo"], "made-copy")],
+    subrequests: 0,
+    summary:
+      "From an agent's home, as it answers to someone else now: its rows here take its new {path}, so a withdrawal from its new maker reaches them. What's already withdrawn or limited above it here is done to them first. Told twice, it changes nothing. 204.",
+    rows: { read: 200, written: 420 },
+  },
+  {
+    aspect: "reach",
     method: "GET",
     path: "/reach/agents/all",
     accepts: [service(["api"], "admin")],

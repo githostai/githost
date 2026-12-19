@@ -964,7 +964,7 @@ function applyEvent(
       TimelineSql.insertSession(sql, e);
       return true;
     case "account/chain": {
-      const first = AccessSetSql.selectLineage(sql, e.accountId) === undefined;
+      const was = AccessSetSql.selectLineage(sql, e.accountId);
       // An unreadable chain is kept as none: only the agent and the home's owners read its pages.
       DirectorySql.setChain(
         sql,
@@ -985,9 +985,10 @@ function applyEvent(
         context,
         e.accountId,
         e.chain === "unreadable" ? null : e.chain,
-        first,
+        was === undefined,
         Date.now(),
       );
+      AccessSetOps.moved(context, e.accountId, was, Date.now());
       return e.chain !== "unreadable";
     }
     case "account/grant":

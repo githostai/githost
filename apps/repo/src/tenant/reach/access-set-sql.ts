@@ -3,7 +3,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 // creator path on its collaborator rows, its "all of <owner>'s repositories" row, and withdrawal
 // marks with the cascade's cursor. The rank that reads them is reach-sql.ts's agentRank.
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
-import { idsOf, RANGE_END } from "@githost/lib/creator-path";
+import { idsOf, RANGE_END, SEGMENT, segment } from "@githost/lib/creator-path";
 import type * as Reach from "./reach.ts";
 
 /** An agent's "all of <owner>'s repositories" row. */
@@ -143,23 +143,22 @@ function fillPath(
   return a + b;
 }
 
-/** Whether an agent's rows here still lack their path (a point read each). */
-function lacksPath(
+/** The paths an agent's collaborator row on a repository and its "all of" row here carry (a point read each). */
+function heldPaths(
   sql: SqlStorage,
   repoId: number,
   accountId: number,
-): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM access WHERE repo_id = ? AND account_id = ? AND creator_path IS NULL " +
-          "UNION ALL SELECT 1 FROM agent_all WHERE account_id = ? AND creator_path IS NULL",
-        repoId,
-        accountId,
-        accountId,
-      )
-      .toArray().length > 0
-  );
+): (string | null)[] {
+  return sql
+    .exec<{ readonly path: string | null }>(
+      "SELECT creator_path AS path FROM access WHERE repo_id = ? AND account_id = ? " +
+        "UNION ALL SELECT creator_path FROM agent_all WHERE account_id = ?",
+      repoId,
+      accountId,
+      accountId,
+    )
+    .toArray()
+    .map((r) => r.path);
 }
 
 /** A collaborator row's path and when it was given, by its key. */
@@ -232,9 +231,9 @@ function insertWithdrawal(
   );
 }
 
-/** The oldest mark whose cascade hasn't finished, if any. */
-function oldestWithdrawal(sql: SqlStorage): WithdrawalRow | undefined {
-  const row = sql
+/** The marks whose cascade hasn't finished, oldest first, at most `limit`. */
+function withdrawals(sql: SqlStorage, limit = -1): WithdrawalRow[] {
+  return sql
     .exec<
       Omit<WithdrawalRow, "cause" | "excepts"> & {
         readonly cause: string | null;
@@ -242,16 +241,20 @@ function oldestWithdrawal(sql: SqlStorage): WithdrawalRow | undefined {
       }
     >(
       "SELECT repo_id AS repoId, path, at, role, cause, excepts, cursor_path AS cursorPath, " +
-        "cursor_repo AS cursorRepo FROM withdrawals ORDER BY at LIMIT 1",
+        "cursor_repo AS cursorRepo FROM withdrawals ORDER BY at LIMIT ?",
+      limit,
     )
-    .toArray()[0];
-  if (row === undefined) return undefined;
-  return {
-    ...row,
-    cause: row.cause === null ? null : parseCause(JSON.parse(row.cause)),
-    excepts: row.excepts === 1,
-  };
+    .toArray()
+    .map((row) => ({
+      ...row,
+      cause: row.cause === null ? null : parseCause(JSON.parse(row.cause)),
+      excepts: row.excepts === 1,
+    }));
 }
+
+/** The oldest mark whose cascade hasn't finished, if any. */
+const oldestWithdrawal = (sql: SqlStorage): WithdrawalRow | undefined =>
+  withdrawals(sql, 1)[0];
 
 /** How many marks are live: what the alarm has left to walk. */
 function withdrawalsLive(sql: SqlStorage): number {
@@ -391,7 +394,7 @@ export {
   deleteWithdrawal,
   fillPath,
   insertWithdrawal,
-  lacksPath,
+  heldPaths,
   lowerAccess,
   lowerAgentAll,
   oldestWithdrawal,
@@ -480,4 +483,115 @@ function fillPaths(
     );
 }
 
-export { fillPaths, pathIds, pathless, tenantsOf, treeRoot };
+/** A path's range: what's below the agent or person it names. */
+const BELOW = "creator_path > ? AND creator_path < ?";
+
+/** An agent's own collaborator rows here that are below `path`, or at it too (`own`), in repository order. */
+function accessUnder(
+  sql: SqlStorage,
+  accountId: number,
+  path: string,
+  own: boolean,
+): BelowRow[] {
+  return sql
+    .exec<BelowRow>(
+      "SELECT repo_id AS repoId, account_id AS accountId, role, creator_path AS creatorPath, " +
+        "given_at AS givenAt FROM access WHERE account_id = ? AND (" +
+        BELOW +
+        " OR (? = 1 AND creator_path = ?)) ORDER BY repo_id",
+      accountId,
+      path,
+      path + RANGE_END,
+      own ? 1 : 0,
+      path,
+    )
+    .toArray();
+}
+
+/** An agent's own "all of" row here, where it's below `path`. */
+function allUnder(
+  sql: SqlStorage,
+  accountId: number,
+  path: string,
+): AgentAllRow | undefined {
+  return sql
+    .exec<AgentAllRow>(
+      "SELECT " +
+        ALL_COLUMNS +
+        " FROM agent_all WHERE account_id = ? AND " +
+        BELOW,
+      accountId,
+      path,
+      path + RANGE_END,
+    )
+    .toArray()[0];
+}
+
+/** The path of `above`, as a row of `accountId`'s here names it above that one; null where none does. */
+function pathTo(
+  sql: SqlStorage,
+  accountId: number,
+  above: number,
+): string | null {
+  const paths = sql
+    .exec<{ readonly path: string }>(
+      "SELECT creator_path AS path FROM access WHERE account_id = ? AND creator_path IS NOT NULL " +
+        "UNION SELECT creator_path FROM agent_all WHERE account_id = ? AND creator_path IS NOT NULL",
+      accountId,
+      accountId,
+    )
+    .toArray();
+  for (const { path } of paths) {
+    const at = idsOf(path).indexOf(above);
+    if (at >= 0) return path.slice(0, (at + 1) * SEGMENT);
+  }
+  return null;
+}
+
+/** Whether any of an agent's rows here carries another path than `path`, or none. */
+function hasOtherPath(
+  sql: SqlStorage,
+  accountId: number,
+  path: string,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM access WHERE account_id = ?1 AND creator_path IS NOT ?2 " +
+          "UNION ALL SELECT 1 FROM agent_all WHERE account_id = ?1 AND creator_path IS NOT ?2 LIMIT 1",
+        accountId,
+        path,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Put an agent's path on every row of its here that carries another, or none. */
+function setPaths(sql: SqlStorage, accountId: number, path: string): void {
+  for (const table of ["access", "agent_all"])
+    sql.exec(
+      "UPDATE " +
+        table +
+        " SET creator_path = ?2 WHERE account_id = ?1 AND creator_path IS NOT ?2",
+      accountId,
+      path,
+    );
+}
+
+/** The path everything a person's agents hold is below: the person alone. */
+const ownerPath = (personId: number): string => segment(personId);
+
+export {
+  accessUnder,
+  allUnder,
+  fillPaths,
+  hasOtherPath,
+  ownerPath,
+  pathIds,
+  pathTo,
+  pathless,
+  setPaths,
+  tenantsOf,
+  treeRoot,
+  withdrawals,
+};

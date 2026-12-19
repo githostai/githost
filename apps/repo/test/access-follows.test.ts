@@ -1,12 +1,13 @@
 // What an agent's rows do after they're given (reach/access-set-ops.ts): an organization's agent's grant
 // sent again or replaced, a repository or "all of" taken away, and branch and path limits set on the
-// agent above. Each goes through the Tenant's own routes and auth's stream, the queue run between.
+// agent above, a person or an agent leaving the organization, and an agent moved to another maker. Each goes through the Tenant's own routes and auth's stream, the queue run between.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
+import { segment } from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -73,8 +74,9 @@ async function ok(
   method: string,
   path: string,
   body: unknown = null,
+  at = stub(),
 ): Promise<unknown> {
-  const res = await stub().fetch("https://tenant.local" + path, {
+  const res = await at.fetch("https://tenant.local" + path, {
     method,
     headers: {
       Authorization: "Bearer " + seal,
@@ -539,6 +541,233 @@ describe("branch limits set on the agent above", () => {
       { role: "write", refs: JSON.stringify(AGENT) },
     ]);
     expect(await role(CHILD, R2)).toBe("write");
+  });
+});
+
+/** Rows put in by hand, as the conversion wrote them: in an act, with no one told. */
+const put = (query: string, on = stub()): Promise<void> =>
+  runInDurableObject(on, (_: TenantDomain, state: DurableObjectState) => {
+    AuditSql.act(
+      state.storage,
+      { actor: Audit.NOBODY, admin: false, now: 1 },
+      () => {
+        state.storage.sql.exec(query);
+      },
+    );
+  });
+
+describe("leaving the organization", () => {
+  /** A member, the agent they made, the one that made, and another of theirs. */
+  const MEMBER = 7102;
+  const [THEIRS, BELOW, OTHER] = [
+    2 ** 40 + 7011,
+    2 ** 40 + 7012,
+    2 ** 40 + 7013,
+  ];
+  const chains = new Map([
+    [THEIRS, [MEMBER]],
+    [BELOW, [THEIRS, MEMBER]],
+    [OTHER, [MEMBER]],
+  ]);
+  const held = async (id: number, repoId: number): Promise<Reach.Role | null> =>
+    (
+      (await ok(
+        await service("repo", "authorize"),
+        "GET",
+        `/reach/role?repoId=${String(repoId)}&accountId=${String(id)}&chain=${(chains.get(id) ?? []).join(",")}&homeId=${String(MEMBER)}`,
+      )) as Answer
+    ).role;
+
+  beforeEach(async () => {
+    await addAccount(env.directory, { id: MEMBER, login: "hubot" });
+    await made(MAKER, grantOf([R1]));
+    await put(
+      `INSERT INTO members (account_id, role) VALUES ${[MEMBER, ...chains.keys()].map((id) => `(${String(id)}, 'member')`).join(", ")}`,
+    );
+    // The member holds the repository themselves, so it isn't their own role ending that this shows.
+    await put(
+      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES ${[MEMBER, ...chains.keys()].map((id) => `(${String(R1)}, ${String(id)}, 'write', 1)`).join(", ")}`,
+    );
+    await put(
+      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES (${String(R2)}, ${String(MEMBER)}, 'write', 1)`,
+    );
+    await put(
+      `INSERT INTO agent_all (account_id, role, given_at) VALUES ${[...chains.keys()].map((id) => `(${String(id)}, 'write', 1)`).join(", ")}`,
+    );
+    for (const id of chains.keys())
+      for (const repoId of [R1, R2])
+        expect(await held(id, repoId)).toBe("write");
+  });
+  const leaves = async (id: number): Promise<unknown> =>
+    ok(await owner(), "DELETE", `/reach/members/${String(id)}`);
+
+  it("takes everything their agents were given here, from the next request, and nothing of the organization's own", async () => {
+    await leaves(MEMBER);
+    for (const when of ["at once", "after"]) {
+      for (const id of chains.keys())
+        for (const repoId of [R1, R2])
+          expect(await held(id, repoId), when).toBe(null);
+      if (when === "at once") await drain();
+    }
+    expect(await role(MAKER, R1)).toBe("write");
+    expect(
+      await rows(
+        "SELECT account_id AS id FROM access ORDER BY account_id, repo_id",
+      ),
+    ).toEqual([{ id: MEMBER }, { id: MEMBER }, { id: MAKER }]);
+    expect(await rows("SELECT 1 FROM agent_all")).toEqual([]);
+    expect(await rows("SELECT 1 FROM withdrawals")).toEqual([]);
+    // Given again, it's theirs again.
+    await give(BELOW, R1, "write");
+    expect(await held(BELOW, R1)).toBe("write");
+  });
+
+  it("takes an agent's own, and what's below it, where only it leaves", async () => {
+    await leaves(THEIRS);
+    for (const when of ["at once", "after"]) {
+      for (const repoId of [R1, R2]) {
+        expect(await held(THEIRS, repoId), when).toBe(null);
+        expect(await held(BELOW, repoId), when).toBe(null);
+        expect(await held(OTHER, repoId), when).toBe("write");
+      }
+      if (when === "at once") await drain();
+    }
+    expect(await rows("SELECT account_id AS id FROM agent_all")).toEqual([
+      { id: OTHER },
+    ]);
+    expect(await rows("SELECT 1 FROM withdrawals")).toEqual([]);
+  });
+});
+
+describe("an agent that answers to another now", () => {
+  /** Another of the organization's agents, which takes CHILD over. */
+  const TAKER = 2 ** 40 + 7005;
+  const moves = async (id: number, chain: readonly number[]): Promise<void> => {
+    const seq = (at.get(id) ?? 0) + 1;
+    at.set(id, seq);
+    await deliver({ kind: "account", id }, [
+      { type: "account/chain", seq, at: 0, accountId: id, chain: [...chain] },
+    ]);
+  };
+  beforeEach(async () => {
+    CHAINS.set(TAKER, [PERSON]);
+    await made(MAKER, grantOf("all"));
+    await made(TAKER, grantOf("all"));
+    await made(CHILD, grantOf("all"));
+    await give(CHILD, R1, "write");
+  });
+  const now = (repoId: number): Promise<Reach.Role | null> =>
+    answered(CHILD, repoId, [TAKER, PERSON]).then((a) => a.role);
+
+  it("loses what's withdrawn from its new maker, and not from its old one", async () => {
+    await moves(CHILD, [TAKER, PERSON]);
+    await takeOff(MAKER, R1);
+    await takeOff(MAKER, R2);
+    await drain();
+    expect(await now(R1)).toBe("write");
+    expect(await now(R2)).toBe("write");
+    await takeOff(TAKER, R1);
+    await takeOff(TAKER, R2);
+    expect(await now(R1)).toBe(null);
+    await drain();
+    expect(await now(R1)).toBe(null);
+    expect(await now(R2)).toBe(null);
+    expect(await now(R3)).toBe("write");
+  });
+
+  it("escapes nothing withdrawn or limited above it that hadn't reached it", async () => {
+    const AGENT = ["refs/heads/agent/*"];
+    await takeOff(MAKER, R1);
+    await takeOff(MAKER, R2);
+    await give(MAKER, R3, "write", AGENT);
+    await moves(CHILD, [TAKER, PERSON]);
+    for (const when of ["at once", "after"]) {
+      expect(await now(R1), when).toBe(null);
+      expect(await now(R2), when).toBe(null);
+      expect(
+        (await answered(CHILD, R3, [TAKER, PERSON])).refs,
+        when,
+      ).toMatchObject([{ patterns: AGENT }]);
+      if (when === "at once") await drain();
+    }
+  });
+
+  it("escapes nothing as the agent above it retires", async () => {
+    await all("DELETE", MAKER);
+    await moves(CHILD, [PERSON]);
+    for (const when of ["at once", "after"]) {
+      expect((await answered(CHILD, R1, [PERSON])).role, when).toBe(null);
+      expect((await answered(CHILD, R2, [PERSON])).role, when).toBe(null);
+      if (when === "at once") await drain();
+    }
+  });
+
+  it("is told at another owner's Tenant, where all it has is all of", async () => {
+    // Its home is a person's, and the place it has is here.
+    const home = env.TenantDomain.getByName("t" + String(PERSON));
+    const theirs = [2 ** 40 + 7021, 2 ** 40 + 7022, 2 ** 40 + 7023] as const;
+    const [FROM, TO, IT] = theirs;
+    const held = async (repoId: number): Promise<Reach.Role | null> =>
+      (
+        (await ok(
+          await service("repo", "authorize"),
+          "GET",
+          `/reach/role?repoId=${String(repoId)}&accountId=${String(IT)}&chain=${[TO, PERSON].join(",")}&homeId=${String(PERSON)}`,
+        )) as Answer
+      ).role;
+    const path = (...ids: number[]): string => ids.map(segment).join("");
+    await ok(await service("auth", "delete"), "DELETE", "/", null, home);
+    await ok(
+      await service("auth", "construct"),
+      "POST",
+      "/",
+      { tenantId: PERSON, kind: "User", firstOwner: null },
+      home,
+    );
+    await put(
+      `INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (${String(IT)}, 'mona/it', 'Bot', '', ${String(PERSON)}, '${JSON.stringify([FROM, PERSON])}')`,
+      home,
+    );
+    await put(
+      `INSERT INTO sources (account_id, source_id, role) VALUES (${String(IT)}, ${String(ORG)}, NULL)`,
+      home,
+    );
+    await put(
+      `INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (${String(TO)}, 'write', '${path(PERSON, TO)}', 1), (${String(IT)}, 'write', '${path(PERSON, FROM, IT)}', 1)`,
+    );
+    await ok(
+      await service("auth", "replication"),
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "account", id: IT },
+        events: [
+          {
+            type: "account/chain",
+            seq: 1,
+            at: 0,
+            accountId: IT,
+            chain: [TO, PERSON],
+          },
+        ],
+      },
+      home,
+    );
+    await runInDurableObject(home, async (instance, state) => {
+      state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+      await instance.alarm();
+    });
+    expect(
+      await rows(
+        `SELECT creator_path AS path FROM agent_all WHERE account_id = ${String(IT)}`,
+      ),
+    ).toEqual([{ path: path(PERSON, TO, IT) }]);
+    expect(await held(R1)).toBe("write");
+    await takeOff(TO, R1);
+    expect(await held(R1)).toBe(null);
+    await drain();
+    expect(await held(R1)).toBe(null);
+    expect(await held(R2)).toBe("write");
   });
 });
 

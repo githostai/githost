@@ -457,6 +457,22 @@ async function copyTenantLike(
   ).json<{ readonly next: number | null }>();
 }
 
+/** `POST /reach/agents/:agentId/path` (repo `made-copy`, from the agent's home): its rows there take its path. */
+async function moveTenantAgent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  path: string,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "POST",
+    "/reach/agents/" + seg(agentId) + "/path",
+    { path },
+  );
+}
+
 /** `POST /reach/access/:repoId` (api `acceptance`): direct grants in bulk, at once. Idempotent. */
 async function bulkTenantAccess(
   access: Tenant.DomainAccess,
@@ -1903,7 +1919,7 @@ async function restoreTenantAgentAll(
   );
 }
 
-export { copyTenantLike as copyLike };
+export { copyTenantLike as copyLike, moveTenantAgent as moveAgent };
 export {
   getStanding as standing,
   postStanding as standingWith,

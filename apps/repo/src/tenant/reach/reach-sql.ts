@@ -220,13 +220,13 @@ interface RankSql {
 const NO_LIMIT = 6;
 
 /**
- * The prefixes of a creator path column that a withdrawal mark can name, as SQL: the agent itself
- * and each agent above it (MAX_PATH_DEPTH at most), never the owner alone. A null path has none.
+ * The prefixes of a creator path column that a withdrawal mark can name, as SQL: the agent itself, each
+ * agent above it (MAX_PATH_DEPTH at most), and the owner, as a person leaves. A null path has none.
  */
 function pathPrefixes(column: string): string {
   return Array.from(
-    { length: MAX_PATH_DEPTH + 1 },
-    (_, i) => "substr(" + column + ", 1, " + String((i + 2) * SEGMENT) + ")",
+    { length: MAX_PATH_DEPTH + 2 },
+    (_, i) => "substr(" + column + ", 1, " + String((i + 1) * SEGMENT) + ")",
   ).join(", ");
 }
 
@@ -235,7 +235,8 @@ function pathPrefixes(column: string): string {
  * this repository (`repoMarks`: a collaborator row's, never an "all of" row's, which one repository
  * taken away leaves standing), or on every one here (0), at a prefix of the row's path and made since the row
  * was given, caps it at its role (null: nothing). One on every repository takes an "all of" row, so it
- * leaves the collaborator rows of the agent it names (its own path) and takes those below. NO_LIMIT where none does. Each prefix is a point
+ * leaves the collaborator rows of the agent it names (its own path) and takes those below, unless that
+ * agent left the organization (`excepts`), which takes its own too. NO_LIMIT where none does. Each prefix is a point
  * read of the marks' key, and marks live only while their cascade runs.
  */
 function withdrawnCap(x: string, repoMarks: boolean): string {
@@ -244,9 +245,9 @@ function withdrawnCap(x: string, repoMarks: boolean): string {
     roleRank("w.role") +
     ") FROM withdrawals w WHERE " +
     (repoMarks
-      ? "(w.repo_id = r.repo_id OR (w.repo_id = 0 AND w.path <> " +
+      ? "(w.repo_id = r.repo_id OR (w.repo_id = 0 AND (w.excepts = 1 OR w.path <> " +
         x +
-        ".creator_path))"
+        ".creator_path)))"
       : "(w.repo_id = 0 OR (w.repo_id = r.repo_id AND w.excepts = 1))") +
     " AND w.at >= " +
     x +

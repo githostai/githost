@@ -1082,6 +1082,7 @@ async function removeMember(
   if (p.id === accountId) TenantAuth.requireFullCredential(p);
   else TenantAuth.requireOwner(access, "write");
   const others = await othersIfOwner(context, accountId);
+  const path = await AccessSetOps.pathOf(context, accountId);
   return AuditActs.byCaller(access, now, (): number | null => {
     // Again, since the directory was asked in between: the caller may own this no longer.
     if (p.id !== accountId) TenantAuth.requireOwner(access, "write");
@@ -1097,6 +1098,8 @@ async function removeMember(
       ReachSql.removeMember(context.sql, agentId);
       ViewsOps.standingChanged(context, agentId, now);
     }
+    // What they were given here goes with them, refused from this act on.
+    AccessSetOps.left(context, accountId, path, now);
     // auth hears it: the tokens this person made for the organization's agents end (A2b).
     QueueSql.enqueue(
       context.sql,
