@@ -1082,7 +1082,12 @@ export function dependenciesOf(
   return {
     blocked_by: shown(d.blockedBy),
     blocking: shown(d.blocking),
-    elsewhere: { blocked_by: blockedBy.named, blocking: blocking.named },
+    elsewhere: {
+      blocked_by: blockedBy.named,
+      // Never with a state: it comes from a count that takes in those the viewer can't see, so an
+      // icon that followed it would say there's one, and on this side nothing says so.
+      blocking: blocking.named.map((x) => ({ ...x, state: null })),
+    },
     hidden: blockedBy.hidden,
   };
 }

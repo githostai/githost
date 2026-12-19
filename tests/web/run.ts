@@ -16279,7 +16279,38 @@ jobs:
         !blocks.includes("Blocking") && !/t see/.test(blocks),
         `a reader is told of one it blocks that they can't open: ${blocks.slice(0, 600)}`,
       );
+      // It blocks two elsewhere: an open one the reader can open, and a closed one they can't. What
+      // they're shown is the same once the second is gone, so its icon says nothing of it.
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-open", writers: ["builder"], readers: ["critic"] },
+      });
+      const opened = await api<Issue>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-open/issues",
+        { ...byBuilder, body: { title: "List the archive" } },
+      );
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/deps-open/issues/${String(opened.number)}/dependencies/blocked_by`,
+        { ...byBuilder, body: { issue_id: thirdId } },
+      );
+      await api(
+        "PATCH",
+        `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}`,
+        { ...byBuilder, body: { state: "closed" } },
+      );
+      const blocking = async () =>
+        (await side(third, reader)).split("Blocking")[1]?.split("</ul>")[0] ??
+        "";
+      const withHidden = await blocking();
       await api("DELETE", `${awayDeps}/${String(thirdId)}`, byBuilder);
+      const without = await blocking();
+      expect(
+        withHidden.includes(
+          `>acceptance/deps-open#${String(opened.number)}</a>`,
+        ) && withHidden === without,
+        `what it blocks gives away one the reader can't open: ${withHidden} / ${without}`,
+      );
       const unseen = await reader.get(at(then));
       const told = [
         "deps-elsewhere",

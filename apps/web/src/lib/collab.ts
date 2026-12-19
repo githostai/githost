@@ -260,7 +260,7 @@ export interface IssueDependencyElsewhere {
   /** Its `owner/name`. */
   repo: string;
   number: number;
-  /** Null where this repository's counts don't say which of several are open. */
+  /** Null where this repository's counts don't say which of several are open, and always for one this issue blocks. */
   state: "open" | "closed" | null;
 }
 /** What an issue is blocked by and what it blocks, as far as the viewer may know. */
