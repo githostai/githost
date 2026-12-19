@@ -4565,7 +4565,7 @@ describe("record: the summary a page reads", () => {
           last: commit(B, SECOND),
         },
       ],
-      branches_total: 4,
+      branches_total: 9,
     };
     const calls: RecordParams[] = [];
     const out = await withCollab(async (plain) => {
@@ -4591,6 +4591,8 @@ describe("record: the summary a page reads", () => {
         },
       };
       push(access, ZERO, A, T0);
+      for (const name of ["feature", "second", "third"])
+        push(access, ZERO, B, T0, "refs/heads/" + name);
       await RecordOps.compute(access, T0 + 1_500);
       // Index rows as a pass leaves them: issues assigned to mona.
       const row = (
@@ -4729,7 +4731,7 @@ describe("record: the summary a page reads", () => {
       { capped: true, aheadCapped: false, behindCapped: true },
     ]);
     // Its own count of its branches: the engine's is of the tips it was sent.
-    expect(out.root.branchesTotal).toBe(1);
+    expect(out.root.branchesTotal).toBe(4);
     // The Issues list's halves: open is any state but the closed one (none included), with both
     // counts for the project and below whichever half is read.
     expect(out.openFiles.items.map((f) => f.path)).toEqual([
