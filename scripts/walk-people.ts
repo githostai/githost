@@ -30,8 +30,8 @@ export default async function walk(w: Walk): Promise<void> {
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme });
-        const wide = await page.evaluate(
-          () => document.documentElement.scrollWidth - innerWidth,
+        const wide = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
         );
         check(`${name} fits ${String(width)}`, wide <= 0, wide);
         await shot(`${name}-${String(width)}-${colorScheme}`, true);
