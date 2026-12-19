@@ -246,6 +246,59 @@ const set = (w: World, path: string, enabled: boolean, now: number) =>
     CiControlOps.enableWorkflow(a, { workflow: path, enabled }, now),
   );
 
+/** A new pull's event of `type`, and every dispatch but a push's there is after it, in order. */
+async function pullEvents(
+  w: World,
+  type: Events.Type,
+  payload: Events.Def["payload"],
+): Promise<string[]> {
+  await withAccess(w, (a) => {
+    const { sql } = a.context;
+    const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+    IssuesSql.insert(sql, {
+      repoId: w.repoId,
+      number: n,
+      title: "t",
+      body: "",
+      author: { accountId: 77, ownerId: null },
+      isPull: true,
+      authorRelation: "owner",
+      milestone: null,
+      createdAt: 1,
+    });
+    PullsSql.insert(sql, {
+      number: n,
+      head: { ref: "refs/heads/fix", oid: B, repoId: w.repoId },
+      base: { ref: "refs/heads/main", oid: A, repoId: w.repoId },
+      draft: false,
+      maintainerCanModify: true,
+      waitingOn: { kind: "reviewers", accounts: [] },
+      topic: null,
+      act: actOf(77),
+    });
+    a.context.storage.transactionSync(() =>
+      RecordEvent.event(
+        a.context,
+        {
+          type,
+          actor: { accountId: 77, ownerId: null },
+          subject: { kind: "pull", id: String(n) },
+          payload,
+        },
+        Date.now(),
+        byOf(a.context.sql, "writer"),
+      ),
+    );
+  });
+  const events = await withAccess(w, (a) =>
+    a.context.sql
+      .exec<{ body: string }>("SELECT body FROM ci_dispatches ORDER BY rowid")
+      .toArray()
+      .map((r) => (JSON.parse(r.body) as Dispatch.Body).event),
+  );
+  return events.filter((e) => e !== "push");
+}
+
 const acting = (accountId: number): Issues.Acting =>
   recorded({
     actor: { accountId, ownerId: null },
@@ -1030,51 +1083,49 @@ describe("the default branch's events", () => {
     ]);
     await drain(w, Date.now());
     await step(w);
-    await withAccess(w, (a) => {
-      const { sql } = a.context;
-      const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
-      IssuesSql.insert(sql, {
-        repoId: w.repoId,
-        number: n,
-        title: "t",
-        body: "",
-        author: { accountId: 77, ownerId: null },
-        isPull: true,
-        authorRelation: "owner",
-        milestone: null,
-        createdAt: 1,
-      });
-      PullsSql.insert(sql, {
-        number: n,
-        head: { ref: "refs/heads/fix", oid: B, repoId: w.repoId },
-        base: { ref: "refs/heads/main", oid: A, repoId: w.repoId },
-        draft: false,
-        maintainerCanModify: true,
-        waitingOn: { kind: "reviewers", accounts: [] },
-        topic: null,
-        act: actOf(77),
-      });
-      a.context.storage.transactionSync(() =>
-        RecordEvent.event(
-          a.context,
-          {
-            type: "pulls.opened",
-            actor: { accountId: 77, ownerId: null },
-            subject: { kind: "pull", id: String(n) },
-            payload: {},
-          },
-          Date.now(),
-          byOf(a.context.sql, "writer"),
-        ),
-      );
-    });
-    const events = await withAccess(w, (a) =>
-      a.context.sql
-        .exec<{ body: string }>("SELECT body FROM ci_dispatches")
-        .toArray()
-        .map((r) => (JSON.parse(r.body) as Dispatch.Body).event),
-    );
-    expect(events.filter((e) => e !== "push")).toEqual(["pull_request"]);
+    expect(await pullEvents(w, "pulls.opened", {})).toEqual(["pull_request"]);
+  });
+
+  it("runs the default branch's pull_request_target for a head with no workflow file, and nothing of the head's", async () => {
+    const w = await withFiles([
+      {
+        path: ".github/workflows/target.yml",
+        content: "on: pull_request_target",
+      },
+    ]);
+    await drain(w, Date.now());
+    await step(w);
+    expect(
+      await pullEvents(w, "pulls.synchronized", { workflows: false }),
+    ).toEqual(["pull_request_target"]);
+    // Not known, as a fork's push is: the head's are asked for too.
+    expect(await pullEvents(w, "pulls.synchronized", {})).toEqual([
+      "pull_request_target",
+      "pull_request",
+      "pull_request_target",
+    ]);
+  });
+
+  it("stops a schedule whose workflow file a push took away, and then reads nothing for pushes with none", async () => {
+    const t0 = at("2031-03-01T00:00:00Z");
+    const w = await withFiles([
+      { path: NIGHTLY, content: nightly("30 2 * * *") },
+    ]);
+    await drain(w, t0);
+    expect(await nextRuns(w)).toHaveLength(1);
+    w.files = [];
+    const none = { workflows: false };
+    await setRef(w, "refs/heads/main", B, person);
+    await pushed(w, "refs/heads/main", A, B, person, undefined, none);
+    expect(await drain(w, t0)).toBe(1);
+    expect(await nextRuns(w)).toEqual([]);
+    const calls = w.engineCalls.length;
+    await setRef(w, "refs/heads/main", C, person);
+    await pushed(w, "refs/heads/main", B, C, person, undefined, none);
+    expect(await drain(w, t0)).toBe(0);
+    expect(w.engineCalls).toHaveLength(calls);
+    expect(await drain(w, at("2031-03-01T02:30:10Z"))).toBeLessThan(2);
+    expect(await made(w)).toEqual([]);
   });
 
   it("gives an issue's run the secrets: it runs the default branch's own workflow, whoever opened it", async () => {
