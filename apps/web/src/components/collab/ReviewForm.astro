@@ -121,7 +121,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         </fieldset>
         <div class="rf-note">
           <label for={`${id}-body`} class="rf-note-l">Comment <span class="hint">{feedback ? "optional; required to request changes" : "optional"}</span></label>
-          <textarea id={`${id}-body`} name="body" rows="3" placeholder={full ? "Say what to change, or why it's ready" : "What should they look at?"}></textarea>
+          <textarea id={`${id}-body`} name="body" data-keep="review" rows="3" placeholder={full ? "Say what to change, or why it's ready" : "What should they look at?"}></textarea>
           {here !== undefined && <Reach repo={here.repo} here={here} />}
         </div>
         <div class="rf-actions">
