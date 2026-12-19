@@ -336,6 +336,70 @@ const ADMIN_ROUTES: readonly Route[] = [
     summary:
       "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, permission, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
   },
+  // An organization as a backup reads it and a restore puts it back (admin/admin-orgs.ts).
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/orgs",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{login, fullName?, bio?, baseRole?: none|read|write|admin, read by default}: a restored organization, made with no owner (its owners come back among its members). After the caller and auth's site-admin (1): auth's POST /service/accounts on the caller's seal (1), the Tenant's PUT /reach/restore/base (1). 201 {login, id, type, baseRole}; 400 a body, 409 a login taken, 422 a field it doesn't take.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/members",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "?after=<login>&limit=≤100: the org's members, [{login, role}] by id, Link-paged. After the caller and auth's site-admin (1): the org and `after` from the directory's primary (1), the Tenant's page (1), its names (1).",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/teams",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "?after=<slug>&limit=≤100: the org's teams, [{slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), `after`'s team (≤1), the Tenant's page (1).",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/teams/:slug/members",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "?after=<login>&limit=≤100: a team's members, [{login, role}], Link-paged. After the caller and auth's site-admin (1): the org and `after` (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/orgs/:org/teams",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name, slug}: a team restored under the slug it had. After the caller and auth's site-admin (1): the org (1), the Tenant's POST /reach/teams (1). 201 {slug, name}; 400 for either, 409 for a slug taken.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/orgs/:org/teams/:slug/members/:login",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role?: member|maintainer}: a team's member restored; no role adds a member, or leaves the one they have. After the caller and auth's site-admin (1): the org and the person (1), the team by slug (1, 404 for none), the Tenant's PUT (1). {slug, login, role}; 422 for someone not the org's member.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/orgs/:org/teams/:slug/repos/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role: read|triage|write|maintain|admin}: a team's role on one of the org's repositories, by its bare name, restored. After the caller and auth's site-admin (1): the repository on the directory's primary (1), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). {slug, role}; 404 for no such repository or team.",
+  },
   {
     aspect: "admin",
     method: "PUT",

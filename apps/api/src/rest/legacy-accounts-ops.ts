@@ -104,6 +104,19 @@ function optText(v: unknown, what: string, max: number): string | undefined {
     : fail(400, what + " must be a string of at most " + String(max));
 }
 
+/** An organization's login, display name and bio, as a create gives them. */
+function orgTextsOf(v: Readonly<Record<string, unknown>>): {
+  readonly login: string;
+  readonly fullName: string;
+  readonly bio: string | undefined;
+} {
+  return {
+    login: text(v["login"] ?? v["name"], "login", MAX_LOGIN),
+    fullName: optText(v["fullName"], "fullName", MAX_FULL_NAME) ?? "",
+    bio: optText(v["bio"], "bio", MAX_BIO),
+  };
+}
+
 /** main's baseRole: none (null), read, write or admin. */
 function baseRoleOf(v: unknown): Role | null {
   if (v === "none" || v === null) return null;
@@ -166,11 +179,9 @@ async function postOrg(call: RestCall): Promise<Response> {
   if (me.kind !== "user")
     return fail(403, "only people and administrators create organizations");
   const v = await readBody(call.request);
-  const login = text(v["login"] ?? v["name"], "login", MAX_LOGIN);
+  const { login, fullName, bio } = orgTextsOf(v);
   if (!validLogin(login))
     return fail(400, invalidLogin("invalid login", login));
-  const fullName = optText(v["fullName"], "fullName", MAX_FULL_NAME) ?? "";
-  const bio = optText(v["bio"], "bio", MAX_BIO);
   const base =
     v["baseRole"] === undefined ? DEFAULT_BASE : baseRoleOf(v["baseRole"]);
   const asked = v["owners"] ?? [];
@@ -443,4 +454,11 @@ async function postPrincipal(call: RestCall): Promise<Response> {
   );
 }
 
-export { postOrg, postPrincipal };
+export {
+  DEFAULT_BASE,
+  baseRoleOf,
+  orgTextsOf,
+  postOrg,
+  postPrincipal,
+  takenAs409,
+};
