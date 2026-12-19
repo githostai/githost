@@ -81,6 +81,8 @@ const note = flash(Astro.url);
 const st = ciState(run.status, run.conclusion);
 const writer = !!me && viewerCan(repo, "actions:write");
 const live = run.status !== "completed";
+// Until a job of it runs, its time is time in line, as the runs list says.
+const queued = st === "queued" || st === "waiting";
 const runTook = tookOf(run.run_started_at, run.updated_at, !live, run.conclusion);
 // A run of a commit that isn't the repository's own yet, waiting for someone who can approve it (POST …/approve); heldFor says why.
 // Approved, it keeps that conclusion until a runner starts it, and approving it again is refused
@@ -163,9 +165,9 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
       <dl class="summary sum panel">
         <div><dt>Triggered by</dt><dd><Who name={run.triggering_actor.login} kind={run.triggering_actor.type === "Bot" ? "Bot" : "User"} forWhom={run.triggering_actor.agent_owner?.login} /><span class="muted">on {run.event.replace(/_/g, " ")}</span></dd></div>
         {waiting || approved ? <div><dt>Queued</dt><dd><Time at={Date.parse(run.created_at)} /></dd></div> : runTook === DIDNT_START || noneRan ? <div><dt>Started</dt><dd>No job started: canceled{noneRan && runTook !== DIDNT_START && ` after waiting ${runTook}`}</dd></div> : <>
-          {started && <div><dt>Started</dt><dd><Time at={started} /></dd></div>}
+          {started && !queued && <div><dt>Started</dt><dd><Time at={started} /></dd></div>}
           {/* A live run's time is as of this page: Reload beside it, not a loose line under the card. */}
-          <div><dt>{live ? "Running for" : "Took"}</dt><dd class="num">{runTook || "not started"}{live && <a class="link run-reload" href={here}>Reload</a>}</dd></div>
+          <div><dt>{queued ? "Queued for" : live ? "Running for" : "Took"}</dt><dd class="num">{runTook || "not started"}{live && <a class="link run-reload" href={here}>Reload</a>}</dd></div>
         </>}
         {run.conclusion === "cancelled" && run.canceled !== null && (
           <div><dt>Canceled</dt><dd>{run.canceled.kind === "asked" ? (run.canceled.by === null ? "by a workflow's token" : <>by <Who name={run.canceled.by.login} kind={run.canceled.by.type === "Bot" ? "Bot" : "User"} forWhom={run.canceled.by.agent_owner?.login} /></>) : run.canceled.kind === "replaced" ? <>for <a href={runPath(name, String(run.canceled.run))}>a newer run</a> of its group</> : "its merge group went"}</dd></div>
@@ -331,6 +333,8 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   .sum { padding: var(--space-4) var(--card-pad); }
   /* After a banner (an earlier attempt, a run waiting for approval), the stack's room, which margin 0 took. */
   :global(.flash) + .sum { margin-top: var(--space-4); }
+  /* A long branch name wraps: cut short, a phone has no way to read the rest. */
+  .sum :global(.ref-t) { white-space: normal; overflow-wrap: anywhere; }
   .sum .num { font-variant-numeric: tabular-nums; }
   .run-workflow { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration-line: underline; text-decoration-color: var(--border-default); }
   .run-workflow:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }

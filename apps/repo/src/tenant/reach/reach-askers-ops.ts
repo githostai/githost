@@ -21,6 +21,7 @@ import { mintRepoSeal } from "../../repo/mint.ts";
 import type * as Tenant from "../tenant.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import { ROLE_HELD_MS, TOLD_AT_ONCE } from "./reach-askers.ts";
+import { within } from "./within.ts";
 
 /** `repoId` is being answered a role it may hold: noted in memory, no row. */
 function asked(context: Tenant.Context, repoId: number, now: number): void {
@@ -94,7 +95,7 @@ async function tell(
   const told = await Promise.all(
     repoIds.map(async (repoId) => {
       try {
-        await RepoClient.forgetRoles(access, repoId);
+        await within(RepoClient.forgetRoles(access, repoId));
         return repoId;
       } catch (error) {
         if (error instanceof HttpError && error.status === 404) return repoId;
