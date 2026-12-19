@@ -117,6 +117,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "failed: githost couldn't run it: Anthropic refused this agent's Claude key: invalid x-api-key",
+    "key-refused",
+    "Claude refused its key: save a new one, then start it again",
+    "restart",
+  ],
+  [
     "failed: the disk is nearly full",
     "disk-full",
     "its machine's disk is full",
