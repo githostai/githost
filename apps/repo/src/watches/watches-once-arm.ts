@@ -6,7 +6,6 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Dispatch from "../ci/ci-dispatch.ts";
 import type * as Events from "../events/events.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type { WebhookEvent } from "@githost/github-shapes/webhooks";
 import type * as Watches from "./watches.ts";
@@ -21,9 +20,9 @@ function thingMoved(sql: Repo.Context["sql"], thing: Watches.Thing): void {
   );
 }
 
-/** A commit's builds moved: one that only adds an issue or a comment has those of the code under it. */
+/** A commit's builds moved. */
 const commitMoved = (sql: Repo.Context["sql"], oid: string): void =>
-  thingMoved(sql, `commit/${ProvenanceSql.codeOf(sql, oid)}`);
+  thingMoved(sql, `commit/${oid}`);
 
 /**
  * An event as GitHub names it, so a watch hears what a webhook does. A run held for approval is

@@ -4,7 +4,6 @@
 
 import type * as Record_ from "@githost/repo/record";
 import type {
-  Card,
   Commit,
   Config,
   Record,
@@ -158,7 +157,6 @@ export function recordOf(
   s: Record_.Summary,
   project: string,
   who: People,
-  issues: (s: Record_.Issues) => Card[],
 ): Record {
   const activity = project === "" ? s.activity : s.projectActivity;
   return {
@@ -190,6 +188,5 @@ export function recordOf(
       branch: a.branch,
       project: a.project,
     })),
-    issues: s.issues === null ? null : { assigned: issues(s.issues) },
   };
 }
