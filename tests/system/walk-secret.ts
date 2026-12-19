@@ -525,10 +525,11 @@ try {
     );
     step(
       "model calls since",
-      model
-        .slice(spent)
-        .map((m) => `${m.path} ${m.key}`)
-        .join("\n") || "none",
+      `${String(model.length - spent)}\n` +
+        model
+          .slice(spent)
+          .map((m) => `${m.path} ${m.key}`)
+          .join("\n"),
     );
     check(
       "and the agent ran nothing more",
