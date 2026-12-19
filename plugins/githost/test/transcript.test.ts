@@ -874,7 +874,16 @@ void describe("sending a session's transcript", () => {
       assert.equal(hideHome(path + "/x", "/Users/ada"), "~/x");
     const win = "C:\\Users\\ada";
     assert.equal(hideHome(JSON.stringify(win + "\\x"), win), '"~\\\\x"');
+    const device = "\\\\?\\C:\\Users\\ada\\x";
+    assert.equal(hideHome(device, win), "\\\\?\\~\\x");
     assert.equal(hideHome("/a", ""), "/a");
+    // Nested JSON doubles its backslashes at every level: a long run mustn't stall the session.
+    const run = "\\".repeat(300_000);
+    const began = performance.now();
+    for (const home of ["/Users/ada", win])
+      assert.equal(hideHome(run + "x", home), run + "x");
+    assert.equal(hideHome(run + "/Users/ada/x", "/Users/ada"), "~/x");
+    assert.ok(performance.now() - began < 10_000);
     assert.equal(hideHome("/home/a-b.c/x", "/home/a-b.c"), "~/x");
   });
 

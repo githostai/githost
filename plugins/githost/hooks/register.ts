@@ -2682,10 +2682,14 @@ export function hideHome(text: string, home: string): string {
   if (bare.length < 2) return text;
   const end = "(?![\\p{L}\\p{N}_])";
   // A separator may be escaped, as JSON in a string has it, or percent-encoded.
+  // One that begins a path is looked for only from the start of a run of backslashes: from each of
+  // them, a long run would take a time that grows with its square.
   const path = new RegExp(
-    escapeRe(bare)
-      .replaceAll("\\\\", "(?:\\\\+|%5c)")
-      .replaceAll("/", "(?:\\\\*/|%2f)") + end,
+    (bare.startsWith("/") ? "(?<!\\\\)" : "") +
+      escapeRe(bare)
+        .replaceAll("\\\\", "(?:\\\\+|%5c)")
+        .replaceAll("/", "(?:\\\\*/|%2f)") +
+      end,
     "giu",
   );
   const out = text.replace(path, "~");
