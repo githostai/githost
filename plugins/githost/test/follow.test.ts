@@ -18,12 +18,23 @@ type Hook = (
   e: unknown,
   next: (e: unknown) => Promise<unknown>,
 ) => Promise<unknown>;
+/** turn.step's: it passes on what the model streams. */
+type StepHook = (
+  $: Host,
+  e: unknown,
+  next: (e: unknown) => AsyncGenerator<unknown, unknown>,
+) => AsyncGenerator<unknown, unknown>;
 
 void test("a conversation opened with /clear has its own run and transcript, the one before is ended, and a run githost couldn't be reached for begins at a later turn's end", async () => {
   const hooks = new Map<string, Hook>();
-  const on = (event: string, a: unknown, b?: unknown): void =>
-    void hooks.set(event, (b ?? a) as Hook);
+  let stepHook: StepHook | undefined;
+  const on = (event: string, a: unknown, b?: unknown): void => {
+    if (event === "turn.step") stepHook = (b ?? a) as StepHook;
+    else hooks.set(event, (b ?? a) as Hook);
+  };
   register(on);
+  assert.ok(stepHook);
+  const step = stepHook;
   const files = new Map<string, string>();
   const store = new Map<string, unknown>();
   const held = new Map<string, string>();
@@ -121,11 +132,6 @@ void test("a conversation opened with /clear has its own run and transcript, the
   };
   const fire = async (event: string, e: unknown = {}): Promise<unknown> =>
     await hooks.get(event)?.($, e, (x) => Promise.resolve(x));
-  const step = hooks.get("turn.step") as unknown as (
-    $: Host,
-    e: unknown,
-    next: (e: unknown) => AsyncGenerator<unknown, unknown>,
-  ) => AsyncGenerator<unknown, unknown>;
   const turn = async (said: string): Promise<void> => {
     await fire("prompt.submit", { text: said });
     // The run begins beside the prompt.
