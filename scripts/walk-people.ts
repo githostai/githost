@@ -76,6 +76,12 @@ export default async function walk(w: Walk): Promise<void> {
       found.every((n, i) => i === 0 || n > (found[i - 1] ?? -1)),
     heads,
   );
+  const counts = await page.locator("main h2 .count-quiet").allInnerTexts();
+  check(
+    "each role says how many hold it, past its first rows too",
+    counts.length === heads.length && counts.some((c) => Number(c) > 20),
+    heads,
+  );
   const text = await page.locator("main").innerText();
   check(
     "a person comes before the agents in Write",

@@ -99,7 +99,6 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { codeVersionOf } from "@githost/lib/code-version";
 import { errorText, HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
@@ -140,6 +139,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...WikiIndexSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
+  ...PacksSql.rootsLogMigrations,
   ...RefsSql.migrations,
   ...ProtectionSql.migrations,
   ...IssuesSql.migrations,
@@ -350,6 +350,7 @@ class RepoDomain extends DurableObject<Env> {
         await this.ctx.storage.deleteAll();
         QueueOps.forget(context);
         OverlapsSql.forget(context.sql);
+        RefsSql.forget(context.sql);
         this.context = undefined;
         this.schema.forget();
       } else await QueueOps.scheduleNextAlarm(context, Date.now());
@@ -406,15 +407,6 @@ class RepoDomain extends DurableObject<Env> {
     });
     const [segment, rest] = nextPathSegment(routing.path);
     if (segment === undefined) return this.routeRoot(routing, opened);
-    // Which code answers (serving.ts), whatever the repository's state and before it's read.
-    if (segment === "version" && isPathEnd(rest)) {
-      requireAccepted(
-        matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
-          .route,
-        opened,
-      );
-      return json(codeVersionOf(this.env.VERSION, this.env.GITHOST_COMMIT));
-    }
     if ((segment === "restore" || segment === "purge") && isPathEnd(rest))
       return this.routeDeleted(routing, opened, segment);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be

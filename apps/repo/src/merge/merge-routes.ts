@@ -25,6 +25,7 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "The merge box for the caller (Merge.MergeBox): the gate (blockers, each with its reason and hint, the mergeable state, the methods), the methods the repository allows, auto-merge if on, and whether the caller may merge or turn on auto-merge. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2). Whether the reviewers may still write, where the rule asks for reviews ≤1.",
+    rows: { read: 30, written: 0 },
   },
   {
     aspect: "merge",

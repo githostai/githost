@@ -18,6 +18,7 @@
 // While a job runs the live list is unchanged and the output isn't listed, so reads and pushes see
 // the old packs; a push checked against them stays valid after the swap, since a repack drops only
 // duplicates.
+import { countItems } from "@githost/lib/row-meter-part";
 import type {
   CoverTimes,
   PackJobReport,
@@ -160,8 +161,13 @@ function noteInsert(sql: SqlStorage, now: number): void {
  * ref may reach into it: a fetch's grant lists it, packsFor) waits for the scan that clears it, so
  * a merge never widens what a grant lists.
  */
-/** The most hidden packs one merge takes. */
-const MAX_HIDDEN_MERGE = 64;
+/**
+ * The most packs one merge takes, visible or hidden: the oldest of its plan first, and the next
+ * merge takes the rest. Each is an index the engine opens and three rows its swap writes
+ * (packs-actor.ts's rows for packs/swap), so a repository that piled up hundreds can't make one
+ * job, or one swap, as large as its pile.
+ */
+const MAX_MERGE = 64;
 
 const hiddenMergeable = (
   sql: SqlStorage,
@@ -224,7 +230,7 @@ function nextMerge(
   const own = mergeable(sql, packs);
   const plan = planned(sql, own);
   if (plan !== null) {
-    const merge = unmixed(sql, packs, keys(own, plan), now);
+    const merge = unmixed(sql, packs, keys(own, plan.slice(0, MAX_MERGE)), now);
     return merge === undefined ? undefined : { merge, hidden: false };
   }
   const hidden = hiddenMergeable(sql, packs);
@@ -234,14 +240,14 @@ function nextMerge(
     MAX_STREAM_PACKS,
     REPACK_MAX_BYTES,
   );
-  // The oldest first, at most MAX_HIDDEN_MERGE a job: hundreds wait on a busy repository, and each
-  // merged is an index the engine opens. The output lists after them, so the next round takes the
+  // The oldest first, at most MAX_MERGE a job, as a visible merge: hundreds wait on a busy
+  // repository, and each merged is an index the engine opens. The output lists after them, so the next round takes the
   // next oldest rather than merging it again.
   if (hiddenPlan === null) return undefined;
   const merge = unmixed(
     sql,
     packs,
-    keys(hidden, hiddenPlan.slice(0, MAX_HIDDEN_MERGE)),
+    keys(hidden, hiddenPlan.slice(0, MAX_MERGE)),
     now,
   );
   return merge === undefined ? undefined : { merge, hidden: true };
@@ -366,7 +372,8 @@ function recordReport(
         type: "validation",
         message: `job ${jobId} is a ${job.kind}, not a ${report.kind}`,
       });
-    if (!PacksSql.reportJob(sql, jobId, JSON.stringify(report.result)))
+    const result = heldToRoots(job, report);
+    if (!PacksSql.reportJob(sql, jobId, JSON.stringify(result)))
       return job.state;
     QueueSql.enqueue<SwapMessage>(
       sql,
@@ -379,15 +386,78 @@ function recordReport(
 }
 
 /**
- * packs/swap: one transaction, no await. A job ended already, or running before its deadline, is
- * left as it is; else it swaps or is refused. Never throws: every failure is a refusal, recorded.
+ * A scan's, rewrite's or check's result, held to the roots it was sent: unless the report says the
+ * engine was given exactly those (the object, the count and the digest), it's taken as a failure, so
+ * nothing is swapped in from it. An engine from before it says nothing, and an EngineDomain that
+ * read the object and not its delta can't say the same: either way the job is refused and tried
+ * again, rather than drop what the delta adds (a push between the stored list and the job).
  */
-function swap(context: Repo.Context, message: SwapMessage): void {
+function heldToRoots(
+  job: PacksSql.JobVal,
+  report: PackJobReport,
+): PackJobReport["result"] {
+  const { result } = report;
+  if (
+    !result.ok ||
+    (job.kind !== "scan" && job.kind !== "rewrite" && job.kind !== "check")
+  )
+    return result;
+  const sent = job.rootsSent;
+  const read = report.roots;
+  if (sent === null)
+    return { ok: false, error: "its roots weren't recorded as sent" };
+  if (read === undefined)
+    return {
+      ok: false,
+      error: "the engine didn't say which roots it was given",
+    };
+  if (
+    read.key !== sent.key ||
+    read.count !== sent.count ||
+    read.digest !== sent.digest
+  )
+    return {
+      ok: false,
+      error: `the engine was given other roots (${read.key}, ${String(read.count)}) than it was sent (${sent.key}, ${String(sent.count)})`,
+    };
+  return result;
+}
+
+/**
+ * What a rewrite about to be swapped in was given wrong (ReclaimOps.wrongRoots), undefined when it
+ * wasn't checked: another job, or one that will be refused whatever the list says. A rewrite that
+ * wasn't checked is never swapped in (ReclaimOps.swapRewrite).
+ */
+async function wrongFor(
+  context: Repo.Context,
+  jobId: string,
+): Promise<readonly string[] | undefined> {
   const { sql } = context;
+  const job = PacksSql.selectJob(sql, jobId);
+  if (job?.kind !== "rewrite" || job.state !== "reported") return undefined;
+  if (context.entity.state !== "live") return undefined;
+  if (ReclaimOps.rootsChanged(sql, context.entity.repoId)) return undefined;
+  return ReclaimOps.wrongRoots(context);
+}
+
+/**
+ * packs/swap: one transaction, after a rewrite's roots are checked, a page at a time. A job ended
+ * already, or running before its deadline, is left as it is; else it swaps or is refused. Never
+ * throws: every failure is a refusal, recorded.
+ */
+async function swap(
+  context: Repo.Context,
+  message: SwapMessage,
+): Promise<void> {
+  const { sql } = context;
+  const wrong = await wrongFor(context, message.jobId);
   context.storage.transactionSync(() => {
     const now = Date.now();
     const job = PacksSql.selectJob(sql, message.jobId);
     if (job === undefined) return;
+    // Its items are the packs it may retire, each a row out of packs and pack_live and one into
+    // pack_garbage, which deletes it after its keep (packs-actor.ts's rows for packs/swap).
+    countItems(job.inputs.length);
     if (job.state === "running") {
       if (now >= job.deadline) {
         refuse(context, job.jobId, "no report by its deadline", now);
@@ -436,6 +506,7 @@ function swap(context: Repo.Context, message: SwapMessage): void {
           context.entity.repoId,
           job,
           result.value,
+          wrong,
           now,
         )
       ) {
@@ -467,6 +538,7 @@ function swap(context: Repo.Context, message: SwapMessage): void {
     MirrorOps.afterJob(sql, now);
     if (job.kind !== "repack") noteRepack(sql, now);
   });
+  await ReclaimOps.foldLong(context);
 }
 
 /**
@@ -952,4 +1024,4 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export { noteInsert, parseResult, recordReport, repack, swap };
+export { MAX_MERGE, noteInsert, parseResult, recordReport, repack, swap };

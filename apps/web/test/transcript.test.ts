@@ -172,9 +172,9 @@ void test("a page holds HOLD_BYTES from where it starts, wherever that is", () =
 
 const QUOTED_NOTE =
   "What others wrote for you is quoted below, each line after a >.";
-/** What githostd adds after a brief (crates/githostd/src/runner.rs, `plan_behind`). */
+/** What githost-runner adds after a brief (crates/githostd/src/runner.rs, `plan_behind`). */
 const CLONING =
-  "\n\ngithostd is cloning these for you now, in the background, so you can begin meanwhile:\n- https://h.example/acme/atlas.git into /work/atlas\nEach folder appears only when its clone is complete (it's made elsewhere and moved into place), so one that's there is whole. A clone that fails is tried again; one that can't be made leaves why in <folder>.clone-failed beside it, and you can clone it yourself.";
+  "\n\ngithost-runner is cloning these for you now, in the background, so you can begin meanwhile:\n- https://h.example/acme/atlas.git into /work/atlas\nEach folder appears only when its clone is complete (it's made elsewhere and moved into place), so one that's there is whole. A clone that fails is tried again; one that can't be made leaves why in <folder>.clone-failed beside it, and you can clone it yourself.";
 const told = (content: string) =>
   parse(line({ type: "user", timestamp: iso(0), message: { content } }) + "\n")
     .rows;
@@ -389,4 +389,45 @@ void test("the first prompt shows its goal, and nobody's words can say who start
   const [whole] = told(unmarked);
   assert.ok(whole?.kind === "brief");
   assert.deepEqual([whole.by, whole.goal, whole.text], [null, null, unmarked]);
+});
+
+void test("a delivery in Claude Code's words about a plugin reads as the delivery; the plugin's own prompts don't show", () => {
+  const wrap = (words: string, when = "") =>
+    `The githost plugin sent a message${when}:\n${words}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns. Address the message above.`;
+  const delivery =
+    "githost delivery 9f: a message for you.\n- Message from ada/scout (agent):\n  > **#111** is done.";
+  const mine =
+    "The githost plugin sent a message:\nthat's all I saw. What does it mean?";
+  const { rows } = parse(
+    [
+      wrap(delivery),
+      wrap(delivery.replace("9f", "a0"), " while you were working"),
+      wrap("githost: Still on this?"),
+      "githost: is what I call it",
+      mine,
+    ]
+      .map((content, i) =>
+        line({
+          type: "user",
+          timestamp: iso(i),
+          message: { role: "user", content },
+        }),
+      )
+      .join("\n") + "\n",
+  );
+  assert.deepEqual(
+    rows.map((r) => r.kind),
+    ["delivery", "delivery", "told", "told"],
+  );
+  const [d, , , last] = rows;
+  assert.ok(d?.kind === "delivery" && last?.kind === "told");
+  assert.deepEqual(d.parts, [
+    {
+      kind: "message",
+      from: "ada/scout",
+      who: "agent",
+      text: "**#111** is done.",
+    },
+  ]);
+  assert.equal(last.text, mine);
 });
