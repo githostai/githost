@@ -37,15 +37,17 @@ function pend(sql: SqlStorage, key: string, repoId: number, seq: number): void {
   );
 }
 
-/** Slot `key`'s waiting mentions, taken: they're heard now. */
+/** Slot `key`'s waiting mentions up to event `upTo`, taken: they're heard now. */
 function takePending(
   sql: SqlStorage,
   key: string,
+  upTo: number,
 ): readonly { readonly repoId: number; readonly seq: number }[] {
   return sql
     .exec<{ readonly repoId: number; readonly seq: number }>(
-      "DELETE FROM mention_pending WHERE slot_key = ? RETURNING repo_id AS repoId, seq",
+      "DELETE FROM mention_pending WHERE slot_key = ? AND seq <= ? RETURNING repo_id AS repoId, seq",
       key,
+      upTo,
     )
     .toArray();
 }

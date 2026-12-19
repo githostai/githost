@@ -764,8 +764,8 @@ interface SavedKeys {
   keys: unknown[];
   users: unknown[];
   used: unknown[];
-  /** Its Codespaces secrets, sealed as the keys are. Absent from a backup taken before they were carried. */
-  secrets?: unknown[];
+  /** Its Codespaces secrets, sealed as the keys are. */
+  secrets: unknown[];
 }
 
 /** Keys are rows of at most this many a page, as the export pages them. */
@@ -844,7 +844,7 @@ async function restoreKeys(
       );
     return true;
   };
-  const secrets = saved.secrets ?? [];
+  const { secrets } = saved;
   for (let i = 0; i < secrets.length; i += SECRETS_PAGE)
     if (!(await send("secrets", secrets.slice(i, i + SECRETS_PAGE)))) break;
   if (saved.keys.length === 0) return;
