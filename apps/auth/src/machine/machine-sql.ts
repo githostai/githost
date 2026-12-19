@@ -4,6 +4,8 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/session-machines/0001-initial.sql";
+import migration0002 from "../../migrations/session-machines/0002-asked.sql";
+import migration0003 from "../../migrations/session-machines/0003-choice.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -13,6 +15,18 @@ const machineMigrations: readonly Migration[] = [
     version: 1,
     name: "initial",
     sql: migration0001,
+  },
+  {
+    aspect: "session-machines",
+    version: 2,
+    name: "asked",
+    sql: migration0002,
+  },
+  {
+    aspect: "session-machines",
+    version: 3,
+    name: "choice",
+    sql: migration0003,
   },
 ];
 
@@ -123,7 +137,7 @@ function selectSessionMachine(
 ): Machine.Session | undefined {
   return sql
     .exec<Machine.Session>(
-      "SELECT session, machineId, name, transcripts FROM SessionMachine " +
+      "SELECT session, machineId, name, transcripts, askedId FROM SessionMachine " +
         "WHERE accountId = ? AND session = ?",
       accountId,
       session,
@@ -138,35 +152,113 @@ function upsertSessionMachine(
   row: Machine.Session,
 ): void {
   sql.exec(
-    "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts) " +
-      "VALUES (?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
+    "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId) " +
+      "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
       "transcripts = excluded.transcripts WHERE transcripts <> excluded.transcripts",
     accountId,
     row.session,
     row.machineId,
     row.name,
     row.transcripts,
+    row.askedId,
   );
 }
 
 /**
- * The machine's answer for every session of the agent's there (a write for each whose answer
- * changes: at most the sessions the agent keeps, once per answer).
+ * One person's answer for the machine, for every session of the agent's there they were asked about
+ * (a write for each whose answer changes: at most the sessions the agent keeps, once per answer).
  */
 function setMachineAnswer(
   sql: SqlStorage,
   accountId: number,
   machineId: string,
+  askedId: number,
   transcripts: Machine.Answer,
 ): void {
   sql.exec(
     "UPDATE SessionMachine SET transcripts = ? " +
-      "WHERE accountId = ? AND machineId = ? AND transcripts <> ?",
+      "WHERE accountId = ? AND machineId = ? AND askedId = ? AND transcripts <> ?",
     transcripts,
     accountId,
     machineId,
+    askedId,
     transcripts,
   );
+}
+
+/** The answer `askedId` gave for this agent alone on the machine, if they gave one. */
+function selectChoice(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+  askedId: number,
+): "githost" | "machine" | undefined {
+  return sql
+    .exec<{ answer: "githost" | "machine" }>(
+      "SELECT answer FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+      accountId,
+      machineId,
+      askedId,
+    )
+    .toArray()[0]?.answer;
+}
+
+/** Set (or, null, take back) the answer `askedId` gives for this agent alone on the machine. */
+function setChoice(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+  askedId: number,
+  answer: "githost" | "machine" | null,
+  now: number,
+): void {
+  if (answer === null)
+    sql.exec(
+      "DELETE FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+      accountId,
+      machineId,
+      askedId,
+    );
+  else
+    sql.exec(
+      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, at) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (accountId, machineId, askedId) DO UPDATE SET answer = excluded.answer, " +
+        "at = excluded.at",
+      accountId,
+      machineId,
+      askedId,
+      answer,
+      now,
+    );
+}
+
+/**
+ * The machines this agent's kept sessions ran on that `askedId` answers for, each with its latest
+ * name, their answer as its sessions last had it, and their choice for this agent (null: none). At
+ * most the sessions the agent keeps are read.
+ */
+function selectChoices(
+  sql: SqlStorage,
+  accountId: number,
+  askedId: number,
+): Machine.Choice[] {
+  // Bare columns beside max() are SQLite's, taken from the row with the max: the latest session's.
+  return sql
+    .exec<Machine.Choice & { latest: number }>(
+      "SELECT m.machineId, m.name, m.transcripts, c.answer AS choice, max(m.rowid) AS latest " +
+        "FROM SessionMachine m LEFT JOIN MachineChoice c ON c.accountId = m.accountId " +
+        "AND c.machineId = m.machineId AND c.askedId = m.askedId " +
+        "WHERE m.accountId = ? AND m.askedId = ? GROUP BY m.machineId ORDER BY m.name",
+      accountId,
+      askedId,
+    )
+    .toArray()
+    .map(({ machineId, name, transcripts, choice }) => ({
+      machineId,
+      name,
+      transcripts,
+      choice,
+    }));
 }
 
 /** Sessions let go take their machine rows. */
@@ -185,6 +277,9 @@ function deleteSessionMachines(
 
 export {
   deleteSessionMachines,
+  selectChoice,
+  selectChoices,
+  setChoice,
   ensureMachine,
   listMachines,
   machineMigrations as migrations,

@@ -7,8 +7,8 @@
 // - The rule is the cause's repository, kind and identity there, opaque (a mod's hook name;
 //   "" for a kind without one). Every cause kind carries `repo` with its id, so no directory read is
 //   needed.
-// - The message is the rule and the agent, and runs Ledger.SPEND_EVERY_MS after the first spend it
-//   covers: the spends while it waits join it and write nothing (QueueSql.ensure). It sends the sum as it
+// - The message is the rule and the agent. The first it spends there is told at once; after that it
+//   runs Ledger.SPEND_EVERY_MS after the first spend it covers: the spends while it waits join it and write nothing (QueueSql.ensure). It sends the sum as it
 //   stands when it runs, kept as the larger at the Repo, so a retry or a late one changes nothing, and
 //   the Repo is never further behind than that, the last spend of a session included.
 // - Unlike a goal, a cause is githost's own record of what started the session, never the agent's
@@ -51,13 +51,14 @@ function noteCause(
   context: Account.Context,
   rule: string,
   agentId: number,
+  first: boolean,
 ): void {
   QueueSql.ensure<UsageCauseMessage>(
     context.sql,
     { type: "usage/cause", rule, agentId },
     {
       priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Date.now() + Ledger.SPEND_EVERY_MS,
+      scheduled: Date.now() + (first ? 0 : Ledger.SPEND_EVERY_MS),
     },
   );
 }

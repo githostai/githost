@@ -334,14 +334,13 @@ interface Page {
 
 /** How many browsers this run has made: each is a visitor at an address of its own. */
 let visitors = 0;
-/** A browser-ish client for the UI: keeps the session and bookmark cookies (and sends `also`, a
+/** A browser-ish client for the UI: keeps the session and flash cookies (and sends `also`, a
  * cookie of the caller's), posts forms with an Origin. Each is its own visitor, at an address of its
  * own (a /64 of the documentation range, as Cloudflare would name it): one machine runs the whole suite,
  * so one shared address would spend a stranger's 60 page views a minute for all of them. */
 function browser(session = "", also = "") {
   const address = `2001:db8:${(0xa000 + ++visitors).toString(16)}::1`;
   let cookie = session !== "" ? `githost_session=${session}` : "";
-  let bookmark = ""; // githost_bookmark: read-your-writes across a form post's redirect (apps/web lib/bookmark.ts)
   let flash = ""; // githost_flash: a form's outcome, stamped by its redirect (apps/web lib/flash.ts)
   const store = (res: Response) => {
     const c = res.headers.get("set-cookie") ?? "";
@@ -350,19 +349,13 @@ function browser(session = "", also = "") {
       const v = m[1] ?? "";
       cookie = v !== "" ? `githost_session=${v}` : "";
     }
-    const bm = /githost_bookmark=([^;]*)/.exec(c);
-    if (bm !== null) {
-      const v = bm[1] ?? "";
-      bookmark = v !== "" ? `githost_bookmark=${v}` : "";
-    }
     const fl = /githost_flash=([^;]*)/.exec(c);
     if (fl !== null) {
       const v = fl[1] ?? "";
       flash = v !== "" ? `githost_flash=${v}` : "";
     }
   };
-  const jar = () =>
-    [cookie, bookmark, flash, also].filter((c) => c !== "").join("; ");
+  const jar = () => [cookie, flash, also].filter((c) => c !== "").join("; ");
   return {
     get cookie() {
       return cookie;
@@ -370,9 +363,6 @@ function browser(session = "", also = "") {
     /** Become `session`'s browser: a session its person signed in to, not one a token opened. */
     adopt(session: string) {
       cookie = `githost_session=${session}`;
-    },
-    get bookmark() {
-      return bookmark;
     },
     async get(path: string): Promise<Page> {
       const res = await fetch(BASE + path, {
@@ -1551,7 +1541,14 @@ jobs:
       "/acceptance/atlas/releases/tag/nightly/2026-12-10",
       ["nightly/2026-12-10", "No release notes."],
     ],
-    ["/acceptance/atlas/releases/tag/v2.0.0", ["Atlas 2 (draft)", "Draft"]],
+    [
+      "/acceptance/atlas/releases/tag/v2.0.0",
+      [
+        "Atlas 2 (draft)",
+        "Draft",
+        "The source code archives come with the tag, made when you publish.",
+      ],
+    ],
     [
       "/acceptance/atlas/deployments",
       [
@@ -2561,9 +2558,9 @@ jobs:
           `still offered: ${JSON.stringify(left.structuredContent)}`,
         );
         // An organization's agent hears the organization's owner, and may write back.
-        await api("POST", "/api/orgs", {
+        await api("POST", "/api/v3/admin/organizations", {
           auth: `Bearer ${ada.token}`,
-          body: { login: "heard-org", owners: ["ada"] },
+          body: { login: "heard-org" },
         });
         const bot = await api<{ login: string; token: string }>(
           "POST",
@@ -2841,6 +2838,7 @@ jobs:
   const liveJob = { job: undefined as FakeJob | undefined };
   // The runs the Actions checks and the subrequests check read. A check that needs them awaits
   // this, so it can run alone (WEB_ONLY, WEB_FOR); in a whole run they're played once.
+  let queuedRunPage = "";
   const seedCi = once(async () => {
     // main as it is now, which the dispatched runs check out: an earlier check (an issue's or a pull's,
     // when a filtered run puts it first) may have moved it since the seed read `commits`.
@@ -2909,6 +2907,17 @@ jobs:
     );
     await says(test, "", step("Run the tests", [49, 40], "failure"));
     const second = await jobHere("build", await byHand("ci.yml"));
+    // As it reads before a runner takes it up: checked below, once it's running.
+    const watcher = browser();
+    await watcher.post("/signin", {
+      name: AGENT_LOGIN("critic"),
+      token: critic.token,
+    });
+    queuedRunPage = (
+      await watcher.get(
+        `/acceptance/atlas/actions/runs/${second.github.run_id}`,
+      )
+    ).html;
     await says(second, "", {
       status: "in_progress",
       startedAt: t(5),
@@ -3031,6 +3040,13 @@ jobs:
       expect(
         r.status === 200 && r.html.includes("CI #1"),
         `status ${r.status}`,
+      );
+      // A queued run hasn't started: it says how long it's been in line, and nothing of running.
+      expect(
+        queuedRunPage.includes("<dt>Queued for</dt>") &&
+          !queuedRunPage.includes("<dt>Started</dt>") &&
+          !queuedRunPage.includes("Running for"),
+        "a queued run says it has started",
       );
       expect(!r.html.includes("Re-run"), "re-run offered to a reader");
       // It's over, so the open page doesn't ask for itself: the attribute is gone, not "false".
@@ -4374,7 +4390,7 @@ jobs:
             repositories: ["acceptance/atlas"],
           },
           says: [
-            "Can read contents, and not change them.",
+            "Can read contents, but can't change them.",
             "Works only in acceptance/atlas.",
             "Can't make repositories.",
             "Can't make or start agents.",
@@ -4606,8 +4622,8 @@ jobs:
   // of them that runs. An administrator names only themselves an organization's owner; only people
   // are members.
   const guild = once(async () => {
-    await api("POST", "/api/orgs", {
-      body: { login: "guild", owners: ["ada"] },
+    await api("POST", "/api/v3/admin/organizations", {
+      body: { login: "guild" },
     });
   });
   await check(
@@ -4770,7 +4786,10 @@ jobs:
         `answered, the page still offers it (${gone.status})`,
       );
       // An org's owner-to-be is invited by its owner, and accepts from the page, which names who invited.
-      await api("POST", "/api/orgs", { ...asRhea, body: { login: "embassy" } });
+      await api("POST", "/api/v3/admin/organizations", {
+        ...asRhea,
+        body: { login: "embassy" },
+      });
       await api("PUT", "/api/v3/orgs/embassy/memberships/ada", {
         ...asRhea,
         body: { role: "admin" },
@@ -10005,8 +10024,8 @@ jobs:
         done.status === 303 && done.location!.startsWith("/repos?done="),
         `delete: ${done.status} ${done.location}`,
       );
-      const gone = await fetch(`${BASE}/api/repos/ada%2Fscratch`, {
-        headers: { authorization: `Bearer ${TOKEN}` },
+      const gone = await fetch(`${BASE}/api/v3/repos/ada/scratch`, {
+        headers: { authorization: `Bearer ${ada.token}` },
       });
       expect(gone.status === 404, `still there: ${gone.status}`);
       expect(
@@ -10310,10 +10329,8 @@ jobs:
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
-      const org = await as(adaClaimed.token, "/api/orgs", {
+      const org = await as(adaClaimed.token, "/api/v3/admin/organizations", {
         login: "e2e-full",
-        // An administrator's organization has the owners it names.
-        owners: ["ada"],
       });
       expect(org.status === 201, `the org: ${org.status}`);
       const made = await me.post(page, {
@@ -10450,7 +10467,7 @@ jobs:
       const { token: full, session } = adaClaimed;
       is(
         "the org",
-        await as(full, "POST", "/api/orgs", { login: org, owners: ["ada"] }),
+        await as(full, "POST", "/api/v3/admin/organizations", { login: org }),
         201,
       );
       for (const name of ["plans", "other"])
@@ -11048,93 +11065,21 @@ jobs:
   );
 
   await check(
-    "Where agents run: a Claude key given, refused in words beside it, replaced and removed, and never in a page; axe-clean",
+    "Where agents run says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
     async () => {
       const page = "/settings/runners";
-      const made = "sk-ant-stand-in-" + randomBytes(12).toString("hex");
       const me = browser(adaClaimed.session);
-      const clean = (what: string, r: Page): Page => {
-        expect(!JSON.stringify(r).includes(made), `${what} has the key in it`);
-        return r;
-      };
-      const text = (html: string) =>
-        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-      const give = async (key: string) =>
-        clean(
-          `give ${key.slice(0, 24)}`,
-          await me.post(page, { action: "claude-key", key }),
-        );
-      const none = clean(page, await me.get(page));
+      const r = await me.get(page);
       expect(
-        none.status === 200 &&
-          none.html.includes('id="claude-key"') &&
-          none.html.includes(">Where agents run<"),
-        `${page}: no Claude key asked for (${none.status})`,
+        r.status === 200 &&
+          r.html.includes(
+            "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY",
+          ),
+        `${page}: no link to the secret's form (${r.status})`,
       );
-      expect(
-        !/id="claude-key"[^>]*type="password"/.test(none.html),
-        "the key field is a password field, which browsers offer to keep",
-      );
-      const v = await audit(page, none.html);
+      expect(!r.html.includes('id="claude-key"'), "it still asks for a key");
+      const v = await audit(page, r.html);
       expect(v.length === 0, v.join("\n    "));
-      // ada is this githost's administrator: she's told she may paste a subscription's token, and one
-      // is kept as hers (anyone else's is refused, in auth's own tests and claude-key.test.ts).
-      expect(
-        none.html.includes("claude setup-token"),
-        "an administrator isn't told a setup-token works",
-      );
-      const token = "sk-ant-oat01-stand-in-" + randomBytes(8).toString("hex");
-      const sub = await give(token);
-      expect(
-        !JSON.stringify(sub).includes(token),
-        "the token came back in an answer",
-      );
-      const subShown = await me.get(page);
-      expect(
-        sub.status === 303 &&
-          subShown.html.includes("Claude subscription token") &&
-          !subShown.html.includes(token),
-        `an administrator's setup-token: ${sub.status}`,
-      );
-      await me.post(page, { action: "claude-remove" });
-      const refused = await give(made + "-refused");
-      expect(
-        refused.status === 422 &&
-          text(refused.html).includes("Anthropic doesn’t accept this key"),
-        `a key Anthropic refuses: ${refused.status}`,
-      );
-      const away = await give(made + "-away");
-      expect(
-        away.status === 503 &&
-          text(away.html).includes("Anthropic didn’t answer"),
-        `Anthropic away: ${away.status}`,
-      );
-      const saved = await give(made);
-      expect(
-        saved.status === 303 && saved.location!.includes("did=claude-saved"),
-        `a good key: ${saved.status} ${text(saved.html).slice(0, 200)}`,
-      );
-      const shown = clean(page, await me.get(page));
-      expect(
-        text(shown.html).includes("Claude API key") &&
-          text(shown.html).includes("You added it on") &&
-          !shown.html.includes('id="claude-key"'),
-        "the saved key's page doesn't say who added it",
-      );
-      const again = await give(made + "-two");
-      expect(again.status === 303, `replace: ${again.status}`);
-      const gone = clean(
-        "remove",
-        await me.post(page, { action: "claude-remove" }),
-      );
-      expect(
-        gone.status === 303 && gone.location!.includes("did=claude-removed"),
-        `remove: ${gone.status}`,
-      );
-      expect(
-        (await me.get(page)).html.includes('id="claude-key"'),
-        "after removing, the key isn't asked for again",
-      );
     },
   );
 
@@ -12318,7 +12263,7 @@ jobs:
         await api("POST", "/api/v3/user/statuses", {
           auth: `Bearer ${agent.token}`,
           body: {
-            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says.`,
+            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
             issue: `${repo.full_name}#${String(issue.number)}`,
           },
         });
@@ -12341,6 +12286,28 @@ jobs:
         stranger.html.includes(`data-agent="${third.login}"`) &&
           stranger.html.includes("Agents can work in your repository too"),
         "a stranger doesn't read the same page",
+      );
+      // A name opens the agent's own page, for anyone; one githost doesn't have stays words.
+      for (const html of [member.html, stranger.html]) {
+        for (const agent of agents)
+          expect(
+            html.includes(`href="/agents/${agent.login}"`),
+            `${agent.login}'s name doesn't open its page`,
+          );
+        expect(
+          html.includes("@ada/lookout-nobody") &&
+            !html.includes('href="/agents/ada/lookout-nobody"'),
+          "a name githost doesn't have is a link",
+        );
+      }
+      const theirs = await browser().get(`/agents/${first.login}`);
+      expect(theirs.status === 200, `its page, signed out: ${theirs.status}`);
+      const peer = browser();
+      await peer.post("/signin", { name: second.login, token: second.token });
+      const seen = await peer.get(`/agents/${first.login}`);
+      expect(
+        seen.status === 200,
+        `its page, signed in as one it doesn't answer to: ${seen.status}`,
       );
     },
   );
@@ -12918,7 +12885,7 @@ jobs:
       // The runner's answer ends the session from the runner's queue, after its ack answers.
       r = await until(
         () => b.get(tab),
-        (page) => page.html.includes("Stopped by ada"),
+        (page) => page.html.includes("Ended by ada"),
         `${tab}: who stopped the session`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
@@ -13040,8 +13007,8 @@ jobs:
       await api("POST", "/acceptance/repos", {
         body: { name: "ledger", writers: [], readers: [] },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "tally", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "tally" },
       });
       const issue = await api<Issue>("POST", `/api/v3/repos/${repo}/issues`, {
         body: { title: "Reconcile the ledger" },
@@ -13189,8 +13156,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pj-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pj-org" },
       });
       for (const name of ["plans", "site"])
         await api("POST", "/api/v3/orgs/pj-org/repos", {
@@ -14325,8 +14292,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-tools", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-tools" },
       });
       await api("POST", "/api/v3/orgs/pt-tools/repos", {
         body: { name: "work", private: true },
@@ -14766,9 +14733,30 @@ jobs:
         "auto-add wasn't deleted",
       );
 
-      // Insights: the default chart by Status; grouped and filtered from the query; saved, renamed, deleted.
+      // Insights: it opens on the burn-up; the chart by Status; grouped and filtered from the query;
+      // saved, renamed, deleted.
       const charts = `${base}/insights`;
-      const ip = await b.get(charts);
+      const bu = await b.get(charts);
+      expect(
+        bu.status === 200 &&
+          shows(bu.html, "Burn up") &&
+          shows(bu.html, "Not planned") &&
+          shows(bu.html, "Show the data as a table"),
+        `${charts}: ${bu.status}`,
+      );
+      inBudget(charts, bu);
+      v = await audit(charts, bu.html);
+      expect(v.length === 0, v.join("\n    "));
+      for (const range of ["1m", "3m", "max"]) {
+        const at = `${charts}?range=${range}&filter=${encodeURIComponent("is:issue")}`;
+        const drawn = await b.get(at);
+        expect(
+          drawn.status === 200 && shows(drawn.html, "Burn up"),
+          `${at}: ${drawn.status}`,
+        );
+        inBudget(at, drawn);
+      }
+      const ip = await b.get(`${charts}?chart=status`);
       expect(
         ip.status === 200 &&
           shows(ip.html, "Items by Status") &&
@@ -15134,8 +15122,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-org" },
       });
       for (const name of ["tab", "bare"])
         await api("POST", "/api/v3/orgs/pt-org/repos", {
@@ -15457,11 +15445,11 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-org" },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-empty", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-empty" },
       });
       const { organization, viewer } = await gql<{
         organization: { id: string };
@@ -15631,8 +15619,18 @@ jobs:
       inBudget(`${list}/${zebra}/views/1`, first1);
       v = await audit(`${list}/${zebra}/views/1`, first1.html);
       expect(v.length === 0, v.join("\n    "));
-      // Its Insights too, as GitHub's: the chart, with nothing to change.
-      const charts = await visitor.get(`${list}/${zebra}/insights`);
+      // Its Insights too, as GitHub's: the burn-up and the chart by Status, with nothing to change.
+      const burnup = await visitor.get(`${list}/${zebra}/insights`);
+      expect(
+        burnup.status === 200 &&
+          shows(burnup.html, "Burn up") &&
+          !shows(burnup.html, "New chart"),
+        `a public Project's burn-up for a visitor: ${burnup.status}`,
+      );
+      inBudget(`${list}/${zebra}/insights`, burnup);
+      const charts = await visitor.get(
+        `${list}/${zebra}/insights?chart=status`,
+      );
       expect(
         charts.status === 200 &&
           shows(charts.html, "Items by Status") &&
@@ -16482,6 +16480,105 @@ jobs:
         read.includes("Choose the index") && !read.includes("Mark as blocked"),
         "a reader sees it and can't change it",
       );
+      // Blocked by an issue in another repository: named and linked on the timeline for whoever reads
+      // that one. A reader who can't gets no line: not its title, its number or its repository.
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-elsewhere", writers: ["builder"], readers: [] },
+      });
+      const byBuilder = { auth: `Bearer ${builder.token}` };
+      const away = await api<Issue & { id: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-elsewhere/issues",
+        { ...byBuilder, body: { title: "Settle the archive's license" } },
+      );
+      const deps = `/api/v3/repos/acceptance/atlas/issues/${then}/dependencies/blocked_by`;
+      await api("POST", deps, { ...byBuilder, body: { issue_id: away.id } });
+      const named = `acceptance/deps-elsewhere#${String(away.number)}`;
+      const seen = await b.get(at(then));
+      const line = seen.html.split("marked this as blocked by").at(-1) ?? "";
+      expect(
+        new RegExp(
+          `^ ?<a href="/acceptance/deps-elsewhere/issues/${String(away.number)}"[^>]*>${named}</a>`,
+        ).test(line),
+        `a blocker in another repository is named and linked: ${line.slice(0, 200)}`,
+      );
+      const beside = await side(then);
+      expect(
+        beside.includes(`>${named}</a>`) &&
+          !/An issue you can(?:'|&#39;)t see/.test(beside),
+        `the sidebar names it: ${beside.slice(0, 600)}`,
+      );
+      // And one this repository's issue blocks there.
+      const { id: thirdId } = await api<{ id: number }>(
+        "GET",
+        `/api/v3/repos/acceptance/atlas/issues/${third}`,
+        byBuilder,
+      );
+      const awayDeps = `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}/dependencies/blocked_by`;
+      await api("POST", awayDeps, {
+        ...byBuilder,
+        body: { issue_id: thirdId },
+      });
+      expect(
+        (await side(third)).includes(`>${named}</a>`),
+        "the sidebar names one it blocks in another repository",
+      );
+      const besideReader = await side(then, reader);
+      expect(
+        /An issue you can(?:'|&#39;)t see/.test(besideReader),
+        `a reader is told it's waiting on something: ${besideReader.slice(0, 600)}`,
+      );
+      const blocks = await side(third, reader);
+      expect(
+        !blocks.includes("Blocking") && !/t see/.test(blocks),
+        `a reader is told of one it blocks that they can't open: ${blocks.slice(0, 600)}`,
+      );
+      // It blocks two elsewhere: an open one the reader can open, and a closed one they can't. What
+      // they're shown is the same once the second is gone, so its icon says nothing of it.
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-open", writers: ["builder"], readers: ["critic"] },
+      });
+      const opened = await api<Issue>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-open/issues",
+        { ...byBuilder, body: { title: "List the archive" } },
+      );
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/deps-open/issues/${String(opened.number)}/dependencies/blocked_by`,
+        { ...byBuilder, body: { issue_id: thirdId } },
+      );
+      await api(
+        "PATCH",
+        `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}`,
+        { ...byBuilder, body: { state: "closed" } },
+      );
+      const blocking = async () =>
+        (await side(third, reader)).split("Blocking")[1]?.split("</ul>")[0] ??
+        "";
+      const withHidden = await blocking();
+      await api("DELETE", `${awayDeps}/${String(thirdId)}`, byBuilder);
+      const without = await blocking();
+      expect(
+        withHidden.includes(
+          `>acceptance/deps-open#${String(opened.number)}</a>`,
+        ) && withHidden === without,
+        `what it blocks gives away one the reader can't open: ${withHidden} / ${without}`,
+      );
+      const unseen = await reader.get(at(then));
+      const told = [
+        "deps-elsewhere",
+        "archive's license",
+        "archive&#39;s license",
+        "another repository",
+      ].filter((words) => unseen.html.includes(words));
+      expect(
+        unseen.status === 200 &&
+          unseen.html.includes("marked this as blocked by") &&
+          told.length === 0,
+        `a reader who can't open the other repository is told of it: ${unseen.status} ${told.join(", ")}`,
+      );
+      await api("DELETE", `${deps}/${String(away.id)}`, byBuilder);
       // The blocker closes: still linked, and no longer Blocked.
       await b.post(at(first), { action: "close" });
       expect(!(await row()).includes(">Blocked<"), "closed: still Blocked");

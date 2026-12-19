@@ -1,9 +1,7 @@
-// Issues and pull requests: GitHub's v3 shapes as the gateway serves them under
-// /api/repos/:repo/{issues,pulls,labels,milestones,assignees} (docs/api/pulls.md, "Issues and pull
-// requests"), the client calls the pages make, and what the viewer may do on each.
+// Issues and pull requests in GitHub's v3 shapes (docs/api/pulls.md, "Issues and pull requests"), as
+// lib/repo/collab.ts reads them, and what the viewer may do on each.
 import type { ReachMark } from "./reach";
 import type { Kind, Me, RepoDetail } from "./api";
-import type { TimelineWindow } from "./timeline";
 import { agentShown } from "./format";
 import type * as Issues from "@githost/repo/issues";
 
@@ -162,16 +160,6 @@ export interface RequiredCheck {
   satisfied_by: CheckSource | null;
   reported_by: CheckSource | null;
 }
-export interface MergeQueue {
-  branch: string;
-  url: string;
-  configuration: {
-    merge_method: "MERGE" | "SQUASH" | "REBASE";
-    required_checks: string[];
-    check_response_timeout_minutes: number;
-  };
-  entries: QueueEntry[];
-}
 
 /**
  * "Merge when ready" and "Remove from queue" for the viewer, with the reason when not; null when
@@ -206,6 +194,8 @@ export function queueAbilities(
  * identity it named, and how githost credited it.
  */
 export interface ImportedFrom {
+  /** The file an issue was; null for a comment's. */
+  path: string | null;
   sha: string | null;
   identity: string;
   credit: "push" | "mapped" | "placeholder" | "ghost";
@@ -255,11 +245,27 @@ export interface IssueDependency {
   state: "open" | "closed";
   state_reason: string | null;
 }
+/** One end of a dependency in another repository the viewer reads, which this one keeps by its number alone. */
+export interface IssueDependencyElsewhere {
+  /** Its `owner/name`. */
+  repo: string;
+  number: number;
+  /** Null where this repository's counts don't say which of several are open, and always for one this issue blocks. */
+  state: "open" | "closed" | null;
+}
 /** What an issue is blocked by and what it blocks, as far as the viewer may know. */
 export interface IssueDependencies {
   blocked_by: IssueDependency[];
   blocking: IssueDependency[];
-  /** It's blocked by an open issue the viewer can't see: said, with nothing of what it is. */
+  /** Those in other repositories the viewer reads. */
+  elsewhere: {
+    blocked_by: IssueDependencyElsewhere[];
+    blocking: IssueDependencyElsewhere[];
+  };
+  /**
+   * It's blocked by an issue the viewer can't see: said, with nothing of what it is, so nobody starts
+   * on it unaware. One it blocks that they can't see isn't said: it gives them nothing to act on.
+   */
   hidden: boolean;
 }
 export interface IssueComment {
@@ -344,9 +350,11 @@ export interface IssueEvent {
   };
   milestone?: { number: number; title?: string };
   /** The other issue: a sub-issue, the parent, one that blocks this, or one this blocks. */
-  related?: { number: number };
-  /** The link's other issue is in another repository: the page says so, without naming it. */
-  elsewhere?: boolean;
+  related?: {
+    number: number;
+    /** In another repository the viewer reads: its `owner/name`. Absent: this repository. */
+    repo?: string | undefined;
+  };
   /** issue_type_added, _changed and _removed: the type's name now, and before. */
   issue_type?: { name: string | null; from: string | null };
   state_reason?: string | null;
@@ -612,447 +620,6 @@ export interface ListPage<T> {
   last: number;
   /** The list's size when the API says it (x-total-count, githost's addition). */
   total?: number;
-}
-
-type Query = Record<string, string | number | undefined | null>;
-interface Wire {
-  call: <T>(
-    method: string,
-    path: string,
-    query?: Query,
-    body?: unknown,
-  ) => Promise<T>;
-  list: <T>(path: string, query?: Query) => Promise<ListPage<T>>;
-  repo: (r: string) => string;
-  seg: (s: string) => string;
-  error: (
-    status: number,
-    message: string,
-    body: Record<string, unknown>,
-  ) => Error;
-}
-
-/** One part of a page bundle (`…/issues/:n/page`, `…/pulls/:n/page`): a GET's status, body and Link. */
-type Part = {
-  status: number;
-  body: unknown;
-  link: string | null;
-  /** x-total-count, when the part sent one (a newer gateway). */
-  total?: number | null;
-};
-
-/** The client calls for issues and pull requests, merged into `api()`. */
-export function collabApi({ call, list, repo, seg, error }: Wire) {
-  const n = (x: number | string) => seg(String(x));
-  // A bundle part as its own call would have answered: the body, or the error it would throw.
-  const one = <T>(x: Part | undefined): T => {
-    if (x === undefined || x.status >= 300) {
-      const b = (
-        typeof x?.body === "object" && x.body !== null ? x.body : {}
-      ) as Record<string, unknown>;
-      throw error(
-        x?.status ?? 502,
-        typeof b.message === "string" ? b.message : `HTTP ${x?.status ?? 502}`,
-        b,
-      );
-    }
-    return x.body as T;
-  };
-  const many = <T>(x: Part | undefined, page = 1): ListPage<T> => {
-    // A part's body is whatever the gateway sent: a list part's may be null.
-    const items = one<T[] | null>(x) ?? [];
-    const rel = (r: string) => {
-      const m = new RegExp(`<([^>]*)>; rel="${r}"`).exec(x?.link ?? "");
-      const v =
-        m !== null
-          ? Number(new URL(m[1]!, "http://x").searchParams.get("page"))
-          : NaN;
-      return Number.isFinite(v) ? v : null;
-    };
-    return {
-      items,
-      page,
-      next: rel("next"),
-      prev: rel("prev"),
-      last: rel("last") ?? page,
-      ...(typeof x?.total === "number" ? { total: x.total } : {}),
-    };
-  };
-  return {
-    issues: (
-      r: string,
-      q: {
-        state?: string;
-        labels?: string;
-        assignee?: string;
-        milestone?: string;
-        creator?: string;
-        sort?: string;
-        direction?: string;
-        pulls?: "true" | "false";
-        page?: number;
-        per_page?: number;
-      } = {},
-    ) => list<Issue>(`${repo(r)}/issues`, q),
-    issue: (r: string, i: number | string) =>
-      call<Issue>("GET", `${repo(r)}/issues/${n(i)}`),
-    /** An issue's or pull request's conversation in one call (one subrequest): the issue, and
-     *  its timeline's window (lib/timeline.ts): its ends, and with `from` the slice Load more
-     *  asked for. */
-    issuePage: async (
-      r: string,
-      i: number | string,
-      q: { from?: number | null } = {},
-    ) => {
-      const b = await call<Record<string, Part>>(
-        "GET",
-        `${repo(r)}/issues/${n(i)}/page`,
-        q.from !== undefined && q.from !== null
-          ? { timeline_from: q.from }
-          : undefined,
-      );
-      return {
-        issue: one<Issue>(b.issue),
-        timeline: one<TimelineWindow>(b.timeline),
-      };
-    },
-    /** The repository's labels, open milestones and assignees in one call, for the triage sidebar's
-     *  menus; `q` narrows each on the server (a menu past its first page: MenuFilter). */
-    triageLists: async (
-      r: string,
-      i: number | string,
-      q: { labels?: string; milestones?: string; assignees?: string } = {},
-    ) => {
-      const b = await call<Record<string, Part>>(
-        "GET",
-        `${repo(r)}/issues/${n(i)}/lists`,
-        {
-          labels_q:
-            q.labels !== undefined && q.labels !== "" ? q.labels : undefined,
-          milestones_q:
-            q.milestones !== undefined && q.milestones !== ""
-              ? q.milestones
-              : undefined,
-          assignees_q:
-            q.assignees !== undefined && q.assignees !== ""
-              ? q.assignees
-              : undefined,
-        },
-      );
-      return {
-        labels: many<Label>(b.labels),
-        milestones: many<Milestone>(b.milestones),
-        assignees: many<User>(b.assignees),
-      };
-    },
-    createIssue: (
-      r: string,
-      b: {
-        title: string;
-        body?: string;
-        labels?: string[];
-        assignees?: string[];
-        milestone?: number;
-      },
-    ) => call<Issue>("POST", `${repo(r)}/issues`, undefined, b),
-    updateIssue: (
-      r: string,
-      i: number | string,
-      b: {
-        title?: string | undefined;
-        body?: string | undefined;
-        state?: "open" | "closed" | undefined;
-        state_reason?: string | undefined;
-        labels?: string[] | undefined;
-        assignees?: string[] | undefined;
-        milestone?: number | null | undefined;
-      },
-    ) => call<Issue>("PATCH", `${repo(r)}/issues/${n(i)}`, undefined, b),
-    issueComments: (
-      r: string,
-      i: number | string,
-      q: { page?: number; per_page?: number } = {},
-    ) =>
-      list<IssueComment>(`${repo(r)}/issues/${n(i)}/comments`, {
-        per_page: 100,
-        ...q,
-      }),
-    issueComment: (r: string, i: number | string, body: string) =>
-      call<IssueComment>(
-        "POST",
-        `${repo(r)}/issues/${n(i)}/comments`,
-        undefined,
-        { body },
-      ),
-    issueEvents: (r: string, i: number | string) =>
-      list<IssueEvent>(`${repo(r)}/issues/${n(i)}/events`, { per_page: 100 }),
-    react: (
-      r: string,
-      target:
-        | { issue: number | string }
-        | { comment: number | string }
-        | { reviewComment: number | string },
-      content: ReactionContent,
-    ) =>
-      call<{ id: number }>(
-        "POST",
-        "issue" in target
-          ? `${repo(r)}/issues/${n(target.issue)}/reactions`
-          : "comment" in target
-            ? `${repo(r)}/issues/comments/${n(target.comment)}/reactions`
-            : `${repo(r)}/pulls/comments/${n(target.reviewComment)}/reactions`,
-        undefined,
-        { content },
-      ),
-    /** The first 100 labels; `q` (ours) narrows them by name on the server, past the first page. */
-    labels: (r: string, q = "") =>
-      list<Label>(`${repo(r)}/labels`, {
-        per_page: 100,
-        q: q !== "" ? q : undefined,
-      }),
-    milestones: (r: string, state = "open", q = "") =>
-      list<Milestone>(`${repo(r)}/milestones`, {
-        state,
-        per_page: 100,
-        q: q !== "" ? q : undefined,
-      }),
-    assignees: (r: string, q = "") =>
-      list<User>(`${repo(r)}/assignees`, {
-        per_page: 100,
-        q: q !== "" ? q : undefined,
-      }),
-
-    pulls: (
-      r: string,
-      q: {
-        state?: string;
-        sort?: string;
-        direction?: string;
-        base?: string;
-        head?: string;
-        page?: number;
-        per_page?: number;
-      } = {},
-    ) => list<Pull>(`${repo(r)}/pulls`, q),
-    pull: (r: string, p: number | string) =>
-      call<Pull>("GET", `${repo(r)}/pulls/${n(p)}`),
-    /** The pull request page's own reads in one call (one subrequest): the pull (as GET pull), its reviews and review comments. */
-    pullPage: async (r: string, p: number | string) => {
-      const b = await call<Record<string, Part>>(
-        "GET",
-        `${repo(r)}/pulls/${n(p)}/page`,
-      );
-      // Ours (V3): other work changing this pull request's files; absent from an older gateway.
-      const overlaps =
-        b.overlaps?.status === 200 ? (b.overlaps.body as PullOverlap[]) : [];
-      // The base's required checks with their sources; absent without checks:read or from an older gateway.
-      const requiredChecks =
-        b.required_checks?.status === 200
-          ? (b.required_checks.body as RequiredCheck[])
-          : [];
-      return {
-        pull: one<Pull>(b.pull),
-        reviews: many<PullReview>(b.reviews),
-        reviewComments: many<ReviewComment>(b.review_comments),
-        // The viewer's draft, or null (absent from an older gateway).
-        pending:
-          b.pending_review?.status === 200
-            ? (b.pending_review.body as PendingReview | null)
-            : null,
-        overlaps,
-        requiredChecks,
-      };
-    },
-    updatePull: (
-      r: string,
-      p: number | string,
-      b: { title?: string; body?: string; state?: "open" | "closed" },
-    ) => call<Pull>("PATCH", `${repo(r)}/pulls/${n(p)}`, undefined, b),
-    pullCommits: (r: string, p: number | string, page = 1) =>
-      list<PullCommit>(`${repo(r)}/pulls/${n(p)}/commits`, {
-        per_page: 100,
-        page,
-      }),
-    pullFiles: (
-      r: string,
-      p: number | string,
-      q: { page?: number; hl?: 1 } = {},
-    ) =>
-      list<PullFile>(`${repo(r)}/pulls/${n(p)}/files`, { per_page: 100, ...q }),
-    pullReviews: (r: string, p: number | string) =>
-      list<PullReview>(`${repo(r)}/pulls/${n(p)}/reviews`, { per_page: 100 }),
-    submitReview: (
-      r: string,
-      p: number | string,
-      b: {
-        event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
-        body?: string;
-        commit_id?: string;
-      },
-    ) =>
-      call<PullReview>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews`,
-        undefined,
-        b,
-      ),
-    /** Start your pending review with its first line comment (POST …/reviews without event). */
-    startPending: (
-      r: string,
-      p: number | string,
-      b: { comments: Record<string, unknown>[]; commit_id?: string },
-    ) =>
-      call<{ id: number }>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews`,
-        undefined,
-        b,
-      ),
-    addPendingComment: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      b: Record<string, unknown>,
-    ) =>
-      call<ReviewComment>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}/comments`,
-        undefined,
-        b,
-      ),
-    submitPending: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      b: { event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT"; body?: string },
-    ) =>
-      call<PullReview>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}/events`,
-        undefined,
-        b,
-      ),
-    deletePending: (r: string, p: number | string, id: number | string) =>
-      call<unknown>("DELETE", `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}`),
-    /** A submitted review's body, changed by its author (GitHub's PUT …/reviews/:id). */
-    editReview: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      body: string,
-    ) =>
-      call<unknown>(
-        "PUT",
-        `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}`,
-        undefined,
-        { body },
-      ),
-    editReviewComment: (r: string, id: number | string, body: string) =>
-      call<ReviewComment>(
-        "PATCH",
-        `${repo(r)}/pulls/comments/${n(id)}`,
-        undefined,
-        { body },
-      ),
-    deleteReviewComment: (r: string, id: number | string) =>
-      call<unknown>("DELETE", `${repo(r)}/pulls/comments/${n(id)}`),
-    /** A page of a pull request's line comments, oldest first (100 a page). */
-    reviewComments: (r: string, p: number | string, page = 1) =>
-      list<ReviewComment>(`${repo(r)}/pulls/${n(p)}/comments`, {
-        per_page: 100,
-        page,
-      }),
-    reviewComment: (
-      r: string,
-      p: number | string,
-      b: {
-        body: string;
-        path: string;
-        line?: number;
-        side?: "LEFT" | "RIGHT";
-        start_line?: number;
-        commit_id?: string;
-        subject_type?: "line" | "file";
-      },
-    ) =>
-      call<ReviewComment>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/comments`,
-        undefined,
-        b,
-      ),
-    replyReviewComment: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      body: string,
-    ) =>
-      call<ReviewComment>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/comments/${n(id)}/replies`,
-        undefined,
-        { body },
-      ),
-    mergePull: (
-      r: string,
-      p: number | string,
-      b: {
-        merge_method: "merge" | "squash" | "rebase";
-        commit_title?: string;
-        commit_message?: string;
-        sha?: string;
-      },
-    ) =>
-      call<{
-        sha: string;
-        merged: boolean;
-        message: string;
-        merge_method?: string;
-      }>("PUT", `${repo(r)}/pulls/${n(p)}/merge`, undefined, b),
-    /** Ready for review (false) or back to a draft (true): PATCH pulls/:n's `draft`, githost's own. */
-    setDraft: (r: string, p: number | string, draft: boolean) =>
-      call<Pull>("PATCH", `${repo(r)}/pulls/${n(p)}`, undefined, { draft }),
-    /** "Merge when ready" on a queue base: auto-merge, which joins the queue once it's ready. */
-    mergeWhenReady: (r: string, p: number | string) =>
-      call<Pull>("PUT", `${repo(r)}/pulls/${n(p)}/auto-merge`, undefined, {}),
-    /** Into the queue now (enqueuePullRequest), or 422 with what keeps it out. */
-    enqueue: (r: string, p: number | string, expected?: string) =>
-      call<QueueEntry>(
-        "PUT",
-        `${repo(r)}/pulls/${n(p)}/queue`,
-        undefined,
-        expected !== undefined && expected !== ""
-          ? { expected_head_sha: expected }
-          : {},
-      ),
-    /** Out of the queue (an entry) or off auto-merge (still waiting to join). */
-    dequeue: (r: string, p: number | string, queued: boolean) =>
-      call<unknown>(
-        "DELETE",
-        `${repo(r)}/pulls/${n(p)}/${queued ? "queue" : "auto-merge"}`,
-      ),
-    /** A branch's merge queue, its entries in order (one subrequest). */
-    mergeQueue: (r: string, branch: string) =>
-      call<MergeQueue>("GET", `${repo(r)}/merge-queue`, { branch }),
-    /** Apply the suggestion blocks of these review comments as one commit on the head (collab-engine). */
-    applySuggestions: (
-      r: string,
-      p: number | string,
-      ids: (number | string)[],
-      commit_message?: string,
-    ) =>
-      call<{ sha: string; applied: number[]; revision: number }>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/suggestions`,
-        undefined,
-        {
-          comments: ids.map(Number),
-          ...(commit_message !== undefined && commit_message !== ""
-            ? { commit_message }
-            : {}),
-        },
-      ),
-  };
 }
 
 /** The identity kind of a v3 user, for IdentityMark / Who. */

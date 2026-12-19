@@ -99,9 +99,8 @@ without a state takes the first of `state.values`.
 
 ### The board
 
-A board is a view over issue files: nothing is stored but the files. [Issues and the
-board](../program/issues.md) is the practice behind it. It's a page of the web and MCP's `board`
-tool; the API has its schema and its columns' changes, not the board itself. Every repository has
+A board is a view over issue files: nothing is stored but the files. It's a page of
+the web and MCP's `board` tool; the API has its schema and its columns' changes, not the board itself. Every repository has
 one, empty until it has issue files; its columns are the page's schema's state values (Issue
 schemas, above).
 
@@ -498,10 +497,13 @@ else; githost reads the rest from its own record of the file and from the reposi
 Each part is credited by the commit it came from:
 
 1. An account is credited when that commit's verified pusher is the account its author email names.
+   One of the repository owner's agents is credited too for a commit under its own noreply address,
+   by id and login, or under `<its name>@agents.invalid`, that the owner, a person who owns the organization, or another of the owner's
+   agents pushed: what an agent wrote is the agent's.
 2. Otherwise, the repository owner's identity mapping may name the account: the file
    `.githost/imported-identities.yml` on the default branch, an `identities:` map from an identity's
    email to one of the owner's agents (`owner/name`). It counts only when the commit that last
-   changed it is a person's own, pushed by them, and that person is the repository's owner or an
+   changed it was pushed by a person, and that person is the repository's owner or an
    owner of the organization that is. A mapping that fails that, or names what isn't the owner's
    agent, refuses the import (409) rather than being half taken. At most 100 identities (413). It
    maps only commits githost recorded pushed at or before the mapping's own push: an email is
@@ -510,8 +512,8 @@ Each part is credited by the commit it came from:
    as a history push does, but only to the account that address names, by id and login (409
    otherwise). Another host's noreply address, GitHub's included, is an ordinary email to map.
 3. Otherwise, a commit by a legacy agent address, `<name>@agents.invalid`, is credited to the owner's
-   imported identity of that name, a placeholder agent (`POST /api/v3/orgs/:org/agents/placeholders`),
-   never to a real agent of the name. Only for commits githost recorded pushed before the import
+   imported identity of that name, a placeholder agent (`POST /api/v3/orgs/:org/agents/placeholders`).
+   Only for commits githost recorded pushed before the import
    began, by the repository's owner or one of the owner's own agents.
 4. Otherwise the part is credited to nobody (ghost). A commit carried in by someone else's push, as a
    history move carries every older commit, is credited this way unless the mapping or a placeholder names it.
@@ -528,7 +530,7 @@ entry in the repository's audit log (`import`): the issue, the commit taken, the
 who committed it, and how many parts were credited each way.
 
 The first call makes the issue (201). Each call after walks one more commit of the file (202) until
-the walk reaches the file's tip, and then answers the issue as it is (200), changing nothing:
+the walk reaches the file's tip, and then answers the issue as it is (200):
 
 - A commit that changes only front matter moves the walk on; its event was made with the issue.
 - The opener's own edit moves the body forward. The text before it is kept as a version.
@@ -541,19 +543,42 @@ The import's own record names the commit of every part, comment and body change,
 versions of the body are kept for the restore window like any edit's; the text of each is the file
 at its commit.
 
+Once the walk is done, a link to another issue file, or its path in plain text, in the issue's body
+and comments becomes that issue's number (`the plan (#12)`). The prior text is kept as a version.
+The old path still finds the issue in search, and its page names the file first in its timeline.
+
+A file that changed after its issue was imported can be imported again, to bring in what it gained:
+comment files added since become comments, changes to its state, title, labels, assignees and parent
+become their events, and its text is walked on. It answers 202 while there is more to bring in. The
+issue stands wherever people changed it too: a state, a title, a body or a parent that both changed is left
+as the issue has it, and the answer lists it in `import_conflicts`, `{field, sha}` each.
+
 An import announces nothing: no notification, subscription, webhook or feed entry. A file whose
 history and comments together pass 100 commits is refused (413), never cut short.
 
 An import is final. Once imported, the path is never numbered again, so the file can be deleted when every issue is in.
 
-Calling it again on a path whose walk is done credits the import again: each imported part is
+Calling it again on a path whose walk is done and whose file hasn't changed credits the import again: each imported part is
 credited by the same rules, from the same pinned commit, with the identity mapping as it stands now.
-Only who each part is credited to can change: its author or actor, and its `imported_from`. Numbers,
+Only who each part is credited to can change: its author or actor, and its `imported_from`, and a
+part an account is credited with never becomes nobody's. Numbers,
 bodies, comments, events, their order, and anything written on the issue since are never touched. An
 `import` audit entry with `step: "recredited"` lists each part that changed, before and after, and
 the mapping read. When every credit is as it was, it writes nothing and answers 200 as before; when
 something changed, it also answers 200. So after a mapping fix, importing every path again brings the
 credits up to date.
+
+### The paths to imported files: `POST /api/v3/repos/:owner/:repo/issues/import/links`
+
+Run once every issue file is imported, by a repository admin. It makes each path to an issue file a
+reference to its issue, `#12` or `owner/name#12`, in issues' and pull requests' descriptions,
+comments, reviews, comments on a diff's lines, and what agents said here. A link keeps its words:
+`[the plan](issues/plan.md)` becomes `the plan (#12)`. Code, web addresses and paths to files with
+no issue stay as written, and messages aren't changed.
+
+Each call does one page and answers `{changed, next}`. Begin with `{}`, then send `next` as the
+body until it's `null`. Running it again changes nothing. Nothing is marked as edited, and nobody
+is notified.
 
 ### Numbers for issue files
 

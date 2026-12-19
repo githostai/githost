@@ -160,9 +160,6 @@ const PORTED = new Set([
   "POST /runner/verify",
   "POST /runner/leave",
   "POST /runner/container",
-  "PUT /claude-key",
-  "GET /claude-key",
-  "DELETE /claude-key",
   "POST /claude-login",
   "PUT /claude-login",
   "POST /claude-login/lease",
@@ -266,6 +263,7 @@ const agentsSession = async (): Promise<void> => {
         renews: null,
         resumes: null,
         metered: false,
+        place: "computer",
       },
       Date.now(),
     );

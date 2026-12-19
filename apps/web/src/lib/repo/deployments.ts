@@ -57,6 +57,15 @@ const shownState = (d: Deployments.Val): ShownState =>
 export const webLink = (url: string): string | undefined =>
   /^https?:\/\//i.test(url) ? url : undefined;
 
+/**
+ * Where a deployment can still be seen: its address, until another takes its place there or it's
+ * taken down, when the address leads to something else or nothing. Its log stays.
+ */
+export const servedAt = (d: DeploymentRow): string | undefined =>
+  d.state === "inactive" || d.state === "destroyed"
+    ? undefined
+    : webLink(d.environmentUrl);
+
 function rowOf(d: Deployments.Val, who: People): DeploymentRow {
   const creator = who(d.creator.accountId);
   return {

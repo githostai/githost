@@ -35,6 +35,7 @@ import * as RecordGridRead from "../src/record/record-grid-read.ts";
 import * as RecordOps from "../src/record/record-ops.ts";
 import * as RecordSchema from "../src/record/record-schema.ts";
 import * as RecordSql from "../src/record/record-sql.ts";
+import * as RecordTips from "../src/record/record-tips.ts";
 import * as Record_ from "../src/record/record.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -1455,6 +1456,192 @@ async function tellPages(access: Repo.ContextAccess): Promise<void> {
       );
   }
 }
+
+describe("record: the tips a pass reads", () => {
+  const branch = (i: number): string =>
+    `refs/heads/b${String(i).padStart(3, "0")}`;
+  const oid = (i: number): string => i.toString(16).padStart(40, "0");
+  /** `run`'s answer, and the rows it read and wrote. */
+  const counted = <T>(
+    sql: Repo.Context["sql"],
+    run: () => T,
+  ): { value: T; read: number; written: number } => {
+    const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+    const exec = sql.exec.bind(sql);
+    Object.defineProperty(sql, "exec", {
+      configurable: true,
+      value: (query: string, ...bindings: unknown[]) => {
+        const cursor = exec(query, ...bindings);
+        cursors.push(cursor);
+        return cursor;
+      },
+    });
+    try {
+      const value = run();
+      return {
+        value,
+        read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+      };
+    } finally {
+      Reflect.deleteProperty(sql, "exec");
+    }
+  };
+
+  it("are the default branch, the branches named and the hundred moved last, with the count of all", async () => {
+    await withCollab((access) => {
+      const { sql } = access.context;
+      push(access, ZERO, A, T0);
+      for (let i = 1; i <= 250; i++)
+        push(access, ZERO, oid(i), T0 + i, branch(i));
+      push(access, ZERO, D, T0 + 300, "refs/heads/gh-readonly-queue/main/pr-1");
+      push(access, oid(3), B, T0 + 301, branch(3));
+      const { tips, total } = RecordTips.current(sql, [
+        "refs/heads/main",
+        branch(7),
+        "refs/heads/never",
+      ]);
+      expect(total).toBe(251);
+      expect(tips).toEqual([
+        [branch(3), B],
+        [branch(7), oid(7)],
+        ...Array.from({ length: 99 }, (_, i) => [
+          branch(152 + i),
+          oid(152 + i),
+        ]),
+        ["refs/heads/main", A],
+      ]);
+      return Promise.resolve();
+    });
+  });
+
+  it("stay whole as branches are deleted, past what's kept", async () => {
+    await withCollab((access) => {
+      const { sql } = access.context;
+      push(access, ZERO, A, T0);
+      for (let i = 1; i <= 250; i++)
+        push(access, ZERO, oid(i), T0 + i, branch(i));
+      for (let i = 250; i > 100; i--)
+        push(access, oid(i), ZERO, T0 + 1_000 - i, branch(i));
+      const { tips, total } = RecordTips.current(sql, ["refs/heads/main"]);
+      expect(total).toBe(101);
+      expect(tips).toEqual([
+        ...Array.from({ length: 100 }, (_, i) => [branch(1 + i), oid(1 + i)]),
+        ["refs/heads/main", A],
+      ]);
+      return Promise.resolve();
+    });
+  });
+
+  it("cost a move one row written, and a pass no more rows read with more branches", async () => {
+    await withCollab((access) => {
+      const { sql } = access.context;
+      push(access, ZERO, A, T0);
+      const cost = (): { move: number; written: number; pass: number } => {
+        const move = counted(sql, () => {
+          RecordTips.moved(sql, [{ name: "refs/heads/main", old: A, new: A }]);
+        });
+        const pass = counted(sql, () =>
+          RecordTips.current(sql, ["refs/heads/main", branch(1)]),
+        );
+        return { move: move.read, written: move.written, pass: pass.read };
+      };
+      for (let i = 1; i <= 110; i++)
+        push(access, ZERO, oid(i), T0 + i, branch(i));
+      const few = cost();
+      for (let i = 111; i <= 400; i++)
+        push(access, ZERO, oid(i), T0 + i, branch(i));
+      expect(cost()).toEqual(few);
+      expect(few.written).toBe(1);
+      expect(few.pass).toBeLessThanOrEqual(5);
+      return Promise.resolve();
+    });
+  });
+
+  it("reads a project's branch the pass after it's found, however long ago it moved", async () => {
+    const calls: RecordParams[] = [];
+    await withCollab(async (plain) => {
+      const found = full(A, index(A, []));
+      const answer: CodeRecordAnswer = {
+        ...found,
+        // Its branch is project/trail, by the pattern a config that names none has.
+        places: { ...found.places, projects: ["", "projects/trail"] },
+      };
+      const access = withEngine(plain, scripted([answer, answer], calls));
+      push(access, ZERO, B, T0, "refs/heads/project/trail");
+      for (let i = 1; i <= 120; i++)
+        push(access, ZERO, oid(i), T0 + i, branch(i));
+      push(access, ZERO, A, T0 + 200);
+      // The first build reads the tips the first push left; the pass after it, the branches now.
+      RecordSql.metaSet(access.context.sql, "build_tips", undefined);
+      const armed = (): boolean =>
+        RecordSql.metaGet(access.context.sql, "armed") !== undefined;
+      await RecordOps.compute(access, T0 + 300);
+      expect(armed()).toBe(true);
+      await RecordOps.compute(access, T0 + 400);
+      expect(armed()).toBe(false);
+    });
+    const trail = ["refs/heads/project/trail", B];
+    expect(calls[0]?.tips).not.toContainEqual(trail);
+    expect(calls[1]?.tips).toContainEqual(trail);
+  });
+});
+
+describe("record: the projects a pass stores", () => {
+  it("writes those that changed, deletes those gone, and nothing when none did", async () => {
+    await withCollab((plain) => {
+      const { sql } = plain.context;
+      const changed = (): number =>
+        sql.exec<{ n: number }>("SELECT total_changes() AS n").toArray()[0]
+          ?.n ?? 0;
+      const stored = () =>
+        sql
+          .exec<{ path: string; body: string }>(
+            "SELECT path, body FROM record_projects ORDER BY path",
+          )
+          .toArray()
+          .map((r) => [r.path, (JSON.parse(r.body) as { name: string }).name]);
+      const project = (
+        path: string,
+        name: string,
+      ): RecordSql.StoredProject => ({
+        project: {
+          path,
+          name,
+          title: null,
+          parent: null,
+          statusPath: null,
+          statusLine: null,
+          plan: null,
+          last: null,
+          authors: [],
+          branch: null,
+        },
+        doc: null,
+        activity: [],
+      });
+      const write = (...projects: RecordSql.StoredProject[]): number => {
+        const before = changed();
+        RecordSql.replaceProjects(sql, projects);
+        return changed() - before;
+      };
+      const [a, b, c] = [
+        project("a", "A"),
+        project("b", "B"),
+        project("c", "C"),
+      ];
+      expect(write(a, b, c)).toBe(3);
+      expect(write(a, b, c), "nothing changed").toBe(0);
+      expect(write(a, project("b", "Bee"), c), "one changed").toBe(1);
+      expect(write(a, project("b", "Bee")), "one gone").toBe(1);
+      expect(stored()).toEqual([
+        ["a", "A"],
+        ["b", "Bee"],
+      ]);
+      return Promise.resolve();
+    });
+  });
+});
 
 describe("record: whom a diff tells", () => {
   const DIRECTORY: Record<string, number> = {
@@ -4378,7 +4565,7 @@ describe("record: the summary a page reads", () => {
           last: commit(B, SECOND),
         },
       ],
-      branches_total: 4,
+      branches_total: 9,
     };
     const calls: RecordParams[] = [];
     const out = await withCollab(async (plain) => {
@@ -4404,6 +4591,8 @@ describe("record: the summary a page reads", () => {
         },
       };
       push(access, ZERO, A, T0);
+      for (const name of ["feature", "second", "third"])
+        push(access, ZERO, B, T0, "refs/heads/" + name);
       await RecordOps.compute(access, T0 + 1_500);
       // Index rows as a pass leaves them: issues assigned to mona.
       const row = (
@@ -4541,6 +4730,7 @@ describe("record: the summary a page reads", () => {
     expect(out.root.branches).toMatchObject([
       { capped: true, aheadCapped: false, behindCapped: true },
     ]);
+    // Its own count of its branches: the engine's is of the tips it was sent.
     expect(out.root.branchesTotal).toBe(4);
     // The Issues list's halves: open is any state but the closed one (none included), with both
     // counts for the project and below whichever half is read.

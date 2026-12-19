@@ -41,7 +41,7 @@ import type * as Tenant from "../src/repo/tenant-port.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { withCollab } from "./fixtures/collab-world.ts";
+import { ALL_WRITE, withCollab } from "./fixtures/collab-world.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { testSeal } from "./seal.ts";
 
@@ -75,6 +75,7 @@ const tenant: Tenant.Port = {
   admitCi: () => Promise.resolve({ ok: true as const }),
   settle: async () => {},
   deliver: async (_t, b) => ({ acked: b.events.at(-1)?.seq ?? 0, refused: [] }),
+  linkStatuses: async () => [],
   removeStatus: () => Promise.resolve(),
   audit: () => Promise.resolve(),
   unlist: async () => {},
@@ -1937,7 +1938,7 @@ describe("forks", () => {
         });
         const { approvals } = MergeOps.gate(
           { context, claims: undefined, iss: undefined },
-          { acting: null, bypass: false },
+          { acting: null, bypass: false, reviewers: ALL_WRITE },
           number,
         );
         sql.exec("DELETE FROM reviews WHERE review_id = 9000");
