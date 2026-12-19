@@ -2478,10 +2478,8 @@ describe("agents' grants", () => {
         stream,
         events: [event],
       });
-    // Recorded before agents could be stopped, and delivered since: it wasn't.
-    expect(
-      await raw({ ...grantEvent(5, A.agent, 9, null), stopped: undefined }),
-    ).toEqual({ acked: 5, refused: [] });
+    // Its grant changes, with no stop: still running since then.
+    await deliver(t, stream, [grantEvent(5, A.agent, 9, null)]);
     expect(await grants(t, A.agent)).toEqual({
       ...held,
       version: 9,
@@ -2490,12 +2488,18 @@ describe("agents' grants", () => {
       resumedAt,
       retiredAt: null,
     });
-    expect(
+    // A stop that can't be read, or that isn't there, refuses the agent.
+    const refusedAt = [
       await raw({
         ...grantEvent(6, A.agent, 10, null),
         stopped: { at: "now" },
       }),
-    ).toEqual({ acked: 6, refused: [6] });
+      await raw({ ...grantEvent(7, A.agent, 11, null), stopped: undefined }),
+    ];
+    expect(refusedAt).toEqual([
+      { acked: 6, refused: [6] },
+      { acked: 7, refused: [7] },
+    ]);
     expect(
       (
         await call(
