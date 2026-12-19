@@ -626,7 +626,7 @@ const GIT: readonly Row[] = [
     main: "crates/engine/src/main.rs:1646",
     check:
       "Pack object count against the engine class (objects in the repo plus the pack header's count over max_objects)",
-    system: "crates/engine/src/main.rs:2737",
+    system: "crates/engine/src/main.rs:2763",
     anchor: "if needs > max {",
     status: "same",
     how: "[G-git-53] ",
@@ -650,7 +650,7 @@ const GIT: readonly Row[] = [
     main: "crates/engine/src/main.rs:392",
     check:
       "Engine call authority: the shared `x-githost-secret`, and a pack key valid for the repo.",
-    system: "apps/engine/src/grants.ts:59",
+    system: "apps/engine/src/grants.ts:64",
     anchor: "export async function verifyGranted(",
     status: "same",
     how: "[G-git-55] Stronger: a per-call grant bound to the repository.",
@@ -998,7 +998,7 @@ const IMPORTS: readonly Row[] = [
     main: "crates/engine/src/main.rs:2555",
     check:
       "A bundle may name at most 5,000 refs: the engine checks and so does the gateway.",
-    system: "crates/engine/src/main.rs:4154",
+    system: "crates/engine/src/main.rs:4180",
     anchor: "if refs.len() == MAX_REF_UPDATES {",
     status: "same",
     how: "[G-import-19] I1 fixed.",
@@ -1010,7 +1010,7 @@ const IMPORTS: readonly Row[] = [
     kind: "size",
     main: "crates/engine/src/main.rs:2496",
     check: "Each bundle header line is at most 8 KiB.",
-    system: "crates/engine/src/main.rs:4059",
+    system: "crates/engine/src/main.rs:4085",
     anchor: "const MAX_BUNDLE_LINE: u64 = 8 << 10;",
     status: "same",
     how: "[G-import-20] I7 fixed.",
@@ -1022,7 +1022,7 @@ const IMPORTS: readonly Row[] = [
     kind: "authorization",
     main: "crates/engine/src/main.rs:2523",
     check: "The engine reads only an object under its own repo's prefix.",
-    system: "crates/engine/src/main.rs:4113",
+    system: "crates/engine/src/main.rs:4139",
     anchor:
       "if !r.object.strip_prefix(repo).is_some_and(|o| o.starts_with('/')) {",
     status: "same",
