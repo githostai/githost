@@ -1592,8 +1592,7 @@ describe("MergePath", () => {
       };
       const n = openPull(access);
       const registered = () =>
-        PushHooksSql.selectRegistration(context.sql)?.registration.bundle ??
-        null;
+        PushHooksSql.selectRegistration(context.sql)?.bundle ?? null;
       const ask = {
         number: n,
         base: "main",

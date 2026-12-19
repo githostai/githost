@@ -18,7 +18,7 @@ import {
 } from "../../scripts/backup.ts";
 
 const BASE = "http://instance.test";
-const REPO = "/api/repos/acme%2Fpin";
+const REPO = "/api/repos/acme/pin";
 const PROJECT = "/api/admin/projects/7/export";
 const EXPORT_ID = "e1";
 const PACK = "abc";

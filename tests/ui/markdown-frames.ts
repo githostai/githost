@@ -61,8 +61,12 @@ async function admin<T>(path: string, body: unknown): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-/** Push the fixture (IMAGES/ pointed at the image host) to a new repository; its name and a session. */
-async function publish(): Promise<{ repo: string; session: string }> {
+/** Push the fixture (IMAGES/ pointed at the image host) to a new repository; its name, a session and a token. */
+async function publish(): Promise<{
+  repo: string;
+  session: string;
+  token: string;
+}> {
   const stamp = Date.now().toString(36);
   const agent = await admin<{ name: string; token: string }>(
     "/acceptance/agents",
@@ -100,7 +104,7 @@ async function publish(): Promise<{ repo: string; session: string }> {
   authed.password = agent.token;
   git("push", "-q", authed.href, "main");
   const session = await signIn(BASE, agent.name, agent.token);
-  return { repo, session };
+  return { repo, session, token: agent.token };
 }
 
 /** GitHub's README box around `html`, styled with github-markdown-css in `theme`. */
@@ -148,7 +152,7 @@ function beside(a: PNG, b: PNG): Buffer {
   return PNG.sync.write(out, { deflateLevel: 3 });
 }
 
-const { repo, session } = await publish();
+const { repo, session, token } = await publish();
 const env = process.env.PROGRAM_BROWSER;
 const browser: Browser =
   env !== undefined && env !== ""
@@ -156,11 +160,17 @@ const browser: Browser =
     : await chromium.launch();
 mkdirSync(OUT, { recursive: true });
 try {
-  const readme = await fetch(`${BASE}/api/repos/${repo}/readme`, {
-    headers: { cookie: `githost_session=${session}` },
+  const readme = await fetch(`${BASE}/api/v3/repos/acceptance/${repo}/readme`, {
+    headers: {
+      accept: "application/vnd.github.html",
+      authorization: `Bearer ${token}`,
+    },
   });
   if (!readme.ok) throw new Error(`readme: ${readme.status}`);
-  const { html } = (await readme.json()) as { html: string };
+  // Without the API's own box (GitHub's `<div id="readme">`): `reference` draws one.
+  const html = (await readme.text())
+    .replace(/^<div id="readme" class="markdown-body">/, "")
+    .replace(/<\/div>$/, "");
   for (const theme of THEMES)
     for (const width of WIDTHS) {
       const ctx = await browser.newContext({

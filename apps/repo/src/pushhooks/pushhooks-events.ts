@@ -51,7 +51,7 @@ import {
   type ModLine,
 } from "./pushhooks-about.ts";
 import { type CheckedReaction, checkReactions } from "./pushhooks-check.ts";
-import type * as PushHooksEffects from "./pushhooks-effects.ts";
+import * as PushHooksEffects from "./pushhooks-effects.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
@@ -81,13 +81,15 @@ const againAt = (attempt: number): number =>
 
 /** Queue `m`'s next try. */
 function again(context: Repo.Context, m: EventMessage): void {
-  context.storage.transactionSync(() =>
+  const { sql } = context;
+  context.storage.transactionSync(() => {
     QueueSql.enqueue<EventMessage>(
-      context.sql,
+      sql,
       { ...m, attempt: m.attempt + 1 },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: againAt(m.attempt) },
-    ),
-  );
+    );
+    QueueSql.finish(sql);
+  });
 }
 
 const messageOf = (error: unknown): string =>
@@ -342,13 +344,13 @@ function isDraft(ev: Events.Val): boolean {
 }
 
 /**
- * What a hook's limits are counted over: all of one commit's builds, all that one push did to issue
- * files (record-events.ts), or the one event.
+ * What a hook's limits are counted over past this event: all of one commit's builds, or all that one
+ * push did to issue files (record-events.ts); null: this event alone.
  */
-function causeOf(ev: Events.Val, about: About, key: string): string {
+function causeOf(ev: Events.Val, about: About): string | null {
   if (about.build !== null) return `build:${about.build}`;
   const { push } = ev.payload;
-  return typeof push === "string" ? `push:${push}` : key;
+  return typeof push === "string" ? `push:${push}` : null;
 }
 
 /** pushhooks/event: never lets a throw out. */
@@ -359,25 +361,24 @@ async function receiveEvent(
   const { context } = access;
   const { sql } = context;
   const e = eventAt(context, m);
-  const stored = PushHooksSql.selectRegistration(sql);
-  if (e === null || stored === null || stored.code === null) return;
-  const { registration: reg, code } = stored;
+  const reg = PushHooksSql.selectRegistration(sql);
+  const code = PushHooksSql.selectCode(sql);
+  if (e === null || reg === null || code === null) return;
   const { bundle } = reg;
   if (bundle === null) return;
   const name = nameOf(e.w);
   if (!isHookEvent(name)) return;
-  const key = `${String(m.seq)}:${name}`;
   const moved = e.w.event === "push" ? movedBy(e.ev) : null;
-  const done = PushHooksSql.selectPushedApplied(sql, key);
-  const matched = PushHooksJudge.hearers(reg, name, moved?.ref ?? null).filter(
-    (i) => !done.has(reg.hooks[i]?.name ?? ""),
-  );
+  const matched = PushHooksJudge.hearers(reg, name, moved?.ref ?? null);
   const hookOf = (i: number): string => reg.hooks[i]?.name ?? `#${String(i)}`;
   // Said once, not at each thing a stranger does: it would push every other run out.
-  const skip = (is: readonly number[], why: string): CheckedReaction[] =>
-    is
-      .filter((i) => PushHooksSql.lastOutcome(sql, hookOf(i)) !== "skipped")
+  const skip = (is: readonly number[], why: string): CheckedReaction[] => {
+    if (is.length === 0) return [];
+    const last = PushHooksSql.selectLastOutcomes(sql);
+    return is
+      .filter((i) => last.get(hookOf(i)) !== "skipped")
       .map((i) => nothing(hookOf(i), "skipped", `${why} (said once)`));
+  };
   const standing = EventsSql.standingOf(sql, m);
   const hooks =
     standing === "writer" || standing === "limited"
@@ -483,16 +484,16 @@ async function receiveEvent(
           },
         };
   context.storage.transactionSync(() => {
-    const taken = runs.filter((r) =>
-      PushHooksSql.takePushed(sql, key, r.hook, now),
-    );
     const seqs = PushHooksSql.insertRuns(
       sql,
       sender,
-      taken.map((r) => ({ ...of, ...r, bundle })),
+      runs.map((r) => ({ ...of, ...r, bundle })),
       now,
     );
-    for (const [i, r] of taken.entries()) {
+    const tally = PushHooksEffects.tallyOf(
+      about === null ? null : causeOf(e.ev, about),
+    );
+    for (const [i, r] of runs.entries()) {
       const run = seqs[i];
       if (run === undefined || about === null) continue;
       const effects = r.effects.flatMap((x) => (x.kind === "start" ? [] : [x]));
@@ -523,15 +524,12 @@ async function receiveEvent(
             landing,
             now,
           );
-      if (effects.length === 0) continue;
-      QueueSql.enqueue<PushHooksEffects.EffectsMessage>(
+      PushHooksEffects.askEffects(
         sql,
         {
-          type: "pushhooks/effects",
           run,
           hook: r.hook,
           effects,
-          cause: causeOf(e.ev, about, key),
           url: `/repos/${String(context.entity.repoId)}${about.path}`,
           credit: about.credit,
           mod: mod ?? modOf(nameOf(e.w), {}, sender, landed),
@@ -539,11 +537,12 @@ async function receiveEvent(
           quiet: about.build !== null && e.w.event !== "status" ? null : sender,
           landing,
           by: m.act,
-          attempt: 1,
         },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        tally,
+        now,
       );
     }
+    QueueSql.finish(sql);
   });
 }
 

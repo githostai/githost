@@ -577,7 +577,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: TOLD_AT_ONCE,
     summary:
-      "An organization's base role restored from a backup, or set on one a site administrator made (a site administrator, whom api has asked auth about), with no owner asked. Bumps the epoch.",
+      "{base, why: restored|organization-made}: an organization's base role restored from a backup, or set on one a site administrator made with no owner (a site administrator, whom api has asked auth about), with no owner asked; the audit entry follows `why`. Bumps the epoch.",
   },
   {
     aspect: "reach",
@@ -699,6 +699,16 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Who holds a role on a repository, by login, with each source (?repoId=&affiliation=all|direct|outside&after=&limit=): any reader but a public-only one (403), trimmed to direct grants and the owner outside the org.",
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/people/by-role",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 15_000, written: 0 },
+    summary:
+      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&after=&limit=): highest role first, people before agents, each by login; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
   },
   {
     aspect: "reach",
@@ -1129,6 +1139,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "status",
+    method: "POST",
+    path: "/statuses/links",
+    accepts: [service(["repo"], "status")],
+    subrequests: 0,
+    summary:
+      "A repository's issue files became issues: {repoId, repo, ids, numbers}, at most 100 statuses it has copies of, and the number of each path they name. {statuses: [{id, text, issue}]}, each as it stands after.",
+    rows: { read: 400, written: 300 },
+  },
+  {
+    aspect: "status",
     method: "GET",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
@@ -1206,6 +1226,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, an unanswered mention or message of the last day), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "status",

@@ -34,6 +34,7 @@ import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
+import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -191,18 +192,25 @@ function emit(
         : undefined;
   if (issue !== undefined)
     ProjectItemsGate.mayWriteIssue(access.context.sql, acting?.paths, issue);
-  RecordEvent.event(
-    access.context,
-    {
-      type,
-      actor: acting?.actor ?? null,
-      subject,
-      payload,
-      mentions,
-      teamMentions,
-    },
+  const event: Events.Def = {
+    type,
+    actor: acting?.actor ?? null,
+    subject,
+    payload,
+    mentions,
+    teamMentions,
+  };
+  const seq = RecordEvent.event(access.context, event, now, {
+    act: actIdOf(access.context.sql, acting),
+  });
+  // Assigning is handing over: an agent assigned by a writer on a credential that could start it by
+  // hand is started, as them (program#393 J4).
+  IssuesAssignStart.recorded(
+    access.context.sql,
+    seq,
+    event,
+    acting?.full === true && Acts.standingOf(acting.act) === "writer",
     now,
-    { act: actIdOf(access.context.sql, acting) },
   );
 }
 
@@ -1200,8 +1208,8 @@ interface CommentPost {
   readonly number: number;
   readonly body: string;
   readonly mentions: readonly Repo.AccountId[];
-  /** Every agent it tells hears it at its next pause, and none wakes for it: a hook's. */
-  readonly waits?: boolean;
+  /** The only ones asked to look now, and everyone else hears it at their next pause: a mod's. */
+  readonly now?: readonly Repo.AccountId[];
   /** The members of the teams the comment mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
@@ -1220,7 +1228,7 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
-    const reach = IssuesReach.judgeReach(post.mentions);
+    const reach = IssuesReach.judgeReach(post.now ?? post.mentions);
     const comment = IssuesSql.insertComment(
       context.sql,
       context.entity.repoId,
@@ -1261,9 +1269,9 @@ function commentOn(
         issue: post.number,
         isPull: row.isPull !== 0,
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
-        // One "send" for everyone when it waits, whomever it mentions.
-        ...(post.waits === true
-          ? { reach: "send" }
+        // A mod's says how everyone else does too.
+        ...(post.now !== undefined
+          ? { reach: IssuesReach.waitingReach(reach) }
           : told === undefined
             ? {}
             : { reach: told }),

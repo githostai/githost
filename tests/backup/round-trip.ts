@@ -832,7 +832,7 @@ export async function exportRestoreCheck({
       const p = await publishRestored(o, all, parseOnly("hal/wiki-public"));
       const refused = await o.req(
         "POST",
-        `/api/repos/${encodeURIComponent("hal/wiki-private")}/restore/publish`,
+        "/api/repos/hal/wiki-private/restore/publish",
         { ok: [200, 409] },
       );
       await refused.arrayBuffer();

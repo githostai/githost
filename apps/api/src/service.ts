@@ -62,7 +62,6 @@ import * as ProjectsOps from "./rest/projects-ops.ts";
 import * as RepoTeamGrantOps from "./rest/repo-team-grant-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
 import * as ReposOps from "./rest/repos-ops.ts";
-import * as ClaudeKeyOps from "./rest/claude-key-ops.ts";
 import * as CodespacesSecretsOps from "./rest/codespaces-secrets-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
@@ -93,10 +92,6 @@ import { apiMaxSubrequests } from "./routes.ts";
 import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
 import { asRead, conventional, withoutBody } from "./rest/conventions.ts";
-
-/** An import's id (repo's imports.ts IMPORT_ID). */
-const IMPORT_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 type ApiRouting = Routing<Bindings>;
 
@@ -753,11 +748,6 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       s.slice(4),
       "actions",
     );
-  // The Claude key its agents run on in githost's containers (claude-key-ops.ts).
-  if (a === "user" && b === "claude-key" && s.length === 2)
-    return await ClaudeKeyOps.claudeKeyRoute(call, { kind: "user" });
-  if (a === "orgs" && b !== undefined && c === "claude-key" && s.length === 3)
-    return await ClaudeKeyOps.claudeKeyRoute(call, { kind: "org", login: b });
   // An account's sessions (sessions-ops.ts), tokens (tokens-ops.ts) and retirement, an agent's
   // `owner/name` one segment (%2F) or two.
   const under = underUser(s);
@@ -2198,6 +2188,10 @@ async function routeIssues(
   if (a !== "issues" || b === undefined) return notFound();
   if (s.length === 2 && b === "import")
     return await only("POST", () => IssuesOps.importRoute(call, owner, name));
+  if (s.length === 3 && b === "import" && s[2] === "links")
+    return await only("POST", () =>
+      IssuesOps.importLinksRoute(call, owner, name),
+    );
   // /issues/comments…: the repository's comments, one by id, and its reactions.
   if (b === "comments") {
     if (s.length === 2)
@@ -2331,19 +2325,7 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
     request: routing.request,
     url: routing.url,
   };
-  // Imports: /api/repos/:owner/:repo/imports/…, or /api/repos/:repo/imports/… for an acceptance
-  // repository (an import's id is a UUID, so a repository named "imports" stays the owner form).
-  if (
-    owner !== undefined &&
-    name === "imports" &&
-    (s[2] === undefined || IMPORT_ID.test(s[2]))
-  )
-    return await importsRoute(
-      call,
-      Acceptance.ACCEPTANCE_OWNER,
-      owner,
-      s.slice(2),
-    );
+  // Imports: /api/repos/:owner/:repo/imports/….
   if (owner !== undefined && name !== undefined && area === "imports")
     return await importsRoute(call, owner, name, s.slice(3));
   // A repository's mirror: /api/repos/:owner/:repo/mirror, and /push below it.
@@ -2364,14 +2346,11 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
       name,
       s.slice(3),
     );
-  // Export and restore: /api/repos/:owner%2Fname/export/…, as backup.ts names a repository, or the
-  // owner form.
-  const full = owner?.split("/") ?? [];
-  if (full.length === 2 && name === "export")
-    return await exportRoute(call, full[0] ?? "", full[1] ?? "", s.slice(2));
+  // Export and restore: /api/repos/:owner/:repo/export/… and /restore/….
   if (owner !== undefined && name !== undefined && area === "export")
     return await exportRoute(call, owner, name, s.slice(3));
   // A team's grant, as backup.ts's regrant restores it: /api/repos/:owner%2Fname/teams/:slug.
+  const full = owner?.split("/") ?? [];
   if (
     full.length === 2 &&
     name === "teams" &&
@@ -2386,8 +2365,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
           s[2],
         )
       : notAllowed();
-  if (full.length === 2 && name === "restore")
-    return await restoreRoute(call, full[0] ?? "", full[1] ?? "", s.slice(2));
   if (owner !== undefined && name !== undefined && area === "restore")
     return await restoreRoute(call, owner, name, s.slice(3));
   // A board's columns, as main served them: /board/columns, and its older /record/board/columns.

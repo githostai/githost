@@ -56,8 +56,8 @@ const LIMIT_KEY = "instance-export";
 
 /** A segment: anything but a slash (a name the route looks up, never passes on as a path). */
 const NAME = "[^/]+";
-/** A repository as backup.ts names it, `owner%2Fname`: never the owner form, whose `:repo` slot is another route's. */
-const REPO = "[A-Za-z0-9_-][A-Za-z0-9._-]*%2[Ff][A-Za-z0-9_-][A-Za-z0-9._-]*";
+/** A repository as backup.ts names it, `owner/name`. */
+const REPO = "[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*";
 /** An export's id or a table's name: no dot first, so never `.` or `..` in RepoService's URL. */
 const ID = "[A-Za-z0-9_-][A-Za-z0-9._-]*";
 const EXPORT = "/api/repos/" + REPO + "/export";

@@ -64,7 +64,7 @@ import {
   type SettleKind,
   wakes,
 } from "@githost/github-shapes/notifications";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, MODS_ID } from "@githost/directory/read";
 import type { Role } from "../../repo/actions.ts";
 import * as Reach from "../../tenant/reach/reach.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
@@ -303,10 +303,16 @@ const MAX_ASKS = 20;
  * one of the same owner, known here without asking anyone; anyone else by id, judged at settle
  * (onlyOthers).
  */
-function askOf(context: Ctx.Context, actor: Inbox.Delivery["actor"]): number {
+function askOf(
+  context: Ctx.Context,
+  actor: Inbox.Delivery["actor"],
+  reason: Inbox.Delivery["reason"],
+): number {
   const self = context.entity.accountId;
-  if (!isAgentId(self) || actor === null || actor.accountId === self)
-    return OWN;
+  if (!isAgentId(self)) return OWN;
+  // No one wrote a mod's notice, but it's no more the agent's own than a mod's comment is.
+  if (reason === "hook") return MODS_ID;
+  if (actor === null || actor.accountId === self) return OWN;
   const chain = ChainSql.select(context.sql);
   const id = actor.accountId;
   const own =
@@ -342,7 +348,9 @@ function mayWait(
  * addressed to it on a slot's subject, `d` counted: what may start it again once its session was
  * canceled (auth's wakeCheck). Anyone may write to an agent, so never anyone else: a stranger, or two
  * agents writing to each other, would undo a person's cancel. Kept beside the slot's facets, which say
- * neither who nor when.
+ * neither who nor when. An assignment isn't one: it starts an agent that isn't running by itself, as the
+ * assigner with the issue as its goal (issues-assign-start.ts), or is refused; counted here too, the
+ * two would race, and an assignment that mayn't start an agent would start it anyway.
  */
 function addressedBy(
   context: Ctx.Context,
@@ -353,7 +361,8 @@ function addressedBy(
   const before = stored(held, askedIn) ?? null;
   const self = context.entity.accountId;
   if (!isAgentId(self) || d.actor === null) return before;
-  if (!isReason(reason) || !addressed(reason)) return before;
+  if (!isReason(reason) || !addressed(reason) || reason === "assign")
+    return before;
   const by = d.actor.accountId;
   const chain = ChainSql.select(context.sql);
   if (
@@ -467,7 +476,12 @@ function deliverSlot(
     watch = old === undefined ? d.watch : widen(old, d.watch);
   }
   forgetWords(seen, now);
-  noteAsk(context, key, askOf(context, d.actor), (row?.due ?? null) !== null);
+  noteAsk(
+    context,
+    key,
+    askOf(context, d.actor, d.reason),
+    (row?.due ?? null) !== null,
+  );
   SlotsSql.upsert(sql, {
     key,
     repoId: d.repo?.repoId ?? null,

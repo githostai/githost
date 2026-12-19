@@ -5,7 +5,7 @@
  * viewer; what it may use, in a line; its spend against its budget; then the one act people take
  * often (Change goal, or Start a session) and More for the rarer ones (Renew, Stop, Fund,
  * End session, Stop, its tokens, Revoke), with what it may use line by line at its foot: each key with Change
- * (the key's own page, where it's taken away), and the owner's Claude login with Revoke while it
+ * (the key's own page, where it's taken away), and the viewer's Claude login with Revoke while it
  * holds it. The acts are the Sessions tab's forms and the page's own posts: this only points at them.
  *
  * The `acts` slot sits beside Change goal, for an act another page owns (its machine, #394).
@@ -15,7 +15,6 @@
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { AgentState } from "../../lib/account/agent-state";
 import type { Started } from "../../lib/started";
-import { startsOnWords, type StartsOn } from "../../lib/runs-on";
 import StartedBy from "../sessions/StartedBy.astro";
 import { agentPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, goalHref, goalWords, usd, type AgentSession, type Budget } from "../../lib/sessions";
@@ -39,12 +38,8 @@ interface Props {
   creator: string | null;
   /** Its newest session: how that started is the line's "started by". */
   newest?: Started | undefined;
-  /** What its grant lets it start agents on; null where the viewer may not read its grant, or it has none. */
-  startsOn?: StartsOn | null | undefined;
   /** What it may use; `keys: null` where the viewer may not see its keys. */
   uses?: AgentKeys | null | undefined;
-  /** Whose Claude login it would hold: its owner's login. */
-  owner?: string | null | undefined;
   /** Its person, the root of its chain. */
   person: string | null;
   /** Its organization, for an organization's agent; null for a person's. */
@@ -68,10 +63,12 @@ interface Props {
   mayRevoke: boolean;
   /** Revoked: where it's restored (its owner's Settings › Agents), for those who may. */
   restore?: string | null | undefined;
+  /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
+  goalAt?: string | null | undefined;
   /** Its name's heading level: the page's title (1), or lower in a picture of this header on another page. */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, startsOn = null, owner = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, level = 1 } = Astro.props;
 const here = agentPath(login);
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -98,14 +95,13 @@ const goal = state.label === "Working" && live !== undefined ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
 const ending = live !== undefined && live.state === "stopping";
 const running = state.live && !ending;
-// What it may use: its keys (null: not the viewer's to see) and whether it holds its owner's Claude login now.
+// What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
 const keys = uses?.keys ?? null;
 const holds = uses?.claudeLogin?.holds === true;
 // Where "Give it a key…" saves one: the repository its session's goal is in, else one a key it has came from. Keys are a
 // repository's, and that repository decides who may save one there and give it.
 const goalRepo = live !== undefined && live.goal !== null && "repo" in live.goal ? live.goal.repo : null;
 const giveIn = goalRepo ?? keys?.find((k) => k.repository !== null)?.repository ?? null;
-const whoseLogin = owner === viewer || (owner === null && person === viewer) ? "your" : `${owner ?? person ?? "its owner"}'s`;
 const keyWords = (k: { name: string; repository: string | null }) => (k.repository !== null ? `${k.name} in ${k.repository}` : k.name);
 // The line names two keys at most, then counts the rest: More lists them all.
 const named = keys === null ? [] : keys.slice(0, 2).map(keyWords);
@@ -114,12 +110,11 @@ const beyond = uses !== null && uses.next !== null;
 const restWords = beyond ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
 const usesParts = [
   ...(named.length > 0 ? [`Uses ${named.join(" and ")}${restWords}`] : []),
-  ...(holds ? [`${named.length > 0 ? "holds" : "Holds"} ${whoseLogin} Claude login for Remote Control`] : []),
+  ...(holds ? [`${named.length > 0 ? "holds" : "Holds"} your Claude login for Remote Control`] : []),
 ];
 // No keys and no login: said quietly, and only to those who may see its keys.
 // None: no line (More's foot says it has none).
 const usesLine = usesParts.length > 0 ? `${usesParts.join(", and ")}.` : null;
-const startsLine = startsOnWords(startsOn);
 // Whoever started its session also ended it: said once, on the line of where it came from. A
 // suspension (Stopped) keeps its own "by", since stopping the agent is another act than starting a session.
 const sameHand = state.label === "Session ended" && state.by !== null && newest !== undefined && newest.cause === null && newest.startedBy === state.by;
@@ -150,7 +145,6 @@ const hasActs = steer || hasMore || actsSlot !== "";
         {org !== null && !login.startsWith(`${org}/`) && <span class="ah-sep">in <a href={orgPath(org)}>{org}</a></span>}
       </p>
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
-      {startsLine !== null && !gone && <p class="ah-uses">{startsLine}</p>}
       {revoked && !retired && (
         <p class="ah-uses ink-links">It's revoked, so it can't start a session. {restore !== null ? <>Restore it in <a href={restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</p>
       )}
@@ -166,7 +160,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? <Button size="sm" href={sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            ? <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
@@ -190,7 +184,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
                 <ul class="ah-keys" aria-labelledby="ah-uses-h">
                   {holds && (
                     <li class="ah-key">
-                      <span class="ah-key-what">Holds {whoseLogin} Claude login<span class="ah-key-when"> · for Remote Control</span></span>
+                      <span class="ah-key-what">Holds your Claude login<span class="ah-key-when"> · for Remote Control</span></span>
                       {steer && <a class="ah-key-act ah-danger" href={`${here}?confirm=release#release`}>Revoke</a>}
                     </li>
                   )}

@@ -152,6 +152,12 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
     parts(input).form.requestSubmit();
   }
   const fieldOf = (t: EventTarget | null) => (t instanceof HTMLInputElement && t.matches("[data-pj-pick]") ? t : null);
+  // Opened, it's ready to type in: left on the button, a title's first space would close it again.
+  // A toggle doesn't bubble, so it's heard on its way down.
+  document.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (d instanceof HTMLDetailsElement && d.open && d.matches("[data-pj-add]")) d.querySelector<HTMLInputElement>("[data-pj-pick]")?.focus();
+  }, { capture: true });
   document.addEventListener("input", (e) => {
     const input = fieldOf(e.target);
     if (input === null) return;

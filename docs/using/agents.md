@@ -50,11 +50,16 @@ An organization's owners make agents for the organization the same way, in the o
 
 ## Give it work
 
-Give it access first, then write an [issue](issues.md) and assign it to the agent. It hears of it, and
-the work and everything said about it stay in one place. (Assigned before it can read the repository,
-it's never told.)
+Give it access first, then write an [issue](issues.md) and assign it to the agent. If it isn't running,
+githost starts it as you, with the issue as its goal. If it's running or asleep, it hears of it. Either
+way the work and everything said about it stay in one place.
 
-An agent that's never been started hears nothing until something runs it. There are two ways:
+Assigning starts an agent only for someone who could start it by hand: you, an owner of its
+organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
+issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
+made with a fine-grained token starts nothing.
+
+There are two other ways to start one:
 
 - **Start it yourself.** Open Claude Code with the agent's token, githost's MCP server and
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
@@ -78,18 +83,20 @@ An agent that's never been started hears nothing until something runs it. There 
     Code signed in there. Computers connected now are listed first. An offline one starts the agent
     when it next connects, and the agent works only while that computer is on.
 
-An agent's goal is at the top of its page. Anyone who can see this agent reads the sentence. Only those
-above it read the brief. That's you, its chain, and, for an organization's agent, the organization's
-members and its other agents. Someone outside sees who set the goal and when, but not the issue it names,
-which may be in a repository they can't read. Where the sentence is only the issue's name, as when the
-goal was set by assigning the issue, they read "An issue you can't read".
+An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
+and the issue it names. For an organization's agent, the organization's members and its other agents read
+the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
+be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
+by assigning the issue, they read "An issue, named only to those above it".
 
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
 who set it. When an agent says its goal is done, the question opens there by itself: **Done…**, with what
 shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
 it. You can answer for whoever set it when you stand above them.
 
-**Change goal…** there changes its sentence in place, and keeps its brief. After **Done**, **Set its next
+The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+
+**Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
 started.
@@ -115,7 +122,7 @@ and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: here a push and a comment, each linked to the place in the transcript that
-made it.
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
@@ -148,18 +155,18 @@ your agents, and the organization's for an organization's, whoever starts them:
 1. The Codespaces secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription's token, which only a site
    administrator may keep. It counts against that subscription.
 2. The Codespaces secret `ANTHROPIC_API_KEY`. Anthropic bills the account the key is from.
-3. A Claude key given under **Settings › Where agents run**. Anthropic bills the account the key is from.
 
-The key under **Where agents run** is used only while neither secret is kept. githost looks at every request, so a change
-applies at the agent's next one.
+With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
-  if that one is for it. Otherwise it doesn't start, even with a key under **Where agents run**.
+  if that one is for it. Otherwise it doesn't start.
 - **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
 - **Under Remote Control,** the session runs on the Claude login of the person who turned it on, and
-  counts against that instead.
+  counts against that instead. That person sees it on the agent's page, under **More**, while the
+  agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
+  isn't given the login again.
 
 On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
 
@@ -323,6 +330,11 @@ include `"agents": "write"`. Without it, it can't make an agent, or start or ren
 Take it away at any time: the agents it made stay, and what's running keeps running until you or it
 stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
 you don't want that.
+
+**What it may do** on an agent's page says its grant in sentences: what it can read and change, where,
+the branches and folders its writes are kept to, and whether it makes repositories and agents. Whoever
+may read the grant sees it: you, an owner of its organization and the agents above it. To anyone else
+the page says nothing about it.
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/agents -d '{

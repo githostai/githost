@@ -58,6 +58,8 @@ interface QueueRunning {
   readonly type: string;
   readonly key: string;
   rerun: QueueRerun | undefined;
+  /** Its receiver finished it in a transaction of its own (finishQueueMessage). */
+  finished: boolean;
 }
 
 /**
@@ -129,7 +131,12 @@ function nextMessageId(memory: QueueMemory, now: number): number {
 
 /** Whether `ref` is the message the drain is running. */
 function isRunning(memory: QueueMemory, type: string, key: string): boolean {
-  return memory.running?.type === type && memory.running.key === key;
+  // One already finished is a message like any other again: asked for now, it's written anew.
+  return (
+    memory.running?.type === type &&
+    memory.running.key === key &&
+    !memory.running.finished
+  );
 }
 
 /** A trigger for the running message: it runs again, by the earliest asked and the latest. */
@@ -416,7 +423,12 @@ function claimQueueMessage<M extends Queue.Message>(
         );
         continue;
       }
-      memory.running = { type: head.type, key: head.payload, rerun: undefined };
+      memory.running = {
+        type: head.type,
+        key: head.payload,
+        rerun: undefined,
+        finished: false,
+      };
       return {
         claimed: {
           type: head.type as M["type"],
@@ -467,6 +479,26 @@ function rerunOf(
 }
 
 /**
+ * The running message's work is done: its row goes in the caller's transaction, with what it did. So
+ * an invocation that dies after that transaction never runs it again, and one that dies before runs it
+ * whole: for a receiver whose effects must happen once, in place of a table that remembers which
+ * messages were applied, which costs two rows each and grows with them. One asked for again as it ran
+ * keeps its row, and runs again as any does. One that waited with a later time of its own too
+ * (enqueued twice, for two times) loses that later run: not for such a message. Called last, with
+ * nothing that may throw after it. Outside a drain (a test that calls a receiver itself) it does nothing.
+ */
+function finishQueueMessage(sql: SqlStorage): void {
+  const running = queueMemory(sql).running;
+  if (running === undefined || running.rerun !== undefined) return;
+  sql.exec(
+    "DELETE FROM actor_queue WHERE type = ? AND payload = ?",
+    running.type,
+    running.key,
+  );
+  running.finished = true;
+}
+
+/**
  * Done: the claimed message goes, or, if it was asked for again while it ran or for a later time,
  * waits for that, in a new message's place in line: with its old one, a message that queues itself
  * again would run ahead of all others due at the same time, each time (the clock stands still
@@ -477,9 +509,21 @@ function ackQueueMessage(
   claimed: Queue.Claimed<Queue.Message>,
 ): void {
   const memory = queueMemory(sql);
+  const finished = memory.running?.finished === true;
   const rerun = rerunOf(memory, claimed);
   memory.running = undefined;
   if (claimed.heldUntil !== null) memory.held = undefined;
+  // Its row went with its work; one like it queued since is another message. Where that transaction
+  // rolled back, the row is still this one.
+  if (finished) {
+    sql.exec(
+      "DELETE FROM actor_queue WHERE type = ? AND payload = ? AND messageId = ?",
+      claimed.type,
+      claimed.key,
+      claimed.messageId,
+    );
+    return;
+  }
   if (rerun === undefined) {
     sql.exec(
       "DELETE FROM actor_queue WHERE type = ? AND payload = ?",
@@ -704,6 +748,7 @@ export {
   deleteQueueMessage as delete,
   claimQueueMessage as claim,
   ackQueueMessage as ack,
+  finishQueueMessage as finish,
   unclaimQueueMessage as unclaim,
   holdQueueMessage as hold,
   postponeQueueMessage as postpone,

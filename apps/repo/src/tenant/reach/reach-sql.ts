@@ -1495,35 +1495,36 @@ function loginsWindowEnd(
 const PERSON = "l.account_id < " + String(AGENT_IDS);
 
 /**
- * Who of the logins in (after, through] holds a role on the repository that `scope` lists, by
- * login, at most `limit`: a direct grant (`outside`: to a non-member), and for `all` also a member
- * the org's rule reaches it with (`members`: every member under a base role, only owners without
- * one, none for a repository no org owns) and a member of a team granted it.
+ * What gives an agent a role on the repository beside its own collaborator row, as a predicate over a
+ * `logins` row `l`: "all of" the owner's repositories (agent_all). A superset, which the caller ranks.
  */
-function peopleByLogin(
-  sql: SqlStorage,
+const AGENT_ALL =
+  "EXISTS (SELECT 1 FROM agent_all al WHERE al.account_id = l.account_id)";
+
+/**
+ * Whether a `logins` row `l` holds a role on the repository that `scope` lists: a direct grant
+ * (`outside`: to a non-member), and for `all` also a member the org's rule reaches it with
+ * (`members`: every member under a base role, only owners without one, none for a repository no org
+ * owns), a member of a team granted it, and an agent AGENT_ALL names.
+ */
+function peopleWhere(
   repoId: number,
   scope: "all" | "direct" | "outside",
   members: "all" | "owners" | "none",
-  after: LoginKey | null,
-  through: LoginKey | null,
-  limit: number,
-): LoginKey[] {
+): { readonly where: string[]; readonly args: (string | number)[] } {
   const direct =
     "EXISTS (SELECT 1 FROM access a WHERE a.repo_id = ? AND a.account_id = l.account_id)";
-  // An agent with "all of" the owner's repositories (agent_all): it holds a role on each.
-  const all =
-    "EXISTS (SELECT 1 FROM agent_all al WHERE al.account_id = l.account_id)";
-  const terms: string[] = [direct];
+  const terms: string[] = [
+    scope === "outside"
+      ? direct +
+        " AND NOT EXISTS (SELECT 1 FROM members m WHERE m.account_id = l.account_id)"
+      : direct,
+  ];
   const args: (string | number)[] = [repoId];
-  if (scope === "outside")
-    terms[0] =
-      direct +
-      " AND NOT EXISTS (SELECT 1 FROM members m WHERE m.account_id = l.account_id)";
   if (scope === "all") {
-    // Agents with "all of" the owner's repositories: never outside, nor on a trimmed page. Membership
-    // and teams give an agent nothing (agentRank), so they make only people candidates.
-    terms.push(all);
+    // Never outside, nor on a trimmed page. Membership and teams give an agent nothing (agentRank), so
+    // they make only people candidates.
+    terms.push(AGENT_ALL);
     if (members !== "none")
       terms.push(
         PERSON +
@@ -1539,6 +1540,20 @@ function peopleByLogin(
     args.push(repoId);
   }
   const where = ["(" + terms.join(" OR ") + ")"];
+  return { where, args };
+}
+
+/** Who of the logins in (after, through] holds a role on the repository (peopleWhere), by login. */
+function peopleByLogin(
+  sql: SqlStorage,
+  repoId: number,
+  scope: "all" | "direct" | "outside",
+  members: "all" | "owners" | "none",
+  after: LoginKey | null,
+  through: LoginKey | null,
+  limit: number,
+): LoginKey[] {
+  const { where, args } = peopleWhere(repoId, scope, members);
   if (after !== null) {
     where.push(LOGIN_KEY + " > (?, ?)");
     args.push(after.login, after.accountId);
@@ -1558,6 +1573,62 @@ function peopleByLogin(
       limit,
     )
     .toArray();
+}
+
+/** A place in the Members order: people (0) before agents (1), then by login. */
+type GroupKey = LoginKey & { readonly agent: 0 | 1 };
+
+// Agents' ids are AGENT_IDS and up (the older ones from LEGACY_AGENT_IDS, above it), and an
+// organization's or a person's below it, so one comparison sorts people before agents.
+const GROUP_KEY =
+  "(l.account_id >= " +
+  String(AGENT_IDS) +
+  ", ifnull(l.login_lc, ''), l.account_id)";
+const GROUP_ORDER =
+  "l.account_id >= " +
+  String(AGENT_IDS) +
+  ", ifnull(l.login_lc, ''), l.account_id";
+
+/**
+ * Who holds a role on the repository (peopleWhere), people before agents, each by login, after
+ * `after`, at most `limit`: the order Members groups its roles in, so a repository's people come
+ * first however many agents it has.
+ */
+function peopleInOrder(
+  sql: SqlStorage,
+  repoId: number,
+  scope: "all" | "direct" | "outside",
+  members: "all" | "owners" | "none",
+  after: GroupKey | null,
+  limit: number,
+): GroupKey[] {
+  const { where, args } = peopleWhere(repoId, scope, members);
+  if (after !== null) {
+    where.push(GROUP_KEY + " > (?, ?, ?)");
+    args.push(after.agent, after.login, after.accountId);
+  }
+  return sql
+    .exec<{
+      readonly agent: number;
+      readonly login: string;
+      readonly accountId: number;
+    }>(
+      "SELECT l.account_id >= " +
+        String(AGENT_IDS) +
+        " AS agent, ifnull(l.login_lc, '') AS login, l.account_id AS accountId FROM logins l WHERE " +
+        where.join(" AND ") +
+        " ORDER BY " +
+        GROUP_ORDER +
+        " LIMIT ?",
+      ...args,
+      limit,
+    )
+    .toArray()
+    .map((r) => ({
+      agent: r.agent === 0 ? 0 : 1,
+      login: r.login,
+      accountId: r.accountId,
+    }));
 }
 
 /** The logins in (after, through], by login, at most `limit`: the candidates of a Users page. */
@@ -2223,6 +2294,7 @@ function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
 
 export type {
   LoginKey,
+  GroupKey,
   RankSql,
   RankedGrant,
   CountsRow,
@@ -2311,6 +2383,7 @@ export {
   administrators,
   loginsWindowEnd,
   peopleByLogin,
+  peopleInOrder,
   loginsBetween,
   directAbove,
   teamAbove,

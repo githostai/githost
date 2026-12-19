@@ -125,7 +125,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
                   <form method="post" action={here}>
                     <input type="hidden" name="login" value={m.login} />
                     <input type="hidden" name="role" value={m.teamRole === "maintainer" ? "member" : "maintainer"} />
-                    <Button size="sm" type="submit" name="action" value="team-role" aria-label={m.teamRole === "maintainer" ? `Make ${m.login} a member of ${team.name}` : `Make ${m.login} a maintainer of ${team.name}`}>{m.teamRole === "maintainer" ? "Make member" : "Make maintainer"}</Button>
+                    <Button size="sm" type="submit" name="action" value="team-role" aria-label={`Make ${m.teamRole === "maintainer" ? "member" : "maintainer"} of ${team.name}: ${m.login}`}>{m.teamRole === "maintainer" ? "Make member" : "Make maintainer"}</Button>
                   </form>
                 )}
                 <Button size="sm" href={`${back({ confirm: "remove-team-member", login: m.login })}#remove-team-member`} aria-label={`Remove ${m.login} from ${team.name}`}>Remove…</Button>
