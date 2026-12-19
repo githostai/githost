@@ -12,6 +12,7 @@ import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
 import { accountPath, agentShown } from "../../lib/format";
+import { statusWords } from "../../lib/status-html";
 import type { People } from "../../lib/repo/collab";
 import { SHOWN, type OnIt } from "../../lib/repo/on-it";
 interface Props {
@@ -43,10 +44,10 @@ const lines = said.slice(0, SHOWN).map((x) => {
               <IdentityMark name={x.agent.login} kind={x.agent.type} size={16} />
               <span class="on-it-who">{x.shown}</span>
               <span class="on-it-at"><Time at={x.at} /></span>
-              <span class="on-it-words">{x.text}</span>
+              <span class="on-it-words">{statusWords(x.text)}</span>
             </summary>
             <div class="on-it-whole">
-              <p><StatusText text={x.text} home={repo} within={repo} /></p>
+              <div class="on-it-text"><StatusText text={x.text} home={repo} within={repo} /></div>
               <p class="on-it-page"><a href={x.href}>{x.shown}'s page</a></p>
             </div>
           </details>
@@ -71,6 +72,6 @@ const lines = said.slice(0, SHOWN).map((x) => {
   /* Open, the whole status stands in for its cut line. */
   .on-it-one[open] .on-it-words { display: none; }
   .on-it-whole { padding: 0 0 var(--space-2) calc(16px + var(--space-2)); }
-  .on-it-whole p { margin: 0; font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; text-wrap: pretty; }
+  .on-it-whole :is(.on-it-text, .on-it-page) { margin: 0; font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; text-wrap: pretty; }
   .on-it-whole .on-it-page { margin-top: var(--space-1); font-size: var(--text-meta); }
 </style>
