@@ -132,13 +132,31 @@ if (step === "land") {
   const usd = Number(process.argv[3] ?? "1.5");
   const R = (method: string, path: string, body?: unknown) =>
     call(method, `/api/runner${path}`, body, runner);
-  const got = await R("POST", "/jobs/take", { wait: 5 });
-  const job = got.json.job as {
+  // Take what's waiting; only the start for AGENT gets usage, and then sleeps, as a runner's
+  // session does between turns. With usd 0, only print what's waiting (a wake is a job of its own).
+  let job: {
     id: number;
     session: number;
-    agent?: string;
-  } | null;
-  console.log("job", got.status, JSON.stringify(job).slice(0, 900));
+    agent?: unknown;
+    kind?: string;
+  } | null = null;
+  for (let i = 0; i < 5; i++) {
+    const got = await R("POST", "/jobs/take", { wait: 5 });
+    const j = got.json.job as typeof job;
+    console.log("job", got.status, JSON.stringify(j).slice(0, 900));
+    if (j === null || j === undefined) break;
+    if (
+      usd > 0 &&
+      job === null &&
+      JSON.stringify(j).includes(AGENT) &&
+      j.kind !== "wake"
+    ) {
+      job = j;
+      break;
+    }
+    const ack = await R("POST", `/jobs/${j.id}/ack`, { ok: true });
+    console.log("ack", ack.status);
+  }
   if (job !== null) {
     const ack = await R("POST", `/jobs/${job.id}/ack`, {
       ok: true,
@@ -173,12 +191,22 @@ if (step === "land") {
       t,
     );
     console.log("usage", u.status, JSON.stringify(u.json).slice(0, 300));
+    const slept = await R("POST", `/sessions/${job.session}/state`, {
+      state: "asleep",
+    });
+    console.log(
+      "asleep",
+      job.session,
+      slept.status,
+      JSON.stringify(slept.json).slice(0, 200),
+    );
   }
 } else if (step === "refuse") {
   // A push that adds forbidden.txt, by the owner and by an agent with write that isn't an admin; then one that doesn't.
   const writer = process.env.WRITER ?? "harbor/lead";
   const made = await call("POST", `/api/v3/users/${writer}/tokens`, {
     name: `use-mods-${Date.now()}`,
+    permissions: { contents: "write" },
   });
   if (typeof made.json.token !== "string")
     throw new Error(
@@ -308,7 +336,7 @@ if (step === "workflow") {
   const C = `curl -sS -w ' %{http_code}\\n' -H "Authorization: Bearer $GH"`;
   await putFile(
     ON,
-    ".githost/workflows/say.yml",
+    ".github/workflows/say.yml",
     wf(
       "say",
       "job",

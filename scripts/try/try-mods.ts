@@ -2,7 +2,7 @@
 // demo (scripts/demo-team.ts), then roll back to ROLLBACK_TO and forward again over the same state.
 // Prints what each step answered, and exits 1 so its log is kept.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,21 +48,82 @@ const use = (...a: string[]): void => {
   });
   console.log(r.stdout.slice(0, 6000), r.stderr.slice(0, 2000));
 };
-const page = async (path: string, words: RegExp[]): Promise<void> => {
-  const { session } = (
-    await import(join(work, "seed.json"), { with: { type: "json" } })
-  ).default as { session: string };
-  const r = await fetch(BASE + path, {
-    headers: { cookie: `githost_session=${session}` },
-  });
-  const html = await r.text();
-  console.log(`\n### page ${path}: ${r.status}`);
-  for (const w of words) {
-    const at = html.search(w);
-    console.log(
-      `  ${w}: ${at < 0 ? "absent" : html.slice(Math.max(0, at - 300), at + 500).replace(/\s+/g, " ")}`,
-    );
+let shot = 0;
+/** The page as mara sees it in Chrome: the text around `words`, the bot's link, and shots in .web-logs/shots. */
+const page = async (
+  path: string,
+  words: RegExp[],
+  name: string,
+): Promise<void> => {
+  console.log(`\n### page ${path}`);
+  const { session } = JSON.parse(
+    readFileSync(join(work, "seed.json"), "utf8"),
+  ) as { session: string };
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ channel: "chrome" });
+  const out = join(root, ".web-logs", "shots");
+  mkdirSync(out, { recursive: true });
+  try {
+    for (const colorScheme of ["light", "dark"] as const)
+      for (const width of [1440, 390]) {
+        const c = await browser.newContext({
+          viewport: { width, height: 1000 },
+          colorScheme,
+        });
+        await c.addCookies([
+          { name: "githost_session", value: session, url: BASE },
+        ]);
+        const p = await c.newPage();
+        await p.goto(BASE + path, { waitUntil: "networkidle" });
+        await p.waitForTimeout(2000);
+        shot += 1;
+        await p.screenshot({
+          path: join(
+            out,
+            `${String(shot).padStart(2, "0")}-${name}-${colorScheme}-${String(width)}.png`,
+          ),
+          fullPage: true,
+        });
+        if (colorScheme !== "light" || width !== 1440) {
+          await c.close();
+          continue;
+        }
+        const text = await p.locator("body").innerText();
+        for (const w of words) {
+          const at = text.search(w);
+          console.log(
+            `  ${w}: ${at < 0 ? "absent" : text.slice(Math.max(0, at - 200), at + 500).replace(/\s+/g, " ")}`,
+          );
+        }
+        const bot = p.locator('a[href*="githost-mods"]');
+        for (let k = 0; k < Math.min(3, await bot.count()); k++)
+          console.log(
+            `  bot link: ${(await bot.nth(k).evaluate((e) => e.outerHTML)).slice(0, 500)}`,
+          );
+        await c.close();
+      }
+  } catch (error) {
+    console.log("  page failed:", error);
+  } finally {
+    await browser.close();
   }
+};
+/** The newest issue's number in harbor/host. */
+const newest = (): string => {
+  const r = spawnSync(
+    process.execPath,
+    [
+      "scripts/try/use-mods.ts",
+      "get",
+      "/api/v3/repos/harbor/host/issues?state=all&sort=created&direction=desc&per_page=1",
+    ],
+    {
+      cwd: root,
+      env: { ...env, BASE, SEED: join(work, "seed.json") },
+      encoding: "utf8",
+    },
+  );
+  return /"number": (\d+)/.exec(r.stdout)?.[1] ?? "1";
 };
 const sleep = (s: number) => new Promise((d) => setTimeout(d, s * 1000));
 
@@ -74,10 +135,15 @@ try {
   await sleep(20);
   use("look", "3");
   use("get", "/api/v3/repos/harbor/host/issues?per_page=3");
+  await page(`/harbor/host/issues/${newest()}`, [/githost-mods/], "comment");
   use("run", "1.5");
   await sleep(10);
   use("refuse");
-  await page("/harbor/host", [/Starts agents here/, /githost-mods/]);
+  await page(
+    "/harbor/host",
+    [/Starts agents here/, /githost-mods/],
+    "overview",
+  );
   // A job's comment that mentions a sleeping agent, then a mod's comment and notice.
   use("workflow");
   use("issue", "job");
@@ -104,18 +170,43 @@ try {
     ] as const) {
       await down();
       console.log(`\n### rolling ${what} to ${at}`);
+      spawnSync("git", ["fetch", "-q", "--depth=1", "origin", at], {
+        cwd: root,
+        stdio: "inherit",
+      });
       spawnSync("git", ["checkout", "-q", "--detach", at], {
         cwd: root,
         stdio: "inherit",
       });
+      spawnSync("pnpm", ["install", "--frozen-lockfile"], {
+        cwd: root,
+        stdio: "inherit",
+      });
       spawnSync("pnpm", ["build"], { cwd: root, stdio: "inherit" });
+      console.log(
+        "### at",
+        spawnSync("git", ["log", "--oneline", "-1"], {
+          cwd: root,
+          encoding: "utf8",
+        }).stdout,
+      );
       await up();
       use("get", "/api/v3/repos/harbor/host/issues?state=all&per_page=6");
       use("get", "/api/v3/repos/harbor/host/push-hooks?per_page=4");
-      use("label");
+      use("issue", "mod");
       await sleep(30);
-      use("look", "3");
-      await page("/harbor/host", [/Starts agents here/, /githost-mods/]);
+      use("look", "2");
+      use("run", "0");
+      await page(
+        `/harbor/host/issues/${newest()}`,
+        [/githost-mods/],
+        `${what}-comment`,
+      );
+      await page(
+        "/harbor/host",
+        [/Starts agents here/, /githost-mods/],
+        `${what}-overview`,
+      );
     }
   }
 } catch (error) {
