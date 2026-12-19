@@ -21,7 +21,8 @@ type Row = {
   readonly updated_at: number;
   readonly updated_by: number;
   readonly agents: Codespaces.Agents;
-  readonly shape: string | null;
+  /** Set with every value (putSecret), so never null. */
+  readonly shape: string;
   readonly sealed_as: string | null;
   readonly selected_count: number;
   readonly selected_agents_count: number;
@@ -44,15 +45,12 @@ const secretOf = (r: Row): Codespaces.SecretVal => ({
   visibility: r.visibility,
   place: placeOf(r.place),
   selectedCount: r.selected_count,
-  // Never a choice for the Remote Control login (codespaces-ops.ts chosenPerAgent): one kept for it applies nowhere.
-  ...(r.name === Codespaces.LOGIN_NAME
-    ? { agents: "all" as const, selectedAgentsCount: 0 }
-    : { agents: r.agents, selectedAgentsCount: r.selected_agents_count }),
+  agents: r.agents,
+  selectedAgentsCount: r.selected_agents_count,
 });
 
-/** A stored shape was made by keyShapeOf as the value was set; none (older rows): the unknown one. */
-function shapeOf(text: string | null): Codespaces.StandInShape {
-  if (text === null) return Codespaces.UNKNOWN_SHAPE;
+/** A stored shape was made by keyShapeOf as the value was set; one that doesn't read says nothing of the key. */
+function shapeOf(text: string): Codespaces.StandInShape {
   const v: unknown = JSON.parse(text);
   const r =
     typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
@@ -92,15 +90,18 @@ const countSecrets = (sql: SqlStorage): number =>
   sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM codespaces_secrets").one()
     .n;
 
+interface NewValue {
+  readonly box: string;
+  readonly shape: Codespaces.StandInShape;
+}
+
 interface Write {
   readonly name: string;
-  /** Undefined: the value is kept. */
-  readonly box: string | undefined;
+  /** A new value: its box, and what a stand-in for it looks like. Undefined: the one kept, with its shape. */
+  readonly value: NewValue | undefined;
   readonly place: KeyPlace.Place | null;
   readonly visibility: Codespaces.Visibility;
   readonly agents: Codespaces.Agents;
-  /** Undefined: kept with the value (only a new value has a new shape). */
-  readonly shape: Codespaces.StandInShape | undefined;
   readonly now: number;
   readonly by: number;
 }
@@ -108,7 +109,7 @@ interface Write {
 /** Insert or update; the caller checked the box is given for a new one. */
 function putSecret(sql: SqlStorage, w: Write): void {
   const place = w.place === null ? null : JSON.stringify(w.place);
-  if (w.box === undefined)
+  if (w.value === undefined)
     sql.exec(
       "UPDATE codespaces_secrets SET place = ?, visibility = ?, agents = ?, updated_at = ?, updated_by = ? WHERE name = ?",
       place,
@@ -126,11 +127,11 @@ function putSecret(sql: SqlStorage, w: Write): void {
          visibility = excluded.visibility, agents = excluded.agents, shape = excluded.shape,
          sealed_as = NULL, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
       w.name,
-      w.box,
+      w.value.box,
       place,
       w.visibility,
       w.agents,
-      w.shape === undefined ? null : JSON.stringify(w.shape),
+      JSON.stringify(w.value.shape),
       w.now,
       w.now,
       w.by,
@@ -254,9 +255,9 @@ function selectForStart(
       // With a place, no box leaves: the value goes only through the key door, asked per use.
       return {
         name: r.name,
-        box: place === null ? r.box : null,
-        place,
-        shape: place === null ? null : shapeOf(r.shape),
+        ...(place === null
+          ? { box: r.box, place, shape: null }
+          : { box: null, place, shape: shapeOf(r.shape) }),
         updatedAt: r.updated_at,
         ...(r.sealed_as === null ? {} : { sealedAs: r.sealed_as }),
       };
@@ -281,7 +282,7 @@ function selectExported(
       box: r.box,
       version: r.version,
       place: placeOf(r.place),
-      shape: r.shape === null ? null : shapeOf(r.shape),
+      shape: shapeOf(r.shape),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       updatedBy: r.updated_by,
@@ -315,7 +316,7 @@ function putRestored(
     s.box,
     s.version,
     s.place === null ? null : JSON.stringify(s.place),
-    s.shape === null ? null : JSON.stringify(s.shape),
+    JSON.stringify(s.shape),
     s.createdAt,
     s.updatedAt,
     s.updatedBy,
