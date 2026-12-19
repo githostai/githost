@@ -173,7 +173,7 @@ function turn(): Promise<number> {
       await instance.alarm();
       return state.storage.sql
         .exec(
-          "SELECT 1 FROM actor_queue WHERE type IN ('reach/withdrawn', 'reach/made-copy', 'reach/limited')",
+          "SELECT 1 FROM actor_queue WHERE type IN ('reach/withdrawn', 'reach/made-copy', 'reach/limited', 'reach/moved')",
         )
         .toArray().length;
     },
@@ -556,6 +556,9 @@ const put = (query: string, on = stub()): Promise<void> =>
     );
   });
 
+/** A path, the owner first (creator-path.ts). */
+const path = (...ids: readonly number[]): string => ids.map(segment).join("");
+
 describe("leaving the organization", () => {
   /** A member, the agent they made, the one that made, and another of theirs. */
   const MEMBER = 7102;
@@ -569,12 +572,14 @@ describe("leaving the organization", () => {
     [BELOW, [THEIRS, MEMBER]],
     [OTHER, [MEMBER]],
   ]);
+  const pathOf = (id: number): string =>
+    path(...[id, ...(chains.get(id) ?? [])].reverse());
   const held = async (id: number, repoId: number): Promise<Reach.Role | null> =>
     (
       (await ok(
         await service("repo", "authorize"),
         "GET",
-        `/reach/role?repoId=${String(repoId)}&accountId=${String(id)}&chain=${(chains.get(id) ?? []).join(",")}&homeId=${String(MEMBER)}`,
+        `/reach/role?repoId=${String(repoId)}&accountId=${String(id)}&chain=${(chains.get(id) ?? []).join(",")}`,
       )) as Answer
     ).role;
 
@@ -585,15 +590,18 @@ describe("leaving the organization", () => {
       `INSERT INTO members (account_id, role) VALUES ${[MEMBER, ...chains.keys()].map((id) => `(${String(id)}, 'member')`).join(", ")}`,
     );
     // The member holds the repository themselves, so it isn't their own role ending that this shows.
-    await put(
-      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES ${[MEMBER, ...chains.keys()].map((id) => `(${String(R1)}, ${String(id)}, 'write', 1)`).join(", ")}`,
-    );
-    await put(
-      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES (${String(R2)}, ${String(MEMBER)}, 'write', 1)`,
-    );
-    await put(
-      `INSERT INTO agent_all (account_id, role, given_at) VALUES ${[...chains.keys()].map((id) => `(${String(id)}, 'write', 1)`).join(", ")}`,
-    );
+    for (const repoId of [R1, R2])
+      await put(
+        `INSERT INTO access (repo_id, account_id, role, given_at) VALUES (${String(repoId)}, ${String(MEMBER)}, 'write', 1)`,
+      );
+    for (const id of chains.keys()) {
+      await put(
+        `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (${String(R1)}, ${String(id)}, 'write', '${pathOf(id)}', 1)`,
+      );
+      await put(
+        `INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (${String(id)}, 'write', '${pathOf(id)}', 1)`,
+      );
+    }
     for (const id of chains.keys())
       for (const repoId of [R1, R2])
         expect(await held(id, repoId)).toBe("write");
@@ -618,7 +626,9 @@ describe("leaving the organization", () => {
     expect(await rows("SELECT 1 FROM agent_all")).toEqual([]);
     expect(await rows("SELECT 1 FROM withdrawals")).toEqual([]);
     // Given again, it's theirs again.
-    await give(BELOW, R1, "write");
+    await put(
+      `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (${String(R1)}, ${String(BELOW)}, 'write', '${pathOf(BELOW)}', ${String(Date.now())})`,
+    );
     expect(await held(BELOW, R1)).toBe("write");
   });
 
@@ -712,10 +722,9 @@ describe("an agent that answers to another now", () => {
         (await ok(
           await service("repo", "authorize"),
           "GET",
-          `/reach/role?repoId=${String(repoId)}&accountId=${String(IT)}&chain=${[TO, PERSON].join(",")}&homeId=${String(PERSON)}`,
+          `/reach/role?repoId=${String(repoId)}&accountId=${String(IT)}&chain=${[TO, PERSON].join(",")}`,
         )) as Answer
       ).role;
-    const path = (...ids: number[]): string => ids.map(segment).join("");
     await ok(await service("auth", "delete"), "DELETE", "/", null, home);
     await ok(
       await service("auth", "construct"),
@@ -753,10 +762,13 @@ describe("an agent that answers to another now", () => {
       },
       home,
     );
-    await runInDurableObject(home, async (instance, state) => {
-      state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
-      await instance.alarm();
-    });
+    await runInDurableObject(
+      home,
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+        await instance.alarm();
+      },
+    );
     expect(
       await rows(
         `SELECT creator_path AS path FROM agent_all WHERE account_id = ${String(IT)}`,
@@ -768,6 +780,49 @@ describe("an agent that answers to another now", () => {
     await drain();
     expect(await held(R1)).toBe(null);
     expect(await held(R2)).toBe("write");
+  });
+});
+
+describe("an agent of another owner's, by its request here", () => {
+  it("that names other makers than its rows do, takes the directory's", async () => {
+    const [FROM, TO, IT, SAME] = [31, 32, 33, 34].map(
+      (n) => 2 ** 40 + 7000 + n,
+    ) as [number, number, number, number];
+    for (const [id, maker] of [
+      [FROM, PERSON],
+      [TO, PERSON],
+      [IT, TO],
+      [SAME, FROM],
+    ] as const)
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?1, ?2, 'a' || ?1, 'a' || ?1, ?3)",
+        )
+        .bind(id, PERSON, maker)
+        .run();
+    for (const id of [IT, SAME])
+      await put(
+        `INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (${String(id)}, 'write', '${path(PERSON, FROM, id)}', 1)`,
+      );
+    // Both name TO: one moved to it, one's word is older than its last move.
+    const authorize = await service("repo", "authorize");
+    for (const id of [IT, SAME])
+      await expect(
+        ok(
+          authorize,
+          "GET",
+          `/reach/role?repoId=${String(R1)}&accountId=${String(id)}&chain=${[TO, PERSON].join(",")}&homeId=${String(PERSON)}`,
+        ),
+      ).rejects.toThrow("no-grant");
+    await drain();
+    expect(
+      await rows(
+        "SELECT creator_path AS path FROM agent_all ORDER BY account_id",
+      ),
+    ).toEqual([
+      { path: path(PERSON, TO, IT) },
+      { path: path(PERSON, FROM, SAME) },
+    ]);
   });
 });
 

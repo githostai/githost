@@ -32,8 +32,9 @@ interface WithdrawnMessage {
 }
 
 /**
- * An agent's creator path, from this Tenant's copy of its tree, else the directory's (one read);
- * null for a person, or for an agent whose makers neither knows (its next request here fills it).
+ * An agent's creator path, from this Tenant's copy of its tree, else the directory's (one read), else
+ * as a row of its here carries it; null for a person, or for an agent whose makers none of them knows
+ * (its next request here fills it).
  */
 async function pathOf(
   context: Tenant.Context,
@@ -48,7 +49,7 @@ async function pathOf(
       MAX_PATH_DEPTH,
     ));
   return held === undefined
-    ? null
+    ? AccessSetSql.pathTo(context.sql, accountId, accountId)
     : creatorPath(held.ownerId, held.chain, accountId, isAgentId);
 }
 
