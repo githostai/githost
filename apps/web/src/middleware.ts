@@ -4,7 +4,6 @@ import { HttpError } from "@githost/lib/http-error";
 import { count as countUnread } from "@githost/repo/inbox";
 import { BUDGET, Budget, serverTiming, timingLine } from "./lib/budget";
 import type { Env } from "./cloudflare";
-import { api } from "./lib/api";
 import {
   addressKey,
   chargeAddress,
@@ -15,8 +14,6 @@ import {
 } from "./lib/services/identity";
 import { services } from "./lib/services/request";
 import { timedEnv } from "./lib/services/timed";
-import { pendingPage } from "./lib/pending-pages";
-import { BOOKMARK_COOKIE, Bookmarks } from "./lib/bookmark";
 import { FLASH_COOKIE, cookieFor, stamped, without } from "./lib/flash";
 import {
   type Kept,
@@ -249,14 +246,6 @@ const handle = async (
   let timedBound: Promise<Env> | undefined;
   const pageEnv = (): Promise<Env> =>
     (timedBound ??= boundEnv().then((e) => timedEnv(e, budget)));
-  // Read-your-writes across a redirect: the browser's bookmark goes on every directory read, and a
-  // render that wrote hands the new one back (lib/bookmark.ts).
-  const bookmarks = new Bookmarks(
-    ctx.cookies.get(BOOKMARK_COOKIE)?.value ?? null,
-  );
-  // The gateway's API, which no served page calls: a page still written against it is pending
-  // (lib/pending-pages.ts) and answered below as not found.
-  ctx.locals.api = api(session, budget, bookmarks);
   ctx.locals.me = null;
   ctx.locals.unread = null;
   const path = ctx.url.pathname;
@@ -323,7 +312,6 @@ const handle = async (
       rid,
       budget,
       address: { key: addressKey(ip), over },
-      bookmark: bookmarks.header(),
       // A fresh seal for the same cookie, when a grant refusal asks for one (lib/grant.ts).
       reverify: async () => {
         if (credential === null) return null;
@@ -470,18 +458,11 @@ const handle = async (
     writing.another = true;
     return new Response(null, { status: 409 });
   }
-  // A page still written against the gateway's API isn't served yet (lib/pending-pages.ts). A
-  // stranger at / gets the front page (below), which is its own route.
+  // A stranger at / gets the front page (below), which is its own route.
   const strangerAtRoot =
     ctx.locals.me === null &&
     path === "/" &&
     (ctx.request.method === "GET" || ctx.request.method === "HEAD");
-  if (!strangerAtRoot && pendingPage(ctx.routePattern)) {
-    const res = await status("/404");
-    // Which page isn't ported yet, for whoever is looking (and ui.test.ts, which skips it).
-    res.headers.set("x-githost-pending", ctx.routePattern);
-    return res;
-  }
   // A page asked for with a session that just ended: sign in again, whatever the page.
   const endedPage =
     ended &&
@@ -505,7 +486,7 @@ const handle = async (
   // A truly anonymous GET of a repository's page may be served from, and fill, the edge cache:
   // keyed by the URL alone, so only requests whose render depends on nothing but the URL may touch
   // it. That means no Authorization and no Cookie header but the zone's, not just no session: a render can
-  // read any cookie it's sent (the read-your-writes bookmark does today), and the next cookie
+  // read any cookie it's sent, and the next cookie
   // someone adds that changes a page must not carry one visitor's page to another through here.
   // Projects are never kept: one just made private stops showing with the next request.
   const cacheable =
@@ -681,8 +662,6 @@ const handle = async (
   // Nor a cached render: the default entry signs it as it passes it on.
   const res =
     ctx.isPrerendered || rendering ? rendered : await signImages(rendered);
-  const set = download ? null : bookmarks.cookie(ctx.url.protocol === "https:");
-  if (set !== null) res.headers.append("set-cookie", set);
   // A redirect carrying a form's outcome stamps it, so the page after may show it (lib/flash.ts).
   const flashed =
     res.status >= 300 && res.status < 400
@@ -820,7 +799,7 @@ async function keepingWords(
       headers: { cookie: ctx.request.headers.get("cookie") ?? "" },
     }),
   );
-  // What the save's own answer set (the read-your-writes bookmark) still goes to the browser.
+  // What the save's own answer set still goes to the browser.
   for (const c of res?.headers.getSetCookie() ?? [])
     page.headers.append("set-cookie", c);
   page.headers.set(

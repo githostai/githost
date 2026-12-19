@@ -79,7 +79,9 @@ export async function run(t: Helpers): Promise<void> {
       eq(refused.status, 403, `a person's fine-grained link: ${refused.text}`);
       // The API's own words: auth's ("Only a person's own full personal token…") would mean it was asked.
       expect(
-        refused.text.includes("fine-grained tokens can't change accounts"),
+        refused.text.includes(
+          "this token can't change accounts or organizations",
+        ),
         `refused past the API: ${refused.text}`,
       );
     },

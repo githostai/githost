@@ -17,15 +17,16 @@
 /** githost.ai's floor: a commit every deployed commit must contain, and why it's there. */
 export const ROLLBACK_FLOOR = {
   /** The newest commit carrying a migration that githost.ai has applied and older code can't live with. */
-  commit: "9fc2c64a57c2e87151b775136aa97d92a5b31cb2",
+  commit: "8d25f8a91b4a506d30d3580e9036f38af3036ce7",
   /** The migrations that made it the floor. */
   migrations: [
-    "packages/lib/migrations/actor/0003-coalesced.sql",
-    "packages/directory/migrations/directory/0015-agent-ids-int.sql",
+    "apps/repo/migrations/decisions-gone/0001-dropped.sql",
+    "apps/repo/migrations/merge-decisions/0001-dropped.sql",
+    "apps/repo/migrations/pulls-decisions/0001-dropped.sql",
   ],
   /** Who moved it here, and when. */
   moved:
-    "floor-queue, 2026-12-18: live on githost.ai since about 11:00 PM PT on 2026-12-18 (85d5f77732); it rebuilds every object's actor queue (one row per message, no claimedAt), and code before it reads claimedAt on every signed-in request: tried on test data, going back answered every write 503 and signed nobody in",
+    "live-ops, 2026-12-19: live on githost.ai since 12:47 PM PT; it drops tables and columns that code before it reads",
   /**
    * What code from after the floor shows wrongly on data newer code has changed, with nothing lost: no
    * reason to refuse a deploy, but worth knowing before going back.
