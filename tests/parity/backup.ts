@@ -290,7 +290,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1393",
       check:
         "PUT /api/admin/accounts/:login/grant (an agent's grant, by repository name) is for administrators only, and never a fine-grained token's (403).",
-      system: "apps/api/src/admin/admin-accounts.ts:401",
+      system: "apps/api/src/admin/admin-accounts.ts:373",
       anchor: "const { caller, req } = await siteAdmin(call);",
       status: "different",
       how: "api's PUT /api/admin/accounts/:login/grant (admin/admin-accounts.ts) asks auth's site-admin (403) after adminCaller refuses an agent, a connector or a fine-grained token (403), as main. It takes main's grant shape (422 with main's words), resolves its repositories by name on the directory's primary (422 for one not here), and the agent's Account sets it on PUT /grant with S(api, admin) only: once, while it has the restore's empty grant (409 after); unlike main, the creator's grant doesn't bound it (githost#105: grants don't nest) (test/admin.test.ts, auth test/workerd/agents.test.ts).",
@@ -302,7 +302,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1275",
       check:
         "POST /api/principals (a restore's people and agents) is for administrators only (403); kind is agent or user (400); the name within 100 characters.",
-      system: "apps/api/src/rest/legacy-accounts-ops.ts:317",
+      system: "apps/api/src/rest/legacy-accounts-ops.ts:322",
       anchor: "const { caller, req } = await siteAdmin(call);",
       status: "different",
       how: "api's POST /api/principals (rest/legacy-accounts-ops.ts) asks auth's site-admin first (403), refusing an agent, a connector or a fine-grained token on sight, stricter than main; kind is agent or user (400) and the name within 100 (400). A person: auth's POST /service/accounts with the bio, their Account's PUT /site-admin for admin, and token null with a pointer to the one-time sign-in link, where main answered their first token: only the person makes a full token of theirs. An agent: `owner/name` under an owner here (422), made at the owner's Account by POST /agents/restore, which accepts only S(api, admin): main's restoreTree, its creator by login (the owner, a person for an organization's, or another of the owner's agents, whose chain the owner's list gives), failing closed to the empty grant for an unresolved creator, a grant to come or \"empty\", until a site administrator sets it once (B-22). Different: an agent is always owner/name (main also made the acceptance interface's unscoped ones, which POST /acceptance/agents makes now); an organization's agent with no creator has the organization as its root, where main's had none; taken is 409 as main (test/legacy-accounts.test.ts, auth test/workerd/agents.test.ts).",
@@ -314,7 +314,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1445",
       check:
         "DELETE /api/principals/:name/token (revoke an account and the agents it made; backup.ts restores a revoked account with it) is for administrators only (403). Main's POST on the same path (rotation: administrators or the principal itself, never a fine-grained token) is no longer called by backup.ts, which restores with `token: false`.",
-      system: "apps/api/src/admin/admin-accounts.ts:200",
+      system: "apps/api/src/admin/admin-accounts.ts:174",
       anchor: "const { caller } = await siteAdmin(call);",
       status: "different",
       how: "api's DELETE /api/principals/:name/token (a person's login, or an agent's `owner%2Fname`) asks auth's site-admin first (403), since the Account's own POST /revoke also admits an agent's owner; then the account from the directory's primary (404) and its Account's POST /revoke on the caller's seal, which asks the caller's Account again and marks the revoke an administrator's (only one undoes it) before the saga revokes the agents below. Stronger than main: an agent, a connector or a fine-grained token is refused on sight (adminCaller). One edge is weaker: an administrator who is also the agent's person owner revokes it at the owner's rank, so the owner (themselves) can undo it. Main's POST rotation isn't served here; GitHub's token route (POST /api/v3/admin/users/:u/authorizations) makes a person's token in its place, for themselves, on their own session (test/principals.test.ts).",
