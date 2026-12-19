@@ -404,6 +404,66 @@ describe("usage", () => {
     });
   });
 
+  it("holds no room for a push whose bytes are counted, until it would pass 80%", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      const reserve = (bytes: number, counted: boolean): string =>
+        UsageOps.reserve(
+          sql,
+          { repoId: 1, bytes, use: "push", counted },
+          [],
+          NOW,
+        ).reservationId;
+      const before = totalChanges(sql);
+      expect(reserve(1_000, true)).toBe("");
+      expect(totalChanges(sql)).toBe(before);
+      // A wiki's push isn't counted: the Tenant hears no facts from it, so it's held and settled.
+      expect(reserve(1_000, false)).toMatch(ID);
+      expect(reserve(0.8 * GB, true)).toMatch(ID);
+    });
+  });
+
+  it("adds only what's new in a repository's count of pushed bytes, beside what's settled", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      const bytes = (): number => UsageOps.usage(sql, NOW).usage.storageBytes;
+      const before = totalChanges(sql);
+      expect(UsageOps.heard(sql, 1, 0)).toBeNull();
+      expect(totalChanges(sql)).toBe(before);
+      UsageOps.heard(sql, 1, 500);
+      UsageOps.heard(sql, 1, 500);
+      expect(bytes()).toBe(500);
+      // One that was held is settled, once however often it's sent, and isn't in the count.
+      const { reservationId } = UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: 300, use: "push" },
+        [],
+        NOW,
+      );
+      for (let i = 0; i < 2; i++)
+        UsageOps.settle(
+          sql,
+          { repoId: 1, id: "held", reservationId, bytes: 300 },
+          NOW,
+        );
+      UsageOps.heard(sql, 1, 600);
+      expect(bytes()).toBe(900);
+      expect(UsageOps.largestRepos(sql)).toMatchObject([
+        { repoId: 1, bytes: 900 },
+      ]);
+      // A Repo taken back to an earlier copy counts on from there.
+      UsageOps.heard(sql, 1, 200);
+      expect(bytes()).toBe(900);
+      UsageOps.heard(sql, 1, 250);
+      expect(bytes()).toBe(950);
+      // The crossing of 80% is told once.
+      expect(UsageOps.heard(sql, 1, 250 + 0.8 * GB)).toMatchObject({
+        level: 80,
+      });
+      expect(UsageOps.heard(sql, 1, 260 + 0.8 * GB)).toBeNull();
+    });
+  });
+
   it("counts repositories at create, refusing at the limit", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);

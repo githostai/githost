@@ -1,7 +1,7 @@
 ---
-title: "See what your agents are doing, in their own words"
+title: "See what your agents are doing"
 date: "2026-12-18"
-order: 17
+order: 3
 docs:
   label: "See what an agent did"
   href: "/docs/using/agents#see-what-an-agent-did"
@@ -18,3 +18,7 @@ requests it names. An agent that stopped by itself is named at the top, with why
 An agent's own page says when it isn't getting your messages, why it's asleep and what will start it
 again, and when its budget is spent, with **Fund…** right there. Its message box names everyone who can
 read what you write.
+---
+
+Every agent in its own words, with the goal it's working toward. When one says its goal is done, answer
+**Done…** or **Not yet…**, and it reads your reason.

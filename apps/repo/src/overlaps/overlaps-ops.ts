@@ -49,6 +49,7 @@ import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
+import * as PullsChecks from "../pulls/pulls-checks.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Refs from "../refs/refs.ts";
 import { isEnded, ZERO_OID } from "../refs/refs.ts";
@@ -69,11 +70,9 @@ interface Tally {
   readonly found: readonly Overlaps.Found[];
   /** Overlapping branches found past LISTED. */
   readonly more: number;
-  /** Other branches' rows compared so far. */
-  readonly compared: number;
 }
 
-const EMPTY: Tally = { found: [], more: 0, compared: 0 };
+const EMPTY: Tally = { found: [], more: 0 };
 
 /** The overlaps/check message: pull request `number`'s check, from rows after ref `after`. */
 interface CheckMessage {
@@ -136,10 +135,9 @@ function tallied(
 ): Tally {
   const mine = new Set(me.paths);
   const found = [...tally.found];
-  let { more, compared } = tally;
+  let { more } = tally;
   for (const other of page) {
     if (other.ref === me.ref) continue;
-    compared++;
     if (oneLine(me, other)) continue;
     const both = other.paths.filter((p) => mine.has(p));
     if (both.length === 0) continue;
@@ -152,7 +150,7 @@ function tallied(
       });
     else more++;
   }
-  return { found, more, compared };
+  return { found, more };
 }
 
 const code = (p: string): string => "`" + p.replaceAll("`", "'") + "`";
@@ -180,10 +178,9 @@ function outputOf(
       `This pull request changes more than ${String(Overlaps.CAP_PATHS)} files; only the first ` +
         `${String(Overlaps.CAP_PATHS)} by path are compared.`,
     );
+  // Not how many: a branch pushed elsewhere would rewrite every check for a number.
   const compared =
-    `Compared with ${String(tally.compared)} other open ` +
-    (tally.compared === 1 ? "branch" : "branches") +
-    ", each against its own base.";
+    "Compared with every other open branch, each against its own base.";
   if (tally.found.length === 0)
     return {
       title: "No other open branch changes these files",
@@ -264,7 +261,9 @@ function requestCheck(
 
 /**
  * Write pull request `number`'s check run at `me`'s head: githost[bot]'s `overlaps`, completed and
- * neutral. Updates the one it made there already, and writes nothing when the words are the same
+ * neutral. Made only when there's something to say, or the base's rule requires it by name and
+ * would wait: a push that overlaps nothing writes none.
+ * Updates the one it made there already, and writes nothing when the words are the same
  * (rule 3); records checks.completed when it writes. Then re-checks the pull requests that joined or
  * left its list.
  */
@@ -300,27 +299,34 @@ function finish(
       ? before
       : undefined;
   let written: Ci.CheckVal | undefined;
-  if (ours === undefined)
-    written = CiSql.insertCheck(
-      sql,
-      repoId,
-      {
-        kind: "check",
-        headOid: me.headOid,
-        headBranch: branchOf(me.ref),
-        name: Overlaps.CHECK_NAME,
-        creator: GITHOST,
-        status: "completed",
-        conclusion: "neutral",
-        detailsUrl: null,
-        externalId: null,
-        startedAt: now,
-        completedAt: now,
-        output,
-      },
-      now,
-    );
-  else if (
+  if (ours === undefined) {
+    if (
+      tally.found.length > 0 ||
+      me.wide !== null ||
+      PullsChecks.requiredContexts(sql, me.baseRef).includes(
+        Overlaps.CHECK_NAME,
+      )
+    )
+      written = CiSql.insertCheck(
+        sql,
+        repoId,
+        {
+          kind: "check",
+          headOid: me.headOid,
+          headBranch: branchOf(me.ref),
+          name: Overlaps.CHECK_NAME,
+          creator: GITHOST,
+          status: "completed",
+          conclusion: "neutral",
+          detailsUrl: null,
+          externalId: null,
+          startedAt: now,
+          completedAt: now,
+          output,
+        },
+        now,
+      );
+  } else if (
     ours.output.title !== output.title ||
     ours.output.summary !== output.summary ||
     ours.conclusion !== "neutral"
@@ -1094,7 +1100,7 @@ function pushLines(
   if (recent.older)
     lines.push(
       `overlaps: compared with the ${String(Overlaps.PAGE)} most recently pushed open branches; ` +
-        "a pull request's overlaps check compares every one",
+        "a pull request's overlaps check compares every one, and is there when it finds any",
     );
   const first = found[0]?.row;
   if (first === undefined) return { lines, link: null };
@@ -1236,7 +1242,8 @@ function pullsStep(
   const { sql, storage } = access.context;
   storage.transactionSync(() => {
     const page = MergeSql.selectOpenAfter(sql, after, Overlaps.SWEEP_PAGE);
-    for (const { number } of page) MergeOps.requestCompute(access, number, now);
+    for (const { number } of page)
+      MergeOps.requestCompute(access, number, now, true);
     const last = page.at(-1);
     if (page.length === Overlaps.SWEEP_PAGE && last !== undefined)
       QueueSql.enqueue(
