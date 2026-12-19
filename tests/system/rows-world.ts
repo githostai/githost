@@ -391,6 +391,12 @@ export async function startWorld(): Promise<World> {
     };
     const lead = await started("lead");
     const worker = await started("worker");
+    // The lead has a goal, for what a turn's end costs: it never takes deliveries, so the goal's own waits.
+    await tool({ name: PERSON, token: person }, "set_goal", {
+      agent: lead.name,
+      goal: { text: "Open the shop" },
+    });
+    let rested = 0;
     let turn = 0;
     let filesBranch = false;
     let transcriptAt = 0;
@@ -557,6 +563,19 @@ export async function startWorld(): Promise<World> {
           const id = field(took, "delivery", "id");
           if (id !== undefined && id !== null)
             await tool(worker, "ack_delivery", { id });
+        },
+      },
+      {
+        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time.
+        name: "a turn's end, the agent resting with its goal unmet",
+        rows: { read: 50, written: 1 },
+        act: async () => {
+          const end = await tool(lead, "turn_end", {});
+          await tool(lead, "turn_rest", {
+            version: field(end, "goal", "version"),
+            as: "waiting",
+            on: [rested++ % 2 === 0 ? "review" : "check"],
+          });
         },
       },
       {

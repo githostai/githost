@@ -49,7 +49,7 @@ async function postTurn(
   request: Request,
 ): Promise<Response> {
   const body = GoalOps.parseTurnBody(await AccountOps.readJson(request));
-  return AccountOps.json(GoalOps.turn(access, body, Date.now()));
+  return AccountOps.json(GoalOps.turn(access, body));
 }
 
 /** POST /goal/rest. */
