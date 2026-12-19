@@ -134,8 +134,7 @@ function goalOf(v: unknown): Goal | undefined {
   if (v.repo === undefined && isText(v.text)) return { text: v.text };
   if (!isText(v.repo)) return contract("goal must name a repo, or say words");
   if (isInt(v.number)) return { repo: v.repo, number: v.number, ...words };
-  if (isText(v.path)) return { repo: v.repo, path: v.path, ...words };
-  return contract("goal must carry a number or a path");
+  return contract("goal must carry a number");
 }
 
 function reposOf(

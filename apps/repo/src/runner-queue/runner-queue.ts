@@ -92,16 +92,11 @@ const JOB_KINDS = [
 ] as const;
 type JobKind = (typeof JOB_KINDS)[number];
 
-/** A goal: an issue (a number in a repository), an issue file (a path in one), or words alone; either of the first two may carry words too. */
+/** A goal: an issue (a number in a repository), which may carry words too, or words alone. */
 type Goal =
   | {
       readonly repo: string;
       readonly number: number;
-      readonly text?: string | undefined;
-    }
-  | {
-      readonly repo: string;
-      readonly path: string;
       readonly text?: string | undefined;
     }
   | { readonly text: string };

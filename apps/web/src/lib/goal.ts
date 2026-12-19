@@ -1,11 +1,10 @@
-// A goal as the pages show it and a form takes it: an issue, an issue file, or words, an issue's or
-// file's with words too (product-head, 2026-12-16: goals can be plain text). Pure, with no imports, so
+// A goal as the pages show it and a form takes it: an issue or words, an issue's
+// with words too (product-head, 2026-12-16: goals can be plain text). Pure, with no imports, so
 // a test reads it as it is; sessions.ts re-exports it with goalHref, which needs the pages' paths.
 
-/** A goal: an issue (a number in a repository), an issue file (a path in one), or words; an issue's or file's may carry words too. */
+/** A goal: an issue (a number in a repository), which may carry words too, or words. */
 export type Goal =
   | { repo: string; number: number; text?: string | undefined }
-  | { repo: string; path: string; text?: string | undefined }
   | { text: string };
 
 /**
@@ -20,22 +19,18 @@ export function goalWords(g: Goal): string {
   const repo = g.repo.startsWith("acceptance/")
     ? g.repo.slice("acceptance/".length)
     : g.repo;
-  return "number" in g
-    ? `${repo}#${g.number}`
-    : `${repo}: ${g.path.split("/").at(-1) ?? g.path}`;
+  return `${repo}#${g.number}`;
 }
 
 /**
- * A goal as auth keys its spend (goalKey): `owner/repo#12`, `owner/repo:path`, or its words in double
+ * A goal as auth keys its spend (goalKey): `owner/repo#12`, or its words in double
  * quotes; undefined if none of these.
  */
 export function goalOfKey(key: string): Goal | undefined {
   const w = /^"(.+)"$/s.exec(key);
   if (w !== null) return { text: w[1]! };
   const n = /^([^/\s#:]+\/[^/\s#:]+)#(\d+)$/.exec(key);
-  if (n !== null) return { repo: n[1]!, number: Number(n[2]) };
-  const p = /^([^/\s#:]+\/[^/\s#:]+):(.+)$/.exec(key);
-  return p === null ? undefined : { repo: p[1]!, path: p[2]! };
+  return n === null ? undefined : { repo: n[1]!, number: Number(n[2]) };
 }
 
 /**
@@ -64,6 +59,6 @@ export const GOAL_TEXT_MAX = 2_000;
 export const goalInput = (g: Goal | null) => {
   if (g === null) return "";
   if (!("repo" in g)) return g.text;
-  const ref = "number" in g ? `${g.repo}#${g.number}` : `${g.repo}/${g.path}`;
+  const ref = `${g.repo}#${g.number}`;
   return g.text === undefined ? ref : `${ref}: ${g.text}`;
 };

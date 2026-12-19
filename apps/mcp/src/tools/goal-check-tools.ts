@@ -43,10 +43,9 @@ function notAnAgent(ctx: ToolContext): boolean {
 
 /** Where to read the goal: its issue's page, or "" for a goal in words. */
 function urlOf(ctx: ToolContext, issue: Goal.Issue | null): string {
-  if (issue === null) return "";
-  return "number" in issue
-    ? ctx.links + "/" + issue.repository + "/issues/" + String(issue.number)
-    : ctx.links + "/" + issue.repository + "/blob/HEAD/" + issue.path;
+  return issue === null
+    ? ""
+    : ctx.links + "/" + issue.repository + "/issues/" + String(issue.number);
 }
 
 const turnEnd: Tool = {

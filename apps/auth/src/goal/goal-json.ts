@@ -26,10 +26,10 @@ const str = (value: unknown, what: string): string => {
 function issueOf(value: unknown): Goal.Issue | null {
   if (value === null) return null;
   if (!isRecord(value)) throw malformed("issue");
-  const repository = str(value.repository, "issue");
-  return value.path === undefined
-    ? { repository, number: int(value.number, "issue") }
-    : { repository, path: str(value.path, "issue") };
+  return {
+    repository: str(value.repository, "issue"),
+    number: int(value.number, "issue"),
+  };
 }
 
 function evidenceOf(value: unknown): Goal.Evidence[] {

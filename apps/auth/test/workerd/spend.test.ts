@@ -551,7 +551,7 @@ describe("usage", () => {
     await report([turn("t1", 1, 1)]); // 20, before it had a goal
     expect(await goal({ repo: "mona/notes", number: 7 })).toBe(1);
     await report([turn("t2", 2, 3), turn("t3", 3, 2)]); // 60 + 40
-    await goal({ repo: "mona/notes", path: "issues/plan.md" });
+    await goal({ repo: "mona/notes", number: 8 });
     await report([turn("t4", 4, 1)]); // 20
     await report([turn("t4", 4, 1)]); // a retry counts once
     const top = await call(
@@ -670,9 +670,9 @@ describe("usage", () => {
     );
     await tell("mona/notes#7");
     // A repository that isn't there: the same.
-    await goal({ repo: "mona/gone", path: "issues/x.md" });
+    await goal({ repo: "mona/gone", number: 9 });
     await report([turn("t4", 4, 1)]);
-    await tell("mona/gone:issues/x.md");
+    await tell("mona/gone#9");
     const goals = await call(
       ACCOUNTS.agent,
       await seal("person"),
@@ -688,7 +688,7 @@ describe("usage", () => {
         expect.objectContaining({ goal: "mona/notes#7", microUsd: 100 }),
         expect.objectContaining({ goal: '"tidy the docs"', microUsd: 20 }),
         expect.objectContaining({
-          goal: "mona/gone:issues/x.md",
+          goal: "mona/gone#9",
           microUsd: 20,
         }),
       ]) as unknown,

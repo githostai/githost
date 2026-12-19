@@ -4,7 +4,7 @@
 // issue sidebar, shown only to whoever may read the agent's budget. And that the budget was used up,
 // for the repository's hooks.
 //
-// - Only a goal that names an issue or issue file goes (goalKey `owner/name#12` or `owner/name:path`);
+// - Only a goal that names an issue goes (goalKey `owner/name#12`);
 //   words alone and "not said" stay here.
 // - The message is the goal and the agent, and runs Ledger.SPEND_EVERY_MS after the first spend it
 //   covers: the spends while it waits join it and write nothing (QueueSql.ensure). It sends the sum as it
@@ -30,7 +30,7 @@ import { signService } from "../sign.ts";
 /** usage/goal: tell this goal's repository what an agent has spent on it from this budget so far. */
 interface UsageGoalMessage {
   readonly type: "usage/goal";
-  /** goalKey: `owner/name#12` or `owner/name:path`. */
+  /** goalKey: `owner/name#12`. */
   readonly goal: string;
   readonly agentId: number;
   /** The agent's chain, its maker first. */
