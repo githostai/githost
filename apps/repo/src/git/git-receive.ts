@@ -23,6 +23,7 @@
 //
 // Interleaving: start awaits the Tenant twice. Requests run meanwhile; nothing here is read across
 // those awaits except the live packs and HEAD, read after the last one.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type {
@@ -1217,7 +1218,7 @@ const keepsWorkflows = (u: Refs.Command): boolean =>
  * a branch, a tag or a merged pull request still shows: nothing is taken back there.
  */
 function keptLinks(
-  sql: Repo.ContextAccess["context"]["sql"],
+  sql: SqlStorage,
   applied: readonly Refs.Command[],
   now: number,
 ): { text: string; path: string; root?: true }[] {
