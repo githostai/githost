@@ -9,8 +9,8 @@
 //     OIDC_…. A provider is on when both of its keys are there. Stripe's two secrets go here too
 //     (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET): auth is the Worker that bills, and like the
 //     providers' they come from the operator's own registration, never made by `pnpm selfhost`.
-//   - githost-gateway.<env>.env: the keys `pnpm selfhost` makes for the gateway (AUTH_SECRET,
-//     VAPID_KEYS and the rest), written before the deploy that uploads them.
+//   - githost-system.<env>.env: the instance's keys (config/keys.ts) and its own values, which
+//     `pnpm selfhost` makes and writes before the deploy that uploads them.
 // A README in the folder says what each file is and what reads it; `pnpm selfhost` refreshes it.
 //
 // Nothing here prints a value. Node built-ins only.
@@ -182,9 +182,9 @@ const KNOWN: { match: RegExp; what: string; readBy: string }[] = [
       "`pnpm selfhost --env <env>`, which sets them as the auth Worker's secrets. dev: local runs.",
   },
   {
-    match: /^githost-gateway\.(dev|staging|prod)\.env$/,
-    what: "The gateway's keys, made by `pnpm selfhost`, and HOST, the hostname this environment belongs to: INTERNAL_SECRET, AUTH_SECRET, JOB_TOKEN_KEYS, VAPID_KEYS, and ADMIN_CLAIM and ACCEPTANCE_TOKEN when issued. AUTH_SECRET signs every session and VAPID_KEYS is what push subscriptions were made with: lose them and every session or subscription goes too.",
-    readBy: "`pnpm selfhost`, which uploads them to the gateway Worker.",
+    match: /^githost-system\.(staging|prod)\.env$/,
+    what: "The instance's keys, made by `pnpm selfhost`, HOST, the hostname they belong to, R2's credentials, and ADMIN_CLAIM and ACCEPTANCE_TOKEN when issued. Lose them and every session, saved secret and push subscription made with them goes too.",
+    readBy: "`pnpm selfhost`, which sets them as the Workers' secrets.",
   },
   {
     match: /^githost-[a-z]+\.(dev|staging|prod)\.env$/,

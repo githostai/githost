@@ -331,16 +331,6 @@ function isDraft(ev: Events.Val): boolean {
   );
 }
 
-/**
- * What a hook's limits are counted over past this event: all of one commit's builds, or all that one
- * push did to issue files (record-events.ts); null: this event alone.
- */
-function causeOf(ev: Events.Val, about: About): string | null {
-  if (about.build !== null) return `build:${about.build}`;
-  const { push } = ev.payload;
-  return typeof push === "string" ? `push:${push}` : null;
-}
-
 /** pushhooks/event: never lets a throw out. */
 async function receiveEvent(
   access: Repo.ContextAccess,
@@ -478,9 +468,6 @@ async function receiveEvent(
       runs.map((r) => ({ ...of, ...r, bundle })),
       now,
     );
-    const tally = PushHooksEffects.tallyOf(
-      about === null ? null : causeOf(e.ev, about),
-    );
     for (const [i, r] of runs.entries()) {
       const run = seqs[i];
       if (run === undefined || about === null) continue;
@@ -505,9 +492,8 @@ async function receiveEvent(
                 subject: { type: "ref", id: of.ref },
                 by: { accountId: e.by.accountId, login: sender },
               },
-              // A push, or an issue file's change someone pushed: it came in a commit, whose author
-              // line names anyone. One githost committed for an API or MCP act is theirs alone.
-              brought: moved !== null || e.ev.payload["pushed"] === true,
+              // A push: it came in commits, whose author lines name anyone.
+              brought: moved !== null,
             },
             landing,
             now,
@@ -526,7 +512,7 @@ async function receiveEvent(
           landing,
           by: m.act,
         },
-        tally,
+        about.build,
         now,
       );
     }

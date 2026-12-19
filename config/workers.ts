@@ -230,9 +230,8 @@ export const WORKERS: readonly WorkerSpec[] = [
       "JobDomain",
       "ContainerDomain",
       "BackupDomain",
+      "RestoreDomain",
     ],
-    // One runner for each dispatch, before every job had its own (JobDomain).
-    deletes: ["RunnerDomain"],
     // A scheduled backup names the commit it was taken on (backup-domain.ts).
     version: true,
     // api: the Containers that act for the instance (a scheduled backup, a restore) call it through

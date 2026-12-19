@@ -269,7 +269,6 @@ async function decideCounted(
             acked: b.events.at(-1)?.seq ?? 0,
             refused: [],
           }),
-          linkStatuses: async () => [],
           removeStatus: () => Promise.resolve(),
           audit: () => Promise.resolve(),
           unlist: async () => {},
@@ -284,6 +283,7 @@ async function decideCounted(
         directory: {
           claimWiki: () => Promise.reject(new Error("unused")),
           settle: () => Promise.reject(new Error("unused")),
+          liveRepos: async (ids: readonly number[]) => new Set(ids),
           wikiOf: async () => null,
           markDeleted: async () => {},
           restore: async () => {},
@@ -1691,7 +1691,6 @@ describe("can: path grants", () => {
               acked: b.events.at(-1)?.seq ?? 0,
               refused: [],
             }),
-            linkStatuses: async () => [],
             removeStatus: () => Promise.resolve(),
             audit: () => Promise.resolve(),
             unlist: async () => {},
@@ -1706,6 +1705,7 @@ describe("can: path grants", () => {
           directory: {
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
+            liveRepos: async (ids: readonly number[]) => new Set(ids),
             wikiOf: async () => null,
             markDeleted: async () => {},
             restore: async () => {},

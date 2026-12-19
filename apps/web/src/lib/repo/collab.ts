@@ -117,6 +117,8 @@ export async function peopleAndNames(
   named: Named;
   /** Whether an id is an agent whose credentials are revoked: it can do nothing until it's restored. */
   revoked: (id: number) => boolean;
+  /** Whether an id is a person whose account is revoked: they can't sign in, and it can't be undone. */
+  personRevoked: (id: number) => boolean;
 }> {
   const unique = [...new Set(ids)].slice(0, PEOPLE_NAMED);
   const key = (n: string) => n.replace(/^@/, "").toLowerCase();
@@ -142,6 +144,7 @@ export async function peopleAndNames(
       who: (id) => userOf({ accounts: new Map(), agents: new Map() }, id),
       named,
       revoked: () => false,
+      personRevoked: () => false,
     };
   const chunks = <T>(xs: T[]): T[][] =>
     Array.from({ length: Math.ceil(xs.length / MAX_LOOKUP) }, (_, i) =>
@@ -185,6 +188,7 @@ export async function peopleAndNames(
   const accounts = new Map<number, NamedAccount>();
   const agents = new Map<number, NamedAgent>();
   const revoked = new Set<number>();
+  const people = new Set<number>();
   // An agents query's rows carry their owner; an accounts query's don't.
   for (const x of rows.flat())
     if ("owner_id" in x) {
@@ -195,7 +199,10 @@ export async function peopleAndNames(
         placeholder: x.placeholder === 1,
       });
       if (x.revoked === 1) revoked.add(x.id);
-    } else accounts.set(x.id, { login: x.login, type: x.type });
+    } else {
+      accounts.set(x.id, { login: x.login, type: x.type });
+      if (x.type === "User" && x.revoked === 1) people.add(x.id);
+    }
   for (const n of bare.filter((b) => !accountsNamed.has(b))) {
     const here = new Set(
       [...agents.values()]
@@ -211,6 +218,7 @@ export async function peopleAndNames(
     who: (id) => userOf(known, id),
     named,
     revoked: (id) => revoked.has(id),
+    personRevoked: (id) => people.has(id),
   };
 }
 
@@ -261,8 +269,8 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null): string | null =>
   ms === null ? null : iso(ms);
 /**
- * When an issue or comment was written, or null where nobody knows yet: an issue file whose adding
- * commit the record hasn't found (its time is 0), shown as nothing rather than as 1970.
+ * When an issue or comment was written, or null where nobody knows: an import githost couldn't
+ * date (its time is 0), shown as nothing rather than as 1970.
  */
 const writtenAt = (ms: number): string | null => (ms === 0 ? null : iso(ms));
 
@@ -473,22 +481,17 @@ export function pullOf(
 }
 
 /**
- * Who opened an issue, as a row names them. Credited to nobody (an issue file's author with no
- * account here, or an import githost couldn't tie to one), it's the name its commit wrote, unlinked,
- * never the account id 0.
+ * Who opened an issue, as a row names them. Credited to nobody (an import githost couldn't tie to an
+ * account), it's the name its commit wrote, unlinked, never the account id 0.
  */
 function openerOf(i: Issues.Val, who: People): Subject["author"] {
   if (i.author.accountId === NOBODY) {
-    const named =
-      i.file?.author ??
-      i.importedFrom?.identity.replace(/\s*<[^>]*>$/, "") ??
-      null;
+    const named = i.importedFrom?.identity.replace(/\s*<[^>]*>$/, "") ?? null;
     return {
       login: null,
       name: named ?? "ghost",
       kind: null,
       pushed_by: null,
-      ...claimOf(i.file?.claimed, null),
     };
   }
   const author = who(i.author.accountId);
@@ -497,25 +500,11 @@ function openerOf(i: Issues.Val, who: People): Subject["author"] {
     name: author.login,
     kind: author.type === "Bot" ? "agent" : "user",
     pushed_by: null,
-    ...claimOf(i.file?.claimed, author.login),
   };
 }
 
 /**
- * The name a file's commit gives, where it's someone other than who pushed it (`login`): a claim,
- * said as one. A name that's the pusher's own login says nothing more, so it isn't one.
- */
-export const claimOf = (
-  name: string | undefined,
-  login: string | null,
-): { claimed?: string } =>
-  name === undefined || name.trim().toLowerCase() === login?.toLowerCase()
-    ? {}
-    : { claimed: name };
-
-/**
- * An issue as a row of the Issues list (the gateway's conversations subject): a database issue, or,
- * from the list's `files` read, an issue file, under the number it's reached by either way.
+ * An issue as a row of the Issues list (the gateway's conversations subject).
  */
 export function subjectOf(i: Issues.Val, who: People): Subject {
   return {
@@ -524,13 +513,9 @@ export function subjectOf(i: Issues.Val, who: People): Subject {
     diverged: false,
     title: i.title,
     state: i.state,
-    // An issue file's board column, as its front matter says it.
-    column: i.file?.column ?? null,
+    column: null,
     rank: null,
-    // A file's assignees as its front matter writes them, so one with no account here still shows.
-    assignees:
-      i.file?.assignees.map((a) => a.replace(/^@/, "")) ??
-      i.assignees.map((id) => who(id).login),
+    assignees: i.assignees.map((id) => who(id).login),
     labels: i.labels.map((l) => l.name),
     author: openerOf(i, who),
     created: writtenAt(i.createdAt),
@@ -900,7 +885,7 @@ export function eventOf(
     case "issue_type_removed":
       return { ...base, issue_type: { name: d.typeName, from: d.fromName } };
     case "moved_columns_in_project":
-      // A numbered issue moved on the board: drawn as an issue file's move is (EventRow's "moved").
+      // A numbered issue moved on the board: EventRow's "moved".
       return { ...base, event: "moved", from: d.from, to: d.column };
     case "referenced":
       return {
