@@ -835,6 +835,14 @@ async function main(): Promise<void> {
       ? "all checks passed"
       : `${failed} check(s) failed; logs in ${tmp}`,
   );
+  // On GitHub's machines the folder goes with the run, so what githostd said goes in the run's own log.
+  if (failed > 0)
+    console.log(
+      readFileSync(join(tmp, "githostd.log"), "utf8")
+        .split("\n")
+        .slice(-80)
+        .join("\n"),
+    );
 }
 
 function must1<T>(v: T | undefined, what: string): T {
