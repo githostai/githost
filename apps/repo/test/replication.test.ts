@@ -37,7 +37,6 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as ReplicationSql from "../src/replication/replication-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
-import * as WikiSql from "../src/wiki/wiki-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
@@ -107,7 +106,6 @@ async function withRepo<T>(
         ...PacksSql.migrations,
         ...StoredSql.migrations,
         ...RepoSql.migrations,
-        ...WikiSql.migrations,
         ...ReplicationSql.migrations,
         // Every event is offered to the default branch's workflows (ci-default-ops.ts recorded).
         ...CiSql.migrations,

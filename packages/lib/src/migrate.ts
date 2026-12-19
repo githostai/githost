@@ -82,13 +82,14 @@ export function recordMigration(sql: SqlStorage, m: MigrationRef): void {
 }
 
 /**
- * Check a class's list: versions of each aspect start at 1 and climb by 1, in order. A mistake
- * here (a duplicate, a gap) would silently skip or repeat a migration, so it throws.
+ * Check a class's list: versions of each aspect climb by 1, in order, from wherever its first file
+ * stands (one that makes the tables an earlier run of files left keeps the last of their numbers).
+ * A mistake here (a duplicate, a gap) would silently skip or repeat a migration, so it throws.
  */
 export function checkMigrations(list: readonly Migration[]): void {
   const next = new Map<string, number>();
   for (const m of list) {
-    const want = next.get(m.aspect) ?? 1;
+    const want = next.get(m.aspect) ?? m.version;
     if (m.version !== want)
       throw new Error(
         `migrations: ${m.aspect} version ${m.version} where ${want} was due (${m.name})`,
@@ -144,21 +145,6 @@ export function hasTable(sql: SqlStorage, name: string): boolean {
       .toArray().length > 0
   );
 }
-
-/** For frozen version-1 entries: a statement that may already have been applied (an ADD COLUMN). */
-export function tryExec(sql: SqlStorage, stmt: string): void {
-  try {
-    sql.exec(stmt);
-  } catch {
-    // already there
-  }
-}
-
-/** Version 1 of an aspect from before versions began: its old idempotent schema code, frozen. */
-export const baseline = (
-  aspect: string,
-  run: (storage: DurableObjectStorage) => void,
-): Migration => ({ aspect, version: 1, name: "baseline", run });
 
 /**
  * The schema version of a class's list: a hash of every entry's identity, in order. Any change to

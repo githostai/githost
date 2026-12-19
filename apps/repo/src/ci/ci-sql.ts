@@ -4,39 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
-import approvers0001 from "../../migrations/approvers/0001-approvers.sql";
-import cancelWhy0001 from "../../migrations/cancel-why/0001-cancel-why.sql";
-import migration0001 from "../../migrations/ci/0001-checks.sql";
-import migration0002 from "../../migrations/ci/0002-runs.sql";
-import migration0003 from "../../migrations/ci/0003-dispatches.sql";
-import migration0004 from "../../migrations/ci/0004-registrations.sql";
-import migration0005 from "../../migrations/ci/0005-job-perms.sql";
-import migration0006 from "../../migrations/ci/0006-reruns.sql";
-import migration0007 from "../../migrations/ci/0007-logs.sql";
-import migration0008 from "../../migrations/ci/0008-run-counts.sql";
-import migration0009 from "../../migrations/ci/0009-logs-zip.sql";
-import migration0010 from "../../migrations/ci/0010-dispatch-attempts.sql";
-import migration0011 from "../../migrations/ci/0011-log-retention.sql";
-import migration0012 from "../../migrations/ci/0012-annotations.sql";
-import migration0013 from "../../migrations/ci/0013-log-parts.sql";
-import migration0014 from "../../migrations/ci/0014-concurrency.sql";
-import migration0015 from "../../migrations/ci/0015-secrets.sql";
-import migration0016 from "../../migrations/ci/0016-caches.sql";
-import migration0017 from "../../migrations/ci/0017-artifacts.sql";
-import migration0018 from "../../migrations/ci/0018-placeholders.sql";
-import migration0019 from "../../migrations/ci/0019-dispatch-watch.sql";
-import migration0020 from "../../migrations/ci/0020-group-dispatches.sql";
-import migration0021 from "../../migrations/ci/0021-dispatch-commit.sql";
-import migration0022 from "../../migrations/ci/0022-job-rates.sql";
-import migration0023 from "../../migrations/ci/0023-default-events.sql";
-import migration0024 from "../../migrations/ci/0024-workflow-asks.sql";
-import migration0025 from "../../migrations/ci/0025-annotations-gone.sql";
-import migration0026 from "../../migrations/ci/0026-jobs-apart.sql";
-import migration0027 from "../../migrations/ci/0027-pull-target.sql";
-import migration0028 from "../../migrations/ci/0028-carried-logs.sql";
-import migration0029 from "../../migrations/ci/0029-job-size.sql";
-import jobCause0001 from "../../migrations/job-cause/0001-job-cause.sql";
-import reporterLogin0001 from "../../migrations/reporter-login/0001-reporter-login.sql";
+import migration0029 from "../../migrations/ci/0029-tables.sql";
 import type * as Merge from "../merge/merge.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -44,50 +12,7 @@ import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
 
 const ciMigrations: readonly Migration[] = [
-  { aspect: "ci", version: 1, name: "checks", sql: migration0001 },
-  { aspect: "ci", version: 2, name: "runs", sql: migration0002 },
-  { aspect: "ci", version: 3, name: "dispatches", sql: migration0003 },
-  { aspect: "ci", version: 4, name: "registrations", sql: migration0004 },
-  { aspect: "ci", version: 5, name: "job-perms", sql: migration0005 },
-  { aspect: "ci", version: 6, name: "reruns", sql: migration0006 },
-  { aspect: "ci", version: 7, name: "logs", sql: migration0007 },
-  { aspect: "ci", version: 8, name: "run-counts", sql: migration0008 },
-  { aspect: "ci", version: 9, name: "logs-zip", sql: migration0009 },
-  {
-    aspect: "ci",
-    version: 10,
-    name: "dispatch-attempts",
-    sql: migration0010,
-  },
-  { aspect: "ci", version: 11, name: "log-retention", sql: migration0011 },
-  { aspect: "ci", version: 12, name: "annotations", sql: migration0012 },
-  { aspect: "ci", version: 13, name: "log-parts", sql: migration0013 },
-  { aspect: "ci", version: 14, name: "concurrency", sql: migration0014 },
-  { aspect: "ci", version: 15, name: "secrets", sql: migration0015 },
-  { aspect: "ci", version: 16, name: "caches", sql: migration0016 },
-  { aspect: "ci", version: 17, name: "artifacts", sql: migration0017 },
-  { aspect: "ci", version: 18, name: "placeholders", sql: migration0018 },
-  { aspect: "ci", version: 19, name: "dispatch-watch", sql: migration0019 },
-  { aspect: "ci", version: 20, name: "group-dispatches", sql: migration0020 },
-  { aspect: "ci", version: 21, name: "dispatch-commit", sql: migration0021 },
-  { aspect: "ci", version: 22, name: "job-rates", sql: migration0022 },
-  { aspect: "ci", version: 23, name: "default-events", sql: migration0023 },
-  { aspect: "ci", version: 24, name: "workflow-asks", sql: migration0024 },
-  { aspect: "ci", version: 25, name: "annotations-gone", sql: migration0025 },
-  { aspect: "ci", version: 26, name: "jobs-apart", sql: migration0026 },
-  { aspect: "ci", version: 27, name: "pull-target", sql: migration0027 },
-  { aspect: "ci", version: 28, name: "carried-logs", sql: migration0028 },
-  { aspect: "ci", version: 29, name: "job-size", sql: migration0029 },
-  // Columns of the tables above: each an aspect of its own, after the table it adds to.
-  { aspect: "cancel-why", version: 1, name: "cancel-why", sql: cancelWhy0001 },
-  {
-    aspect: "reporter-login",
-    version: 1,
-    name: "reporter-login",
-    sql: reporterLogin0001,
-  },
-  { aspect: "job-cause", version: 1, name: "job-cause", sql: jobCause0001 },
-  { aspect: "approvers", version: 1, name: "approvers", sql: approvers0001 },
+  { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */

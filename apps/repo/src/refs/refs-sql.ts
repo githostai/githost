@@ -5,24 +5,7 @@
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/refs/0001-refs.sql";
-import migration0002 from "../../migrations/refs/0002-ref-log-provenance.sql";
-import migration0003 from "../../migrations/refs/0003-kept-tips.sql";
-import migration0004 from "../../migrations/refs/0004-ref-targets.sql";
-import migration0005 from "../../migrations/refs/0005-commit-provenance.sql";
-import migration0006 from "../../migrations/refs/0006-pull-session-counts.sql";
-import migration0007 from "../../migrations/refs/0007-ref-facts.sql";
-import migration0008 from "../../migrations/refs/0008-commit-push-ref.sql";
-import migration0009 from "../../migrations/refs/0009-kept-expiry-asked.sql";
-import migration0010 from "../../migrations/refs/0010-kept-removals.sql";
-import migration0011 from "../../migrations/refs/0011-ref-log-replaced.sql";
-import migration0012 from "../../migrations/refs/0012-commit-written-as.sql";
-import migration0013 from "../../migrations/refs/0013-commit-stands-for.sql";
-import migration0014 from "../../migrations/refs/0014-squashed.sql";
-import migration0015 from "../../migrations/refs/0015-ref-log-new.sql";
-import migration0016 from "../../migrations/refs/0016-ref-oids.sql";
-import migration0017 from "../../migrations/refs/0017-kept-oids.sql";
-import migration0018 from "../../migrations/refs/0018-last-push-work.sql";
+import migration0018 from "../../migrations/refs/0018-tables.sql";
 import { pastCounting } from "@githost/lib/page-skip";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
@@ -33,44 +16,7 @@ import type * as Refs from "./refs.ts";
 import { ZERO_OID } from "./refs.ts";
 
 const refsMigrations: readonly Migration[] = [
-  { aspect: "refs", version: 1, name: "refs", sql: migration0001 },
-  {
-    aspect: "refs",
-    version: 2,
-    name: "ref-log-provenance",
-    sql: migration0002,
-  },
-  { aspect: "refs", version: 3, name: "kept-tips", sql: migration0003 },
-  { aspect: "refs", version: 4, name: "ref-targets", sql: migration0004 },
-  { aspect: "refs", version: 5, name: "commit-provenance", sql: migration0005 },
-  {
-    aspect: "refs",
-    version: 6,
-    name: "pull-session-counts",
-    sql: migration0006,
-  },
-  { aspect: "refs", version: 7, name: "ref-facts", sql: migration0007 },
-  { aspect: "refs", version: 8, name: "commit-push-ref", sql: migration0008 },
-  { aspect: "refs", version: 9, name: "kept-expiry-asked", sql: migration0009 },
-  { aspect: "refs", version: 10, name: "kept-removals", sql: migration0010 },
-  { aspect: "refs", version: 11, name: "ref-log-replaced", sql: migration0011 },
-  {
-    aspect: "refs",
-    version: 12,
-    name: "commit-written-as",
-    sql: migration0012,
-  },
-  {
-    aspect: "refs",
-    version: 13,
-    name: "commit-stands-for",
-    sql: migration0013,
-  },
-  { aspect: "refs", version: 14, name: "squashed", sql: migration0014 },
-  { aspect: "refs", version: 15, name: "ref-log-new", sql: migration0015 },
-  { aspect: "refs", version: 16, name: "ref-oids", sql: migration0016 },
-  { aspect: "refs", version: 17, name: "kept-oids", sql: migration0017 },
-  { aspect: "refs", version: 18, name: "last-push-work", sql: migration0018 },
+  { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
 ];
 
 /** The merge queue's own branches: rebuilt as the queue moves, never anyone's work to restore. */

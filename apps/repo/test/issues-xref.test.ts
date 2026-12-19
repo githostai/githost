@@ -2,7 +2,6 @@
 // other repositories, what a write enqueues, the resolve step's one directory batch and its
 // per-target sends (a private repository's without its words), and the target's record of each
 // source, once.
-import mentionWords from "../migrations/issues/0021-mention-words.sql";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { describe, expect, it } from "vitest";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -670,48 +669,6 @@ describe("cross-references: the words, as their source says them now", () => {
         ...context.sql.exec("SELECT payload AS kept FROM repo_events"),
       ];
       expect(JSON.stringify(kept)).not.toMatch(/First words|Spoken words/);
-    });
-  });
-
-  it("clears the copies kept before, and finds the comment each came from", async () => {
-    await withCollab((access) => {
-      const { context } = access;
-      const open = (title: string, body: string) =>
-        IssuesOps.openIssue(
-          access,
-          owner,
-          { create: { title, body }, mentions: [] },
-          T0,
-        ).number;
-      const target = open("Target", "");
-      const source = open("Source", "Nothing here.");
-      IssuesOps.commentOn(
-        access,
-        owner,
-        {
-          number: source,
-          body: `Spoken words, see #${String(target)}.`,
-          mentions: [],
-        },
-        T0,
-      );
-      // As older code left it: the copy, and no word of which comment.
-      context.sql.exec(
-        "UPDATE issue_events SET data = json_set(json_remove(data, '$.sourceComment'), '$.sourceSentence', 'An old copy') WHERE event = 'cross-referenced'",
-      );
-      for (const statement of mentionWords.split(/;\s*\n/))
-        if (statement.trim() !== "") context.sql.exec(statement);
-      const [event] = IssuesSql.selectEvents(
-        context.sql,
-        context.entity.repoId,
-        target,
-        0,
-        100,
-      ).items.filter((e) => e.data.event === "cross-referenced");
-      expect(JSON.stringify(event)).not.toContain("An old copy");
-      expect(event?.source?.sentence).toBe(
-        `Spoken words, see #${String(target)}.`,
-      );
     });
   });
 });

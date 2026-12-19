@@ -136,8 +136,7 @@ export function branchProblem(
 /**
  * The code migrations in `sha`'s tree: the entries of an aspect's list (`*-sql.ts`) with a `run` in place of
  * `sql` (packages/lib/src/migrate.ts), each as `<file>#<aspect>/<version>-<name>`, or `<file>#<the line>` when
- * the entry isn't on one line. `baseline(...)` entries are left out: each is an aspect's frozen version 1, from
- * before versions began, so none is ever new.
+ * the entry isn't on one line.
  */
 export function codeMigrationsIn(git: Git, sha: string): string[] {
   const r = git([

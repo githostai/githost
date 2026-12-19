@@ -1,4 +1,4 @@
-// The import's tables (migrations/issues/0017-imports.sql) and its writes to the issues aspect's own:
+// The import's tables (migrations/issues) and its writes to the issues aspect's own:
 // an issue, its comments and assignees written as they were, with no subscription, notification or
 // event beyond the timeline's, since an import says what happened and asks nobody to act.
 import * as Acts from "../acts/acts.ts";
@@ -103,7 +103,7 @@ function insertComment(
       at,
     )
     .one().id;
-  // Its issue counts it (migrations/issues/0024-counts.sql): an import makes no other update to it.
+  // Its issue counts it: an import makes no other update to it.
   sql
     .exec(
       "UPDATE issues SET comments = comments + 1 WHERE number = ? RETURNING number",

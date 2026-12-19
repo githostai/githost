@@ -1,12 +1,10 @@
 // The boot aspect's one row: where a `container` runner's boot stands. Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/runner-queue/boot/0001-boot.sql";
-import migration0002 from "../../../migrations/runner-queue/boot/0002-place.sql";
+import migration0002 from "../../../migrations/runner-queue/boot/0002-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const bootMigrations: readonly Migration[] = [
-  { aspect: "boot", version: 1, name: "boot", sql: migration0001 },
-  { aspect: "boot", version: 2, name: "place", sql: migration0002 },
+  { aspect: "boot", version: 2, name: "tables", sql: migration0002 },
 ];
 
 type BootRow = {

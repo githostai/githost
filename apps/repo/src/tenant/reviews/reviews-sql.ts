@@ -1,32 +1,12 @@
 // The reviews aspect's table: the Tenant's repositories' issues and pull requests.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/reviews/0001-reviews.sql";
-import migration0002 from "../../../migrations/reviews/0002-details.sql";
-import migration0003 from "../../../migrations/reviews/0003-search.sql";
-import migration0004 from "../../../migrations/reviews/0004-text.sql";
-import migration0005 from "../../../migrations/reviews/0005-verdicts.sql";
-import migration0006 from "../../../migrations/reviews/0006-waiting.sql";
-import migration0007 from "../../../migrations/reviews/0007-people.sql";
-import migration0008 from "../../../migrations/reviews/0008-labels.sql";
-import migration0009 from "../../../migrations/reviews/0009-dates-queue.sql";
-import migration0010 from "../../../migrations/reviews/0010-parent-type.sql";
-import migration0011 from "../../../migrations/reviews/0011-fts-pgsz.sql";
+import migration0011 from "../../../migrations/reviews/0011-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
 
 const reviewsMigrations: readonly Migration[] = [
-  { aspect: "reviews", version: 1, name: "reviews", sql: migration0001 },
-  { aspect: "reviews", version: 2, name: "details", sql: migration0002 },
-  { aspect: "reviews", version: 3, name: "search", sql: migration0003 },
-  { aspect: "reviews", version: 4, name: "text", sql: migration0004 },
-  { aspect: "reviews", version: 5, name: "verdicts", sql: migration0005 },
-  { aspect: "reviews", version: 6, name: "waiting", sql: migration0006 },
-  { aspect: "reviews", version: 7, name: "people", sql: migration0007 },
-  { aspect: "reviews", version: 8, name: "labels", sql: migration0008 },
-  { aspect: "reviews", version: 9, name: "dates-queue", sql: migration0009 },
-  { aspect: "reviews", version: 10, name: "parent-type", sql: migration0010 },
-  { aspect: "reviews", version: 11, name: "fts-pgsz", sql: migration0011 },
+  { aspect: "reviews", version: 11, name: "tables", sql: migration0011 },
 ];
 
 /** review_people's roles: the bits of `roles`. */

@@ -36,7 +36,6 @@ import { expectFixtureAnswer } from "./domain-replay.ts";
 import { ACCOUNTS, type Caller } from "./fixtures/fixture.ts";
 import { RUNNER_QUEUE_FIXTURES } from "./fixtures/runner-queue.ts";
 import { TEST_KEYS } from "./keys.ts";
-import FAILED_CAUSES from "../migrations/runner-queue/causes/0001-failed-causes.sql";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
@@ -3409,81 +3408,6 @@ describe("a container runner", () => {
       f.sent.filter((m) => m.state === "asleep").map((m) => m.why),
     ).toEqual(cases.map(([, cause]) => "failed: " + turn + cause));
     expect(JSON.stringify(f.sent)).not.toContain("words-of-the-run");
-  });
-
-  it("makes causes of the raw words it stored, in its sessions and the moves still on their way (queue-causes 1)", async () => {
-    await fresh(CN);
-    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
-    const turn = "failed: its last turn failed: ";
-    const gaveUp =
-      "failed: still on its owner's Claude usage limit after 24 waits in a row, so it isn't woken again until someone does";
-    const cases: readonly (readonly [string | null, string | null])[] = [
-      [
-        turn + "API Error: 400 words-of-the-run",
-        turn + "Claude's API refused the turn (400)",
-      ],
-      [
-        turn + "You've hit your weekly limit",
-        turn + "Claude's usage limit was reached",
-      ],
-      [
-        turn + "You've hit your context limit words-of-the-run",
-        turn + "Claude's API refused the turn",
-      ],
-      [turn + "words-of-the-run", turn + "Claude's API refused the turn"],
-      [
-        turn + "Claude was unavailable (503)",
-        turn + "Claude was unavailable (503)",
-      ],
-      [gaveUp + " (words-of-the-run)", gaveUp],
-      [
-        "failed: every container is in use",
-        "failed: every container is in use",
-      ],
-      ["stopped", "stopped"],
-      [null, null],
-    ];
-    const rows = await runInDurableObject(
-      env.RunnerQueueDomain.getByName(CN),
-      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        cases.forEach(([raw], i) => {
-          sql.exec(
-            "INSERT INTO sessions (session_id, agent_id, agent_login, state, since, why) VALUES (?, 1, 'a', 'asleep', 7, ?)",
-            "raw-" + String(i),
-            raw,
-          );
-          sql.exec(
-            "INSERT INTO outbox (session, agent_id, state, why) VALUES (?, 1, 'asleep', ?)",
-            "raw-" + String(i),
-            raw,
-          );
-        });
-        const read = () => [
-          sql
-            .exec(
-              "SELECT * FROM sessions WHERE session_id LIKE 'raw-%' ORDER BY session_id",
-            )
-            .toArray(),
-          sql
-            .exec(
-              "SELECT * FROM outbox WHERE session LIKE 'raw-%' ORDER BY seq",
-            )
-            .toArray(),
-        ];
-        const before = read();
-        sql.exec(FAILED_CAUSES);
-        const once = read();
-        sql.exec(FAILED_CAUSES);
-        return { before, once, twice: read() };
-      },
-    );
-    expect(rows.once).toEqual(
-      rows.before.map((table) =>
-        table.map((r, i) => ({ ...r, why: cases[i]?.[1] })),
-      ),
-    );
-    expect(rows.twice).toEqual(rows.once);
   });
 
   it("takes a stop as done when the engine won't run a container for it", async () => {

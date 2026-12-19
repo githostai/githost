@@ -38,7 +38,6 @@ import * as BudgetDomain from "../budget/budget-domain.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as ClaudeDomain from "../claude/claude-domain.ts";
 import * as CodespacesOps from "../codespaces/codespaces-ops.ts";
-import * as ClaudeSql from "../claude/claude-sql.ts";
 import * as ConnectorDomain from "../connector/connector-domain.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as DeviceDomain from "../device/device-domain.ts";
@@ -97,7 +96,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...RunnerSql.migrations,
   ...ConnectorSql.migrations,
   ...SessionSql.migrations,
-  ...SessionSql.causesMigrations,
   ...SessionSql.fromMigrations,
   ...StopSql.migrations,
   ...GoalSql.migrations,
@@ -107,7 +105,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...PlanSql.migrations,
   ...BillingSql.migrations,
   ...NoticeSql.migrations,
-  ...ClaudeSql.migrations,
   ...CapsSql.migrations,
 ];
 

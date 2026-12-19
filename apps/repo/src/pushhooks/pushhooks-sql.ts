@@ -13,16 +13,7 @@ import type {
   RunCause,
   Schedule,
 } from "@githost/hooks/types";
-import migration0001 from "../../migrations/pushhooks/0001-pushhooks.sql";
-import migration0002 from "../../migrations/pushhooks/0002-pushed.sql";
-import migration0003 from "../../migrations/pushhooks/0003-landings.sql";
-import migration0004 from "../../migrations/pushhooks/0004-spent.sql";
-import migration0005 from "../../migrations/pushhooks/0005-starts.sql";
-import migration0006 from "../../migrations/pushhooks/0006-schedules.sql";
-import migration0007 from "../../migrations/pushhooks/0007-builtins-gone.sql";
-import migration0008 from "../../migrations/pushhooks/0008-mods-bot.sql";
-import migration0009 from "../../migrations/pushhooks/0009-wakes.sql";
-import migration0010 from "../../migrations/pushhooks/0010-bounded.sql";
+import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -34,21 +25,7 @@ import {
 } from "./pushhooks.ts";
 
 const pushhooksMigrations: readonly Migration[] = [
-  { aspect: "pushhooks", version: 1, name: "pushhooks", sql: migration0001 },
-  { aspect: "pushhooks", version: 2, name: "pushed", sql: migration0002 },
-  { aspect: "pushhooks", version: 3, name: "landings", sql: migration0003 },
-  { aspect: "pushhooks", version: 4, name: "spent", sql: migration0004 },
-  { aspect: "pushhooks", version: 5, name: "starts", sql: migration0005 },
-  { aspect: "pushhooks", version: 6, name: "schedules", sql: migration0006 },
-  {
-    aspect: "pushhooks",
-    version: 7,
-    name: "builtins-gone",
-    sql: migration0007,
-  },
-  { aspect: "pushhooks", version: 8, name: "mods-bot", sql: migration0008 },
-  { aspect: "pushhooks", version: 9, name: "wakes", sql: migration0009 },
-  { aspect: "pushhooks", version: 10, name: "bounded", sql: migration0010 },
+  { aspect: "pushhooks", version: 10, name: "tables", sql: migration0010 },
 ];
 
 const DAY_MS = 86_400_000;

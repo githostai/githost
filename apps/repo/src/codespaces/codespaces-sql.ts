@@ -1,18 +1,14 @@
-// The codespaces aspect's DO SQL (migrations/codespaces/0001-secrets.sql). Only codespaces-ops writes it.
+// The codespaces aspect's DO SQL (migrations/codespaces). Only codespaces-ops writes it.
 // A value here is always a box sealed to the engine's keys ring; nothing here opens it.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as KeyPlace from "@githost/lib/key-place";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/codespaces/0001-secrets.sql";
-import migration0002 from "../../migrations/codespaces/0002-agents.sql";
-import migration0003 from "../../migrations/codespaces/0003-sealed-as.sql";
+import migration0003 from "../../migrations/codespaces/0003-tables.sql";
 import * as Codespaces from "./codespaces.ts";
 
 /** Append only. */
 const migrations: readonly Migration[] = [
-  { aspect: "codespaces", version: 1, name: "secrets", sql: migration0001 },
-  { aspect: "codespaces", version: 2, name: "agents", sql: migration0002 },
-  { aspect: "codespaces", version: 3, name: "sealed-as", sql: migration0003 },
+  { aspect: "codespaces", version: 3, name: "tables", sql: migration0003 },
 ];
 
 type Row = {

@@ -1,14 +1,11 @@
 // The wake aspect's tables (wake, wake_state). Only this module writes them.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/wake/0001-wake.sql";
-import gone0001 from "../../../migrations/wake-gone/0001-gone.sql";
+import migration0001 from "../../../migrations/wake/0001-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { MarkSpec } from "../inbox-marks.ts";
 
 const wakeMigrations: readonly Migration[] = [
-  { aspect: "wake", version: 1, name: "wake", sql: migration0001 },
-  // A column of wake: an aspect of its own, after the table it adds to.
-  { aspect: "wake-gone", version: 1, name: "gone", sql: gone0001 },
+  { aspect: "wake", version: 1, name: "tables", sql: migration0001 },
 ];
 
 /** wake/judge's mark. */

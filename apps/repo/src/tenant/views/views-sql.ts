@@ -3,49 +3,14 @@
 // runs in the caller's transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/views/0001-views.sql";
-import migration0002 from "../../../migrations/views/0002-received.sql";
-import migration0003 from "../../../migrations/views/0003-received-limits.sql";
-import migration0004 from "../../../migrations/views/0004-received-grants.sql";
-import migration0005 from "../../../migrations/views/0005-actor-feed.sql";
-import migration0006 from "../../../migrations/views/0006-actor-kinds.sql";
-import migration0007 from "../../../migrations/views/0007-grants-public.sql";
-import migration0008 from "../../../migrations/views/0008-agent-reach.sql";
-import migration0009 from "../../../migrations/views/0009-agents-made.sql";
-import migration0010 from "../../../migrations/views/0010-words.sql";
+import migration0016 from "../../../migrations/views/0016-tables.sql";
 import { POSTED_SQL } from "../../events/excerpt.ts";
-import migration0011 from "../../../migrations/views/0011-actor-repo.sql";
-import migration0012 from "../../../migrations/views/0012-branches-and-tags.sql";
-import migration0013 from "../../../migrations/views/0013-agent-ids-int.sql";
-import migration0014 from "../../../migrations/views/0014-mention-words.sql";
-import migration0015 from "../../../migrations/views/0015-ended-branches.sql";
-import migration0016 from "../../../migrations/views/0016-actor-rows.sql";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Views from "./views.ts";
 
 const viewsMigrations: readonly Migration[] = [
-  { aspect: "views", version: 1, name: "views", sql: migration0001 },
-  { aspect: "views", version: 2, name: "received", sql: migration0002 },
-  { aspect: "views", version: 3, name: "received-limits", sql: migration0003 },
-  { aspect: "views", version: 4, name: "received-grants", sql: migration0004 },
-  { aspect: "views", version: 5, name: "actor-feed", sql: migration0005 },
-  { aspect: "views", version: 6, name: "actor-kinds", sql: migration0006 },
-  { aspect: "views", version: 7, name: "grants-public", sql: migration0007 },
-  { aspect: "views", version: 8, name: "agent-reach", sql: migration0008 },
-  { aspect: "views", version: 9, name: "agents-made", sql: migration0009 },
-  { aspect: "views", version: 10, name: "words", sql: migration0010 },
-  { aspect: "views", version: 11, name: "actor-repo", sql: migration0011 },
-  {
-    aspect: "views",
-    version: 12,
-    name: "branches-and-tags",
-    sql: migration0012,
-  },
-  { aspect: "views", version: 13, name: "agent-ids-int", sql: migration0013 },
-  { aspect: "views", version: 14, name: "mention-words", sql: migration0014 },
-  { aspect: "views", version: 15, name: "ended-branches", sql: migration0015 },
-  { aspect: "views", version: 16, name: "actor-rows", sql: migration0016 },
+  { aspect: "views", version: 16, name: "tables", sql: migration0016 },
 ];
 
 // ---- a home's sources ----

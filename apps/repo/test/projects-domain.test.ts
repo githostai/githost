@@ -21,7 +21,6 @@ import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
-import migration0018 from "../migrations/projects/0018-item-states.sql";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { declared, rowsOf } from "./rows-of.ts";
@@ -3687,15 +3686,14 @@ describe("its items follow their issues", () => {
     );
     expect(used.written).toBe(0);
 
-    // A Project from before its history was kept: migration 0018 marks it, and its alarms seed each
+    // A Project from before its history was kept is marked, and its alarms seed each
     // item's past. Until they have, the chart says it's being read, and draws nothing.
     const before = () =>
       runInDurableObject(P, (_o, state: DurableObjectState) => {
         const sql = state.storage.sql;
         sql.exec("DELETE FROM item_states");
         sql.exec(
-          migration0018.split(";").find((q) => q.includes("UPDATE project")) ??
-            "",
+          "UPDATE project SET states_from = CAST(strftime('%s', 'now') AS INTEGER) * 1000, states_after = 0 WHERE EXISTS (SELECT 1 FROM items)",
         );
       });
     await before();

@@ -4,60 +4,15 @@ import * as ChainSince from "@githost/lib/chain-since";
 import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
 import { MAX_AGENT_ID } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/agents/0001-initial.sql";
-import migration0002 from "../../migrations/agents/0002-owned.sql";
-import migration0003 from "../../migrations/agents/0003-tree.sql";
-import migration0004 from "../../migrations/agents/0004-revoked.sql";
-import migration0005 from "../../migrations/agents/0005-by-creator.sql";
-import migration0006 from "../../migrations/agents/0006-member-left.sql";
-import migration0007 from "../../migrations/agents/0007-retired-name.sql";
-import migration0008 from "../../migrations/agents/0008-placeholder.sql";
-import migration0009 from "../../migrations/agents/0009-chosen.sql";
-import migration0010 from "../../migrations/agents/0010-listing.sql";
-import migration0011 from "../../migrations/agents/0011-listed-tokens.sql";
-import migration0012 from "../../migrations/agents/0012-retold.sql";
-import migration0013 from "../../migrations/agents/0013-tell-home.sql";
-import migration0014 from "../../migrations/agents/0014-ask-retired.sql";
-import migration0015 from "../../migrations/agents/0015-ask-stopped.sql";
-import migration0016 from "../../migrations/agents/0016-ask-goals.sql";
-import migration0017 from "../../migrations/agents/0017-unread.sql";
+import migration0017 from "../../migrations/agents/0017-tables.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
-import machine0001 from "../../migrations/agents-machine/0001-ask-machine.sql";
 import * as Agents from "./agents.ts";
 
 /** The agents aspect's migrations, spread into the Domain's list. Append only. */
 const agentsMigrations: readonly Migration[] = [
-  { aspect: "agents", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "agents", version: 2, name: "owned", sql: migration0002 },
-  { aspect: "agents", version: 3, name: "tree", sql: migration0003 },
-  { aspect: "agents", version: 4, name: "revoked", sql: migration0004 },
-  { aspect: "agents", version: 5, name: "by-creator", sql: migration0005 },
-  { aspect: "agents", version: 6, name: "member-left", sql: migration0006 },
-  { aspect: "agents", version: 7, name: "retired-name", sql: migration0007 },
-  { aspect: "agents", version: 8, name: "placeholder", sql: migration0008 },
-  { aspect: "agents", version: 9, name: "chosen", sql: migration0009 },
-  { aspect: "agents", version: 10, name: "listing", sql: migration0010 },
-  {
-    aspect: "agents",
-    version: 11,
-    name: "listed-tokens",
-    sql: migration0011,
-  },
-  { aspect: "agents", version: 12, name: "retold", sql: migration0012 },
-  { aspect: "agents", version: 13, name: "tell-home", sql: migration0013 },
-  { aspect: "agents", version: 14, name: "ask-retired", sql: migration0014 },
-  { aspect: "agents", version: 15, name: "ask-stopped", sql: migration0015 },
+  { aspect: "agents", version: 17, name: "tables", sql: migration0017 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
-  { aspect: "agents", version: 16, name: "ask-goals", sql: migration0016 },
-  { aspect: "agents", version: 17, name: "unread", sql: migration0017 },
-  // An aspect of its own, after the table it fills.
-  {
-    aspect: "agents-machine",
-    version: 1,
-    name: "ask-machine",
-    sql: machine0001,
-  },
 ];
 
 const OWNED_COLUMNS =

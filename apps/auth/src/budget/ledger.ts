@@ -16,7 +16,7 @@ const HOUR_SLOTS = 12;
 /** The slots in a day. */
 const DAY_SLOTS = 288;
 
-/** A row of the ledger (migrations/ledger/0001-ledger.sql). */
+/** A row of the ledger (migrations/ledger). */
 interface LedgerEntry {
   readonly id: string;
   readonly kind: "open" | "transfer" | "close" | "spend";

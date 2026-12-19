@@ -273,7 +273,7 @@ describe("sub-issues", () => {
   });
 });
 
-describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)", () => {
+describe("the counts kept on the issue row (migrations/issues)", () => {
   /** Every issue whose kept counts differ from a count of its rows: none, after any write. */
   const drift = (access: Repo.ContextAccess): unknown[] =>
     access.context.sql

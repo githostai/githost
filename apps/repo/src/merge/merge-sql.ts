@@ -3,12 +3,8 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/merge/0001-merge.sql";
-import migration0002 from "../../migrations/merge/0002-auto-merge-decision.sql";
-import migration0003 from "../../migrations/merge/0003-merge-base.sql";
-import compute0001 from "../../migrations/merge-compute/0001-dropped.sql";
+import migration0003 from "../../migrations/merge/0003-tables.sql";
 import ownersAsked0001 from "../../migrations/owners-asked/0001-owners-asked.sql";
-import decisions0001 from "../../migrations/merge-decisions/0001-dropped.sql";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -16,28 +12,12 @@ import type * as Merge from "./merge.ts";
 import { MAX_CONFLICT_PATHS } from "./merge.ts";
 
 const mergeMigrations: readonly Migration[] = [
-  { aspect: "merge", version: 1, name: "merge", sql: migration0001 },
-  {
-    aspect: "merge",
-    version: 2,
-    name: "auto-merge-decision",
-    sql: migration0002,
-  },
-  { aspect: "merge", version: 3, name: "merge-base", sql: migration0003 },
-  // Drops a table of this aspect's, as an aspect of its own.
-  { aspect: "merge-compute", version: 1, name: "dropped", sql: compute0001 },
+  { aspect: "merge", version: 3, name: "tables", sql: migration0003 },
   {
     aspect: "owners-asked",
     version: 1,
     name: "owners-asked",
     sql: ownersAsked0001,
-  },
-  // Drops a column of this aspect's table: an aspect of its own, after the table it changes.
-  {
-    aspect: "merge-decisions",
-    version: 1,
-    name: "dropped",
-    sql: decisions0001,
   },
 ];
 

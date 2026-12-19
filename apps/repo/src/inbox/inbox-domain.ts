@@ -61,7 +61,6 @@ import type { AgentGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
-import decisionsGone0001 from "../../migrations/decisions-gone/0001-dropped.sql";
 import * as InboxActor from "./inbox-actor.ts";
 import type * as Ctx from "./inbox-context.ts";
 import { REASON_NAMES, isReason } from "@githost/github-shapes/notifications";
@@ -110,12 +109,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...WakeSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
-  {
-    aspect: "decisions-gone",
-    version: 1,
-    name: "dropped",
-    sql: decisionsGone0001,
-  },
   ...InvolvedSql.migrations,
   ...MutesSql.migrations,
   ...PushSql.migrations,

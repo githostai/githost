@@ -347,7 +347,7 @@ describe("issues import", () => {
       expect(again.issue.number).toBe(number);
       expect(calls.length).toBe(reads + 3);
       expect(comments()).toHaveLength(1);
-      // The issue row counts its imported comment (migrations/issues/0021-counts.sql).
+      // The issue row counts its imported comment (migrations/issues).
       expect(issueRowComments(sql, number)).toBe(1);
     });
   });

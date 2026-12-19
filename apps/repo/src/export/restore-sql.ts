@@ -7,9 +7,8 @@
 // is built at the export's own migrations, takes the rows, and is then brought up to this githost's
 // as any object is on its next start (migrations are schema, not data, and run over a populated
 // object: docs/selfhost/upgrading.md). An export naming a migration this githost doesn't know comes
-// from a newer one and is refused. An aspect that's gone keeps its migrations, ending in one that
-// drops its tables (retired-migrations.ts), so an export from before the drop is built, filled and
-// then dropped like any other older one. The commit, in one transaction: each
+// from a newer one, or from before the migrations it names were replaced by one, and is refused.
+// The commit, in one transaction: each
 // aspect that owns an exported table is rebuilt (its tables dropped, its migrations applied), and the
 // staged rows put in by column name. The aspects that own no exported table (the actor queue,
 // replication's outbox, stored, the export's own) aren't touched: they hold this repository's work in
@@ -545,8 +544,7 @@ function putRows(sql: SqlStorage, tables: readonly string[]): number {
  * savepoints). Returns the rows restored. Each rebuilt aspect is made at the export's migrations,
  * takes its rows, and is then brought up to this githost's (refusal() checked the export's are a run
  * of each one's first). Throws on an exported table no migration makes, or that doesn't exist at the
- * export's versions: a bug, or an aspect removed without keeping its list (retired-migrations.ts),
- * and restoring the rest quietly would be worse.
+ * export's versions: a bug, and restoring the rest quietly would be worse.
  */
 function commit(
   storage: DurableObjectStorage,

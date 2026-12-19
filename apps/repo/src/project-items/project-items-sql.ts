@@ -12,28 +12,10 @@ import {
   type ProjectHolding,
 } from "./project-items.ts";
 import type * as Projects from "../projects/projects.ts";
-import migration0001 from "../../migrations/project-items/0001-project-items.sql";
-import migration0002 from "../../migrations/project-items/0002-status.sql";
-import migration0003 from "../../migrations/project-items/0003-folders.sql";
-import migration0004 from "../../migrations/project-items/0004-auto-add.sql";
-import migration0005 from "../../migrations/project-items/0005-linked-pulls.sql";
+import migration0005 from "../../migrations/project-items/0005-tables.sql";
 
 const projectItemsMigrations: readonly Migration[] = [
-  {
-    aspect: "project-items",
-    version: 1,
-    name: "project-items",
-    sql: migration0001,
-  },
-  { aspect: "project-items", version: 2, name: "status", sql: migration0002 },
-  { aspect: "project-items", version: 3, name: "folders", sql: migration0003 },
-  { aspect: "project-items", version: 4, name: "auto-add", sql: migration0004 },
-  {
-    aspect: "project-items",
-    version: 5,
-    name: "linked-pulls",
-    sql: migration0005,
-  },
+  { aspect: "project-items", version: 5, name: "tables", sql: migration0005 },
 ];
 
 /** The issue is item `itemId` of Project `projectId`: recorded, or its item id told again. */
