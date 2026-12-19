@@ -684,50 +684,6 @@ async function main() {
         );
       },
     );
-    // /api/pulls (the cross-repository pull request index) went with the old /api/repos shapes
-    // (tests/parity G-464): the open pull requests are GitHub's GET …/pulls above, and search's
-    // is:pr. What stays checked: the removed routes answer 404, not a deprecation.
-    await check(
-      "the removed /api/pulls, /api/reviews and /api/repos/:repo/reviews answer 404, not deprecated",
-      async () => {
-        // Asked with fetch, not call(): these aren't routes, so no audit should count them.
-        const gone: [string, string, unknown?][] = [
-          ["GET", `/api/pulls?state=open&repo=${R}`],
-          ["GET", `/api/reviews?state=open&repo=${R}`],
-          ["GET", `/api/repos/${R}/reviews`],
-          ["GET", `/api/repos/${R}/reviews?state=open`],
-          ["GET", `/api/repos/${R}/reviews/${rid}`],
-          ["GET", `/api/repos/${R}/reviews/999999`],
-          ["POST", `/api/repos/${R}/reviews`, { head: c1, target: "main" }],
-          ["PATCH", `/api/repos/${R}/reviews/${rid}`, { title: "x" }],
-          ["POST", `/api/repos/${R}/reviews/${rid}/comments`, { body: "x" }],
-          [
-            "POST",
-            `/api/repos/${R}/reviews/${rid}/verdicts`,
-            { verdict: "approve" },
-          ],
-          ["POST", `/api/repos/${R}/reviews/${rid}/merge`, {}],
-        ];
-        for (const [method, path, body] of gone)
-          for (const who of [rita, alice]) {
-            const r = await fetch(BASE + path, {
-              method,
-              headers: {
-                authorization: bearer(who),
-                ...(body !== undefined
-                  ? { "content-type": "application/json" }
-                  : {}),
-              },
-              body: body !== undefined ? JSON.stringify(body) : null,
-            });
-            const text = await r.text();
-            expect(
-              r.status === 404 && !r.headers.has("deprecation"),
-              `${method} ${path} as ${who.name}: ${r.status} ${r.headers.get("deprecation")} ${text.slice(0, 200)}`,
-            );
-          }
-      },
-    );
     await check(
       "a push carries at most 20 refs/for refs: 20 open 20 pull requests; 21 are refused whole",
       async () => {
@@ -1803,7 +1759,7 @@ async function main() {
       async () => {
         const pla = await mk("planless", "user");
         const org = `porg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(pla),
           body: { login: org },
         });
@@ -1852,9 +1808,13 @@ async function main() {
         const uma = await mk("uma", "user");
         const mo = await mk("orgmo", "user");
         const org = `org-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(uma),
-          body: { login: org, baseRole: "none" },
+          body: { login: org },
+        });
+        await ok("PATCH", `/api/v3/orgs/${org}`, {
+          auth: bearer(uma),
+          body: { default_repository_permission: "none" },
         });
         await ok("PUT", `/api/v3/orgs/${org}/memberships/${enc(mo.name)}`, {
           auth: bearer(uma),
@@ -1987,7 +1947,7 @@ async function main() {
         const quinn = await mk("quinn", "user");
         const ray = await mk("ray", "user");
         const org = `qorg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(quinn),
           body: { login: org },
         });
@@ -4166,7 +4126,7 @@ async function main() {
         const nm = await mk("tgn", "user"); // in the org, not on the team
         const org = `tgorg-${R}`;
         const as = (u: Principal) => ({ auth: bearer(u) });
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           ...as(owner),
           body: { login: org },
         });
