@@ -94,6 +94,7 @@ function register(
   now: number,
 ): void {
   PushHooksSql.writeRegistration(sql, write, landing, now);
+  PushHooksSql.dropStale(sql, now);
   // Its schedule hooks planned again: local SQL only, whatever register.ts says.
   PushHooksSchedule.plan(sql, write.registration, now);
 }

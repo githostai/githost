@@ -186,7 +186,7 @@ void describe("access taken away holds on the next request", () => {
       name: "den",
       private: true,
     });
-    await did(bob, "POST", "/api/orgs", { login: ORG, baseRole: "read" });
+    await did(bob, "POST", "/api/v3/admin/organizations", { login: ORG });
     await did(bob, "POST", `/api/v3/orgs/${ORG}/repos`, {
       name: "vault",
       private: true,
