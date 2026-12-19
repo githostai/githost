@@ -221,11 +221,16 @@ cargo build --release --locked -p githostd
 mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/bin/   # or any folder on your PATH
 ```
 
-1. **Register it.** Under **Settings › Where agents run**, in **On your computers**, choose **New runner**. Give it a name, and how many
-   sessions it may run at once. githost shows its credential once.
-2. **Join, on the computer:** `githost-runner join --host https://git.example.com`, and paste the
-   credential. This also marks `~/.githost-runner/agents`, where the agents work, as trusted in Claude Code's
-   settings.
+1. **Get a code.** Under **Settings › Where agents run**, in **On your computers**, choose **Add a computer**. The code is good
+   for 15 minutes, and for one computer.
+2. **Join, on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`, with your code. For a githost other than
+   githost.ai, add its address: `--host https://git.example.com`. It names the account whose agents would run here and asks you
+   first. Then the page asks too, and shows the same three words as the terminal. The computer joins once you've said yes in both.
+
+   Only type a code you got from githost yourself. Somebody else's would let their agents run commands on your computer. `join`
+   needs a person at a terminal, so it refuses in a script, or when an agent runs it.
+
+   It also marks `~/.githost-runner/agents`, where the agents work, as trusted in Claude Code's settings.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
    runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
