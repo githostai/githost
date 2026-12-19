@@ -75,6 +75,7 @@ const issueOne: Issues.Val = {
   closedBy: null,
   mergedAt: null,
   parent: null,
+  parentElsewhere: null,
   subIssues: { total: 0, completed: 0 },
   dependencies: {
     blockedBy: 0,
@@ -163,6 +164,7 @@ const COLLAB_FIXTURES = {
           react: signIn,
         },
         reactions: [],
+        reacted: [],
         subscription: null,
       },
       timeline: {
@@ -176,7 +178,11 @@ const COLLAB_FIXTURES = {
       labels: { items: [bug], total: 1 },
       milestones: { items: [], total: 0 },
       types: [],
-      dependencies: { blockedBy: [], blocking: [] },
+      dependencies: {
+        blockedBy: [],
+        blocking: [],
+        away: { blockedBy: [], blocking: [] },
+      },
     },
     // The issue's times and the timeline's events are the Domain's own: checked by shape.
     match: ["viewer", "labels", "milestones"],

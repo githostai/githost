@@ -19,7 +19,7 @@ import * as Orgs from "@githost/rest/orgs";
 import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as Pulls from "@githost/rest/pulls";
-import type { MemberRoleFilter } from "@githost/rest/orgs";
+import type { MemberRoleFilter, TeamRoleFilter } from "@githost/rest/orgs";
 import * as Repos from "@githost/rest/repos";
 import * as Users from "@githost/rest/users";
 import { authenticate, chargeAfter } from "../caller/caller-ops.ts";
@@ -306,6 +306,15 @@ function refuseFineGrainedWrite(
   if (request.method === "POST" && /^\/api\/v3\/user\/statuses\/?$/.test(path))
     return;
   if (path === "/api/graphql") return;
+  // An agent's own browser link: a fine-grained token's opens pages narrowed as the token is. Only an
+  // agent's: a person's is refused here, and again by auth (notPersonsToken), so neither refusal
+  // stands alone on the path that turns a token into a browser.
+  if (
+    principal.kind === "agent" &&
+    request.method === "POST" &&
+    /^\/api\/v3\/user\/web-session\/?$/.test(path)
+  )
+    return;
   if (
     token.agentsOrg !== null &&
     (request.method === "POST"
@@ -326,7 +335,7 @@ function refuseFineGrainedWrite(
     status: 403,
     type: "forbidden",
     message:
-      "fine-grained tokens can't change accounts or organizations; use a session or a full-access token",
+      "this token can't change accounts or organizations: sign in on the web, or use a full-access token from Settings › Tokens",
   });
 }
 
@@ -415,6 +424,18 @@ function roleOf(url: URL): MemberRoleFilter | undefined {
     status: 422,
     type: "validation",
     message: "role must be all, admin or member",
+  });
+}
+
+/** `?role=` of a team's members: all, member or maintainer. */
+function teamRoleOf(url: URL): TeamRoleFilter | undefined {
+  const r = url.searchParams.get("role");
+  if (r === null) return undefined;
+  if (r === "all" || r === "member" || r === "maintainer") return r;
+  throw new HttpError({
+    status: 422,
+    type: "validation",
+    message: "role must be all, member or maintainer",
   });
 }
 
@@ -523,13 +544,12 @@ async function getOrgTeamMembers(
   login: string,
   slug: string,
 ): Promise<Response> {
+  const role = teamRoleOf(call.url);
   const deps = await depsOf(call);
-  const page = await Orgs.orgTeamMembers(
-    deps,
-    login,
-    slug,
-    pageQueryOf(call.url),
-  );
+  const page = await Orgs.orgTeamMembers(deps, login, slug, {
+    ...pageQueryOf(call.url),
+    role,
+  });
   return pageResponse(deps.origin, call.url, page);
 }
 

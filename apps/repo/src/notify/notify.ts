@@ -25,7 +25,20 @@ interface NotifyWatchDelete {
   readonly watch: Inbox.WatchCopyRef;
 }
 
-type NotifyItem = NotifyDelivery | NotifyWatchPut | NotifyWatchDelete;
+/** The account watches this repository, or stopped (subscriptions-ops.ts): its Inbox's copy follows. */
+interface NotifySubscription {
+  readonly type: "inbox/subscription-put" | "inbox/subscription-delete";
+  readonly at: number;
+  readonly repoId: number;
+  /** When the watch began; for a delete, the newest one it ends. `at` is when this was sent. */
+  readonly since: number;
+}
+
+type NotifyItem =
+  | NotifyDelivery
+  | NotifyWatchPut
+  | NotifyWatchDelete
+  | NotifySubscription;
 
 /** A decision held by one principal, or no longer (decisions-feed.ts), on its way to their Inbox. */
 interface DecisionItem {
@@ -38,8 +51,8 @@ interface DecisionItem {
 type OutboxItem = NotifyItem | DecisionItem;
 
 /**
- * The outbox as the recorder writes it: `dest` is `inbox:<accountId>`. Piece A's writer appends
- * to `replication_out` in the caller's transaction; tests give a fake.
+ * The outbox as the recorder writes it: `dest` is `inbox:<accountId>`. The items go with their
+ * event's log row, in the caller's transaction (replication-ops.ts); tests give a fake.
  */
 interface NotifyOutbox {
   put(dest: string, item: OutboxItem): void;

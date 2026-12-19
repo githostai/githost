@@ -12,7 +12,7 @@
 //   uploads never completed aborted (at most MAX_OPEN_UPLOADS).
 // - drop, and export/restore-expire: the staging goes, its open uploads aborted (at most
 //   MAX_OPEN_UPLOADS).
-import { JOB_ID } from "@githost/directory/read";
+import { isBuiltinBot } from "@githost/directory/read";
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -23,11 +23,13 @@ import * as CiSql from "../ci/ci-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
+import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
 import * as CollectOps from "../packs/collect-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
 import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
@@ -142,7 +144,7 @@ async function rows(
   const people = RestoreSql.selectPeople(context.sql);
   const remap: Remap = {
     // A CI job's is no account, and the same everywhere.
-    account: (n) => (n === JOB_ID ? n : (people.get(n) ?? GHOST_ID)),
+    account: (n) => (isBuiltinBot(n) ? n : (people.get(n) ?? GHOST_ID)),
     sourceRepo: m.repo.id,
     targetRepo: context.entity.repoId,
   };
@@ -309,6 +311,8 @@ async function commit(
     // Uploads never completed aren't the repository's: aborted once the staging is gone.
     const open = RestoreSql.selectOpenUploads(context.sql, MAX_OPEN_UPLOADS);
     const made = RestoreSql.madeByRestore(context.sql);
+    // The log it replaces may hold what this repository still owes others: kept to send.
+    ReplicationOps.holdUnsent(context, now);
     const n = RestoreSql.commit(
       context.storage,
       m,
@@ -441,6 +445,8 @@ function rebuildDerived(access: Repo.ContextAccess, now: number): void {
   );
   for (const base of MergeSql.rebuildOpen(sql))
     MergeOps.baseMoved(access, base, now);
+  // The other branches' overlap rows, a page per step.
+  OverlapsOps.requestSweep(access.context, now);
 }
 
 /**
