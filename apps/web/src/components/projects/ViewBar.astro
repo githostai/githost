@@ -48,7 +48,8 @@ const errorsId = "pj-filter-errors";
       </span>
       <Button type="submit" size="md">Filter</Button>
     </form>
-    <p class="pj-shown small">{plural(shown, "item")}</p>
+    {/* With none it's empty, not "0 items", and stays for ProjectDrag, which puts the new count here. */}
+    <p class="pj-shown small" hidden={shown === 0}>{shown > 0 && plural(shown, "item")}</p>
     {href.unsaved && (
       <div class="pj-unsaved small">
         <span class="pj-unsaved-dot" aria-hidden="true"></span>Unsaved changes
