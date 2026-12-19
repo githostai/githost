@@ -439,8 +439,40 @@ fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
     let said = String::from_utf8_lossy(&tried.stderr);
     Err(format!(
         "{NO}: bubblewrap is installed but can't start ({}). \
-         https://code.claude.com/docs/en/sandbox-troubleshooting says what to change",
-        said.lines().last().unwrap_or("it gave no reason").trim()
+         https://code.claude.com/docs/en/sandbox-troubleshooting says what to change{}",
+        said.lines().last().unwrap_or("it gave no reason").trim(),
+        path_of("bwrap", env)
+            .and_then(|at| elsewhere(&at))
+            .unwrap_or_default()
+    ))
+}
+
+/// Where `program` is on `env`'s PATH, its links followed.
+#[cfg(target_os = "linux")]
+fn path_of(program: &str, env: &[(String, String)]) -> Option<PathBuf> {
+    let (_, path) = env.iter().find(|(k, _)| k == "PATH")?;
+    std::env::split_paths(path)
+        .map(|d| d.join(program))
+        .find(|p| p.is_file())?
+        .canonicalize()
+        .ok()
+}
+
+/// What to add for a bubblewrap that isn't the system's. Ubuntu lets one start by its path, and that
+/// page's AppArmor profile names only the system's. Homebrew's path has its version in it, which an
+/// upgrade changes.
+#[cfg(target_os = "linux")]
+fn elsewhere(bwrap: &Path) -> Option<String> {
+    if bwrap == Path::new("/usr/bin/bwrap") {
+        return None;
+    }
+    let at = bwrap.to_str()?;
+    let at = match at.split_once("/Cellar/bubblewrap/") {
+        Some((brew, _)) => format!("{brew}/Cellar/bubblewrap/*/bin/bwrap"),
+        None => at.to_string(),
+    };
+    Some(format!(
+        ". Where its AppArmor profile says /usr/bin/bwrap, write {at}, which is the one here"
     ))
 }
 
@@ -538,6 +570,20 @@ pub fn project(workdir: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn homebrews_bubblewrap_is_named_for_the_profile_whatever_its_version() {
+        assert_eq!(elsewhere(Path::new("/usr/bin/bwrap")), None);
+        let says = elsewhere(Path::new(
+            "/home/linuxbrew/.linuxbrew/Cellar/bubblewrap/0.11.0/bin/bwrap", // paths-ok: Homebrew's own
+        ))
+        .unwrap();
+        assert!(
+            says.contains("/home/linuxbrew/.linuxbrew/Cellar/bubblewrap/*/bin/bwrap,"), // paths-ok
+            "{says}"
+        );
+    }
 
     #[test]
     fn an_agent_can_write_its_folders_and_claude_codes_temporary_one() {
