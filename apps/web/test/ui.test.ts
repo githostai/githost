@@ -895,7 +895,7 @@ void describe("server rendering", () => {
     assert.equal(after.pathname, "/settings/instance/organizations");
     assert.match(
       after.searchParams.get("done")!,
-      /grace is revoked, with every agent they made\. They can't sign in again\. quarry has no owner now\. Name one here\./,
+      /grace is revoked, with 2 agents, and can't sign in again\. quarry has no owner now\. Name one here\./,
     );
     // Her own notes, which ada reads; her grants elsewhere are hers to see (gap person-repos).
     assert.match(grace, /Repositories<\/dt><dd[^>]*>1</);

@@ -7621,7 +7621,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       call(home, "POST", "/statuses", as(who), body);
     const issue = { repoId: REPOS.personRepo, repo: "mona/kiosk", number: 12 };
     const first = await say("agent", {
-      text: "  Moving the   carriers\n first ",
+      // Its list is kept; space nobody sees isn't.
+      text: "  Moving the carriers:  \r\n\r\n\r\n\r\n- first\r\n  - then `a  b`\n ",
       issue,
     });
     expect(first.status).toBe(201);
@@ -7629,7 +7630,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(said).toMatchObject({
       agentId: A.agent,
       session: null,
-      text: "Moving the carriers first",
+      text: "Moving the carriers:\n\n- first\n  - then `a  b`",
       issue,
     });
     // The words are enough.
@@ -7651,7 +7652,10 @@ describe("the feed and reviews, as a reader sees them", () => {
       };
     };
     const both = {
-      texts: ["Writing the guide", "Moving the carriers first"],
+      texts: [
+        "Writing the guide",
+        "Moving the carriers:\n\n- first\n  - then `a  b`",
+      ],
       next: null,
     };
     const ofAgent = "?accountId=" + String(A.agent);
@@ -7665,7 +7669,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     expect(
       await texts("person", ofAgent + "&limit=1&before=" + String(id + 1)),
-    ).toEqual({ texts: ["Moving the carriers first"], next: null });
+    ).toEqual({
+      texts: ["Moving the carriers:\n\n- first\n  - then `a  b`"],
+      next: null,
+    });
     expect(
       await ok(home, "GET", "/statuses/" + String(id), as("person")),
     ).toEqual(said);

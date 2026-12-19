@@ -914,6 +914,51 @@ describe("the owner's listing row", () => {
     ).toBe(422);
   });
 
+  it("adds up the team's first spend in a quarter hour at once, and later ones every five minutes", async () => {
+    const quarter = 15 * 60_000;
+    const start = Math.ceil(Date.now() / quarter) * quarter + quarter;
+    const due = await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (instance: TenantDomain) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        ListingSql.insert(sql, A.person, {
+          accountId: AGENT,
+          login: "mona/first",
+          name: "",
+          at: 1,
+        });
+        /** It has spent `own` in all: when that's added up. */
+        const spends = (own: number, at: number): number => {
+          sql
+            .exec("DELETE FROM actor_queue WHERE type = 'listing/spend'")
+            .toArray();
+          ListingSql.setSpend(
+            sql,
+            AGENT,
+            { spent: own, budget: null, allotted: 0, exhaustedAt: null, own },
+            at,
+          );
+          SpendOps.heard(context, at);
+          const [row] = sql
+            .exec<{ at: number }>(
+              "SELECT scheduled AS at FROM actor_queue WHERE type = 'listing/spend'",
+            )
+            .toArray();
+          SpendOps.step(context, at);
+          return (row?.at ?? Infinity) - start;
+        };
+        return [
+          spends(1_000, start + 1_000),
+          spends(2_000, start + 2_000),
+          spends(3_000, start + quarter + 1_000),
+        ];
+      },
+    );
+    expect(due).toEqual([1_000, 5 * 60_000, quarter + 1_000]);
+  });
+
   it("keeps nine days a row: added to its quarter, rolled forward as the days turn", () => {
     const day = 86_400_000;
     const empty = { through: 10, quarters: new Array<number>(9 * 96).fill(0) };
