@@ -721,7 +721,11 @@ try {
             "html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; } * { caret-color: transparent !important; }",
         });
         if (docsPage !== undefined) {
-          await docsPage.settle(page, readAt);
+          // Home is read after waitForSpend, and says when it added up the spend: that's its moment.
+          await docsPage.settle(
+            page,
+            s.id === "needs-you" ? Date.now() : readAt,
+          );
           // The story ends with the seed: a moment after it is a seeding fault, not news.
           for (const t of await docsPage.futureTimes(page))
             console.error(
