@@ -933,10 +933,11 @@ function fill(access: Repo.ContextAccess, n: number): void {
 }
 
 describe("overlaps: the page kept in memory", () => {
-  const rowAt = (ref: string, pushedAt: number) => ({
+  /** A branch's row at `head`: pushed again, it has another, or nothing is written. */
+  const rowAt = (ref: string, pushedAt: number, head = B) => ({
     ref: "refs/heads/" + ref,
     baseRef: "main",
-    headOid: B,
+    headOid: head,
     paths: [ref + ".ts"],
     wide: null,
     pull: null,
@@ -975,7 +976,7 @@ describe("overlaps: the page kept in memory", () => {
       };
       expect(read(() => OverlapsSql.selectRecent(sql))).toBe(0);
       storage.transactionSync(() => {
-        OverlapsSql.putMeasure(sql, rowAt("b7", 900));
+        OverlapsSql.putMeasure(sql, rowAt("b7", 900, C));
       });
       await Promise.resolve();
       expect(read(() => OverlapsSql.selectRecent(sql))).toBe(1);
@@ -1014,7 +1015,7 @@ describe("overlaps: the page kept in memory", () => {
       expect(() =>
         storage.transactionSync(() => {
           OverlapsSql.putMeasure(sql, rowAt("never", 9));
-          OverlapsSql.putMeasure(sql, rowAt("moves", 10));
+          OverlapsSql.putMeasure(sql, rowAt("moves", 10, C));
           OverlapsSql.deleteBranch(sql, "refs/heads/stays");
           same(sql);
           throw new Error("rolled back");
@@ -1041,7 +1042,7 @@ describe("overlaps: the page kept in memory", () => {
       OverlapsSql.deleteBranch(sql, "refs/heads/b100");
       same(sql);
       // One past its end is pushed, and one is changed where it stands.
-      OverlapsSql.putMeasure(sql, rowAt("b3", 900));
+      OverlapsSql.putMeasure(sql, rowAt("b3", 900, C));
       OverlapsSql.keepMeasured(sql, "refs/heads/b5", B, ["new.ts"], null);
       OverlapsSql.keepMeasured(sql, "refs/heads/b90", B, ["new.ts"], null);
       same(sql);
