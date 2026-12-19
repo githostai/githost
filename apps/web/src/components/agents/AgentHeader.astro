@@ -40,6 +40,9 @@ interface Props {
   newest?: Started | undefined;
   /** What it may use; `keys: null` where the viewer may not see its keys. */
   uses?: AgentKeys | null | undefined;
+  /** Its next start runs on the viewer's own Claude login, for Remote Control (auth's session list).
+   * Undefined: not known. */
+  nextOnYourLogin?: boolean | undefined;
   /** Its person, the root of its chain. */
   person: string | null;
   /** Its organization, for an organization's agent; null for a person's. */
@@ -72,7 +75,7 @@ interface Props {
   /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
@@ -103,6 +106,10 @@ const running = state.live && !ending;
 // What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
 const keys = uses?.keys ?? null;
 const holds = uses?.claudeLogin?.holds === true;
+// Not holding it now, it runs on it when it next starts: said too, so whose login it is can turn that off before then.
+const willHold = !holds && nextOnYourLogin === true;
+// Taken back: githost gives it the login no more, and its lease goes once its machine next asks, or runs out (minutes).
+const givingBack = holds && nextOnYourLogin === false;
 // Where "Give it a key…" saves one: the repository its session's goal is in, else one a key it has came from. Keys are a
 // repository's, and that repository decides who may save one there and give it.
 const goalRepo = live !== undefined && live.goal !== null && "repo" in live.goal ? live.goal.repo : null;
@@ -115,7 +122,8 @@ const beyond = uses !== null && uses.next !== null;
 const restWords = beyond ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
 const usesParts = [
   ...(named.length > 0 ? [`Uses ${named.join(" and ")}${restWords}`] : []),
-  ...(holds ? [`${named.length > 0 ? "holds" : "Holds"} your Claude login for Remote Control`] : []),
+  ...(givingBack ? [`${named.length > 0 ? "is" : "Is"} giving back your Claude login`] : holds ? [`${named.length > 0 ? "holds" : "Holds"} your Claude login for Remote Control`] : []),
+  ...(willHold ? [`${named.length > 0 ? "runs" : "Runs"} on your Claude login when it next starts`] : []),
 ];
 // No keys and no login: said quietly, and only to those who may see its keys.
 // None: no line (More's foot says it has none).
@@ -127,7 +135,7 @@ const left = budget !== null ? Math.max(0, budget.headroom ?? (budget.budget ?? 
 // A slot the page fills with a conditional is "there" even when it renders nothing: count what it renders.
 const actsSlot = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim() : "";
 // More only with something in it: a reader who may do nothing here sees no menu at all.
-const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds));
+const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds || willHold));
 const hasActs = steer || hasMore || actsSlot !== "";
 ---
 <header class="ah">
@@ -183,14 +191,20 @@ const hasActs = steer || hasMore || actsSlot !== "";
               {steer && !halted && <li><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
               {mayRevoke && !gone && <li><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
             </ul>
-            {!gone && (keys !== null || holds) && (
+            {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
                 <p class="ah-uses-h" id="ah-uses-h">What it may use</p>
                 <ul class="ah-keys" aria-labelledby="ah-uses-h">
                   {holds && (
                     <li class="ah-key">
-                      <span class="ah-key-what">Holds your Claude login<span class="ah-key-when"> · for Remote Control</span></span>
-                      {steer && <a class="ah-key-act ah-danger" href={`${here}?confirm=release#release`}>Revoke</a>}
+                      <span class="ah-key-what">{givingBack ? "Giving back your Claude login" : "Holds your Claude login"}<span class="ah-key-when"> · {givingBack ? "within a few minutes" : "for Remote Control"}</span></span>
+                      {steer && !givingBack && <a class="ah-key-act ah-danger" href={`${here}?confirm=release#release`}>Revoke</a>}
+                    </li>
+                  )}
+                  {willHold && (
+                    <li class="ah-key">
+                      <span class="ah-key-what">Runs on your Claude login when it next starts<span class="ah-key-when"> · Remote Control is on</span></span>
+                      {steer && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
                   {keys !== null && keys.map((k) => (
