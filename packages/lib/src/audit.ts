@@ -219,7 +219,7 @@ type AuditWhat =
    */
   | "push-protection-bypass"
   /**
-   * An issue made from an issue file, or walked one more commit of it (issues-import.ts), `on` the
+   * An issue brought in from elsewhere, or one more commit of its history, `on` the
    * repository: the issue's number, the commit taken, the identity mapping relied on (its commit, and
    * the account that committed it), and how many parts were credited each way. A write of history, not
    * of access, written so whoever reads an imported issue can tell who brought it in and on whose word

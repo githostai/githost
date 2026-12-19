@@ -155,7 +155,7 @@ interface IssueFile {
 }
 
 /**
- * Where an imported issue or comment came from (issues-import.ts): the commit, the identity it
+ * Where an imported issue or comment came from: the commit, the identity it
  * named, and how githost credited it. `push`: the commit's verified pusher is the account its author
  * names. `mapped`: the owner's identity mapping, committed at `mappedIn`, names the account.
  * `placeholder`: the owner's imported identity of that name. `ghost`: none of these.
@@ -168,16 +168,6 @@ interface IssueImportedFrom {
   readonly identity: string;
   readonly credit: "push" | "mapped" | "placeholder" | "ghost";
   readonly mappedIn: string | null;
-}
-
-/**
- * A field an issue's file and the issue each changed since its import, differently: the issue's
- * stands. A `comment` is a comment file that may be one the issue has, or had: it isn't added.
- */
-interface IssueImportConflict {
-  readonly field: "state" | "title" | "body" | "parent" | "comment";
-  /** The file's commit that changed it. */
-  readonly sha: string;
 }
 
 interface IssueVal extends IssueDef, Repo.Versioned {
@@ -1091,7 +1081,6 @@ export type {
   IssueDef as Def,
   IssueFile as File,
   IssueImportedFrom as ImportedFrom,
-  IssueImportConflict as ImportConflict,
   IssueVal as Val,
   IssueSubIssues as SubIssues,
   IssueDependencyCounts as DependencyCounts,
