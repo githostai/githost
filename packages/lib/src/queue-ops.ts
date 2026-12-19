@@ -200,11 +200,17 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
   // The alarm that runs this is spent: what's stored after it is what this drain's tail sets.
   memory.armed = null;
   memory.draining = true;
+  // Any that a drain before this threw in: their rows are whole, and run again from the start.
+  memory.groups = [];
   let done = 0;
   let dropped = 0;
   try {
     for (let i = 0; i < QUEUE_DRAIN_MAX; i++) {
-      const { claimed: message } = QueueSql.claim<M>(context.sql, now());
+      const { claimed: message } = QueueSql.claim<M>(
+        context.sql,
+        now(),
+        params.retrying === true,
+      );
       if (message === undefined) return { done, dropped, more: false };
       // A stored type this code doesn't know (rolled back, or written by a newer version) has no
       // policy: it's kept for code that does, never dropped, and holds nothing else up.
@@ -226,6 +232,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
       }
       if (policy.cost > params.budgetLeft()) {
         QueueSql.unclaim(context.sql);
+        QueueSql.leaveGroups(context.sql);
         memory.next = now();
         return { done, dropped, more: true };
       }
@@ -270,6 +277,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
       } catch (error) {
         if (isNamed(error, "SubrequestBudgetExceeded")) {
           QueueSql.unclaim(context.sql);
+          QueueSql.leaveGroups(context.sql);
           throw error;
         }
         // A type its policies list and its receiver doesn't: kept like one with no policy.
@@ -298,6 +306,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
       }
     }
     // The cap: more only if a message is due now (one in a held lane makes the next drain move it).
+    QueueSql.leaveGroups(context.sql);
     const next = QueueSql.nextDue(context.sql);
     memory.next = next;
     return { done, dropped, more: next !== null && next <= now() };
