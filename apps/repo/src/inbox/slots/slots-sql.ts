@@ -10,6 +10,7 @@ import migration0005 from "../../../migrations/slots/0005-held.sql";
 import migration0006 from "../../../migrations/slots/0006-askers-gone.sql";
 import asked0001 from "../../../migrations/slots-asked/0001-asked.sql";
 import unacked0001 from "../../../migrations/slots-unacked/0001-slots-unacked.sql";
+import said0001 from "../../../migrations/slots-said/0001-slots-said.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -32,6 +33,7 @@ const slotsMigrations: readonly Migration[] = [
     name: "slots-unacked",
     sql: unacked0001,
   },
+  { aspect: "slots-said", version: 1, name: "slots-said", sql: said0001 },
 ];
 
 /**
@@ -154,10 +156,11 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
     .toArray();
 }
 
-/** What a slot keeps of its subject's words: its facets, those its lease carries, and its line. */
+/** What a slot keeps of its subject's words: its facets, those its line says and its lease carries, and its line. */
 interface SlotWords {
   readonly seen: Held;
   readonly now: Held;
+  readonly said: Held | null;
   readonly leased: Held | null;
   readonly change: string | null;
   readonly repo: string | null;
@@ -170,11 +173,19 @@ function selectLine(
   sql: SqlStorage,
   key: string,
 ):
-  | { readonly leased: string | null; readonly change: string | null }
+  | {
+      readonly said: string | null;
+      readonly leased: string | null;
+      readonly change: string | null;
+    }
   | undefined {
   return sql
-    .exec<{ leased: string | null; change: string | null }>(
-      "SELECT leased_facets AS leased, change FROM slots WHERE key = ?",
+    .exec<{
+      said: string | null;
+      leased: string | null;
+      change: string | null;
+    }>(
+      "SELECT said_facets AS said, leased_facets AS leased, change FROM slots WHERE key = ?",
       key,
     )
     .toArray()[0];
@@ -184,10 +195,11 @@ function selectLine(
 function rewriteSlot(sql: SqlStorage, key: string, w: SlotWords): void {
   sql
     .exec(
-      "UPDATE slots SET seen_facets = ?, now_facets = ?, leased_facets = ?, change = ?, repo = ?, " +
+      "UPDATE slots SET seen_facets = ?, now_facets = ?, said_facets = ?, leased_facets = ?, change = ?, repo = ?, " +
         "due = COALESCE(due, ?), first_at = COALESCE(first_at, ?) WHERE key = ? RETURNING key",
       JSON.stringify(w.seen),
       JSON.stringify(w.now),
+      w.said === null ? null : JSON.stringify(w.said),
       w.leased === null ? null : JSON.stringify(w.leased),
       w.change,
       w.repo,
@@ -349,7 +361,15 @@ function countHeld(
 }
 
 const SETTLED =
-  "due = NULL, first_at = NULL, held = 0, watch = NULL, attempts = 0, updated_at = ?";
+  "due = NULL, first_at = NULL, held = 0, watch = NULL, attempts = 0, said_facets = now_facets, updated_at = ?";
+
+/**
+ * What a slot's line says: its facets as they last settled, not what has come since and is still
+ * settling. A slot that last settled before slots-said/0001 says what it holds when nothing waits;
+ * else only what was seen, so its acknowledgment repeats a change rather than losing one.
+ */
+const SAID =
+  "COALESCE(said_facets, CASE WHEN due IS NULL THEN now_facets ELSE seen_facets END)";
 
 /** Fired to nothing: no change, no ring, nothing for the channel. */
 function settleNothing(sql: SqlStorage, key: string, t: number): void {
@@ -415,6 +435,8 @@ type ReadyRow = {
   readonly key: string;
   readonly fired: string;
   readonly now: string;
+  /** What its line says (SAID). */
+  readonly said: string;
   readonly threadId: number;
   /** When its newest event rang it: it settled then, or a little after. */
   readonly updatedAt: number;
@@ -442,7 +464,9 @@ function readySlots(
       ? []
       : sql
           .exec<ReadyRow>(
-            "SELECT s.key, s.fired, s.now_facets AS now, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
+            "SELECT s.key, s.fired, s.now_facets AS now, " +
+              SAID +
+              " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
               WAITS_TURN +
               " AS waits" +
               READY +
@@ -518,7 +542,9 @@ function leaseSlot(
 ): void {
   sql
     .exec(
-      "UPDATE slots SET lease = ?, lease_until = ?, leased_facets = now_facets WHERE key = ? RETURNING key",
+      "UPDATE slots SET lease = ?, lease_until = ?, leased_facets = " +
+        SAID +
+        " WHERE key = ? RETURNING key",
       lease,
       until,
       key,

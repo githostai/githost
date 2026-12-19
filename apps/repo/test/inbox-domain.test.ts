@@ -6117,6 +6117,73 @@ describe("what an agent's line says changed", () => {
     expect(again?.deliveryId).not.toBe(lost?.deliveryId);
   });
 
+  it("says a comment that was still settling when the delivery was taken, after its acknowledgment", async () => {
+    const name = await fresh("agent");
+    const [assigned, one] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+    });
+    if (assigned === undefined || one === undefined)
+      throw new Error("two deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    // In the slot, and not in what the take says: the acknowledgment can't have heard it.
+    await deliver(name, one);
+    expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
+    await settle(name);
+    expect(await hear(name)).toEqual([["assign", "1 comment"]]);
+    await settle(name);
+    expect(await hear(name)).toEqual([]);
+  });
+
+  it("repeats rather than loses what was still settling on a slot from before it kept what it said", async () => {
+    const name = await fresh("agent");
+    const [assigned, one] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+    });
+    if (assigned === undefined || one === undefined)
+      throw new Error("two deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+      state.storage.sql.exec("UPDATE slots SET said_facets = NULL");
+    });
+    await deliver(name, one);
+    expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
+    await settle(name);
+    expect(await hear(name)).toEqual([
+      ["assign", "assigned to you, 1 comment"],
+    ]);
+    await settle(name);
+    expect(await hear(name)).toEqual([]);
+  });
+
+  it("tells a comment's repository its mention was heard only once a delivery said it", async () => {
+    const name = await fresh("agent");
+    const mentioned = (seq: number): Inbox.Delivery =>
+      delivery(5, {
+        event: "r" + String(REPOS.personRepo) + "." + String(seq),
+        state: {
+          v: seq,
+          now: { comments: String(seq) },
+          was: { comments: String(seq - 1) },
+        },
+      });
+    const heard = (): unknown[] => fake.mentionsHeard.flatMap((m) => m.heard);
+    await deliver(name, mentioned(41));
+    await settle(name);
+    await deliver(name, mentioned(42));
+    expect(await hear(name)).toHaveLength(1);
+    await settle(name);
+    expect(heard()).toMatchObject([{ seq: 41 }]);
+    expect(await hear(name)).toHaveLength(1);
+    await settle(name);
+    expect(heard()).toMatchObject([{ seq: 41 }, { seq: 42 }]);
+  });
+
   it("leaves a person's Inbox as it was: a thread folds until they read it", async () => {
     const name = await fresh("person");
     const on = (v: number, count: number): Inbox.Delivery =>
