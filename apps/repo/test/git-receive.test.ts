@@ -1906,7 +1906,10 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(after.events).toContain("refs.pushed");
     expect(after.pushedAt).toBeGreaterThan(0);
+    // The facts go on the push's own event's row, so after the checks, which the move noted before it;
+    // each sets columns of its own on the repository's row.
     expect(replicated).toMatchObject([
+      { type: "repo/checks", checks: { state: "none" } },
       {
         type: "repo/facts",
         repoId: r.repoId,
@@ -1916,7 +1919,6 @@ describe("RepoService POST /git/receive", () => {
         refs: 1,
         openPulls: 0,
       },
-      { type: "repo/checks", checks: { state: "none" } },
       { type: "feed/event", kind: "refs.pushed", actorId: OWNER_ID },
     ]);
     await drain(r.repoId);
