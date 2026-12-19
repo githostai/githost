@@ -432,6 +432,22 @@ function offsetOf(prefix: string, cursor: string | null): number {
   return m === null ? badCursor() : Number(m[1]);
 }
 
+/**
+ * Where a cell's next page starts. A board its columns drew (projects-ops.ts boardInOrder) gives an
+ * item's place, and the next page may come here instead: the caller has lost a repository since, or
+ * the columns are being filled again. It goes on after that place, in the order both draw.
+ */
+function cellFrom(all: readonly Projects.ItemVal[], after: string): number {
+  const at = Projects.parseItemCursor(after);
+  if (at === null) return offsetOf("C", after);
+  const next = all.findIndex(
+    (i) =>
+      i.position > at.position ||
+      (i.position === at.position && i.itemId > at.itemId),
+  );
+  return next === -1 ? all.length : next;
+}
+
 // ---- the grid ----
 
 /** The view as this read applies it: the saved view, overridden by the query. */
@@ -679,7 +695,14 @@ function build(input: GridInput): {
         ...base,
         groups: [
           groupOf(h, [
-            cellOf(h.key, page.cell.column, offsetOf("C", page.cell.after)),
+            cellOf(
+              h.key,
+              page.cell.column,
+              cellFrom(
+                cells.get(h.key)?.get(page.cell.column) ?? [],
+                page.cell.after,
+              ),
+            ),
           ]),
         ],
         groupsAfter: null,
@@ -1066,6 +1089,9 @@ function chart(
 
 export type { ChartInput, GridInput };
 export {
+  ALL,
+  NONE,
+  appliedOf,
   chart,
   datesGuessed,
   grid,
