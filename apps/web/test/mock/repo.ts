@@ -3505,6 +3505,7 @@ export class RepoDomain {
               number: x.number,
               title: x.title,
               isPull: false,
+              author: null,
               state: null,
               draft: null,
               mergedAt: null,

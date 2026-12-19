@@ -57,7 +57,7 @@ const migrations: readonly Migration[] = [
 
 type MetaKey =
   /** The branches moved last, how many there are, and the ref generation (record-tips.ts). */
-  "moved" | "armed" | "places";
+  "moved" | "places";
 
 function metaGet(sql: SqlStorage, k: MetaKey): string | undefined {
   return sql

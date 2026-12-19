@@ -600,6 +600,9 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
     const d = e.data;
     return [
       ...(e.actor === null ? [] : [e.actor.accountId]),
+      ...(e.source == null || e.source.author === null
+        ? []
+        : [e.source.author]),
       ...("assignee" in d ? [d.assignee] : []),
       ...("reviewer" in d && d.reviewer !== null ? [d.reviewer] : []),
       ...("handedFrom" in d ? [d.handedFrom.accountId] : []),
@@ -788,6 +791,7 @@ export interface Places {
 
 function sourceOf(
   src: Issues.Source,
+  who: People,
   places: Places,
 ): IssueEvent["source"] | undefined {
   // Another repository is named only when the page's readable read says the viewer reads it; a
@@ -806,6 +810,7 @@ function sourceOf(
       title: src.title ?? "",
       html_url: places.origin + path,
       repository: { full_name: full },
+      ...(src.author === null ? {} : { user: who(src.author) }),
       ...(pull
         ? { pull_request: { url: path, merged_at: isoOrNull(src.mergedAt) } }
         : {}),
@@ -901,7 +906,7 @@ export function eventOf(
       };
     case "cross-referenced": {
       if (e.source === null) return base;
-      const source = sourceOf(e.source, places);
+      const source = sourceOf(e.source, who, places);
       return source === undefined ? undefined : { ...base, source };
     }
     case "head_ref_pushed":
