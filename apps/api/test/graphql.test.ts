@@ -906,8 +906,9 @@ describe("gh on an Enterprise host and from a branch", () => {
       project: graphqlProject,
       tenant: graphqlTenant,
     });
+    // As gh 2.107 sends it for gh pr view <branch>.
     const text =
-      "query PullRequestForBranch($owner:String!$repo:String!$headRefName:String!$states:[PullRequestState!]){repository(owner:$owner,name:$repo){pullRequests(headRefName:$headRefName,states:$states,first:30,orderBy:{field:CREATED_AT,direction:DESC}){nodes{url id number title state body author{login} isDraft baseRefName headRefName isCrossRepository headRepositoryOwner{id login} reviews(first:100){totalCount nodes{state author{login}}} comments(first:100){totalCount nodes{body}} latestReviews(first:100){nodes{state}} reviewRequests(first:100){nodes{requestedReviewer{__typename}}} isInMergeQueue mergeable}} defaultBranchRef{name}}}";
+      "query PullRequestForBranch($owner: String!, $repo: String!, $headRefName: String!, $states: [PullRequestState!]) { repository(owner: $owner, name: $repo) { pullRequests(headRefName: $headRefName, states: $states, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {url,number,title,state,body,author{login,...on User{id,name}},autoMergeRequest {authorEmail,commitBody,commitHeadline,mergeMethod,enabledAt,enabledBy{login,...on User{id,name}}},isDraft,maintainerCanModify,mergeable,additions,deletions,commits{totalCount},baseRefName,headRefName,headRepositoryOwner{id,login,...on User{name}},headRepository{id,name,nameWithOwner},isCrossRepository,reviewRequests(first: 100) {nodes {requestedReviewer {__typename,...on User{login,name},...on Bot{login},...on Team{organization{login}name,slug}}}},reviews(first: 100) {nodes {id,author{login},authorAssociation,submittedAt,body,state,commit{oid},reactionGroups{content,users{totalCount}}}pageInfo{hasNextPage,endCursor}totalCount},assignees(first:100){nodes{id,login,name,databaseId},totalCount},labels(first:100){nodes{id,name,description,color},totalCount},milestone{number,title,description,dueOn},comments(first: 100) {nodes {id,author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}},url,viewerDidAuthor},pageInfo{hasNextPage,endCursor},totalCount},reactionGroups{content,users{totalCount}},createdAt,statusCheckRollup: commits(last: 1) {nodes {commit {statusCheckRollup {contexts(first:100) {nodes {__typename...on StatusContext {context,state,targetUrl,createdAt,description},...on CheckRun {name,checkSuite{workflowRun{workflow{name}}},status,conclusion,startedAt,completedAt,detailsUrl}},pageInfo{hasNextPage,endCursor}}}}}},id} } defaultBranchRef { name } } }";
     const doc = parse(text);
     const op = getOperationAST(doc) ?? undefined;
     if (op === undefined) throw new Error("no operation");
@@ -937,6 +938,14 @@ describe("gh on an Enterprise host and from a branch", () => {
       [PULL.issue.number, "OPEN"],
     ]);
     expect(heads.length).toBeGreaterThan(0);
+    // gh pr checks <branch> asks its checks by name alone.
+    const checks = await gql(
+      w,
+      "query PullRequestForBranch($owner:String!,$repo:String!,$headRefName:String!,$states:[PullRequestState!]){repository(owner:$owner,name:$repo){pullRequests(headRefName:$headRefName,states:$states,first:30,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number,state,baseRefName,headRefName,isCrossRepository,headRepositoryOwner{id,login,...on User{name}},statusCheckRollup:commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name,status,conclusion}},pageInfo{hasNextPage,endCursor}}}}}}}}defaultBranchRef{name}}}",
+      vars,
+    );
+    expect(answerOf(checks).errors).toEqual([]);
+    bounded(checks);
     // Its heads alone stay a list: gh pr list --head.
     const listDoc = parse(
       'query{repository(owner:"acceptance",name:"pin"){pullRequests(headRefName:"feature",first:30){nodes{number state headRefName baseRefName}}}}',

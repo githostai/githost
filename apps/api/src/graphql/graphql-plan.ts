@@ -72,7 +72,8 @@ import {
  * 128 MB.
  */
 const MAX_NODES = 500_000;
-const MAX_DEPTH = 12;
+/** `gh pr view <branch>` is 13 deep: its checks, under a list of pulls. */
+const MAX_DEPTH = 14;
 const MAX_PAGE = 100;
 /** The most subrequests a request may plan: main's ceiling for a GraphQL request. */
 const MAX_PLAN = GRAPHQL_SUBREQUESTS;
@@ -368,6 +369,27 @@ function planOf(
       for (const x of Object.values(v)) scanIds(x);
   };
 
+  /** Whether a field asks, anywhere below it, for a rollup's checks themselves and not their counts. */
+  const asksContexts = (f: FieldNode): boolean => {
+    const below = (set: SelectionSetNode | undefined): readonly FieldNode[] =>
+      (set?.selections ?? []).flatMap((s) =>
+        s.kind === Kind.FIELD
+          ? [s]
+          : below(
+              s.kind === Kind.INLINE_FRAGMENT
+                ? s.selectionSet
+                : fragments.get(s.name.value)?.selectionSet,
+            ),
+      );
+    return below(f.selectionSet).some((c) =>
+      c.name.value === "contexts"
+        ? below(c.selectionSet).some((n) =>
+            ["nodes", "edges"].includes(n.name.value),
+          )
+        : asksContexts(c),
+    );
+  };
+
   const walk = (
     set: SelectionSetNode,
     type: GraphQLNamedType,
@@ -530,7 +552,11 @@ function planOf(
         a["name"] === "Status" &&
         w.have.has("projectMembership");
       // A list of pulls answers these with its own read; one pull loads its view.
+      // Under a branch's list, checks asked by name are the one pull's (`gh pr checks <branch>`):
+      // a list's pulls have their counts alone.
+      const named = w.head === true && asksContexts(f);
       const listed =
+        !named &&
         STATUS_FIELDS.has(key) &&
         w.onList &&
         w.have.has("status") &&
