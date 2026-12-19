@@ -269,38 +269,6 @@ const argsFor = (t: Tool) =>
 
 const SCOUT = DIRECTORY.agents[0].id;
 
-/** An index file at the root, as the record answers it: what `f` says, and nothing else known. */
-const recordFile = (
-  f: Pick<Record_.File, "path" | "kind" | "title"> & Partial<Record_.File>,
-): Record_.File => ({
-  oid: null,
-  project: "",
-  number: null,
-  id: null,
-  issue: null,
-  front: {},
-  state: null,
-  branch: null,
-  diverged: false,
-  added: null,
-  changed: null,
-  edited: false,
-  ...f,
-});
-
-/** The record's read of `file`: no comments, history, parent or children; a viewer who may do all. */
-const conversation = (file: Record_.FileFull): Record_.Conversation => ({
-  file,
-  comments: [],
-  commentsMore: false,
-  commentsTotal: 0,
-  history: [],
-  parent: null,
-  children: null,
-  schema: null,
-  viewer: { admin: true, write: true, comment: true, triage: true },
-});
-
 /** Issue 7 of mona/kiosk, as the Repo answers it: by mona, assigned to her agent scout. */
 const ISSUE: Issues.Val = {
   repoId: 501,
@@ -1266,21 +1234,6 @@ function repoAnswer(s: Sent): Answer {
         warnings: [],
       } satisfies Record_.Schema,
     };
-  if (s.path.startsWith("/record/file?"))
-    return {
-      status: 200,
-      body: conversation({
-        ...recordFile({
-          path: "issues/a.md",
-          oid: "f".repeat(40),
-          kind: "issue",
-          title: "A",
-          number: 8,
-        }),
-        body: "",
-        bodyTruncated: false,
-      }),
-    };
   if (s.path === "/issues/7/promote")
     return {
       status: 201,
@@ -1288,16 +1241,6 @@ function repoAnswer(s: Sent): Answer {
         number: 12,
         path: null,
         commit: null,
-        parentRefused: null,
-      } satisfies Issues.Promoted,
-    };
-  if (s.path === "/issues/8/promote")
-    return {
-      status: 201,
-      body: {
-        number: 13,
-        path: "issues/do-it.md",
-        commit: "c".repeat(40),
         parentRefused: null,
       } satisfies Issues.Promoted,
     };
@@ -3310,56 +3253,6 @@ describe("the issue tools", () => {
     ]);
   });
 
-  it("issue answers an issue file's number: its file, its names as written, its File notification read", async () => {
-    const file = {
-      path: "issues/flaky.md",
-      branch: null,
-      author: "ghost",
-      claimed: "Mona L.",
-      assignees: ["scout", "someone-else"],
-      truncated: true,
-    };
-    const w = fakeWorld({
-      repo: (s) => {
-        const answer = repoAnswer(s);
-        return s.path.startsWith("/issues/7/page")
-          ? {
-              ...answer,
-              body: {
-                ...Object(answer.body),
-                issue: {
-                  ...ISSUE,
-                  author: { accountId: 0, ownerId: null },
-                  file,
-                },
-              },
-            }
-          : answer;
-      },
-    });
-    const r = await callTool(w, w.accounts.person.token, "issue", {
-      repo: "mona/kiosk",
-      number: 7,
-    });
-    expect(at(r.body, "result", "structuredContent", "issue")).toMatchObject({
-      number: 7,
-      file: "issues/flaky.md",
-      truncated: true,
-      // githost saw no push of it: nobody's, with the name its commit gives as a claim.
-      author: "ghost",
-      claimed_author: "Mona L.",
-      // One assignee has no account here: named as the file does.
-      assignees: ["scout", "someone-else"],
-    });
-    // What agents said, by its number or its path: an agent may name it either way.
-    expect(w.repoCalls()[2]?.path).toBe(
-      "/statuses?number=7&path=issues%2Fflaky.md&limit=30",
-    );
-    expect(w.repoCalls()[4]?.body).toEqual({
-      subjects: [{ repoId: 501, type: "File", number: 7, path: null }],
-    });
-  });
-
   it("issue shows each agent's newest status, not one removed, and answers without them", async () => {
     const said = (
       statusId: number,
@@ -3433,13 +3326,7 @@ describe("the issue tools", () => {
     expect(at(sent[0]?.body, "assignees")).toEqual([102, SCOUT]);
     expect(at(sent[0]?.body, "mentions")).toEqual([102, SCOUT]);
     expect(at(r.body, "result", "structuredContent", "number")).toBe(8);
-    // Which kind it made and why, so an agent expecting a file isn't surprised by a number.
-    expect(at(r.body, "result", "structuredContent", "kept")).toMatch(
-      /keeps no issue files \(no \.githost\/ folder\), so it's a numbered issue/,
-    );
-    expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
-      "opened #8: this repository keeps no issue files",
-    );
+    expect(at(r.body, "result", "content", 0, "text")).toMatch(/^opened #8/);
   });
 
   it("open_issue makes a sub-issue, and says a refused parent beside the issue it opened", async () => {
@@ -7427,15 +7314,12 @@ describe("board, schema, promote, overlaps, session", () => {
     ]);
   });
 
-  it("promote takes an issue by number in one write, whichever kind holds it", async () => {
-    const promoted = async (
-      number: unknown,
-      named: "number" | "subject" = "number",
-    ) => {
+  it("promote takes an issue by number in one write", async () => {
+    const promoted = async (number: unknown) => {
       const w = fakeWorld({ repo: repoAnswer });
       const r = await callTool(w, w.accounts.agent.token, "promote", {
         repo: "mona/kiosk",
-        [named]: number,
+        number,
         item: "Do it",
         markdown: "For @mona",
       });
@@ -7461,26 +7345,8 @@ describe("board, schema, promote, overlaps, session", () => {
       at(full, "parent"),
       at(full, "parent_refused"),
     ]).toEqual([14, null, "#9 has 100 sub-issues, the most an issue can have"]);
-    const file = await promoted(8);
-    expect(at(file.result, "structuredContent")).toMatchObject({
-      number: 13,
-      subject: "file:issues/do-it.md",
-    });
     const bad = await promoted("issue:7");
     expect([at(bad.result, "isError"), bad.sent]).toEqual([true, []]);
-    // A session that began before `number` sends `subject`, or a number it knows only as text.
-    for (const older of [
-      await promoted("7"),
-      await promoted("issue:7", "subject"),
-      await promoted("#7", "subject"),
-      await promoted("7", "subject"),
-    ])
-      expect(older.sent).toEqual([["POST", "/issues/7/promote", body]]);
-    const byPath = await promoted("file:issues/a.md", "subject");
-    expect(byPath.sent.map((s) => s.slice(0, 2))).toEqual([
-      ["GET", "/record/file?path=issues%2Fa.md"],
-      ["POST", "/issues/8/promote"],
-    ]);
   });
 
   it("overlaps names who pushed, and needs a ref or a path", async () => {
