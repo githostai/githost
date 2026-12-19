@@ -126,7 +126,7 @@ describe("the scheduled backup's reads", () => {
   it("exports a repository on S(api, admin) acting for her, and says who has access", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + (await instanceExportSeal());
-    const base = "/api/repos/acme%2Fpin/export";
+    const base = "/api/repos/acme/pin/export";
     expect((await call(w, "POST", base, { auth })).status).toBe(201);
     for (const path of [
       `${base}/${ID}`,
@@ -141,7 +141,7 @@ describe("the scheduled backup's reads", () => {
     expect((await call(w, "DELETE", `${base}/${ID}`, { auth })).status).toBe(
       204,
     );
-    const at = `/api/repos/acceptance%2Fpin/export/${ID}`;
+    const at = `/api/repos/acceptance/pin/export/${ID}`;
     for (const what of ["collaborators", "teams", "shut-out"])
       expect((await call(w, "GET", `${at}/${what}`, { auth })).status).toBe(
         200,
@@ -166,7 +166,7 @@ describe("the scheduled backup's reads", () => {
 
   it("reads a repository's saved keys, as backup.ts's exportKeys does: keys, then users and used a page at a time", async () => {
     const auth = "Bearer " + (await instanceExportSeal());
-    const at = `/api/repos/acme%2Fpin/export/${ID}/keys`;
+    const at = `/api/repos/acme/pin/export/${ID}/keys`;
     for (const path of [
       `${at}/keys`,
       `${at}/users?after=`,
@@ -199,9 +199,9 @@ describe("the scheduled backup's reads", () => {
 
   it("refuses anything a backup doesn't read 403, before any call", async () => {
     const asks = [
-      ["POST", "/api/repos/acme%2Fpin/restore"],
-      ["POST", `/api/repos/acme%2Fpin/restore/${ID}/commit`],
-      ["POST", "/api/repos/acme%2Fpin/restore/publish"],
+      ["POST", "/api/repos/acme/pin/restore"],
+      ["POST", `/api/repos/acme/pin/restore/${ID}/commit`],
+      ["POST", "/api/repos/acme/pin/restore/publish"],
       ["PUT", "/api/admin/accounts/mona%2Fscout/grant"],
       ["PUT", "/api/v3/admin/accounts/mona/plan"],
       ["GET", "/api/v3/user"],
@@ -222,10 +222,9 @@ describe("the scheduled backup's reads", () => {
       ["PUT", "/api/admin/orgs/acceptance/teams/core/members/mona"],
       ["PUT", "/api/admin/orgs/acceptance/teams/core/repos/pin"],
       ["GET", "/api/repos?limit=500"],
-      // The owner form, whose second segment is another route's `:repo`; a `..` for an id.
-      ["GET", `/api/repos/acme/pin/export/${ID}`],
-      ["GET", "/api/repos/acme%2Fpin/export/../keys"],
-      ["GET", "/api/repos/acme%2Fpin/export/%2E%2E/keys"],
+      // A `..` for an id.
+      ["GET", "/api/repos/acme/pin/export/../keys"],
+      ["GET", "/api/repos/acme/pin/export/%2E%2E/keys"],
       ["HEAD", "/api/admin/repos"],
       ["GET", "/api/admin/repos/acme%2Fpin/check"],
       ["GET", "/acceptance/repos/pin/log"],

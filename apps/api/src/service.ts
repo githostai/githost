@@ -94,10 +94,6 @@ import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
 import { asRead, conventional, withoutBody } from "./rest/conventions.ts";
 
-/** An import's id (repo's imports.ts IMPORT_ID). */
-const IMPORT_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
 type ApiRouting = Routing<Bindings>;
 
 const notFound = (): never => {
@@ -2344,19 +2340,7 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
     request: routing.request,
     url: routing.url,
   };
-  // Imports: /api/repos/:owner/:repo/imports/…, or /api/repos/:repo/imports/… for an acceptance
-  // repository (an import's id is a UUID, so a repository named "imports" stays the owner form).
-  if (
-    owner !== undefined &&
-    name === "imports" &&
-    (s[2] === undefined || IMPORT_ID.test(s[2]))
-  )
-    return await importsRoute(
-      call,
-      Acceptance.ACCEPTANCE_OWNER,
-      owner,
-      s.slice(2),
-    );
+  // Imports: /api/repos/:owner/:repo/imports/….
   if (owner !== undefined && name !== undefined && area === "imports")
     return await importsRoute(call, owner, name, s.slice(3));
   // A repository's mirror: /api/repos/:owner/:repo/mirror, and /push below it.
@@ -2377,14 +2361,11 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
       name,
       s.slice(3),
     );
-  // Export and restore: /api/repos/:owner%2Fname/export/…, as backup.ts names a repository, or the
-  // owner form.
-  const full = owner?.split("/") ?? [];
-  if (full.length === 2 && name === "export")
-    return await exportRoute(call, full[0] ?? "", full[1] ?? "", s.slice(2));
+  // Export and restore: /api/repos/:owner/:repo/export/… and /restore/….
   if (owner !== undefined && name !== undefined && area === "export")
     return await exportRoute(call, owner, name, s.slice(3));
   // A team's grant, as backup.ts's regrant restores it: /api/repos/:owner%2Fname/teams/:slug.
+  const full = owner?.split("/") ?? [];
   if (
     full.length === 2 &&
     name === "teams" &&
@@ -2399,8 +2380,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
           s[2],
         )
       : notAllowed();
-  if (full.length === 2 && name === "restore")
-    return await restoreRoute(call, full[0] ?? "", full[1] ?? "", s.slice(2));
   if (owner !== undefined && name !== undefined && area === "restore")
     return await restoreRoute(call, owner, name, s.slice(3));
   // A board's columns, as main served them: /board/columns, and its older /record/board/columns.
