@@ -16,6 +16,7 @@ import PullHeader from "../../../../../components/collab/PullHeader.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import { abilities, kindOf, ms } from "../../../../../lib/collab";
 import { commitPath, pullCommitPath, commitsPath, subject, repoParam } from "../../../../../lib/format";
+import { alreadyFound } from "../../../../../lib/already-found";
 import { PULL_COMMITS_PAGE, headGoneWhy } from "../../../../../lib/code/reads";
 import { flash, load } from "../../../../../lib/page";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -41,7 +42,8 @@ const data = await load(Astro, async () => {
   const base = stored.issue.state === "open" && stored.merged === null ? stored.base.ref : stored.base.oid;
   const head = stored.head.oid;
   let gone: string | null = null;
-  const w = await moreWindow(
+  // The pull is there: commits that can't be read are an error to try again, never "Not found".
+  const w = await alreadyFound(Astro.locals.me !== null, "This pull request's commits", () => moreWindow(
     (page) =>
       code.pullCommits(name, { base, head, page, pull: num }).then((r) => {
         // Paged within the listed 250; the true count says how many there are (the cut line).
@@ -50,7 +52,7 @@ const data = await load(Astro, async () => {
         return fromList({ items: r.commits.map(pullCommitOf), page: r.page, next: r.page < last ? r.page + 1 : null, last, total: r.listed }, PER);
       }),
     at,
-  ).catch((e: unknown) => {
+  )).catch((e: unknown) => {
     // Its fork deleted with no copy here: the page says so, with nothing to list.
     gone = headGoneWhy(e);
     if (gone === null) throw e;
