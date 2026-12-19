@@ -64,8 +64,27 @@ async function repository(repoId: number): Promise<Engine> {
     search: undefined,
   };
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
+    const ports = instance.portsOf();
     instance.ports = {
-      ...instance.portsOf(),
+      ...ports,
+      // Its owner administers it, and everyone else maintains it.
+      tenant: {
+        ...ports.tenant,
+        role: (_t, q) =>
+          Promise.resolve({
+            role: q.accountId === 11 ? "admin" : "maintain",
+            inside: true,
+            epoch: 1,
+            refs: [],
+            paths: [],
+            countsAs: null,
+            cappedBy: null,
+            grantVersion: null,
+            grant: null,
+            stopped: null,
+            teams: [],
+          }),
+      },
       engine: {
         ...noEngine,
         startJob(req) {
@@ -549,30 +568,6 @@ describe("a broken index", () => {
 
   it("is built again when an admin asks, and only then", async () => {
     await indexed(9314, oid(1));
-    // The repository's owner administers it, and everyone else here maintains it.
-    await runInDurableObject(stub(9314), (instance: RepoDomain) => {
-      const ports = instance.portsOf();
-      instance.ports = {
-        ...ports,
-        tenant: {
-          ...ports.tenant,
-          role: (_t, q) =>
-            Promise.resolve({
-              role: q.accountId === 11 ? "admin" : "maintain",
-              inside: true,
-              epoch: 1,
-              refs: [],
-              paths: [],
-              countsAs: null,
-              cappedBy: null,
-              grantVersion: null,
-              grant: null,
-              stopped: null,
-              teams: [],
-            }),
-        },
-      };
-    });
     const ask = async (accountId: number) =>
       await stub(9314).fetch("https://repo/code/index/rebuild", {
         method: "POST",

@@ -1882,18 +1882,6 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
             },
           } satisfies CodeAnswer<"searchIndex">,
         };
-  if (s.method === "POST" && s.path === "/code/index/rebuild")
-    return {
-      status: 202,
-      body: {
-        indexed: null,
-        updatedAt: null,
-        segments: 0,
-        documents: 0,
-        bytes: 0,
-        stats: null,
-      } satisfies CodeAnswer<"searchIndex">["value"],
-    };
   if (s.method === "POST" && s.path === "/code/search")
     return {
       status: 200,
@@ -3155,6 +3143,19 @@ async function fakeRepo(
     return { status: 200, body: editedRepo(s.body) };
   if (s.method === "DELETE" && s.path === "/")
     return { status: 204, body: null };
+  // Its code index built again: nothing held until then (search-http.ts).
+  if (s.method === "POST" && s.path === "/code/index/rebuild")
+    return {
+      status: 202,
+      body: {
+        indexed: null,
+        updatedAt: null,
+        segments: 0,
+        documents: 0,
+        bytes: 0,
+        stats: null,
+      } satisfies CodeAnswer<"searchIndex">["value"],
+    };
   // Watching it: nobody does until they ask to.
   if (s.path === "/subscription") {
     if (s.method === "DELETE") return { status: 204, body: null };
