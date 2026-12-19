@@ -102,6 +102,11 @@ interface ReleasePatch {
   readonly targetWas?: string | undefined;
   readonly nameWas?: string | null | undefined;
   readonly bodyWas?: string | null | undefined;
+  /**
+   * Its assets to delete with the edit, at most LISTED_ASSETS (all its value lists). One that's gone
+   * already, or another release's, is passed over.
+   */
+  readonly removeAssets?: readonly number[] | undefined;
 }
 
 /** `GET /releases?before=&limit=`: newest first, by id. */

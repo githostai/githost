@@ -347,8 +347,9 @@ read (the timeline event's actor is then `admin`; lists show it from then on), a
 branch stops following a deleted base at its next push.
 Opening one costs at most 13 subrequests; a re-sync, one queue invocation of at most 13.
 
-**`author_association`** (on the pull and its `pull_request` event payloads' `pull_request`) is
-GitHub's, **as of when the pull request opened**, and is **for display and payloads only**:
+**`author_association`** (on a pull and its `pull_request` event payloads' `pull_request`, an issue,
+a comment and a review) is
+GitHub's, **as of when each was written**, and is **for display and payloads only**:
 `OWNER` (the repository's owner), `COLLABORATOR` (a direct grant of write or more), `MEMBER`
 (write or more from anywhere else: the org's base role or ownership, a team, a Bot's owner, a
 site admin), `CONTRIBUTOR` (none of those, with a pull request merged here before), else `NONE`.

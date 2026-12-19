@@ -87,7 +87,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "backup")],
     subrequests: 1,
     summary:
-      'A deploy, as the deploying tool records it at its end: {version, outcome: "held" | "rolled_back", why} (lib\'s parseDeploy; why a sentence when it rolled back, else null), kept by BackupDomain.deployed (1). 201 the record with its at; 400 another shape; 413 past 4 KB.',
+      'A deploy, as the deploying tool records it at its end: {version, outcome: "held" | "failed", why} (lib\'s parseDeploy; why a sentence when it failed, else null), kept by BackupDomain.deployed (1). 201 the record with its at; 400 another shape; 413 past 4 KB.',
   },
   {
     aspect: "plan",
@@ -112,9 +112,9 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/packs/concat",
     accepts: [packs],
-    subrequests: MAX_CONCAT_GETS,
+    subrequests: MAX_CONCAT_GETS + 1,
     summary:
-      "The grant's packs back to back: one ranged R2 get a key, one a part of a parted pack, at most MAX_CONCAT_GETS. Framed, a clone's tail (POST /tail, at most MAX_TAIL_BYTES) follows the request and its entries the packs': no get of its own.",
+      "The grant's packs back to back: one ranged R2 get a key, one a part of a parted pack, at most MAX_CONCAT_GETS. With a tail, one EngineDomain call (POST /tail) before the first byte, its entries streamed before the packs'.",
   },
   {
     aspect: "packs",

@@ -3,11 +3,11 @@
 //
 //   GITHOST_ADMIN_TOKEN=… node scripts/notify-stats.ts --origin https://git.example.com [--hours 24] [--humans] [--json]
 //
-// For each agent (with --humans, each person instead) it reads GET /api/v3/admin/users/:login/
-// notification-stats, one request each, eight at a time, and takes the hours that counted
-// anything: those are the hours it was being notified. Per principal, the median deliveries in
-// such an hour (every channel, and each channel); then, across principals, the median of those.
-// The target: a working agent's median under 6 deliveries an hour.
+// GET /api/admin/export/accounts lists the accounts. For each agent (with --humans, each person
+// instead) it reads GET /api/v3/admin/users/:login/notification-stats, one request each, eight at a
+// time, and takes the hours that counted anything: those are the hours it was being notified. Per
+// principal, the median deliveries in such an hour (every channel, and each channel); then, across
+// principals, the median of those. The target: a working agent's median under 6 deliveries an hour.
 
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -105,17 +105,18 @@ async function main(): Promise<void> {
   };
 
   const want = values.humans ? "user" : "agent";
+  const type = values.humans ? "User" : "Bot";
   const logins: string[] = [];
   for (
-    let path: string | undefined = "/api/agents?limit=500";
+    let path: string | undefined = "/api/admin/export/accounts?limit=500";
     path !== undefined;
   ) {
     const page: {
-      body: { name: string; kind: string; revoked?: boolean }[];
+      body: { name: string; type: string; revoked: boolean }[];
       next: string | undefined;
     } = await get(path);
     for (const p of page.body)
-      if (p.kind === want && p.revoked !== true) logins.push(p.name);
+      if (p.type === type && !p.revoked) logins.push(p.name);
     path = page.next;
   }
 

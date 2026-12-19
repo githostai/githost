@@ -1,6 +1,7 @@
 // The runner aspect's routes (backend-routing), at an owner's object: its runners, a runner's
 // credential to its seal, and the pick for an agent's session.
 import { HttpError } from "@githost/lib/http-error";
+import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as Credential from "../credential/credential.ts";
@@ -95,6 +96,25 @@ async function postLeave(access: Account.ContextAccess): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
+/** POST /runner/link: a runner/link message, as the githost-session-moved consumer passes it on. */
+async function postLink(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (
+    !Inbound.isRunnerLinkMessage(body) ||
+    body.ownerId !== access.context.entity.accountId
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/link message for this account",
+    });
+  RunnerOps.linkRunner(access, body);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /runner/container: the engine's claim for an agent's container, to its runner's seal. */
 async function postContainer(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await RunnerOps.verifyContainer(access, Date.now()));
@@ -124,6 +144,7 @@ export {
   getRunners,
   postContainer,
   postLeave,
+  postLink,
   postStartSecrets,
   postPick,
   postRunners,

@@ -4,6 +4,7 @@
 // repositories opened before execution, and one Domain call per source on the caller's seal. What
 // each field may load is fixed in graphql-sources.ts, which graphql-plan.ts charges. Nothing here
 // decides access or changes state on its own: every Domain decides on the seal.
+import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
@@ -47,6 +48,7 @@ import {
 } from "./graphql-data.ts";
 import type { GraphqlPlan } from "./graphql-plan.ts";
 import * as GraphqlProjects from "./graphql-projects.ts";
+import * as GraphqlUserStatus from "./graphql-user-status.ts";
 import { FORK_VIEW_FIELDS } from "./graphql-sources.ts";
 
 /** What every resolver reads: the request's data, its plan, and who is asking. */
@@ -61,6 +63,8 @@ interface GraphqlContext {
   readonly createRepo: RepoCreate;
   /** The Projects it reaches (graphql-projects.ts), on the caller's seal. */
   readonly projects: GraphqlProjects.ProjectData;
+  /** Who said what they're on (graphql-user-status.ts). */
+  readonly statuses: GraphqlUserStatus.StatusContext;
 }
 
 // Field arguments, as the schema (graphql-schema.ts) declares them: graphql-js has coerced and
@@ -441,6 +445,14 @@ class ActorNode {
   /** Whether the viewer may make Projects here: the Tenant decides when one is made. */
   viewerCanCreateProjects(): boolean {
     return this.ctx.viewer !== null;
+  }
+  /** What it says it's on, as the viewer may read it (graphql-user-status.ts). */
+  status(): Promise<GraphqlUserStatus.UserStatusNode | null> {
+    return GraphqlUserStatus.userStatus(
+      this.ctx.statuses,
+      this.a,
+      (a) => new ActorNode(this.ctx, a),
+    );
   }
   /** githost, on a Bot: who it acts for, as the directory names it (0 calls). */
   agentOwner(): ActorNode | null {
@@ -1225,15 +1237,6 @@ function reactionGroups(r: Issues.ReactionCounts) {
     viewerHasReacted: false,
   }));
 }
-
-const ASSOCIATION = {
-  owner: "OWNER",
-  member: "MEMBER",
-  collaborator: "COLLABORATOR",
-  contributor: "CONTRIBUTOR",
-  "first-time": "FIRST_TIME_CONTRIBUTOR",
-  none: "NONE",
-} as const;
 
 function labelOf(r: GraphqlRepo, l: Issues.LabelVal) {
   return {
@@ -3238,6 +3241,24 @@ const rootValue = {
     a: { readonly login: string },
     ctx: GraphqlContext,
   ): Promise<ActorNode> {
+    // An agent by its `owner/name`, so a GitHub client asks what it's on as it would any user's.
+    if (a.login.includes("/")) {
+      const agent = await GraphqlUserStatus.agentNamed(
+        ctx.statuses.deps,
+        a.login,
+      );
+      if (agent === undefined)
+        throw new GqlFail(
+          "NOT_FOUND",
+          "Could not resolve to a User with the login of '" + a.login + "'.",
+        );
+      return new ActorNode(ctx, {
+        id: agent.id,
+        login: agent.login,
+        type: "Bot",
+        owner: { login: agent.owner, type: agent.ownerType },
+      });
+    }
     return new ActorNode(
       ctx,
       await GraphqlProjects.accountNamed(ctx, a.login, "User"),
@@ -3450,6 +3471,19 @@ const rootValue = {
     return {
       clientMutationId: mutationId(i),
       issue: new IssueNode(ctx, scope, j.value.number, j),
+    };
+  },
+  async changeUserStatus(
+    { input: i }: Input<GraphqlUserStatus.ChangeUserStatusInput>,
+    ctx: GraphqlContext,
+  ) {
+    return {
+      clientMutationId: i.clientMutationId ?? null,
+      status: await GraphqlUserStatus.changeUserStatus(
+        ctx.statuses,
+        i,
+        (a) => new ActorNode(ctx, a),
+      ),
     };
   },
   async addComment(

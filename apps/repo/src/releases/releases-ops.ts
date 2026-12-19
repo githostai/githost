@@ -33,6 +33,7 @@ import type * as Releases from "./releases.ts";
 import {
   ASSET_PART_BYTES,
   assetKey,
+  LISTED_ASSETS,
   MAX_ASSET_BYTES,
   MAX_ASSET_PARTS,
   MAX_ASSETS,
@@ -500,6 +501,34 @@ function unchanged(patch: Releases.Patch, current: ReleasesSql.Row): void {
 }
 
 /** `PATCH /releases/:id`: publishing a draft sets publishedAt and creates its tag if it must. */
+/** Delete those of `assetIds` that are the release's, in the caller's transaction: their bytes one settle. */
+function removeAssets(
+  context: Repo.Context,
+  releaseId: number,
+  assetIds: readonly number[],
+  now: number,
+): void {
+  const gone = [...new Set(assetIds)].flatMap((id) =>
+    ReleasesSql.selectAsset(context.sql, id)?.releaseId === releaseId
+      ? (ReleasesSql.deleteAsset(context.sql, id) ?? [])
+      : [],
+  );
+  if (gone.length === 0) return;
+  ReleasesActor.enqueueSettle(
+    context,
+    // An asset goes once, so the first one's id names this removal alone.
+    "assets-gone:" + String(gone[0]!.assetId),
+    -gone.reduce((n, a) => n + a.bytes, 0),
+    undefined,
+    now,
+  );
+  ReleasesActor.enqueueDelete(
+    context,
+    gone.map((a) => assetKey(a.repoId, a.assetId)),
+    now,
+  );
+}
+
 async function updateRelease(
   access: Repo.ContextAccess,
   releaseId: number,
@@ -508,6 +537,8 @@ async function updateRelease(
 ): Promise<Releases.Val> {
   const { context } = access;
   boundText(patch);
+  if ((patch.removeAssets?.length ?? 0) > LISTED_ASSETS)
+    invalid("removeAssets names at most " + String(LISTED_ASSETS) + " assets");
   if (patch.tag !== undefined && !validTag(patch.tag))
     invalid("tag_name is not a valid tag name");
   const before =
@@ -537,6 +568,7 @@ async function updateRelease(
     }
     if (tag !== current.tag || target !== current.target || !draft)
       settleTag(access, answer, tag, target, commit, draft, checked, now);
+    removeAssets(context, releaseId, patch.removeAssets ?? [], now);
     const wasDraft = current.draft !== 0;
     const updated =
       ReleasesSql.update(context.sql, releaseId, {

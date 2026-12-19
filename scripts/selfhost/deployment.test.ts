@@ -4,15 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import {
-  begin,
-  end,
-  ENDINGS,
-  find,
-  heldEnding,
-  rolledBackEnding,
-  type Target,
-} from "./deployment.ts";
+import { begin, end, ENDINGS, heldEnding, type Target } from "./deployment.ts";
 
 interface Seen {
   readonly call: string;
@@ -117,46 +109,15 @@ void describe("a deploy's deployment", () => {
         assert.match(lines[1]!, /^not recorded on acme\/site: HTTP 403/);
         assert.match(lines[2]!, /its end wasn't recorded \(HTTP 403/);
         assert.match(lines[3]!, /its end wasn't recorded \(no answer/);
-        assert.equal(await find(t), undefined);
         for (const l of lines) assert.ok(!l.includes(t.token));
       },
       () => [403, { message: "Resource not accessible" }],
-    ));
-  void it("is found again by its commit, for --resume", () =>
-    instance(
-      async (t, seen) => {
-        assert.equal(await find(t), 41);
-        assert.equal(
-          seen[0]!.call,
-          `GET /api/v3/repos/acme/site/deployments?sha=${t.sha}&environment=production&per_page=1`,
-        );
-      },
-      () => [200, [{ id: 41 }]],
     ));
   void it("says only what was checked", () => {
     assert.match(heldEnding(true).description, /a push and MCP worked$/);
     assert.match(heldEnding(false).description, /pushing wasn't checked$/);
   });
-  void it("names a Worker a rollback left, within the API's 140 characters", () => {
-    assert.equal(
-      rolledBackEnding({ wentBack: ["gh-web"], stayed: [] }).description,
-      "Rolled back: sign-in stopped working",
-    );
-    assert.match(
-      rolledBackEnding({ wentBack: ["gh-web"], stayed: ["gh-repo"] })
-        .description,
-      /except gh-repo, still on this commit$/,
-    );
-    assert.match(
-      rolledBackEnding({ wentBack: [], stayed: ["gh-repo"] }).description,
-      /^Live, and sign-in stopped working/,
-    );
-    const many = Array.from({ length: 30 }, (_, i) => `gh-worker-${i}`);
-    assert.equal(
-      rolledBackEnding({ wentBack: ["gh-web"], stayed: many }).description
-        .length,
-      140,
-    );
+  void it("describes every ending within the API's 140 characters", () => {
     for (const e of [
       ...Object.values(ENDINGS),
       heldEnding(true),

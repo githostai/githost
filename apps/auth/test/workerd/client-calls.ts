@@ -96,6 +96,11 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.restartAccount(access, ref);
   },
+  "POST /pitr/ended": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AccountClient.endPitr(access, ref);
+  },
   "POST /verify": (
     f: Fixture<Credential.VerifyBody, unknown>,
     sent: Sent[],
@@ -728,6 +733,18 @@ const CALLS = {
   ) => MachineClient.endOnMachine(account(f, sent), refOf(f), f.body),
   "POST /machines/ask": (f: Fixture<Machine.AskBody, unknown>, sent: Sent[]) =>
     MachineClient.askMachine(account(f, sent), refOf(f), f.body),
+  "GET /machine-choices": (f: AnyFixture, sent: Sent[]) =>
+    MachineClient.listChoices(account(f, sent), refOf(f)),
+  "PUT /machine-choices/:id": (
+    f: Fixture<Machine.ChoiceBody, unknown>,
+    sent: Sent[],
+  ) =>
+    MachineClient.setChoice(
+      account(f, sent),
+      refOf(f),
+      decodeURIComponent(f.path.slice("/machine-choices/".length)),
+      f.body,
+    ),
   "GET /machines": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.listMachines(account(f, sent), refOf(f)),
   "PUT /machines/:id": (
@@ -783,6 +800,10 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.sessionMoved(access, ref, f.body);
   },
+  "POST /runner/link": (
+    f: Fixture<Inbound.RunnerLinkMessage, unknown>,
+    sent: Sent[],
+  ) => RunnerClient.linkRunner(account(f, sent), refOf(f), f.body),
   "POST /session/removed": (
     f: Fixture<Inbound.RunnerRemovedMessage, unknown>,
     sent: Sent[],
@@ -886,6 +907,11 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.getWholeTranscript(access, ref, arg(f, 0));
   },
+  "DELETE /transcripts/:session": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return SessionClient.deleteTranscript(access, ref, arg(f, 0));
+  },
   "PUT /transcripts/:session": (
     f: Fixture<Session.TranscriptCheckBody, unknown>,
     sent: Sent[],
@@ -945,7 +971,7 @@ const CALLS = {
     sent: Sent[],
   ) => BudgetClient.askBelow(account(f, sent), refOf(f), f.body),
   "POST /budget/below/spend": (
-    f: Fixture<Budget.BelowSpendBody, Budget.BelowAnswer>,
+    f: Fixture<Budget.BelowSpendBody, Budget.BelowSpendAnswer>,
     sent: Sent[],
   ) => BudgetClient.spendBelow(account(f, sent), refOf(f), f.body),
   "GET /budget/used": (f: AnyFixture, sent: Sent[]) => {
