@@ -1180,6 +1180,7 @@ legend {
   height: 1rem;
   margin: 0;
   flex-shrink: 0;
+  contain: layout; /* its baseline is its own bottom edge, not the drawn tick's, 3px higher */
   font: inherit;
   position: relative;
   top: calc((1rem - 1cap) / 2);
