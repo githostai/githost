@@ -1,10 +1,10 @@
 // An agent's sessions, read on its Account (auth's session and budget clients) with the viewer's
 // seal: the agent pages (/agents/<name>, its sessions) and their live tail (/-/read/transcript).
 // auth decides who may read: the agent's owner and those it grants; anyone else gets its 404.
-import * as AgentsClient from "@githost/auth/agents-client";
 import type * as Budget from "@githost/auth/budget";
-import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
+import * as BudgetClient from "@githost/auth/budget-client";
+import * as PageClient from "@githost/auth/page-client";
 import type * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import {
@@ -38,6 +38,15 @@ import {
 } from "../sessions";
 import type { Services } from "../services/request";
 import type { StartCause } from "../started";
+import type { HeaderFacts } from "./agent-header";
+import { readAgentKeys } from "./agent-keys";
+import {
+  compactOf,
+  isCurrent,
+  partOrNull,
+  partOrThrow,
+  shownName,
+} from "./page-parts";
 import { listRunners } from "./runners";
 import { wokenFromOf, wokenOn } from "./woken-from";
 
@@ -292,15 +301,20 @@ export interface SessionPage {
   readonly answersSince: boolean;
   readonly runners: readonly Runner[];
   readonly events: readonly GitEvent[];
+  /** The agent itself, for the header its page has (agent-header.ts). */
+  readonly about: HeaderFacts;
 }
+
+/** How many of its newest sessions say how the agent stands now: the current one and how the newest started. */
+const NEWEST = 5;
 
 /**
  * Agent `login`'s session `id` with what its page shows, its transcript from byte `from`. 404
  * (HttpError) for an agent or session the viewer can't see.
  *
- * Bounds, in subrequests: directory 1, the session 1, the two it follows 2 at most, its budget 1,
- * the transcript 1, names 1, runners 1, the agent's activity 4, what woke it 1, and where its
- * transcript isn't the viewer's to read, the agent's tree 1: 14 at most.
+ * Bounds, in subrequests: directory 1, the session 1, the two it follows 2 at most, the agent itself 1
+ * (auth's page read) and what it may use 2, the transcript 1, names 1, runners 1, the agent's activity 4,
+ * what woke it 1: 15 at most.
  */
 export async function sessionPage(
   s: Services,
@@ -321,17 +335,18 @@ export async function sessionPage(
             SessionClient.getSessionById(a, ref, other),
           ),
         );
-  // Its budget is the agent's, shown on its current session: live and not renewed.
-  const live = d.state !== "ended" && d.renewedBy === null;
-  const [older, resumed, budget, transcript, runners, feed, on] =
+  const [older, resumed, page, uses, transcript, runners, feed, on] =
     await Promise.all([
       byId(d.renews),
       d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
-      live
-        ? onAccount(s, "auth budget", (a) =>
-            BudgetClient.getBudget(a, ref, { before: null, limit: 1 }),
-          ).then((b) => b.state)
-        : Promise.resolve(null),
+      onAccount(s, "auth page", (a) =>
+        PageClient.getPage(a, ref, {
+          sessions: NEWEST,
+          ledger: 1,
+          tokens: false,
+        }),
+      ),
+      readAgentKeys(s, { id: agent.id, ownerId: agent.ownerId }),
       transcriptPage(s, agent.id, id, from).catch(
         (e: unknown): TranscriptChunk | null => {
           if (e instanceof HttpError && e.status === 404) return null;
@@ -353,18 +368,18 @@ export async function sessionPage(
         ),
       ),
     ]);
+  const account = partOrThrow(page.account);
+  const tree = partOrThrow(page.tree);
+  const newest = partOrNull(page.sessions)?.sessions ?? null;
+  const spend = partOrNull(page.budget);
   const viewer = s.viewerId;
   const answersSince =
-    transcript === null &&
-    viewer !== null &&
-    (
-      await unlessGone(
-        onAccount(s, "auth tree", (a) => AgentsClient.getTree(a, ref)),
-      )
-    )?.chain.includes(viewer) === true;
+    transcript === null && viewer !== null && tree.chain.includes(viewer);
   const followed = d.resumes === d.renews ? older : resumed;
   const ids = [
-    ...[d, older, followed].flatMap((x) =>
+    ...tree.chain,
+    ...(tree.creatorId === null ? [] : [tree.creatorId]),
+    ...[d, older, followed, ...(newest ?? [])].flatMap((x) =>
       x === undefined
         ? []
         : [
@@ -387,8 +402,33 @@ export async function sessionPage(
     (isAgentId(n)
       ? named.agents.get(n)?.login
       : named.accounts.get(n)?.login) ?? "someone";
+  const budget = spend === null ? null : budgetFrom(spend.state);
+  const current = newest?.find(isCurrent);
+  const shown = newest?.map((x) => sessionFrom(x, agent.login, who)) ?? null;
   return {
     agent,
+    about: {
+      agent,
+      name: shownName(account.name, agent.login),
+      revoked: account.revokedAt !== null,
+      siteAdmin: account.siteAdmin,
+      creator: tree.creatorId === null ? null : who(tree.creatorId),
+      chain: tree.chain.map(who),
+      may: page.may,
+      uses,
+      goal: partOrNull(page.goal)?.goal ?? null,
+      halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
+      retired: tree.retired,
+      sessions:
+        shown === null
+          ? null
+          : {
+              sessions: shown,
+              compact: compactOf(current),
+              live: shown.find((x) => x.id === current?.id),
+              budget,
+            },
+    },
     session: {
       ...sessionFrom(d, agent.login, who),
       wokenFrom: wokenFromOf(
@@ -411,7 +451,8 @@ export async function sessionPage(
       followed === undefined
         ? undefined
         : sessionFrom(followed, agent.login, who),
-    budget: budget === null ? null : budgetFrom(budget),
+    // The agent's, so it tells how its current session stands, and no other.
+    budget: isCurrent(d) ? budget : null,
     transcript,
     answersSince,
     runners,

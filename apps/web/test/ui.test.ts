@@ -5192,6 +5192,10 @@ void describe("server rendering", () => {
     // The goal as its title, the runner by name, renewed from s1, what it reported, and the
     // island tailing it through web's own routes.
     assert.match(live, /<h1 class="ss-title"[^>]*><a [^>]*>[^<]*atlas#3/);
+    // Under the agent's own header and tabs, as the rest of its pages; opening it wakes nothing.
+    assert.match(live, /<h1 class="ah-name"[^>]*aria-level="2"[^>]*>builder-1/);
+    assert.match(live, /id="ah-state"/);
+    assert.doesNotMatch(live, /data-wake-on-open/);
     assert.match(live, /href="\/settings\/runners\/r1"[^>]*>laptop</);
     assert.match(
       live,
@@ -5234,9 +5238,9 @@ void describe("server rendering", () => {
     assert.equal((await get("/agents/ada/builder-1/sessions/s9")).status, 404);
     // Waiting on someone reads as attention, never danger: asleep, not getting messages, out of budget.
     for (const [path, word] of [
-      ["/agents/ada/builder-1/sessions/s3", "Asleep"],
+      ["/agents/ada/builder-1/sessions/s3", "Nothing for it to do now"],
       ["/agents/ada/builder-1/sessions/s4", "Not getting messages"],
-      ["/agents/acceptance/scout/sessions/s5", "Waiting for budget"],
+      ["/agents/acceptance/scout/sessions/s5", "Out of budget"],
     ] as const) {
       const waiting = await (await get(path)).text();
       assert.match(waiting, new RegExp(word));
@@ -5245,7 +5249,7 @@ void describe("server rendering", () => {
         // Asleep reads as done for now, with what wakes it (agent-programs' staffing trial).
         assert.match(
           waiting,
-          /Asleep: nothing for it to do now\. A comment, a message or an assignment wakes it\./,
+          /Nothing for it to do now\. A comment, a message or an assignment wakes it\./,
         );
       }
     }
@@ -5255,21 +5259,21 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       refused,
-      /Asleep: Claude refused its last turn\. A comment, a message or an assignment starts it again\./,
+      /Claude refused its last turn\. A comment, a message or an assignment starts it again\./,
     );
-    assert.doesNotMatch(refused, /nothing for it to do now/);
+    assert.doesNotMatch(refused, /[Nn]othing for it to do now/);
     const limited = await (
       await get("/agents/ada/builder-1/sessions/s7")
     ).text();
     assert.match(
       limited,
-      /Asleep: out of Claude usage\. It starts again by itself <time/,
+      /Out of Claude usage\. It starts again by itself <time/,
     );
     // On a person's own machine nothing here wakes it, so the page doesn't offer to.
     const there = await (await get("/agents/ada/builder-1/sessions/s8")).text();
     assert.match(
       there,
-      /Asleep: Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
+      /Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
     );
     assert.doesNotMatch(there, /value="wake"/);
     // Just funded and resumed (the Fund form's redirect says when), scout reads Working, in its
