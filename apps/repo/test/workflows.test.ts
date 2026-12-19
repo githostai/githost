@@ -69,9 +69,10 @@ const ADMIN = 44;
 const FIXER = 55;
 const HELPER = 66;
 const OUTSIDE = 77;
-/** An owned agent's id, which says it's one. */
+/** An agent by its id's block (directory's isAgentId), as assigning-starts tells them. */
+const SCOUT = 2 ** 40 + 5;
+/** One by an id as they're given now. */
 const MATE = AGENT_IDS + 1;
-const SCOUT = AGENT_IDS + 2;
 
 const PEOPLE: ReadonlyMap<number, Account> = new Map([
   [OWNER, { id: OWNER, login: "octo", type: "Organization" }],
