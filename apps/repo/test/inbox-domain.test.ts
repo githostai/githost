@@ -2090,6 +2090,11 @@ describe("threads: settling, counts and reads", () => {
       const [waited] = (await threadsOf(name, "stranger")).threads;
       expect(wordsOf(waited)).toEqual(["First new."]);
       await deliver(name, rewritten(3, "Second new."));
+      // The old words go at once; the new ones settle, which asks who may read them.
+      expect(wordsOf((await threadsOf(name, "stranger")).threads[0])).toEqual(
+        [],
+      );
+      await settle(name);
       const [edited] = (await threadsOf(name, "stranger")).threads;
       expect(wordsOf(edited)).toEqual(["Second new."]);
       expect(edited?.change?.text).toBe("1 comment");
@@ -2099,6 +2104,7 @@ describe("threads: settling, counts and reads", () => {
         ...rewritten(2, "First new."),
         event: "late.words",
       });
+      await settle(name);
       expect(wordsOf((await threadsOf(name, "stranger")).threads[0])).toEqual([
         "Second new.",
       ]);
@@ -2135,6 +2141,39 @@ describe("threads: settling, counts and reads", () => {
       await settle(name);
       expect(await unread(name, "stranger")).toBe(0);
       expect(await stored(name)).not.toMatch(/Old\.|New/);
+    });
+
+    it("gives none of the new words to someone who lost the repository, and takes the old ones back", async () => {
+      fake = freshFake();
+      const name = await fresh("stranger");
+      const on = String(REPOS.personRepo) + ":" + String(A.stranger);
+      const hidden = {
+        repo: { ...personRepo, visibility: "private" as const },
+      };
+      fake.roles.set(on, "read");
+      // Public when they were told, private since: the edit says which.
+      await deliver(name, posted("The old secret."));
+      await settle(name);
+      expect(wordsOf((await threadsOf(name, "stranger")).threads[0])).toEqual([
+        "The old secret.",
+      ]);
+      await deliver(name, { ...rewritten(2, "Still yours."), ...hidden });
+      await settle(name);
+      expect(wordsOf((await threadsOf(name, "stranger")).threads[0])).toEqual([
+        "Still yours.",
+      ]);
+      fake.roles.set(on, null);
+      await deliver(name, { ...rewritten(3, "Not yours."), ...hidden });
+      expect(wordsOf((await threadsOf(name, "stranger")).threads[0])).toEqual(
+        [],
+      );
+      await settle(name);
+      expect(JSON.stringify(await threadsOf(name, "stranger"))).not.toMatch(
+        /old secret|Still yours|Not yours/,
+      );
+      expect(await stored(name)).not.toMatch(
+        /old secret|Still yours|Not yours/,
+      );
     });
 
     it("replaces them in a push held for quiet hours, which goes when it was going to", async () => {
@@ -3875,10 +3914,12 @@ describe("a retired agent", () => {
       ...over,
     });
 
-  it("passes on an edit to who stands in for it, the editor too", async () => {
+  it("passes on an edit to who stands in for it, the editor and one who heard of the edit first", async () => {
     const { agent, heir } = await working();
     await retire(agent);
     await runQueue(agent);
+    // The heir follows the issue too, and its own copy of the edit came before the line did.
+    await deliver(heir, issue(3, 4, {}, {}, { reason: null, rewrite: true }));
     const KEY = "wrote:comment:3";
     const said = (words: string): string =>
       JSON.stringify({ by: 1, at: 1, words, more: false, passages: [] });
@@ -3892,23 +3933,22 @@ describe("a retired agent", () => {
       ),
     );
     await settle(heir);
-    const words = async (): Promise<string> =>
-      JSON.stringify((await threadsOf(heir, "person")).threads[0]?.change);
-    expect(await words()).toContain("Old.");
-    await deliver(
-      agent,
+    const edit = (over: Partial<Inbox.Delivery>): Inbox.Delivery =>
       issue(
         3,
         4,
         { [KEY]: said("New.") },
         { [KEY]: "" },
-        {
-          reason: null,
-          rewrite: true,
-          actor: { accountId: A.person, kind: "User", ownerId: null },
-        },
-      ),
+        { reason: null, rewrite: true, ...over },
+      );
+    const words = async (): Promise<string> =>
+      JSON.stringify((await threadsOf(heir, "person")).threads[0]?.change);
+    expect(await words()).toContain("Old.");
+    await deliver(
+      agent,
+      edit({ actor: { accountId: A.person, kind: "User", ownerId: null } }),
     );
+    await settle(heir);
     expect(await words()).toContain("New.");
     expect(await words()).not.toContain("Old.");
   });
