@@ -1382,13 +1382,18 @@ function selectReviews(
 
 /**
  * A verdict (review `r`, given by act `a`) counts only if its giver had write access when they gave
- * it; an act that holds no role counts for nothing. A reader's is kept and shown, and decides nothing.
+ * it. A reader's is kept and shown, and decides nothing. An act that names someone and holds no role is
+ * from before acts kept one, when only someone with write access could give a verdict (settleReview
+ * stores none without a role now), so it counts as theirs. The gate asks besides whether its giver can
+ * write still (merge-reviewers.ts).
  * Asked of each reviewer's latest verdict, never to choose it: otherwise someone who approved as a
  * writer, then asked for changes as a reader, would go back to approving.
  */
-const COUNTS = `a.role IN (${ROLES.filter((role) => rank(role) >= rank("write"))
+const COUNTS = `((a.role IS NULL AND a.account_id IS NOT NULL) OR a.role IN (${ROLES.filter(
+  (role) => rank(role) >= rank("write"),
+)
   .map((role) => "'" + role + "'")
-  .join(", ")})`;
+  .join(", ")}))`;
 
 /** Each reviewer's latest approval or change request given at `revision`, of those that count (COUNTS). */
 function selectStanding(
@@ -2736,7 +2741,41 @@ function rebuildVerdicts(sql: SqlStorage): void {
   );
 }
 
+/** Open pull requests from `branch` of repository `repoId`, or into it, newest first. */
+function selectOpenAt(
+  sql: SqlStorage,
+  repoId: number,
+  branch: string,
+  limit: number,
+): {
+  readonly number: number;
+  readonly title: string;
+  readonly head_ref: string;
+  readonly base_ref: string;
+  readonly draft: number;
+}[] {
+  return sql
+    .exec<{
+      number: number;
+      title: string;
+      head_ref: string;
+      base_ref: string;
+      draft: number;
+    }>(
+      `SELECT p.number, i.title, p.head_ref, p.base_ref, p.draft
+       FROM pulls p JOIN issues i ON i.number = p.number
+       WHERE i.state = 'open' AND ((p.head_ref = ? AND p.head_repo_id = ?) OR p.base_ref = ?)
+       ORDER BY p.number DESC LIMIT ?`,
+      branch,
+      repoId,
+      branch,
+      limit,
+    )
+    .toArray();
+}
+
 export {
+  selectOpenAt,
   rebuildVerdicts,
   selectOpenRequestsOf,
   selectOpenRequestsOn,

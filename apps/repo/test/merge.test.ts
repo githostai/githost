@@ -26,6 +26,7 @@ import * as Protection from "../src/protection/protection.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import {
+  ALL_WRITE,
   AGENT,
   OTHER,
   OWNER,
@@ -74,7 +75,7 @@ const base = {
   checks: [],
   unresolvedThreads: 0,
   check: { head: B, tip: A, methods, owners: null, at: T0 },
-  who: { acting: null, bypass: false },
+  who: { acting: null, bypass: false, reviewers: ALL_WRITE },
 } satisfies Parameters<typeof evaluate>[0];
 
 const approved = (authorId: number, authorOwnerId: number | null = null) => ({
@@ -141,7 +142,11 @@ describe("merge: the gate", () => {
         reviews: null,
         checks: { strict: true, contexts: [], runner: [] },
       }),
-      who: { acting: acting(OWNER, "admin"), bypass: true },
+      who: {
+        acting: acting(OWNER, "admin"),
+        bypass: true,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(strict.blockers.map((b) => b.rule)).toEqual(["unknown"]);
     expect(
@@ -162,7 +167,11 @@ describe("merge: the gate", () => {
       protection: protectedBy(Protection.MIGRATED),
       pull: { ...base.pull, author: OWNER },
       verdicts: [approved(OWNER), approved(AGENT, OWNER)],
-      who: { acting: acting(OWNER, "admin"), bypass: false },
+      who: {
+        acting: acting(OWNER, "admin"),
+        bypass: false,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(g.approvals).toEqual([]);
     expect(g.blockers.map((b) => [b.rule, b.reason, b.scope])).toEqual([
@@ -177,7 +186,11 @@ describe("merge: the gate", () => {
       protection: protectedBy(Protection.MIGRATED),
       pull: { ...base.pull, author: OWNER },
       verdicts: [approved(OTHER)],
-      who: { acting: acting(OWNER, "write"), bypass: false },
+      who: {
+        acting: acting(OWNER, "write"),
+        bypass: false,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(g.approvals).toEqual([OTHER]);
     expect(g.blockers).toEqual([]);
@@ -458,7 +471,11 @@ describe("merge: the gate", () => {
       ...base,
       protection: rule,
       checks: [{ context: "ci/test", state: "failure" }],
-      who: { acting: acting(OTHER, "write"), bypass: true },
+      who: {
+        acting: acting(OTHER, "write"),
+        bypass: true,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(failing.blockers.map((b) => b.reason)).toEqual(["checks failing"]);
     expect(failing.bypassed).toEqual([]);
@@ -466,7 +483,11 @@ describe("merge: the gate", () => {
       ...base,
       protection: rule,
       checks: [{ context: "ci/test", state: "failure" }],
-      who: { acting: acting(OWNER, "admin"), bypass: false },
+      who: {
+        acting: acting(OWNER, "admin"),
+        bypass: false,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(enforced.blockers.map((b) => b.rule)).toEqual([
       "required_status_checks",
@@ -477,14 +498,22 @@ describe("merge: the gate", () => {
       ...base,
       protection: laxRule,
       checks: [{ context: "ci/test", state: "failure" }],
-      who: { acting: acting(OWNER, "admin"), bypass: false },
+      who: {
+        acting: acting(OWNER, "admin"),
+        bypass: false,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(notLetThrough.bypassed).toEqual([]);
     const lax = evaluate({
       ...base,
       protection: laxRule,
       checks: [{ context: "ci/test", state: "failure" }],
-      who: { acting: acting(OWNER, "admin"), bypass: true },
+      who: {
+        acting: acting(OWNER, "admin"),
+        bypass: true,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(lax.blockers).toEqual([]);
     expect(lax.bypassed.map((b) => b.rule)).toEqual(["required_status_checks"]);
@@ -543,7 +572,11 @@ describe("merge: the gate", () => {
       ...base,
       protection: protectedBy(Protection.MIGRATED),
       check: { ...base.check, methods: { ...methods, merge: conflict } },
-      who: { acting: acting(OTHER, "write"), bypass: true },
+      who: {
+        acting: acting(OTHER, "write"),
+        bypass: true,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(g.bypassed.map((b) => b.rule)).toEqual([
       "required_pull_request_reviews",
@@ -630,7 +663,11 @@ describe("merge: the gate", () => {
           method: "MERGE",
         },
       }),
-      who: { acting: acting(OTHER, "write"), bypass: false },
+      who: {
+        acting: acting(OTHER, "write"),
+        bypass: false,
+        reviewers: ALL_WRITE,
+      },
     });
     expect(gate.blockers.map((b) => b.rule)).toEqual(["merge_queue"]);
     expect(gate.mergeableState).toBe("clean");
@@ -893,10 +930,14 @@ describe("merge: the hooks", () => {
       return {
         box: MergeOps.mergeBox(
           access,
-          { acting: acting(OWNER, "admin"), bypass: false },
+          {
+            acting: acting(OWNER, "admin"),
+            bypass: false,
+            reviewers: ALL_WRITE,
+          },
           n,
         ),
-        due: MergeOps.attemptDue(access, n),
+        due: MergeOps.attemptDue(access, n, ALL_WRITE),
       };
     });
     expect(out.box.gate.mergeableState).toBe("unknown");
@@ -1082,7 +1123,7 @@ describe("merge: auto-merge", () => {
       const attempts = queued(access).filter((m) => m.type === "merge/auto");
       const box = MergeOps.mergeBox(
         access,
-        { acting: owner, bypass: false },
+        { acting: owner, bypass: false, reviewers: ALL_WRITE },
         n,
       );
       MergeOps.disableAutoMerge(access, owner, n, null, T0 + 1);
@@ -1139,12 +1180,15 @@ describe("merge: auto-merge", () => {
       const read = () =>
         MergeOps.mergeBox(
           access,
-          { acting: owner, bypass: false },
+          { acting: owner, bypass: false, reviewers: ALL_WRITE },
           n,
         ).gate.blockers.map((b) => [b.rule, b.reason]);
       const states = () =>
-        MergeOps.mergeBox(access, { acting: owner, bypass: false }, n).gate
-          .requiredChecks;
+        MergeOps.mergeBox(
+          access,
+          { acting: owner, bypass: false, reviewers: ALL_WRITE },
+          n,
+        ).gate.requiredChecks;
       const absent = read();
       const absentStates = states();
       CiOps.createCheck(
@@ -1190,8 +1234,11 @@ describe("merge: auto-merge", () => {
         ]),
         either,
         passed: read(),
-        failing: MergeOps.mergeBox(access, { acting: owner, bypass: false }, n)
-          .gate.failing,
+        failing: MergeOps.mergeBox(
+          access,
+          { acting: owner, bypass: false, reviewers: ALL_WRITE },
+          n,
+        ).gate.failing,
       };
     });
     expect(out.absent.map(([rule]) => rule)).toContain(
