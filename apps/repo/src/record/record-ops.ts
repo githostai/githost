@@ -1077,7 +1077,7 @@ function tellsOf(
     readonly tell: Map<number, Inbox.Reason>;
     readonly reach: Map<number, Issues.ReachChoice>;
     readonly own: Map<number, NotifyState.Change>;
-    /** Told only by hooks' comments, which wait (IssuesReach.WAITS), so far. */
+    /** Told only by mods' comments, which wait (IssuesReach.waitsFor), so far. */
     readonly waiting: Set<number>;
     comments: number;
     change: NotifyState.Change;
@@ -1157,7 +1157,7 @@ function tellsOf(
         ? null
         : credit(f.changed_by).accountId;
     const entry = entryOf(subject, actor);
-    // A hook's comment waits for each agent's next pause, until something else is told with it.
+    // A mod's comment waits for each agent's next pause, until something else is told with it.
     const waits =
       f.kind === "comment" &&
       IssuesReach.waitsFor(RecordSql.selectCommentReach(sql, f.path));
@@ -1261,8 +1261,10 @@ function tellsOf(
       // A comment githost wrote: how each agent it mentions hears it, as judged then.
       for (const [id, c] of IssuesReach.choicesOf(
         RecordSql.selectCommentReach(sql, f.path),
-      ))
+      )) {
+        entry.waiting.delete(id);
         entry.reach.set(id, c);
+      }
     } else if (was.body !== f.body && entry.rewrote.length < WROTE_MAX) {
       entry.rewrote.push({
         id: RecordSql.commentId(sql, f.path),
@@ -2504,6 +2506,7 @@ export {
   changesNoCode,
   issueKeysOf,
   assigneesOf,
+  mentionsOf,
   frontOf,
   quietPaths,
   put,

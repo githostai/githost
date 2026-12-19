@@ -769,6 +769,7 @@ function importedOf(f: Issues.ImportedFrom | undefined): {
     ? {}
     : {
         imported_from: {
+          path: f.path ?? null,
           sha: f.sha,
           identity: f.identity,
           credit: f.credit,

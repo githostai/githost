@@ -328,6 +328,64 @@ describe("an object that goes away in the middle of a group", () => {
   });
 });
 
+describe("a step its receiver finishes in its own transaction", () => {
+  it("never runs again once that commits, though the object goes away; and does when it rolls back", async () => {
+    await withQueue("finishes", (context) => {
+      const { sql, storage } = context;
+      const run = (type: Message["type"], commits: boolean): void => {
+        const { claimed } = QueueSql.claim<Message>(sql, Date.now());
+        expect(claimed?.type).toBe(type);
+        const finish = (): void => {
+          storage.transactionSync(() => {
+            QueueSql.finish(sql);
+            if (!commits) throw new Error("refused");
+          });
+        };
+        if (commits) finish();
+        else expect(finish).toThrow("refused");
+      };
+      write(context, "a/one", "b/one", "c/one");
+      run("a/one", false);
+      QueueSql.forget(sql);
+      expect(waiting(context)).toEqual(["[a/one b/one c/one]"]);
+      run("a/one", true);
+      QueueSql.forget(sql);
+      expect(waiting(context)).toEqual(["[b/one c/one]"]);
+      run("b/one", true);
+      QueueSql.forget(sql);
+      expect(waiting(context)).toEqual(["[c/one]"]);
+      run("c/one", true);
+      QueueSql.forget(sql);
+      expect(waiting(context)).toEqual([]);
+    });
+  });
+
+  it("ends as any step does in a drain, committed or rolled back, and one like it asked for since runs", async () => {
+    await withQueue("finishes-drain", async (context) => {
+      const { sql, storage } = context;
+      write(context, "a/one", "b/one", "c/one", "a/two");
+      const ran: string[] = [];
+      await drain(context, {
+        ran,
+        during: ({ type }) => {
+          const finish = (): void => {
+            storage.transactionSync(() => {
+              QueueSql.finish(sql);
+              if (type === "b/one") throw new Error("refused");
+            });
+          };
+          if (type === "b/one") expect(finish).toThrow("refused");
+          else finish();
+          if (type === "a/one" && ran.length === 0)
+            QueueSql.enqueue<Message>(sql, { type }, THEN);
+        },
+      });
+      expect(ran).toEqual(["a/one", "b/one", "c/one", "a/two", "a/one"]);
+      expect(waiting(context)).toEqual([]);
+    });
+  });
+});
+
 describe("a message asked for again", () => {
   it("joins one waiting in a group, or in a row, and is taken out when it's wanted sooner", async () => {
     await withQueue("joins", (context) => {

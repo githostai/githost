@@ -79,10 +79,16 @@ interface QueueStep {
   readonly keepLatest: boolean;
 }
 
-/** A group the drain has begun: its row stays, whole, until its last step ends. */
+/**
+ * A group the drain has begun: its row stays, whole, until its last step ends, or a step's receiver
+ * takes the steps that ended off it (finishQueueMessage).
+ */
 interface QueueGroup {
-  /** Its row's payload. */
-  readonly key: string;
+  /**
+   * Its row's payload; with each one `finish` gave it, as a transaction rolled back leaves the one
+   * before. One row has one of them.
+   */
+  readonly keys: string[];
   readonly scheduled: number;
   /** The steps not begun. */
   left: QueueStep[];
@@ -112,6 +118,8 @@ interface QueueRunning {
   rerun: QueueRerun | undefined;
   /** Set for a group's step, which has no row of its own. */
   readonly of: QueueGroupStep | undefined;
+  /** Its receiver finished it in a transaction of its own (finishQueueMessage). */
+  finished: boolean;
 }
 
 /**
@@ -189,7 +197,12 @@ function nextMessageId(memory: QueueMemory, now: number): number {
 
 /** Whether `ref` is the message the drain is running. */
 function isRunning(memory: QueueMemory, type: string, key: string): boolean {
-  return memory.running?.type === type && memory.running.key === key;
+  // One already finished is a message like any other again: asked for now, it's written anew.
+  return (
+    memory.running?.type === type &&
+    memory.running.key === key &&
+    !memory.running.finished
+  );
 }
 
 /**
@@ -531,7 +544,7 @@ function stepsOf(payload: string): QueueStep[] {
  * `due`: at most so many, and only those due, as one put off covers no trigger for now.
  */
 function selectGroups(sql: SqlStorage, due?: number): QueueGroup[] {
-  const begun = new Set(queueMemory(sql).groups.map((g) => g.key));
+  const begun = new Set(queueMemory(sql).groups.flatMap((g) => g.keys));
   return sql
     .exec<{ payload: string; scheduled: number }>(
       "SELECT payload, scheduled FROM actor_queue WHERE type = ?1 AND (?2 IS NULL OR scheduled <= ?2) LIMIT ?3",
@@ -542,19 +555,20 @@ function selectGroups(sql: SqlStorage, due?: number): QueueGroup[] {
     .toArray()
     .filter((r) => !begun.has(r.payload))
     .map((r) => ({
-      key: r.payload,
+      keys: [r.payload],
       scheduled: r.scheduled,
       left: stepsOf(r.payload),
       changed: false,
     }));
 }
 
-function deleteGroup(sql: SqlStorage, key: string): void {
-  sql.exec(
-    "DELETE FROM actor_queue WHERE type = ? AND payload = ?",
-    GROUP,
-    key,
-  );
+function deleteGroup(sql: SqlStorage, keys: readonly string[]): void {
+  for (const key of keys)
+    sql.exec(
+      "DELETE FROM actor_queue WHERE type = ? AND payload = ?",
+      GROUP,
+      key,
+    );
 }
 
 /** A step in a row of its own, in its place in line, or joined to the one waiting like it. */
@@ -567,6 +581,17 @@ function writeStep(sql: SqlStorage, step: QueueStep, scheduled: number): void {
     { priority, scheduled, messageId },
     keepLatest,
   );
+}
+
+/** A group's payload: its steps' places keep it apart from one of the same messages that's running. */
+function groupPayload(steps: readonly QueueStep[]): string {
+  return JSON.stringify({
+    steps: steps.map(({ message, messageId, priority }) => ({
+      message,
+      messageId,
+      priority,
+    })),
+  });
 }
 
 /** One row for `steps`, in their places in line: a group's, or, of one alone, its own. */
@@ -585,14 +610,7 @@ function writeSteps(
   sql.exec(
     "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES (?, ?, ?, ?, ?)",
     GROUP,
-    // The steps' places keep it apart from one of the same messages that's running.
-    JSON.stringify({
-      steps: steps.map((s) => ({
-        message: s.message,
-        messageId: s.messageId,
-        priority: s.priority,
-      })),
-    }),
+    groupPayload(steps),
     messageId,
     Math.min(...steps.map((s) => s.priority)),
     scheduled,
@@ -641,10 +659,10 @@ function takeOut(sql: SqlStorage, key: string): void {
     const kept = without(memory.together);
     memory.together.splice(0, memory.together.length, ...kept);
   }
-  for (const { key: row, left, scheduled } of selectGroups(sql)) {
+  for (const { keys, left, scheduled } of selectGroups(sql)) {
     const kept = without(left);
     if (kept.length === left.length) continue;
-    deleteGroup(sql, row);
+    deleteGroup(sql, keys);
     writeSteps(sql, kept, scheduled);
   }
 }
@@ -653,7 +671,7 @@ function takeOut(sql: SqlStorage, key: string): void {
 function endGroup(sql: SqlStorage, group: QueueGroup): void {
   const memory = queueMemory(sql);
   if (group.left.length > 0 || memory.running?.of?.group === group) return;
-  deleteGroup(sql, group.key);
+  deleteGroup(sql, group.keys);
   memory.groups = memory.groups.filter((g) => g !== group);
 }
 
@@ -671,11 +689,29 @@ function leaveGroups(sql: SqlStorage): void {
   const memory = queueMemory(sql);
   const begun = memory.groups;
   memory.groups = [];
-  for (const { key, left, scheduled, changed } of begun) {
+  for (const { keys, left, scheduled, changed } of begun) {
     if (!changed) continue;
-    deleteGroup(sql, key);
+    deleteGroup(sql, keys);
     writeSteps(sql, left, scheduled);
   }
+}
+
+/** The running step goes from its group's row, and those that ended with it: the row goes with the last. */
+function finishStep(sql: SqlStorage, { group }: QueueGroupStep): void {
+  if (group.left.length === 0) {
+    deleteGroup(sql, group.keys);
+    return;
+  }
+  const payload = groupPayload(group.left);
+  for (const key of group.keys)
+    if (key !== payload)
+      sql.exec(
+        "UPDATE actor_queue SET payload = ? WHERE type = ? AND payload = ?",
+        payload,
+        GROUP,
+        key,
+      );
+  if (!group.keys.includes(payload)) group.keys.push(payload);
 }
 
 /** The first step of `priority` in the groups begun, in order: due time, then place in line. */
@@ -701,12 +737,12 @@ function firstStep(
 function beginGroup(sql: SqlStorage, head: QueueRow, apart: boolean): void {
   const left = stepsOf(head.payload);
   if (apart) {
-    deleteGroup(sql, head.payload);
+    deleteGroup(sql, [head.payload]);
     for (const step of left) writeStep(sql, step, head.scheduled);
     return;
   }
   queueMemory(sql).groups.push({
-    key: head.payload,
+    keys: [head.payload],
     scheduled: head.scheduled,
     left,
     changed: false,
@@ -719,7 +755,7 @@ function selectQueueHead(
   priority: number,
 ): QueueRow | undefined {
   // The rows of groups the drain has begun are passed over: their steps are in memory.
-  const begun = new Set(queueMemory(sql).groups.map((g) => g.key));
+  const begun = new Set(queueMemory(sql).groups.flatMap((g) => g.keys));
   return sql
     .exec<QueueRowRecord>(
       "SELECT " +
@@ -832,6 +868,7 @@ function claimQueueMessage<M extends Queue.Message>(
         key: head.payload,
         rerun: undefined,
         of: undefined,
+        finished: false,
       };
       return {
         claimed: {
@@ -872,7 +909,13 @@ function claimStep<M extends Queue.Message>(
     endStep(sql, of);
     return undefined;
   }
-  memory.running = { type, key: step.key, rerun: undefined, of };
+  memory.running = {
+    type,
+    key: step.key,
+    rerun: undefined,
+    of,
+    finished: false,
+  };
   return {
     type,
     key: step.key,
@@ -922,6 +965,28 @@ function rerunOf(
 }
 
 /**
+ * The running message's work is done: its row goes in the caller's transaction, with what it did. So
+ * an invocation that dies after that transaction never runs it again, and one that dies before runs it
+ * whole: for a receiver whose effects must happen once, in place of a table that remembers which
+ * messages were applied, which costs two rows each and grows with them. One asked for again as it ran
+ * keeps its row, and runs again as any does. One that waited with a later time of its own too
+ * (enqueued twice, for two times) loses that later run: not for such a message. Called last, with
+ * nothing that may throw after it. Outside a drain (a test that calls a receiver itself) it does nothing.
+ */
+function finishQueueMessage(sql: SqlStorage): void {
+  const running = queueMemory(sql).running;
+  if (running === undefined || running.rerun !== undefined) return;
+  if (running.of === undefined)
+    sql.exec(
+      "DELETE FROM actor_queue WHERE type = ? AND payload = ?",
+      running.type,
+      running.key,
+    );
+  else finishStep(sql, running.of);
+  running.finished = true;
+}
+
+/**
  * Done: the claimed message goes, or, if it was asked for again while it ran or for a later time,
  * waits for that, in a new message's place in line: with its old one, a message that queues itself
  * again would run ahead of all others due at the same time, each time (the clock stands still
@@ -932,6 +997,7 @@ function ackQueueMessage(
   claimed: Queue.Claimed<Queue.Message>,
 ): void {
   const memory = queueMemory(sql);
+  const finished = memory.running?.finished === true;
   const rerun = rerunOf(memory, claimed);
   const { running } = memory;
   memory.running = undefined;
@@ -951,6 +1017,17 @@ function ackQueueMessage(
     return;
   }
   if (claimed.heldUntil !== null) memory.held = undefined;
+  // Its row went with its work; one like it queued since is another message. Where that transaction
+  // rolled back, the row is still this one.
+  if (finished) {
+    sql.exec(
+      "DELETE FROM actor_queue WHERE type = ? AND payload = ? AND messageId = ?",
+      claimed.type,
+      claimed.key,
+      claimed.messageId,
+    );
+    return;
+  }
   if (rerun === undefined) {
     sql.exec(
       "DELETE FROM actor_queue WHERE type = ? AND payload = ?",
@@ -1181,6 +1258,7 @@ export {
   deleteQueueMessage as delete,
   claimQueueMessage as claim,
   ackQueueMessage as ack,
+  finishQueueMessage as finish,
   unclaimQueueMessage as unclaim,
   holdQueueMessage as hold,
   postponeQueueMessage as postpone,
