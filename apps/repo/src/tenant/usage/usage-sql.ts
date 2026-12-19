@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/usage/0001-usage.sql";
 import migration0002 from "../../../migrations/usage/0002-limits-words.sql";
 import migration0003 from "../../../migrations/usage/0003-instance-caps.sql";
+import migration0005 from "../../../migrations/usage/0005-heard.sql";
 import migration0004 from "../../../migrations/usage/0004-reservation-ids.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
@@ -14,6 +15,7 @@ const migrations: readonly Migration[] = [
   { aspect: "usage", version: 2, name: "limits-words", sql: migration0002 },
   { aspect: "usage", version: 3, name: "instance-caps", sql: migration0003 },
   { aspect: "usage", version: 4, name: "reservation-ids", sql: migration0004 },
+  { aspect: "usage", version: 5, name: "heard", sql: migration0005 },
 ];
 
 // ---- the instance's caps ----
@@ -225,6 +227,36 @@ function addRepoBytes(
       delta,
     )
     .one();
+}
+
+/** The last count of pushed bytes heard from a repository; 0 before the first. */
+function selectHeard(sql: SqlStorage, repoId: number): number {
+  return (
+    sql
+      .exec<{ heard: number }>(
+        "SELECT heard FROM usage_repos WHERE repo_id = ?",
+        repoId,
+      )
+      .toArray()[0]?.heard ?? 0
+  );
+}
+
+/** Keep the count heard, and add what's new in it to the repository's bytes. */
+function addHeard(
+  sql: SqlStorage,
+  repoId: number,
+  heard: number,
+  delta: number,
+): void {
+  sql
+    .exec(
+      "INSERT INTO usage_repos (repo_id, bytes, heard) VALUES (?1, ?2, ?3) " +
+        "ON CONFLICT (repo_id) DO UPDATE SET bytes = bytes + ?2, heard = ?3 RETURNING repo_id",
+      repoId,
+      delta,
+      heard,
+    )
+    .toArray();
 }
 
 /** Forget a repository (a purge, a transfer out). → the bytes it counted. */
@@ -440,6 +472,8 @@ export {
   addCiSeconds,
   addEngineSeconds,
   addRepoBytes,
+  selectHeard,
+  addHeard,
   deleteRepoBytes,
   selectLargest,
   selectReserved,

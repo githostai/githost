@@ -120,7 +120,7 @@ const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
-const canDelete = me !== null && me.kind !== "agent" && !deleted && read.transcript !== null;
+const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
@@ -224,8 +224,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 
     <section aria-labelledby="tx-h" class="ss-conv">
       <h2 id="tx-h" class="sr-only">Conversation</h2>
-      {read.transcriptDeleted ? (
-        <p class="ss-deleted">Its transcript was deleted for good. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
+      {deleted !== null ? (
+        <p class="ss-deleted">{deleted.by === me?.name ? "You" : deleted.by} deleted this transcript for good{deleted.at !== null && <> <Time at={deleted.at} /></>}. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
       ) : first === null ? (
         <p class="tx-empty">
           {read.answersSince

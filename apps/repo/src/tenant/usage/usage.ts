@@ -44,6 +44,11 @@ interface ReserveBody {
    */
   readonly deletes?: boolean | undefined;
   /**
+   * What's stored will reach the Tenant in the repository's count of pushed bytes, so there's
+   * nothing to settle: room is held only when this takes the payer past 80% of its storage.
+   */
+  readonly counted?: boolean | undefined;
+  /**
    * A create by someone other than the owner (an org's member making a repository in it): the
    * Tenant refuses, 403 `forbidden`, unless they may create here. Absent: the owner's own create.
    */
@@ -65,6 +70,7 @@ interface MakingAgent {
 
 /** 403 `over-limit` refuses, with the readable text (it names the largest repositories). */
 interface ReserveAnswer {
+  /** Empty: nothing is held, and nothing is to be settled (only with ReserveBody.counted). */
   readonly reservationId: string;
   readonly warnings: readonly Warning[];
   /** What a push says while the payer's stored bytes are past 80% of its plan, whole. */
