@@ -8,12 +8,14 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { findLeaks } from "../../../packages/lib/src/leaked.ts";
 import { KNOWN_KEYS } from "../../../packages/lib/src/known-keys.ts";
+import { parse } from "../../../apps/web/src/lib/transcript.ts";
 import {
   type Dock,
   type Host,
   type Rules,
   dock,
   GITHOST_TOKEN,
+  hideHome,
   KEY_PREFIXES,
   PIECE_BYTES,
   Shipper,
@@ -131,6 +133,13 @@ void describe("scrubbing on the machine", () => {
   });
 
   void test("no email address leaves, the person's own or anyone's, wherever a line has it", async () => {
+    for (const said of [
+      "jos\u00e9@example.org",
+      "ada@b\u00fccher.example",
+      "o'ada@example.org",
+      "\u0430\u0434\u0430@\u043f\u043e\u0447\u0442\u0430.\u0440\u0444",
+    ])
+      assert.equal(maskKnown(said), "[email]");
     const address = "ada.k+work@mail.example.org";
     const lines = [
       {
@@ -228,10 +237,12 @@ let open = "";
 const NOW = Date.now();
 /** A line of the conversation, as Claude Code writes one. */
 const line = (type: string, more: object, at = NOW): string =>
-  JSON.stringify({ type, ...more, timestamp: new Date(at).toISOString() }) +
+  JSON.stringify({ type, timestamp: new Date(at).toISOString(), ...more }) +
   "\n";
-const say = (message: string, at = NOW): string =>
-  line("user", { message }, at);
+const message = (text: string): object => ({
+  message: { content: [{ type: "text", text }] },
+});
+const say = (text: string, at = NOW): string => line("user", message(text), at);
 
 /** A transcript file and githost, in memory. `sent` is every text handed to githost, taken or not. */
 function world(opts: { answer: "githost" | "unasked" }) {
@@ -260,6 +271,7 @@ function world(opts: { answer: "githost" | "unasked" }) {
     size: async () => file.byteLength,
     read: async (_p, offset, length) => file.slice(offset, offset + length),
     redact,
+    home: async () => "/Users/ada",
     rules: async () => state.rules,
     current: async () => open,
     store: {
@@ -455,8 +467,8 @@ void describe("sending a session's transcript", () => {
     const ship = new Shipper(w.dock);
     await begin(w, ship, "n1", RUN);
     const big = "x".repeat(300 << 10);
-    for (let i = 0; i < 8; i++) w.write(line("user", { i, big }));
-    w.write(line("user", { huge: "y".repeat(PIECE_BYTES + 10) }));
+    for (let i = 0; i < 8; i++) w.write(say(String(i) + big));
+    w.write(say("y".repeat(PIECE_BYTES + 10)));
     w.write(say("after1"));
     await ship.ship(N1);
     for (const piece of w.held)
@@ -661,13 +673,13 @@ void describe("sending a session's transcript", () => {
       "a-later-type",
     ].map((t) => line(t, { text: "STAYS" }));
     w.write(kept.join("") + say("one") + "STAYS, not JSON\n");
-    w.write(line("assistant", { message: "two" }) + kept.join("") + queued);
+    w.write(line("assistant", message("two")) + kept.join("") + queued);
     w.write(line("api-request-blob", { text: "STAYS".repeat(500_000) }));
     w.write(line("system", { subtype: "compact_boundary" }));
     await ship.ship(N1);
     const all =
       say("one") +
-      line("assistant", { message: "two" }) +
+      line("assistant", message("two")) +
       queued +
       line("system", { subtype: "compact_boundary" });
     assert.equal(w.githost(), all);
@@ -685,7 +697,7 @@ void describe("sending a session's transcript", () => {
     for (const copied of [
       say("said in another conversation", before),
       line("derived-from", {}) + say("copied just now"),
-      '{"type":"user","message":"no saying when"}\n',
+      JSON.stringify({ type: "user", ...message("no saying when") }) + "\n",
     ]) {
       const w = world({ answer: "githost" });
       const logged: string[] = [];
@@ -751,5 +763,123 @@ void describe("sending a session's transcript", () => {
     const own = await ship.kept(N1);
     assert.deepEqual([own?.rules, own?.ended], ["held", true]);
     assert.deepEqual(w.sent, []);
+  });
+
+  void test("the session page shows the same of what was sent as of the whole file, and no field it doesn't show leaves", async () => {
+    const w = world({ answer: "githost" });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const extra = { requestId: "STAYS", userType: "STAYS", cwd: "/work/kiosk" };
+    const text = (t: string): object => ({ type: "text", text: t, x: "STAYS" });
+    const user = (content: unknown, more: object = {}): string =>
+      line("user", { ...extra, ...more, message: { role: "user", content } });
+    w.write(
+      [
+        user("a string"),
+        user([text("<system-reminder>STAYS</system-reminder>and words")]),
+        user("<system-reminder>STAYS</system-reminder>"),
+        user("STAYS, Claude Code's own", { isMeta: true }),
+        user("STAYS, a summary", { isCompactSummary: true }),
+        user("<command-name>/status</command-name> STAYS"),
+        user("<local-command-stdout>Account: STAYS</local-command-stdout>"),
+        user(
+          [
+            {
+              type: "tool_result",
+              tool_use_id: "t1",
+              x: "STAYS",
+              content: [
+                text("an answer"),
+                { type: "image", source: { data: "STAYS" } },
+              ],
+            },
+          ],
+          { toolUseResult: { x: "STAYS" } },
+        ),
+        line("assistant", {
+          ...extra,
+          message: {
+            id: "STAYS",
+            usage: { x: "STAYS" },
+            content: [
+              { type: "thinking", thinking: "hm", signature: "STAYS" },
+              { type: "redacted_thinking", data: "STAYS" },
+              text("said"),
+              {
+                type: "tool_use",
+                id: "t1",
+                name: "Read",
+                input: { file_path: "/work/kiosk/a.ts" },
+              },
+            ],
+          },
+        }),
+        line("system", { subtype: "api_error", error: { headers: "STAYS" } }),
+        line("system", { subtype: "compact_boundary", x: "STAYS" }),
+        ...["and this", "<task-notification>STAYS</task-notification>"].map(
+          (prompt) =>
+            line("attachment", {
+              attachment: { type: "queued_command", prompt, x: "STAYS" },
+            }),
+        ),
+      ].join(""),
+    );
+    await ship.ship(N1);
+    assert.doesNotMatch(w.githost(), /STAYS/);
+    const page = (t: string): unknown => {
+      const { rows, answers } = parse(t);
+      return { rows: rows.map((r) => ({ ...r, n: 0 })), answers };
+    };
+    const whole = new TextDecoder().decode(await w.dock.read(PATH, 0, 1 << 20));
+    assert.deepEqual(page(w.githost()), page(whole));
+    assert.equal(parse(w.githost()).rows.length, 8);
+  });
+
+  void test("the person's home folder goes as ~, in a path and in a project folder's name", async () => {
+    const w = world({ answer: "githost" });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(
+      line("user", {
+        cwd: "/Users/ada/kiosk",
+        ...message("/Users/ada/kiosk/a.ts ~/.claude/projects/-Users-ada-kiosk"),
+      }),
+    );
+    await ship.ship(N1);
+    assert.equal(
+      w.githost(),
+      line("user", {
+        cwd: "~/kiosk",
+        ...message("~/kiosk/a.ts ~/.claude/projects/-home-kiosk"),
+      }),
+    );
+    assert.equal(
+      hideHome("/Users/adam /Users/ada.", "/Users/ada"),
+      "/Users/adam ~.",
+    );
+    assert.equal(
+      hideHome("a -root flag, /root/x", "/root"),
+      "a -root flag, ~/x",
+    );
+    const win = "C:\\Users\\ada";
+    assert.equal(hideHome(JSON.stringify(win + "\\x"), win), '"~\\\\x"');
+    assert.equal(hideHome("/a", ""), "/a");
+    assert.equal(hideHome("/home/a-b.c/x", "/home/a-b.c"), "~/x");
+  });
+
+  void test("githost's copy ending right after the note of a line too long to read is found again", async () => {
+    const w = world({ answer: "githost" });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    // Its type isn't the first thing in it, so nothing read of it says it wouldn't have gone.
+    const long = { text: "x".repeat(3 << 20), type: "a-later-type" };
+    w.write(say("one") + JSON.stringify(long) + "\n");
+    await ship.ship(N1);
+    const before = w.githost();
+    assert.match(before, /too long to send/);
+    w.kept.delete("transcript-sent/" + N1);
+    w.write(say("two"));
+    await ship.ship(N1);
+    assert.equal(w.githost(), before + say("two"));
   });
 });

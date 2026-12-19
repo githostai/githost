@@ -110,7 +110,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
       (files.get(path()) ?? "") +
         JSON.stringify({
           type: "user",
-          message: said,
+          message: { content: said },
           timestamp: new Date().toISOString(),
         }) +
         "\n",
@@ -128,7 +128,8 @@ void test("a conversation opened with /clear has its own run and transcript, the
   const own = [
     { type: "derived-from" },
     { type: "system", subtype: "local_command" },
-    { type: "user", message: "/clear" },
+    { type: "user", message: { content: "<command-name>/clear" } },
+    { type: "user", message: { content: "said at once" } },
   ];
   files.set(
     path(),
@@ -148,8 +149,11 @@ void test("a conversation opened with /clear has its own run and transcript, the
   );
   assert.match(held.get("run-one") ?? "", /first/);
   assert.doesNotMatch(held.get("run-one") ?? "", /second|third/);
-  assert.match(held.get("run-two") ?? "", /local_command[^]*second[^]*third/);
-  assert.doesNotMatch(held.get("run-two") ?? "", /derived-from/);
+  assert.match(held.get("run-two") ?? "", /said at once[^]*second[^]*third/);
+  assert.doesNotMatch(
+    held.get("run-two") ?? "",
+    /derived-from|local_command|command-name/,
+  );
   assert.equal(
     (store.get("transcript/one http://localhost 7") as { ended: boolean })
       .ended,

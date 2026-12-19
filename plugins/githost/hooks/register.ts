@@ -2480,20 +2480,110 @@ export interface Start {
   cleared?: boolean;
 }
 
+const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 /**
- * The lines that are the conversation: what was said and done, and what Claude Code said of it. Only
- * these ever leave. Claude Code's file holds much else (each request whole, whose session it is, what
- * it kept for itself), and a later Claude Code may add more: a type not named here stays, unseen.
+ * Claude Code's own wrappers, as the page knows them (its MACHINE): a slash command and what it
+ * printed, which was for the person (/status has their account), and a background task's return.
  */
-const CONVERSATION: readonly unknown[] = ["user", "assistant", "system"];
+const MACHINERY =
+  /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-caveat|task-notification)>/;
 
-/** Whether a parsed line is the conversation's: one of those, or a message sent while it worked. */
-const leaves = (line: unknown): boolean =>
-  isObj(line) &&
-  (CONVERSATION.includes(line.type) ||
-    (line.type === "attachment" &&
-      isObj(line.attachment) &&
-      line.attachment.type === "queued_command"));
+/** Words the agent was given, without Claude Code's own; empty where they're all its own. */
+function toldIn(text: string): string {
+  const words = text.replace(REMINDER, "").trim();
+  return MACHINERY.test(words) ? "" : words;
+}
+
+/** A tool's answer as the page shows it: its text, and where an image was. */
+function answerOf(content: unknown): unknown {
+  if (!Array.isArray(content))
+    return typeof content === "string" ? content : "";
+  return content.flatMap((b: unknown) =>
+    !isObj(b)
+      ? []
+      : b.type === "image"
+        ? [{ type: "image" }]
+        : typeof b.text === "string"
+          ? [{ type: "text", text: b.text }]
+          : [],
+  );
+}
+
+/** One part of a message, with only the fields the page shows; undefined for a part it doesn't. */
+function partOf(b: unknown): object | undefined {
+  if (!isObj(b)) return undefined;
+  const { type } = b;
+  if (type === "text" && typeof b.text === "string")
+    return { type, text: b.text };
+  if (type === "thinking" && typeof b.thinking === "string")
+    return { type, thinking: b.thinking };
+  if (type === "tool_use")
+    return { type, id: b.id, name: b.name, input: b.input };
+  if (type === "tool_result")
+    return {
+      type,
+      tool_use_id: b.tool_use_id,
+      is_error: b.is_error === true,
+      content: answerOf(b.content),
+    };
+  return undefined;
+}
+
+/**
+ * What leaves of a line of Claude Code's file: what githost's session page shows of it, and nothing
+ * else (apps/web/src/lib/transcript.ts; test/transcript.test.ts has the page read both the same).
+ * Undefined for a line it shows nothing of, which stays. The file holds much that isn't the
+ * conversation (each request whole, whose session it is, an error's headers, what Claude Code told
+ * the model about the person), so what goes is built from the fields named here. A type or field a
+ * later Claude Code adds stays on the machine until it's named.
+ */
+function conversation(line: unknown): object | undefined {
+  if (!isObj(line)) return undefined;
+  const { type, timestamp, cwd } = line;
+  const when = { type, timestamp, cwd };
+  if (type === "system")
+    return line.subtype === "compact_boundary"
+      ? { ...when, subtype: line.subtype }
+      : undefined;
+  if (type === "attachment") {
+    const a = line.attachment;
+    if (
+      !isObj(a) ||
+      a.type !== "queued_command" ||
+      typeof a.prompt !== "string"
+    )
+      return undefined;
+    const prompt = toldIn(a.prompt);
+    return prompt === ""
+      ? undefined
+      : { ...when, attachment: { type: a.type, prompt } };
+  }
+  if ((type !== "user" && type !== "assistant") || !isObj(line.message))
+    return undefined;
+  const said = line.message.content;
+  const parts = (
+    Array.isArray(said) ? said : [{ type: "text", text: said }]
+  ).flatMap((b: unknown) => partOf(b) ?? []);
+  const answers = parts.filter((p) => isObj(p) && p.type === "tool_result");
+  let content: object[] = parts;
+  if (type === "user") {
+    if (answers.length > 0) content = answers;
+    // Claude Code's own words to the model.
+    else if (line.isMeta === true) return undefined;
+    else if (line.isCompactSummary === true)
+      return { ...when, isCompactSummary: true, message: { content: "" } };
+    else
+      content = parts.flatMap((p) => {
+        const text =
+          "text" in p && typeof p.text === "string" ? toldIn(p.text) : "";
+        return text === "" ? [] : [{ type: "text", text }];
+      });
+  }
+  return content.length === 0 ? undefined : { ...when, message: { content } };
+}
+
+/** Whether any of a parsed line leaves this machine. */
+const leaves = (line: unknown): boolean => conversation(line) !== undefined;
 
 /** A conversation that came from another, by /branch, --fork-session or /clear, says so with one. */
 const DERIVED = "derived-from";
@@ -2555,7 +2645,7 @@ export const KEY_PREFIXES = [
   "sk-ant-",
 ];
 const escapeRe = (s: string): string =>
-  s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const KNOWN_KEY = new RegExp(
   STARTS + "(" + KEY_PREFIXES.map(escapeRe).join("|") + ")([A-Za-z0-9_-]{20,})",
   "g",
@@ -2563,13 +2653,39 @@ const KNOWN_KEY = new RegExp(
 /** A held-back secret's stand-in, where it says what it is (apps/engine/src/stand-in.ts). */
 const STAND_IN = /githostStandIn[A-Za-z0-9_-]{20,}/g;
 
+/** A letter or digit of any script, with what a name in an address may hold beside them. */
+const NAME = "(?:[\\p{L}\\p{N}\\p{M}_.+-]|%(?!40)[0-9a-f]{2})";
+const LABEL = "(?:[\\p{L}\\p{N}\\p{M}-]|%(?!40)[0-9a-f]{2})";
 /**
- * An email address, anyone's: the person's own is in what Claude Code writes about a session and says
- * to the model, and nobody reading what an agent did needs it. Not told apart from others', as that
- * would mean reading it. `git@host` is how a repository is named, and no one's address.
+ * An email address, anyone's: the person's own is in what Claude Code says to the model, and nobody
+ * reading what an agent did needs it. Not told apart from others', as that would mean reading it.
+ * `git@host` is how a repository is named, and no one's address.
  */
-const EMAIL =
-  /(?:(?<=\\[bfnrt])|(?<![\w.%+\\-]))(?!git(?:@|%40))(?:[\w.+-]|%(?!40)[0-9a-f]{2})+(?:@|%40|\\+u0040)(?:[a-z0-9-]+\.)+[a-z]{2,}/gi;
+const EMAIL = new RegExp(
+  "(?:(?<=\\\\[bfnrt])|(?<![\\p{L}\\p{N}\\p{M}_.%+\\\\-]))(?!git(?:@|%40))" +
+    `${NAME}+(?:'${NAME}+)?(?:@|%40|\\\\+u0040)(?:${LABEL}+\\.)+\\p{L}[\\p{L}\\p{N}\\p{M}-]+`,
+  "giu",
+);
+
+/**
+ * The person's home folder, whose name is often theirs, as `~` wherever a path has it; and as Claude
+ * Code names a project's folder by its path, every other character a dash.
+ */
+export function hideHome(text: string, home: string): string {
+  const bare = home.replace(/[/\\]+$/, "");
+  if (bare.length < 2) return text;
+  const end = "(?![\\p{L}\\p{N}_])";
+  const path = new RegExp(
+    escapeRe(bare).replaceAll("\\\\", "\\\\{1,2}") + end,
+    "giu",
+  );
+  const out = text.replace(path, "~");
+  const dashed = bare.replace(/[^A-Za-z0-9]/g, "-");
+  // One folder deep (/root), it would be found in ordinary words.
+  return dashed.lastIndexOf("-") < 1
+    ? out
+    : out.replace(new RegExp(escapeRe(dashed) + end, "giu"), "-home");
+}
 
 const stars = (n: number): string => "*".repeat(n);
 
@@ -2730,6 +2846,8 @@ export interface Dock {
   size(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
   redact(text: string): Promise<string>;
+  /** The person's home folder; empty where it isn't known. */
+  home(): Promise<string>;
   /** The data rules the session running now is under (hipaa, zdr, …). */
   rules(): Promise<Rules>;
   /** Claude Code's id of the conversation open now, which its person can change. */
@@ -2934,7 +3052,9 @@ export class Shipper {
   /**
    * How far the running session vouches for its file, up to `to`: whole lines, unless one among them
    * came from another conversation, whose types come back instead. A fork's file is empty as its
-   * session starts, and the history is copied in after, so it's told by what the lines say.
+   * session starts, and the history is copied in after, so it's told by what the lines say. Copied
+   * lines less than START_SLACK_MS old, read before the line saying where they came from is written,
+   * would be taken for this session's.
    */
   private async vouch(
     own: Own,
@@ -2982,8 +3102,9 @@ export class Shipper {
     // All that takes a while comes before the record is read to be changed, so a hold or an end
     // written meanwhile isn't written over.
     let vouched: { clear: number; saw: string[] } | undefined;
+    let own: Own | undefined;
     if (rules === "clear") {
-      const own = await this.kept(id);
+      own = await this.kept(id);
       if (own === undefined) return;
       if (await this.shared(id)) this.once("shared", SHARED);
       else if (own.rules !== "held")
@@ -2991,6 +3112,8 @@ export class Shipper {
     }
     const was = await this.kept(id);
     if (was === undefined) return;
+    // Begun again meanwhile, on another file or from another time: what was read isn't about it.
+    if (own?.path !== was.path || own.since !== was.since) vouched = undefined;
     const stored: unknown = await this.dock.store.get(SHIP + id);
     const next: Own = { ...was, ...change };
     if (was.rules !== "held" && rules !== undefined) {
@@ -3180,6 +3303,7 @@ export class Shipper {
     from: number,
     size: number,
   ): Promise<{ text: string; read: number } | undefined> {
+    const home = await this.dock.home();
     let want = Math.min(READ_BYTES, size - from);
     for (;;) {
       const bytes = await this.dock.read(path, from, want);
@@ -3188,8 +3312,13 @@ export class Shipper {
         const going = new TextDecoder()
           .decode(bytes.subarray(0, whole))
           .split("\n")
-          .filter((l) => leaves(parsedLine(l)))
-          .map((l) => l + "\n")
+          .flatMap((l) => conversation(parsedLine(l)) ?? [])
+          .map(
+            (l) =>
+              JSON.stringify(l, (_key, v: unknown) =>
+                typeof v === "string" ? hideHome(v, home) : v,
+              ) + "\n",
+          )
           .join("");
         const text = await scrub(going, (t) => this.dock.redact(t));
         if (byteLength(text) <= PIECE_BYTES) return { text, read: whole };
@@ -3209,7 +3338,8 @@ export class Shipper {
         const type = /^\{"type":"([^"\\]+)"/.exec(
           new TextDecoder().decode(bytes.subarray(0, 200)),
         )?.[1];
-        const stays = type !== undefined && !leaves({ type });
+        const stays =
+          type !== undefined && type !== "user" && type !== "assistant";
         return { text: stays ? "" : NOTE_TOO_LONG, read: rest };
       }
       want = Math.min(want * 2, MAX_LINE, size - from);
@@ -3342,6 +3472,8 @@ export function dock($: Host): Dock {
       return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     },
     redact: (t) => $.session.redact(t),
+    home: async () =>
+      (await $.env.get("HOME")) ?? (await $.env.get("USERPROFILE")) ?? "",
     rules: async () => {
       // Absent is unknown, never clear: what leaves this machine can't be called back.
       const rules = (await $.session.info()).dataRules;
