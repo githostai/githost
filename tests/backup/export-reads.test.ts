@@ -86,10 +86,10 @@ function answer(
     case "/api/v3/admin/accounts/mona/plan":
     case "/api/v3/admin/accounts/acme/plan":
       return json({ assignment: { plan: "free" } });
-    case "/api/orgs/acme/members":
-    case "/api/orgs/acme/teams/core/members":
+    case "/api/admin/orgs/acme/members":
+    case "/api/admin/orgs/acme/teams/core/members":
       return firstPage(url, [{ login: "mona" }]);
-    case "/api/orgs/acme/teams":
+    case "/api/admin/orgs/acme/teams":
       return firstPage(url, [{ slug: "core", name: "Core" }]);
     case "/api/admin/projects":
       return json([{ id: 7, owner: "mona", number: 1 }]);
@@ -182,7 +182,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
     // Each kind of read happened, so the check below held something to the list.
     for (const want of [
       "GET /api/instance",
-      "GET /api/orgs/acme/teams/core/members",
+      "GET /api/admin/orgs/acme/teams/core/members",
       `GET ${REPO}/export/${EXPORT_ID}/keys/used`,
       `GET ${REPO}/export/${EXPORT_ID}/keys/secrets`,
       `DELETE ${REPO}/export/${EXPORT_ID}`,

@@ -1508,7 +1508,7 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
         else await r.arrayBuffer();
       }
       if (a.type === "Organization") {
-        const org = `/api/orgs/${encodeURIComponent(a.login)}`;
+        const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
         // Every page, `after` the last row's key, until one comes back empty: a page can be
         // shorter than asked (100 at most) with more to come.
         const all = async <T>(path: string, key: (t: T) => string) => {
@@ -1658,14 +1658,12 @@ export async function restoreAccounts(
     await step(a, "create", async () => {
       const ok =
         a.type === "Organization"
-          ? await create(a, "/api/orgs", {
+          ? await create(a, "/api/admin/orgs", {
+              // With no owner yet: its members come back in a later step, its owners among them.
               login: a.login,
               fullName: a.name,
               bio: a.bio,
               baseRole: a.baseRole,
-              // None yet: its members come back in a later step, its owners among them.
-              owners: [],
-              restore: true,
             })
           : await create(a, "/api/principals", {
               name: a.login,
@@ -1706,7 +1704,7 @@ export async function restoreAccounts(
   );
   for (const a of all) {
     if (!fresh.has(a.login)) continue;
-    const org = `/api/orgs/${encodeURIComponent(a.login)}`;
+    const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
     // People first: a person's agent is a member only while they are. An agent owns no organization,
     // so one an older backup has as an owner comes back as a member, and the report says so.
     const isAgent = (login: string): boolean => agents.has(login.toLowerCase());
@@ -1715,11 +1713,9 @@ export async function restoreAccounts(
     )) {
       const demoted = m.role === "owner" && isAgent(m.login);
       await step(a, `member ${m.login}`, () =>
-        c.json(
-          "PUT",
-          `/api/admin/orgs/${encodeURIComponent(a.login)}/members/${encodeURIComponent(m.login)}`,
-          { body: { role: demoted ? "member" : m.role } },
-        ),
+        c.json("PUT", `${org}/members/${encodeURIComponent(m.login)}`, {
+          body: { role: demoted ? "member" : m.role },
+        }),
       );
       if (demoted)
         failed.push({
@@ -1741,7 +1737,7 @@ export async function restoreAccounts(
           c.json(
             "PUT",
             `${org}/teams/${encodeURIComponent(t.slug)}/members/${encodeURIComponent(l)}`,
-            maintainers.has(l) ? { body: { role: "maintainer" } } : undefined,
+            { body: maintainers.has(l) ? { role: "maintainer" } : {} },
           ),
         );
     }
@@ -1782,13 +1778,11 @@ export async function restoreAccounts(
   const ownOrg = read.find((a) => own(a) && a.type === "Organization");
   if (ownOrg !== undefined)
     await step(ownOrg, "create", async () => {
-      await create(ownOrg, "/api/orgs", {
+      await create(ownOrg, "/api/admin/orgs", {
         login: ownOrg.login,
         fullName: ownOrg.name,
         bio: ownOrg.bio,
         baseRole: ownOrg.baseRole,
-        owners: [],
-        restore: true,
       });
       leftOut.splice(leftOut.indexOf(ownOrg.login), 1);
     });
@@ -1947,10 +1941,8 @@ export async function regrant(
     await c
       .json(
         "PUT",
-        `/api/repos/${encodeURIComponent(at)}/teams/${encodeURIComponent(g.slug)}`,
-        {
-          body: { role: g.role },
-        },
+        `/api/admin/orgs/${encodeURIComponent(where.owner)}/teams/${encodeURIComponent(g.slug)}/repos/${encodeURIComponent(where.name)}`,
+        { body: { role: g.role } },
       )
       .catch((e: unknown) => failed.push({ team: g.slug, error: message(e) }));
   return failed;
