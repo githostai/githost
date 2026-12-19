@@ -392,7 +392,7 @@ const ADMIN: readonly Row[] = [
 /** Each helper-built row's anchor (parity.ts Row.anchor), by id: text at or near its system line. */
 const ANCHORS: Readonly<Record<string, string>> = {
   "E-80":
-    "`SELECT g.key FROM pack_garbage g WHERE ${COLLECT_AT} <= ? AND NOT EXISTS",
+    "`SELECT g.key FROM pack_garbage g WHERE ${COLLECT_AT} <= ? AND ${UNLISTED}",
   "E-48": "await readyOrRefused(this.starts, c, this.plan(c));",
   "E-61": "used: optional(v.used, isStrings) ?? [...listed],",
   "E-62": "duplicates: v.duplicates === undefined ? 1 : count(v.duplicates),",
@@ -943,7 +943,7 @@ const ENGINE: readonly Row[] = [
     "validation",
     "repo.ts:3667",
     "A replaced pack is kept among the last 32 rewritten and on the forget list.",
-    "apps/repo/src/packs/packs-sql.ts:711",
+    "apps/repo/src/packs/packs-sql.ts:715",
     "same",
     "",
     "plat-pack",

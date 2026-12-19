@@ -155,14 +155,8 @@ describe("collect", () => {
       await CollectOps.collect(c);
       expect(w.deleted).toEqual([["r9301/a.pack", "r9301/b.pack"]]);
       expect(rows(c.sql)).toEqual(["r9301/c.pack"]);
-      // c is still garbage, so the mark stays armed for it.
-      expect(PacksSql.selectWork(c.sql, "collect")).toBeDefined();
-
-      c.sql.exec("DELETE FROM pack_garbage");
-      ripen(c.sql);
-      await CollectOps.collect(c);
+      // Nothing left to take: no wake for c, which is listed.
       expect(PacksSql.selectWork(c.sql, "collect")).toBe(undefined);
-      expect(w.deleted).toHaveLength(1);
     });
   });
 
