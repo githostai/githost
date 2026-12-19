@@ -86,9 +86,10 @@ async function run(
 async function joins(answer: string): Promise<string> {
   const args = ["join", "--host", host];
   const c = spawn(
-    "script",
+    mac ? "sh" : "script",
     mac
-      ? ["-q", "/dev/null", program as string, ...args]
+      ? // A Mac's script refuses a socket for its input, which is what this gets; a shell's pipe it takes.
+        ["-c", 'cat | script -q /dev/null "$0" "$@"', program ?? "", ...args]
       : ["-qec", [program as string, ...args].join(" "), "/dev/null"],
     { stdio: ["pipe", "pipe", "inherit"] },
   );
@@ -103,7 +104,8 @@ async function joins(answer: string): Promise<string> {
     }
     if (!answered && said.includes("[y/N]")) {
       answered = true;
-      setTimeout(() => c.stdin.write(answer), 300);
+      // Nothing more is typed, so `cat` ends with it.
+      setTimeout(() => c.stdin.end(answer), 300);
     }
   });
   const late = setTimeout(() => c.kill(), 90_000);
