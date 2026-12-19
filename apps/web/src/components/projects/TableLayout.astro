@@ -98,6 +98,8 @@ const optionKey = (r: GridRow, f: FieldVal): string => {
 const only = grid.groups[0];
 const grouped = !(grid.groups.length === 1 && only !== undefined && only.key === "all");
 const columnName = (key: string): string => grid.columns.find((c) => c.key === key)?.name ?? key;
+/** A filter that matches nothing, where the table is still drawn: a slice keeps the view (ProjectView). */
+const unmatched = grid.total === 0 && (grid.applied.filter ?? "") !== "";
 const several = grid.columns.filter((c) => !c.hidden).length > 1;
 const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === f.fieldId);
 ---
@@ -147,7 +149,8 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
             <th scope="rowgroup" colspan={span}><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></th>
           </tr>
         )}
-        {g.cells.every((c) => c.rows.length === 0) && <tr class="pj-none"><td colspan={span} class="small muted">None</td></tr>}
+        {/* With nothing in it, Add item is enough for who can add. Who can't is told, and so is anyone whose filter left nothing. */}
+        {g.cells.every((c) => c.rows.length === 0) && (moves === undefined || unmatched) && <tr class="pj-none"><td colspan={span} class="small muted">{unmatched ? "No items match this filter" : "No items"}</td></tr>}
         {g.cells.map((c) => {
           const gapAt = gap !== undefined && gap.group === g.key && gap.column === c.column ? Math.min(PER_CELL, c.rows.length) : -1;
           return (
@@ -261,7 +264,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
         {moves !== undefined && can.files !== true && (
           <tr class="pj-add-tr" data-list-end>
             <td colspan={span}>
-              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={[...sliced, ...(moves.lane !== undefined && g.key !== "none" ? [{ fieldId: moves.lane.fieldId, key: g.key }] : [])]} field={moves.field?.fieldId} slot={`all ${g.key}`} />
+              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={[...sliced, ...(moves.lane !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.lane.fieldId, key: g.key }] : [])]} field={moves.field?.fieldId} slot={`all ${g.key}`} />
             </td>
           </tr>
         )}

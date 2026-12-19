@@ -190,6 +190,8 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
 <script>
   // What an editor kept in this tab is its writer's alone: gone when they sign out, or when someone
   // else is signed in (lib/edit-draft.ts).
+  import * as Box from "../lib/box-draft";
+  import { keepBoxes } from "../lib/box-keep";
   import * as Draft from "../lib/edit-draft";
   try {
     const out = document.querySelector<HTMLElement>("[data-signout]");
@@ -198,14 +200,22 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       const url = new URL(location.href);
       const committed = url.searchParams.has("committed");
       Draft.sweep(sessionStorage, login, committed);
+      keepBoxes(sessionStorage, login);
       if (committed) {
         url.searchParams.delete("committed");
         history.replaceState(history.state, "", url);
       }
     }
-    out?.addEventListener("submit", () => Draft.signedOut(sessionStorage));
+    out?.addEventListener("submit", () => {
+      Box.clear(sessionStorage);
+      Draft.signedOut(sessionStorage);
+    });
     // Only where there's something to clear: an open channel can keep a page out of the back cache.
-    if (Draft.holds(sessionStorage)) Draft.onSignedOut(() => Draft.clear(sessionStorage));
+    if (Draft.holds(sessionStorage) || Box.holds(sessionStorage) || document.querySelector("[data-keep]") !== null)
+      Draft.onSignedOut(() => {
+        Draft.clear(sessionStorage);
+        Box.clear(sessionStorage);
+      });
   } catch {
     // Storage refused: nothing was kept.
   }
