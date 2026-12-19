@@ -92,7 +92,8 @@ const FILE_COLUMNS =
 // ---- meta ----
 
 type MetaKey =
-  | "gen"
+  /** The branches moved last, how many there are, and the ref generation (record-tips.ts). */
+  | "moved"
   | "armed"
   | "places"
   | "issues_from"
@@ -127,15 +128,15 @@ function metaSet(sql: SqlStorage, k: MetaKey, v: string | undefined): void {
     );
 }
 
-/** The ref generation: bumped by every branch update, compared after a pass. */
-function gen(sql: SqlStorage): number {
-  return Number(metaGet(sql, "gen") ?? 0);
-}
-
-function bumpGen(sql: SqlStorage): void {
-  sql.exec(
-    "INSERT INTO record_meta (k, v) VALUES ('gen', '1') ON CONFLICT (k) DO UPDATE SET v = CAST(v AS INTEGER) + 1",
-  );
+/** How many branches there are but those under `queue`: a scan of them all, for record-tips.ts's first read. */
+function countBranches(sql: SqlStorage, queue: string): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM refs WHERE name >= 'refs/heads/' AND name < 'refs/heads0' AND substr(name, 1, ?) <> ?",
+      queue.length,
+      queue,
+    )
+    .one().n;
 }
 
 // ---- summary and projects ----
@@ -1537,8 +1538,7 @@ export {
   migrations,
   metaGet,
   metaSet,
-  gen,
-  bumpGen,
+  countBranches,
   selectSummary,
   hasRecord,
   putSummary,

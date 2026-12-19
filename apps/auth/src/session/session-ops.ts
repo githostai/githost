@@ -76,7 +76,7 @@ import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
-import type * as Runner from "../runner/runner.ts";
+import * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService, type Acting } from "../sign.ts";
 import * as Stop from "../stop/stop.ts";
@@ -127,6 +127,10 @@ const forbidden = (message: string): HttpError =>
 // ---- Bodies
 
 const RUNNER_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** A start's runner: an id, "githost", or one of the owner's computers by name (Runner.MAX_RUNNER_NAME). */
+const isRunnerAsked = (v: string): boolean =>
+  RUNNER_ID.test(v) ||
+  (v.trim() !== "" && v.length <= Runner.MAX_RUNNER_NAME && !/\p{Cc}/u.test(v));
 /** A role's name: the file `<roles>/<role>.md` in its program (the gateway's guide.ts ROLE). */
 const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
@@ -185,12 +189,9 @@ function parseStartBody(body: unknown): Session.StartBody {
   const { model, effort } = parseModelBody(body);
   const repos = Session.parseRepos(body.repos);
   if (typeof repos === "string") throw invalid(repos);
-  if (
-    runner !== null &&
-    (typeof runner !== "string" || !RUNNER_ID.test(runner))
-  )
+  if (runner !== null && (typeof runner !== "string" || !isRunnerAsked(runner)))
     throw invalid(
-      "runner: a runner's id, \"githost\" for its container, or null for the owner's pick",
+      "runner: a runner's id or name, \"githost\" for its container, or null for the owner's pick",
     );
   if (typeof fresh !== "boolean") throw invalid("fresh: true or false");
   if (typeof resume !== "boolean") throw invalid("resume: true or false");
@@ -1166,8 +1167,9 @@ function writeGuide(
 }
 
 /**
- * The last session that ran, if a start asking to resume goes on from it: stopped, on a runner it
- * may use. Starts since that never ran (refused, or given up before their container came) have no
+ * The last session that ran, if a start asking to resume goes on from it: stopped, and resumed only
+ * where the runner the owner picks is the one it ran on (startAs; a runner named by its name is known
+ * only then). Starts since that never ran (refused, or given up before their container came) have no
  * conversation of their own, so they don't stand between the agent and the one it had; nor does one
  * on a person's own machine, which no runner can go on from.
  */
@@ -1183,8 +1185,7 @@ function resumable(
     last.state === "ended" &&
     // Or "stopped, not confirmed: …": its runner stops what's left of it before it takes a job.
     last.endedWhy?.startsWith("stopped") === true &&
-    last.nativeId !== null &&
-    (body.runner === null || body.runner === last.runner)
+    last.nativeId !== null
     ? last
     : undefined;
 }
@@ -1365,12 +1366,6 @@ async function startAs(
         message:
           "This session runs on someone's own machine, so it's renewed there: start a new conversation in Claude Code",
       });
-    if (body.runner !== null && body.runner !== live.runner)
-      throw new HttpError({
-        status: 422,
-        type: "wrong-runner",
-        message: "A renewed session stays on its runner",
-      });
     renewed = live;
   } else if (live === undefined || !asleepOnMachine(live)) {
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
@@ -1381,13 +1376,21 @@ async function startAs(
     resumes = resumable(sql, accountId, body);
   } else resumes = resumable(sql, accountId, body);
   // Asked of the owner whether a runner is named or not: a computer takes only those its list allows,
-  // a resumed or renewed session's included.
+  // a resumed or renewed session's included. One named, by its id or its name, is asked for as named:
+  // the id it is decides whether the renewal stays put and whether the stopped session resumes.
   const { id: runner, container } = await pickRunner(
     access,
     agent,
     by,
-    renewed?.runner ?? resumes?.runner ?? body.runner,
+    body.runner ?? renewed?.runner ?? resumes?.runner ?? null,
   );
+  if (renewed !== undefined && runner !== renewed.runner)
+    throw new HttpError({
+      status: 422,
+      type: "wrong-runner",
+      message: "A renewed session stays on its runner",
+    });
+  if (resumes !== undefined && runner !== resumes.runner) resumes = undefined;
   if (body.size !== undefined && container === null)
     throw new HttpError({
       status: 422,
@@ -1530,6 +1533,7 @@ async function startAs(
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         cause,
+        place: container === null ? "computer" : "codespace",
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
           container !== null &&
@@ -2661,11 +2665,24 @@ async function pickRunner(
               " can set ANTHROPIC_API_KEY as a Codespaces secret of " +
               picked.owner,
     });
+  if (!picked.picked && picked.why === "ambiguous")
+    throw new HttpError({
+      status: 422,
+      type: "ambiguous-runner",
+      message: `More than one of this agent's owner's computers is named ${picked.name}: name one by its id (${picked.ids.join(", ")})`,
+    });
   if (!picked.picked && runner !== null)
     throw new HttpError({
       status: 422,
       type: "no-runner",
-      message: "There's no such runner of this agent's owner",
+      message:
+        "There's no runner of this agent's owner by that id or name" +
+        (picked.why !== "unknown"
+          ? ""
+          : picked.runners.length === 0
+            ? `, and none ${by.login} may start agents on`
+            : `. Those ${by.login} may start agents on: ` +
+              picked.runners.map((r) => `${r.name} (${r.id})`).join(", ")),
     });
   if (!picked.picked)
     throw new HttpError({
@@ -4366,7 +4383,7 @@ async function detailsOf(
 async function sessionById(
   access: Account.ContextAccess,
   id: string,
-): Promise<Session.Detail> {
+): Promise<Session.ById> {
   await requireReader(access);
   const { context } = access;
   const session =
@@ -4384,7 +4401,10 @@ async function sessionById(
     });
   const [detail] = await detailsOf(access, [session]);
   if (detail === undefined) throw noSession();
-  return withLink(access, detail, session);
+  return {
+    ...withLink(access, detail, session),
+    transcriptDeleted: TranscriptOps.deletionOf(context, id),
+  };
 }
 
 /**
@@ -6095,11 +6115,11 @@ function endMachineSession(
 /**
  * POST /session/machine: the agent itself, from githost's plugin, as a Claude Code session starts on
  * a person's own machine with no runner. Its run (MECHANISMS §7): started by hand by the agent's
- * person, on that machine, idempotent on Claude Code's session id, so a resumed conversation is the
+ * person, on that machine, idempotent there on Claude Code's session id, so a resumed conversation is the
  * same run, woken if it was asleep. Another conversation of the agent's on a machine ends the one
  * before it, renewed. A live session on a runner refuses (409 busy): that one's runner holds it.
  * The answer says whether its transcript may go up now (the person's answer for the machine, asked
- * of them each time, 1 call). A first start writes 23 rows (measured); a repeat writes nothing unless something moved.
+ * of them each time, at most 2 calls). A first start writes 23 rows (measured); a repeat writes nothing unless something moved.
  */
 async function beginOnMachine(
   access: Account.ContextAccess,
@@ -6111,12 +6131,29 @@ async function beginOnMachine(
     throw forbidden("Only the agent itself starts its session on a machine");
   const budget = await BudgetSpendOps.standing(context, access.rid);
   const asked = requireRunnable(context, budget);
-  const transcripts = await MachineOps.askOwner(access, asked, body.machine);
+  const runner = Machine.runnerOf(body.machine.id);
+  // The same run is the same conversation on the same machine: its copy on another one is another
+  // run, as that machine has an answer of its own.
+  const same = (s: Session.Val): boolean =>
+    s.nativeId === body.nativeId && s.runner === runner;
+  const open = SessionSql.selectLive(context.sql, asked.accountId);
+  // Resumed, it's still asked of whoever it was: what's in it came off their machine, whichever
+  // token the agent holds now.
+  const askedId =
+    (open !== undefined && same(open)
+      ? MachineSql.selectSessionMachine(context.sql, asked.accountId, open.id)
+          ?.askedId
+      : null) ?? MachineOps.askedOf(access, asked);
+  const transcripts = await MachineOps.askPerson(
+    access,
+    asked,
+    askedId,
+    body.machine,
+  );
   // After the await: what the record holds now decides.
   const agent = requireRunnable(context, budget);
   const { sql } = context;
   const accountId = agent.accountId;
-  const runner = Machine.runnerOf(body.machine.id);
   const begun = context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(sql, accountId);
     if (live !== undefined && !Machine.onMachine(live.runner)) throw busy();
@@ -6126,12 +6163,10 @@ async function beginOnMachine(
         machineId: body.machine.id,
         name: body.machine.name,
         transcripts,
+        askedId,
       });
-      // What waited on the machine follows the answer: its earlier sessions there upload once it's
-      // githost, and stop if it's no longer.
-      MachineSql.setMachineAnswer(sql, accountId, body.machine.id, transcripts);
     };
-    if (live !== undefined && live.nativeId === body.nativeId) {
+    if (live !== undefined && same(live)) {
       if (live.state === "asleep") wokenOnMachine(context, live, now);
       keep(live.id);
       recompact(context);
@@ -6145,7 +6180,8 @@ async function beginOnMachine(
         ...ref,
         runner,
         runnerOwnerId: agent.ownerId,
-        startedBy: agent.ownerId,
+        // Whose machine it's on: never an organization, which starts nothing.
+        startedBy: askedId,
         // Started by its person by hand, on their machine: what it's on is theirs to say, or a
         // supervisor's (set_goal), never an older run's carried over unasked.
         goal: null,
@@ -6153,6 +6189,7 @@ async function beginOnMachine(
         renews: live?.id ?? null,
         resumes: null,
         cause: null,
+        place: "computer",
         // On its person's own machine, its calls don't pass githost's door.
         metered: false,
       },

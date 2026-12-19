@@ -1050,6 +1050,50 @@ describe("releases", () => {
     expect(await queuedDeletes(stub)).toEqual([]);
   });
 
+  it("deletes assets with an edit, in one settle, and only the release's own", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    for (const tag of ["v1", "v2"])
+      await as(stub, OWNER, "POST", "/releases", { tag });
+    const upload = async (id: number, name: string): Promise<number> => {
+      const res = await service(
+        OWNER,
+        "POST",
+        `/repos/${String(repoId)}/releases/${String(id)}/assets?name=${name}`,
+        {
+          body: new TextEncoder().encode(name),
+          headers: {
+            "Content-Type": "text/plain",
+            "Content-Length": String(name.length),
+          },
+        },
+      );
+      expect(res.status).toBe(201);
+      return (await res.json<Releases.AssetVal>()).assetId;
+    };
+    const one = await upload(1, "one.txt");
+    const two = await upload(1, "two.txt");
+    const kept = await upload(1, "kept.txt");
+    const other = await upload(2, "other.txt");
+    const edit = (removeAssets: unknown): Promise<Answer> =>
+      as(stub, OWNER, "PATCH", "/releases/1", { name: "One", removeAssets });
+    expect((await edit("1")).status).toBe(400);
+    expect((await edit(Array(101).fill(one))).status).toBe(422);
+    const after = release(await edit([one, two, two, other, 9999]));
+    expect(after.name).toBe("One");
+    expect(after.assets.map((a) => a.assetId)).toEqual([kept]);
+    expect(
+      release(await as(stub, OWNER, "GET", "/releases/2")).assets,
+    ).toHaveLength(1);
+    expect(await queuedDeletes(stub)).toEqual([
+      [one, two].map((id) => `releases/${String(repoId)}/${String(id)}`),
+    ]);
+    // Asked again, there's nothing more to do.
+    expect((await edit([one])).status).toBe(200);
+    expect(await queuedDeletes(stub)).toHaveLength(1);
+  });
+
   it("frees a failed upload's name at once, and removes an upload left unfinished once it's stale", async () => {
     const f = fakes();
     const repoId = nextRepo++;

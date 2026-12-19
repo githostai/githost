@@ -103,7 +103,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
   </header>
   {status !== null ? (
     <>
-      <WithLinks said={status} links={links}><p class="on-text"><StatusText text={status.text} home={status.issue?.repo} links={links} /></p></WithLinks>
+      <WithLinks said={status} links={links}><div class="on-text"><StatusText text={status.text} home={status.issue?.repo} links={links} /></div></WithLinks>
       <p class="on-meta" data-at={status.at} data-new-kind="status" data-new-here>
         <Time at={status.at} />
       </p>
@@ -200,7 +200,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
   .on-state-link { text-decoration: none; }
   .on-since { font-size: var(--text-meta); color: var(--fg-muted); }
   /* The status as it wrote it: in ink, a size up, its line breaks kept. */
-  .on-text { margin: 0; font-size: var(--text-md); line-height: 1.5; color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .on-text { margin: 0; font-size: var(--text-md); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .on-meta { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .on-none { margin: 0; color: var(--fg-muted); }
   /* What was said to it since, each line a fact in ink; whether it heard, after it. */
