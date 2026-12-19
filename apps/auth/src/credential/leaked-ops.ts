@@ -26,6 +26,7 @@
 //
 // Bounded: at most END_PAGE end a call; past it the answer says `more`, and the caller asks again.
 // Nothing is logged of a credential but its id.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
