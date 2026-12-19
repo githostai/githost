@@ -181,7 +181,7 @@ const propose: "form" | "existing" | "nothing" | "not-branches" | "no-access" | 
   : "form";
 const defaults = posted ?? proposalDefaults(from.ref, cmp?.commits ?? []);
 const filesSay = (c: Compare) => c.totalFiles == null ? null : c.totalFilesCapped === true ? `more than ${counted(c.totalFiles, "file")}` : counted(c.totalFiles, "file");
-const counts = cmp ? [counted(cmp.totalCommits, "commit"), ...(filesSay(cmp) !== null ? [filesSay(cmp)] : [])].join(" · ") : null;
+const counts = cmp ? [counted(cmp.totalCommits, "commit"), ...(filesSay(cmp) !== null ? [filesSay(cmp)] : [])] : null;
 // The commits shown so far and whether more follow (250 a page).
 const shownTo = cmp ? (commitsPage - 1) * cmp.perPage + cmp.commits.length : 0;
 // A picker per side, like the commits page's: branches and tags, plus whatever the URL named that
@@ -210,7 +210,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
           {i === 1 && <Icon name="arrow-left" class="pick-arrow" />}
           {i === 1 && across && (
             <span class="pick-one">
-              <label for="head_repo">repository</label>
+              <label for="head_repo">head repository</label>
               <select id="head_repo" name="head_repo" class="mono">
                 {repos.map((r) => <option value={r} selected={r === headName}>{r}</option>)}
               </select>
@@ -255,7 +255,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
       <section class="box propose" aria-labelledby="propose-h">
         <div class="propose-head">
           <h2 id="propose-h">Open a pull request</h2>
-          <p class="propose-what"><Icon name="git-pull-request" /><span>Merge <Ref name={head} /> into <Ref name={base} />{counts && <span class="muted">{"\u00a0·\u00a0"}{counts}</span>}</span></p>
+          <p class="propose-what"><Icon name="git-pull-request" /><span>Merge <Ref name={head} /> into <Ref name={base} />{counts?.map((c) => <span class="muted"> · <span class="nowrap">{c}</span></span>)}</span></p>
         </div>
         <form method="post" class="propose-body stack" action={comparePath(name, base, head)}>
           {refused && <Flash variant="danger" title="Not opened." focus>{refused}</Flash>}
