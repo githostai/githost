@@ -8,9 +8,11 @@
  * a keyboard reads it, rather than a tab stop for each of up to 90 days.
  *
  * The states' colors (validated with the skill's validate_palette.js in stack order, on --bg-canvas in
- * each scheme): completed purple, not planned aqua, closed red, open blue, as GitHub's state icons
- * color them where the palette allows (not planned is gray on GitHub, which fails the chroma floor).
- * Aqua's 2.5:1 in light and the red↔aqua 7.8 in dark take their relief from the legend and the table.
+ * each scheme): completed purple, not planned gray, closed red, open blue, as an issue's and a pull
+ * request's state icons are. Gray is under the skill's chroma floor, on purpose: it's what not planned
+ * looks like everywhere else. These grays are light enough to stay apart from the red beside them for
+ * someone color-blind (9.2 in light, 8.4 in dark), and in dark that's a little past its lightness band.
+ * A state no item was in on any day isn't in the legend or a point's tooltip; the table has them all.
  *
  * @example <BurnupChart points={read.points} labelledby="bu-title" />
  */
@@ -33,12 +35,13 @@ const { points, labelledby, since } = Astro.props;
 /** Bottom to top. */
 const STATES = [
   { key: "completed", name: "Completed", color: "light-dark(#6a4ce2, #9887ef)" },
-  { key: "notPlanned", name: "Not planned", color: "light-dark(#00b894, #00a888)" },
-  { key: "closed", name: "Closed", color: "light-dark(#ec4647, #eb6263)" },
+  { key: "notPlanned", name: "Not planned", color: "light-dark(#8a847b, #aea8a0)" },
+  // A pull request closed without merging; a merged one is completed.
+  { key: "closed", name: "Closed pull requests", color: "light-dark(#ec4647, #eb6263)" },
   { key: "open", name: "Open", color: "light-dark(#257de0, #338ced)" },
 ] as const;
-/** The legend's order: as GitHub lists them. */
-const LEGEND = [STATES[3], STATES[0], STATES[1], STATES[2]];
+/** The legend's order, as GitHub lists them: those something was in. */
+const LEGEND = [STATES[3], STATES[0], STATES[1], STATES[2]].filter((s) => points.some((p) => p[s.key] > 0));
 
 const n = points.length;
 const totalOf = (p: BurnupPoint): number => p.open + p.completed + p.notPlanned + p.closed;
@@ -74,7 +77,7 @@ const last = points[n - 1];
 const summary =
   last === undefined
     ? "No items."
-    : `${sinceAt === undefined || since === undefined ? "" : `Every change counted since ${momentDay(since)}. `}Burn up to ${momentDay(last.at)}: ${String(last.open)} open, ${String(last.completed)} completed, ${String(last.notPlanned)} not planned, ${String(last.closed)} closed.`;
+    : `${sinceAt === undefined || since === undefined ? "" : `Every change counted since ${momentDay(since)}. `}Burn up to ${momentDay(last.at)}: ${LEGEND.map((s) => `${String(last[s.key])} ${s.name.toLowerCase()}`).join(", ")}.`;
 ---
 <figure class="bu" aria-labelledby={labelledby}>
   <ul class="bu-legend" aria-label="Legend">
