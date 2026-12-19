@@ -165,6 +165,24 @@ function deleteRejected(
   );
 }
 
+/** Whether an event the stream sent before `seq` was refused and is kept, so replay may ask what came after. */
+function anyRejectedBefore(
+  sql: SqlStorage,
+  stream: Ingest.StreamRef,
+  seq: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM rejected WHERE stream_kind = ? AND stream_id = ? AND seq < ? LIMIT 1",
+        stream.kind,
+        stream.id,
+        seq,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** A state event of `type` applied at `seq`: kept as the stream's newest of it, if it is. */
 function setLatest(
   sql: SqlStorage,
@@ -191,7 +209,7 @@ function clearLatest(sql: SqlStorage, stream: Ingest.StreamRef): void {
   );
 }
 
-/** The newest seq of a state event of `type` the stream applied here; 0 when none. */
+/** The newest seq of a state event of `type` the stream applied here after one it refused; 0 when none. */
 function selectLatest(
   sql: SqlStorage,
   stream: Ingest.StreamRef,
@@ -216,6 +234,7 @@ function anyRejected(sql: SqlStorage): boolean {
 export {
   ingestMigrations as migrations,
   anyRejected,
+  anyRejectedBefore,
   clearLatest,
   deleteRejected,
   insertRejected,

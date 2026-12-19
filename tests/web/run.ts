@@ -2551,9 +2551,9 @@ jobs:
           `still offered: ${JSON.stringify(left.structuredContent)}`,
         );
         // An organization's agent hears the organization's owner, and may write back.
-        await api("POST", "/api/orgs", {
+        await api("POST", "/api/v3/admin/organizations", {
           auth: `Bearer ${ada.token}`,
-          body: { login: "heard-org", owners: ["ada"] },
+          body: { login: "heard-org" },
         });
         const bot = await api<{ login: string; token: string }>(
           "POST",
@@ -4713,8 +4713,8 @@ jobs:
   // of them that runs. An administrator names only themselves an organization's owner; only people
   // are members.
   const guild = once(async () => {
-    await api("POST", "/api/orgs", {
-      body: { login: "guild", owners: ["ada"] },
+    await api("POST", "/api/v3/admin/organizations", {
+      body: { login: "guild" },
     });
   });
   await check(
@@ -4877,7 +4877,10 @@ jobs:
         `answered, the page still offers it (${gone.status})`,
       );
       // An org's owner-to-be is invited by its owner, and accepts from the page, which names who invited.
-      await api("POST", "/api/orgs", { ...asRhea, body: { login: "embassy" } });
+      await api("POST", "/api/v3/admin/organizations", {
+        ...asRhea,
+        body: { login: "embassy" },
+      });
       await api("PUT", "/api/v3/orgs/embassy/memberships/ada", {
         ...asRhea,
         body: { role: "admin" },
@@ -10112,7 +10115,7 @@ jobs:
         done.status === 303 && done.location!.startsWith("/repos?done="),
         `delete: ${done.status} ${done.location}`,
       );
-      const gone = await fetch(`${BASE}/api/repos/ada%2Fscratch`, {
+      const gone = await fetch(`${BASE}/api/v3/repos/ada/scratch`, {
         headers: { authorization: `Bearer ${TOKEN}` },
       });
       expect(gone.status === 404, `still there: ${gone.status}`);
@@ -10417,10 +10420,8 @@ jobs:
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
-      const org = await as(adaClaimed.token, "/api/orgs", {
+      const org = await as(adaClaimed.token, "/api/v3/admin/organizations", {
         login: "e2e-full",
-        // An administrator's organization has the owners it names.
-        owners: ["ada"],
       });
       expect(org.status === 201, `the org: ${org.status}`);
       const made = await me.post(page, {
@@ -10557,7 +10558,7 @@ jobs:
       const { token: full, session } = adaClaimed;
       is(
         "the org",
-        await as(full, "POST", "/api/orgs", { login: org, owners: ["ada"] }),
+        await as(full, "POST", "/api/v3/admin/organizations", { login: org }),
         201,
       );
       for (const name of ["plans", "other"])
@@ -11155,93 +11156,21 @@ jobs:
   );
 
   await check(
-    "Where agents run: a Claude key given, refused in words beside it, replaced and removed, and never in a page; axe-clean",
+    "Where agents run says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
     async () => {
       const page = "/settings/runners";
-      const made = "sk-ant-stand-in-" + randomBytes(12).toString("hex");
       const me = browser(adaClaimed.session);
-      const clean = (what: string, r: Page): Page => {
-        expect(!JSON.stringify(r).includes(made), `${what} has the key in it`);
-        return r;
-      };
-      const text = (html: string) =>
-        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-      const give = async (key: string) =>
-        clean(
-          `give ${key.slice(0, 24)}`,
-          await me.post(page, { action: "claude-key", key }),
-        );
-      const none = clean(page, await me.get(page));
+      const r = await me.get(page);
       expect(
-        none.status === 200 &&
-          none.html.includes('id="claude-key"') &&
-          none.html.includes(">Where agents run<"),
-        `${page}: no Claude key asked for (${none.status})`,
+        r.status === 200 &&
+          r.html.includes(
+            "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY",
+          ),
+        `${page}: no link to the secret's form (${r.status})`,
       );
-      expect(
-        !/id="claude-key"[^>]*type="password"/.test(none.html),
-        "the key field is a password field, which browsers offer to keep",
-      );
-      const v = await audit(page, none.html);
+      expect(!r.html.includes('id="claude-key"'), "it still asks for a key");
+      const v = await audit(page, r.html);
       expect(v.length === 0, v.join("\n    "));
-      // ada is this githost's administrator: she's told she may paste a subscription's token, and one
-      // is kept as hers (anyone else's is refused, in auth's own tests and claude-key.test.ts).
-      expect(
-        none.html.includes("claude setup-token"),
-        "an administrator isn't told a setup-token works",
-      );
-      const token = "sk-ant-oat01-stand-in-" + randomBytes(8).toString("hex");
-      const sub = await give(token);
-      expect(
-        !JSON.stringify(sub).includes(token),
-        "the token came back in an answer",
-      );
-      const subShown = await me.get(page);
-      expect(
-        sub.status === 303 &&
-          subShown.html.includes("Claude subscription token") &&
-          !subShown.html.includes(token),
-        `an administrator's setup-token: ${sub.status}`,
-      );
-      await me.post(page, { action: "claude-remove" });
-      const refused = await give(made + "-refused");
-      expect(
-        refused.status === 422 &&
-          text(refused.html).includes("Anthropic doesn’t accept this key"),
-        `a key Anthropic refuses: ${refused.status}`,
-      );
-      const away = await give(made + "-away");
-      expect(
-        away.status === 503 &&
-          text(away.html).includes("Anthropic didn’t answer"),
-        `Anthropic away: ${away.status}`,
-      );
-      const saved = await give(made);
-      expect(
-        saved.status === 303 && saved.location!.includes("did=claude-saved"),
-        `a good key: ${saved.status} ${text(saved.html).slice(0, 200)}`,
-      );
-      const shown = clean(page, await me.get(page));
-      expect(
-        text(shown.html).includes("Claude API key") &&
-          text(shown.html).includes("You added it on") &&
-          !shown.html.includes('id="claude-key"'),
-        "the saved key's page doesn't say who added it",
-      );
-      const again = await give(made + "-two");
-      expect(again.status === 303, `replace: ${again.status}`);
-      const gone = clean(
-        "remove",
-        await me.post(page, { action: "claude-remove" }),
-      );
-      expect(
-        gone.status === 303 && gone.location!.includes("did=claude-removed"),
-        `remove: ${gone.status}`,
-      );
-      expect(
-        (await me.get(page)).html.includes('id="claude-key"'),
-        "after removing, the key isn't asked for again",
-      );
     },
   );
 
@@ -13147,8 +13076,8 @@ jobs:
       await api("POST", "/acceptance/repos", {
         body: { name: "ledger", writers: [], readers: [] },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "tally", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "tally" },
       });
       const issue = await api<Issue>("POST", `/api/v3/repos/${repo}/issues`, {
         body: { title: "Reconcile the ledger" },
@@ -13296,8 +13225,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pj-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pj-org" },
       });
       for (const name of ["plans", "site"])
         await api("POST", "/api/v3/orgs/pj-org/repos", {
@@ -14432,8 +14361,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-tools", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-tools" },
       });
       await api("POST", "/api/v3/orgs/pt-tools/repos", {
         body: { name: "work", private: true },
@@ -15241,8 +15170,8 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pt-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pt-org" },
       });
       for (const name of ["tab", "bare"])
         await api("POST", "/api/v3/orgs/pt-org/repos", {
@@ -15564,11 +15493,11 @@ jobs:
         );
         return r.data;
       };
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-org", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-org" },
       });
-      await api("POST", "/api/orgs", {
-        body: { login: "pl-empty", owners: ["ada"] },
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "pl-empty" },
       });
       const { organization, viewer } = await gql<{
         organization: { id: string };
