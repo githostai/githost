@@ -3,6 +3,7 @@
 // a fresh cookie each time must never earn a bucket of its own, and once its address is over, must
 // stop costing auth a verify.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { mint } from "@githost/auth/credential";
 import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
@@ -12,7 +13,9 @@ import {
   ANON_PERIOD_S,
   addressKey,
   identify,
+  FILE_TRANSFERS,
   pageMeter,
+  sendsFile,
   TOKEN_METER,
   tokenOf,
   type AccountNamespace,
@@ -94,8 +97,10 @@ const page = (
   ip = "203.0.113.7",
   method = "GET",
   token = false,
+  transfer = false,
 ) => ({
   token,
+  transfer,
   cookie,
   ip,
   method,
@@ -155,6 +160,32 @@ void test("a session: one verify at its account, for repo and auth, charging a p
       method,
     );
   }
+  // A file's bytes on their way up are no write of their own.
+  const file = world(() => Response.json(sessionAnswer(false)));
+  await identify(page(session, undefined, "PUT", false, true), file.deps);
+  assert.deepEqual((file.verifies[0]!.body as { meter: unknown }).meter, {
+    resource: "core",
+    cost: 1,
+    write: false,
+    conditional: false,
+  });
+  const part = "/[owner]/[repo]/upload/file";
+  assert.ok(sendsFile("PUT", part) && sendsFile("POST", part));
+  // Deleting a file is a write, and so is any other form's post.
+  assert.ok(!sendsFile("DELETE", part));
+  assert.ok(!sendsFile("POST", "/[owner]/[repo]/upload"));
+  for (const route of FILE_TRANSFERS)
+    assert.ok(
+      existsSync(
+        new URL(
+          `../src/pages${route}.ts`
+            .replaceAll("[", "%5B")
+            .replaceAll("]", "%5D"),
+          import.meta.url,
+        ),
+      ),
+      route,
+    );
 });
 
 void test("the administrator hint shows; an agent is an agent", async () => {
