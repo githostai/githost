@@ -208,6 +208,8 @@ describe("the scheduled backup's reads", () => {
       ["GET", "/api/instance/x"],
       ["GET", "/api/admin/backup"],
       ["POST", "/api/admin/backup"],
+      ["GET", "/api/admin/restore"],
+      ["POST", "/api/admin/restore"],
       ["POST", "/api/instance"],
       ["GET", "/api/v3/admin/accounts/mona/caps"],
       ["POST", "/api/admin/repos"],
