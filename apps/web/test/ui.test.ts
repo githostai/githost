@@ -3991,9 +3991,7 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    // atlas keeps a record, so the form files an issue file in one of its projects.
-    assert.match(form, /action="\/acceptance\/atlas\/issues\/new\?kind=file"/);
-    assert.match(form, /<option value="csv"/);
+    assert.doesNotMatch(form, /kind=file|name="project"/);
     // Who can be assigned is picked from repo's assignable read (the post still takes them typed).
     assert.match(form, /name="assignee" value="ada"/);
     assert.match(form, /name="assignee" value="ada\/builder-1"/);
@@ -4017,30 +4015,6 @@ void describe("server rendering", () => {
         },
       ],
     });
-    // Filed: one commit through repo, then the file's page.
-    const filed = await fetch(`${base}/acceptance/atlas/issues/new?kind=file`, {
-      method: "POST",
-      body: new URLSearchParams({
-        title: "Trailing commas",
-        project: "csv",
-        body: "Done when they parse.",
-        labels: "bug, parser",
-        assignee: "ada",
-        assignees_text: "ADA",
-      }),
-      headers: {
-        origin: base,
-        "content-type": "application/x-www-form-urlencoded",
-        cookie: `githost_session=${SESSION}`,
-      },
-      redirect: "manual",
-    });
-    assert.equal(filed.status, 303);
-    assert.match(
-      filed.headers.get("location")!,
-      /^\/acceptance\/atlas\/issues\/csv\/trailing-commas\.md\?done=Opened\+%E2%80%9CTrailing\+commas%E2%80%9D\.$/,
-    );
-    // A post without ?kind=file still opens a database issue.
     const posted = await fetch(`${base}/acceptance/atlas/issues/new`, {
       method: "POST",
       body: new URLSearchParams({
