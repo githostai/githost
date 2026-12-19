@@ -139,7 +139,7 @@ const ALARM_BUDGETS = {
   /**
    * Its costliest message is the merge queue's landing, merge-queue/land (35): MergePath's prepare
    * for each of at most MAX_LAND_TOGETHER (5) entries landing together (merge-queue-ops.ts
-   * LAND_SUBREQUESTS), none of it growing with the queue. Then record/close and merge/auto; the rest
+   * LAND_SUBREQUESTS), none of it growing with the queue. Then merge/auto; the rest
    * wait for the next alarm.
    */
   RepoDomain: 35,
