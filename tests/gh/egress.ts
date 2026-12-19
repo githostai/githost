@@ -89,6 +89,9 @@ async function serveEgress(port: number, log: string): Promise<number> {
     });
     req.pipe(up);
   });
+  // Past the 5 s Node keeps an idle connection by default: gh's device login polls that often on one connection,
+  // and a poll sent as it closes is a reset, which gh doesn't retry.
+  server.keepAliveTimeout = 120_000;
   // CONNECT (an https tunnel) is refused: gh reaches its local hosts over plain http.
   server.on("connect", (req, socket) => {
     appendFileSync(log, `CONNECT ${req.url ?? ""}\n`);
