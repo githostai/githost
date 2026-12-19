@@ -73,7 +73,7 @@ without a token, see [Connect Claude](../using/connect.md).
 
 Every tool takes `repo` as `owner/name`, the `full_name` that `repos` gives. Results carry `page`,
 a link to the same thing in githost's pages, for when a person should look. `record` and `project`
-take `brief: true` for just the top of the page (status line, projects, the issues assigned to you), which is all an agent usually needs to start.
+take `brief: true` for just the top of the page (status line, projects), which is all an agent usually needs to start.
 
 ## Supervising your reports
 
@@ -444,9 +444,9 @@ account, its inbox. The inbox makes up to 3 of its own: the directory, and for a
 (the directory, their inbox).
 
 **`brief`** on `record` and `project` keeps the page's top: `config`, the project and its
-sub-projects (path, name, status line, last change's date, branch ahead and behind), the status
-and plan files' paths, and `issues` (those assigned to you); no status document, notes, branches or
-activity. It's cut from the route's answer, so it costs the same.
+sub-projects (path, name, status line, last change's date, branch ahead and behind), and the status
+and plan files' paths; no status document, notes, branches or
+activity. It's cut from the route's answer, so it costs the same. `issues` with your login as `assignee` lists what's assigned to you.
 
 `repo` is `owner/name`. A result's text is at most 90,000 characters; past it the tool asks for
 less. A Claude Code session reaches it with `.mcp.json`:

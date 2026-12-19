@@ -960,7 +960,6 @@ const RECORD: Record_.Summary = {
   projectActivity: [],
   activityMore: false,
   workers: [],
-  issues: { assigned: [], assignedMore: false },
 };
 
 /** A board's card, as the Repo answers it: an open issue file at the root, with what `c` says. */
@@ -4678,7 +4677,6 @@ describe("the merge tools", () => {
       ],
       activity: [{ sha: HEAD, author: { login: "mona" }, project: "web" }],
       activity_more: false,
-      issues: { assigned: [], assigned_more: false },
     });
     expect(
       w

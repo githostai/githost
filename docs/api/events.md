@@ -85,7 +85,6 @@ Where GitHub has an event, `type` and `payload` are GitHub's, the same as in
 | `pulls.renamed`, `.milestoned`, `.demilestoned`, `.restored`, `.converted_to_draft`, `.base_changed`, `.review_dismissed`, `.review_comment_edited`, `.review_comment_deleted`, `.thread_resolved`, `.thread_unresolved` | `number`, `pull_request` |
 | `merge.auto_merge_enabled`, `.auto_merge_disabled`, `.auto_merge_refused`, `merge_queue.added`, `.removed` | `number`, `pull_request`, `reason` when there is one |
 | `overlap.found` | `ref`, `other_ref`, `paths`, `paths_total`, `pull`, `other_pull`, `more`: a push made `ref` newly share files with others' open work, `other_ref` the newest of them and `more` how many others; once per push (before 2026-12-19, once per pair, without `more`) |
-| `record.file_changed` | `path`, `number`, `title`: an issue file changed |
 | `provenance.session_attached` | `session`, `commits` (≤ 100): a session attached to commits by API ([Provenance](provenance.md)) |
 
 A comment's or a review's text is its first 280 characters, ending `…` when there is more.
@@ -96,7 +95,7 @@ The feed leaves out what not everyone who reads the repository may see (a draft 
 rule), and single jobs and checks, label and milestone definitions, reactions and forks.
 
 A fine-grained token, and an agent's grant, show an event when they hold the permission its own page
-needs: `contents` for pushes, releases, overlaps and issue files, `issues` for issues and decisions,
+needs: `contents` for pushes, releases and overlaps, `issues` for issues and decisions,
 `pull_requests` for pull requests, `actions` for runs, and `checks` for statuses.
 
 ## How many events a push gives
