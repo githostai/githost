@@ -790,17 +790,12 @@ interface Pending {
  */
 function pending(context: Repo.Context): Pending[] {
   const { sql } = context;
-  const out: Pending[] = sql
-    .exec<{ dest: string; seq: number; epoch: number; item: string }>(
-      "SELECT dest, seq, epoch, item FROM stream_held ORDER BY seq",
-    )
-    .toArray()
-    .map((r) => ({
-      dest: r.dest,
-      epoch: r.epoch,
-      seq: r.seq,
-      event: JSON.stringify({ ...(JSON.parse(r.item) as object), seq: r.seq }),
-    }));
+  const out: Pending[] = ReplicationSql.selectEveryHeld(sql).map((r) => ({
+    dest: r.dest,
+    epoch: r.epoch,
+    seq: r.seq,
+    event: JSON.stringify({ ...(JSON.parse(r.item) as object), seq: r.seq }),
+  }));
   const done = ReplicationSql.selectFanoutDone(sql);
   const repo = RepoSql.select(sql);
   if (repo === undefined) return out;
@@ -831,8 +826,7 @@ function pending(context: Repo.Context): Pending[] {
 /** Count everything in flight as sent: the fan-out's cursor past the log's end, nothing held. For tests. */
 function forgetPending(context: Repo.Context): void {
   const { sql } = context;
-  sql.exec("DELETE FROM stream_held");
-  sql.exec("DELETE FROM stream_behind");
+  ReplicationSql.dropEveryDest(sql);
   ReplicationSql.setFanoutDone(sql, EventsSql.lastSeq(sql) * SLOTS + SLOTS - 1);
 }
 
