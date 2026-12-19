@@ -31,7 +31,7 @@ import { onCard, type OrderCard } from "../lib/home/order";
 import type { HomeRow } from "../lib/home/row";
 import type { Listed as ReadyEntry } from "../lib/reviews/read";
 import { accountPath, agentShown, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath, reviewPath } from "../lib/format";
-import { issueFilePath } from "../lib/record";
+import { issueFilePath, projectsPath } from "../lib/record";
 import { flash } from "../lib/page";
 import { leftOut } from "../lib/reviews/read";
 
@@ -88,7 +88,9 @@ const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.
 const anyAgents = agentRows.length > 0;
 /** The agents a card names as on it; past them, how many others. */
 const ON_SHOWN = 3;
-/** The agents whose newest words are about a card of the order: who's on it, in their own words below. */
+// The agents whose newest words are about a card of the order: who's on it, in their own words below.
+// Where Home read only some agents' words (readBackTo), one on it may have spoken before those, so a
+// card nobody was read as on says nothing rather than "Nobody's on this yet".
 const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
 // Whom an agent acts for, said only where it isn't obvious (lib/format.ts ownerObvious).
 const saidFor = (r: AgentRow) => (r.owner === undefined || ownerObvious(r.owner, r.said?.issue?.repo, me) ? undefined : r.owner);
@@ -96,7 +98,8 @@ const issueHref = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => (
 /** Whether an agent's words already link the issue they're on: then the line under them doesn't say it again. */
 const names = (text: string, i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
 const issueText = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => ("number" in i ? `#${i.number}` : (i.path.split("/").at(-1) ?? i.path).replace(/\.md$/, "")) + ` in ${i.repo}`;
-const orders = home.orders === UNREAD ? [] : home.orders;
+const orders = home.orders === UNREAD ? [] : home.orders.shown;
+const noOrder = home.orders === UNREAD ? undefined : home.orders.none;
 
 // The lede: since when, and how many of them have said something.
 // With no marker, "lately" would be anything: the last hour is true and checkable.
@@ -183,8 +186,10 @@ const filling = totals?.stops.filling ?? [];
       ) : orders.length === 0 ? (
         <section aria-labelledby="order-none" class="hm-sec">
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
-          <p class="hm-empty">{home.named
-            ? "None of the issues your agents are on is in a Project yet."
+          <p class="hm-empty ink-links">{noOrder?.why === "no-project"
+            ? <>None of the issues your agents are on is in a Project yet. Once one is, the top of that Project shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></>
+            : noOrder?.why === "nothing-open"
+            ? "There's nothing open at the top of the Projects you can see."
             : anyAgents
               ? "None of your agents has said which issue it's on, so there's no order to show."
               : "When your agents say which issues they're on, the top of the Projects those issues are in shows here."}</p>
@@ -198,9 +203,9 @@ const filling = totals?.stops.filling ?? [];
                 <span class="hm-rank" aria-hidden="true">{i + 1}</span>
                 <div class="item-main">
                   <p class="hm-card-head"><a class="item-title" href={c.href}>{c.title}</a>{c.state !== undefined && <span class="hm-card-state">{c.state}</span>}</p>
-                  <p class="meta-line">{on.length > 0
+                  {(on.length > 0 || c.assignees.length > 0 || home.readBackTo === null) && <p class="meta-line">{on.length > 0
                     ? <span>{on.slice(0, ON_SHOWN).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > ON_SHOWN && ` and ${plural(on.length - ON_SHOWN, "other")}`} {on.length === 1 ? "is" : "are"} on it</span>
-                    : c.assignees.length > 0 ? <>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</> : <>Nobody's on this yet</>}</p>
+                    : c.assignees.length > 0 ? <>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</> : <>Nobody's on this yet</>}</p>}
                 </div>
               </li>
             ); })}
@@ -282,7 +287,7 @@ const filling = totals?.stops.filling ?? [];
         ) : (
           <Blankslate icon="pulse" title="No agents at work yet">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</Blankslate>
         )}
-        {active.length > shown.length && <p class="hint ink-links">{othersToo ? "Many more agents" : plural(active.length - shown.length, "more agent")} said something. <a href="/agents">See every agent</a>.</p>}
+        {active.length > shown.length && <p class="hint ink-links">{othersToo ? <a href="/agents">More on the Agents page</a> : <>{plural(active.length - shown.length, "more agent")} said something. <a href="/agents">See every agent</a>.</>}</p>}
       </section>
 
       </div>

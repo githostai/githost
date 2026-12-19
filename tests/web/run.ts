@@ -334,14 +334,13 @@ interface Page {
 
 /** How many browsers this run has made: each is a visitor at an address of its own. */
 let visitors = 0;
-/** A browser-ish client for the UI: keeps the session and bookmark cookies (and sends `also`, a
+/** A browser-ish client for the UI: keeps the session and flash cookies (and sends `also`, a
  * cookie of the caller's), posts forms with an Origin. Each is its own visitor, at an address of its
  * own (a /64 of the documentation range, as Cloudflare would name it): one machine runs the whole suite,
  * so one shared address would spend a stranger's 60 page views a minute for all of them. */
 function browser(session = "", also = "") {
   const address = `2001:db8:${(0xa000 + ++visitors).toString(16)}::1`;
   let cookie = session !== "" ? `githost_session=${session}` : "";
-  let bookmark = ""; // githost_bookmark: read-your-writes across a form post's redirect (apps/web lib/bookmark.ts)
   let flash = ""; // githost_flash: a form's outcome, stamped by its redirect (apps/web lib/flash.ts)
   const store = (res: Response) => {
     const c = res.headers.get("set-cookie") ?? "";
@@ -350,19 +349,13 @@ function browser(session = "", also = "") {
       const v = m[1] ?? "";
       cookie = v !== "" ? `githost_session=${v}` : "";
     }
-    const bm = /githost_bookmark=([^;]*)/.exec(c);
-    if (bm !== null) {
-      const v = bm[1] ?? "";
-      bookmark = v !== "" ? `githost_bookmark=${v}` : "";
-    }
     const fl = /githost_flash=([^;]*)/.exec(c);
     if (fl !== null) {
       const v = fl[1] ?? "";
       flash = v !== "" ? `githost_flash=${v}` : "";
     }
   };
-  const jar = () =>
-    [cookie, bookmark, flash, also].filter((c) => c !== "").join("; ");
+  const jar = () => [cookie, flash, also].filter((c) => c !== "").join("; ");
   return {
     get cookie() {
       return cookie;
@@ -370,9 +363,6 @@ function browser(session = "", also = "") {
     /** Become `session`'s browser: a session its person signed in to, not one a token opened. */
     adopt(session: string) {
       cookie = `githost_session=${session}`;
-    },
-    get bookmark() {
-      return bookmark;
     },
     async get(path: string): Promise<Page> {
       const res = await fetch(BASE + path, {
@@ -4324,6 +4314,116 @@ jobs:
           .status === 303,
         "una can't sign in",
       );
+      // What an agent may do is for those it answers to: ada reads it, and una, signed in, doesn't.
+      const others = await ub.get("/agents/ada/ada-bot");
+      expect(
+        r.html.includes('id="may-h"') &&
+          others.status === 200 &&
+          !others.html.includes('id="may-h"'),
+        `what ada-bot may do: ada ${String(r.html.includes('id="may-h"'))}; una ${others.status} ${String(others.html.includes('id="may-h"'))}`,
+      );
+      // Its sentences are the grant the API answers: a full one, one for a single repository it only
+      // reads, and one kept to a branch and a folder.
+      const grantOf = "/api/v3/agents/ada/ada-bot/grant";
+      const asAda = { auth: `Bearer ${ada.token}` };
+      interface Granted {
+        version: number;
+        grant: {
+          permissions: Record<string, string>;
+          repositories: "all" | string[];
+          refs: string[] | null;
+          paths: string[] | null;
+        } | null;
+      }
+      const was = await api<Granted>("GET", grantOf, asAda);
+      const grants: {
+        set: Record<string, unknown>;
+        says: string[];
+        not: string[];
+      }[] = [
+        {
+          set: {
+            permissions: {
+              contents: "write",
+              workflows: "write",
+              administration: "write",
+              agents: "write",
+            },
+            repositories: "all",
+          },
+          says: [
+            "Can read and change contents, workflows and administration.",
+            "Can make repositories.",
+            "Can make agents, and start, steer, fund and retire",
+          ],
+          not: ["Works only in", "Pushes and merges only to", "Can't"],
+        },
+        {
+          set: {
+            permissions: { contents: "read" },
+            repositories: ["acceptance/atlas"],
+          },
+          says: [
+            "Can read contents, and not change them.",
+            "Works only in acceptance/atlas.",
+            "Can't make repositories.",
+            "Can't make or start agents.",
+          ],
+          not: ["Can read and change", "Can make"],
+        },
+        {
+          set: {
+            permissions: { contents: "write" },
+            repositories: ["acceptance/atlas"],
+            refs: ["refs/heads/agent/*"],
+            paths: ["docs/", "README.md"],
+          },
+          says: [
+            "Can read and change contents.",
+            "Works only in acceptance/atlas.",
+            "Pushes and merges only to refs/heads/agent/*.",
+            "Changes files only in docs/ and README.md.",
+            "Can't change workflow files or hooks.",
+            "Can't change githost's settings file, .githost/config.",
+          ],
+          not: ["Can make"],
+        },
+      ];
+      for (const { set, says: wanted, not } of grants) {
+        const { version } = await api<Granted>("GET", grantOf, asAda);
+        await api("PUT", grantOf, { ...asAda, body: { version, grant: set } });
+        const held = (await api<Granted>("GET", grantOf, asAda)).grant;
+        expect(
+          held !== null &&
+            JSON.stringify(held.permissions) ===
+              JSON.stringify(set["permissions"]) &&
+            JSON.stringify(held.repositories) ===
+              JSON.stringify(set["repositories"]) &&
+            JSON.stringify(held.refs) === JSON.stringify(set["refs"] ?? null) &&
+            JSON.stringify(held.paths) === JSON.stringify(set["paths"] ?? null),
+          `the grant as set: ${JSON.stringify(held)}`,
+        );
+        const may = (
+          (await b.get("/agents/ada/ada-bot")).html
+            .split('id="may-h"')[1]
+            ?.split("</section>")[0] ?? ""
+        )
+          .replace(/<[^>]*>/g, "")
+          .replaceAll("&#39;", "'");
+        expect(
+          wanted.every((w) => may.includes(w)) &&
+            !not.some((w) => may.includes(w)),
+          `${JSON.stringify(set)} reads: ${may}`,
+        );
+      }
+      // As it was: the checks after this one use ada-bot.
+      await api("PUT", grantOf, {
+        ...asAda,
+        body: {
+          version: (await api<Granted>("GET", grantOf, asAda)).version,
+          grant: was.grant,
+        },
+      });
       const first = await ub.get("/");
       const wants: [string, boolean][] = [
         ["the steps", first.html.includes('id="start-h"')],
