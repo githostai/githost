@@ -4,7 +4,12 @@
 // verifies. Pure: no calls and no state, so what interleaves at its crypto awaits can't change
 // the answer.
 
-import { canonicalJson, openClaims, sealExpiry } from "@githost/lib/claims";
+import {
+  canonicalJson,
+  CLAIMS_SKEW_MS,
+  openClaims,
+  sealExpiry,
+} from "@githost/lib/claims";
 import type { IssuerKeys, Packs } from "@githost/lib/claims";
 import { b64url } from "@githost/lib/bytes";
 import { HttpError } from "@githost/lib/http-error";
@@ -53,7 +58,7 @@ const isList = (v: unknown): v is string[] =>
  * `body`'s grant, verified for one of `purposes` at `now`: its claim and scope, or an HttpError
  * thrown. 401 `claims-*` (lib's openClaims: not a seal, a bad signature, expired, another
  * audience), 401 `grant-invalid` (not repo's, not a pack grant, a scope its digest doesn't match,
- * a call's grant expiring past CALL_GRANT_MS), 403 `grant-purpose` (a purpose this route doesn't
+ * a call's grant expiring past CALL_GRANT_MS and the clocks' allowance), 403 `grant-purpose` (a purpose this route doesn't
  * take).
  */
 export async function verifyGranted(
@@ -89,11 +94,13 @@ export async function verifyGranted(
       `A ${claim.purpose} grant can't make this call`,
     );
   // A job's lives for the job (the verifier's 6 h cap); a follow's for the follow (FOLLOW_CAP_MS),
-  // since its reopens come long after the call that started it; any other for one call.
+  // since its reopens come long after the call that started it; any other for one call. The Repo
+  // grants exactly that long by its own machine's clock, so without the seal's allowance a grant
+  // from a machine a few ms ahead of this one was refused as it arrived.
   if (claim.purpose !== "job") {
     const cap = claim.purpose === "follow" ? FOLLOW_CAP_MS : CALL_GRANT_MS;
     const exp = sealExpiry(grant);
-    if (exp === undefined || exp > now + cap)
+    if (exp === undefined || exp > now + cap + CLAIMS_SKEW_MS)
       throw refused(
         401,
         "grant-invalid",
