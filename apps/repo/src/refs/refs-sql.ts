@@ -104,6 +104,87 @@ type RefRow = {
   readonly peeled: string | null;
 };
 
+// The refs a push is told of, kept in memory while the object is awake: git's push protocol has no way
+// to ask for some of them, so every push is sent them all, and reads a row for each without this.
+// applyCommands is the one writer (a restore puts a whole table in, and forgets the copy). A write
+// never changes the copy. It names the ref it moved, which is read again by its key until the write's
+// transaction has ended, so a copy never outlives a rollback: transactionSync runs whole before any
+// microtask, and no ref is written in the async storage.transaction, whose awaits let them run.
+
+interface KeptRefs {
+  /** By name. Undefined: to be read. */
+  refs: Map<string, RefRow> | undefined;
+  /** The refs moved since they were last read, and whether that write's transaction has ended. */
+  readonly moved: Map<string, boolean>;
+}
+
+/** Past this many refs none are kept, and each push reads them: some 2 MB of the object's 128. */
+const KEPT_REFS_MAX = 10_000;
+/** Past this many moved since the last read, they're all read again. */
+const KEPT_MOVED_MAX = 100;
+
+const keptRefs = new WeakMap<SqlStorage, KeptRefs>();
+
+function keptRefsOf(sql: SqlStorage): KeptRefs {
+  let kept = keptRefs.get(sql);
+  if (kept === undefined) {
+    kept = { refs: undefined, moved: new Map() };
+    keptRefs.set(sql, kept);
+  }
+  return kept;
+}
+
+/** Forget `sql`'s copy: its table was put in whole, or its storage wiped. */
+function forgetKeptRefs(sql: SqlStorage): void {
+  keptRefs.delete(sql);
+}
+
+/** `name` was moved, made or deleted. */
+function noteMoved(sql: SqlStorage, name: string): void {
+  const kept = keptRefsOf(sql);
+  const { moved } = kept;
+  moved.set(name, false);
+  if (moved.size > KEPT_MOVED_MAX) kept.refs = undefined;
+  queueMicrotask(() => {
+    // With no copy to bring up to date, a write that has ended needn't be remembered.
+    if (kept.refs === undefined) moved.delete(name);
+    else if (moved.has(name)) moved.set(name, true);
+  });
+}
+
+const PUSHED_REFS =
+  "SELECT name, oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%'";
+
+/**
+ * Every ref a push is told of, by name: all but review refs, the server's. Read whole once a wake, and
+ * after that a row for each ref moved since.
+ */
+function selectForPush(sql: SqlStorage): readonly Refs.Val[] {
+  const kept = keptRefsOf(sql);
+  const { moved } = kept;
+  let { refs } = kept;
+  if (refs === undefined)
+    refs = new Map(
+      sql
+        .exec<RefRow>(PUSHED_REFS + " ORDER BY name")
+        .toArray()
+        .map((r) => [r.name, r]),
+    );
+  else if (moved.size > 0) {
+    for (const name of moved.keys()) {
+      const row = sql
+        .exec<RefRow>(PUSHED_REFS + " AND name = ?", name)
+        .toArray()[0];
+      if (row === undefined) refs.delete(name);
+      else refs.set(name, row);
+    }
+    refs = new Map([...refs].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+  kept.refs = refs.size <= KEPT_REFS_MAX ? refs : undefined;
+  for (const [name, ended] of moved) if (ended) moved.delete(name);
+  return [...refs.values()];
+}
+
 function selectRef(sql: SqlStorage, name: string): Refs.Val | undefined {
   return sql
     .exec<RefRow>("SELECT name, oid, peeled FROM refs WHERE name = ?", name)
@@ -405,6 +486,7 @@ function applyRefCommands(
         c.new,
         c.peeled ?? null,
       );
+    noteMoved(sql, c.name);
     const { seq } = sql
       .exec<{ seq: number }>(
         "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, reason, session, at, replaced) " +
@@ -1230,6 +1312,8 @@ function selectLastMove(
 }
 
 export {
+  selectForPush,
+  forgetKeptRefs as forget,
   selectHeldTips,
   selectLastMove,
   selectPusherLogin,
