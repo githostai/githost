@@ -69,6 +69,14 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly machineIdleMinutes: number | null;
 }
 
+/** Whether a computer can take a start now (`GET /placement`). */
+interface Placement {
+  /** Its socket is open, and heard from. */
+  readonly online: boolean;
+  /** How many more sessions it runs at once, less the starts already waiting for it. */
+  readonly room: number;
+}
+
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
 type LeftHow = "shutdown" | "failed";
 
@@ -322,6 +330,11 @@ interface StateBody {
    * limit's resetsAt). The agent isn't woken before it, and is woken then.
    */
   readonly until?: number | undefined;
+  /**
+   * Asleep because its machine stopped in the middle of its turn (cause `machine-stopped`): the queue
+   * wakes it to carry on, as it does a container's cut off (cut-ops.ts).
+   */
+  readonly machineStopped?: true | undefined;
 }
 
 /** `GET /sessions/:id/agent`: the agent whose session it is (ended ones too, while kept). */
@@ -473,6 +486,7 @@ function isOnline(
 }
 
 export type {
+  Placement,
   RunnerQueueDomainAccess as DomainAccess,
   RunnerQueueRef as Ref,
   RunnerQueueDef as Def,

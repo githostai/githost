@@ -135,6 +135,8 @@ interface ByNameBody {
 
 /** A repository read by name. */
 interface NamedEntry extends RepoEntry {
+  /** Whether it's archived: read-only to everyone, so nothing in it waits on anyone. */
+  readonly archived: boolean;
   /**
    * Whether its default branch passes its checks, as its Repo last said. Null: not known yet, which
    * isn't "no checks" (`state: "none"`). Absent: the reader's token or grant may not read its

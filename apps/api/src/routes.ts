@@ -344,16 +344,16 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?after=<login>&limit=≤100: the org's members, [{login, role}] by id, Link-paged. After the caller and auth's site-admin (1): the org and `after` from the directory's primary (1), the Tenant's page (1), its names (1).",
+      "?after=<id>&limit=≤100: the org's members, [{id, login, role, retired}] by id, Link-paged. After the caller and auth's site-admin (1): the org from the directory's primary (1), the Tenant's page (1), its names (1).",
   },
   {
     aspect: "admin",
     method: "GET",
     path: "/api/admin/orgs/:org/teams",
     accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "?after=<slug>&limit=≤100: the org's teams, [{slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), `after`'s team (≤1), the Tenant's page (1).",
+      "?after=<id>&limit=≤100: the org's teams, [{id, slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), the Tenant's page (1).",
   },
   {
     aspect: "admin",
@@ -362,7 +362,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "?after=<login>&limit=≤100: a team's members, [{login, role}], Link-paged. After the caller and auth's site-admin (1): the org and `after` (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
+      "?after=<id>&limit=≤100: a team's members, [{id, login, role, retired}], Link-paged. After the caller and auth's site-admin (1): the org (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
   },
   {
     aspect: "admin",
@@ -641,7 +641,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS,
     summary:
-      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, and githost's own githost_version (the commit deployed, VERSION's tag, no call), never GHES's installed_version, which clients parse as a release. GitHub.com's address ranges and SSH keys have no counterpart here.",
+      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, installed_version the GHES release clients may take it for (gh needs one), and githost's own githost_version (the commit deployed, VERSION's tag, no call). GitHub.com's address ranges and SSH keys have no counterpart here.",
   },
   {
     aspect: "rest",
@@ -794,7 +794,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}.",
+      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}. Or {runs_on: {place: computer | githost | computer-or-githost, runner?} | null}: where it runs from its next start, at its owner (auth's PUT /places/:agentId): {login, runs_on, runs_on_now}.",
   },
   {
     aspect: "rest",
@@ -1479,7 +1479,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal).",
+      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal). Or {runs_on}, as for a person's agent, at the organization's Account.",
   },
   {
     aspect: "rest",

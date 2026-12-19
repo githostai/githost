@@ -477,6 +477,7 @@ const WHO: Account.WhoAmI = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
   },
@@ -541,6 +542,7 @@ const SCOUT_SESSION: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  overflowed: null,
   kept: null,
   guide: null,
 };
@@ -6074,7 +6076,11 @@ describe("turn_end and turn_rest", () => {
     version: 3,
     state: "working",
   };
-  const facts = [{ on: "review", person: true }];
+  const until = Date.UTC(2026, 11, 18, 9);
+  const facts = [
+    { on: "review", person: true, until: null },
+    { on: "message", person: false, until },
+  ];
   const answers = (
     turn: object | null,
     waiting: { status: number; body: unknown },
@@ -6107,7 +6113,11 @@ describe("turn_end and turn_rest", () => {
         version: 3,
         state: "working",
       },
-      waiting: [...facts, { on: "watch", person: false }],
+      waiting: [
+        { on: "review", person: true },
+        { on: "message", person: false, until: "2026-12-18T09:00:00.000Z" },
+        { on: "watch", person: false },
+      ],
     });
     const sent = w.repoCalls().filter((s) => s.to !== "directory");
     expect(sent.map((s) => [s.to, s.method, s.path])).toEqual([
@@ -6151,6 +6161,7 @@ describe("turn_end and turn_rest", () => {
       on: ["review", "wake"],
       person_only: false,
       wake_at: "2026-12-18T09:00:00Z",
+      look_at: "2026-12-18T10:00:00Z",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
       rested: "waiting",
@@ -6164,12 +6175,14 @@ describe("turn_end and turn_rest", () => {
       as: "waiting",
       on: ["review", "wake"],
       personOnly: false,
-      wakeAt: Date.UTC(2026, 11, 18, 9),
+      wakeAt: until,
+      lookAt: until + 3_600_000,
     });
     for (const bad of [
       { version: 3, as: "asleep" },
       { version: 3, as: "idle", on: ["Not a kind!"] },
       { version: 3, as: "idle", wake_at: "soon" },
+      { version: 3, as: "waiting", look_at: "in an hour" },
     ]) {
       const refused = await callTool(
         w,
