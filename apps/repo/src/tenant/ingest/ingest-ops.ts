@@ -34,7 +34,6 @@ import { isAgentId } from "@githost/directory/read";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isIdleMinutes, isMachineState } from "@githost/lib/machine-state";
 import { excerptIn } from "../../events/excerpt.ts";
-import { withoutSentence } from "../../events/words.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -655,7 +654,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             actorId: v.actorId,
             actorHome: v.actorHome,
             kind: v.kind,
-            payload: withoutSentence(v.payload),
+            payload: v.payload,
             involved: v.involved,
             subject: parseSubject(v.subject),
             title: isStr(v.title) ? v.title : null,
