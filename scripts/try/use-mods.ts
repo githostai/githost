@@ -326,6 +326,21 @@ if (step === "land") {
     permission: "read",
   });
   console.log("nell reads", added.status);
+  const invited = await call(
+    "GET",
+    "/api/v3/user/repository_invitations",
+    undefined,
+    NELL,
+  );
+  for (const i of (invited.json as any[]) ?? []) {
+    const took = await call(
+      "PATCH",
+      `/api/v3/user/repository_invitations/${i.id}`,
+      undefined,
+      NELL,
+    );
+    console.log("nell accepts", i.id, took.status);
+  }
   const fork = await call("POST", `/api/v3/repos/${REPO}/forks`, {}, NELL);
   console.log(
     "fork",
