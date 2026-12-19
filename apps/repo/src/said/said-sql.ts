@@ -171,38 +171,6 @@ function remove(
   );
 }
 
-/** The `limit` copies kept after `after`, oldest first. */
-function listAfter(
-  sql: SqlStorage,
-  after: number,
-  limit: number,
-): readonly Kept[] {
-  return sql
-    .exec<SaidRow>(
-      "SELECT " + COLUMNS + " FROM said WHERE seq > ? ORDER BY seq LIMIT ?",
-      after,
-      limit,
-    )
-    .toArray()
-    .map(keptOf);
-}
-
-/** A copy's words and the issues they name, as links in them now read; a removed one's stay empty. */
-function link(
-  sql: SqlStorage,
-  seq: number,
-  def: Pick<Said.Def, "text" | "issue" | "first">,
-): void {
-  sql.exec(
-    "UPDATE said SET text = CASE WHEN removed_at IS NULL THEN ? ELSE text END, " +
-      "issue_number = ?, issue_path = ?, first = ? WHERE seq = ?",
-    def.text,
-    ...issueColumns(def.issue),
-    def.first === null ? null : JSON.stringify(def.first),
-    seq,
-  );
-}
-
 /** The index ranges an `of` reads, each a condition and what it binds. */
 function rangesOf(
   of: Said.Of,
