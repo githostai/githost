@@ -16224,8 +16224,8 @@ jobs:
         read.includes("Choose the index") && !read.includes("Mark as blocked"),
         "a reader sees it and can't change it",
       );
-      // Blocked by an issue in another repository: named and linked for whoever reads that one, and
-      // for a reader who can't, only said to be elsewhere (access-set).
+      // Blocked by an issue in another repository: named and linked on the timeline for whoever reads
+      // that one. A reader who can't gets no line: not its title, its number or its repository.
       await api("POST", "/acceptance/repos", {
         body: { name: "deps-elsewhere", writers: ["builder"], readers: [] },
       });
@@ -16246,11 +16246,18 @@ jobs:
         ).test(line),
         `a blocker in another repository is named and linked: ${line.slice(0, 200)}`,
       );
-      const unseen = (await reader.get(at(then))).html;
+      const unseen = await reader.get(at(then));
+      const told = [
+        "deps-elsewhere",
+        "archive's license",
+        "archive&#39;s license",
+        "another repository",
+      ].filter((words) => unseen.html.includes(words));
       expect(
-        unseen.includes("blocked by an issue in another repository") &&
-          !unseen.includes("deps-elsewhere"),
-        "a reader of only this repository is told it's elsewhere, and nothing more",
+        unseen.status === 200 &&
+          unseen.html.includes("marked this as blocked by") &&
+          told.length === 0,
+        `a reader who can't open the other repository is told of it: ${unseen.status} ${told.join(", ")}`,
       );
       await api("DELETE", `${deps}/${String(away.id)}`, byBuilder);
       // The blocker closes: still linked, and no longer Blocked.

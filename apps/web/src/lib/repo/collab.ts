@@ -886,12 +886,13 @@ export function eventOf(
     case "blocking_added":
     case "blocking_removed": {
       // One in another repository is named only where the page's readable read says the reader can
-      // open it (access-set); otherwise the page says only that it's elsewhere.
+      // open it, and left out where it doesn't, as a mention from one is (sourceOf): the line would
+      // tell them of an issue they can't see.
       if (d.repoId === undefined || d.repoId === places.here.repoId)
         return { ...base, related: { number: d.issue } };
       const there = places.readable?.get(d.repoId);
       return there === undefined
-        ? { ...base, elsewhere: true }
+        ? undefined
         : { ...base, related: { number: d.issue, repo: there } };
     }
     case "issue_type_added":

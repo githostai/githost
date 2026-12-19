@@ -349,8 +349,6 @@ export interface IssueEvent {
     /** In another repository the viewer reads: its `owner/name`. Absent: this repository. */
     repo?: string | undefined;
   };
-  /** The link's other issue is in another repository: the page says so, without naming it. */
-  elsewhere?: boolean;
   /** issue_type_added, _changed and _removed: the type's name now, and before. */
   issue_type?: { name: string | null; from: string | null };
   state_reason?: string | null;
