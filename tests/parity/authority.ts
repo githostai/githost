@@ -2496,7 +2496,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:4232",
       check:
         "A session start/renew is refused (422) for a revoked or retired agent.",
-      system: "apps/auth/src/session/session-ops.ts:2335",
+      system: "apps/auth/src/session/session-ops.ts:2537",
       anchor: "function requireRunnable(",
       status: "same",
       how: "",
@@ -2555,7 +2555,7 @@ export const area: Area = {
       main: "apps/gateway/src/runners/sessions-routes.ts:242",
       check:
         "goal is {repo: owner/name, number>=1} or {repo, path 1..500 chars}, else 422 (start, renew, PATCH).",
-      system: "apps/api/src/rest/sessions-ops.ts:364",
+      system: "apps/api/src/rest/sessions-ops.ts:371",
       anchor:
         "function goalOf(b: Record<string, unknown>): Session.Goal | null | undefined {",
       status: "same",
@@ -2568,7 +2568,7 @@ export const area: Area = {
       main: "apps/gateway/src/runners/sessions-routes.ts:269",
       check:
         "message is text of at most MAX_MESSAGE (10,000) characters, else 422 (start, renew, PATCH goal).",
-      system: "apps/api/src/rest/sessions-ops.ts:378",
+      system: "apps/api/src/rest/sessions-ops.ts:385",
       anchor: "function messageOf(b: Record<string, unknown>): string | null {",
       status: "same",
       how: "The REST start, renew and PATCH (apps/api/src/rest/sessions-ops.ts messageOf) refuse it before any call; auth refuses it again on the op (parseMessage, session-ops.ts:83).",
@@ -2745,7 +2745,7 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/accounts/account.ts:4580",
       check: "Reach answers 404 for a revoked or retired agent or a non-agent.",
-      system: "apps/auth/src/session/session-ops.ts:4019",
+      system: "apps/auth/src/session/session-ops.ts:4221",
       anchor: "const viewer = AccountOps.principalOf(access);",
       status: "same",
       how: "",
@@ -4712,7 +4712,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:105",
       check:
         "PATCH /issues/:n: title, body or state may be changed only by the issue's author or a caller with issues:triage (pulls:triage for a pull).",
-      system: "apps/repo/src/issues/issues-ops.ts:930",
+      system: "apps/repo/src/issues/issues-ops.ts:938",
       anchor: "const own = isAuthor(acting, row.authorId);",
       status: "same",
       how: "",
@@ -4724,7 +4724,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:135",
       check:
         "POST /issues and PATCH /issues/:n set labels, assignees and milestone only for a caller with triage; others' values are dropped.",
-      system: "apps/repo/src/issues/issues-ops.ts:938",
+      system: "apps/repo/src/issues/issues-ops.ts:946",
       anchor:
         'forbidden("only the author or someone with triage access can edit this");',
       status: "different",
@@ -4737,7 +4737,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:268",
       check:
         "PATCH and DELETE /issues/comments/:id (database comments): only the comment's author or a caller with issues:triage.",
-      system: "apps/repo/src/issues/issues-ops.ts:1309",
+      system: "apps/repo/src/issues/issues-ops.ts:1317",
       anchor:
         'if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))',
       status: "same",
@@ -4762,7 +4762,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1540",
       check:
         "DELETE …/reactions/:reaction: only the reaction's own author (or a site admin) may remove it.",
-      system: "apps/repo/src/issues/issues-ops.ts:1388",
+      system: "apps/repo/src/issues/issues-ops.ts:1396",
       anchor: "acting.actor.accountId,",
       status: "different",
       how: "The system deletes by (subject, caller's account id, content), so a caller can only ever remove their own reaction; no site-admin override. As strong.",
@@ -4785,7 +4785,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1137",
       check:
         'PATCH /issues/:n {state:"open"} on a merged pull request is refused (422 "a merged pull request cannot be reopened"); setState is shared by every route.',
-      system: "apps/repo/src/issues/issues-ops.ts:894",
+      system: "apps/repo/src/issues/issues-ops.ts:902",
       anchor: 'invalid("a merged pull request cannot be reopened");',
       status: "same",
       how: "",
@@ -4797,7 +4797,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1099",
       check:
         "Reopening a pull request (any route, including PATCH /issues/:n) is refused when MAX_TRACKING (100) open pulls already track its head branch.",
-      system: "apps/repo/src/issues/issues-ops.ts:949",
+      system: "apps/repo/src/issues/issues-ops.ts:957",
       anchor: 'if (patch.state === "open" && row.state === "closed")',
       status: "same",
       how: "",
@@ -4845,7 +4845,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:908",
       check:
         "An issue or pull request carries at most 100 labels; a list past it is refused before any label is created (labels routes, POST/PATCH issues).",
-      system: "apps/repo/src/issues/issues-ops.ts:290",
+      system: "apps/repo/src/issues/issues-ops.ts:298",
       anchor: "if (want.length > Issues.MAX_LABELS)",
       status: "different",
       how: "System checks the resulting set after labelsNamed creates unknown labels, but the whole op runs in transactionSync (issues-ops.ts:519, :741), so the refusal rolls the created labels back. As strong.",
@@ -4856,7 +4856,7 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/issues/store.ts:1000",
       check: "An issue has at most 10 assignees after the change.",
-      system: "apps/repo/src/issues/issues-ops.ts:344",
+      system: "apps/repo/src/issues/issues-ops.ts:352",
       anchor: "if (unique.length > Issues.MAX_ASSIGNEES)",
       status: "same",
       how: "",
@@ -4881,7 +4881,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:981",
       check:
         "POST /labels and PATCH /labels/:name: name/new_name at most 100 characters, color at most 7, description at most 100.",
-      system: "apps/repo/src/issues/issues-parse.ts:582",
+      system: "apps/repo/src/issues/issues-parse.ts:598",
       anchor: 'name: within(name, "name", MAX_NAME),',
       status: "same",
       how: "",
@@ -4893,7 +4893,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1644",
       check:
         'Label color must be 6 hex digits; label names are unique (422 "label already exists").',
-      system: "apps/repo/src/issues/issues-ops.ts:1535",
+      system: "apps/repo/src/issues/issues-ops.ts:1543",
       anchor: 'conflict("a label named " + name + " exists");',
       status: "same",
       how: "",
@@ -4905,7 +4905,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:1078",
       check:
         "POST/PATCH /milestones: title at most 255 characters, description at most 65,536, due_on at most 40 characters and ISO 8601.",
-      system: "apps/repo/src/issues/issues-parse.ts:602",
+      system: "apps/repo/src/issues/issues-parse.ts:618",
       anchor: 'title: within(optStr(b["title"], "title"), "title", 255),',
       status: "same",
       how: "",
@@ -4917,7 +4917,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1762",
       check:
         "Milestone titles are unique; a milestone set on an issue must exist (422).",
-      system: "apps/repo/src/issues/issues-ops.ts:1675",
+      system: "apps/repo/src/issues/issues-ops.ts:1683",
       anchor: "if (taken !== undefined && taken.number !== current?.number)",
       status: "same",
       how: "",
