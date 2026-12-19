@@ -62,7 +62,8 @@ function fromRow(r: RowSql): Overlaps.Row {
 // a commit's, a hook's e.work and each pull request's check all read them, and only this file writes
 // them. A write never changes the copy. It names the branch it touched, and the next read takes that
 // one row again by its key. It's taken again at each read until the write's transaction has ended
-// (transactionSync runs whole before any microtask), so a copy never outlives a rollback.
+// (transactionSync runs whole before any microtask), so a copy never outlives a rollback. That rests on
+// no write here being made in the async storage.transaction, whose awaits let microtasks run.
 
 interface Kept {
   /** Newest pushed first, at most PAGE + 1: the whole table when it's fewer. Undefined: to be read. */
@@ -106,10 +107,14 @@ function forgetKept(sql: SqlStorage): void {
 
 /** Branch `ref`'s row was written, or deleted. */
 function touch(sql: SqlStorage, ref: string): void {
-  const { touched } = keptOf(sql);
+  const kept = keptOf(sql);
+  const { touched } = kept;
   touched.set(ref, false);
+  if (touched.size > TOUCHED_MAX) kept.rows = undefined;
   queueMicrotask(() => {
-    if (touched.has(ref)) touched.set(ref, true);
+    // With no copy to catch up, nothing need be remembered of a write that has ended.
+    if (kept.rows === undefined) touched.delete(ref);
+    else if (touched.has(ref)) touched.set(ref, true);
   });
 }
 
@@ -146,9 +151,8 @@ function selectRecent(sql: SqlStorage): readonly Overlaps.Row[] {
   const { touched } = kept;
   if (kept.rows !== undefined && touched.size === 0) return kept.rows;
   const rows =
-    (kept.rows === undefined || touched.size > TOUCHED_MAX
-      ? undefined
-      : caughtUp(sql, kept.rows, touched)) ?? readRecent(sql);
+    (kept.rows === undefined ? undefined : caughtUp(sql, kept.rows, touched)) ??
+    readRecent(sql);
   kept.rows = bytesOf(rows) <= KEPT_BYTES ? rows : undefined;
   for (const [ref, ended] of touched) if (ended) touched.delete(ref);
   return rows;
@@ -288,9 +292,9 @@ function keepMeasured(
   wide: Overlaps.Row["wide"],
 ): void {
   const text = paths.join(BETWEEN);
-  sql.exec(
+  const written = sql.exec(
     "UPDATE overlap_branches SET paths = ?, wide = ? WHERE ref = ? AND head_oid = ? AND pull IS NULL " +
-      "AND (paths IS NOT ? OR wide IS NOT ?)",
+      "AND (paths IS NOT ? OR wide IS NOT ?) RETURNING ref",
     text,
     wide,
     ref,
@@ -298,7 +302,7 @@ function keepMeasured(
     text,
     wide,
   );
-  touch(sql, ref);
+  if (written.toArray().length > 0) touch(sql, ref);
 }
 
 /** What `ref`'s last check named; written only when it changed. */
@@ -308,13 +312,13 @@ function setListed(
   listed: readonly number[],
 ): void {
   const json = JSON.stringify(listed);
-  sql.exec(
-    "UPDATE overlap_branches SET listed = ? WHERE ref = ? AND listed IS NOT ?",
+  const written = sql.exec(
+    "UPDATE overlap_branches SET listed = ? WHERE ref = ? AND listed IS NOT ? RETURNING ref",
     json,
     ref,
     json,
   );
-  touch(sql, ref);
+  if (written.toArray().length > 0) touch(sql, ref);
 }
 
 /**
