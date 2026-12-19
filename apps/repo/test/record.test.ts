@@ -1456,6 +1456,62 @@ async function tellPages(access: Repo.ContextAccess): Promise<void> {
   }
 }
 
+describe("record: the projects a pass stores", () => {
+  it("writes those that changed, deletes those gone, and nothing when none did", async () => {
+    await withCollab((plain) => {
+      const { sql } = plain.context;
+      const changed = (): number =>
+        sql.exec<{ n: number }>("SELECT total_changes() AS n").toArray()[0]
+          ?.n ?? 0;
+      const stored = () =>
+        sql
+          .exec<{ path: string; body: string }>(
+            "SELECT path, body FROM record_projects ORDER BY path",
+          )
+          .toArray()
+          .map((r) => [r.path, (JSON.parse(r.body) as { name: string }).name]);
+      const project = (
+        path: string,
+        name: string,
+      ): RecordSql.StoredProject => ({
+        project: {
+          path,
+          name,
+          title: null,
+          parent: null,
+          statusPath: null,
+          statusLine: null,
+          plan: null,
+          last: null,
+          authors: [],
+          branch: null,
+        },
+        doc: null,
+        activity: [],
+      });
+      const write = (...projects: RecordSql.StoredProject[]): number => {
+        const before = changed();
+        RecordSql.replaceProjects(sql, projects);
+        return changed() - before;
+      };
+      const [a, b, c] = [
+        project("a", "A"),
+        project("b", "B"),
+        project("c", "C"),
+      ];
+      expect(write(a, b, c)).toBe(3);
+      expect(write(a, b, c), "nothing changed").toBe(0);
+      expect(write(a, project("b", "Bee"), c), "one changed").toBe(1);
+      expect(write(a, project("b", "Bee")), "one gone").toBe(1);
+      expect(stored()).toEqual([
+        ["a", "A"],
+        ["b", "Bee"],
+      ]);
+      return Promise.resolve();
+    });
+  });
+});
+
 describe("record: whom a diff tells", () => {
   const DIRECTORY: Record<string, number> = {
     bob: 11,

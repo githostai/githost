@@ -23,8 +23,6 @@ declare namespace App {
     issueByNumber?: boolean;
     session: string | null;
     me: import("./lib/api").Me | null;
-    /** The gateway's API: only pending pages use it, and they aren't served (lib/pending-pages.ts). */
-    api: import("./lib/api").Api;
     /** auth and repo for this request: bindings, the viewer's seal, web's claims (lib/services/request.ts). */
     services: import("./lib/services/request").Services;
     /** Unread notifications for the header's dot; null when unknown (platform's count isn't there). */

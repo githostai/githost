@@ -6,16 +6,16 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as RefusedReplayOps from "../src/tenant/ingest/refused-replay-ops.ts";
 import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
-import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
 import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -310,10 +310,18 @@ function created(
   };
 }
 
+/** An event the Tenant can't read: a type it doesn't know, or one it does with fields missing. */
+interface Unreadable {
+  readonly type: "repo/from-a-newer-deploy" | "repo/facts" | "account/grant";
+  readonly seq: number;
+  readonly at: number;
+  readonly accountId?: number;
+}
+
 async function deliver(
   object: string,
   stream: Ingest.StreamRef,
-  events: readonly Ingest.StreamEvent[],
+  events: readonly (Ingest.StreamEvent | Unreadable)[],
 ): Promise<unknown> {
   const caller =
     stream.kind === "repo" ? repoSvc("replication") : auth("replication");
@@ -1160,6 +1168,112 @@ describe("ingest", () => {
     const other = await call(t, "GET", "/ingest/refused", as("person"));
     expect(other.status).toBeGreaterThanOrEqual(400);
     await other.text();
+  });
+
+  it("stalls at an unreadable event, acking the readable prefix but never past it", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+    const renamed = (seq: number, name: string): Ingest.StreamEvent => ({
+      type: "repo/renamed",
+      seq,
+      at: 0,
+      repoId: REPOS.personRepo,
+      name,
+    });
+    // A type this deploy can't classify — a newer producer's event. parseEvent returns null for it.
+    // It might narrow someone's authority (an account/grant, revoke, retire or delete we can't read),
+    // so the stream stops here rather than acking past it and leaving the old, wider authority standing.
+    const unreadable = (seq: number): Unreadable => ({
+      type: "repo/from-a-newer-deploy",
+      seq,
+      at: 0,
+    });
+    // seq 2 applies and is acked; seq 3 is unreadable, so seq 4 is never reached.
+    expect(
+      await deliver(t, stream, [
+        renamed(2, "kiosk-2"),
+        unreadable(3),
+        renamed(4, "kiosk-4"),
+      ]),
+    ).toEqual({ acked: 2, refused: [] });
+    // seq 4 didn't apply: the name is still what seq 2 set.
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-2" }] });
+    // The unreadable seq is held, not rejected: nothing lands in the refused list.
+    expect(await ok(t, "GET", "/ingest/refused", ADMIN)).toEqual({
+      refused: [],
+      next: null,
+    });
+    // A resend resumes at the readable prefix and stalls at the same seq again: never acked past it.
+    expect(
+      await deliver(t, stream, [
+        renamed(2, "kiosk-2"),
+        unreadable(3),
+        renamed(4, "kiosk-4"),
+      ]),
+    ).toEqual({ acked: 2, refused: [] });
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-2" }] });
+  });
+
+  it("refuses a malformed non-authority event and applies the change behind it", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+    const renamed = (seq: number, name: string): Ingest.StreamEvent => ({
+      type: "repo/renamed",
+      seq,
+      at: 0,
+      repoId: REPOS.personRepo,
+      name,
+    });
+    // A known type that isn't an authority one, but malformed (no repoId): parseEvent returns null.
+    // It can't narrow anyone's authority, so it's refused and the change behind it still applies —
+    // nothing (a revoke, say) waits on it.
+    const badFacts = (seq: number): Unreadable => ({
+      type: "repo/facts",
+      seq,
+      at: 0,
+    });
+    expect(
+      await deliver(t, stream, [badFacts(2), renamed(3, "kiosk-3")]),
+    ).toEqual({ acked: 3, refused: [2] });
+    // seq 3 applied: the change wasn't held behind the malformed event.
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-3" }] });
+    // The malformed event is kept for a site administrator.
+    expect(await ok(t, "GET", "/ingest/refused", ADMIN)).toMatchObject({
+      refused: [{ seq: 2 }],
+      next: null,
+    });
+  });
+
+  it("denies an agent on an unreadable grant and carries on past it", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "account" as const, id: A.agent };
+    // A grant we can't read, but whose agent id we can (account/grant carries accountId): the agent is
+    // denied (its grant reads as none until one applies) and the stream carries on, rather than stalling
+    // everything behind it. buildWorld left A.agent acked at 2.
+    const badGrant = (seq: number): Unreadable => ({
+      type: "account/grant",
+      seq,
+      at: 0,
+      accountId: A.agent,
+    });
+    const profile = (seq: number): Ingest.StreamEvent => ({
+      type: "account/profile",
+      seq,
+      at: 0,
+      accountId: A.agent,
+      name: "Agent K",
+    });
+    // Acked past the grant (3) to the profile (4), not stalled at 3: the deny let it carry on.
+    expect(await deliver(t, stream, [badGrant(3), profile(4)])).toEqual({
+      acked: 4,
+      refused: [3],
+    });
   });
 
   it("replays what it refused once its code changes: only what can't widen reach, and never over a newer one", async () => {
@@ -3861,71 +3975,6 @@ describe("lists", () => {
       },
     );
     expect(await agentRow()).toMatchObject({ limitedBy: null });
-  });
-
-  it("tells the repository of each direct grant given, changed and withdrawn, and not of a limit alone", async () => {
-    const o = tenantName("org");
-    const path =
-      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
-    const told = () =>
-      runInDurableObject(
-        env.TenantDomain.getByName(o),
-        (_i: TenantDomain, state: DurableObjectState) =>
-          state.storage.sql
-            .exec<{ payload: string }>(
-              "DELETE FROM actor_queue WHERE type = 'reach/told' RETURNING payload",
-            )
-            .toArray()
-            .map((r): unknown => JSON.parse(r.payload)),
-      );
-    // Nothing runs the queue here, so each message waits to be read.
-    const held = vi
-      .spyOn(ReachToldOps, "tell")
-      .mockRejectedValue(new Error("held"));
-    try {
-      await told();
-      const change = async (method: string, body?: unknown) => {
-        await ok(o, method, path, as("person"), body);
-        return told();
-      };
-      const by = { accountId: A.person, ownerId: null };
-      const one = (from: string | null, to: string | null) => [
-        {
-          type: "reach/told",
-          repoId: REPOS.orgRepo,
-          change: {
-            accountId: A.orgAgent,
-            from,
-            to,
-            by,
-            at: expect.any(Number) as number,
-          },
-        },
-      ];
-      expect(await change("PUT", { role: "read" })).toEqual(one(null, "read"));
-      expect(await change("PUT", { role: "write" })).toEqual(
-        one("read", "write"),
-      );
-      expect(await change("PUT", { role: "write", paths: ["docs/"] })).toEqual(
-        [],
-      );
-      expect(await change("DELETE")).toEqual(one("write", null));
-      // Nothing held: nothing withdrawn.
-      expect(await change("DELETE")).toEqual([]);
-      await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "read" });
-      expect(await told()).toMatchObject([
-        {
-          change: {
-            accountId: A.stranger,
-            from: null,
-            to: "read",
-            by: { accountId: A.stranger },
-          },
-        },
-      ]);
-    } finally {
-      held.mockRestore();
-    }
   });
 
   it("keeps a limit a change leaves out, on a grant, a pending invitation and a grant replaced by one; null lifts it", async () => {
@@ -9716,18 +9765,16 @@ describe("the feed and reviews, as a reader sees them", () => {
     const plans = await runInDurableObject(
       env.TenantDomain.getByName(home),
       (_: TenantDomain, state: DurableObjectState) =>
-        ["feed_events WHERE", "actor_feed WHERE account_id = 1 AND"].map(
-          (from) =>
-            state.storage.sql
-              .exec<{ detail: string }>(
-                "EXPLAIN QUERY PLAN SELECT 1 FROM " +
-                  from +
-                  " repo_id = 1 AND subject_kind = 'issue-comment' AND subject_id = '9' AND " +
-                  POSTED_SQL,
-              )
-              .toArray()
-              .map((r) => r.detail)
-              .join("; "),
+        [
+          "SELECT 1 FROM feed_events WHERE repo_id = 1 AND subject_kind = 'issue-comment' AND subject_id = '9' AND " +
+            POSTED_SQL,
+          ViewsSql.REWORD_ACTED.replaceAll("?", "'9'"),
+        ].map((statement) =>
+          state.storage.sql
+            .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + statement)
+            .toArray()
+            .map((r) => r.detail)
+            .join("; "),
         ),
     );
     expect(plans[0]).toContain(
@@ -12272,6 +12319,79 @@ describe("retention", () => {
     });
   });
 
+  it("never gives a feed seq twice, when the newest events go with their repository or by age", async () => {
+    const t = tenantName("org");
+    const event = (seq: number, at: number): Ingest.StreamEvent => ({
+      type: "feed/event",
+      seq,
+      at,
+      repoId: REPOS.orgRepo,
+      actorId: A.person,
+      actorHome: null,
+      kind: "issues.opened",
+      payload: {},
+      involved: [],
+      subject: null,
+      title: null,
+    });
+    const seqs = () =>
+      inOrg((sql) =>
+        sql
+          .exec<{ seq: number }>("SELECT seq FROM feed_events ORDER BY seq")
+          .toArray()
+          .map((r) => r.seq),
+      );
+    const now = Date.now();
+    await deliver(t, orgStream, [event(2, now), event(3, now)]);
+    expect(await seqs()).toEqual([1, 2]);
+    await inOrg((sql) => FeedSql.removeRepoEvents(sql, REPOS.orgRepo));
+    await deliver(t, orgStream, [event(4, now - 100 * DAY)]);
+    expect(await seqs()).toEqual([3]);
+    await inOrg((sql) => FeedSql.pruneEvents(sql, now - 90 * DAY, 1000));
+    expect(await seqs()).toEqual([]);
+    await deliver(t, orgStream, [event(5, now)]);
+    expect(await seqs()).toEqual([4]);
+  });
+
+  it("prunes agents' activity by age, every account's, a bounded page at a time", async () => {
+    const left = await inOrg((sql) => {
+      const act = (accountId: number, seq: number, at: number) => {
+        ViewsSql.putActed(sql, accountId, A.org, {
+          seq,
+          at,
+          repoId: REPOS.orgRepo,
+          actorId: accountId,
+          kind: "refs.pushed",
+          payload: {},
+          subject: null,
+          title: null,
+        });
+      };
+      for (const id of [A.agent, A.agent + 1, A.agent + 7]) {
+        act(id, 1, 10);
+        act(id, 2, 20);
+        act(id, 3, 100);
+      }
+      return {
+        pages: [0, 0, 0].map(() => ViewsSql.pruneActed(sql, 100, 4)),
+        kept: sql
+          .exec<{ id: number; at: number }>(
+            "SELECT account_id - ? AS id, at FROM actor_feed ORDER BY account_id, at",
+            A.agent,
+          )
+          .toArray(),
+      };
+    });
+    expect(left).toEqual({
+      pages: [4, 2, 0],
+      kept: [
+        { id: 0, at: 100 },
+        { id: 1, at: 100 },
+        { id: 7, at: 100 },
+      ],
+    });
+  });
+
   it("keeps an event it couldn't apply, acked past", async () => {
     const t = tenantName("org");
     expect(
@@ -12878,7 +12998,9 @@ describe("search facts", () => {
         if (context !== undefined)
           await QueueOps.scheduleNextAlarm(context, Date.now());
         return state.storage.sql
-          .exec<{ queued: number }>("SELECT queued FROM facts_state")
+          .exec<{ queued: number }>(
+            "SELECT count(*) AS queued FROM actor_queue WHERE type = 'facts/write'",
+          )
           .one().queued;
       },
     );
