@@ -8662,6 +8662,12 @@ jobs:
       await only("label=ui", [tab], [list]);
       await only("assignee=acceptance-agents/builder", [tab], [list]);
       await only("assignee=none", [list], [tab]);
+      // An agent's short name finds nothing, and the page says what to type.
+      await only(
+        "assignee=builder",
+        ["If builder is an agent, use its full name, as in owner/builder."],
+        [tab, list],
+      );
       await only("state=closed", ["Pick the routes"], [tab]);
       await only("milestone=1", [], [tab]);
     },
