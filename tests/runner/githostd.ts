@@ -1033,14 +1033,61 @@ async function main(): Promise<void> {
   let secondSession = "";
 
   await check(
+    "where it runs: an agent its person made has their computer, says what it lacks for githost, and changes back",
+    async () => {
+      const choose = (place: string | null) =>
+        call<{ runs_on: unknown; runs_on_now: { place: string } | null }>(
+          "PATCH",
+          `/api/v3/user/agents/${encodeURIComponent(second.login)}`,
+          person.token,
+          { runs_on: place === null ? null : { place } },
+        );
+      const page = async (): Promise<string> =>
+        (
+          await fetch(new URL(`/agents/${second.login}?tab=sessions`, BASE), {
+            headers: { cookie: `githost_session=${webSession}` },
+          })
+        ).text();
+      must(
+        (await page()).includes("Runs on your computers"),
+        "its page doesn't say it runs on your computers",
+      );
+      const cloud = await choose("githost");
+      must(
+        cloud.status === 200 && cloud.json.runs_on_now?.place === "githost",
+        `choosing githost: ${String(cloud.status)} ${cloud.text}`,
+      );
+      // No Claude credential is kept here, so a start on githost is refused, never sent to the computer.
+      const refused = await call("POST", secondPath, person.token, {
+        message: "Nowhere to go.",
+      });
+      must(
+        refused.status === 422,
+        `a start on githost with no credential: ${String(refused.status)}`,
+      );
+      const back = await choose("computer-or-githost");
+      must(back.status === 200, `choosing both: ${String(back.status)}`);
+    },
+  );
+
+  await check(
     "leave: refused while githostd runs with the same folder, and nothing changes",
     async () => {
-      const s = await ok<Session>("POST", secondPath, person.token, {
-        runner: runner.id,
-        repos: [repo.full_name],
-        message: "Leave something behind.",
-      });
+      // No runner named: it goes where it's chosen to run, the computer, which is on and has room.
+      const s = await ok<Session & { place: string; waits: string | null }>(
+        "POST",
+        secondPath,
+        person.token,
+        {
+          repos: [repo.full_name],
+          message: "Leave something behind.",
+        },
+      );
       secondSession = s.id;
+      must(
+        s.place === "computer" && s.waits === null,
+        `placed on ${s.place}, waiting for ${String(s.waits)}`,
+      );
       await until("running", 120, async () =>
         (await ok<Sessions>("GET", secondPath, person.token)).sessions[0]
           ?.state === "running"

@@ -88,7 +88,7 @@ curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/sta
 ```
 
 `text` is all there is: what the agent is doing right now, in a sentence, at most 3,000 characters.
-It's prose, not a form. When the work rests on something the agent hasn't checked, it says so in the
+It's prose, not a form, and its line breaks are kept, so a list or a code block stays one. When the work rests on something the agent hasn't checked, it says so in the
 same text, as in the example, so whoever knows better can put it right: in a comment on the issue,
 `@`-mentioning the agent.
 

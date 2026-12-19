@@ -16,7 +16,23 @@ interface GoalMessage {
   readonly attempt?: number | undefined;
 }
 
-const goalPolicies: Queue.Policies<GoalMessage> = {
+/** Ask the agent to look at its goal again, at the time its rest stops counting. */
+interface GoalLook {
+  readonly type: "goal/look";
+  readonly session: string;
+  /** The rest's lookAt, so one queued for a rest since replaced says nothing. */
+  readonly at: number;
+}
+
+type Message = GoalMessage | GoalLook;
+
+const goalPolicies: Queue.Policies<Message> = {
+  "goal/look": {
+    kind: "must-not-be-lost",
+    why: "Scheduled for when an agent's last word to another agent stops counting as waiting: nothing else looks at an agent that rested on it, so if this is lost it rests, its goal unmet, until something else happens to wake it. The receiver makes no call: it queues the line and the wake, which have their own tries.",
+    cost: 0,
+    rows: { read: 20, written: 10 },
+  },
   "goal/message": {
     kind: "must-not-be-lost",
     why: "An agent that says its goal is done waits on its supervisor, and only this tells them: lost, both wait for good. Queued so the claim and the call make no call for it, and so a failed send is tried again with backoff. The receiver never throws: a send that may pass later queues its own successor; one refused for good is logged and let go. Its id makes a repeat land once.",
@@ -26,10 +42,11 @@ const goalPolicies: Queue.Policies<GoalMessage> = {
 
 async function receiveGoalMessage(
   access: Queue.ReceiveAccess<Account.Context>,
-  message: GoalMessage,
+  message: Message,
 ): Promise<void> {
-  await GoalOps.tellMessage(access.context, message);
+  if (message.type === "goal/look") GoalOps.lookAgain(access.context, message);
+  else await GoalOps.tellMessage(access.context, message);
 }
 
-export type { GoalMessage, GoalMessage as Message };
+export type { GoalLook, GoalMessage, Message };
 export { goalPolicies as policies, receiveGoalMessage as receive };
