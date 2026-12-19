@@ -728,7 +728,7 @@ const NOTIFICATION_CALLS: readonly (readonly [
   [
     "POST",
     N_ + "/deliveries/:delivery_id/ack",
-    N_ + "/deliveries/0123456789abcdef/ack",
+    N_ + "/deliveries/0123456789ab/ack",
     undefined,
   ],
   [

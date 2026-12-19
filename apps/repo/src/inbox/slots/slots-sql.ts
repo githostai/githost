@@ -554,6 +554,22 @@ type HeardRow = {
   readonly firstAt: number | null;
 };
 
+/** The most unacknowledged lines an acknowledgment looks among: the oldest, as they're handed over. */
+const UNACKED_MAX = 1_000;
+
+/** What rang and isn't acknowledged: each line's key and ring. */
+function unackedRings(
+  sql: SqlStorage,
+): { readonly key: string; readonly fired: string }[] {
+  return sql
+    .exec<{ key: string; fired: string }>(
+      "SELECT key, fired FROM slots INDEXED BY slots_unacked WHERE fired IS NOT NULL " +
+        "AND (delivered IS NULL OR delivered != fired) ORDER BY at, key LIMIT ?",
+      UNACKED_MAX,
+    )
+    .toArray();
+}
+
 /** A line a delivery carried, as it stands at its acknowledgment; undefined out of the scope. */
 function selectHeard(
   sql: SqlStorage,
@@ -699,6 +715,7 @@ export {
   dueSlots as due,
   holdSlot as hold,
   hearSlot as hear,
+  unackedRings,
   selectHeard,
   heldOf,
   lookSlot as look,

@@ -1061,7 +1061,7 @@ const inboxThreads: readonly Inbox.Thread[] = [
   MESSAGE_THREAD,
 ];
 /** The id of the delivery the fake Inbox gives: every thread it has. */
-export const DELIVERY = "0123456789abcdef";
+export const DELIVERY = "0123456789ab";
 /** The next-page cursor the fake Inbox gives a full first page. */
 export const INBOX_NEXT = "1700000000000.1";
 

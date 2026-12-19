@@ -1412,19 +1412,37 @@ const FNV_OFFSET = 0xcbf29ce484222325n;
 const FNV_PRIME = 0x100000001b3n;
 
 /**
- * A delivery's id: 64-bit FNV-1a, in hex, of its slots, their rings and what folded in since,
- * whatever order they were read in. It names a delivery within one Inbox and guards nothing, and it's computed inside the
- * hand-over's transaction, so a synchronous hash does where crypto.subtle couldn't.
+ * A delivery's id: its lines, each the last 8 hex digits of its key and ring's hash and the last 4 of
+ * what it said's, in order of themselves, whatever order they were read in. So an acknowledgment finds
+ * its lines among the Inbox's unacknowledged ones with nothing kept of the delivery, and the same lines
+ * offered again carry the same id. It's read within one Inbox and guards nothing, and it's computed
+ * inside the hand-over's transaction, so a synchronous hash does where crypto.subtle couldn't.
  */
-function deliveryIdOf(rows: readonly SlotsSql.ReadyRow[]): string {
-  const text = JSON.stringify(
-    rows
-      .map(
-        (r) => r.key + "\t" + r.fired + "\t" + tokenOf(SlotsSql.heldOf(r.said)),
-      )
-      .toSorted(),
-  );
-  return hashOf(text);
+const deliveryIdOf = (rows: readonly SlotsSql.ReadyRow[]): string =>
+  rows
+    .map((r) => ringId(r) + saidId(SlotsSql.heldOf(r.said)))
+    .toSorted()
+    .join("");
+
+const RING_DIGITS = 8;
+const SAID_DIGITS = 4;
+
+const ringId = (r: { readonly key: string; readonly fired: string }): string =>
+  hashOf(Handed.nameOf(r)).slice(-RING_DIGITS);
+
+const saidId = (said: Held): string =>
+  hashOf(tokenOf(said)).slice(-SAID_DIGITS);
+
+/** A delivery's lines as its id names them: each ring's hash, and the hash of what it said. */
+function linesOfId(id: string): ReadonlyMap<string, string> {
+  const lines = new Map<string, string>();
+  const width = RING_DIGITS + SAID_DIGITS;
+  for (let i = 0; i + width <= id.length; i += width)
+    lines.set(
+      id.slice(i, i + RING_DIGITS),
+      id.slice(i + RING_DIGITS, i + width),
+    );
+  return lines;
 }
 
 /** 64-bit FNV-1a, in hex. A ring's token is one too: it's only compared, and the words it's of are
@@ -1590,7 +1608,7 @@ function hand(
   cleared: ReadonlyMap<string, Cleared>,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  const lines: Handed.HandedLine[] = [];
+  const lines: Handed.Line[] = [];
   const taken = context.storage.transactionSync(() => {
     // Only what's fresh, or was asked about and hasn't changed since; the rest is the next one's.
     const { rows, all } = going(context, t, scope, turn, (r) => {
@@ -1615,8 +1633,12 @@ function hand(
         access === undefined ? held : ThreadsNamed.hide(held, access);
       // Its repository can't be read now: clear() has dropped what it found so; this is what it didn't.
       if (thread === null) continue;
-      const said = SlotsSql.heldOf(r.said);
-      lines.push({ key: r.key, fired: r.fired, token: tokenOf(said), said });
+      lines.push({
+        key: r.key,
+        fired: r.fired,
+        until: leaseUntil,
+        said: SlotsSql.heldOf(r.said),
+      });
       // A message may have settled before the agent ever called, when nobody had said who its person
       // is. Its own credential has by now, and a message's sender needs no repository to place.
       threads.push(
@@ -1636,12 +1658,7 @@ function hand(
     }
     return { deliveryId, threads, more, leaseUntil };
   });
-  if (taken !== null && lines.length > 0)
-    Handed.add(context, {
-      id: taken.deliveryId,
-      until: taken.leaseUntil,
-      lines,
-    });
+  if (lines.length > 0) Handed.add(context, lines);
   return taken;
 }
 
@@ -1769,20 +1786,36 @@ function ack(
   session: string | null,
 ): void {
   const sql = context.sql;
-  const handed = Handed.get(context, deliveryId);
-  if (handed === undefined) return;
+  const named = linesOfId(deliveryId);
+  // Its lines: as remembered, or else found among what's unacknowledged.
+  const remembered = Handed.lines(context).filter((l) => named.has(ringId(l)));
+  const lines: readonly Pick<Handed.Line, "key" | "fired" | "said">[] =
+    remembered.length === named.size
+      ? remembered
+      : [
+          ...remembered,
+          ...SlotsSql.unackedRings(sql)
+            .filter(
+              (u) =>
+                named.has(ringId(u)) &&
+                !remembered.some((l) => l.key === u.key),
+            )
+            .map((u) => ({ ...u, said: undefined })),
+        ];
+  const done = new Set<string>();
   context.storage.transactionSync(() => {
     const agent = isAgentId(context.entity.accountId);
     // Its home, where its stream says when it heard each message.
     const home = agent ? ChainSql.select(sql)?.owner : undefined;
     let taken = 0;
     let again = false;
-    for (const line of handed.lines) {
+    for (const line of lines) {
       const { key } = line;
       const r = SlotsSql.selectHeard(sql, key, scope);
+      if (r === undefined) continue;
+      done.add(key);
       // It rang again since: offered again.
       if (
-        r === undefined ||
         r.fired === null ||
         (r.fired !== line.fired && r.fired !== r.delivered)
       )
@@ -1790,7 +1823,9 @@ function ack(
       // What the delivery said: remembered, or what the line still says. One changed since, with only
       // its hash to go by, is offered again rather than heard unsaid.
       const now = SlotsSql.heldOf(r.said);
-      const said = line.said ?? (tokenOf(now) === line.token ? now : undefined);
+      const said =
+        line.said ??
+        (saidId(now) === named.get(ringId(line)) ? now : undefined);
       if (said === undefined) continue;
       taken++;
       if (r.due === null && tokenOf(said) === tokenOf(SlotsSql.heldOf(r.now)))
@@ -1854,7 +1889,7 @@ function ack(
       PushSql.count(sql, { takes: 1, taken }, t);
     }
   });
-  Handed.remove(context, deliveryId);
+  Handed.drop(context, done);
 }
 
 /** The newest event a delivery said of a subject, by its repository's log. */

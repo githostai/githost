@@ -1,12 +1,11 @@
-// What this Inbox has handed to a session and not heard back about: each delivery's lines, and when
-// they're offered again. Never a row, so a take and an offer write nothing. It's kept in the object's
-// memory and on every open channel's attachment, which outlives hibernation; a poll's channel opens
-// within a second or two of the take before it, so one of the two nearly always holds it. Where both
-// went (a deploy, a crash), the lines are offered again at once: under the same id when nothing has
-// changed, which a session that holds them already only acknowledges.
+// What this Inbox has handed to a session and not heard back about, so the next take or offer leaves
+// it out for a while. Never a row: a take and an offer write nothing. It's kept in the object's memory
+// and on every open channel's attachment, which outlives a hibernation. An acknowledgment doesn't need
+// it, since a delivery's id names its lines (slots-ops.ts deliveryIdOf); where it's gone, the worst is
+// that the lines are offered again early.
 //
-// An attachment holds at most 16 KB, so it keeps what each line said as a hash (slots-ops.ts tokenOf),
-// and memory keeps the facets: by them an acknowledgment hears what the delivery said and no more.
+// An attachment holds at most 16 KB, so it keeps only which lines. Memory also keeps what each said: by
+// it an acknowledgment hears what the delivery said, when the line has come to say more since.
 import { isInt, isObject, isStr } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
 import type * as SlotsSql from "./slots-sql.ts";
@@ -15,56 +14,38 @@ interface HandedLine {
   readonly key: string;
   /** The ring it was handed at. */
   readonly fired: string;
-  /** What it said, hashed. */
-  readonly token: string;
+  /** Offered again from then on. */
+  readonly until: number;
   /** What it said; undefined once only an attachment remembers. An edit of its words changes it here. */
   readonly said: SlotsSql.Held | undefined;
 }
 
-interface Handed {
-  readonly id: string;
-  /** Offered again from then on. */
-  readonly until: number;
-  readonly lines: readonly HandedLine[];
-}
+/** The most lines remembered: one past its time can still be acknowledged by what it said. */
+const LINES_MAX = 200;
+/** The most characters of them an attachment takes, within the platform's 16,384 bytes with its scope beside. */
+const ATTACHED_MAX = 4 * 1024;
 
-/** The most deliveries remembered: one past its time can still be acknowledged. */
-const HANDED_MAX = 20;
-/** The most bytes of them an attachment takes, within the platform's 16,384 with its scope beside. */
-const ATTACHED_MAX = 8 * 1024;
-
-function attachedOf(v: unknown): Handed[] {
+function attachedOf(v: unknown): HandedLine[] {
   if (!Array.isArray(v)) return [];
-  return v.flatMap((h: unknown) => {
-    if (!isObject(h)) return [];
-    const { id, until, lines } = h;
-    if (!isStr(id) || !isInt(until) || !Array.isArray(lines)) return [];
-    return [
-      {
-        id,
-        until,
-        lines: lines.flatMap((l: unknown) => {
-          if (!isObject(l)) return [];
-          const { key, fired, token } = l;
-          return isStr(key) && isStr(fired) && isStr(token)
-            ? [{ key, fired, token, said: undefined }]
-            : [];
-        }),
-      },
-    ];
+  return v.flatMap((l: unknown) => {
+    if (!isObject(l)) return [];
+    const { key, fired, until } = l;
+    return isStr(key) && isStr(fired) && isInt(until)
+      ? [{ key, fired, until, said: undefined }]
+      : [];
   });
 }
 
 /** What's handed out, newest first. After an eviction, as the open channels' attachments have it. */
-function all(context: Ctx.Context): readonly Handed[] {
+function lines(context: Ctx.Context): readonly HandedLine[] {
   if (context.handed === undefined) {
-    const byId = new Map<string, Handed>();
+    const byKey = new Map<string, HandedLine>();
     for (const ws of context.state.getWebSockets()) {
       const attached: unknown = ws.deserializeAttachment();
       if (isObject(attached))
-        for (const h of attachedOf(attached.handed)) byId.set(h.id, h);
+        for (const l of attachedOf(attached.handed)) byKey.set(l.key, l);
     }
-    context.handed = [...byId.values()].toSorted((a, b) => b.until - a.until);
+    context.handed = [...byKey.values()].toSorted((a, b) => b.until - a.until);
   }
   return context.handed;
 }
@@ -73,21 +54,16 @@ function all(context: Ctx.Context): readonly Handed[] {
 function toAttach(context: Ctx.Context): unknown[] {
   const kept: unknown[] = [];
   let size = 0;
-  for (const h of all(context)) {
-    const plain = {
-      id: h.id,
-      until: h.until,
-      lines: h.lines.map(({ key, fired, token }) => ({ key, fired, token })),
-    };
-    size += JSON.stringify(plain).length;
+  for (const { key, fired, until } of lines(context)) {
+    size += JSON.stringify({ key, fired, until }).length;
     if (size > ATTACHED_MAX) break;
-    kept.push(plain);
+    kept.push({ key, fired, until });
   }
   return kept;
 }
 
-function write(context: Ctx.Context, handed: readonly Handed[]): void {
-  context.handed = handed.slice(0, HANDED_MAX);
+function write(context: Ctx.Context, handed: readonly HandedLine[]): void {
+  context.handed = handed.slice(0, LINES_MAX);
   const attached = toAttach(context);
   for (const ws of context.state.getWebSockets()) {
     const was: unknown = ws.deserializeAttachment();
@@ -95,27 +71,20 @@ function write(context: Ctx.Context, handed: readonly Handed[]): void {
   }
 }
 
-/** A delivery went out: its lines are this one's now, whichever held them before. */
-function add(context: Ctx.Context, h: Handed): void {
-  const keys = new Set(h.lines.map((l) => l.key));
-  write(context, [
-    h,
-    ...all(context).flatMap((o) => {
-      const lines = o.lines.filter((l) => !keys.has(l.key));
-      return o.id === h.id || lines.length === 0 ? [] : [{ ...o, lines }];
-    }),
-  ]);
+/** The lines `keys` are in nobody's hands: acknowledged, or to be offered again. */
+function drop(context: Ctx.Context, keys: ReadonlySet<string>): void {
+  const was = lines(context);
+  const left = was.filter((l) => !keys.has(l.key));
+  if (left.length < was.length) write(context, left);
 }
 
-const get = (context: Ctx.Context, id: string): Handed | undefined =>
-  all(context).find((h) => h.id === id);
-
-/** It was acknowledged. */
-function remove(context: Ctx.Context, id: string): void {
-  write(
-    context,
-    all(context).filter((h) => h.id !== id),
-  );
+/** A delivery went out with these lines, whichever held them before. */
+function add(context: Ctx.Context, handed: readonly HandedLine[]): void {
+  const keys = new Set(handed.map((l) => l.key));
+  write(context, [
+    ...handed,
+    ...lines(context).filter((l) => !keys.has(l.key)),
+  ]);
 }
 
 /** The session slept: what it was handed is offered again. Its channels are closed by the caller. */
@@ -123,21 +92,19 @@ function clear(context: Ctx.Context): void {
   context.handed = [];
 }
 
-/** A line at a ring, as the ready reads leave it out. */
+/** A line at a ring: what the ready reads leave out, and what a delivery's id is of. */
 const nameOf = (l: { readonly key: string; readonly fired: string }): string =>
   l.key + "\t" + l.fired;
 
 /** The lines a session holds at `t`, by name. */
 const names = (context: Ctx.Context, t: number): readonly string[] =>
-  all(context).flatMap((h) => (h.until > t ? h.lines.map(nameOf) : []));
+  lines(context).flatMap((l) => (l.until > t ? [nameOf(l)] : []));
 
-/** What the deliveries holding `key` said of it, for an edit to change in place. */
+/** What a delivery still held said of `key`, for an edit to change in place. */
 const saidOf = (context: Ctx.Context, key: string): readonly SlotsSql.Held[] =>
-  all(context).flatMap((h) =>
-    h.lines.flatMap((l) =>
-      l.key === key && l.said !== undefined ? [l.said] : [],
-    ),
+  lines(context).flatMap((l) =>
+    l.key === key && l.said !== undefined ? [l.said] : [],
   );
 
-export type { Handed, HandedLine };
-export { add, clear, get, names, remove, saidOf, toAttach };
+export type { HandedLine as Line };
+export { add, clear, drop, lines, nameOf, names, saidOf, toAttach };
