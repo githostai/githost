@@ -8,13 +8,14 @@
 // in a few calls.
 import * as RefusedReplayOps from "../src/tenant/ingest/refused-replay-ops.ts";
 import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
+import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
 import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -3862,6 +3863,71 @@ describe("lists", () => {
     expect(await agentRow()).toMatchObject({ limitedBy: null });
   });
 
+  it("tells the repository of each direct grant given, changed and withdrawn, and not of a limit alone", async () => {
+    const o = tenantName("org");
+    const path =
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    const told = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(o),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ payload: string }>(
+              "DELETE FROM actor_queue WHERE type = 'reach/told' RETURNING payload",
+            )
+            .toArray()
+            .map((r): unknown => JSON.parse(r.payload)),
+      );
+    // Nothing runs the queue here, so each message waits to be read.
+    const held = vi
+      .spyOn(ReachToldOps, "tell")
+      .mockRejectedValue(new Error("held"));
+    try {
+      await told();
+      const change = async (method: string, body?: unknown) => {
+        await ok(o, method, path, as("person"), body);
+        return told();
+      };
+      const by = { accountId: A.person, ownerId: null };
+      const one = (from: string | null, to: string | null) => [
+        {
+          type: "reach/told",
+          repoId: REPOS.orgRepo,
+          change: {
+            accountId: A.orgAgent,
+            from,
+            to,
+            by,
+            at: expect.any(Number) as number,
+          },
+        },
+      ];
+      expect(await change("PUT", { role: "read" })).toEqual(one(null, "read"));
+      expect(await change("PUT", { role: "write" })).toEqual(
+        one("read", "write"),
+      );
+      expect(await change("PUT", { role: "write", paths: ["docs/"] })).toEqual(
+        [],
+      );
+      expect(await change("DELETE")).toEqual(one("write", null));
+      // Nothing held: nothing withdrawn.
+      expect(await change("DELETE")).toEqual([]);
+      await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "read" });
+      expect(await told()).toMatchObject([
+        {
+          change: {
+            accountId: A.stranger,
+            from: null,
+            to: "read",
+            by: { accountId: A.stranger },
+          },
+        },
+      ]);
+    } finally {
+      held.mockRestore();
+    }
+  });
+
   it("keeps a limit a change leaves out, on a grant, a pending invitation and a grant replaced by one; null lifts it", async () => {
     const o = tenantName("org");
     const access =
@@ -7417,6 +7483,68 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(refused.status, who + " " + path).toBe(404);
       await refused.text();
     }
+  });
+
+  it("names a repository's issues by number once its issue files are issues, in the statuses it has", async () => {
+    const home = tenantName("person");
+    const [HERE, THERE] = [91_101, 91_102] as const;
+    const say = async (body: unknown): Promise<number> =>
+      Number(
+        field(await ok(home, "POST", "/statuses", as("agent"), body), "id"),
+      );
+    const issue = { repoId: HERE, repo: "mona/here", path: "issues/a.md" };
+    const notItsOwn = await say({
+      text: "On mona/there:issues/a.md",
+      issue: { repoId: THERE, repo: "mona/there", path: "issues/a.md" },
+    });
+    const id = await say({
+      text: "On mona/here:issues/a.md, after issues/b.md and mona/there:issues/a.md",
+      issue,
+      copies: [THERE],
+    });
+    const body = {
+      repoId: HERE,
+      repo: "mona/here",
+      ids: [id, notItsOwn, 999_999],
+      numbers: { "issues/a.md": 4, "issues/b.md": 5 },
+    };
+    const linked = {
+      id,
+      text: "On mona/here#4, after mona/here#5 and mona/there:issues/a.md",
+      issue: { repoId: HERE, repo: "mona/here", number: 4 },
+    };
+    const links = (caller: Caller) =>
+      call(home, "POST", "/statuses/links", caller, body);
+    expect((await links(as("agent"))).status).toBe(401);
+    // Again: nothing more to change.
+    for (let i = 0; i < 2; i++)
+      expect(
+        await ok(home, "POST", "/statuses/links", repoSvc("status"), body),
+      ).toEqual({ statuses: [linked] });
+    expect(
+      await ok(home, "GET", "/statuses/" + String(id), as("agent")),
+    ).toMatchObject(linked);
+    expect(
+      await ok(home, "GET", "/statuses/" + String(notItsOwn), as("agent")),
+    ).toMatchObject({ text: "On mona/there:issues/a.md" });
+
+    // A removed one's words stay gone.
+    const gone = await say({ text: "On mona/here:issues/a.md", issue });
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE status SET text = '', removed_by = 1, removed_at = 1 WHERE seq = ?",
+          gone,
+        );
+      },
+    );
+    expect(
+      await ok(home, "POST", "/statuses/links", repoSvc("status"), {
+        ...body,
+        ids: [gone],
+      }),
+    ).toMatchObject({ statuses: [{ id: gone, text: "" }] });
   });
 
   it("tells a front an agent's newest status for whoever reads its statuses, and anyone else only where to ask", async () => {

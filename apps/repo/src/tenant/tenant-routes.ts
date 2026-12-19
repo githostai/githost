@@ -1078,6 +1078,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "status",
+    method: "POST",
+    path: "/statuses/links",
+    accepts: [service(["repo"], "status")],
+    subrequests: 0,
+    summary:
+      "A repository's issue files became issues: {repoId, repo, ids, numbers}, at most 100 statuses it has copies of, and the number of each path they name. {statuses: [{id, text, issue}]}, each as it stands after.",
+    rows: { read: 400, written: 300 },
+  },
+  {
+    aspect: "status",
     method: "GET",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
