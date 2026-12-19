@@ -587,6 +587,7 @@ describe("cross-references: into the target", () => {
             number: 7,
             title: "Wire it up",
             isPull: true,
+            author: null,
             state: null,
             draft: null,
             mergedAt: null,
