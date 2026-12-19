@@ -1516,11 +1516,14 @@ describe("MergePath", () => {
           verdict: verdict.ok,
           landed,
           ranges: sql
-            .exec<{ actor: number; act: number }>(
-              "SELECT actor_id AS actor, act FROM issue_closing",
+            .exec<{ act: number }>(
+              "SELECT payload ->> '$.act' AS act FROM actor_queue WHERE type = 'issues/closes'",
             )
             .toArray()
-            .map((r) => [r.actor, ActsSql.select(sql, r.act).credential.paths]),
+            .map((r) => {
+              const by = ActsSql.select(sql, r.act);
+              return [by.accountId, by.credential.paths];
+            }),
         };
       });
     const team = [{ source: "this token", paths: ["team/"] }];

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it, test } from "node:test";
-import type { Checked } from "./live-check.ts";
-import { checkSealed, checkSignedIn, askSignIn } from "./sign-in.ts";
+import {
+  askSignIn,
+  checkSealed,
+  checkSignedIn,
+  toolAnswer,
+  type Checked,
+} from "./sign-in.ts";
 
 const pass: Checked = {
   name: "GET /api/v3/user",
@@ -14,86 +19,56 @@ const fail: Checked = {
   detail: "HTTP 401",
 };
 
-/** Asks over `answers` on a clock that moves only when it waits. */
-async function ask(forMs: number, ...answers: Checked[]) {
-  let clock = 0;
+/** Asks over `answers`, waiting for nothing. */
+async function ask(...answers: Checked[]) {
   let asked = 0;
-  const failing = await askSignIn(
-    {
-      probe: () => {
-        asked += 1;
-        return Promise.resolve(answers.shift() ?? pass);
-      },
-      say: () => undefined,
-      now: () => clock,
-      wait: (ms) => {
-        clock += ms;
-        return Promise.resolve();
-      },
+  const failing = await askSignIn({
+    probe: () => {
+      asked += 1;
+      return Promise.resolve(answers.shift() ?? pass);
     },
-    { forMs, everyMs: 10 },
-  );
+    say: () => undefined,
+    wait: () => Promise.resolve(),
+  });
   return { failing: failing?.detail, asked };
 }
 
-void test("a spent request limit counts neither way, so it can't fail a deploy", async () => {
-  const limited: Checked = {
-    name: "GET /api/v3/user",
-    ok: false,
-    detail: "HTTP 429: slow down",
-  };
-  assert.deepEqual(await ask(0, limited, fail, limited, pass), {
-    failing: undefined,
-    asked: 4,
-  });
-  assert.deepEqual(await ask(0, fail, limited, fail), {
-    failing: fail.detail,
-    asked: 3,
-  });
-  assert.deepEqual(await ask(0, ...Array.from({ length: 20 }, () => limited)), {
-    failing: undefined,
-    asked: 8,
-  });
+void test("a pass is enough, and a failure is asked once more", async () => {
+  assert.deepEqual(await ask(pass), { failing: undefined, asked: 1 });
+  assert.deepEqual(await ask(fail, pass), { failing: undefined, asked: 2 });
+  assert.deepEqual(await ask(fail, fail), { failing: "HTTP 401", asked: 2 });
 });
 
-void test("December 17's fault, every token answered 404, still fails it", async () => {
-  const gone: Checked = {
-    name: "GET /api/v3/user",
-    ok: false,
-    detail: 'HTTP 404: {"message":"Not Found"}',
-  };
-  assert.equal((await ask(0, gone, gone)).failing, gone.detail);
+void test("a spent request limit doesn't fail a deploy; December 17's 404 to every token does", async () => {
+  const limited = { ...fail, detail: "HTTP 429: slow down" };
+  const gone = { ...fail, detail: 'HTTP 404: {"message":"Not Found"}' };
+  assert.equal((await ask(limited, limited)).failing, undefined);
+  assert.equal((await ask(gone, gone)).failing, gone.detail);
 });
 
-void test("a pass right after an upload is enough", async () => {
-  assert.deepEqual(await ask(0, pass), { failing: undefined, asked: 1 });
-});
+const rpc = (result: unknown) =>
+  JSON.stringify({ jsonrpc: "2.0", id: 1, result });
 
-void test("one failure is asked again, and a pass then holds", async () => {
-  assert.deepEqual(await ask(0, fail, pass), {
-    failing: undefined,
-    asked: 2,
+void describe("toolAnswer", () => {
+  void it("takes a tool's text", () => {
+    assert.deepEqual(
+      toolAnswer(200, rpc({ content: [{ type: "text", text: "hi" }] })),
+      { ok: true, text: "hi" },
+    );
   });
-});
-
-void test("two failures in a row fail it", async () => {
-  assert.deepEqual(await ask(0, fail, fail), {
-    failing: "HTTP 401",
-    asked: 2,
-  });
-});
-
-void test("through the changeover it keeps asking, and a late pair of failures fails it", async () => {
-  assert.deepEqual(await ask(100, pass, pass, pass, fail, fail), {
-    failing: "HTTP 401",
-    asked: 5,
-  });
-});
-
-void test("failures that never come two in a row hold through the window", async () => {
-  assert.deepEqual(await ask(40, fail, pass, fail, pass, pass), {
-    failing: undefined,
-    asked: 5,
+  void it("refuses a tool's error, an RPC error and an HTTP failure", () => {
+    const tool = toolAnswer(
+      200,
+      rpc({ isError: true, content: [{ type: "text", text: "403 no" }] }),
+    );
+    assert.deepEqual(tool, { ok: false, detail: "403 no" });
+    const error = toolAnswer(
+      200,
+      JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -1 } }),
+    );
+    assert.equal(error.ok, false);
+    const http = toolAnswer(500, "internal error.");
+    assert.deepEqual(http, { ok: false, detail: "HTTP 500: internal error." });
   });
 });
 
