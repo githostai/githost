@@ -4396,7 +4396,7 @@ async function detailsOf(
 async function sessionById(
   access: Account.ContextAccess,
   id: string,
-): Promise<Session.Detail> {
+): Promise<Session.ById> {
   await requireReader(access);
   const { context } = access;
   const session =
@@ -4414,7 +4414,10 @@ async function sessionById(
     });
   const [detail] = await detailsOf(access, [session]);
   if (detail === undefined) throw noSession();
-  return withLink(access, detail, session);
+  return {
+    ...withLink(access, detail, session),
+    transcriptDeleted: TranscriptOps.deletionOf(context, id),
+  };
 }
 
 /**
