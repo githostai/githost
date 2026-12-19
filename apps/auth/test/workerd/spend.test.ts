@@ -267,7 +267,7 @@ const given = async (id: number, dollars: number): Promise<void> => {
 };
 
 /** `id` retires: its budget closes, and what that set off lands. */
-const retires = async (id: number): Promise<void> => {
+const retires = async (id: number, lands = true): Promise<void> => {
   await runInDurableObject(
     env.AccountDomain.getByName(Account.objectName({ accountId: id })),
     (instance, state) => {
@@ -283,7 +283,7 @@ const retires = async (id: number): Promise<void> => {
       instance.context = undefined;
     },
   );
-  await runs(id, "budget/land");
+  if (lands) await runs(id, "budget/land");
 };
 
 /** `id`'s budget answers 503, as an object that isn't set up does, until what it answers is called. */
@@ -1605,6 +1605,78 @@ describe("the running totals an agent sends the budget above it", () => {
     await runs(MID, "budget/land", "budget/told");
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 2e6 });
     expect(await stateOf(MID)).toMatchObject({ spent: 1e6 });
+  });
+
+  const LEAF = 1_099_511_700_004;
+
+  /** What `by` spent, in `id`'s ledger. */
+  const spentBy = async (id: number, by: number): Promise<number> =>
+    await inAgent(id, (context) =>
+      Ledger.usedBy(LedgerSql.booksOf(context), by).reduce(
+        (sum, u) => sum + u.microUsd,
+        0,
+      ),
+    );
+
+  /** `id` spends 5 from `budget`, and 3 more it can't be told of yet: that waits to be sent. */
+  const spendsUnsent = async (id: number, budget: number): Promise<void> => {
+    await spendMicros(id, 5);
+    const back = await unreached(budget);
+    await expect(spendMicros(id, 3)).rejects.toThrow();
+    // Not by itself, before the test says.
+    await inAgent(id, (context) => context.storage.deleteAlarm());
+    await back();
+  };
+
+  const shares = async (dollars: number): Promise<void> => {
+    const share = await call(
+      ACCOUNTS.agent,
+      await seal("agent"),
+      "PUT",
+      "/budget/children/" + String(MID),
+      { amount: dollars * 1e6 },
+    );
+    expect(share.status).toBe(200);
+  };
+
+  it("passes on only the rest when the budget's agent retires", async () => {
+    await world();
+    await funded(20e6);
+    await child(MID, ACCOUNTS.agent);
+    await child(LEAF, MID, [ACCOUNTS.agent]);
+    await shares(10);
+    // It learns whose budget it spends from.
+    await spendsUnsent(LEAF, MID);
+    await retires(MID);
+    await runs(LEAF, "budget/told");
+    expect(await spentBy(MID, LEAF)).toBe(5);
+    expect(await spentBy(ACCOUNTS.agent, LEAF)).toBe(3);
+  });
+
+  it("passes on only the rest when the agent is given a share of its own", async () => {
+    await world();
+    await funded(20e6);
+    await child(MID, ACCOUNTS.agent);
+    await spendsUnsent(MID, ACCOUNTS.agent);
+    await shares(10);
+    await runs(MID, "budget/told");
+    expect(await spentBy(ACCOUNTS.agent, MID)).toBe(5);
+    expect(await spentBy(MID, MID)).toBe(3);
+  });
+
+  it("adds nothing to the agent's own budget once that has closed", async () => {
+    await world();
+    await funded(20e6);
+    await child(MID, ACCOUNTS.agent);
+    await spendsUnsent(MID, ACCOUNTS.agent);
+    await shares(10);
+    // Retired, and the budget above hasn't heard: it still says to ask the agent itself.
+    await retires(MID, false);
+    await inAgent(MID, (context) => BudgetToldOps.tell(context));
+    expect(await spentBy(MID, MID)).toBe(0);
+    await runs(MID, "budget/land", "budget/told");
+    expect(await spentBy(MID, MID)).toBe(0);
+    expect(await spentBy(ACCOUNTS.agent, MID)).toBe(8);
   });
 
   it("goes on after a restore without losing or repeating any of it", async () => {

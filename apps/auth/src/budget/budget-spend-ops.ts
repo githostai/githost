@@ -119,13 +119,25 @@ async function askBudget<A extends object>(
     return { at: asked.at, answer: asked.answer };
   }
   const { open } = asked;
-  if (stands()) {
-    if (open === undefined) throw unreachable();
-    context.storage.transactionSync(() =>
-      BudgetMoneyOps.receive(context, open, Date.now()),
-    );
-  }
+  if (stands()) context.storage.transactionSync(() => landShare(context, open));
   return undefined;
+}
+
+/**
+ * This agent's own share, as the budget above says it, in the caller's transaction. One that closed as the
+ * agent retired isn't opened again: the budget above hasn't heard yet, and takes what's spent once it has.
+ */
+function landShare(
+  context: Account.Context,
+  open: Ledger.Entry | undefined,
+): void {
+  const { money, self } = LedgerSql.booksOf(context);
+  if (
+    open === undefined ||
+    money.some((e) => e.kind === "close" && e.agentId === self)
+  )
+    throw unreachable();
+  BudgetMoneyOps.receive(context, open, Date.now());
 }
 
 /** What entries cost, added up (spends are negative). */
@@ -232,6 +244,19 @@ function askBelow(
   );
 }
 
+/** The four counts alone. */
+const use4 = ({
+  microUsd,
+  uncached,
+  cached,
+  output,
+}: Budget.Use): Budget.Use => ({
+  microUsd,
+  uncached,
+  cached,
+  output,
+});
+
 /** The entry here of a running total of `agentId`'s. */
 const runEntry = (agentId: number, run: Ledger.Run): string =>
   Ledger.CLOSED + "run:" + String(agentId) + ":" + run.id;
@@ -254,7 +279,7 @@ function hadOf(
   run: Ledger.Run,
 ): Budget.Use {
   const e = LedgerSql.selectEntry(context, runEntry(agentId, run));
-  return e === undefined ? NO_USE : { ...e, microUsd: -e.microUsd };
+  return e === undefined ? NO_USE : use4({ ...e, microUsd: -e.microUsd });
 }
 
 /** `use` of a running total, as an entry: spent by `agentId`, the last of it at the total's last. */
@@ -299,7 +324,7 @@ function spendBelow(
   if (on !== undefined)
     return {
       ...on,
-      had: body.runs.map(({ id }, i) => ({ id, ...(had[i] ?? NO_USE) })),
+      had: body.runs.map(({ id }, i) => ({ ...(had[i] ?? NO_USE), id })),
     };
   const more = body.runs.flatMap((run, i) => {
     const use = beyond(run, had[i] ?? NO_USE);
@@ -495,14 +520,6 @@ function addToRuns(
   return [...runs.filter((r) => r !== was), run];
 }
 
-/** The four counts alone. */
-const use4 = ({ microUsd, uncached, cached, output }: Budget.Use) => ({
-  microUsd,
-  uncached,
-  cached,
-  output,
-});
-
 /** The totals worth keeping: those a budget hasn't taken, and the last few added to. */
 const keptRuns = (
   context: Account.Context,
@@ -575,18 +592,20 @@ const untaken = (
     .slice(0, Ledger.MAX_RUNS);
 
 /**
- * What `from` said it has of these totals is all it will have: they end there, and the rest goes to the
- * budget `to`, this agent's own when that's who to ask. As they stand now, since calls went on meanwhile.
+ * What a budget said it has of these totals is all it will have: they end there, and the rest goes to the
+ * budget `next`, or, where that's this agent's own, the one it spends from: its own may have closed
+ * meanwhile. As they stand now, since calls went on too. Answers the budget the rest went to.
  */
 function passOn(
   context: Account.Context,
   sent: readonly Ledger.Run[],
   had: readonly Budget.Had[],
-  to: number,
+  next: number,
   now: number,
-): void {
+): number {
   const self = context.entity.accountId;
-  context.storage.transactionSync(() => {
+  return context.storage.transactionSync(() => {
+    const to = next === self ? LedgerSql.from(context) : next;
     const { runs } = LedgerSql.selectCounting(context.sql, self);
     let left = runs.filter((r) => !sent.some(({ id }) => id === r.id));
     const here: Added[] = [];
@@ -601,6 +620,7 @@ function passOn(
     if (here.length > 0)
       add(context, here, BudgetOps.treeOf(context).chain, now, { runs: left });
     else LedgerSql.save(context, LedgerSql.booksOf(context), { runs: left });
+    return to;
   });
 }
 
@@ -632,14 +652,9 @@ async function sendRuns(
   // It spends from whoever took over from the one it knew, or its own share, which lands if it hadn't.
   if (!letGo && LedgerSql.from(context) === to) {
     if (next !== self) LedgerSql.setFrom(context.sql, self, next, Date.now());
-    else if (open === undefined) throw unreachable();
-    else
-      context.storage.transactionSync(() =>
-        BudgetMoneyOps.receive(context, open, Date.now()),
-      );
+    else context.storage.transactionSync(() => landShare(context, open));
   }
-  passOn(context, runs, had, next, Date.now());
-  return next;
+  return passOn(context, runs, had, next, Date.now());
 }
 
 /**
