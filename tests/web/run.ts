@@ -1541,7 +1541,14 @@ jobs:
       "/acceptance/atlas/releases/tag/nightly/2026-12-10",
       ["nightly/2026-12-10", "No release notes."],
     ],
-    ["/acceptance/atlas/releases/tag/v2.0.0", ["Atlas 2 (draft)", "Draft"]],
+    [
+      "/acceptance/atlas/releases/tag/v2.0.0",
+      [
+        "Atlas 2 (draft)",
+        "Draft",
+        "The source code archives come with the tag, made when you publish.",
+      ],
+    ],
     [
       "/acceptance/atlas/deployments",
       [
@@ -2831,6 +2838,7 @@ jobs:
   const liveJob = { job: undefined as FakeJob | undefined };
   // The runs the Actions checks and the subrequests check read. A check that needs them awaits
   // this, so it can run alone (WEB_ONLY, WEB_FOR); in a whole run they're played once.
+  let queuedRunPage = "";
   const seedCi = once(async () => {
     // main as it is now, which the dispatched runs check out: an earlier check (an issue's or a pull's,
     // when a filtered run puts it first) may have moved it since the seed read `commits`.
@@ -2899,6 +2907,17 @@ jobs:
     );
     await says(test, "", step("Run the tests", [49, 40], "failure"));
     const second = await jobHere("build", await byHand("ci.yml"));
+    // As it reads before a runner takes it up: checked below, once it's running.
+    const watcher = browser();
+    await watcher.post("/signin", {
+      name: AGENT_LOGIN("critic"),
+      token: critic.token,
+    });
+    queuedRunPage = (
+      await watcher.get(
+        `/acceptance/atlas/actions/runs/${second.github.run_id}`,
+      )
+    ).html;
     await says(second, "", {
       status: "in_progress",
       startedAt: t(5),
@@ -3021,6 +3040,13 @@ jobs:
       expect(
         r.status === 200 && r.html.includes("CI #1"),
         `status ${r.status}`,
+      );
+      // A queued run hasn't started: it says how long it's been in line, and nothing of running.
+      expect(
+        queuedRunPage.includes("<dt>Queued for</dt>") &&
+          !queuedRunPage.includes("<dt>Started</dt>") &&
+          !queuedRunPage.includes("Running for"),
+        "a queued run says it has started",
       );
       expect(!r.html.includes("Re-run"), "re-run offered to a reader");
       // It's over, so the open page doesn't ask for itself: the attribute is gone, not "false".
