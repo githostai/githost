@@ -13562,7 +13562,11 @@ describe("an agent an agent made", () => {
     expect(named(found)).toMatchObject([{ name: "desk", role: "write" }]);
     expect(
       named(await asWorker(home, "/directory/repos?limit=100", WORKER, chain)),
-    ).toMatchObject([{ name: "desk", role: "write" }]);
+    ).toMatchObject([
+      { name: "desk", role: "write" },
+      // Public, so anyone's to read.
+      { name: "kiosk", role: "read", visibility: "public" },
+    ]);
   });
 
   it("acts with its maker's role with none of its own, and follows it down and away", async () => {
