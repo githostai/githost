@@ -157,7 +157,7 @@ if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 ```
 
 `viewerCan(repo, action)` answers **repository-level** abilities. It reads `repo.permissions`
-(`{admin, maintain, push, triage, pull}`, sent by `/api/repos/:repo` and `/api/v3/repos/:o/:r`)
+(`{admin, maintain, push, triage, pull}`, sent by `/api/v3/repos/:o/:r`)
 and falls back to `repo.role` while a server doesn't send them. Actions and the permission each
 needs are the `NEEDS` map in `can.ts`; add an action there rather than testing a role in a page.
 `viewerCanPushRef` uses the ref's `viewerCanPush` (v3: `viewer_can_push`) and falls back to
@@ -184,19 +184,18 @@ The server still decides: hiding a control is a courtesy, never the check.
   any account by `orgPath(login)` when you don't know its kind: the repo header's owner and a
   bot's "Works with" do.
 - **Organizations**: `/<org>` (its repositories the viewer can read), `/orgs/<org>/people` (Members) and
-  `/orgs/<org>/teams` render on ProfileLayout with `orgTabs(org, member)`, fed by `lib/orgs.ts`
-  (`/api/v3/orgs/:org`, its members, owners via `role=admin`, and teams). Membership is private:
+  `/orgs/<org>/teams` render on ProfileLayout with `orgTabs(org, member)`, fed by
+  `lib/account/orgs.ts` (the organization, its members with their roles, and its teams). Membership is private:
   an outsider sees no Teams tab (and `/teams` is 404, as the API refuses them), and Members says
   "Members only". Members also see their own role and the base role. `/orgs` is "Your
-  organizations" (`/api/me/orgs`), in the avatar menu. `FEATURES.orgs` in `nav.ts` turns all of
+  organizations" (`myOrgs`), in the avatar menu. `FEATURES.orgs` in `nav.ts` turns all of
   this off: 404s and no links.
-- **Accounts by login** (`lib/users.ts`): `loadAccount` reads `/api/v3/users/:login` (type User,
-  Bot or Organization; a Bot's `agent_owner`) and `loadAccountRepos` its repositories, filtered
-  to the viewer. Behind `FEATURES.users`. API ids in lists are provisional: key by login, never id.
+- **Accounts by login** (`lib/account/profile.ts`): `personRead` and `agentProfile` read the account,
+  and `personRepos` its repositories, filtered to the viewer. Behind `FEATURES.users`. API ids in lists are provisional: key by login, never id.
 - **`layouts/SettingsLayout.astro`**: a side nav plus content. Repository settings
   (`repoSettingsNav`: General, Access, Branches at `/<owner>/<repo>/settings[/access\|/branches]`,
   `repoSettingsPath(repo, section?)`) and your settings (`userSettingsNav`: Profile, Tokens, Agents). `/settings` redirects to Profile.
-- **Your settings**: Profile edits your name and bio (`PATCH /api/v3/user`). Agents (`lib/agents.ts`)
+- **Your settings**: Profile edits your name and bio (`PATCH /api/v3/user`). Agents (`lib/account/agents.ts`)
   lists the agents you own; New agent (`?new=1`) creates one and goes to its tokens; Revoke… and
   Restore… go through Confirm (`level={2}` there: the page has no h2 above them). Revocation is
   sticky: a revoked agent's row says no token works and none can be made (the API answers 409)
@@ -208,8 +207,8 @@ The server still decides: hiding a control is a courtesy, never the check.
   the same for an agent you own (`/api/v3/users/:agent/tokens`); the API's refusal is a 404. `<SettingsLayout title repo={{ name, detail }}
   current="access">`. On phones the side nav becomes a scrolling row above the content.
 - **New repository** (`/new`, `newRepoPath(owner?)`, the "+" menu's first entry): owner (you,
-  or an organization you own, from `/api/v3/user/orgs`), name, private or public; `createRepo`
-  in `lib/users.ts` posts to `/user/repos` or `/orgs/:org/repos`, then 303 to the repository.
+  or an organization you own), name, private or public; `createRepository` in
+  `lib/account/new-repo.ts` makes it, then 303 to the repository.
   The API's 422 (a taken or invalid name) and 403 become a Flash on the form, with what was typed
   kept. Hidden from the administrator token, which owns nothing. No description field: the API
   takes none yet.
@@ -243,7 +242,7 @@ The server still decides: hiding a control is a courtesy, never the check.
   owner, Make owner / Make member, Remove… through Confirm; teams: create, and `?team=<slug>` opens
   one team: add or remove members (Confirm), grant it a repository of the org with a role, delete
   it (Confirm). A repository's Access lists its teams and removes a grant. The writes are in
-  `lib/orgs.ts`; the API's refusals become Flashes. Fixed cost: the org, its members (two
+  `lib/account/org-settings.ts`; the API's refusals become Flashes. Fixed cost: the org, its members (two
   calls), its teams, and the open team's members.
 - **Visibility** (General's Danger zone): "Change visibility…" → Confirm → `PATCH {visibility}`.
   Not offered for acceptance repositories, which stay private. Name, description and default
@@ -767,7 +766,9 @@ to its page list. Beyond what axe catches:
   saving again replaces theirs on purpose. `lib/projects/project-settings.ts` (`RefusedSave`) does
   both, and so does `lib/edit-conflict.ts` for an issue's or pull request's title and description,
   comments, line comments and reviews: each field carries `<field>_was`, and the object that stores
-  the text compares it in its own transaction. The second read counts toward the page's ceiling in `tests/web/budget.ts`.
+  the text compares it in its own transaction. The page says who changed it and when, from the newest
+  kept version of what clashed, in the shared `OverlapNotice`. Those reads (the text, its version, the
+  person) count toward the page's ceiling in `tests/web/budget.ts`.
 - **Landmarks and names:** one `<main>`; each `<nav>` and `role="search"` has a unique
   `aria-label`; icon-only controls carry `aria-label` with the visible meaning; decorative icons
   are `aria-hidden`.

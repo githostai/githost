@@ -222,6 +222,7 @@ async function repository(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
+        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
         unlist: async () => {},
@@ -3868,7 +3869,7 @@ describe("push hooks on a push", () => {
       reg: PushHooksSql.selectRegistration(s),
       day: PushHooksSql.selectRegistering(s, Date.now()),
     }));
-    expect(stored.reg?.registration).toEqual({
+    expect(stored.reg).toEqual({
       tree: GITHOST_TREE,
       bundle: REGISTER,
       hooks: [{ module: "register.ts", ...HOOK, work: false }],
@@ -4057,8 +4058,7 @@ describe("push hooks on a push", () => {
     );
     expect(writer).toContain('"ok":true');
     expect(
-      (await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s)))
-        ?.registration.tree,
+      (await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s)))?.tree,
     ).toBe(TREE);
     // A registration stored broken (two hooks of one name) refuses every judged update ...
     await sql(r.repoId, (s) =>
@@ -4112,7 +4112,7 @@ describe("push hooks on a push", () => {
     expect(fixed).toContain('"ok":true');
     expect(fixed).toContain("a push that changes only .githost/");
     const reg = await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s));
-    expect(reg?.registration.bundle).toBe(B);
+    expect(reg?.bundle).toBe(B);
   });
 
   it("asks for the push again when another push changed the registration while the engine held this one", async () => {
