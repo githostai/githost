@@ -99,3 +99,29 @@ void test("a one-line row has the words alone", () => {
     "Done: a.ts\none x\ntwo\ncode",
   );
 });
+
+void test("marks nested past what can be drawn leave the words as typed, and never throw", () => {
+  // 100,000 is past any stack; the others fit in one status.
+  for (const deep of [
+    `${">".repeat(100_000)} <b> a/b#1`,
+    `${">".repeat(2_900)} <b> a/b#1`,
+    `${"- ".repeat(1_400)}<b> a/b#1`,
+    `${"1. > ".repeat(550)}<b> a/b#1`,
+    `${"*".repeat(2_900)}<b> a/b#1`,
+    `${"[".repeat(2_900)}<b> a/b#1`,
+  ]) {
+    for (const html of [statusHtml(deep), statusInTwo(deep).rest]) {
+      assert.match(html, /&lt;b&gt;/);
+      assert.doesNotMatch(html, /<b>/);
+    }
+    assert.match(statusWords(deep), /a\/b#1/);
+  }
+  const typed = statusHtml(`${">".repeat(100_000)} a/b#1`);
+  assert.match(typed, /^<p>&gt;&gt;/);
+  assert.match(typed, /<a href="\/a\/b\/issues\/1">/);
+  // A few levels are drawn.
+  assert.match(
+    statusHtml("> > - a\n> >   - b"),
+    /^<blockquote><blockquote><ul>/,
+  );
+});
