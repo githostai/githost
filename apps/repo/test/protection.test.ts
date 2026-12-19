@@ -3,6 +3,7 @@
 // and PUT's body as parseRuleWrite reads it.
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
+import migration0004 from "../migrations/protection/0004-block-creations.sql";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Protection from "../src/protection/protection.ts";
 import type * as ProtectionActor from "../src/protection/protection-actor.ts";
@@ -185,7 +186,7 @@ describe("a protection rule's writes", () => {
       expect(eventTypes(access)).toEqual([]);
     }));
 
-  it("reads a rule stored before block_creations as it behaved: refusing a new branch where it asks for pull requests", () =>
+  it("gives the rules saved before block_creations what they did: refusing a new branch where they ask for pull requests", () =>
     withCollab((access) => {
       const { sql } = access.context;
       // As stored then: the rule without the field.
@@ -195,13 +196,28 @@ describe("a protection rule's writes", () => {
       store("asks/*", write);
       store("checks/*", { ...write, reviews: null });
       store("oldest/*", null);
+      // Without the key, the migrated rule's reviews: a pull request.
+      const { reviews: _, ...keyless } = write;
+      store("keyless/*", keyless);
+      store("set/*", { ...write, blockCreations: false });
+      store("broken/*", write);
+      const BROKEN = "refs/heads/broken/*";
+      sql.exec(
+        "UPDATE protection SET rule = '{oops' WHERE pattern = ?",
+        BROKEN,
+      );
+      sql.exec(migration0004);
+      // One that can't be read is left as it is, and stops nothing.
+      expect(
+        sql.exec("SELECT rule FROM protection WHERE pattern = ?", BROKEN).one()[
+          "rule"
+        ],
+      ).toBe("{oops");
       const blocks = (pattern: string) =>
         ProtectionSql.select(sql, pattern)?.rule.blockCreations;
-      expect(["asks/*", "checks/*", "oldest/*"].map(blocks)).toEqual([
-        true,
-        false,
-        true,
-      ]);
+      expect(
+        ["asks/*", "checks/*", "oldest/*", "keyless/*", "set/*"].map(blocks),
+      ).toEqual([true, false, true, true, false]);
     }));
 
   it("leaves block_creations off for a new rule, and as it is when a write doesn't name it", () =>
