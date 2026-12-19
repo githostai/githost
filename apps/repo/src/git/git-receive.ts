@@ -503,7 +503,7 @@ async function openReceive(
   const scope: GrantScope = {
     read: readPrefixes(keys, prefix),
     keys,
-    forget: PacksSql.selectForget(context.sql).filter((k) => !live.has(k)),
+    forget: PacksSql.selectForgetNow(context.sql, live, Date.now()),
   };
   const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
     purpose: "push",

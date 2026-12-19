@@ -1258,6 +1258,17 @@ describe("restore", () => {
           )
           .one().seq,
     );
+    // A hook ran here too, and auth knows what it started by that run's id.
+    const addRun = (s: SqlStorage): number =>
+      s
+        .exec<{ seq: number }>(
+          "INSERT INTO push_hook_runs (agent, ref, old, new, hook, event, outcome, ms, at) VALUES ('a', '', '', '', 'h', 'issues', 'pass', 1, 1) RETURNING seq",
+        )
+        .one().seq;
+    const ran = await sql(dst.repoId, (s) => {
+      for (let i = 0; i < 4; i++) addRun(s);
+      return addRun(s);
+    });
     // A site administrator's, so the log it leaves must name them: it replaces the repository's own.
     const done = await body<{ rows: number }>(
       await handleRepoService(
@@ -1311,6 +1322,7 @@ describe("restore", () => {
       unsent: [],
       climbs: expect.toSatisfy((n: number) => n > owed) as number,
     });
+    expect(await sql(dst.repoId, addRun)).toBeGreaterThan(ran);
     const after = await sql(dst.repoId, (s) => ({
       refs: s.exec("SELECT name, oid FROM refs").toArray(),
       watches: s.exec("SELECT account_id FROM watches").toArray(),

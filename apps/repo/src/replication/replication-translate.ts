@@ -3,6 +3,7 @@
 // It reads only this repository's rows (the repository, an issue or pull request), never a call.
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
+import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as PullsChecks from "../pulls/pulls-checks.ts";
@@ -163,11 +164,12 @@ function verdictsOf(
 const SEARCH_COMMENTS = 100;
 
 /**
- * What the Tenant's search finds words in: the body, then the comments oldest first, to
- * SEARCH_TEXT characters (never half a surrogate pair).
+ * What the Tenant's search finds words in: the body, the file an imported issue came from, so its
+ * old path still finds it, then the comments oldest first, to SEARCH_TEXT characters (never half a surrogate pair).
  */
 function searchText(sql: SqlStorage, number: number, body: string): string {
-  let text = body;
+  const path = IssuesImportSql.selectPath(sql, number);
+  let text = path === undefined ? body : body + "\n" + path;
   for (const c of IssuesSql.selectCommentBodies(sql, number, SEARCH_COMMENTS)) {
     if (text.length >= SEARCH_TEXT) break;
     text += "\n" + c;
@@ -334,11 +336,6 @@ function translate(
       // hooks read their own events, never the feed.
       if (!feedRef(event.payload["ref"])) return [];
       break;
-    // Who collaborates here is for those with a role here, and a public repository's feed is anyone's.
-    case "members.added":
-    case "members.edited":
-    case "members.removed":
-      return [];
     default:
       break;
   }

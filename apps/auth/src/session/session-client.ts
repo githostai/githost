@@ -31,6 +31,15 @@ async function stopSession(
   await Client.callAccount(access, ref, "DELETE", "/session", null);
 }
 
+/** `DELETE /session?remoteControl=off`: stop it, and its next start isn't under Remote Control either. */
+async function takeLoginBack(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  const path = "/session?remoteControl=off";
+  await Client.callAccount(access, ref, "DELETE", path, null);
+}
+
 /** `PUT /stop`: stop the agent, with a session or without; answers once its home Tenant has it. */
 async function stopAgent(
   access: Client.AccountAccess,
@@ -716,6 +725,7 @@ export {
   liftStop,
   stopAgent,
   stopSession,
+  takeLoginBack,
   setSessionGoal,
   setSessionRole,
   wakeSession,

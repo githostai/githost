@@ -49,8 +49,17 @@ export async function heldActions({
   const personId = Number(
     field(await rest("GET", "/api/v3/user", me.token), "id"),
   );
-  await rest("PUT", "/api/v3/user/claude-key", me.token, {
-    key: "sk-ant-stand-in-rows",
+  // Sealed to each level's public key, as gh seals it: GitHub's PUT takes nothing else.
+  const sealed = async (at: string, value = "made-up") => {
+    const key = await rest("GET", at + "/public-key", me.token);
+    const encrypted = sealValue(value, String(field(key, "key")));
+    if (encrypted === undefined) throw new Error(at + ": no public key");
+    return { encrypted_value: encrypted, key_id: field(key, "key_id") };
+  };
+  const ofPerson = "/api/v3/user/codespaces/secrets";
+  await rest("PUT", ofPerson + "/ANTHROPIC_API_KEY", me.token, {
+    ...(await sealed(ofPerson, "sk-ant-stand-in-rows")),
+    agents: "all",
   });
   const boxed = String(
     field(
@@ -107,20 +116,13 @@ export async function heldActions({
     }
   await takenUp("boxed");
   const heldBack = { hosts: ["example.com"] };
-  // Sealed to each level's public key, as gh seals it: GitHub's PUT takes nothing else.
-  const sealed = async (at: string) => {
-    const key = await rest("GET", at + "/public-key", me.token);
-    const encrypted = sealValue("made-up", String(field(key, "key")));
-    if (encrypted === undefined) throw new Error(at + ": no public key");
-    return { encrypted_value: encrypted, key_id: field(key, "key_id") };
-  };
   const ofRepo = `/api/v3/repos/${repo}/codespaces/secrets`;
   await rest("PUT", ofRepo + "/OF_REPO", me.token, {
     ...(await sealed(ofRepo)),
     held_back: heldBack,
   });
-  await rest("PUT", "/api/v3/user/codespaces/secrets/OF_PERSON", me.token, {
-    ...(await sealed("/api/v3/user/codespaces/secrets")),
+  await rest("PUT", ofPerson + "/OF_PERSON", me.token, {
+    ...(await sealed(ofPerson)),
     held_back: heldBack,
     agents: "all",
     selected_repository_ids: [repoId],
