@@ -782,6 +782,11 @@ void describe("sending a session's transcript", () => {
         user("STAYS, a summary", { isCompactSummary: true }),
         user("<command-name>/status</command-name> STAYS"),
         user("<local-command-stdout>Account: STAYS</local-command-stdout>"),
+        user("<local-command-stderr>STAYS</local-command-stderr>"),
+        user("<bash-input>sign-in --now</bash-input>"),
+        user(
+          "<bash-stdout>STAYS\n</bash-stdout><bash-stderr>STAYS</bash-stderr>",
+        ),
         user(
           [
             {
@@ -832,7 +837,11 @@ void describe("sending a session's transcript", () => {
     };
     const whole = new TextDecoder().decode(await w.dock.read(PATH, 0, 1 << 20));
     assert.deepEqual(page(w.githost()), page(whole));
-    assert.equal(parse(w.githost()).rows.length, 8);
+    assert.equal(parse(w.githost()).rows.length, 10);
+    assert.match(
+      JSON.stringify(page(w.githost())),
+      /"! sign-in --now".*"\(What it printed isn't shown\.\)"/,
+    );
   });
 
   void test("the person's home folder goes as ~, in a path and in a project folder's name", async () => {
@@ -861,10 +870,36 @@ void describe("sending a session's transcript", () => {
       hideHome("a -root flag, /root/x", "/root"),
       "a -root flag, ~/x",
     );
+    for (const path of ["%2FUsers%2Fada", "\\/Users\\/ada"])
+      assert.equal(hideHome(path + "/x", "/Users/ada"), "~/x");
     const win = "C:\\Users\\ada";
     assert.equal(hideHome(JSON.stringify(win + "\\x"), win), '"~\\\\x"');
     assert.equal(hideHome("/a", ""), "/a");
     assert.equal(hideHome("/home/a-b.c/x", "/home/a-b.c"), "~/x");
+  });
+
+  void test("a path that's a key has the home folder hidden, and the line is still JSON", async () => {
+    const w = world({ answer: "githost" });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const input = {
+      "/Users/ada/x": 1,
+      nested: JSON.stringify({ "/Users/ada/y": 'said "/Users/ada"' }),
+      lines: "a\n/Users/ada\\/Users/ada",
+    };
+    w.write(
+      line("assistant", {
+        message: { content: [{ type: "tool_use", id: "t", name: "T", input }] },
+      }),
+    );
+    await ship.ship(N1);
+    assert.doesNotMatch(w.githost(), /ada/);
+    const sent = JSON.parse(w.githost()) as {
+      message: { content: { input: typeof input }[] };
+    };
+    const got = sent.message.content[0]?.input;
+    assert.deepEqual(Object.keys(got ?? {}), ["~/x", "nested", "lines"]);
+    assert.deepEqual(JSON.parse(got?.nested ?? ""), { "~/y": 'said "~"' });
   });
 
   void test("githost's copy ending right after the note of a line too long to read is found again", async () => {

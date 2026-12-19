@@ -202,11 +202,19 @@ const DELIVERY = /^githost delivery ([0-9a-zA-Z_-]+):[^\n]*/;
 const GOAL = /^githost goal \S+: /;
 /** Claude Code's wrappers: reminders, slash commands' echoes, and its caveats. */
 const MACHINE =
-  /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-caveat|task-notification)>/;
+  /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/;
 
-/** Text the session was given, with Claude Code's reminders taken out. */
+/** A command its person typed there with `!`: the command is shown, what it printed is theirs. */
+const PRINTED = /(?:<(bash-stdout|bash-stderr)>[\s\S]*?<\/\1>\s*)+/g;
+const TYPED = /<bash-input>([\s\S]*?)<\/bash-input>/g;
+
+/** Text the session was given, without Claude Code's reminders and what a person's command printed. */
 const unreminded = (text: string): string =>
-  text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
+  text
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
+    .replace(PRINTED, "\n(What it printed isn't shown.)\n")
+    .replace(TYPED, (_m, command: string) => `! ${command.trim()}`)
+    .trim();
 
 /** The runner's first prompt: who started it and their words; null when it isn't one. */
 export function briefOf(

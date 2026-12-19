@@ -2486,11 +2486,17 @@ const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
  * printed, which was for the person (/status has their account), and a background task's return.
  */
 const MACHINERY =
-  /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-caveat|task-notification)>/;
+  /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/;
+
+/**
+ * What a command the person typed with `!` printed. The agent read it, but people sign in to things
+ * that way: the command goes, its output stays, and the empty tags have the page say so.
+ */
+const PRINTED = /<(bash-stdout|bash-stderr)>[\s\S]*?<\/\1>/g;
 
 /** Words the agent was given, without Claude Code's own; empty where they're all its own. */
 function toldIn(text: string): string {
-  const words = text.replace(REMINDER, "").trim();
+  const words = text.replace(REMINDER, "").replace(PRINTED, "<$1></$1>").trim();
   return MACHINERY.test(words) ? "" : words;
 }
 
@@ -2675,8 +2681,11 @@ export function hideHome(text: string, home: string): string {
   const bare = home.replace(/[/\\]+$/, "");
   if (bare.length < 2) return text;
   const end = "(?![\\p{L}\\p{N}_])";
+  // A separator may be escaped, as JSON in a string has it, or percent-encoded.
   const path = new RegExp(
-    escapeRe(bare).replaceAll("\\\\", "\\\\{1,2}") + end,
+    escapeRe(bare)
+      .replaceAll("\\\\", "(?:\\\\+|%5c)")
+      .replaceAll("/", "(?:\\\\*/|%2f)") + end,
     "giu",
   );
   const out = text.replace(path, "~");
@@ -3313,12 +3322,8 @@ export class Shipper {
           .decode(bytes.subarray(0, whole))
           .split("\n")
           .flatMap((l) => conversation(parsedLine(l)) ?? [])
-          .map(
-            (l) =>
-              JSON.stringify(l, (_key, v: unknown) =>
-                typeof v === "string" ? hideHome(v, home) : v,
-              ) + "\n",
-          )
+          // The line as written, so a path that's a key is hidden too.
+          .map((l) => hideHome(JSON.stringify(l), home) + "\n")
           .join("");
         const text = await scrub(going, (t) => this.dock.redact(t));
         if (byteLength(text) <= PIECE_BYTES) return { text, read: whole };
