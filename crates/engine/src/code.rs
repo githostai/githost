@@ -785,21 +785,21 @@ pub(crate) struct DiffHl {
     wait: std::time::Duration,
     /// The response went before its highlighting was done: the next one has more (`say_late`).
     late: bool,
-    /// The threads it may highlight on, shared with every other response.
-    slots: std::sync::Arc<HlSlots>,
+    /// Where its blobs wait to be highlighted, with every other response's.
+    line: std::sync::Arc<HlLine>,
 }
 
 const HL_BUDGET: usize = 512 * 1024;
 
 impl DiffHl {
     pub(crate) fn new(cfg: &Cfg) -> Self {
-        static SLOTS: std::sync::OnceLock<std::sync::Arc<HlSlots>> = std::sync::OnceLock::new();
-        let slots = SLOTS.get_or_init(|| HlSlots::new(std::thread::available_parallelism().map_or(1, |p| p.get()))).clone();
-        DiffHl::at(cfg.data.join("cache").join("hl-tokens"), HL_BUDGET, HL_WAIT, slots)
+        static LINE: std::sync::OnceLock<std::sync::Arc<HlLine>> = std::sync::OnceLock::new();
+        let line = LINE.get_or_init(|| HlLine::new(std::thread::available_parallelism().map_or(1, |p| p.get()))).clone();
+        DiffHl::at(cfg.data.join("cache").join("hl-tokens"), HL_BUDGET, HL_WAIT, line)
     }
 
-    fn at(cache: PathBuf, budget: usize, wait: std::time::Duration, slots: std::sync::Arc<HlSlots>) -> Self {
-        DiffHl { cache, budget, wait, late: false, slots }
+    fn at(cache: PathBuf, budget: usize, wait: std::time::Duration, line: std::sync::Arc<HlLine>) -> Self {
+        DiffHl { cache, budget, wait, late: false, line }
     }
 
     /// Say in an answer that its highlighting wasn't done in time: `hlLate`. The Repo DO keeps a
@@ -826,13 +826,12 @@ impl DiffHl {
     /// Highlight the blobs of `changes` (in order, within the budget) that aren't cached yet, behind
     /// the response, which waits for them at most `wait`; from then on its files read only the cache.
     /// Highlighting is slow (syntect, about 100 KB/s of one core) and the page is what a reader is
-    /// waiting for, so it never runs in the response: what isn't done by then goes on into the cache,
-    /// and where every slot is taken nothing starts. Either way the answer says it's late
-    /// (`say_late`), isn't kept, and a later view has the colors. Highlighting in the response when
-    /// the slots were taken made commits on githost.ai's one-core engine miss the 40 s deadline
-    /// (githost/program#485).
+    /// waiting for, so it never runs in the response: done there, it made commits on a one-core
+    /// engine miss the 40 s deadline (githost/program#485). What isn't done by then goes on into the
+    /// cache, in its turn (HlLine); the answer says it's late (`say_late`), isn't kept, and a later
+    /// view has the colors.
     pub(crate) fn prewarm(&mut self, g: &gix::Repository, changes: &[&api::Changed]) {
-        let mut todo = std::collections::VecDeque::new();
+        let mut jobs = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for c in changes {
             for (path, (id, mode)) in [(c.from.as_deref().unwrap_or(&c.path), &c.old), (c.path.as_str(), &c.new)] {
@@ -840,53 +839,29 @@ impl DiffHl {
                     continue;
                 }
                 let size = g.find_header(*id).map_or(usize::MAX, |h| usize::try_from(h.size()).unwrap_or(usize::MAX));
-                if size == 0 || size > highlight::MAX_BYTES || size > self.budget {
+                if size == 0 || size > highlight::MAX_BYTES {
+                    continue;
+                }
+                // Past the budget: the next view's.
+                if size > self.budget {
+                    self.late = true;
                     continue;
                 }
                 let Ok(data) = api::blob_data(g, id, *mode) else { continue };
                 self.budget -= size;
-                todo.push_back((path.to_owned(), *id, data));
+                jobs.push(HlJob { cache: self.cache.clone(), path: path.to_owned(), id: *id, data });
             }
         }
-        if todo.is_empty() {
-            return;
-        }
-        let n = todo.len();
-        let workers = self.slots.take(HL_THREADS.min(n));
         self.budget = 0;
-        if workers.is_empty() {
-            self.late = true;
+        if jobs.is_empty() {
             return;
         }
-        let todo = std::sync::Arc::new(std::sync::Mutex::new(todo));
-        let (done, finished) = std::sync::mpsc::channel::<()>();
-        for slot in workers {
-            let (todo, done, cache) = (todo.clone(), done.clone(), self.cache.clone());
-            std::thread::spawn(move || {
-                // Given back however the thread ends: a highlight that panics on odd input would
-                // otherwise hold it for the process's life.
-                let _slot = slot;
-                // Every page, push and fetch goes before it.
-                super::search::lower_thread_priority();
-                loop {
-                    let next = todo.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
-                    let Some((path, id, data)) = next else { break };
-                    hl_store(&cache, &path, &id, &data);
-                    // Past HL_WAIT the response has gone and nobody hears this; the rest still
-                    // goes into the cache.
-                    done.send(()).ok();
-                }
-            });
-        }
-        drop(done);
-        let deadline = std::time::Instant::now() + self.wait;
-        for _ in 0..n {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            if finished.recv_timeout(left).is_err() {
-                eprintln!("code hl: {n} blobs to highlight, not all within {:?}: the rest go on into the cache", self.wait);
-                self.late = true;
-                return;
-            }
+        let files: Vec<PathBuf> = jobs.iter().map(HlJob::file).collect();
+        self.line.join(jobs);
+        self.line.wait(&files, self.wait);
+        if !files.iter().all(|f| f.exists()) {
+            eprintln!("code hl: {} blobs to highlight, not all within {:?}: the rest go on into the cache", files.len(), self.wait);
+            self.late = true;
         }
     }
 
@@ -911,35 +886,99 @@ impl DiffHl {
     }
 }
 
-/// Blobs highlighted at once for one response (`DiffHl::prewarm`).
-const HL_THREADS: usize = 4;
-/// The threads highlighting at once across the engine, for every response: at most one a core, since
-/// more finish nothing sooner, and each keeps a blob and its tokens in memory.
-struct HlSlots {
-    free: std::sync::atomic::AtomicUsize,
+/// A blob to highlight, of the cache its tokens go into.
+struct HlJob {
+    cache: PathBuf,
+    path: String,
+    id: ObjectId,
+    data: Vec<u8>,
 }
 
-impl HlSlots {
+impl HlJob {
+    fn file(&self) -> PathBuf {
+        hl_file(&self.cache, &self.path, &self.id)
+    }
+}
+
+/// The most bytes of blobs that wait to be highlighted (HlLine): past it the oldest go, and a later
+/// view of their page asks again. A minute or two of one core's work.
+const HL_WAITING: usize = 8 * 1024 * 1024;
+
+/// The blobs waiting to be highlighted, across the engine: the newest page's first, as it's the one
+/// somebody is looking at, and its smallest first, so as many files as can be have colors soonest.
+/// They're highlighted on at most one thread a core, since more finish nothing sooner.
+struct HlLine {
+    most: usize,
+    state: std::sync::Mutex<HlWaiting>,
+    /// A blob was highlighted.
+    done: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct HlWaiting {
+    jobs: std::collections::VecDeque<HlJob>,
+    /// Being highlighted, by where its tokens go.
+    doing: std::collections::HashSet<PathBuf>,
+    threads: usize,
+}
+
+impl HlLine {
     fn new(most: usize) -> std::sync::Arc<Self> {
-        std::sync::Arc::new(HlSlots { free: most.into() })
+        std::sync::Arc::new(HlLine { most, state: std::sync::Mutex::default(), done: std::sync::Condvar::new() })
     }
 
-    /// Up to `n` of them, as many as are free.
-    fn take(self: &std::sync::Arc<Self>, n: usize) -> Vec<HlSlot> {
-        use std::sync::atomic::Ordering::{AcqRel, Acquire};
-        let free = self.free.fetch_update(AcqRel, Acquire, |f| Some(f - n.min(f))).unwrap_or(0);
-        (0..n.min(free)).map(|_| HlSlot(self.clone())).collect()
+    fn state(&self) -> std::sync::MutexGuard<'_, HlWaiting> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Put a page's blobs at the front, those that wait already moved up, and start the threads.
+    fn join(self: &std::sync::Arc<Self>, mut jobs: Vec<HlJob>) {
+        jobs.sort_by_key(|j| j.data.len());
+        let files: std::collections::HashSet<PathBuf> = jobs.iter().map(HlJob::file).collect();
+        let mut s = self.state();
+        s.jobs.retain(|j| !files.contains(&j.file()));
+        for j in jobs.into_iter().rev() {
+            if !s.doing.contains(&j.file()) {
+                s.jobs.push_front(j);
+            }
+        }
+        let mut bytes = 0;
+        let kept = s.jobs.iter().take_while(|j| { bytes += j.data.len(); bytes <= HL_WAITING }).count();
+        s.jobs.truncate(kept);
+        while s.threads < self.most.min(s.jobs.len()) {
+            s.threads += 1;
+            let line = self.clone();
+            std::thread::spawn(move || line.work());
+        }
+    }
+
+    /// Highlight what waits, in order, until nothing does.
+    fn work(&self) {
+        // Every page, push and fetch goes before it.
+        super::search::lower_thread_priority();
+        loop {
+            let mut s = self.state();
+            let Some(j) = s.jobs.pop_front() else {
+                s.threads -= 1;
+                return;
+            };
+            let file = j.file();
+            s.doing.insert(file.clone());
+            drop(s);
+            // One that panics on odd input would otherwise take its thread's place for the process's life.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hl_store(&j.cache, &j.path, &j.id, &j.data)));
+            self.state().doing.remove(&file);
+            self.done.notify_all();
+        }
+    }
+
+    /// Wait until none of `files` waits or is being highlighted, at most `most`.
+    fn wait(&self, files: &[PathBuf], most: std::time::Duration) {
+        let waits = |s: &mut HlWaiting| files.iter().any(|f| s.doing.contains(f)) || s.jobs.iter().any(|j| files.contains(&j.file()));
+        drop(self.done.wait_timeout_while(self.state(), most, waits));
     }
 }
 
-/// One of HlSlots, given back when it's dropped.
-struct HlSlot(std::sync::Arc<HlSlots>);
-
-impl Drop for HlSlot {
-    fn drop(&mut self) {
-        self.0.free.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    }
-}
 /// How long a response waits for its highlighting (`DiffHl::prewarm`).
 const HL_WAIT: std::time::Duration = std::time::Duration::from_millis(1_000);
 
@@ -2289,14 +2328,14 @@ mod tests {
         // Without hl: no tokens. With it: the changed lines carry tokens that spell them.
         let plain = api::diff_trees(&g, Some(tree(a)), tree(b), None).unwrap();
         assert!(plain[0].get("hl").is_none());
-        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, HL_WAIT, HlSlots::new(1));
+        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, HL_WAIT, HlLine::new(1));
         let files = api::diff_trees(&g, Some(tree(a)), tree(b), Some(&mut hl)).unwrap();
         let lines = files[0]["hl"].as_array().expect("hl");
         let added = files[0]["patch"].as_str().unwrap().split('\n').position(|l| l.starts_with('+')).unwrap();
         let spelled: String = lines[added].as_array().unwrap().iter().filter_map(|t| t[1].as_str()).collect();
         assert_eq!(spelled, "    let x = 2;");
         // A spent budget highlights nothing new (cached blobs stay free): a fresh cache, no hl.
-        let mut spent = DiffHl::at(cache.join("other"), 0, HL_WAIT, HlSlots::new(1));
+        let mut spent = DiffHl::at(cache.join("other"), 0, HL_WAIT, HlLine::new(1));
         let files = api::diff_trees(&g, Some(tree(a)), tree(b), Some(&mut spent)).unwrap();
         assert!(files[0].get("hl").is_none());
         let _ = std::fs::remove_dir_all(&cache);
@@ -2314,32 +2353,61 @@ mod tests {
         let tree = |c: ObjectId| g.find_commit(c).unwrap().tree_id().unwrap().detach();
         let cache = std::env::temp_dir().join(format!("githost-diff-hl-late-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
-        let slots = HlSlots::new(1);
+        let line = HlLine::new(1);
         let view = |wait: std::time::Duration| {
-            let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, wait, slots.clone());
+            let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, wait, line.clone());
             let mut v = changed_files(&g, Some(tree(a)), tree(b), None, Whitespace::Shown, Some(&mut hl)).unwrap();
             DiffHl::say_late(Some(&hl), &mut v);
             v
         };
-        // Every slot taken: plain, said to be late, and nothing highlighted, in the response or behind it.
-        let taken = slots.take(1);
-        let busy = view(std::time::Duration::from_secs(60));
-        assert_eq!((&busy["hlLate"], busy["files"][0].get("hl")), (&json!(true), None));
-        assert!(busy["files"][0]["patch"].is_string());
-        assert!(!cache.exists());
-        drop(taken);
-        // A slot free again: the next view starts it.
+        // The thread is another page's: this one goes plain, and its blobs wait their turn.
+        line.state().threads = 1;
         let first = view(std::time::Duration::ZERO);
-        assert_eq!(first["hlLate"], true);
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while std::fs::read_dir(&cache).map_or(0, |d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()) < 2 {
-            assert!(std::time::Instant::now() < until, "never highlighted behind the response");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        assert_eq!((&first["hlLate"], first["files"][0].get("hl")), (&json!(true), None));
+        assert!(first["files"][0]["patch"].is_string());
+        assert!(!cache.exists());
+        assert_eq!(line.state().jobs.len(), 2);
+        // Viewed again, they wait once.
+        view(std::time::Duration::ZERO);
+        assert_eq!(line.state().jobs.len(), 2);
+        // The thread comes to them, with nobody looking, and the next view has the colors.
+        line.work();
+        assert!(line.state().jobs.is_empty() && line.state().doing.is_empty());
         let next = view(std::time::Duration::ZERO);
         assert!(next.get("hlLate").is_none());
         assert!(next["files"][0]["hl"].is_array());
         let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    /// The newest page's blobs go first, its smallest first, and past what may wait the oldest go.
+    #[test]
+    fn blobs_wait_to_be_highlighted_newest_page_first() {
+        let line = HlLine::new(0);
+        let job = |n: u8, size: usize| HlJob { cache: PathBuf::from("c"), path: "a.rs".into(), id: ObjectId::from_bytes_or_panic(&[n; 20]), data: vec![b'x'; size] };
+        let waiting = || line.state().jobs.iter().map(|j| j.id.as_bytes()[0]).collect::<Vec<_>>();
+        line.join(vec![job(1, 30), job(2, 10)]);
+        line.join(vec![job(3, 20), job(4, 5)]);
+        assert_eq!(waiting(), [4, 3, 2, 1]);
+        // A page viewed again goes to the front; one being highlighted isn't queued twice.
+        line.state().doing.insert(job(2, 10).file());
+        line.join(vec![job(1, 30), job(2, 10)]);
+        assert_eq!(waiting(), [1, 4, 3]);
+        line.join(vec![job(5, HL_WAITING - 30)]);
+        assert_eq!(waiting(), [5, 1]);
+    }
+
+    /// What a view's budget leaves out is the next view's: the answer isn't kept without it.
+    #[test]
+    fn blobs_past_the_budget_are_said_to_be_late() {
+        let r = crate::merge::tests::Repo::new("diff-hl-budget");
+        let a = r.commit("a.rs", "fn a() {}\n", "one");
+        let b = r.commit("a.rs", "fn b() {}\n", "two");
+        let g = r.open();
+        let tree = |c: ObjectId| g.find_commit(c).unwrap().tree_id().unwrap().detach();
+        let mut hl = DiffHl::at(std::env::temp_dir().join("githost-diff-hl-budget"), 0, HL_WAIT, HlLine::new(1));
+        let mut v = changed_files(&g, Some(tree(a)), tree(b), None, Whitespace::Shown, Some(&mut hl)).unwrap();
+        DiffHl::say_late(Some(&hl), &mut v);
+        assert_eq!(v["hlLate"], true);
     }
 
     #[test]
@@ -2540,7 +2608,7 @@ mod tests {
         let tree = |c: ObjectId| g.find_commit(c).unwrap().tree_id().unwrap().detach();
         let cache = std::env::temp_dir().join(format!("githost-diff-budget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
-        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, HL_WAIT, HlSlots::new(1));
+        let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, HL_WAIT, HlLine::new(1));
         let f = changed_files(&g, Some(tree(a)), tree(b), None, Whitespace::Shown, Some(&mut hl)).unwrap();
         let files = f["files"].as_array().unwrap();
         assert_eq!((files.len(), &f["totalFiles"], &f["truncated"]), (64, &json!(64), &json!(false)));
