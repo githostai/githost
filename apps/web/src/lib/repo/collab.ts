@@ -415,7 +415,8 @@ export interface IssueRow {
   readonly assignees: readonly string[];
   readonly labels: readonly string[];
   readonly author: Opener;
-  readonly created: string;
+  /** When it was opened; null where githost doesn't know. */
+  readonly created: string | null;
   readonly comments: number;
   /** Whether an open issue blocks it, while it's open. */
   readonly blocked: boolean;

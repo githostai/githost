@@ -186,7 +186,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
           <Fragment slot="labels">{i.labels.map((l) => <IssueLabel label={labelNamed(l)} href={at({ label: l })} />)}</Fragment>
           <Fragment slot="meta">
             {/* One phrase, so on a phone it wraps between words and the number never sits on a line alone. */}
-            <span>#{i.number}{i.blocked && <> · <Blocked /></>} · opened <Time at={ms(i.created)} /> by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind} size={16} /> : i.author.name}</span>
+            <span>#{i.number}{i.blocked && <> · <Blocked /></>} · opened{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind} size={16} /> : i.author.name}</span>
           </Fragment>
           {i.assignees.length > 0 || i.comments > 0 ? (
             <Fragment slot="side">
