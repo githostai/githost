@@ -149,8 +149,8 @@ repository (422 otherwise); at most 10.
 {"total_count", "+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes"}}`.
 
 Bodies are Markdown. `Accept: application/vnd.github.html+json` (or `full+json`) on this read, on
-the comments list and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site
-renders it.
+the comments list, on one comment (`GET …/issues/comments/:id`, a database comment or an issue
+file's) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
 
 #### `PATCH /api/v3/repos/:owner/:repo/issues/:number`
 
@@ -220,6 +220,9 @@ The issue's events: `{"id", "actor", "event", "created_at", "commit_id", …}` w
 `assignee`, `requested_reviewer`, `rename`, `milestone` or `state_reason` where they apply.
 `assignee` and `requested_reviewer` are user objects whose `type` is `Bot` for agents. A merged
 pull request shows a `merged` event (with the merge `commit_id`) immediately before its `closed`.
+A push to a pull request's head is `head_ref_pushed`, or `head_ref_force_pushed` when it replaced
+commits, its `commit_id` the new head. The first is githost's own: where GitHub's timeline has a
+`committed` for each commit, this says each push, and `GET …/pulls/:number/commits` lists the commits.
 
 **References.** `#n` or `owner/repo#n` in an issue's or pull request's body (when opened or
 edited) or in a comment on its conversation adds a `cross-referenced` event to issue or pull request
@@ -244,7 +247,7 @@ default branch (merged there, or into a branch that later is), and so do they in
 request's own commits, even when it's squashed so those commits never reach the branch themselves. Of a squashed pull
 request's own commits, only the first 5,000 are read; past that, the rest close nothing. Either way
 the `closed` event carries the merge `commit_id` and `"pull_request": {"number", "url"}`, and
-is attributed to whoever merged it. A rebase merge lands the pull request's commits on the
+is attributed to whoever merged it. A rebase merge puts the pull request's commits on the
 branch, and each closes what it names as a pushed commit does, with its own `commit_id`. Pull requests are never closed this way. A push's commits
 are read whole, 100 at a time on collab's queue consumer, so every one is seen however many a push
 brings (a page takes about a second). A message is read to 65,536 characters, as a body is.
@@ -284,13 +287,13 @@ earlier approvals (**re-review on push**).
 #### `GET /api/v3/repos/{owner}/{repo}/commits/{commit_sha}/pulls`
 
 GitHub's "List pull requests associated with a commit": an array of pull requests, in the shape
-`GET …/pulls` lists them, newest first, at most 100. It lists the pull requests that landed as this
+`GET …/pulls` lists them, newest first, at most 100. It lists the pull requests that merged as this
 commit (their `merge_commit_sha`: the merge commit, the squash commit, or the tip a rebase left on
 the base) and the open ones whose head it is. `commit_sha` is a full commit id, in lower case, or a
 branch name, which stands for the branch's tip; an unknown branch is a `422` (`No commit found for
-SHA: …`), and a commit no pull request landed as or opened from is `[]`. Unlike GitHub, the other
+SHA: …`), and a commit no pull request merged as or opened from is `[]`. Unlike GitHub, the other
 commits a merged pull request brought in (a merge's branch commits, a rebase's earlier ones) don't
-name it: only the commit it landed as does. One Repo DO read (`pulls:read`).
+name it: only the commit it merged as does. One Repo DO read (`pulls:read`).
 
 #### `POST /api/v3/repos/:owner/:repo/pulls`
 
@@ -303,18 +306,38 @@ so a push to it moves every one's head: opening or reopening one more is `422`.
 names that owner's fork of the same name. `"head_repo": "<owner>/<name>"` names any fork in
 this repository's fork network. You need read access to the fork (`422` if it doesn't exist,
 you can't read it, it isn't in the network, or it lacks the branch). The fork's commits are
-copied into this repository when the pull request opens (the engine's adopt, one call), so
-`refs/pull/<n>/head`, diffs, reviews and the merge all work here alone, and this repository
-never depends on the fork's storage. The response's `head` has `"label": "<owner>:<branch>"`,
+copied into this repository soon after the pull request opens (or, for one opened before githost made these copies, after it's next read), and after each push it follows, so
+`refs/pull/<n>/head`, diffs, reviews and the merge go on working here if the fork is deleted, its
+branch is, or the author loses access to it. Until a copy is made, the commits are read from the
+fork. A push to the fork never waits for the copy. The response's `head_copy` is
+`{"sha", "missing"}`: the last head copied here (`null` before the first), and why the present one
+can't be, or `null`:
+
+- `too_large`: the pull request's copies would pass 100 MB in all;
+- `repo_limit`: the author couldn't write to this repository when they opened the pull request, and it
+  already holds 100 MB of such copies, the most it takes;
+- `unreadable`: the author can't read the fork any longer;
+- `gone`: the fork no longer has the commits;
+- `failed`: they couldn't be copied.
+
+With one of these the pull request works only while its fork is there. The next push, or reopening
+the pull request, tries again. When the fork is deleted, a head not copied yet is copied then, within
+the same limits; where the owner's plan is full, it's tried again each day for 90 days. One that can't be is gone with its fork: `missing` says why, and the pull request keeps
+its conversation. Its files and commits (`…/pulls/<n>/files`, `…/commits`) answer `409` saying so, and its
+merge is blocked by `head_gone`. Restoring the fork within 90 days brings the commits back, and the pull request
+follows the fork again. A head in this repository has no `head_copy`. If a private
+repository is made public, the commits copied from its forks' pull requests are public with it.
+
+The response's `head` has `"label": "<owner>:<branch>"`,
 `"user"` the fork's owner, and `"repo": {"full_name", "fork": true, …}`, and so does the
 `pull_request` event payload (`head.repo`). A push to the fork's branch re-syncs the pull
 request within seconds: the fork's `push` event names the branch's pull requests
 (`outgoing_pulls`, at most 3), platform's events router hands it to collab's queue, the new
-commits are adopted, and the pull request gets a new revision attributed to the pusher
+commits are copied here, and the pull request gets a new revision attributed to the pusher
 (`pull_request.synchronize`).
 Approvals of the old head are dismissed. A closed or merged pull request no longer follows its
 fork. Suggestions can't be applied to a fork's branch from here (`422`): apply them in the fork.
-Deleting the fork leaves its open pull requests here with their head (`refs/pull/<n>/head`,
+Deleting the fork leaves its open pull requests here with their head when it was copied (`refs/pull/<n>/head`,
 diffs and the merge still work) and `"head": {"repo": null, …}`, GitHub's "unknown
 repository", with a `head_ref_deleted` timeline event attributed to whoever deleted it; a
 repository made later under the fork's name is not their head (repositories are compared by id,
@@ -416,6 +439,22 @@ nothing was skipped) is `{"pattern", "skipped": [{"rule", "reason"}], "checks": 
 passed at the head. The same `bypass` is on the pull request's `merged` event (issue events and
 the timeline), shown on its page, and written to the repository's audit log with the merger.
 
+#### `PUT /api/v3/repos/:owner/:repo/pulls/:number/update-branch`
+
+`{"expected_head_sha"?, "update_method"?: "merge"|"rebase"}` → `202 {"message", "url"}`: the base's
+latest commits brought into the head branch, by a merge commit whose author is the caller, or with
+`rebase` by replaying the head's commits on the base. `update_method` is ours: GitHub takes it only
+in GraphQL (`updatePullRequestBranch`, which `gh pr update-branch` sends, is served too). The branch
+has moved when this answers.
+
+It is judged as the caller's push to the head branch would be: write access to it, its protection
+rule (a rebase is a force push; linear history takes no merge commit), push hooks and push
+protection. A caller limited to some paths may update a pull request whose whole change is inside
+them. The new commit's workflow runs get no secrets that whoever pushed the head couldn't give them,
+nor whoever pushed the base when it isn't the default branch. 422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
+conflict, and when the pull request is closed; 409 when the branch moved meanwhile. Not served yet:
+a head branch in a fork (422), which is updated in the fork.
+
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/pulls/:number/auto-merge`
 
 GitHub enables auto-merge only through GraphQL (`enablePullRequestAutoMerge`); here it's REST.
@@ -480,7 +519,7 @@ anyone who may merge can do this.
   (`isMergeQueueEnabled`) and `merge_queue_entry`, which is `{pull_number, position, state, enqueued_at, enqueuer, jump,
   base_ref, head_sha, merge_group: {head_sha, head_ref, base_sha} | null, checks}` or null. A
   list's rows have only `{pull_number, position, state, enqueued_at, base_ref, head_sha}`, and say
-  QUEUED until the group lands (LOCKED) or fails (UNMERGEABLE).
+  QUEUED until the group merges (LOCKED) or fails (UNMERGEABLE).
 - `checks` is the group head's required checks: `{state: success|failure|pending, contexts:
   [{name, state: success|failure|pending|reported}]}`, or null before the group is built. `pending`
   includes a check nothing has reported yet. `reported` is one the rule wants from githost's own
@@ -501,16 +540,22 @@ anyone who may merge can do this.
   `refs/heads/gh-readonly-queue/<branch>/pr-<n>-<head sha>` and is announced as `merge_group`
   `checks_requested`:
   `{"merge_group": {"head_sha", "head_ref", "base_sha", "base_ref", "head_commit"}}`.
-- **Landing.** Once the rule's required checks pass at the group's `head_sha` and every entry
-  ahead has landed, the branch fast-forwards to the group. The pull request is merged by its
+- **Merging.** Once the rule's required checks pass at the group's `head_sha` and every entry
+  ahead has merged, the branch fast-forwards to the group. The pull request is merged by its
   enqueuer, `merge_commit_sha` is the group's head, and `merge_group` `destroyed`
   `{"reason": "merged"}` follows.
 - **A failing entry.** It leaves when one of these happens:
   - a required check fails at its group (`CI_FAILURE`);
-  - the checks don't finish within `check_response_timeout_minutes` (`CI_TIMEOUT`);
+  - the checks don't finish within `check_response_timeout_minutes` (`CI_TIMEOUT`). The time
+    runs from when githost's runner picks up the group's jobs, not while they wait for one of the
+    payer's places or for their concurrency group: nobody leaves the queue for waiting on a
+    runner, and the queue page says it's waiting;
   - its group conflicts (`MERGE_CONFLICT`).
 
-  The groups behind it are destroyed (`invalidated`) and rebuilt without it.
+  The groups behind it are destroyed (`invalidated`) and rebuilt without it. A group holds every
+  entry ahead of it, so while the group ahead is undecided a failed check may be that entry's
+  fault: the failed one waits, `UNMERGEABLE`, and leaves only once the group ahead passes. If the
+  group ahead fails instead, that entry leaves and this one is rebuilt without it.
 
 - **Other removals.**
   - **A new head** removes the entry; auto-merge stays on, so the new head enters when it's ready.
@@ -519,7 +564,7 @@ anyone who may merge can do this.
 - **Events.** Each entry and removal is a `pull_request` event (`enqueued`, and `dequeued` with
   GitHub's `reason`). The timeline gets `added_to_merge_queue` and
   `removed_from_merge_queue` (`reason`, GitHub's, and `detail`). A pull request an agent entered leaves
-  once the agent is stopped, as `MANUAL` with no actor: when its group is next built or lands, or when the
+  once the agent is stopped, as `MANUAL` with no actor: when its group is next built or merges, or when the
   pull request or the queue is next read.
 
 **Who owns the temporary refs.** They are the queue's alone: pushes to them are refused
@@ -531,7 +576,7 @@ provenance (`pushed_by` the enqueuer), as a direct merge records the merger's. A
 its enabler's owner the same way, for the merge it makes later. A
 repository without a queue has none of this.
 
-**Not yet.** `grouping_strategy` `HEADGREEN` is refused (422): every entry lands on its own
+**Not yet.** `grouping_strategy` `HEADGREEN` is refused (422): every entry merges on its own
 group's checks, which is `ALLGREEN`. `min_entries_to_merge` only
 holds the first build until that many entries wait (or the wait runs out). Estimated times are
 null.
@@ -640,14 +685,16 @@ Reactions: `…/pulls/comments/:id/reactions` as for issue comments.
 
 #### `GET|POST|DELETE /api/v3/repos/:owner/:repo/pulls/:number/requested_reviewers`
 
-`{"reviewers": [login]}` (triage) → pull. GET → `{"users", "teams": []}`. Submitting a
+`{"reviewers": [login]}` (triage) → pull. Anyone given a role in the repository can be asked, read
+included; on a public repository, someone with no role is a 422. GET → `{"users", "teams": []}`. Submitting a
 review removes the reviewer from the list.
 
 #### Code owners
 
 The base branch's `.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS` (the first found, at
 most 3 MB), in GitHub's syntax: `pattern @login|@org/team…`, the last matching line deciding
-each path; email owners and `!`/`[…]` patterns are ignored. The engine reads it at the base's
+each path; email owners and `!`/`[…]` patterns are ignored. A team's maintainers decide who is on it,
+so naming a team here trusts them too. The engine reads it at the base's
 tip and every path the pull request changes (from the merge base), on the mergeability check
 it already runs (only when they aren't known yet for the head and the base's tip, or the base's
 rule requires code-owner reviews), and returns the distinct owner sets: `GET …/pulls/:number` has

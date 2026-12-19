@@ -1,7 +1,7 @@
 // "What starts agents here", worked out from the registration's hooks and the Repo's rule spend
 // (githost#114, program #393 journey 7): one line per rule, each saying what the agents it started
 // have spent, counting only agents whose budget the viewer may read (as "Spent on this" does,
-// standing/spent.ts). Pure, so the rule rev-auth checks (a row counts only when its own owner named
+// spend/spent.ts). Pure, so the rule rev-auth checks (a row counts only when its own owner named
 // its agent) is tested without a Worker. The reads are ./rules-here.ts.
 
 import type { Listing } from "@githost/repo/pushhooks";
@@ -62,6 +62,8 @@ export function startingHooks(
 /** What the viewer may see the agents one rule started have spent. */
 export interface RuleSpent {
   readonly microUsd: number;
+  /** Of it, what was spent in the last 7 days. */
+  readonly weekMicroUsd: number;
   /** The agents it started that spent, of those shown. */
   readonly agents: number;
   /** When one last spent. Null with nothing shown. */
@@ -84,6 +86,7 @@ export interface RuleLine {
 
 const NONE: RuleSpent = {
   microUsd: 0,
+  weekMicroUsd: 0,
   agents: 0,
   lastAt: null,
   withheld: false,
@@ -132,6 +135,7 @@ export function rulesShown(
       microUsd: shown.reduce((n, r) => n + r.microUsd, 0),
       agents: new Set(shown.map((r) => r.agentId)).size,
       lastAt: shown.length === 0 ? null : Math.max(...shown.map((r) => r.at)),
+      weekMicroUsd: shown.reduce((n, r) => n + r.weekMicroUsd, 0),
       withheld: more || at.hidden > 0,
     };
   };

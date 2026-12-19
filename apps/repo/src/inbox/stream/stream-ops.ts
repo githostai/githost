@@ -9,6 +9,7 @@ import * as DecisionsSql from "../decisions/decisions-sql.ts";
 import { decisionEntryOf, deliveryOf, onceOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import * as Stream from "./stream.ts";
 import * as StreamSql from "./stream-sql.ts";
@@ -18,6 +19,14 @@ type Applied =
   | { readonly kind: "delivery"; readonly delivery: Inbox.Delivery }
   | { readonly kind: "watch-put"; readonly watch: Inbox.WatchCopy }
   | { readonly kind: "watch-delete"; readonly watch: Inbox.WatchCopyRef }
+  | {
+      readonly kind: "subscription-put";
+      readonly subscription: Inbox.RepoSubscription;
+    }
+  | {
+      readonly kind: "subscription-delete";
+      readonly subscription: Inbox.RepoSubscription;
+    }
   | { readonly kind: "decision"; readonly decision: Inbox.DecisionEntry };
 
 /** A batch as parsed: each event's effect, or null when it isn't one (refused, not applied). */
@@ -90,6 +99,17 @@ function appliedOf(
         ? { kind: "watch-delete", watch: { repoId, watchId: w.watchId } }
         : null;
     }
+    case "inbox/subscription-put":
+      return e.repoId === repoId && isInt(e.since)
+        ? { kind: "subscription-put", subscription: { repoId, at: e.since } }
+        : null;
+    case "inbox/subscription-delete":
+      return e.repoId === repoId && isInt(e.since)
+        ? {
+            kind: "subscription-delete",
+            subscription: { repoId, at: e.since },
+          }
+        : null;
     case "inbox/decision": {
       const decision = decisionEntryOf(e.decision);
       return typeof decision === "string"
@@ -118,9 +138,10 @@ function parseBatch(body: unknown): ParsedBatch {
       message: "At most " + String(Stream.MAX_EVENTS) + " events a batch",
     });
   const events = body.events.map((e: unknown) => eventOf(e, stream.id));
+  // Increasing, with gaps: the Repo numbers its items by its log (replication-ops.ts SLOTS).
   for (let i = 1; i < events.length; i++)
-    if (events[i]?.seq !== (events[i - 1]?.seq ?? 0) + 1)
-      contract("Events must be in seq order and contiguous");
+    if ((events[i]?.seq ?? 0) <= (events[i - 1]?.seq ?? 0))
+      contract("Events must be in increasing seq order");
   return { stream, events };
 }
 
@@ -135,6 +156,12 @@ function apply(context: Ctx.Context, applied: Applied, now: number): void {
       return;
     case "watch-delete":
       WatchesSql.delete(context.sql, applied.watch);
+      return;
+    case "subscription-put":
+      SubscriptionsSql.put(context.sql, applied.subscription);
+      return;
+    case "subscription-delete":
+      SubscriptionsSql.delete(context.sql, applied.subscription);
       return;
     case "decision":
       DecisionsSql.feed(context.sql, [applied.decision], now);
@@ -151,7 +178,6 @@ function unacked(
   const acked =
     at === undefined || batch.stream.epoch > at.epoch ? 0 : at.acked;
   if (at !== undefined && batch.stream.epoch < at.epoch) return [];
-  if ((batch.events[0]?.seq ?? 0) > acked + 1) return [];
   return batch.events.flatMap((e) =>
     e.seq > acked && e.applied?.kind === "delivery" ? [e.applied.delivery] : [],
   );
@@ -159,10 +185,10 @@ function unacked(
 
 /**
  * `POST /replication/deliver`: apply the batch in one transaction. Events at or before the last
- * ack are acked again; a batch that starts past the next seq is answered `resendFrom`, and nothing
- * is applied. An event that reads as none of a delivery, a watch's put or delete, or a decision is refused and acked
- * past, as the Tenant does. A newer
- * epoch starts over at seq 1; an older one is 410 `stream-superseded`.
+ * ack are acked again. Seqs increase with gaps (the Repo numbers its items by its log), and the Repo
+ * keeps what isn't acked and sends it in order, so a gap is never a loss. An event that reads as
+ * none of a delivery, a watch's put or delete, or a decision is refused and acked past, as the
+ * Tenant does. A newer epoch starts over; an older one is 410 `stream-superseded`.
  */
 function deliver(context: Ctx.Context, batch: ParsedBatch): Stream.Answer {
   const now = context.ports.now();
@@ -183,7 +209,6 @@ function deliver(context: Ctx.Context, batch: ParsedBatch): Stream.Answer {
       at === undefined || batch.stream.epoch > at.epoch ? 0 : at.acked;
     const first = batch.events[0];
     if (first === undefined) return { acked, refused: [] };
-    if (first.seq > acked + 1) return { resendFrom: acked + 1 };
     const refused: number[] = [];
     let last = acked;
     for (const { seq, applied } of batch.events) {

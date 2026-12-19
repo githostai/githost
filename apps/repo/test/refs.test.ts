@@ -245,6 +245,63 @@ describe("refs", () => {
     );
   });
 
+  it("reads a page of refs from where the last ended, not from the prefix again", async () => {
+    const stub = await fresh("refs-page-cost");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const name = (i: number): string =>
+          "refs/heads/b" + String(i).padStart(3, "0");
+        RefsSql.apply(
+          sql,
+          [
+            "refs/tags/v1",
+            ...Array.from({ length: 300 }, (_, i) => name(i)),
+          ].map((ref) => ({ name: ref, old: ZERO_OID, new: A })),
+          pushBy(7, 11),
+          1,
+          true,
+        );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counting = new Proxy(sql, {
+          get(target, key, receiver) {
+            if (key !== "exec")
+              return Reflect.get(target, key, receiver) as unknown;
+            return (query: string, ...bindings: unknown[]) => {
+              const cursor = target.exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            };
+          },
+        });
+        const page = (prefix: string, after: string): string[] =>
+          RefsSql.selectMany(counting, { prefix, after, limit: 25 }).map(
+            (r) => r.name,
+          );
+        const from = (i: number): string[] =>
+          Array.from({ length: 25 }, (_, k) => name(i + k));
+        expect(page("refs/heads/", "")).toEqual(from(0));
+        expect(page("refs/heads/", name(249))).toEqual(from(250));
+        // An `after` before the prefix starts at the prefix; past it, nothing is left.
+        expect(page("refs/heads/", "refs/a")).toEqual(from(0));
+        expect(page("refs/heads/", "refs/tags/v0")).toEqual([]);
+        const down = (after: string): string[] =>
+          RefsSql.selectMany(counting, {
+            prefix: "refs/heads/",
+            after,
+            descending: true,
+            limit: 25,
+          }).map((r) => r.name);
+        expect(down("")).toEqual(from(275).toReversed());
+        expect(down(name(50))).toEqual(from(25).toReversed());
+        // Past the prefix, it starts at the prefix's last name, never at a tag.
+        expect(down("refs/tags/v2")).toEqual(from(275).toReversed());
+        for (const c of cursors) expect(c.rowsRead).toBeLessThanOrEqual(27);
+      },
+    );
+  });
+
   it("streams the whole log as the acceptance interface's array, past a page, naming agents as their seals did", async () => {
     const stub = await fresh("refs-log-stream");
     const updates = 2_345;
@@ -1235,6 +1292,7 @@ describe("refs", () => {
             registration: {
               tree: D,
               bundle: E,
+              permissions: null,
               hooks: [
                 {
                   module: "register.ts",
@@ -1359,6 +1417,80 @@ describe("refs", () => {
       headers: await owner(),
     });
     expect(none.status).toBe(404);
+  });
+
+  it("lists a picker's refs with the default branch first, then the latest pushed", async () => {
+    const stub = await fresh("refs-recent");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const push = (at: number, ...names: string[]): void => {
+          RefsSql.apply(
+            sql,
+            names.map((name) => ({ name, old: ZERO_OID, new: A })),
+            pushBy(7, 11),
+            at,
+            true,
+          );
+        };
+        push(1, "refs/heads/main", "refs/heads/a-old", "refs/heads/b-old");
+        push(1, "refs/tags/v1.0.0", "refs/tags/v1.1.0");
+        push(2, "refs/heads/z-new");
+        push(3, "refs/heads/gone");
+        // Moved again, so it leads z-new though its name and first push come earlier.
+        RefsSql.apply(
+          sql,
+          [
+            { name: "refs/heads/b-old", old: A, new: B },
+            { name: "refs/heads/gone", old: A, new: ZERO_OID },
+          ],
+          pushBy(7, 11),
+          4,
+          true,
+        );
+      },
+    );
+    const list = async (q: string): Promise<[string[], boolean]> => {
+      const res = await stub.fetch("https://repo/refs?order=recent&" + q, {
+        headers: await owner(),
+      });
+      expect(res.status).toBe(200);
+      const page = await res.json<RefPage>();
+      return [
+        page.items.map((r) => r.name.replace(/^refs\/(heads|tags)\//, "")),
+        page.next !== null,
+      ];
+    };
+    expect(await list("prefix=refs/heads/")).toEqual([
+      ["main", "b-old", "z-new", "a-old"],
+      false,
+    ]);
+    // Stopping short keeps the newest, and says there are more.
+    expect(await list("prefix=refs/heads/&limit=3")).toEqual([
+      ["main", "b-old", "z-new"],
+      true,
+    ]);
+    expect(await list("prefix=refs/tags/")).toEqual([
+      ["v1.1.0", "v1.0.0"],
+      false,
+    ]);
+    // Refs the log says nothing recent of still fill the list, by name.
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("DELETE FROM ref_log");
+      },
+    );
+    expect(await list("prefix=refs/heads/")).toEqual([
+      ["main", "a-old", "b-old", "z-new"],
+      false,
+    ]);
+    const paged = await stub.fetch(
+      "https://repo/refs?order=recent&after=refs/heads/main",
+      { headers: await owner() },
+    );
+    expect(paged.status).toBe(400);
   });
 
   it("takes a front's collab claim on the caller's seal, deciding as that caller", async () => {

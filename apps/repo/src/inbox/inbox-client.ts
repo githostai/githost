@@ -110,6 +110,7 @@ async function listInboxThreads(
           repoId: q.repoId,
           place: q.place ?? null,
           reason: q.reason ?? null,
+          ready: q.ready === true ? true : null,
           cursor: q.cursor,
           limit: q.limit,
           skip: skipOf(q),
@@ -177,13 +178,29 @@ async function markInboxSubjectsRead(
 
 // slots and wake
 
-/** `POST /deliveries/take` (the owner): what's ready now, leased; no wait. */
+/** `POST /deliveries/take` (the owner): what's ready now, leased; no wait. `turn`: one is starting. */
 async function takeInboxDeliveries(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  turn = false,
+): Promise<Inbox.TakeAnswer> {
+  return (
+    await callInbox(
+      access,
+      ref,
+      "POST",
+      "/deliveries/take" + (turn ? "?turn=1" : ""),
+    )
+  ).json<Inbox.TakeAnswer>();
+}
+
+/** `GET /deliveries/waiting` (the owner): what a take beside a turn would hand over now, not leased. */
+async function waitingInboxDeliveries(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
 ): Promise<Inbox.TakeAnswer> {
   return (
-    await callInbox(access, ref, "POST", "/deliveries/take")
+    await callInbox(access, ref, "GET", "/deliveries/waiting")
   ).json<Inbox.TakeAnswer>();
 }
 
@@ -285,6 +302,14 @@ async function inboxAsleep(
   await callInbox(access, ref, "POST", "/asleep", body);
 }
 
+/** `POST /let-in` (auth `let-in`). */
+async function inboxLetIn(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/let-in");
+}
+
 // watches
 
 /** `GET /watches` (the owner). */
@@ -301,6 +326,25 @@ async function listInboxWatches(
       "/watches" + query({ cursor: q.cursor, limit: q.limit, skip: skipOf(q) }),
     )
   ).json<Inbox.WatchesAnswer>();
+}
+
+// subscriptions
+
+/** `GET /subscriptions` (the owner). */
+async function listInboxSubscriptions(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  q: Inbox.PageQuery,
+): Promise<Inbox.SubscriptionsAnswer> {
+  return (
+    await callInbox(
+      access,
+      ref,
+      "GET",
+      "/subscriptions" +
+        query({ cursor: q.cursor, limit: q.limit, skip: skipOf(q) }),
+    )
+  ).json<Inbox.SubscriptionsAnswer>();
 }
 
 // decisions
@@ -614,6 +658,7 @@ export {
   forwardInboxMessage as forwardMessage,
   heldInbox as held,
   takeInboxDeliveries as take,
+  waitingInboxDeliveries as waiting,
   waitForInboxDelivery as waitForDelivery,
   markInbox as mark,
   messageInbox as message,
@@ -630,6 +675,7 @@ export {
   getInboxMute as getMute,
   getInboxThread as thread,
   inboxAsleep as asleep,
+  inboxLetIn as letIn,
   inboxStats as stats,
   inboxViewing as viewing,
   listInboxDecisionRepos as decisionRepos,
@@ -638,6 +684,7 @@ export {
   listInboxMutes as mutes,
   listInboxOpenWork as openWork,
   listInboxThreads as threads,
+  listInboxSubscriptions as subscriptions,
   listInboxWatches as watches,
   markInboxRead as markRead,
   markInboxSubjectsRead as markSubjectsRead,

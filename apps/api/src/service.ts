@@ -3,6 +3,7 @@
 // (rest/), through @githost/rest's compositions, and GraphQL (graphql/) on the same. routes.ts
 // API_ROUTES lists them, with what each accepts and its bound.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { isWikiNamed, reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
@@ -16,10 +17,12 @@ import * as AdminPitr from "./admin/admin-pitr.ts";
 import * as AdminCaps from "./admin/admin-caps.ts";
 import * as AdminRefused from "./admin/admin-refused.ts";
 import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
+import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
+import { routeAdminProjects } from "./admin/admin-projects.ts";
 import { postRestoredRepo } from "./admin/admin-restored-repo.ts";
 import * as AdminNotifyStats from "./admin/admin-notify-stats.ts";
 import * as AdminOps from "./admin/admin-ops.ts";
@@ -39,16 +42,19 @@ import * as RepoKeysOps from "./rest/repo-keys-ops.ts";
 import * as RepoMirrorOps from "./rest/repo-mirror-ops.ts";
 import { exportRoute, restoreRoute } from "./rest/export-ops.ts";
 import { importsRoute } from "./rest/imports-ops.ts";
+import { routeTunnels } from "./rest/tunnels-ops.ts";
 import * as WebhooksOps from "./rest/webhooks-ops.ts";
 import * as NotificationsOps from "./rest/notifications-ops.ts";
 import * as WatchesOps from "./rest/watches-ops.ts";
 import * as DecisionsOps from "./rest/decisions-ops.ts";
 import * as ReleasesOps from "./rest/releases-ops.ts";
+import * as DeploymentsOps from "./rest/deployments-ops.ts";
 import * as InstanceOps from "./rest/instance-ops.ts";
 import * as PushHooksOps from "./rest/pushhooks-ops.ts";
 import * as UserInbox from "./rest/user-inbox-ops.ts";
 import * as DeletedRepos from "./rest/deleted-repos-ops.ts";
 import * as UserAgents from "./rest/user-agents-ops.ts";
+import * as CodespacesOps from "./rest/codespaces-ops.ts";
 import * as ReachOps from "./rest/reach-ops.ts";
 import * as OrgPeopleOps from "./rest/org-people-ops.ts";
 import * as OrgV3Ops from "./rest/org-v3-ops.ts";
@@ -60,10 +66,13 @@ import * as ClaudeKeyOps from "./rest/claude-key-ops.ts";
 import * as CodespacesSecretsOps from "./rest/codespaces-secrets-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
+import * as GoalOps from "./rest/goal-ops.ts";
 import * as SessionsOps from "./rest/sessions-ops.ts";
+import * as RepoAgentsOps from "./rest/repo-agents-ops.ts";
 import * as StatusesOps from "./rest/statuses-ops.ts";
 import * as TimelineOps from "./rest/timeline-ops.ts";
 import * as TokensOps from "./rest/tokens-ops.ts";
+import * as AppsOps from "./rest/apps-ops.ts";
 import * as RestOps from "./rest/rest-ops.ts";
 import {
   RateRefused,
@@ -81,7 +90,7 @@ import type { Bindings, Env } from "./cloudflare.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { exportReader } from "./admin/instance-export.ts";
 import { apiMaxSubrequests } from "./routes.ts";
-import { planLimitResponse } from "./rest/rest-http.ts";
+import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
 import { asRead, conventional, withoutBody } from "./rest/conventions.ts";
 
@@ -233,6 +242,7 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await postRestoredRepo(call)
         : notAllowed();
+  if (s[0] === "projects") return await routeAdminProjects(call, s.slice(1));
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   if (s.length === 2 && s[0] === "accounts" && s[1] !== undefined)
     return get
@@ -287,6 +297,10 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       ? await AdminRepos.postKeptExpire(call, repo)
       : notAllowed();
   const [, org, members, member] = s;
+  if (s.length === 2 && area === "orgs" && org === "without-owner")
+    return routing.request.method === "GET"
+      ? await AdminOwners.getOrgsWithoutOwner(call)
+      : notAllowed();
   if (
     s.length === 4 &&
     area === "orgs" &&
@@ -307,6 +321,15 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
   )
     return routing.request.method === "POST"
       ? await AdminAccounts.postAccountIdentity(call, account)
+      : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "accounts" &&
+    account !== undefined &&
+    piece === "owns-alone"
+  )
+    return routing.request.method === "GET"
+      ? await AdminOwners.getOwnsAlone(call, account)
       : notAllowed();
   if (
     s.length === 3 &&
@@ -352,6 +375,7 @@ function segmentsOf(path: string): string[] | undefined {
 /** What an account's path may name past its login (`/users/<login>/<what>/…`). */
 const UNDER_USER = new Set([
   "sessions",
+  "goal",
   "statuses",
   "timeline",
   "tokens",
@@ -359,7 +383,8 @@ const UNDER_USER = new Set([
   "repository_invitations",
   "adopt",
   "reassign",
-  "stop",
+  "model",
+  "suspended",
   "remove",
   "budget",
   "usage",
@@ -387,6 +412,18 @@ function underUser(
 /**
  * @route /api/v3
  */
+/** `routing`, its `/repos/:owner/:name` renamed to one no repository can have (`~` is never in a name). */
+function asNoRepository(routing: ApiRouting): ApiRouting {
+  const raw = routing.path.split("/");
+  raw[3] = "~" + (raw[3] ?? "");
+  const path = raw.join("/");
+  const url = new URL(routing.url);
+  if (url.pathname.endsWith(routing.path))
+    url.pathname =
+      url.pathname.slice(0, url.pathname.length - routing.path.length) + path;
+  return { ...routing, path, url };
+}
+
 async function routeV3(routing: ApiRouting): Promise<Response> {
   const s = segmentsOf(routing.path);
   if (s === undefined) return notFound();
@@ -399,6 +436,20 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     routing.request.method === "GET" ? answer() : Promise.resolve(notAllowed());
   const [a, b, c] = s;
   if (s.length === 0) return await get(() => RestOps.getRoot(call));
+  // A repository's wiki isn't a repository over REST, as on GitHub: git, the web and MCP read it. One
+  // read of the directory, for a name that could be one's. It goes on as a repository that never was,
+  // under a name none can have, so every route answers it exactly as it answers one: an answer of
+  // its own would differ where a route asks a signed-out caller to sign in, and say the wiki is there.
+  if (
+    a === "repos" &&
+    b !== undefined &&
+    c !== undefined &&
+    /\.wiki$/i.test(c) &&
+    // Not again for the name it goes on under, so a wiki asks the directory as often as any `.wiki` name.
+    !c.startsWith("~") &&
+    (await isWikiNamed(reads(routing.env.directory), b, c))
+  )
+    return await routeV3(asNoRepository(routing));
   // GitHub's Projects: /orgs|users/:owner/projectsV2/… and /user/:user_id/projectsV2/:n/drafts.
   if (b !== undefined && c === "projectsV2") {
     const answer = await ProjectsOps.routeProjects(call, s);
@@ -502,10 +553,25 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await routeNotifications(call, routing.request.method, s);
   if (s.length === 2 && a === "user" && b === "notices")
     return await get(() => NotificationsOps.getNotices(call));
+  // GitHub's Codespaces over agents' machines (rest/codespaces-ops.ts); its secrets are keys'.
+  if (a === "user" && b === "codespaces") {
+    const answer = await CodespacesOps.routeUserCodespaces(
+      call,
+      routing.request.method,
+      s.slice(2),
+    );
+    if (answer !== undefined) return answer;
+  }
   if (s.length === 2 && a === "user" && b === "agents")
     return routing.request.method === "POST"
       ? await PrincipalsOps.postAgent(call, undefined)
       : await get(() => UserAgents.getAgents(call));
+  if (s.length === 3 && a === "user" && b === "home" && s[2] === "stops")
+    return await get(() => UserAgents.getHomeStops(call));
+  if (s.length === 3 && a === "user" && b === "home" && s[2] === "spend")
+    return await get(() => UserAgents.getHomeSpend(call));
+  if (s.length === 3 && a === "user" && b === "home" && s[2] === "statuses")
+    return await get(() => UserAgents.getHomeStatuses(call));
   // Deleted repositories: listed by owner, restored or deleted for good by id.
   if (s.length === 2 && a === "user" && b === "deleted-repos")
     return await get(() => DeletedRepos.getUserDeletedRepos(call));
@@ -575,6 +641,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       : await get(() => PrincipalsOps.getAgentGrant(call, b, c));
   if (s.length === 2 && a === "users" && b !== undefined)
     return await get(() => RestOps.getUser(call, b));
+  if (s.length === 2 && a === "apps" && b !== undefined)
+    return await get(() => AppsOps.getApp(call, b));
   // An agent's reach, its `owner/name` one segment (%2F) or two.
   if (s.length === 3 && a === "users" && b !== undefined && c === "reach")
     return await get(() => ReachOps.getReach(call, b));
@@ -655,6 +723,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       { kind: "org", login: b },
       s.slice(4),
     );
+  // GitHub's Actions secrets at an organization's level, on the same rules (codespaces-secrets-ops.ts).
+  if (a === "orgs" && b !== undefined && c === "actions" && s[3] === "secrets")
+    return await CodespacesSecretsOps.accountRoute(
+      call,
+      { kind: "org", login: b },
+      s.slice(4),
+      "actions",
+    );
   // The Claude key its agents run on in githost's containers (claude-key-ops.ts).
   if (a === "user" && b === "claude-key" && s.length === 2)
     return await ClaudeKeyOps.claudeKeyRoute(call, { kind: "user" });
@@ -667,6 +743,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     const { login, what, rest } = under;
     if (what === "sessions" && login.includes("/") && rest.length <= 3)
       return await SessionsOps.sessionsRoute(call, login, rest);
+    if (what === "goal" && login.includes("/") && rest.length <= 1)
+      return await GoalOps.goalRoute(call, login, rest);
     if (what === "statuses" && rest.length === 0)
       return await get(() => StatusesOps.getStatuses(call, login));
     if (what === "timeline" && rest.length === 0)
@@ -677,12 +755,16 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await get(() => StatusesOps.getAgentsStatuses(call, login));
     if (what === "statuses" && rest.length === 1 && rest[0] === "latest")
       return await get(() => StatusesOps.getLatestStatuses(call, login));
+    if (what === "statuses" && rest.length === 1 && rest[0] === "newest")
+      return await get(() => StatusesOps.getNewestStatus(call, login));
     if (what === "statuses" && rest.length === 1 && rest[0] !== undefined)
       return routing.request.method === "DELETE"
         ? await StatusesOps.deleteStatus(call, login, rest[0])
         : notAllowed();
-    if (what === "stop" && login.includes("/") && rest.length === 0)
-      return await SessionsOps.stopRoute(call, login);
+    if (what === "model" && login.includes("/") && rest.length === 0)
+      return await SessionsOps.modelRoute(call, login);
+    if (what === "suspended" && login.includes("/") && rest.length === 0)
+      return await SessionsOps.suspendedRoute(call, login);
     if (what === "remove" && login.includes("/") && rest.length === 0)
       return await SessionsOps.removeRoute(call, login);
     if (what === "tokens" && rest.length <= 1)
@@ -725,6 +807,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     )
       return await SessionsOps.usageGoalsRoute(call, login);
     const slash = login.indexOf("/");
+    // A person, or anyone without an owner, is no agent to retire: 404, as for no such agent.
+    if (what === "retire" && rest.length === 0 && slash <= 0) return notFound();
     if (what === "retire" && rest.length === 0 && slash > 0)
       return await post(() =>
         PrincipalsOps.postRetire(
@@ -843,7 +927,11 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   // The caller's own Inbox (rest/user-inbox-ops.ts): push devices, mutes, watches, read markers.
   if (
     a === "user" &&
-    (b === "push" || b === "mutes" || b === "watches" || b === "marks")
+    (b === "push" ||
+      b === "mutes" ||
+      b === "watches" ||
+      b === "subscriptions" ||
+      b === "marks")
   ) {
     const m = routing.request.method;
     const d = s[3];
@@ -871,6 +959,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return m === "DELETE"
         ? await UserInbox.deleteMutes(call)
         : await get(() => UserInbox.getMutes(call));
+    if (s.length === 2 && b === "subscriptions")
+      return await get(() => UserInbox.getSubscriptions(call));
     if (s.length === 2 && b === "watches")
       return await get(() => UserInbox.getWatches(call));
     // A marker's thing may hold slashes (main's record:<repo id>/<project>): the rest of the path.
@@ -944,7 +1034,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       if (s.length === 4)
         return method === "DELETE"
           ? await OrgV3Ops.deleteTeam(call, b, d)
-          : await get(() => RestOps.getOrgTeam(call, b, d));
+          : method === "PATCH"
+            ? await OrgV3Ops.patchTeam(call, b, d)
+            : await get(() => RestOps.getOrgTeam(call, b, d));
       if (s.length === 5 && e === "members")
         return await get(() => RestOps.getOrgTeamMembers(call, b, d));
       if (s.length === 5 && e === "repos")
@@ -998,10 +1090,22 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   }
   if (a === "repos" && b !== undefined && c !== undefined) {
     const tail = s.slice(3);
+    if (tail[0] === "codespaces") {
+      const answer = await CodespacesOps.routeRepoCodespaces(
+        call,
+        routing.request.method,
+        b,
+        c,
+        tail,
+      );
+      if (answer !== undefined) return answer;
+    }
     if (tail[0] === "pulls" || tail[0] === "merge-queue")
       return await routePulls(call, routing.request.method, b, c, tail);
     if (tail[0] === "releases")
       return await routeReleases(call, routing.request.method, b, c, tail);
+    if (tail[0] === "deployments" || tail[0] === "environments")
+      return await routeDeployments(call, routing.request.method, b, c, tail);
     if (tail[0] === "hooks")
       return await WebhooksOps.routeHooks(
         call,
@@ -1242,6 +1346,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await get(() => WatchesOps.overlaps(call, b, c));
     // What agents said about the issues here (rest/statuses-ops.ts). An agent's login is one segment
     // (%2F) or two.
+    if (tail.length === 2 && tail[0] === "agents" && tail[1] === "now")
+      return await get(() => RepoAgentsOps.getAgentsNow(call, b, c));
     if (tail[0] === "agent-statuses") {
       if (tail.length === 1)
         return await get(() => StatusesOps.getRepoStatuses(call, b, c));
@@ -1261,7 +1367,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     // The caller's watches in the repository (main's api/v3-watches.ts; rest/watches-ops.ts).
     if (tail[0] === "watches" && tail.length <= 2)
       return await WatchesOps.watches(call, b, c, tail[1]);
-    // The caller's subscription to the repository: their mute of it (rest/watches-ops.ts).
+    // The caller's subscription to the repository, and who watches it (rest/watches-ops.ts).
     if (tail.length === 1 && tail[0] === "notifications") {
       if (routing.request.method === "GET")
         return await NotificationsOps.getRepoNotifications(call, b, c);
@@ -1278,6 +1384,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         return await WatchesOps.deleteSubscription(call, b, c);
       return notAllowed();
     }
+    if (tail.length === 1 && tail[0] === "subscribers")
+      return await get(() => WatchesOps.getSubscribers(call, b, c));
     if (tail.length === 1 && tail[0] === "collaborators")
       return await get(() => ReposOps.getCollaborators(call, b, c));
     // A collaborator's permission: …/collaborators/:username/permission, an agent's `owner/name`
@@ -1512,7 +1620,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       tail[0] === "statuses" ||
       tail[0] === "branches" ||
       tail[0] === "rules" ||
-      tail[0] === "rulesets"
+      tail[0] === "rulesets" ||
+      tail[0] === "secret-scanning"
     )
       return await routeCi(call, routing.request.method, b, c, tail);
     return await routeIssues(call, routing.request.method, b, c, tail);
@@ -1648,6 +1757,7 @@ async function routeNotifications(
     d === "subscription"
   )
     return on({
+      GET: () => NotificationsOps.getThreadSubscription(call, c),
       PUT: () => NotificationsOps.putThreadSubscription(call, c),
       DELETE: () => NotificationsOps.deleteThreadSubscription(call, c),
     });
@@ -1689,6 +1799,14 @@ async function routeCi(
     );
   if (s.length === 2 && a === "statuses" && b !== undefined)
     return await only("POST", () => CiOps.postStatus(call, owner, name, b));
+  if (
+    s.length === 2 &&
+    a === "secret-scanning" &&
+    b === "push-protection-bypasses"
+  )
+    return await only("POST", () =>
+      CiOps.createPushProtectionBypass(call, owner, name),
+    );
   // A branch may hold slashes, plain or encoded: …/branches/<b…>/protection, …/branches/<b…>.
   if (s.length >= 3 && a === "branches" && s.at(-1) === "protection") {
     const branch = s.slice(1, -1).join("/");
@@ -1787,6 +1905,10 @@ async function routePulls(
     if (method === "PUT") return await PullsOps.putMerge(call, owner, name, n);
     return notAllowed();
   }
+  if (s.length === 3 && c === "update-branch")
+    return await only("PUT", () =>
+      PullsOps.putUpdateBranch(call, owner, name, n),
+    );
   if (s.length === 3 && c === "requested_reviewers") {
     if (method === "GET")
       return await PullsOps.getRequestedReviewers(call, owner, name, n);
@@ -1891,6 +2013,59 @@ async function routePulls(
     return await only("POST", () =>
       PullsOps.postReply(call, owner, name, n, id),
     );
+  return notFound();
+}
+
+/** @route /api/v3/repos/:owner/:repo/{deployments,environments} */
+async function routeDeployments(
+  call: RestOps.RestCall,
+  method: string,
+  owner: string,
+  name: string,
+  s: readonly string[],
+): Promise<Response> {
+  const [a, b, c, d] = s;
+  if (a === "environments") {
+    if (s.length === 1)
+      return method === "GET"
+        ? await DeploymentsOps.getEnvironments(call, owner, name)
+        : notAllowed();
+    if (s.length !== 2 || b === undefined) return notFound();
+    if (method === "GET")
+      return await DeploymentsOps.getEnvironment(call, owner, name, b);
+    if (method === "PUT")
+      return await DeploymentsOps.putEnvironment(call, owner, name, b);
+    if (method === "DELETE")
+      return await DeploymentsOps.deleteEnvironment(call, owner, name, b);
+    return notAllowed();
+  }
+  if (s.length === 1) {
+    if (method === "GET")
+      return await DeploymentsOps.getDeployments(call, owner, name);
+    if (method === "POST")
+      return await DeploymentsOps.postDeployment(call, owner, name);
+    return notAllowed();
+  }
+  if (b === undefined) return notFound();
+  if (s.length === 2) {
+    if (method === "GET")
+      return await DeploymentsOps.getDeployment(call, owner, name, b);
+    if (method === "DELETE")
+      return await DeploymentsOps.deleteDeployment(call, owner, name, b);
+    return notAllowed();
+  }
+  if (c !== "statuses") return notFound();
+  if (s.length === 3) {
+    if (method === "GET")
+      return await DeploymentsOps.getStatuses(call, owner, name, b);
+    if (method === "POST")
+      return await DeploymentsOps.postStatus(call, owner, name, b);
+    return notAllowed();
+  }
+  if (s.length === 4 && d !== undefined)
+    return method === "GET"
+      ? await DeploymentsOps.getStatus(call, owner, name, b, d)
+      : notAllowed();
   return notFound();
 }
 
@@ -2094,6 +2269,32 @@ async function routeIssues(
     return await only("PATCH", () =>
       IssuesOps.subIssueRoute(call, "reprioritize", owner, name, b),
     );
+  if (s.length === 4 && c === "dependencies") {
+    if (d === "blocking")
+      return await only("GET", () =>
+        IssuesOps.listDependencies(call, owner, name, b, "blocking"),
+      );
+    if (d === "blocked_by") {
+      if (method === "GET")
+        return await IssuesOps.listDependencies(
+          call,
+          owner,
+          name,
+          b,
+          "blocked_by",
+        );
+      return await only("POST", () =>
+        IssuesOps.addBlockedBy(call, owner, name, b),
+      );
+    }
+  }
+  if (s.length === 5 && c === "dependencies" && d === "blocked_by") {
+    const by = s[4];
+    if (by !== undefined)
+      return await only("DELETE", () =>
+        IssuesOps.removeBlockedBy(call, owner, name, b, by),
+      );
+  }
   if (s.length === 3 && c === "parent")
     return await only("GET", () => IssuesOps.getParent(call, owner, name, b));
   if (s.length === 3 && c === "lock")
@@ -2525,6 +2726,19 @@ async function routeApiService(routing: ApiRouting): Promise<Response> {
       return await routeAcceptance({ ...routing, path });
     case "api":
       return await routeApi({ ...routing, path });
+    // gh's Dev Tunnels calls for a codespace, at its serviceUri: this origin's root (program#394).
+    case "tunnels": {
+      const segments = path.split("/").filter((x) => x !== "");
+      if (segments.length === 0) return notFound();
+      return await routeTunnels(
+        routing.env,
+        routing.request,
+        routing.url,
+        // Names and port numbers only: nothing here is percent-encoded.
+        segments,
+        ridOf(routing.request),
+      );
+    }
     default:
       return notFound();
   }
@@ -2546,6 +2760,9 @@ async function handleApiRequest(
   // A copy: a response passed on from another Worker has headers that can't be set.
   const out = new Response(answer.body, answer);
   out.headers.set("X-Content-Type-Options", "nosniff");
+  // GitHub's media type names the param the caller asked for (html, full, a preview's).
+  if (out.headers.has("X-GitHub-Media-Type"))
+    out.headers.set("X-GitHub-Media-Type", mediaTypeFor(read));
   stampCredential(read, out.headers);
   // Charged as `read`, the request the routes saw.
   console.log(JSON.stringify(requestLine(read, out.status)));

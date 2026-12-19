@@ -28,6 +28,7 @@ const RECORD_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's record (contents:read): the root's page, or ?project=<path>'s: its status document, plan, sub-projects (most recently active first, ≤100), notes, for-you lines, and (the root) branches and activity. `pending` until the first pass. Record.Summary.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "record",
@@ -55,6 +56,15 @@ const RECORD_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "?role=: whether a start may read that role's guide, as the caller it acts for (contents:read, 1), with no file read: the role's name, a default branch with commits, and a config that parses. auth asks it on the starter's seal before it records a start, and reads the guide itself from the start's queue (GET /record/guide). 204, or 422 no-role saying why.",
+  },
+  {
+    aspect: "record",
+    method: "GET",
+    path: "/record/devcontainer",
+    accepts: [service(["auth"], "session")],
+    subrequests: 5,
+    summary:
+      "?agent=&agentOwner=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, as the caller it acts for and the agent that starts may both read it (contents:read, 1 each): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file where the agent's owner doesn't own the repository or it's a fork, since its commands would run with the agent's access. null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
   },
   {
     aspect: "record",
@@ -105,6 +115,20 @@ const RECORD_ROUTES: readonly Route[] = [
   {
     aspect: "record",
     method: "GET",
+    path: "/record/board/grid",
+    accepts: read,
+    // can() 1, the engine's views.yaml read 1, the directory twice (who the cards name, by id and by
+    // login), and `@me`'s login ≤ 1.
+    subrequests: 5,
+    // The cards (≤ ITEMS_SCAN, 6,000), each its number's row and a numbered issue's labels and
+    // assignees; whether there were more (≤ 2,001); the schemas, the default branch's tip and meta.
+    rows: { read: 20_000, written: 0 },
+    summary:
+      "A project's board in the Projects shapes (contents:read), ?project=<path>, ?view=<a views.yaml slug> (else the first), and a view page's query as GET /views/:n/page takes it (a roadmap's window and fields with the grid's): the board's cards (its issue files, at most 2,000, and at the root the numbered issues) as items, its schema's state and summed keys as fields, its views.yaml as views. {page: Projects.ViewPage (its grid, or its roadmap), warnings, viewsFile, pending, truncated}. 404 for no such project or view.",
+  },
+  {
+    aspect: "record",
+    method: "GET",
     path: "/record/schema",
     accepts: read,
     subrequests: 1,
@@ -119,15 +143,6 @@ const RECORD_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "What a project's issues' front matter holds, counted (contents:read), ?project=<path>: {project, issues, keys: [{key, count, types, values: [{value, count}] ≤50, values_complete}] ≤50, keys_complete, issues_complete, pending}, from the issue index's first 2,000 issue files by path (main's readValueCounts). 404 for no such project, or issues turned off. can() 1, then one local read.",
-  },
-  {
-    aspect: "record",
-    method: "GET",
-    path: "/record/similar",
-    accepts: read,
-    subrequests: 1,
-    summary:
-      "Open issue files with titles like ?title= (contents:read): at least two shared words, or all of the shorter title's; at most 5, from the newest 500. Record.Similar.",
   },
   {
     aspect: "record",

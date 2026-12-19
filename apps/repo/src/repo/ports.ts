@@ -10,7 +10,13 @@ import type { Env } from "../cloudflare.ts";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { Conflict, reads, Refused } from "@githost/directory/d1";
 import * as DirectoryRead from "@githost/directory/read";
-import { moveRepo, renameRepo } from "@githost/directory/repos";
+import {
+  claimWiki,
+  moveRepo,
+  renameRepo,
+  settleRepo,
+  wikiOf,
+} from "@githost/directory/repos";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type * as Engine from "./engine-port.ts";
 import { within } from "./engine-deadline.ts";
@@ -211,6 +217,16 @@ function tenantPort(env: Env): Tenant.Port {
         { slugs, actorId, after },
       );
     },
+    async approvers(tenantId, repoId, except) {
+      const ref = { tenantId };
+      const answer = await TenantClient.approvers(
+        await tenantAccess(env, ref, "authorize"),
+        ref,
+        repoId,
+        except,
+      );
+      return answer.ids;
+    },
     async owns(orgId, accountId) {
       const ref = { tenantId: orgId };
       const which = await TenantClient.membersWhich(
@@ -249,33 +265,71 @@ function inboxPort(env: Env): Inbox.Port {
 
 /** directory.repos (design/directory.md): repo is its single writer. Each statement is idempotent. */
 function directoryPort(env: Env): Directory.Port {
+  const writer = () => ({
+    reads: reads(env.directory),
+    expected: DIRECTORY_MIGRATIONS.length,
+  });
   return {
-    // packages/directory's markDeleted and restoreRepo, statement for statement.
+    async claimWiki(parentId) {
+      const w = writer();
+      try {
+        const claimed = await claimWiki(w, parentId);
+        return claimed === undefined
+          ? { notReady: true }
+          : { claimed: { id: claimed.id, name: claimed.name } };
+      } catch (e) {
+        if (e instanceof Refused)
+          throw new HttpError({
+            status: 503,
+            type: "unavailable",
+            message: "the directory is upgrading: try again shortly",
+            retryAfter: 5,
+          });
+        if (!(e instanceof Conflict)) throw e;
+        const held = await wikiOf(w.reads, parentId);
+        // The name is held by an ordinary repository, made before `.wiki` was refused (validName):
+        // never this repository's wiki.
+        if (held === undefined) return { taken: true };
+        return { held };
+      }
+    },
+    async settle(repoId) {
+      await settleRepo(writer(), repoId);
+    },
+    async wikiOf(parentId) {
+      return (await wikiOf(writer().reads, parentId))?.id ?? null;
+    },
+    // packages/directory's markDeleted and restoreRepo, statement for statement: its wiki's row goes
+    // and comes back with it.
     async markDeleted(repoId, deletedBy) {
       await env.directory
         .prepare(
-          "UPDATE repos SET state = 'deleted', at = ?, deleted_by = ? WHERE id = ? AND state = 'ready'",
+          "UPDATE repos SET state = 'deleted', at = ?, deleted_by = ? WHERE (id = ? OR wiki_of = ?) AND state = 'ready'",
         )
-        .bind(Date.now(), deletedBy, repoId)
+        .bind(Date.now(), deletedBy, repoId, repoId)
         .run();
     },
     async restore(repoId) {
       await env.directory
         .prepare(
-          "UPDATE repos SET state = 'ready', at = ?, deleted_by = NULL WHERE id = ? AND state = 'deleted'",
+          "UPDATE repos SET state = 'ready', at = ?, deleted_by = NULL WHERE (id = ? OR wiki_of = ?) AND state = 'deleted'",
         )
-        .bind(Date.now(), repoId)
+        .bind(Date.now(), repoId, repoId)
         .run();
     },
     async release(repoId) {
+      // Its wiki's too, so a new repository by the name can have a wiki.
+      const both = "(SELECT id FROM repos WHERE id = ? OR wiki_of = ?)";
       await env.directory.batch([
         env.directory
-          .prepare("DELETE FROM repo_redirects WHERE repo_id = ?")
-          .bind(repoId),
+          .prepare("DELETE FROM repo_redirects WHERE repo_id IN " + both)
+          .bind(repoId, repoId),
         env.directory
-          .prepare("DELETE FROM repo_tenants WHERE id = ?")
-          .bind(repoId),
-        env.directory.prepare("DELETE FROM repos WHERE id = ?").bind(repoId),
+          .prepare("DELETE FROM repo_tenants WHERE id IN " + both)
+          .bind(repoId, repoId),
+        env.directory
+          .prepare("DELETE FROM repos WHERE id = ? OR wiki_of = ?")
+          .bind(repoId, repoId),
       ]);
     },
     async codeOwners(ownerId, names) {
@@ -376,7 +430,7 @@ function directoryPort(env: Env): Directory.Port {
         names,
       );
     },
-    async ids(logins) {
+    async ids(logins, which = "live") {
       const chunks = (xs: readonly string[]): string[][] =>
         Array.from(
           { length: Math.ceil(xs.length / DirectoryRead.MAX_LOOKUP) },
@@ -392,7 +446,7 @@ function directoryPort(env: Env): Directory.Port {
         DirectoryRead.reads(env.directory),
         [
           ...people.map((c) => DirectoryRead.accountsByLoginsQuery(c)),
-          ...agents.map((c) => DirectoryRead.agentsByLoginsQuery(c)),
+          ...agents.map((c) => DirectoryRead.agentsByLoginsQuery(c, which)),
         ],
       );
       const out = new Map<string, number>();
@@ -803,7 +857,7 @@ function forksPort(env: Env): ForksPort.Port {
       if (!res.ok) throw await fromHttpErrorResponse(res);
       return await res.json<Forks.Lent>();
     },
-    async headGone(baseRepoId, headRepoId, packs, lent, by) {
+    async headGone(baseRepoId, told) {
       const res = await env.RepoDomain.getByName(storageKey(baseRepoId)).fetch(
         "https://repo/forks/head-gone",
         {
@@ -812,7 +866,7 @@ function forksPort(env: Env): ForksPort.Port {
             Authorization: "Bearer " + (await seal("fork")),
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ head: headRepoId, packs, lent, by }),
+          body: JSON.stringify(told),
         },
       );
       if (res.status === 404) {
@@ -928,6 +982,63 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
       await res.body?.cancel();
       return "told";
     },
+    async dropSubLink(to, end, from) {
+      const token = await mintRepoSeal(env.SERVICE_KEYS, {
+        sub: { kind: "service", purpose: "sub-issue-link", anonymous: true },
+        rid: crypto.randomUUID(),
+      });
+      const res = await env.RepoDomain.getByName(storageKey(to.repoId)).fetch(
+        "https://repo/issues/" + String(to.number) + "/sub-issue-link",
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            end,
+            repo_id: from.repoId,
+            number: from.number,
+          }),
+        },
+      );
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      await res.body?.cancel();
+      return "told";
+    },
+    async depLink(to, tell) {
+      const token = await mintRepoSeal(env.SERVICE_KEYS, {
+        sub: { kind: "service", purpose: "dependency-link", anonymous: true },
+        rid: crypto.randomUUID(),
+      });
+      const res = await env.RepoDomain.getByName(storageKey(to.repoId)).fetch(
+        "https://repo/issues/" + String(to.number) + "/dependency-link",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            side: tell.side,
+            repo_id: tell.from.repoId,
+            number: tell.from.number,
+            open: tell.open ?? null,
+          }),
+        },
+      );
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      await res.body?.cancel();
+      return "told";
+    },
   };
 }
 
@@ -936,29 +1047,38 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
  * project-facts). 404, the Project or its item gone, is the end of that membership.
  */
 function projectFactsPort(env: Env): ProjectFactsPort.Port {
-  return {
-    async tell(projectId, told) {
-      const token = await mintRepoSeal(env.SERVICE_KEYS, {
-        sub: { kind: "service", purpose: "project-facts", anonymous: true },
-        rid: crypto.randomUUID(),
-      });
-      const res = await env.ProjectDomain.getByName(
-        projectName(projectId),
-      ).fetch("https://project/items/facts", {
+  const put = async <T>(
+    projectId: number,
+    path: string,
+    told: ProjectFactsPort.Told,
+  ): Promise<T | "gone"> => {
+    const token = await mintRepoSeal(env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    const res = await env.ProjectDomain.getByName(projectName(projectId)).fetch(
+      "https://project" + path,
+      {
         method: "PUT",
         headers: {
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(told),
-      });
-      if (res.status === 404) {
-        await res.body?.cancel();
-        return "gone";
-      }
-      if (!res.ok) throw await fromHttpErrorResponse(res);
-      return res.json<Projects.FactsAnswer>();
-    },
+      },
+    );
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return "gone";
+    }
+    if (!res.ok) throw await fromHttpErrorResponse(res);
+    return res.json<T>();
+  };
+  return {
+    tell: (projectId, told) =>
+      put<Projects.FactsAnswer>(projectId, "/items/facts", told),
+    offer: (projectId, told) =>
+      put<Projects.OfferAnswer>(projectId, "/items/offer", told),
   };
 }
 

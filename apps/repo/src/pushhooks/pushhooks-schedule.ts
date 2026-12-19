@@ -1,5 +1,5 @@
 // register.ts's `schedule` hooks (docs/using/mods.md, "On a schedule"; program#361): a hook that runs
-// because it's time, not because something happened, as whoever landed register.ts.
+// because it's time, not because something happened, as the repository's mods bot.
 //
 // Planned when a registration is written (`plan`, in that write's transaction, from register()): one
 // row a schedule hook, with when it's next due, and one `pushhooks/tick` waiting in this object's own
@@ -8,12 +8,13 @@
 // `pushhooks/tick`: local SQL only, no subrequest. Takes every hook due by now, moves each to its next
 // due time after now (a late run isn't followed by the ones it missed), queues one `pushhooks/schedule`
 // for them, and waits again for the earliest.
-// `pushhooks/schedule`: one run of the hooks due together: whether whoever landed register.ts can
-// still push here (1), the names (1) and the leaf's /event (1).
+// `pushhooks/schedule`: one run of the hooks due together: whether the agent that landed register.ts is
+// suspended (its home, 1; a person isn't asked about), the names (1) and the leaf's /event (1). While it
+// is, none runs, as no scheduled workflow it last changed does.
 // Each hook's run is recorded once however often it runs; what it asked for is queued with it, as an
 // event's is (pushhooks-effects.ts, pushhooks-start.ts), and costs what an event's does there.
 import * as ActsSql from "../acts/acts-sql.ts";
-import type * as Acts from "../acts/acts.ts";
+import * as Acts from "../acts/acts.ts";
 import { simpleUser } from "@githost/github-shapes/users";
 import { orgListShape } from "@githost/github-shapes/orgs";
 import { repositoryObject } from "@githost/github-shapes/webhooks";
@@ -25,12 +26,15 @@ import {
   type RunCause,
   type Schedule,
 } from "@githost/hooks/types";
+import { MODS_USER } from "@githost/github-shapes/users";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { scheduleCutOff } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { withNames } from "../webhooks/webhooks-body.ts";
 import type { CheckedReaction } from "./pushhooks-check.ts";
+import { modOf } from "./pushhooks-about.ts";
 import type * as PushHooksEffects from "./pushhooks-effects.ts";
 import {
   againAt,
@@ -39,10 +43,9 @@ import {
   react,
   TRIES,
 } from "./pushhooks-events.ts";
-import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
-import type { Scheduled } from "./pushhooks.ts";
+import type { Landing, Scheduled } from "./pushhooks.ts";
 
 interface TickMessage {
   readonly type: "pushhooks/tick";
@@ -176,49 +179,53 @@ async function receiveSchedule(
       : [];
   });
   if (due.length === 0) return;
-  const act = ActsSql.select(sql, PushHooksSql.selectLandingAct(sql));
-  const landing = act.id;
-  const lander = act.accountId;
-  if (lander === null) {
-    // Nothing to wait for: no one it could act as.
+  const landed = PushHooksSql.selectLanding(sql);
+  const act = landed?.act;
+  const landing = act?.id ?? Acts.NOBODY;
+  const lander = act?.accountId ?? null;
+  if (act === undefined || lander === null) {
+    // Nothing to wait for: no one who'd answer for it.
     const why =
-      "didn't run: githost has no record of who landed register.ts, as whom it acts; land it again";
+      "didn't run: githost has no record of who put register.ts in place, who answers for it; push or merge it again";
     record(
       context,
       due,
       due.map((d) => nothing(d.hook, "skipped", why)),
-      { sender: "githost", landing, bundle },
+      { sender: "githost", landing, landed, bundle },
     );
     return;
   }
-  let sender = "githost";
+  // Its runs are under whoever landed it, who answers for what it does.
+  const sender = act.login ?? "githost";
+  let body: Readonly<Record<string, unknown>> = {};
   let runs: CheckedReaction[];
   try {
-    // Nobody acted, so nobody's act vouches for it: it runs only while whoever landed the file can
-    // still push here, as they could when it landed (1).
-    const may = await PushHooksLanding.landerMay(access, act, "contents:write");
-    if ("refused" in may) {
-      const why = `didn't run: ${PushHooksLanding.nameOf(act)}, who landed register.ts, can no longer push here, and a schedule runs only for those who can; land register.ts again`;
+    const cut = await scheduleCutOff(access, {
+      accountId: lander,
+      ownerId: act.ownerId,
+    });
+    if (cut !== undefined) {
+      const why = `didn't run: ${sender}, who put register.ts in place, ${cut}, and its schedules wait until that's lifted or someone else pushes or merges the file`;
       record(
         context,
         due,
         due.map((d) => nothing(d.hook, "skipped", why)),
-        { sender: act.login ?? "githost", landing, bundle },
+        { sender, landing, landed, bundle },
       );
       return;
     }
     const payload = await withNames(context, (s) => {
       const owner = s.people(entity.ownerId);
-      const landedBy = s.people(lander);
       return {
         repository: repositoryObject(s, entity),
         ...(owner.type === "Organization"
           ? { organization: orgListShape(s.origin, owner) }
           : {}),
-        sender: simpleUser(s.origin, landedBy),
+        // Nobody acted: the repository's own mods bot did.
+        sender: simpleUser(s.origin, MODS_USER),
       };
     });
-    sender = payload.sender.login;
+    body = payload;
     runs = await react(
       context,
       { ...reg, bundle },
@@ -262,7 +269,7 @@ async function receiveSchedule(
       ),
     );
   }
-  record(context, due, runs, { sender, landing, bundle });
+  record(context, due, runs, { sender, landing, landed, bundle, body });
 }
 
 /** What a run of the hook due at `at` is taken under (push_hook_pushed's `event`). */
@@ -282,7 +289,11 @@ function record(
     readonly sender: string;
     /** The act that landed register.ts. */
     readonly landing: Acts.Id;
+    /** How it landed, read as the run began, which its acts name; null: unknown. */
+    readonly landed: Landing | null;
     readonly bundle: string;
+    /** The body the hooks were given, whose `repository` their acts name; {} before it was read. */
+    readonly body?: Readonly<Record<string, unknown>>;
   },
 ): void {
   const { sql, entity } = context;
@@ -352,6 +363,12 @@ function record(
           cause: `${keyOf(d.at)}:${hook}`,
           url: `/repos/${String(entity.repoId)}`,
           credit: `on its ${EVERY_WORD[d.schedule.every]} schedule`,
+          mod: modOf(
+            `its ${EVERY_WORD[d.schedule.every]} schedule`,
+            who.body ?? {},
+            null,
+            who.landed,
+          ),
           // Nobody acted: whoever landed it wants to hear what it says too.
           quiet: null,
           landing: who.landing,
@@ -394,7 +411,7 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
   "pushhooks/schedule": {
     kind: "must-not-be-lost",
     why: "One run of the schedule hooks due together, off the tick: the names, then the leaf's /event; each hook's run, with what it asked for queued as its own message. Schedules its own retry while the hook isn't due again, and records a failure after; never throws.",
-    // Whoever landed the file may push 1, the names 1, the leaf 1.
+    // The names 1, the leaf 1.
     cost: 3,
   },
 };

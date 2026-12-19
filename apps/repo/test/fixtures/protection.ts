@@ -33,6 +33,7 @@ const releaseWrite: Protection.RuleWrite = {
 
 const release: Protection.Val = {
   pattern: "refs/heads/release/*",
+  number: 1,
   rule: { ...releaseWrite, bypassTeams: [] },
   migrated: false,
   updatedBy: ACCOUNTS.person,
@@ -89,6 +90,18 @@ const PROTECTION_FIXTURES = {
     method: "GET",
     route: "/protection/:pattern",
     path: "/protection/release%2F*",
+    object: personRepo,
+    caller: { kind: "seal", as: "person" },
+    body: null,
+    status: 200,
+    answer: release,
+    match: ["pattern", "rule"],
+  } satisfies Fixture<null, Protection.Val>,
+  theOwnerReadsABranchsRule: {
+    name: "the owner reads release/1.0's protection: release/*'s, the rule that applies to it",
+    method: "GET",
+    route: "/protection/:pattern",
+    path: "/protection/release%2F1.0",
     object: personRepo,
     caller: { kind: "seal", as: "person" },
     body: null,

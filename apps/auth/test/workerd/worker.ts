@@ -16,6 +16,8 @@ interface Sent {
   readonly body: unknown;
   /** Who a machine call says it's by (x-githost-by), when it says. */
   readonly by?: string;
+  /** A file's digest (RFC 9530), when a machine call carries one. */
+  readonly digest?: string;
 }
 
 class FakeRepoDomainBase extends DurableObject<Env> {
@@ -26,7 +28,16 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       method: request.method,
       path: url.pathname + url.search,
       authorization: request.headers.get("Authorization"),
-      body: text === "" ? null : JSON.parse(text),
+      // A file put in a machine is its own bytes, kept as text; every other body is JSON.
+      body:
+        text === ""
+          ? null
+          : url.pathname === "/machine/file"
+            ? text
+            : JSON.parse(text),
+      ...(request.headers.has("content-digest")
+        ? { digest: request.headers.get("content-digest") ?? "" }
+        : {}),
       ...(request.headers.has("x-githost-by")
         ? { by: request.headers.get("x-githost-by") ?? "" }
         : {}),
@@ -89,6 +100,16 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       const last = seqs.at(-1) ?? acked;
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
+    }
+    // The listing rows auth's lists read each agent's state from, as the home Tenant answers them: of
+    // the ids asked, those a test stored (`listing`, by id), in the order asked; none stored, none.
+    if (request.method === "GET" && url.pathname === "/agents/listing/rows") {
+      const stored =
+        (await this.ctx.storage.get<Record<string, unknown>>("listing")) ?? {};
+      const ids = (url.searchParams.get("ids") ?? "").split(",");
+      return Response.json({
+        agents: ids.flatMap((id) => (id in stored ? [stored[id]] : [])),
+      });
     }
     // whichMembers, as the Tenant answers it: of the ids asked, its members and its owners. An
     // organization's are its first owner and those a test adds (`owners`, `members`).
@@ -230,6 +251,18 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         );
       return new Response(null, { status: 204 });
     }
+    // A repository's devcontainer.json, as a start reads it: what a test stored (`devcontainer`), else
+    // none. `devcontainerFor` keeps whom it was read for.
+    if (request.method === "GET" && url.pathname === "/record/devcontainer") {
+      await this.ctx.storage.put("devcontainerFor", {
+        owner: url.searchParams.get("owner"),
+        agent: url.searchParams.get("agent"),
+        agentOwner: url.searchParams.get("agentOwner"),
+      });
+      return Response.json(
+        (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
+      );
+    }
     if (request.method === "GET" && url.pathname === "/record/guide") {
       if ((await this.ctx.storage.get<boolean>("down")) === true) {
         await this.ctx.storage.delete("down");
@@ -263,6 +296,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         cut: false,
         text,
         kit: (await this.ctx.storage.get<unknown>("kit")) ?? null,
+        runsOn: await this.ctx.storage.get<unknown>("runsOn"),
       });
     }
     // An Inbox's open work, from what a test stored (`openWork`: {repoId, key}), paged by ?limit=,
@@ -299,7 +333,12 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       await this.ctx.storage.put("work", Math.max(left - 1, 0));
       return Response.json({
         handed: left > 0 ? 1 : 0,
-        unreached: 0,
+        // What its creator may not have there, when a test says so (`unreached`).
+        unreached:
+          left > 0 &&
+          (await this.ctx.storage.get<boolean>("unreached")) === true
+            ? 1
+            : 0,
         more: left > 1,
       });
     }
@@ -314,6 +353,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     // A repository's transfer: the row, as Repo answers it (the fake keeps no row).
     if (request.method === "POST" && url.pathname === "/transfer")
       return Response.json(sent.body);
+    // RunnerQueue's revoke: 204, or 503 once when a test set `revokeDown`.
+    if (request.method === "POST" && url.pathname === "/revoke") {
+      if ((await this.ctx.storage.get<boolean>("revokeDown")) === true) {
+        await this.ctx.storage.delete("revokeDown");
+        return Response.json(
+          { type: "unavailable", message: "The queue is down" },
+          { status: 503 },
+        );
+      }
+      return new Response(null, { status: 204 });
+    }
     // RunnerQueue's enqueue: a job id, or the refusal a test set (`refuse`, a refusal's type; or
     // `status`, any status), once.
     if (request.method === "POST" && url.pathname === "/jobs") {
@@ -350,6 +400,9 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         },
       );
     }
+    // A codespace's stop, as a container's queue answers it: asked down, so it's going.
+    if (request.method === "POST" && url.pathname === "/machine/down")
+      return Response.json({ stopping: true });
     return new Response(null, { status: 204 });
   }
 }
@@ -359,9 +412,26 @@ class FakeInboxDomain extends FakeRepoDomainBase {}
 class FakeRepoDomain extends FakeRepoDomainBase {}
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
 
+/** An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`. */
+class FakeKeysDomain extends FakeRepoDomainBase {
+  override async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname !== "/codespaces/claude/kept")
+      return super.fetch(request);
+    if ((await this.ctx.storage.get<boolean>("down")) === true)
+      return Response.json(
+        { type: "unavailable", message: "The keys object is down" },
+        { status: 503 },
+      );
+    return Response.json(
+      (await this.ctx.storage.get("kept")) ?? { kept: false },
+    );
+  }
+}
+
 export type { Sent };
 export {
   FakeInboxDomain,
+  FakeKeysDomain,
   FakeRepoDomain,
   FakeRunnerQueueDomain,
   FakeTenantDomain,

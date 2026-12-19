@@ -257,6 +257,7 @@ async function storeToken(
         openedBy: null,
         madeBy: null,
         madeWith: null,
+        ownHands: false,
         createdAt: now,
       });
       if (shape.revoked)
@@ -294,6 +295,7 @@ async function storeRunner(
       createdBy: ACCOUNTS.person,
       createdAt: now,
       revokedAt: revoked ? now : null,
+      revokedBy: revoked ? "owner" : null,
     });
   });
   return text;
@@ -443,12 +445,16 @@ async function resetWorld(): Promise<void> {
       env.AccountDomain.getByName(Account.objectName({ accountId: id })),
       async (instance, state) => {
         await state.storage.deleteAll();
-        if (instance instanceof AccountDomain) instance.context = undefined;
+        if (instance instanceof AccountDomain) {
+          instance.context = undefined;
+          instance.schema.forget();
+        }
       },
     );
     for (const stub of [
       env.TenantDomain.getByName("t" + id),
       env.InboxDomain.getByName("i" + id),
+      env.KeysDomain.getByName("a" + id),
     ])
       await runInDurableObject(stub, async (_instance, state) => {
         await state.storage.deleteAll();

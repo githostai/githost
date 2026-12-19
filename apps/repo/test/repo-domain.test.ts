@@ -163,6 +163,7 @@ function fakes(
         },
         teamIds: async () => [],
         expandTeams: async () => ({ members: [], next: null }),
+        approvers: () => Promise.resolve([]),
         owns: async (_t, id) => tenant.owners.has(id),
         issueTypes: async () => [],
         deliver: async (_t, b) => {
@@ -204,9 +205,12 @@ function fakes(
         }),
       },
       directory: {
+        claimWiki: () => Promise.reject(new Error("unused")),
+        settle: () => Promise.reject(new Error("unused")),
         restore: async (repoId) => {
           calls.push(`restore ${String(repoId)}`);
         },
+        wikiOf: async () => null,
         markDeleted: async (repoId, deletedBy) => {
           calls.push(
             `markDeleted ${String(repoId)}` +
@@ -327,6 +331,7 @@ async function drain(stub: DurableObjectStub<RepoDomain>): Promise<void> {
         sql.exec(
           "UPDATE actor_queue SET scheduled = 0, heldUntil = NULL WHERE type != 'repo/purge'",
         );
+        QueueSql.forgetAll();
         await instance.alarm();
       },
     );
@@ -691,6 +696,44 @@ describe("Repo shell", () => {
       await drain(r.stub);
     }
     expect(f.beacon.purged).toEqual([repoId, shown.repoId]);
+  });
+
+  it("purges the beacon of its wiki too, when it's made private, deleted, or has its wiki turned off", async () => {
+    const changes: (readonly [string, string | undefined, boolean])[] = [
+      ["PATCH", JSON.stringify({ visibility: "private" }), true],
+      ["DELETE", undefined, true],
+      ["PATCH", JSON.stringify({ settings: { hasWiki: false } }), false],
+    ];
+    for (const [method, body, own] of changes) {
+      const f = fakes();
+      const { stub, repoId } = await repo("public", f);
+      await runInDurableObject(
+        stub,
+        (instance: RepoDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE repo SET wiki_id = 4242");
+          // The context carries the ports it was built with: rebuilt on the next call.
+          instance.context = undefined;
+          instance.ports = {
+            ...f.ports,
+            wikis: {
+              construct: () => Promise.reject(new Error("unused")),
+              state: () => Promise.reject(new Error("unused")),
+              sync: () => Promise.resolve(),
+              purge: () => Promise.reject(new Error("unused")),
+              share: () => Promise.reject(new Error("unused")),
+            },
+          };
+        },
+      );
+      const res = await stub.fetch("https://repo/", {
+        method,
+        headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body }),
+      });
+      expect(res.ok).toBe(true);
+      await drain(stub);
+      expect(f.beacon.purged).toEqual(own ? [repoId, 4242] : [4242]);
+    }
   });
 
   it("retries a refused purge, and stops once the beacon's max-age has done its work", async () => {
@@ -1119,6 +1162,8 @@ describe("Repo shell", () => {
           "UPDATE actor_queue SET attempts = 3, heldUntil = ? WHERE type = 'forks/head-gone'",
           Date.now() + 6 * 3_600_000,
         );
+        // Held behind the queue's back: what the object holds of its lanes in memory is read again.
+        QueueSql.forgetAll();
       },
     );
     for (let i = 0; i < 3; i++)
@@ -1648,12 +1693,53 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
             agentId: STRANGER,
             ownerId: STRANGER_OWNER,
             microUsd: 900,
+            weekMicroUsd: 900,
           },
-          { ...rule, agentId: MINE, ownerId: OWNER },
+          // All of it this week, and the late message added nothing.
+          { ...rule, agentId: MINE, ownerId: OWNER, weekMicroUsd: 300 },
         ],
         more: true,
       },
     });
+    const spent = async (): Promise<number[][]> => {
+      const { rows } = (await read("?limit=2", OWNER)).body as {
+        rows: { agentId: number; microUsd: number; weekMicroUsd: number }[];
+      };
+      return rows.map((r) => [r.agentId, r.microUsd, r.weekMicroUsd]);
+    };
+    const daysAgo = (days: number): Promise<unknown> =>
+      runInDurableObject(stub, (_i, state: DurableObjectState) =>
+        state.storage.sql.exec("UPDATE cost_days SET day = day - ?", days),
+      );
+    // A day's spend is what the sum grew by: told 500 so far, 200 of it is new, on another day.
+    await daysAgo(6);
+    expect(await tellRule(MINE, { ...rule, microUsd: 500 })).toBe(204);
+    expect(await spent()).toEqual([
+      [STRANGER, 900, 900],
+      [MINE, 500, 500],
+    ]);
+    // A day later the first day is out of the week, and the next telling drops its row.
+    await daysAgo(1);
+    expect(await spent()).toEqual([
+      [STRANGER, 900, 0],
+      [MINE, 500, 200],
+    ]);
+    expect(await tellRule(MINE, { ...rule, microUsd: 600 })).toBe(204);
+    expect(await spent()).toEqual([
+      [STRANGER, 900, 0],
+      [MINE, 600, 300],
+    ]);
+    const kept = await runInDurableObject(
+      stub,
+      (_i, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT micro_usd AS n FROM cost_days WHERE subject = 'mod/staleStatus' AND agent_id = ? ORDER BY day",
+            MINE,
+          )
+          .toArray(),
+    );
+    expect(kept).toEqual([{ n: 200 }, { n: 100 }]);
     expect((await read("?limit=0", OWNER)).status).toBe(400);
     // Someone who can't read this private repository learns nothing of it.
     expect((await read("", 4242)).status).toBe(404);

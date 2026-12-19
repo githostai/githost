@@ -117,6 +117,11 @@ type CollabEventType =
   | "issues.sub_issue_removed"
   | "issues.parent_issue_added"
   | "issues.parent_issue_removed"
+  // Issue dependencies (GitHub's issue_dependencies event): on the blocked issue, then on its blocker.
+  | "issues.blocked_by_added"
+  | "issues.blocked_by_removed"
+  | "issues.blocking_added"
+  | "issues.blocking_removed"
   | "issues.restored"
   | "issues.comment_created"
   // Another issue or pull request named this one (issues-xref.ts): its subscribers hear the sentence.
@@ -158,6 +163,7 @@ type CollabEventType =
   | "pulls.base_changed"
   | "pulls.merged"
   | "pulls.head_deleted"
+  | "pulls.head_restored"
   | "pulls.review_submitted"
   | "pulls.review_edited"
   | "pulls.review_dismissed"
@@ -190,8 +196,9 @@ type CollabEventType =
   | "provenance.session_attached"
   // Spend (spend-ops.ts tellSpent): the budget an agent worked on an issue here from is used up.
   | "budget.spent"
-  // Overlap (overlap-ops.ts announce): a push's ref newly shares paths with another ref's open
-  // work, once per new overlap (the gateway's collab.overlap): the feed's row for it.
+  // Overlaps (overlaps-ops.ts recordFound): a push made its branch newly share paths with others' open
+  // work: one row per push, naming the first of them and how many more (rows from before 2026-12-19
+  // were one per pair, with no `more`).
   | "overlap.found";
 
 type EventType = ShellEventType | CollabEventType;
@@ -219,6 +226,11 @@ interface EventDef {
    * the log: only notify reads it.
    */
   readonly teamMentions?: Notify.TeamMentions | undefined;
+  /**
+   * The sentence that names the subject, on issues.cross_referenced: for the notifications made as the
+   * event is recorded. Not kept in the log, which keeps no one's words (words.ts).
+   */
+  readonly sentence?: string | undefined;
 }
 
 /** Whose act an event was, for what it sets off: a workflow, a register.ts's hooks. */

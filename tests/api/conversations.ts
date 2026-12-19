@@ -31,6 +31,7 @@ interface McpIssue {
       event?: string;
       id?: number;
       author?: string | null;
+      claimed_author?: string;
       body?: string;
       updated_at?: string | null;
       file?: string;
@@ -221,7 +222,7 @@ export async function run(t: Helpers) {
   const old = await numberOf("issues/old-thing.md");
 
   await check(
-    "conversations: an issue file reads as its opening and its comments, who wrote each from the commit",
+    "conversations: an issue file reads as its opening and its comments, who pushed each, and whom its commit names",
     async () => {
       const v = await until(
         () => issueOf(reader, cm),
@@ -247,10 +248,11 @@ export async function run(t: Helpers) {
         [
           v.issue.author,
           v.timeline.items[0]?.author,
+          v.timeline.items[0]?.claimed_author,
           v.timeline.items[0]?.body,
         ],
-        [writer.name, other.name, "Seen it twice."],
-        "the opening by its commit's author, the comment by its own",
+        [writer.name, writer.name, other.name, "Seen it twice."],
+        "both by the account that pushed them, the comment's commit naming another",
       );
       eq(
         v.timeline.items[0]?.file,
@@ -948,15 +950,14 @@ export async function run(t: Helpers) {
       );
       await commit("The epic", writer.name);
       await git(work, "push", "-q", remote(R, writer), "main");
-      await numberOf("issues/epic.md");
-      const subject = "file:issues/epic.md";
+      const number = await numberOf("issues/epic.md");
       const rd = await mcp<{ status: number }>(reader, "promote", {
-        subject,
+        number,
         item: "Ship it",
       });
       eq([rd.isError, rd.structured.status], [true, 403], "a reader may not");
       const r = await mcp<{ subject: string; path: string }>(other, "promote", {
-        subject,
+        number,
         item: "Ship it",
         markdown: "Release when the docs are in.",
       });
@@ -982,11 +983,11 @@ export async function run(t: Helpers) {
         "one commit as the caller: the child with its parent, the item a plain link",
       );
       const again = await mcp<{ status: number }>(other, "promote", {
-        subject,
+        number,
         item: "Ship it",
       });
       const fenced = await mcp<{ status: number }>(other, "promote", {
-        subject,
+        number,
         item: "Not an item",
       });
       eq(
@@ -1004,7 +1005,7 @@ export async function run(t: Helpers) {
         body: { title: "A checklist", body: "- [ ] Do one\n- [ ] Do two\n" },
       });
       const child = await mcp<{ number: number }>(other, "promote", {
-        subject: `issue:${parent.number}`,
+        number: parent.number,
         item: "Do one",
       });
       eq(child.isError, false, `a database issue's item: ${child.text}`);

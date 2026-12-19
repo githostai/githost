@@ -23,6 +23,7 @@ import type {
 import type { Env } from "../cloudflare.ts";
 import type { Claims, IssuerName } from "@githost/lib/claims";
 import type * as Directory from "./directory-port.ts";
+import type * as Wiki from "../wiki/wiki.ts";
 import type * as Engine from "./engine-port.ts";
 import type * as JobsPort from "./jobs-port.ts";
 import type * as PlanPort from "./plan-port.ts";
@@ -45,6 +46,13 @@ interface RepoActor {
   readonly accountId: AccountId;
   /** An agent's owner (Bot kind), or null for a person or an organization. */
   readonly ownerId: AccountId | null;
+  /**
+   * The program a person did it through, their personal token's name then: "mona via agent-programs"
+   * (githost#112, lib's viaOf). Absent for what they did themselves, and for an agent's.
+   */
+  readonly via?: string | undefined;
+  /** The app id GitHub's performed_via_github_app gives that program (lib's viaAppOf); with `via`. */
+  readonly viaApp?: number | undefined;
 }
 
 /**
@@ -105,6 +113,13 @@ interface RepoVal extends RepoDef, RepoVersioned {
   readonly updatedAt: Millis;
   /** The last push to any ref, or null. */
   readonly pushedAt: Millis | null;
+  /**
+   * In a wiki, its parent's id: who may read and write it is decided as for the parent (can.ts).
+   * Null for any other repository.
+   */
+  readonly wikiOf: number | null;
+  /** In a repository whose wiki has been made, the wiki's id; null otherwise. */
+  readonly wikiId: number | null;
 }
 
 interface RepoSettings {
@@ -117,6 +132,17 @@ interface RepoSettings {
   readonly allowRebaseMerge: boolean;
   readonly allowAutoMerge: boolean;
   readonly deleteBranchOnMerge: boolean;
+  /**
+   * Whether what agents say about the issues here is for everyone who can read the repository, not
+   * only those with a role in it (said/said-ops.ts). Off until an administrator turns it on, and off
+   * again whenever the visibility changes, so that never publishes words by itself.
+   */
+  readonly publicStatuses: boolean;
+  /**
+   * GitHub's `security_and_analysis.secret_scanning_push_protection`: whether a githost token found in a push
+   * refuses it. Off, it's let through and still revoked (secret scanning is always on).
+   */
+  readonly secretScanningPushProtection: boolean;
 }
 
 /** What the caller may do here, computed by can() for the caller of the route. */
@@ -133,6 +159,11 @@ interface RepoView {
   readonly protectedRefs: readonly string[];
   /** Open pull requests (the header's count): one aggregate over the issues table. */
   readonly openPulls: number;
+  /**
+   * Its public direct forks not deleted (GitHub's forks_count): one row, kept as forks come and go.
+   * Always answered by GET /; optional for the views other callers build (tests' fakes): read as 0.
+   */
+  readonly forksCount?: number;
   /**
    * The caller holds a role here (owner, grant, team, membership), not only the visibility's read:
    * who holds roles is shown to those inside.
@@ -215,6 +246,8 @@ interface RepoRefUpdate {
   readonly kept: boolean;
   /** Whether it replaced its old tip (a deletion or a forced update), kept still or not. */
   readonly replaced: boolean;
+  /** The newest pull request whose head is or was `new`; absent for none (GET /log newest first). */
+  readonly pull?: number;
 }
 
 /**
@@ -296,6 +329,8 @@ interface RepoPorts {
   readonly webhooks: WebhooksPort.Port;
   /** The hooks leaf (pushhooks-write.ts); absent: env's HooksService binding. */
   readonly hooks?: HooksService;
+  /** Other repositories' objects, for a wiki's construction and sync; absent: env's (wiki-port.ts). */
+  readonly wikis?: Wiki.Port | undefined;
   /** Where a hook's `$.start` goes (pushhooks-start.ts); absent: env's ModStartQueue, which auth consumes. */
   readonly starts?: RepoStartsPort;
 }

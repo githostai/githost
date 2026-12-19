@@ -5,7 +5,7 @@
 // file names, because what each noted row was is kept until that pass.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import type * as Acts from "../src/acts/acts.ts";
-import { actOf, byOf } from "./fixtures/acts.ts";
+import { actBy, actOf, byOf } from "./fixtures/acts.ts";
 import type {
   CodeAction,
   CodeActions,
@@ -13,9 +13,13 @@ import type {
   CodeRecordIssues,
   Granted,
 } from "@githost/engine/contract";
-import type { Principal } from "@githost/lib/claims";
+import { JOB_ID, JOB_LOGIN } from "@githost/directory/read";
+import type { Claims, JobPerms, Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
+import { readOnly } from "../src/ci/ci-retry.ts";
+import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSql from "../src/ci/ci-sql.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PullsSuggest from "../src/pulls/pulls-suggest.ts";
@@ -252,12 +256,15 @@ function owner(): CanAnswer {
       kind: "user",
       chain: [],
       app: null,
+      via: null,
+      viaApp: null,
     },
     pushes: true,
     withheld: [],
     bypass: null,
     skipped: [],
     act: actOf(OWNER, null, { login: "octo", role: "admin" }),
+    teams: [],
     on: () => null,
     refs: [],
     paths: pathGate([]),
@@ -2294,6 +2301,7 @@ describe("record: a hook's comment on an issue file", () => {
             registration: {
               tree: "f".repeat(40),
               bundle: "e".repeat(40),
+              permissions: null,
               hooks: [
                 {
                   module: "register.ts",
@@ -2352,32 +2360,29 @@ describe("record: a hook's comment on an issue file", () => {
       const files = queued<PushHooksEffects.CommentFileMessage>(
         "pushhooks/comment-file",
       );
-      // The first as whoever landed it, who may; the second as a stranger, who may not.
+      // The first by what register.ts declares; the second by one that leaves contents out.
       const [mine, theirs] = files;
       if (mine === undefined || theirs === undefined)
         throw new Error("two file comments queued");
       await PushHooksEffects.receiveCommentFile(access, mine);
-      await PushHooksEffects.receiveCommentFile(access, {
-        ...theirs,
-        landing: ActsSql.put(sql, actOf(9)),
-      });
+      const declare = (permissions: string | null) =>
+        sql.exec(
+          "UPDATE push_hook_registration SET permissions = ?",
+          permissions,
+        );
+      declare('{"issues":"write"}');
+      await PushHooksEffects.receiveCommentFile(access, theirs);
+      declare(null);
       const loops = queued("pushhooks/event").length;
       const count = () =>
         RecordOps.conversation(access, issue.path, "admin").comments.length;
       const before = count();
-      // An agent's: refused where the credential it landed the file with can't write files.
-      const byAgent = async (scopes: Acts.Credential["scopes"]) => {
-        const act = actOf(AGENT, OWNER);
-        await PushHooksEffects.receiveCommentFile(access, {
-          ...theirs,
-          landing: ActsSql.put(sql, {
-            ...act,
-            credential: { ...act.credential, scopes },
-          }),
-        });
-        return count() - before;
-      };
-      const agents = [await byAgent({ issues: "write" }), await byAgent(null)];
+      // Landed by someone with no access here: the bot's, all the same.
+      await PushHooksEffects.receiveCommentFile(access, {
+        ...theirs,
+        landing: ActsSql.put(sql, actOf(9)),
+      });
+      const after = count();
       return {
         files: files.map((f) => [f.hook, f.number, f.path, f.body]),
         // As whoever landed it.
@@ -2389,7 +2394,10 @@ describe("record: a hook's comment on an issue file", () => {
         ).comments.map((c) => c.path),
         loops,
         before,
-        agents,
+        after,
+        by: RecordOps.conversation(access, issue.path, "admin").comments.map(
+          (c) => c.added?.author.name,
+        ),
         runs: PushHooksSql.selectRuns(sql, 10, null, true).map((r) => [
           r.hook,
           r.event,
@@ -2399,14 +2407,17 @@ describe("record: a hook's comment on an issue file", () => {
         issue: issue.path,
       };
     });
-    const credit = "<sub>register.ts's hook say, on octo's push</sub>\n\n";
+    // Marked as a mod's: which, where, on what by whom, linked at the version that ran, and who
+    // githost saw land it, who answers for it.
+    const credit = `<sub>mod [say](http://127.0.0.1:8787/octo/web/blob/${"a".repeat(40)}/.githost/register.ts) in octo/web, on push by octo · octo answers for it</sub>\n\n`;
     expect(out.files).toEqual([
       ["say", expect.any(Number), out.issue, credit + "Noted."],
       ["say", expect.any(Number), out.issue, credit + "Again."],
     ]);
     expect(out.landing).toBe(OWNER);
     expect(out.before).toBe(1);
-    expect(out.agents).toEqual([0, 1]);
+    expect(out.after).toBe(2);
+    expect(out.by).toEqual(["githost-mods[bot]", "githost-mods[bot]"]);
     expect(out.comments).toHaveLength(2);
     expect(out.loops).toBe(0);
     expect(out.runs).toEqual([
@@ -2809,13 +2820,106 @@ const user = (id: number, login: string): Principal => ({
   grantVersion: null,
 });
 
+/** A run here whose one job is going, with every event of an issue's heard by a hook, whoever did it. */
+function liveJob(access: Repo.ContextAccess): {
+  readonly run: number;
+  readonly job: number;
+} {
+  const { sql, entity } = access.context;
+  const { repoId } = entity;
+  const person = { accountId: OWNER, ownerId: null };
+  PushHooksSql.writeRegistration(
+    sql,
+    {
+      ref: "refs/heads/main",
+      registration: {
+        tree: "f".repeat(40),
+        bundle: "e".repeat(40),
+        permissions: null,
+        hooks: (["issues", "issue_comment", "push"] as const).map((event) => ({
+          module: "register.ts",
+          name: "hear_" + event,
+          event,
+          ref: null,
+          paths: null,
+          content: false,
+          partial: false,
+          work: false,
+          catches: false,
+          from: "anyone" as const,
+        })),
+      },
+      code: "export default 1;",
+    },
+    {
+      act: actOf(OWNER),
+      ref: "refs/heads/main",
+      old: ZERO,
+      new: A,
+      pull: null,
+    },
+    T0,
+  );
+  const ci = CiRunsSql.registerWorkflow(
+    sql,
+    repoId,
+    { path: ".githost/workflows/ci.yml", name: "CI" },
+    T0,
+  );
+  const run = CiRunsSql.insertRun(
+    sql,
+    repoId,
+    {
+      workflowId: ci.workflowId,
+      title: null,
+      event: "push",
+      headOid: A,
+      headBranch: "main",
+      actor: person,
+      triggeringActor: person,
+      act: ActsSql.put(sql, actBy(person)),
+      status: "in_progress",
+      noSecrets: null,
+      pulls: [],
+    },
+    T0,
+  );
+  const job = CiSql.insertCheck(
+    sql,
+    repoId,
+    {
+      kind: "job",
+      headOid: A,
+      headBranch: "main",
+      name: "build",
+      creator: person,
+      status: "in_progress",
+      conclusion: null,
+      detailsUrl: null,
+      externalId: null,
+      startedAt: T0,
+      completedAt: null,
+      output: null,
+      job: {
+        runId: run.runId,
+        suiteId: run.suiteId,
+        attempt: 1,
+        key: "build",
+        needs: [],
+      },
+    },
+    T0,
+  );
+  return { run: run.runId, job: job.checkId };
+}
+
 /** A front's request for the owner, through the issues routes: what it answers, and its JSON. */
 async function asked(
   access: Repo.ContextAccess,
   method: string,
   path: string,
   body?: unknown,
-  who: Principal = user(OWNER, "octo"),
+  who: Claims = user(OWNER, "octo"),
   route = path.startsWith("/record")
     ? RecordHttp.routeRecord
     : IssuesHttp.routeIssues,
@@ -2827,7 +2931,7 @@ async function asked(
   });
   try {
     const res = await route(
-      { ...access, claims: who, iss: "auth" },
+      { ...access, claims: who, iss: who.kind === "job" ? "repo" : "auth" },
       { env: access.context.env, url, path: url.pathname, request },
     );
     const text = await res.text();
@@ -3029,6 +3133,41 @@ describe("record: issue files by number", () => {
           column((await list("files=true&" + q)).json, "number"),
         ]).toEqual([q, want]);
 
+      // Possible duplicates: both kinds, but `except`, and no file for who can't read the contents.
+      const like = async (q: string, who?: Claims, as = access) =>
+        column(
+          (await asked(as, "GET", "/issues/similar?" + q, undefined, who)).json,
+          "number",
+        );
+      expect(await like("title=Wrap+the+header+row")).toEqual([n, row]);
+      expect(await like(`title=Wrap+the+header&except=${String(n)}`)).toEqual(
+        [],
+      );
+      const issuesOnly: Claims = {
+        ...user(OWNER, "octo"),
+        token: {
+          id: "t1",
+          scopes: { issues: "read" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      };
+      const { context } = access;
+      const privately: Repo.ContextAccess = {
+        ...access,
+        context: {
+          ...context,
+          entity: { ...context.entity, visibility: "private" },
+        },
+      };
+      const same = "title=Wrap+the+header+row";
+      expect(await like(same, undefined, privately)).toEqual([n, row]);
+      expect(await like(same, issuesOnly, privately)).toEqual([row]);
+      expect((await asked(access, "GET", "/issues/similar")).status).toBe(400);
+
       const said = await asked(
         access,
         "POST",
@@ -3128,6 +3267,11 @@ describe("record: issue files by number", () => {
         (await asked(access, "GET", `/issues/link-facts?numbers=${String(n)}`))
           .json,
       ).toEqual({ issues: [{ number: n, pull: false }] });
+      // Its parent and children are its front matter's: no sub-issues here, as a page of them reads
+      // (an order too, which REST's list reads: without it, a list of a file's answered 500).
+      expect(
+        (await asked(access, "GET", `/issues/${String(n)}/sub_issues`)).json,
+      ).toEqual({ items: [], order: [], next: null });
       expect((await asked(access, "GET", "/issues/999")).status).toBe(404);
     });
   });
@@ -3255,6 +3399,204 @@ describe("record: issue files by number", () => {
       expect(at(kept.json, "file", "path")).toMatch(
         /^issues\/\d{4}-\d\d-\d\d-second\.md$/,
       );
+    });
+  });
+
+  it("makes two edits of one issue file sent together one after the other, neither refused (gh issue edit)", async () => {
+    const PAT = 21;
+    const fake: Fake = {
+      files: new Map([
+        ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
+      ]),
+      records: [marked(first())],
+      calls: [],
+      roles: new Map([[PAT, "triage"]]),
+    };
+    await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      await started(access);
+      const { sql } = access.context;
+      const pat = user(PAT, "pat");
+      const made = await RecordWrites.openIssue(
+        access,
+        owner(),
+        {
+          project: "",
+          title: "Ship it",
+          body: "Can we?",
+          state: null,
+          parent: null,
+          assignees: [],
+          labels: [],
+        },
+        T0,
+      );
+      const opened = RecordText.issueText("Ship it", "Can we?", {
+        state: "todo",
+      });
+      await keep(fake, made.path, opened);
+      // The engine holds what each commit wrote, as it would: the label's, then the assignee's.
+      const labelled = RecordText.withFront(opened, { labels: ["bug"] });
+      const both = RecordText.withFront(labelled, {
+        assignees: ["octo/helper"],
+      });
+      const written = [
+        { text: labelled, oid: await blobOid(labelled) },
+        { text: both, oid: await blobOid(both) },
+      ];
+      fake.onPut = () => {
+        const next = written.shift();
+        if (next !== undefined) fake.files.set(made.path, next);
+      };
+      const issue = `/issues/${String(made.number)}`;
+      // gh sends a label's mutation and an assignee's at once.
+      const [a, b] = await Promise.all([
+        asked(access, "PATCH", issue, { labels: ["bug"] }, pat),
+        asked(access, "PATCH", issue, { assignees: [AGENT] }, pat),
+      ]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      const row = RecordSql.selectFileRow(sql, "record_files", made.path);
+      expect(JSON.parse(row?.front ?? "null")).toMatchObject({
+        labels: ["bug"],
+        assignees: ["octo/helper"],
+      });
+    });
+  });
+
+  it("commits for a CI job on its token's issues: write, as github-actions[bot], setting nothing off", async () => {
+    const fake: Fake = {
+      files: new Map([
+        ["STATUS.md", { text: "# Web\n", oid: await blobOid("# Web\n") }],
+      ]),
+      records: [marked(first())],
+      calls: [],
+    };
+    await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      await started(access);
+      const { sql, entity } = access.context;
+      const live = liveJob(access);
+      const job = (perms: JobPerms): Claims => ({
+        kind: "job",
+        repoId: entity.repoId,
+        run: live.run,
+        job: live.job,
+        attempt: 1,
+        perms,
+      });
+      const issues = job({ issues: "write" });
+      const opened = await asked(
+        access,
+        "POST",
+        "/issues",
+        { title: "Flaky", body: "Failed on main.", labels: ["bug"] },
+        issues,
+      );
+      expect(opened).toMatchObject({
+        status: 201,
+        json: {
+          author: { accountId: JOB_ID },
+          labels: [{ name: "bug" }],
+          file: { author: JOB_LOGIN },
+        },
+      });
+      const path = String(at(opened.json, "file", "path"));
+      await keep(
+        fake,
+        path,
+        RecordText.issueText("Flaky", "Failed on main.", {
+          state: "todo",
+          labels: ["bug"],
+        }),
+      );
+      const issue = `/issues/${String(at(opened.json, "number"))}`;
+      const say = (who: Claims) =>
+        asked(access, "POST", issue + "/comments", { body: "Again." }, who);
+      const tip = () => RefsSql.select(sql, "refs/heads/main")?.oid;
+
+      // Not without issues: write, whatever else the token may do here.
+      const wasAt = tip();
+      for (const perms of [
+        { issues: "read" },
+        { contents: "read", pull_requests: "write" },
+        // A fork's pull request, whose workflow may ask for anything (ci-dispatch-ops.ts).
+        readOnly({ contents: "write", issues: "write" }),
+      ] satisfies JobPerms[]) {
+        expect((await say(job(perms))).status).toBe(403);
+        expect(
+          (await asked(access, "PATCH", issue, { state: "closed" }, job(perms)))
+            .status,
+        ).toBe(403);
+      }
+      expect(tip()).toBe(wasAt);
+
+      for (const perms of [
+        { issues: "write" },
+        { contents: "write", issues: "write" },
+      ] satisfies JobPerms[]) {
+        const said = await say(job(perms));
+        expect(said).toMatchObject({
+          status: 201,
+          json: { author: { accountId: JOB_ID }, file: { author: JOB_LOGIN } },
+        });
+        const file = String(at(said.json, "file", "path"));
+        await keep(fake, file, RecordText.commentText("Again."));
+        const sha =
+          RecordSql.selectFileRow(sql, "record_files", file)?.added_sha ?? "";
+        expect(
+          ProvenanceSql.selectCommitPushes(sql, [sha]).get(sha),
+        ).toMatchObject({ agentId: JOB_ID, ownerId: null });
+        // Any job's of this repository to change, as its numbered comments are; no one else's.
+        const comment = `/issues/comments/${String(at(said.json, "commentId"))}`;
+        expect(
+          (await asked(access, "PATCH", comment, { body: "Fixed." }, issues))
+            .status,
+        ).toBe(200);
+      }
+
+      expect(
+        await asked(
+          access,
+          "PUT",
+          issue + "/labels",
+          { labels: ["flaky"] },
+          issues,
+        ),
+      ).toMatchObject({ status: 200, json: { labels: [{ name: "flaky" }] } });
+      await keep(
+        fake,
+        path,
+        RecordText.issueText("Flaky", "Failed on main.", {
+          state: "todo",
+          labels: ["flaky"],
+        }),
+      );
+      expect(
+        await asked(access, "PATCH", issue, { state: "closed" }, issues),
+      ).toMatchObject({
+        status: 200,
+        json: { state: "closed", closedBy: { accountId: JOB_ID } },
+      });
+
+      // None of it starts a workflow or a hook, so neither can set itself off.
+      expect(
+        sql
+          .exec<{ type: string }>(
+            "SELECT type FROM actor_queue WHERE type = 'pushhooks/event'",
+          )
+          .toArray(),
+      ).toEqual([]);
+      expect(
+        sql.exec<{ n: number }>("SELECT count(*) AS n FROM ci_dispatches").one()
+          .n,
+      ).toBe(0);
+
+      // Ended, its token writes nothing.
+      sql.exec(
+        "UPDATE ci_checks SET status = 'completed', conclusion = 'success' WHERE check_id = ?",
+        live.job,
+      );
+      expect(["ended", (await say(issues)).status]).toEqual(["ended", 404]);
     });
   });
 

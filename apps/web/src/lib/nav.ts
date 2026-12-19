@@ -16,6 +16,7 @@ import {
   orgPath,
   orgPeoplePath,
   orgAgentsPath,
+  orgAgentsSettingsPath,
   orgSettingsPath,
   ownerProjectsPath,
   runnersPath,
@@ -139,6 +140,10 @@ export interface RepoTabContext {
   permissions?: RepoPermissions | null | undefined;
   openPulls?: number | null | undefined;
   openIssues?: number | null | undefined;
+  /** The repository's wiki is on (GitHub's `has_wiki`, on by default). Unknown shows the tab. */
+  hasWiki?: boolean | undefined;
+  /** The viewer may open its Agents page. Unknown hides the tab. */
+  agentsPage?: boolean | undefined;
 }
 
 export type RepoTabKey =
@@ -147,7 +152,9 @@ export type RepoTabKey =
   | "issues"
   | "pulls"
   | "projects"
+  | "agents"
   | "actions"
+  | "wiki"
   | "settings";
 export interface RepoTab {
   key: RepoTabKey;
@@ -160,7 +167,7 @@ export interface RepoTab {
 }
 
 /**
- * The repository tabs, in order. Code: files (with the README), branches, commits, compare and the ref log. Pull requests:
+ * The repository tabs, in order. Code: files (with the README), branches, commits, compare and Activity. Pull requests:
  * today's reviews. Issues and Actions: registered for collab and ci, who enable them when their
  * pages land. Settings: the read-only settings page, for administrators.
  */
@@ -199,12 +206,28 @@ export const REPO_TABS: readonly RepoTab[] = [
     href: (r) => `${repoPath(r)}/projects`,
     enabled: true,
   },
+  /** What agents say they're doing here, and what they got done (githost#257). */
+  {
+    key: "agents",
+    label: "Agents",
+    icon: "cpu",
+    href: (r) => `${repoPath(r)}/agents`,
+    enabled: (c) => c.agentsPage === true,
+  },
   {
     key: "actions",
     label: "Actions",
     icon: "play",
     href: repoActionsPath,
     enabled: true,
+  },
+  /** The repository's wiki (program#395): its pages, read like the docs, in `<repo>.wiki`. */
+  {
+    key: "wiki",
+    label: "Wiki",
+    icon: "pages",
+    href: (r) => `${repoPath(r)}/wiki`,
+    enabled: (c) => c.hasWiki !== false,
   },
   {
     key: "settings",
@@ -241,7 +264,7 @@ export type CodeViewKey =
   | "releases"
   | "commits"
   | "compare"
-  | "log";
+  | "activity";
 /** `enabled: false` hides a view until its page exists. */
 export const CODE_VIEWS: readonly {
   key: CodeViewKey;
@@ -287,10 +310,10 @@ export const CODE_VIEWS: readonly {
     enabled: true,
   },
   {
-    key: "log",
-    label: "Ref log",
-    icon: "history",
-    href: (r) => `${repoPath(r)}/log`,
+    key: "activity",
+    label: "Activity",
+    icon: "pulse",
+    href: (r) => `${repoPath(r)}/activity`,
     enabled: true,
   },
 ];
@@ -427,14 +450,14 @@ export function userSettingsNav(
     {
       key: "watching",
       label: "Watching",
-      icon: "bell",
+      icon: "eye",
       href: settingsPath("watching"),
       enabled: true,
     },
     {
       key: "notifications",
       label: "Notifications",
-      icon: "device-mobile",
+      icon: "bell",
       href: settingsPath("notifications"),
       enabled: true,
     },
@@ -445,12 +468,14 @@ export function userSettingsNav(
       href: settingsPath("sign-in"),
       enabled: viewer.human !== false,
     },
+    // Neither is listed for an agent: auth gives it no runners, and its tokens only when it signed in
+    // with its full token (the page still answers it then; otherwise both say whose they are).
     {
       key: "tokens",
       label: "Tokens",
       icon: "key",
       href: settingsPath("tokens"),
-      enabled: true,
+      enabled: viewer.human !== false,
     },
     {
       key: "connections",
@@ -467,11 +492,18 @@ export function userSettingsNav(
       enabled: true,
     },
     {
+      key: "codespaces",
+      label: "Codespaces",
+      icon: "lock",
+      href: "/settings/codespaces",
+      enabled: viewer.human !== false,
+    },
+    {
       key: "runners",
       label: "Where agents run",
       icon: "device-desktop",
       href: settingsPath("runners"),
-      enabled: true,
+      enabled: viewer.human !== false,
     },
     {
       key: "billing",
@@ -489,6 +521,14 @@ export function userSettingsNav(
       enabled: viewer.admin === true,
       group: "Instance",
     },
+    {
+      key: "instance-organizations",
+      label: "Organizations with no owner",
+      icon: "organization",
+      href: "/settings/instance/organizations",
+      enabled: viewer.admin === true,
+      group: "Instance",
+    },
   ];
   return all.filter((l) => l.enabled);
 }
@@ -498,7 +538,10 @@ export type RepoSettingsKey =
   | "branches"
   | "actions"
   | "keys"
-  | "mirror";
+  | "mirror"
+  | "security_analysis"
+  | "secrets-actions"
+  | "secrets-codespaces";
 /** `detail` is what the viewer may do there: a writer who can't change settings has only the last two.
  */
 export function repoSettingsNav(
@@ -551,6 +594,30 @@ export function repoSettingsNav(
       href: repoSettingsPath(repo, "mirror"),
       enabled: detail !== undefined && viewerCan(detail, "members:admin"),
     },
+    {
+      key: "security_analysis",
+      label: "Code security",
+      icon: "shield-lock",
+      href: repoSettingsPath(repo, "security_analysis"),
+      enabled: detail === undefined || viewerCan(detail, "members:admin"),
+    },
+    // GitHub's "Secrets and variables" (MECHANISMS.md §9): the API decides who may, as it does for Actions.
+    {
+      key: "secrets-actions",
+      label: "Actions",
+      icon: "lock",
+      href: `${repoSettingsPath(repo)}/secrets/actions`,
+      enabled: detail === undefined || viewerCan(detail, "secrets:write"),
+      group: "Secrets and variables",
+    },
+    {
+      key: "secrets-codespaces",
+      label: "Codespaces",
+      icon: "lock",
+      href: `${repoSettingsPath(repo)}/secrets/codespaces`,
+      enabled: detail === undefined || viewerCan(detail, "secrets:write"),
+      group: "Secrets and variables",
+    },
   ];
   return all.filter((l) => l.enabled);
 }
@@ -558,10 +625,13 @@ export function repoSettingsNav(
 export type OrgSettingsKey =
   | "general"
   | "member-privileges"
+  | "agents"
   | "issue-types"
   | "runners"
   | "audit-log"
   | "repositories"
+  | "secrets-actions"
+  | "secrets-codespaces"
   | "billing";
 /**
  * An organization's settings, as GitHub's: a side navigation of pages, grouped as GitHub groups
@@ -586,6 +656,14 @@ export function orgSettingsNav(
       label: "Member privileges",
       icon: "people",
       href: at("/member-privileges"),
+      enabled: true,
+      group: "Access",
+    },
+    {
+      key: "agents",
+      label: "Agents",
+      icon: "cpu",
+      href: orgAgentsSettingsPath(org),
       enabled: true,
       group: "Access",
     },
@@ -620,6 +698,22 @@ export function orgSettingsNav(
       href: runnersPath(org),
       enabled: true,
       group: "Actions",
+    },
+    {
+      key: "secrets-actions",
+      label: "Actions",
+      icon: "lock",
+      href: at("/secrets/actions"),
+      enabled: true,
+      group: "Secrets and variables",
+    },
+    {
+      key: "secrets-codespaces",
+      label: "Codespaces",
+      icon: "lock",
+      href: at("/secrets/codespaces"),
+      enabled: true,
+      group: "Secrets and variables",
     },
     {
       key: "audit-log",

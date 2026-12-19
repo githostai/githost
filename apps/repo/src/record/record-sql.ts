@@ -20,6 +20,7 @@ import migration0012 from "../../migrations/record/0012-workers.sql";
 import migration0013 from "../../migrations/record/0013-unfound.sql";
 import migration0014 from "../../migrations/record/0014-no-decisions.sql";
 import migration0015 from "../../migrations/record/0015-rewritten.sql";
+import credit0001 from "../../migrations/record-credit/0001-credit.sql";
 import * as Record_ from "./record.ts";
 
 const migrations: readonly Migration[] = [
@@ -43,6 +44,10 @@ const migrations: readonly Migration[] = [
   { aspect: "record", version: 13, name: "unfound", sql: migration0013 },
   { aspect: "record", version: 14, name: "no-decisions", sql: migration0014 },
   { aspect: "record", version: 15, name: "rewritten", sql: migration0015 },
+  // Its own aspect, so it runs once on every object whatever versions of record it has recorded:
+  // an object can hold a record/16 from a history main doesn't have, which a record/16 here would
+  // be taken for and skipped. It reads commit_pushes, whose aspect comes before this list.
+  { aspect: "record-credit", version: 1, name: "credit", sql: credit0001 },
 ];
 
 /** A file's row as stored; the two tables (live and a rebuild's staging) share it. */
@@ -565,26 +570,15 @@ type ListedRow = FileRow & {
   readonly comment_reach: string | null;
 };
 
-/** Listed rows from record_files `f`, an index named by `indexedBy` ("" to let SQLite choose). */
-const listedFrom = (indexedBy: string): string =>
+/** Listed rows from record_files `f`. */
+const LISTED =
   "SELECT " +
   FILE_COLUMNS.split(", ")
     .map((c) => "f." + c)
     .join(", ") +
   ", n.number AS number, c.id AS comment_id, c.reach AS comment_reach FROM record_files f " +
-  indexedBy +
   "LEFT JOIN issue_numbers n ON n.kind = 'file' AND n.path = f.path " +
   "LEFT JOIN record_comment_ids c ON c.path = f.path";
-
-const LISTED = listedFrom("");
-
-/**
- * The issue files changed last, walked down record_files_changed (forced, and ordered as the index
- * is, so no sort of every issue before the limit).
- */
-const RECENT_ISSUES =
-  listedFrom("INDEXED BY record_files_changed ") +
-  " WHERE f.kind = 'issue' ORDER BY f.changed_at DESC, f.path DESC LIMIT ?";
 
 function selectListed(sql: SqlStorage, path: string): ListedRow | undefined {
   return sql
@@ -682,13 +676,6 @@ function countFiles(
     )
     .one();
   return { open: row.open, closed: row.closed };
-}
-
-/** The `limit` issue files changed last (record_files_changed), newest first. */
-function selectRecentIssues(sql: SqlStorage, limit: number): ListedRow[] {
-  return sql
-    .exec<ListedRow & Record<string, SqlStorageValue>>(RECENT_ISSUES, limit)
-    .toArray();
 }
 
 /** `f.project` is `project` or below it: the clause and its arguments (the root's is everything). */
@@ -839,9 +826,10 @@ interface NumberedFilter {
   readonly limit: number;
 }
 
-/** How a project's schema says an issue file is closed: the JSON path of its state key, its value. */
+/** How a project's schema says an issue file is closed: its state key, that key's JSON path, its value. */
 interface ClosedBy {
   readonly project: string;
+  readonly key: string;
   readonly path: string;
   readonly closed: string;
 }
@@ -854,8 +842,11 @@ const NUMBERED_ACTIVE =
 const NUMBERED_CLOSED =
   "(COALESCE(json_extract(f.front, s.state_path), '') = s.closed OR lower(COALESCE(json_extract(f.front, s.state_path), '')) = 'closed')";
 /** Its argument: every ClosedBy, as JSON. */
+const CLOSED_BY =
+  "(SELECT json_extract(value, '$.project') AS project, json_extract(value, '$.path') AS state_path, json_extract(value, '$.closed') AS closed FROM json_each(?)) s";
 const NUMBERED_FROM =
-  " FROM (SELECT json_extract(value, '$.project') AS project, json_extract(value, '$.path') AS state_path, json_extract(value, '$.closed') AS closed FROM json_each(?)) s" +
+  " FROM " +
+  CLOSED_BY +
   " JOIN record_files f ON f.kind = 'issue' AND f.project = s.project" +
   " JOIN issue_numbers n ON n.kind = 'file' AND n.path = f.path";
 const NUMBERED =
@@ -978,6 +969,54 @@ function selectNumberedPage(
       .toArray(),
     counts,
   };
+}
+
+/**
+ * The issue files among the repository's newest numbers (how many is its argument), each found by its
+ * path. The `+` keeps `kind` from choosing an index: with it, SQLite reads every issue file for each
+ * number, from an index that holds the project too.
+ */
+const NEWEST_FILES =
+  " FROM (SELECT number, kind, path FROM issue_numbers ORDER BY number DESC LIMIT ?) n" +
+  " CROSS JOIN record_files f ON f.path = n.path AND +f.kind = 'issue' AND n.kind = 'file'";
+
+/** An issue file among the newest numbers: what says whether it's open is its project's schema and `front`. */
+type NewestFile = {
+  readonly number: number;
+  readonly title: string;
+  readonly project: string;
+  readonly front: string;
+};
+
+/**
+ * The issue files among the repository's newest `among` numbers, newest first. Down the numbers' own
+ * key, then each file by its path (CROSS JOIN keeps that order), so it reads no more however many
+ * issue files there are, or projects they're in.
+ */
+function selectNewestFiles(sql: SqlStorage, among: number): NewestFile[] {
+  return sql
+    .exec<NewestFile>(
+      "SELECT n.number, f.title, f.project, f.front" +
+        NEWEST_FILES +
+        " ORDER BY n.number DESC",
+      among,
+    )
+    .toArray();
+}
+
+/** Whether an issue file with this front matter is closed, as NUMBERED_CLOSED has it. */
+function isClosed(front: string, by: ClosedBy): boolean {
+  const parsed: unknown = JSON.parse(front);
+  const state: unknown =
+    typeof parsed === "object" &&
+    parsed !== null &&
+    Object.hasOwn(parsed, by.key)
+      ? (Reflect.get(parsed, by.key) ?? "")
+      : "";
+  return (
+    typeof state === "string" &&
+    (state === by.closed || state.toLowerCase() === "closed")
+  );
 }
 
 /** The first `limit` places in the same list: what its merge with the issues counts by. */
@@ -1470,6 +1509,8 @@ export {
   selectNumbered,
   selectNumberedPage,
   selectNumberedPlaces,
+  selectNewestFiles,
+  isClosed,
   selectCommentById,
   settleParents,
   countComments,
@@ -1514,8 +1555,6 @@ export {
   selectSubtree,
   selectComments,
   selectCommentsById,
-  selectRecentIssues,
-  RECENT_ISSUES,
   commentId,
   selectCommentId,
   setCommentReach,

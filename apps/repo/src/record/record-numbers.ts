@@ -13,10 +13,12 @@
 // Subrequests: can() ≤ 2; a read then names the people in front matter (≤ 2, record-people.ts) and a
 // list its filters' logins (1). A write is one record write (record-routes.ts), read back.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { JOB_ID } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
+import * as IssuesSimilar from "../issues/issues-similar.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Issues from "../issues/issues.ts";
 import { rank } from "../repo/actions.ts";
@@ -84,9 +86,10 @@ function closedBy(
 ): RecordSql.ClosedBy[] {
   const folder = RecordOps.issuesFolderOf(sql);
   return projects.map((project) => {
-    const { key, closed } = RecordOps.issueKeysOf(sql, project, folder).state;
+    const { state } = RecordOps.issueKeysOf(sql, project, folder);
     // JSON paths have no escape for a quote: no schema's key holds one that a file could match.
-    return { project, path: `$."${key.replaceAll('"', "")}"`, closed };
+    const key = state.key.replaceAll('"', "");
+    return { project, key, path: `$."${key}"`, closed: state.closed };
   });
 }
 
@@ -117,9 +120,18 @@ function rowAt(sql: SqlStorage, path: string): RecordSql.NumberedRow {
 const whoOf = (json: string | null): Record_.Who | null =>
   json === null ? null : (JSON.parse(json) as Record_.Who);
 
+/** Whom a file's row credits (its pusher, record-credit.ts), as the issue's actor; nobody when none. */
 const actorOf = (who: Record_.Who | null): Repo.Actor => ({
   accountId: who?.accountId ?? Issues.NOBODY,
-  ownerId: null,
+  ownerId: who?.accountId == null ? null : (who.ownerId ?? null),
+});
+
+/** The file's facts about who it's credited to: the name, and the author line where it's only a claim. */
+const creditOf = (
+  who: Record_.Who | null,
+): Pick<Issues.File, "author" | "claimed"> => ({
+  author: who?.name ?? null,
+  ...(who?.claimed === undefined ? {} : { claimed: who.claimed.name }),
 });
 
 /**
@@ -219,13 +231,15 @@ async function issuesOf(
       mergedAt: null,
       // An issue file's parent and children are its front matter's, until the import brings them in as sub-issues.
       parent: null,
+      parentElsewhere: null,
       subIssues: { total: 0, completed: 0 },
+      dependencies: Issues.NO_DEPENDENCIES,
       type: null,
       version: r.oid ?? "0",
       file: {
         path: r.path,
         branch: r.branch,
-        author: author?.name ?? null,
+        ...creditOf(author),
         assignees,
         column: columnOf(front, r.project),
         truncated: r.body_truncated !== 0,
@@ -278,7 +292,7 @@ function commentOf(
     file: {
       path: r.path,
       branch: r.branch,
-      author: author?.name ?? null,
+      ...creditOf(author),
       assignees: [],
       column: null,
       truncated: r.body_truncated !== 0,
@@ -402,7 +416,7 @@ type Asks = "speak" | "state" | "triage" | "own";
 /**
  * Who a write to the issue file at `path` is for. One who may push it commits it themselves. Anyone
  * else with a role somebody gave them here, and issues: write on what they came with, has githost
- * commit it, protected branch or not: keeping issues as files is the owner's consent to that folder
+ * commit it (a CI job too, on its token's `issues: write`, as github-actions[bot]), protected branch or not: keeping issues as files is the owner's consent to that folder
  * changing so. They may do what they could on a numbered issue: `speak`; close or reopen (`state`)
  * their own, or any with triage; label and assign with `triage`. A comment they change is their
  * `own`, always. Someone who only reads a public repository is refused. All of it is judged on the
@@ -461,7 +475,8 @@ async function behalfOf(
   asked?: CanAnswer,
 ): Promise<RecordWrites.Writer> {
   const answer = asked ?? (await can(access, action));
-  if (!answer.inside || answer.subject.accountId === null)
+  const { accountId, kind } = answer.subject;
+  if (!answer.inside || (accountId === null && kind !== "job"))
     return forbidden(
       "this issue is a file, and changing it takes a role in the repository",
     );
@@ -497,12 +512,16 @@ const narrowed = (
   },
 });
 
-/** Whether the caller is who githost saw add the file at `path`; a commit's author line isn't asked. */
+/**
+ * Whether the caller is who githost saw add the file at `path`; a commit's author line isn't asked. What
+ * one CI job of this repository added is any job's of it, as its numbered comments are (acting.ts).
+ */
 function isTheirs(sql: SqlStorage, path: string, answer: CanAnswer): boolean {
   const sha = RecordSql.selectFileRow(sql, "record_files", path)?.added_sha;
   if (sha === undefined || sha === null) return false;
   const by = ProvenanceSql.selectCommitPushes(sql, [sha]).get(sha)?.agentId;
-  return by !== undefined && by !== null && by === answer.subject.accountId;
+  const me = answer.subject.kind === "job" ? JOB_ID : answer.subject.accountId;
+  return by !== undefined && by !== null && by === me;
 }
 
 /** A file beside issue `path`, where its comments go: what path grants are asked about. */
@@ -719,6 +738,7 @@ async function page(
     labels: { items: [], total: 0 },
     milestones: { items: [], total: 0 },
     types: [],
+    dependencies: { blockedBy: [], blocking: [] },
   };
 }
 
@@ -877,10 +897,48 @@ interface Change {
 }
 
 /**
- * The file's front matter changed in one commit, and the issue as it reads after. A state that's
- * already so is left as written: a file in progress is open, and opening it doesn't move it back.
+ * Changes in flight, by repository and file: the newest one's settling. In memory, as the design keeps
+ * what needs no row (rule 3); losing it on eviction loses nothing, since the object's requests go
+ * with it.
+ */
+const changing = new Map<string, Promise<unknown>>();
+
+/**
+ * The file's front matter changed in one commit, and the issue as it reads after. Changes to one file
+ * here run one after another: each is relative to the file as it stands (a label added, an assignee
+ * removed, a state), so when two arrive together (gh sends a label's and an assignee's mutations at
+ * once) the second reads what the first wrote, instead of being refused as changed since it was
+ * read. The caller never read the file; the issue is what they named. No subrequest is spent again.
  */
 async function change(
+  access: Repo.ContextAccess,
+  f: Numbered,
+  c: Change,
+  now: number,
+): Promise<Issues.Val> {
+  const key = `${String(access.context.entity.repoId)} ${f.path}`;
+  const before = changing.get(key) ?? Promise.resolve();
+  const run = before.then(
+    () => changeOnce(access, f, c, now),
+    () => changeOnce(access, f, c, now),
+  );
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  changing.set(key, settled);
+  try {
+    return await run;
+  } finally {
+    if (changing.get(key) === settled) changing.delete(key);
+  }
+}
+
+/**
+ * `change`, alone on its file: read the file's row, and commit against the blob read. A state that's
+ * already so is left as written: a file in progress is open, and opening it doesn't move it back.
+ */
+async function changeOnce(
   access: Repo.ContextAccess,
   f: Numbered,
   c: Change,
@@ -1047,12 +1105,13 @@ async function promote(
         type: "validation",
         message: `${name} is 1 to ${String(max)} characters`,
       });
-  return RecordWrites.promote(
+  const made = await RecordWrites.promote(
     access,
     { ...answer, few: true },
     { path: f.path, base: row.oid, item, title, body: promotion.body ?? "" },
     now,
   );
+  return { ...made, parentRefused: null };
 }
 
 async function editComment(
@@ -1209,6 +1268,47 @@ async function list(
   };
 }
 
+/**
+ * `GET /issues/similar`: the open issues, pull requests and numbered issue files most like `title` but
+ * `except`, from the newest SIMILAR_READ, a file's number being among the repository's newest
+ * SIMILAR_AMONG. The files only for a caller who may read the
+ * repository's contents: neither they nor how common their words are show in another's answer.
+ * No subrequests past can()'s.
+ */
+async function similar(
+  access: Repo.ContextAccess,
+  title: string,
+  except: number | undefined,
+): Promise<Issues.Similar> {
+  const { sql } = access.context;
+  const reads =
+    (await ifAllowed(allows(access, "contents:read").then(() => true))) ===
+    true;
+  const numbered = reads
+    ? RecordSql.selectNewestFiles(sql, Issues.SIMILAR_AMONG)
+    : [];
+  const by = new Map(
+    closedBy(sql, [...new Set(numbered.map((f) => f.project))]).map((b) => [
+      b.project,
+      b,
+    ]),
+  );
+  const files = numbered.flatMap(({ number, title: named, project, front }) => {
+    const b = by.get(project);
+    return b === undefined || RecordSql.isClosed(front, b)
+      ? []
+      : [{ number, title: named, isPull: false }];
+  });
+  const newest = [
+    ...IssuesSql.selectOpenTitles(sql, Issues.SIMILAR_READ),
+    ...files,
+  ]
+    .sort((a, b) => b.number - a.number)
+    .slice(0, Issues.SIMILAR_READ)
+    .filter((i) => i.number !== except);
+  return { items: IssuesSimilar.closest(title, newest, Issues.SIMILAR_MAX) };
+}
+
 export {
   numberedRow,
   issuesOf,
@@ -1235,4 +1335,5 @@ export {
   editComment,
   deleteComment,
   list,
+  similar,
 };

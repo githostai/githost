@@ -10,7 +10,7 @@ import {
 } from "../src/lib/account/may-do.ts";
 
 const NOW = Date.UTC(2026, 11, 18);
-type Answer = Exclude<MayDoRead, "unread" | null>;
+type Answer = NonNullable<MayDoRead>;
 type Covers = NonNullable<Answer["covers"]>;
 
 const FULL: Covers = {
@@ -28,42 +28,98 @@ const answer = (covers: Covers | null): Answer => ({
   chosen: null,
 });
 const name = (id: number) => (id < 100 ? `ada/r${String(id)}` : undefined);
-const shown = (read: MayDoRead) => {
-  const m = mayDo(read, name, NOW);
-  assert.ok(m !== null && m !== "unread");
+const shown = (read: MayDoRead, org = false) => {
+  const m = mayDo(read, name, org, NOW);
+  assert.ok(m !== null);
   return m;
 };
-const words = (covers: Covers | null) =>
-  shown(answer(covers)).map((m) => m.words);
+const words = (covers: Covers | null, org = false) =>
+  shown(answer(covers), org).map((m) => m.words);
 
-void test("a failed read stays a failed read, and a refusal shows nothing", () => {
-  assert.equal(mayDo("unread", name, NOW), "unread");
-  assert.equal(mayDo(null, name, NOW), null);
+const RUNS =
+  "Can make agents, and start, steer, fund and retire any of its owner's agents that isn't above it, and change what they may do";
+
+void test("a refusal shows nothing", () => {
+  assert.equal(mayDo(null, name, false, NOW), null);
 });
 
-void test("with no ceiling, its roles decide, and no limit is claimed or denied", () => {
+void test("with no grant, its roles decide, and it runs its owner's other agents", () => {
   assert.deepEqual(words(null), [
-    "Does whatever its role allows in each of",
+    "Has no limits but its role in each of",
+    RUNS,
   ]);
 });
 
 void test("an organization's agent with no grant set reads as what it covers, not as unlimited", () => {
-  const m = mayDo(
+  const m = shown(
     {
       ...answer({ ...FULL, scopes: { metadata: "read", contents: "read" } }),
       grant: null,
     },
-    name,
-    NOW,
+    true,
+  ).map((x) => x.words);
+  assert.deepEqual(m, [
+    "Can read metadata and contents, and not change them",
+    "Can't make repositories",
+    "Can't make or start agents",
+    "Never does more than the person its chain starts from could, in each of",
+  ]);
+});
+
+void test("a full grant says each thing it allows, agents among them in their own words", () => {
+  assert.deepEqual(
+    words({
+      ...FULL,
+      scopes: { contents: "write", administration: "write", agents: "write" },
+      makesRepos: true,
+    }),
+    [
+      "Can read and change contents and administration",
+      "Can make repositories",
+      RUNS,
+      "Is also held to its role in each of",
+    ],
   );
-  assert.ok(Array.isArray(m));
-  assert.equal(m[0]?.words, "Can read metadata and contents, and not change them");
+});
+
+void test("the models it starts agents on are said only where it starts agents", () => {
+  const on = "Can start agents on Sonnet 5.5, up to high effort";
+  const limits = { models: ["claude-sonnet-5-5"], effort: "high" };
+  const starts = { ...FULL, ...limits, scopes: { agents: "write" as const } };
+  assert.ok(words(starts).includes(on));
+  const doesnt = words({ ...FULL, ...limits });
+  assert.ok(!doesnt.includes(on));
+  assert.ok(doesnt.includes("Can't make or start agents"));
+});
+
+void test("a narrow grant still reads what's public, and works in what it makes only where it makes any", () => {
+  const narrow = words({ ...FULL, repos: [1] });
+  assert.ok(narrow.includes("Can read any public repository, as anyone can"));
+  assert.ok(narrow.includes("Can't make repositories"));
+  assert.ok(
+    words({ ...FULL, repos: [1], makesRepos: true }).includes(
+      "Can make repositories, and works in those it makes",
+    ),
+  );
+});
+
+void test("branch and folder limits say nothing of an agent that can't write", () => {
+  const m = words({
+    ...FULL,
+    scopes: { contents: "read" },
+    refs: ["refs/heads/x"],
+    paths: ["docs/"],
+  });
+  assert.ok(!m.some((w) => /^(Pushes|Changes)/.test(w)));
 });
 
 void test("a grant that has ended says only that: nothing else it says is true any more", () => {
   const m = shown(answer({ ...FULL, expiresAt: NOW, refs: ["refs/heads/x"] }));
   assert.equal(m.length, 1);
-  assert.match(m[0]?.words ?? "", /^githost refuses every request it makes as itself: its access ended on$/);
+  assert.match(
+    m[0]?.words ?? "",
+    /^githost refuses every request it makes as itself: its access ended on$/,
+  );
   assert.equal(m[0]?.on, NOW);
 });
 
@@ -108,8 +164,8 @@ void test("limits on refs and folders are said as they're written; no limit says
   assert.deepEqual(
     m.filter((x) => x.code.length > 0).map((x) => [x.words, x.code]),
     [
-      ["Pushes only to", ["refs/heads/agent/*"]],
-      ["Changes only", ["docs/"]],
+      ["Pushes and merges only to", ["refs/heads/agent/*"]],
+      ["Changes files only in", ["docs/"]],
     ],
   );
   assert.ok(!words(FULL).some((w) => /^(Pushes|Changes)/.test(w)));

@@ -10,6 +10,7 @@ import {
   receipts,
   send,
   takeDelivery,
+  waitingDelivery,
   watches,
 } from "./inbox-tools.ts";
 import {
@@ -31,7 +32,9 @@ import {
 import { programStatus, project, record, recordReads } from "./record-tool.ts";
 import { createRepository, repos } from "./repos-tool.ts";
 import { timeline } from "./timeline-tool.ts";
+import { answerGoal, goalDone, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
+import { appendTranscript, beginSession, endSession } from "./machine-tools.ts";
 import {
   agent,
   agents,
@@ -42,16 +45,16 @@ import {
   retireAgent,
   reassign,
   adopt,
-  setGoal,
   setGrant,
   removeFolder,
   startAgent,
-  stopAgent,
+  cancelSession,
   suspendAgent,
-  liftSuspension,
+  unsuspendAgent,
   transcript,
 } from "./supervisor-tools.ts";
 import { removeStatus, status, statusSince, statuses } from "./status-tools.ts";
+import { turnEnd, turnRest } from "./goal-check-tools.ts";
 import type { Tool } from "./tool.ts";
 import {
   compare,
@@ -63,10 +66,20 @@ import {
 } from "./code-tools.ts";
 import { archivedRefs, removeArchived } from "./archived-tools.ts";
 import { commitFiles } from "./commit-tools.ts";
+import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
 import { board, promote, schema } from "./board-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { showOpen, showProject, viewMarkSeen } from "./view-tools.ts";
 import { unwatch, watch } from "./watch-tools.ts";
+import {
+  projectAddField,
+  projectAddItem,
+  projectArchived,
+  projectSaveView,
+  projectSetItem,
+  projectView,
+  projects,
+} from "./projects-tools.ts";
 import { personSend, restartAgent } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
@@ -90,11 +103,20 @@ const AGENT_TOOLS: readonly Tool[] = [
   compare,
   search,
   commitFiles,
+  saveWikiPage,
+  wikiPages,
   archivedRefs,
   removeArchived,
   board,
   schema,
   promote,
+  projects,
+  projectView,
+  projectArchived,
+  projectAddField,
+  projectAddItem,
+  projectSetItem,
+  projectSaveView,
   overlaps,
   pullRequest,
   pullFiles,
@@ -109,6 +131,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   notifications,
   readNotification,
   takeDelivery,
+  waitingDelivery,
   ackDelivery,
   send,
   receipts,
@@ -116,6 +139,11 @@ const AGENT_TOOLS: readonly Tool[] = [
   whoami,
   reportUsage,
   statusSince,
+  beginSession,
+  endSession,
+  appendTranscript,
+  turnEnd,
+  turnRest,
 ];
 
 /** A supervisor's tools, in the gateway's SUPERVISOR_TOOLS order (supervise.ts). */
@@ -126,9 +154,11 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
   statuses,
   timeline,
   setGoal,
-  stopAgent,
+  goalDone,
+  answerGoal,
+  cancelSession,
   suspendAgent,
-  liftSuspension,
+  unsuspendAgent,
   removeFolder,
   setGrant,
   renewAgent,
@@ -151,6 +181,8 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   recordReads,
   project,
   board,
+  projects,
+  projectView,
   search,
   issue,
   comment,
@@ -184,6 +216,23 @@ const ALL_TOOLS: readonly Tool[] = [
 function toolsFor(connector: boolean, views: boolean): readonly Tool[] {
   if (!connector) return [...AGENT_TOOLS, ...SUPERVISOR_TOOLS];
   return views ? [...CONNECTOR_TOOLS, ...VIEW_TOOLS] : CONNECTOR_TOOLS;
+}
+
+/**
+ * What a person's connection may call without seeing it: githost's Claude Code plugin, signed in as
+ * them, takes what their own agents said to them (githost#287). Listed to no connector, so a chat
+ * app's list is what it was; one that called them would only read the person's own deliveries.
+ */
+const PLUGIN_ONLY: readonly Tool[] = [
+  takeDelivery,
+  waitingDelivery,
+  ackDelivery,
+];
+
+/** The tools a caller may call: what it sees, and for a connector the plugin's unlisted ones. */
+function callableBy(connector: boolean, views: boolean): readonly Tool[] {
+  const seen = toolsFor(connector, views);
+  return connector ? [...seen, ...PLUGIN_ONLY] : seen;
 }
 
 /** A tool as tools/list describes it. */
@@ -224,7 +273,9 @@ export {
   ALL_TOOLS,
   CONNECTOR_TOOLS,
   SUPERVISOR_TOOLS,
+  PLUGIN_ONLY,
   VIEW_TOOLS,
+  callableBy,
   describe,
   toolsFor,
 };

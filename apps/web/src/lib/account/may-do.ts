@@ -1,20 +1,18 @@
 // What an agent may do, for its page's section of that name: the grant auth holds for it, said in
-// sentences, each limit that's in force and nothing about what isn't limited. It only reads. The
-// grant is a ceiling: in each repository the agent also needs a role, which one sentence says.
+// sentences, each limit that's in force. It only reads. The grant is a ceiling: in each repository
+// something else holds the agent too (its role, or for an organization's agent the person its chain
+// starts from), which one sentence says.
 //
-// Auth decides who reads a grant (the agent, its person, its chain, its organization's owners), so a
-// refusal leaves the section out. A read that failed says so: a page that can't tell must never look
-// like an agent with no limits.
-//
-// Bounds, in subrequests: readMayDo 1. The repositories it names join the page's own batch of names.
+// Auth decides who reads a grant (the agent, its person, its chain, its organization's owners, an
+// agent that may set it), so a refusal leaves the section out. The grant comes with the page's own
+// read (@githost/auth/page), so it costs nothing here; the repositories it names join the page's
+// batch of names.
 import type * as Agents from "@githost/auth/agents";
-import * as AgentsClient from "@githost/auth/agents-client";
-import { HttpError } from "@githost/lib/http-error";
-import type { Services } from "../services/request";
+import { startsOnWords } from "../runs-on";
 import { TOKEN_PERMISSIONS } from "../tokens";
 
-/** The grant as read: auth's answer; "unread" where the read failed; null where auth refuses the viewer. */
-export type MayDoRead = Agents.GrantAnswer | "unread" | null;
+/** The grant as read: auth's answer; null where auth refuses the viewer. */
+export type MayDoRead = Agents.GrantAnswer | null;
 
 /** One thing it may or may not do. */
 export interface MaySentence {
@@ -31,42 +29,15 @@ export interface MaySentence {
   readonly roles: boolean;
 }
 
-/** What the page shows: the sentences, or that they couldn't be read; null for no section. */
-export type MayDo = readonly MaySentence[] | "unread" | null;
+/** What the page shows: the sentences; null for no section. */
+export type MayDo = readonly MaySentence[] | null;
 
 /** The most of a grant's repositories the page names; it counts the rest. */
 export const MAY_REPOS = 10;
 
-/** Agent `accountId`'s grant, on the viewer's seal. */
-export async function readMayDo(
-  s: Services,
-  accountId: number,
-): Promise<MayDoRead> {
-  try {
-    return await s.withSeal(async (on) => {
-      s.budget.spend("auth agent grant");
-      return AgentsClient.getGrant(
-        {
-          AccountDomain: (await s.env()).AccountDomain,
-          token: on ?? undefined,
-        },
-        { accountId },
-      );
-    });
-  } catch (e) {
-    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-      return null;
-    console.error("an agent's grant couldn't be read", e);
-    return "unread";
-  }
-}
-
 /** The repositories the page is to name, by id: the first MAY_REPOS a grant chooses. */
 export const mayDoRepos = (read: MayDoRead): readonly number[] =>
-  read === null ||
-  read === "unread" ||
-  read.covers === null ||
-  read.covers.repos === "all"
+  read === null || read.covers === null || read.covers.repos === "all"
     ? []
     : read.covers.repos.slice(0, MAY_REPOS);
 
@@ -82,10 +53,25 @@ const listed = (xs: readonly string[]): string =>
 const said = (
   words: string,
   rest: Partial<Omit<MaySentence, "words">> = {},
-): MaySentence => ({ words, repos: [], more: 0, code: [], on: null, roles: false, ...rest });
+): MaySentence => ({
+  words,
+  repos: [],
+  more: 0,
+  code: [],
+  on: null,
+  roles: false,
+  ...rest,
+});
+
+// What agents: write allows (docs/using/agents.md): making agents, and being a deputy of its owner's
+// others (auth's deputy-ops.ts), which takes in setting their grants.
+const RUNS_AGENTS = said(
+  "Can make agents, and start, steer, fund and retire any of its owner's agents that isn't above it, and change what they may do",
+);
 
 /**
- * The sentences for `read` at `now`. `nameOf` names a repository the viewer reads, and nothing else.
+ * The sentences for `read` at `now`. `org` is whether an organization owns the agent: there its grant
+ * is its role, and only the person its chain starts from caps it. `nameOf` names a repository the viewer reads, and nothing else.
  *
  * `covers` is what the agent may do at most, where `grant` is only what was set: with none set, a
  * person's agent has no ceiling but its roles (covers null), and an organization's may only read.
@@ -93,35 +79,45 @@ const said = (
 export function mayDo(
   read: MayDoRead,
   nameOf: (repoId: number) => string | undefined,
+  org: boolean,
   now: number,
 ): MayDo {
-  if (read === null || read === "unread") return read;
+  if (read === null) return null;
   const g = read.covers;
-  if (g === null) return [said("Does whatever its role allows in each of", { roles: true })];
+  if (g === null)
+    return [
+      said("Has no limits but its role in each of", { roles: true }),
+      RUNS_AGENTS,
+    ];
   // Past its end, every request it signs is refused, reads of public repositories included (auth's
   // sealGrantVersion, repo's can), so nothing else the grant says is true any more. It isn't "can't do
   // anything": what's public reads signed out, and its session isn't ended by this.
   if (g.expiresAt !== null && g.expiresAt <= now)
     return [
-      said("githost refuses every request it makes as itself: its access ended on", {
-        on: g.expiresAt,
-      }),
+      said(
+        "githost refuses every request it makes as itself: its access ended on",
+        {
+          on: g.expiresAt,
+        },
+      ),
     ];
   const having = (access: "read" | "write") =>
     Object.entries(g.scopes)
-      .filter(([, a]) => a === access)
+      // Making and starting agents has its own sentence.
+      .filter(([k, a]) => a === access && k !== "agents")
       .map(([k]) => LABELS.get(k) ?? k.replaceAll("_", " "));
   const writes = having("write");
   const reads = having("read");
-  if (writes.length === 0 && reads.length === 0)
+  const runsAgents = g.scopes["agents"] === "write";
+  if (writes.length === 0 && reads.length === 0 && !runsAgents)
     return [said("Has no permissions until its access is set")];
   const out: MaySentence[] = [];
-  if (writes.length > 0) out.push(said(`Can read and change ${listed(writes)}`));
-  if (reads.length > 0) out.push(said(`Can read ${listed(reads)}, and not change them`));
+  if (writes.length > 0)
+    out.push(said(`Can read and change ${listed(writes)}`));
+  if (reads.length > 0)
+    out.push(said(`Can read ${listed(reads)}, and not change them`));
   if (g.repos !== "all") {
-    const repos = g.repos
-      .slice(0, MAY_REPOS)
-      .flatMap((id) => nameOf(id) ?? []);
+    const repos = g.repos.slice(0, MAY_REPOS).flatMap((id) => nameOf(id) ?? []);
     const more = g.repos.length - repos.length;
     out.push(
       g.repos.length === 0
@@ -135,21 +131,49 @@ export function mayDo(
           : said("Works only in", { repos, more }),
     );
   }
-  if (g.makesRepos)
-    out.push(said("Can make repositories, and works in those it makes"));
-  if (g.refs !== null)
-    out.push(
-      g.refs.length === 0
-        ? said("Can't push")
-        : said("Pushes only to", { code: g.refs }),
-    );
-  if (g.paths !== null)
-    out.push(
-      g.paths.length === 0
-        ? said("Can't change any file")
-        : said("Changes only", { code: g.paths }),
-    );
-  out.push(said("Is also held to its role in each of", { roles: true }));
+  // Outside its list it reads what's public as a signed-out visitor does.
+  if (g.repos !== "all")
+    out.push(said("Can read any public repository, as anyone can"));
+  out.push(
+    said(
+      !g.makesRepos
+        ? "Can't make repositories"
+        : g.repos === "all"
+          ? "Can make repositories"
+          : "Can make repositories, and works in those it makes",
+    ),
+  );
+  // These narrow what it writes, so they say nothing of one that only reads.
+  if (g.scopes["contents"] === "write") {
+    if (g.refs !== null)
+      out.push(
+        g.refs.length === 0
+          ? said("Can't push")
+          : said("Pushes and merges only to", { code: g.refs }),
+      );
+    if (g.paths !== null)
+      out.push(
+        g.paths.length === 0
+          ? said("Can't change any file")
+          : said("Changes files only in", { code: g.paths }),
+      );
+  }
+  if (runsAgents) {
+    out.push(RUNS_AGENTS);
+    const on = startsOnWords({
+      models: g.models ?? null,
+      effortMax: g.effort ?? null,
+    });
+    if (on !== null) out.push(said(on.replace(/\.$/, "")));
+  } else out.push(said("Can't make or start agents"));
+  out.push(
+    org
+      ? said(
+          "Never does more than the person its chain starts from could, in each of",
+          { roles: true },
+        )
+      : said("Is also held to its role in each of", { roles: true }),
+  );
   if (g.expiresAt !== null)
     out.push(
       said("Its access ends, and githost refuses its requests, on", {

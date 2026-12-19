@@ -35,7 +35,7 @@ describe("an org's people and teams at main's paths", () => {
       [
         ORG + "/teams/core/members",
         "/api/orgs/:org/teams/:slug/members",
-        [{ login: "mona" }],
+        [{ login: "mona", role: "member" }],
       ],
     ] as const;
     for (const [path, route, body] of reads) {
@@ -111,11 +111,32 @@ describe("an org's people and teams at main's paths", () => {
     });
     expect([added.status, added.body]).toEqual([
       200,
-      { slug: "core", login: "mona" },
+      { slug: "core", login: "mona", role: "member" },
     ]);
     expect(w.subrequests() - before).toBeLessThanOrEqual(
       bound("PUT", "/api/orgs/:org/teams/:slug/members/:login"),
     );
+    // A backup's restore gives a maintainer back as one; another role is 400, before the Tenant's write.
+    const kept = await call(w, "PUT", ORG + "/teams/core/members/Mona", {
+      auth,
+      body: { role: "maintainer" },
+    });
+    expect([kept.status, kept.body]).toEqual([
+      200,
+      { slug: "core", login: "mona", role: "maintainer" },
+    ]);
+    expect(
+      w.sent.filter((s) => s.to === "tenant" && s.method === "PUT").at(-1)
+        ?.body,
+    ).toEqual({ role: "maintainer" });
+    expect(
+      (
+        await call(w, "PUT", ORG + "/teams/core/members/Mona", {
+          auth,
+          body: { role: "owner" },
+        })
+      ).status,
+    ).toBe(400);
     expect(
       (
         await call(w, "PUT", ORG + "/teams/core/members/acceptance-agents", {
@@ -298,17 +319,25 @@ describe("an org's audit log (GET /api/v3/orgs/:org/audit-log)", () => {
     });
   });
 
-  it("refuses a member 403, anyone outside 404, and a filter that isn't a word 400", async () => {
+  it("refuses a member and anyone outside 403 in GitHub's words, signed out 401, an org that isn't there 404, and a filter that isn't a word 400", async () => {
     const w = fakeWorld();
+    for (const who of [w.accounts.person, w.accounts.agent]) {
+      const r = await call(w, "GET", LOG, { auth: "Bearer " + who.token });
+      expect(r.status).toBe(403);
+      expect(r.body).toEqual(
+        expect.objectContaining({
+          message: "Must have admin rights to Repository.",
+        }),
+      );
+    }
+    expect((await call(w, "GET", LOG)).status).toBe(401);
     expect(
-      (await call(w, "GET", LOG, { auth: "Bearer " + w.accounts.person.token }))
-        .status,
-    ).toBe(403);
-    expect(
-      (await call(w, "GET", LOG, { auth: "Bearer " + w.accounts.agent.token }))
-        .status,
+      (
+        await call(w, "GET", "/api/v3/orgs/no-such-org/audit-log", {
+          auth: "Bearer " + w.accounts.agent.token,
+        })
+      ).status,
     ).toBe(404);
-    expect((await call(w, "GET", LOG)).status).toBe(404);
     expect(
       (
         await call(w, "GET", LOG + "?what=Role%20x", {

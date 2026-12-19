@@ -12,6 +12,9 @@
 //   the repository first), else a draft by its title; then its column's and lane's values (a second PATCH, without
 //   `expect`: nobody else has seen it yet).
 // - `op=field`: a date field by its name, as a roadmap with none offers it.
+// - `op=add-batch`: GitHub's "Add item from repository", several of one repository's at once: the
+//   repository from the directory (1), then the Project's batch (1), whatever the count.
+// - `op=archive` and `op=restore`: the items it names, in one write; Undo of an archive is a restore.
 // - `op=view-*`: the view's own writes (viewWrite), through the Project's views (GitHub's
 //   createProjectV2View and updateProjectV2View): New view, Save, Save as a new view and Duplicate,
 //   Rename, Delete. Each lands on the view it made or kept, as saved, so a reload shows it.
@@ -21,7 +24,7 @@
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then one write (1); for
 // `op=set` the fields and the write (2); for `op=add` the draft and its values (2), or the repository, the item and its values (3); for `op=field`
-// the field (1); for a view's write at most 3 (the view, then a create and its settings, or a delete
+// the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for a view's write at most 3 (the view, then a create and its settings, or a delete
 // and the views left). The page the redirect lands on is a request of its own.
 
 import { HttpError } from "@githost/lib/http-error";
@@ -49,7 +52,10 @@ import {
   isViewForm,
   valueOfKey,
   writeFormOf,
+  type AddBatchForm,
   type AddForm,
+  type ArchiveForm,
+  type ColumnForm,
   type FieldForm,
   type KeySet,
   type MoveForm,
@@ -85,6 +91,7 @@ const patchOf = (
   expect: number | undefined,
 ): ItemPatch => ({
   values: sets,
+  named: [],
   archived: null,
   draft: null,
   position,
@@ -144,19 +151,32 @@ function movedSaid(form: MoveForm, now: FramedItem): string {
   return `Moved ${title}${where === "" ? "" : " " + where}${set}.`;
 }
 
-/** Someone changed the item since the page was drawn (the flash's title says so): nothing changed, and how it is now. */
-function conflictSaid(
+/**
+ * The item changed since the page was drawn (the flash's title says so): this write changed nothing,
+ * and how the item is now. Sent again after a lost answer, the first try may be what changed it, so
+ * it doesn't say it was someone else, or that nothing happened.
+ */
+function conflictOf(
   now: FramedItem,
+  form: MoveForm | SetForm,
   verb: "moved" | "changed",
   ids: readonly number[],
-): string {
+): Outcome {
   const fields = fieldsOf(now.fields);
   const shown = ids.filter((id) => fields.has(id));
   const is =
     shown.length === 0
-      ? " The view shows it as it is now."
-      : ` Its ${holds(now.item, fields, shown, "is")} now.`;
-  return `“${itemTitle(now.item)}” wasn't ${verb}.${is}`;
+      ? "The view shows it as it is now."
+      : `Its ${holds(now.item, fields, shown, "is")} now.`;
+  const title = `“${itemTitle(now.item)}”`;
+  return {
+    kind: form.again ? "stood" : "conflict",
+    item: form.item,
+    said: form.again
+      ? `${title} was changed by your first try, or by someone else. ${is}`
+      : `${title} wasn't ${verb}. ${is}`,
+    undo: undefined,
+  };
 }
 
 async function move(
@@ -184,13 +204,7 @@ async function move(
       ...form.values.map((x) => x.fieldId),
     ]),
   ];
-  if ("conflict" in w)
-    return {
-      kind: "conflict",
-      item: form.item,
-      said: conflictSaid(w.conflict, "moved", ids),
-      undo: undefined,
-    };
+  if ("conflict" in w) return conflictOf(w.conflict, form, "moved", ids);
   return {
     kind: "moved",
     item: form.item,
@@ -278,13 +292,7 @@ async function set(
     ),
   );
   const ids = form.values.map((x) => x.fieldId);
-  if ("conflict" in w)
-    return {
-      kind: "conflict",
-      item: form.item,
-      said: conflictSaid(w.conflict, "changed", ids),
-      undo: undefined,
-    };
+  if ("conflict" in w) return conflictOf(w.conflict, form, "changed", ids);
   const now = w.changed;
   const cleared = form.values.every((x) => x.raw === null);
   const names = ids.map((id) => byId.get(id)?.name ?? "a field").join(" and ");
@@ -317,14 +325,21 @@ async function add(
       return refused(
         `Nothing was added: there's no repository ${owner}/${repo} you can see.`,
       );
-    made = await onProject(s, "project item add", (a) =>
-      ProjectsClient.addItem(a, projectId, {
-        repoId: found.id,
-        owner: found.owner,
-        repo: found.name,
-        number,
-      }),
-    );
+    try {
+      made = await onProject(s, "project item add", (a) =>
+        ProjectsClient.addItem(a, projectId, {
+          repoId: found.id,
+          owner: found.owner,
+          repo: found.name,
+          number,
+        }),
+      );
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status !== 404) throw e;
+      return refused(
+        `Nothing was added: there's no issue or pull request ${owner}/${repo}#${String(number)} you can see.`,
+      );
+    }
   } else {
     made = await onProject(s, "project draft add", (a) =>
       ProjectsClient.addDraft(a, projectId, { title: what.draft, body: "" }),
@@ -372,26 +387,169 @@ async function add(
   }
 }
 
-/** A date field, made: the roadmap uses it from the next read, so it says what to do next. */
-async function newField(
+/** A roadmap's date fields, made: it uses them from the next read, so it says what to do next. */
+async function newFields(
   s: Services,
   projectId: number,
   form: FieldForm,
 ): Promise<Outcome> {
-  await onProject(s, "project field create", (a) =>
-    ProjectsClient.createField(a, projectId, {
-      name: form.name,
-      dataType: "DATE",
-      options: [],
-      iteration: null,
-    }),
-  );
+  const made: string[] = [];
+  // One after the other (two at most), so they're in the order the form names them.
+  for (const name of form.names) {
+    try {
+      await onProject(s, "project field create", (a) =>
+        ProjectsClient.createField(a, projectId, {
+          name,
+          dataType: "DATE",
+          options: [],
+          iteration: null,
+        }),
+      );
+    } catch (e) {
+      const first = made[0];
+      if (first === undefined || !(e instanceof HttpError) || e.status >= 500)
+        throw e;
+      return refused(
+        `Added the date field “${first}”, but not “${name}”: ${e.message.replace(/\.$/, "")}.`,
+      );
+    }
+    made.push(name);
+  }
+  const names = made.map((n) => `“${n}”`).join(" and ");
   return {
     kind: "added",
     item: undefined,
-    said: `Added the date field “${form.name}”. Give an item a date on its row.`,
+    said:
+      made.length === 1
+        ? `Added the date field ${names}. Give an item a date on its row.`
+        : `Added the date fields ${names}. Give an item its dates on its row.`,
     undo: undefined,
   };
+}
+
+/** What an archive or a restore did, by the items it changed: the one by its title, several by count. */
+export function archivedSaid(
+  op: ArchiveForm["op"],
+  items: readonly ItemVal[],
+): string {
+  const [one] = items;
+  const what =
+    items.length === 1 && one !== undefined
+      ? `“${itemTitle(one)}”`
+      : `${items.length} items`;
+  return `${op === "archive" ? "Archived" : "Restored"} ${what}.`;
+}
+
+/** Said when an archive or a restore changed nothing: each item was so already, or is gone. */
+export const archivedNone = (form: ArchiveForm): string => {
+  const one = form.items.length === 1;
+  const it = one ? "that item is" : "those items are";
+  return `Nothing changed: ${it} ${form.op === "archive" ? "archived" : "restored"} already, or gone.`;
+};
+
+async function archive(
+  s: Services,
+  projectId: number,
+  form: ArchiveForm,
+): Promise<Outcome> {
+  const { items } = await onProject(s, "project archive", (a) =>
+    ProjectsClient.setArchived(a, projectId, {
+      items: form.items,
+      archived: form.op === "archive",
+    }),
+  );
+  if (items.length === 0) return refused(archivedNone(form));
+  const said = archivedSaid(form.op, items);
+  return form.op === "archive"
+    ? {
+        kind: "archived",
+        item: undefined,
+        said,
+        undo: undefined,
+        archived: items.map((i) => i.itemId),
+      }
+    : {
+        kind: "restored",
+        item: items.length === 1 ? items[0]?.itemId : undefined,
+        said,
+        undo: undefined,
+      };
+}
+
+/** "3 items", "1 item". */
+const items = (n: number): string =>
+  `${String(n)} ${n === 1 ? "item" : "items"}`;
+
+/**
+ * GitHub's "Add selected items": the repository from the directory, then the Project adds them all
+ * in one write (POST /items/batch), each with the column's or group's values it was opened from.
+ */
+async function addBatch(
+  s: Services,
+  projectId: number,
+  form: AddBatchForm,
+): Promise<Outcome> {
+  const v = valueSets(form.values);
+  if ("bad" in v) return refused(`Nothing was added: ${v.bad}.`);
+  s.budget.spend("directory repo by name");
+  const found = await repoByName(await s.directory(), form.owner, form.repo);
+  if (found === undefined)
+    // Said as projects-api says an item it can't read, so a private repository's name tells
+    // nobody it exists.
+    return refused(
+      `Nothing was added: ${items(form.numbers.length)} couldn't be found, or you can't read ${form.numbers.length === 1 ? "it" : "them"}.`,
+    );
+  const done = await onProject(s, "project items add", (a) =>
+    ProjectsClient.addItems(a, projectId, {
+      repoId: found.id,
+      owner: found.owner,
+      repo: found.name,
+      numbers: form.numbers,
+      values: v.sets,
+    }),
+  );
+  const parts = [
+    done.added.length > 0 ? `Added ${items(done.added.length)}.` : "",
+    done.already.length > 0
+      ? `${items(done.already.length)} ${done.already.length === 1 ? "was" : "were"} here already.`
+      : "",
+    done.unreadable.length > 0
+      ? `${items(done.unreadable.length)} couldn't be found, or you can't read ${done.unreadable.length === 1 ? "it" : "them"}.`
+      : "",
+  ].filter((x) => x !== "");
+  return {
+    kind: done.added.length > 0 ? "added" : "refused",
+    // The first one added is marked, and the view brings it into sight: on a long board the
+    // column it went to may be far from where the page opens.
+    item: done.added[0]?.itemId,
+    said:
+      done.added.length > 0
+        ? parts.join(" ")
+        : `Nothing was added: ${parts.join(" ")}`,
+    undo: undefined,
+  };
+}
+
+/** What a delete took, and what it left: an issue is where it was, a draft is nowhere. */
+export function deletedSaid(item: ItemVal): string {
+  const c = item.content;
+  if (c.type === "DraftIssue") return `Deleted the draft “${itemTitle(item)}”.`;
+  if (c.type === "Redacted")
+    return "Deleted a redacted item from this project. It’s still in its repository.";
+  const what = c.type === "PullRequest" ? "pull request" : "issue";
+  return `Deleted “${itemTitle(item)}” from this project. The ${what} is still in ${c.facts.owner}/${c.facts.repo}.`;
+}
+
+/** One item deleted, and what it was, from the delete's own answer (1 subrequest). */
+export async function deleteFromProject(
+  s: Services,
+  projectId: number,
+  itemId: number,
+): Promise<string> {
+  const { item } = await onProject(s, "project item delete", (a) =>
+    ProjectsClient.deleteItem(a, projectId, itemId),
+  );
+  return deletedSaid(item);
 }
 
 const refused = (said: string): Outcome => ({
@@ -424,6 +582,7 @@ const PATCH_NONE: ViewPatch = {
   fieldSums: null,
   roadmap: null,
   columns: null,
+  after: null,
 };
 
 /** The address's unsaved changes as a PATCH of the saved view `v` (Save). */
@@ -449,6 +608,8 @@ function changesOf(href: ViewHref, v: ViewVal): ViewPatch {
       o.verticalGroupBy !== undefined && o.verticalGroupBy.length > 0
         ? o.verticalGroupBy
         : null,
+    sliceBy: o.sliceBy === undefined ? null : { field: o.sliceBy },
+    fieldSums: o.fieldSums ?? null,
     roadmap: roadmapChanged
       ? {
           zoom: o.zoom ?? v.roadmap.zoom,
@@ -465,36 +626,41 @@ function copyOf(
   v: ViewVal,
   name: string,
   href: ViewHref | undefined,
-): { readonly create: ViewCreate; readonly rest: ViewPatch } {
+): ViewCreate {
   const p = href === undefined ? PATCH_NONE : changesOf(href, v);
   const layout: ViewLayout = p.layout ?? v.layout;
   const filter =
     p.filter === null ? v.filter : p.filter === "" ? null : p.filter;
   return {
-    create: {
-      name,
-      layout,
-      filter,
-      // A roadmap shows no fields (GitHub refuses them for one); a table or board made from a
-      // roadmap gets its layout's own.
-      visibleFields:
-        layout === "roadmap"
-          ? null
-          : (p.visibleFields ??
-            (v.layout === "roadmap" ? null : v.visibleFields)),
-      sortBy: p.sortBy ?? v.sortBy,
-      groupBy: p.groupBy ?? v.groupBy,
-      verticalGroupBy: p.verticalGroupBy ?? v.verticalGroupBy,
-    },
-    // What POST /views doesn't take: githost's own settings, then a roadmap's.
-    rest: {
-      ...PATCH_NONE,
-      sliceBy: v.sliceBy === null ? null : { field: v.sliceBy },
-      fieldSums: v.fieldSums,
-      roadmap: p.roadmap ?? v.roadmap,
-      columns: v.columns,
-    },
+    name,
+    layout,
+    filter,
+    // A roadmap shows no fields (GitHub refuses them for one); a table or board made from a
+    // roadmap gets its layout's own.
+    visibleFields:
+      layout === "roadmap"
+        ? null
+        : (p.visibleFields ??
+          (v.layout === "roadmap" ? null : v.visibleFields)),
+    sortBy: p.sortBy ?? v.sortBy,
+    groupBy: p.groupBy ?? v.groupBy,
+    verticalGroupBy: p.verticalGroupBy ?? v.verticalGroupBy,
+    sliceBy: p.sliceBy === null ? v.sliceBy : p.sliceBy.field,
+    fieldSums: p.fieldSums ?? v.fieldSums,
+    roadmap: p.roadmap ?? v.roadmap,
+    columns: v.columns,
   };
+}
+
+/** What a column's write did. */
+function columnSaid(name: string, set: ColumnForm["set"]): string {
+  if ("hidden" in set)
+    return set.hidden
+      ? `Hid the column “${name}”. Its items are as they were, and Show brings it back, after the last column.`
+      : `“${name}” shows again.`;
+  return set.limit === null
+    ? `“${name}” has no limit now.`
+    : `“${name}” has a limit of ${set.limit}.`;
 }
 
 /** A view's write, made: where it lands (a view's path), and what it says there. */
@@ -532,6 +698,10 @@ async function viewWrite(
         sortBy: [],
         groupBy: [],
         verticalGroupBy: [],
+        sliceBy: null,
+        fieldSums: null,
+        roadmap: null,
+        columns: null,
       }),
     );
     return said(
@@ -548,6 +718,16 @@ async function viewWrite(
     );
     return said(href.with({}), `Renamed the view “${view.name}”.`);
   }
+  if (form.op === "view-move") {
+    // Saved at once, as GitHub's: the order is the Project's, not an unsaved change of this view.
+    const { view } = await onProject(s, "project view move", (a) =>
+      ProjectsClient.patchView(a, projectId, form.view, {
+        ...PATCH_NONE,
+        after: { viewNumber: form.after },
+      }),
+    );
+    return said(href.with({}), `Moved the view “${view.name}”.`);
+  }
   if (form.op === "view-delete") {
     const { view } = await onProject(s, "project view delete", (a) =>
       ProjectsClient.deleteView(a, projectId, n),
@@ -561,6 +741,27 @@ async function viewWrite(
       `Deleted the view “${view.name}”. Its items are as they were.`,
     );
   }
+  if (form.op === "view-column") {
+    await onProject(s, "project column", (a) =>
+      ProjectsClient.patchColumn(a, projectId, n, {
+        key: form.key,
+        limit: "limit" in form.set ? form.set.limit : undefined,
+        hidden: "hidden" in form.set ? form.set.hidden : undefined,
+      }),
+    );
+    return said(href.with({}), columnSaid(form.name, form.set));
+  }
+  if (form.op === "view-option") {
+    await onProject(s, "project option", (a) =>
+      ProjectsClient.patchOption(a, projectId, form.fieldId, {
+        id: form.key,
+        name: form.name,
+        color: form.color,
+        description: form.description,
+      }),
+    );
+    return said(href.with({}), `Saved the column “${form.name}”.`);
+  }
   const { view: v } = await onProject(s, "project view", (a) =>
     ProjectsClient.view(a, projectId, n),
   );
@@ -572,10 +773,7 @@ async function viewWrite(
   }
   const copy = copyOf(v, form.name, form.changes ? href : undefined);
   const { view: made } = await onProject(s, "project view create", (a) =>
-    ProjectsClient.createView(a, projectId, copy.create),
-  );
-  await onProject(s, "project view settings", (a) =>
-    ProjectsClient.patchView(a, projectId, made.number, copy.rest),
+    ProjectsClient.createView(a, projectId, copy),
   );
   const at0 = href.overrides.at;
   const to = at(made.number) + (at0 === undefined ? "" : "?at=" + at0);
@@ -636,10 +834,21 @@ export async function projectWrite(
           : form.op === "set"
             ? await set(s, found.id, form)
             : form.op === "field"
-              ? await newField(s, found.id, form)
+              ? await newFields(s, found.id, form)
               : form.op === "add"
                 ? await add(s, found.id, form)
-                : refused("Nothing changed: the form names no view.");
+                : form.op === "add-batch"
+                  ? await addBatch(s, found.id, form)
+                  : form.op === "archive" || form.op === "restore"
+                    ? await archive(s, found.id, form)
+                    : form.op === "delete"
+                      ? {
+                          kind: "deleted",
+                          item: undefined,
+                          said: await deleteFromProject(s, found.id, form.item),
+                          undo: undefined,
+                        }
+                      : refused("Nothing changed: the form names no view.");
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     outcome = refusedBy(e);

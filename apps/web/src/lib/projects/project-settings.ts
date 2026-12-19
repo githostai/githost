@@ -4,16 +4,18 @@
 // the page shows a reader nothing to change and 404s for one who can't see the Project.
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then the Project (1). A
-// write: the directory's number (1), then one PATCH or DELETE (1), then a redirect.
+// write: the directory's number (1), then one PATCH or DELETE (1), then a redirect; one that's refused
+// reads the Project (1) and shows the page with what was typed.
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ProjectsClient from "@githost/repo/projects-client";
+import type { DirectoryProject } from "@githost/directory/project-reads";
 import type { ProjectPatch, ProjectView } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { formText } from "../form";
-import { orgPath, profilePath } from "../format";
+import { ownerProjectsPath } from "../format";
 
 export interface SettingsPage {
   readonly view: ProjectView;
@@ -30,12 +32,26 @@ export const projectBase = (route: ProjectRoute, number: number): string =>
 const is404 = (e: unknown): boolean =>
   e instanceof HttpError && e.status === 404;
 
-/** The settings page's read; undefined when the route names no Project the viewer can see. */
+/** A save that was refused: why, and what was typed, so the page can give it back. */
+export interface RefusedSave {
+  readonly status: 409 | 422;
+  readonly text: string;
+  readonly title: string | undefined;
+  readonly description: string | undefined;
+  readonly readme: string | undefined;
+  readonly project: DirectoryProject;
+}
+
+/**
+ * The settings page's read; undefined when the route names no Project the viewer can see. After a
+ * refused save (`refused`), the Project it already found.
+ */
 export async function settingsPage(
   s: Services,
   route: ProjectRoute,
+  refused?: RefusedSave,
 ): Promise<SettingsPage | undefined> {
-  const found = await located(s, route);
+  const found = refused?.project ?? (await located(s, route));
   if (found === undefined) return undefined;
   try {
     const view = await onProject(s, "project", (a) =>
@@ -71,6 +87,7 @@ const NO_CHANGE: ProjectPatch = {
   title: null,
   shortDescription: null,
   readme: null,
+  readmeWas: null,
   public: null,
   closed: null,
   template: null,
@@ -92,13 +109,14 @@ const said = (
 
 /**
  * A settings form's write, then where to go: the settings again with what happened, or, once the
- * Project is deleted, its owner's page. Undefined when the route names no Project the viewer sees.
+ * Project is deleted, its owner's Projects list. A refused save of something typed is answered with it
+ * (RefusedSave), for the page to show again. Undefined when the route names no Project the viewer sees.
  */
 export async function settingsWrite(
   s: Services,
   route: ProjectRoute,
   request: Request,
-): Promise<string | undefined> {
+): Promise<string | RefusedSave | undefined> {
   const found = await located(s, route);
   if (found === undefined) return undefined;
   const base = projectBase(route, found.number);
@@ -106,12 +124,27 @@ export async function settingsWrite(
   const form = await request.formData();
   const action = formText(form, "action");
   if (!ACTIONS.has(action)) return said(here, "failed", "Nothing was changed.");
-  const title = formText(form, "title").trim();
+  // What this person changed, null where they left it: an old tab puts back nobody else's change.
+  const changed = (key: string): string | null =>
+    form.has(`${key}_was`) && text(form, key) === text(form, `${key}_was`)
+      ? null
+      : text(form, key);
+  const title = action === "about" ? changed("title") : null;
+  const description = action === "about" ? changed("short_description") : null;
+  const typed = action === "about" || action === "readme";
+  const refuse = (status: 409 | 422, why: string): RefusedSave => ({
+    status,
+    text: why,
+    title: title ?? undefined,
+    description: description ?? undefined,
+    readme: action === "readme" ? text(form, "readme") : undefined,
+    project: found,
+  });
   try {
     if (action === "delete") {
       // GitHub's: the Project's name, typed, says it's this one.
-      const typed = formText(form, "verify").trim();
-      if (typed !== formText(form, "expect").trim() || typed === "")
+      const verify = formText(form, "verify").trim();
+      if (verify !== formText(form, "expect").trim() || verify === "")
         return said(
           here,
           "failed",
@@ -122,30 +155,38 @@ export async function settingsWrite(
       const was = await onProject(s, "project delete", (a) =>
         ProjectsClient.remove(a, found.id),
       );
-      const owner = was.project.ownerLogin;
-      const to = route.kind === "orgs" ? orgPath(owner) : profilePath(owner);
-      return `${to}?${new URLSearchParams({ done: `${was.project.title} is deleted.` }).toString()}`;
+      return said(
+        ownerProjectsPath(route.kind, was.project.ownerLogin),
+        "done",
+        `${was.project.title} is deleted.`,
+      );
     }
     const patch: ProjectPatch =
       action === "about"
         ? {
             ...NO_CHANGE,
-            title,
-            shortDescription: text(form, "short_description").trim(),
+            title: title?.trim() ?? null,
+            shortDescription: description?.trim() ?? null,
           }
         : action === "readme"
-          ? { ...NO_CHANGE, readme: text(form, "readme") }
+          ? {
+              ...NO_CHANGE,
+              readme: text(form, "readme"),
+              readmeWas: form.has("readme_was")
+                ? text(form, "readme_was")
+                : null,
+            }
           : action === "visibility"
             ? { ...NO_CHANGE, public: form.get("public") === "true" }
             : action === "template"
               ? { ...NO_CHANGE, template: form.get("template") === "true" }
               : { ...NO_CHANGE, closed: form.get("closed") === "true" };
-    if (action === "about" && title === "")
-      return said(
-        here,
-        "failed",
-        "A Project needs a name. Nothing was changed.",
-      );
+    if (action === "about") {
+      if (title?.trim() === "")
+        return refuse(422, "A Project needs a name. Nothing was saved.");
+      if (title === null && description === null)
+        return said(here, "done", "Nothing had changed.");
+    }
     const now = await onProject(s, "project patch", (a) =>
       ProjectsClient.patch(a, found.id, patch),
     );
@@ -158,7 +199,7 @@ export async function settingsWrite(
             : `${now.title} is closed.`
           : action === "template"
             ? now.template
-              ? `${now.title} is a template: it's offered when someone makes a Project here.`
+              ? `${now.title} is marked as a template.`
               : `${now.title} is no longer a template.`
             : "Saved.";
     return said(
@@ -171,10 +212,15 @@ export async function settingsWrite(
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status === 404) return undefined;
+    if (e.status === 409)
+      return refuse(
+        409,
+        "Someone changed the README while you were writing. Yours is still here, and theirs is below it: saving again replaces theirs.",
+      );
     const why =
       e.status === 403
         ? "Only the Project's admins can change that."
         : `That didn't work: ${e.message}.`;
-    return said(here, "failed", why);
+    return typed ? refuse(422, why) : said(here, "failed", why);
   }
 }

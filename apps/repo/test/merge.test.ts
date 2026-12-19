@@ -12,7 +12,7 @@ import * as MergeOwners from "../src/merge/merge-owners.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import type * as Merge from "../src/merge/merge.ts";
 import type * as Issues from "../src/issues/issues.ts";
-import * as Overlap from "../src/overlap/overlap.ts";
+import * as Overlaps from "../src/overlaps/overlaps.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
@@ -414,14 +414,18 @@ describe("merge: the gate", () => {
       sets: [
         {
           pattern: "/src/",
+          names: ["@acme/core"],
           accounts: [],
           teams: [7],
           unresolved: [],
           paths: 3,
+          sample: [],
         },
       ],
       truncated: false,
       error: null,
+      unowned: 0,
+      unownedSample: [],
     };
     const check = { ...base.check, owners };
     const unmet = evaluate({
@@ -433,6 +437,9 @@ describe("merge: the gate", () => {
     expect(unmet.blockers.map((b) => b.reason)).toEqual([
       "code owner review required",
     ]);
+    expect(unmet.blockers[0]?.hint).toBe(
+      "approval needed from @acme/core (for /src/)",
+    );
     const met = evaluate({
       ...base,
       protection: rule,
@@ -511,6 +518,15 @@ describe("merge: the gate", () => {
       "required_check_source",
     ]);
     expect(reported.mergeableState).toBe("blocked");
+    // Its hint names the context and whoever reported it, when that's known.
+    const named = evaluate({
+      ...base,
+      protection: rule,
+      checks: [
+        { context: "ci/test", state: "reported", reportedBy: "mallory" },
+      ],
+    });
+    expect(named.blockers[0]?.hint).toContain("ci/test (reported by mallory)");
     const ran = evaluate({
       ...base,
       protection: rule,
@@ -650,12 +666,31 @@ describe("merge: code owners' resolution", () => {
     expect(resolved.sets).toEqual([
       {
         pattern: "*",
+        names: ["@Ada", "@acme/web", "@acme/bot", "ops@acme.example"],
         accounts: [11, 12],
         teams: [7],
         unresolved: ["ops@acme.example"],
         paths: 2,
+        sample: [],
       },
     ]);
+  });
+
+  it("reads the engine's names, already without @ and lowercased, as CODEOWNERS' own", () => {
+    // crates/engine/src/owners.rs drops the `@` and lowercases: what merge/compute is given.
+    const o = owners(["ada", "acme/web"]);
+    expect(MergeOwners.namesToResolve(o)).toEqual(["ada", "acme/web"]);
+    const resolved = MergeOwners.resolveOwners(
+      o,
+      {
+        owner: { login: "Acme", organization: true },
+        ids: new Map([["ada", 11]]),
+      },
+      [{ slug: "web", teamId: 7 }],
+    );
+    expect(
+      resolved.sets.map((x) => [x.accounts, x.teams, x.unresolved]),
+    ).toEqual([[[11], [7], []]]);
   });
 
   it("never asks a person's repository for teams, and refuses more than 100 names", () => {
@@ -785,9 +820,10 @@ describe("merge: mergeability", () => {
         params: {
           ours: A,
           theirs: B,
-          owners: false,
+          // Always: the pull shows its code owners and asks them (docs/api/pulls.md "Code owners").
+          owners: true,
           size: true,
-          paths: Overlap.REF_PATHS,
+          paths: Overlaps.CAP_PATHS + 1,
         },
       },
     ]);
@@ -1005,13 +1041,14 @@ describe("merge: the one door for ref writes", () => {
     });
     // Every write that moves a ref sends the repository's facts to its Tenant (one delivery); the
     // record pass is armed by any branch's move; HEAD's branch moving marks code search's index
-    // build and commit search's walk (search/commits-ops.ts noteTip); the merge-queue ref arms
-    // nothing more.
+    // build and commit search's walk (search/commits-ops.ts noteTip), and measures the other open
+    // branches against it again (overlaps/sweep); the merge-queue ref arms nothing more.
     expect(out).toEqual([
-      "replication/deliver",
+      "replication/fanout",
       "record/compute",
       "packs/index",
       "packs/commits",
+      "overlaps/sweep",
       "merge/base",
     ]);
   });

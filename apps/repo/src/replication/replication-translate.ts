@@ -1,12 +1,14 @@
 // What a Repo event means to the payer's Tenant (program event-path.md, piece A): Repo's own event,
 // translated in the transaction that records it, into the Tenant's shapes (tenant/ingest/ingest.ts).
 // It reads only this repository's rows (the repository, an issue or pull request), never a call.
-import * as AuditSql from "@githost/lib/audit-sql";
+import type * as DefaultChecks from "../default-checks/default-checks.ts";
+import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as PullsChecks from "../pulls/pulls-checks.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RecordSql from "../record/record-sql.ts";
+import * as Refs from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
@@ -49,7 +51,23 @@ function facts(sql: SqlStorage, repo: Repo.Val): Outgoing {
         : { accountId: refs.lastPushAgent, ref: refs.lastPushRef },
     refs: refs.refs,
     openPulls: IssuesSql.countOpenPulls(sql),
+    archived: repo.settings.archived,
+    publicStatuses: repo.settings.publicStatuses,
   };
+}
+
+/** Whether its default branch passes, as last sent, for a Tenant that starts its row; none before the first. */
+function checks(sql: SqlStorage, repo: Repo.Val): Outgoing[] {
+  const sent = DefaultChecksSql.selectSent(sql);
+  return sent === null
+    ? []
+    : [
+        {
+          type: "repo/checks",
+          repoId: repo.repoId,
+          checks: JSON.parse(sent) as DefaultChecks.Val,
+        },
+      ];
 }
 
 /**
@@ -64,13 +82,15 @@ const OPEN_PULL_EVENTS: ReadonlySet<Events.Def["type"]> = new Set([
 ]);
 
 /**
- * Whether a push to `ref` goes to the feed: a branch or a tag. Migrations feed/0006 and views/0012
- * took the rest out of the rows from before, in the same terms.
+ * Whether a push to `ref` goes to the feed: a branch or a tag, but not the runner's ended/* branches,
+ * where it keeps a stopped session's unpushed work. Migrations feed/0006 and views/0012, then
+ * feed/0007 and views/0013, took the rest out of the rows from before, in the same terms.
  */
 function feedRef(ref: unknown): boolean {
   return (
     typeof ref === "string" &&
-    (ref.startsWith("refs/heads/") || ref.startsWith("refs/tags/"))
+    ((ref.startsWith("refs/heads/") && !Refs.isEnded(ref)) ||
+      ref.startsWith("refs/tags/"))
   );
 }
 
@@ -263,8 +283,8 @@ function feedPayload(
 }
 
 /**
- * The Tenant events `event` stands for, against `repo` as it is after the change. A transfer isn't
- * here: it changes the destination, which replication-ops.ts handles.
+ * The Tenant events `event` stands for, against `repo` as it is when the fan-out reads it. A
+ * transfer's new payer gets the repository whole; the old one's removal is put when it's recorded.
  */
 function translate(
   sql: SqlStorage,
@@ -299,18 +319,12 @@ function translate(
     case "repo.deleted":
       return [{ type: "repo/deleted", repoId }];
     case "repo.restored":
-      return [created(repo), facts(sql, repo)];
+      return [created(repo), facts(sql, repo), ...checks(sql, repo)];
+    // Its removal is put when it's recorded, with the cause then (replication-ops.ts recorded).
     case "repo.purged":
-      return [
-        {
-          type: "repo/removed",
-          repoId,
-          why: "repository-purged",
-          cause: AuditSql.currentCause(sql),
-        },
-      ];
-    case "repo.transferred":
       return [];
+    case "repo.transferred":
+      return [created(repo), facts(sql, repo), ...checks(sql, repo)];
     case "refs.pushed":
       // The feed is what people read: a move of a branch or a tag. Any other ref is githost's
       // machinery or a tool's (the landing queue and lock, refs/locks/*), and none goes to a feed,
@@ -394,4 +408,4 @@ function translate(
   return out;
 }
 
-export { NONE_ADDED, created, facts, feedRef, review, translate };
+export { NONE_ADDED, checks, created, facts, feedRef, review, translate };

@@ -11,11 +11,13 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Container, Fetcher, R2Bucket } from "@cloudflare/workers-types";
+import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { importIssuerKeys } from "@githost/lib/claims";
 import type { IssuerKeys } from "@githost/lib/claims";
 import { readPrivateRing } from "@githost/lib/claims-sign";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
+import { Schema } from "@githost/lib/migrate";
 import type { EngineEnv } from "./cloudflare.ts";
 import * as Uploads from "./uploads.ts";
 import type { EgressProps } from "./egress.ts";
@@ -42,12 +44,14 @@ import {
 } from "./engine.ts";
 import type {
   CheckResult,
+  NameCounts,
   ReachesResult,
   IndexResult,
   Job,
   JobAccepted,
   MirrorResult,
   PackJobReport,
+  TokensRule,
   Purpose,
   ReceiveHead,
   CoverResult,
@@ -764,6 +768,10 @@ function checkResult(value: unknown): CheckResult | undefined {
   // Absent from an engine from before the split's check: nothing set apart said.
   const apartTotal = get("set_apart_total") ?? 0;
   const apart = named(get("set_apart") ?? []);
+  // Absent from an engine from before the count; a malformed one is no answer.
+  const names = get("names");
+  const counted = names === undefined ? undefined : nameCounts(names);
+  if (names !== undefined && counted === undefined) return undefined;
   if (
     typeof objects !== "number" ||
     typeof roots !== "number" ||
@@ -782,6 +790,38 @@ function checkResult(value: unknown): CheckResult | undefined {
     missing,
     set_apart_total: apartTotal,
     set_apart: apart,
+    ...(counted === undefined ? {} : { names: counted }),
+  };
+}
+
+/** A check's counts of entries by the rule their names break, or undefined. */
+function nameCounts(value: unknown): NameCounts | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const get = (k: string): unknown => Reflect.get(value, k);
+  const n = (k: string): number | undefined => {
+    const v = get(k);
+    return typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+      ? v
+      : undefined;
+  };
+  const [dotGit, linked, long, other] = [
+    n("dot_git"),
+    n("linked_gitmodules"),
+    n("too_long"),
+    n("other"),
+  ];
+  if (
+    dotGit === undefined ||
+    linked === undefined ||
+    long === undefined ||
+    other === undefined
+  )
+    return undefined;
+  return {
+    dot_git: dotGit,
+    linked_gitmodules: linked,
+    too_long: long,
+    other,
   };
 }
 
@@ -861,8 +901,15 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     put: (total) => this.ctx.storage.kv.put("ingested", total),
   });
 
+  /** The uploads table (uploads.ts), checked once per wake; made by the first upload. */
+  private readonly uploads: Schema;
+  /** The repository whose grants this object has served, for a start without a name. */
+  private served: string | undefined;
+
   constructor(ctx: EngineDomain["ctx"], env: EngineEnv) {
     super(ctx, env);
+    noteUnnamed("Engine", ctx.id);
+    this.uploads = new Schema(ctx.storage, Uploads.migrations);
     const c = this.container();
     if (c?.running === true)
       void ctx.blockConcurrencyWhile(async () => {
@@ -890,20 +937,20 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    * at `until` unless uploadEnded comes first.
    */
   async ownUpload(key: string, uploadId: string, until: number): Promise<void> {
-    Uploads.ensureUploads(this.ctx.storage.sql);
+    this.uploads.build();
     Uploads.ownUpload(this.ctx.storage.sql, key, uploadId, until);
     await this.armUploads();
   }
 
   /** An upload completed or was aborted: nothing left to abort. */
   uploadEnded(uploadId: string): void {
-    Uploads.ensureUploads(this.ctx.storage.sql);
+    if (!this.uploads.built()) return;
     Uploads.forgetUpload(this.ctx.storage.sql, uploadId);
   }
 
   /** How many uploads this repository's Container has open (tests). */
   ownedUploads(): number {
-    Uploads.ensureUploads(this.ctx.storage.sql);
+    if (!this.uploads.built()) return 0;
     return Uploads.ownedUploads(this.ctx.storage.sql);
   }
 
@@ -914,7 +961,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    */
   async sweepUploads(now: number): Promise<number | undefined> {
     const sql = this.ctx.storage.sql;
-    Uploads.ensureUploads(sql);
+    if (!this.uploads.built()) return undefined;
     const due = Uploads.dueUploads(sql, now, Uploads.UPLOAD_SWEEP);
     for (const u of due) {
       try {
@@ -942,6 +989,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       .filter((j) => j.due <= now)
       .sort((a, b) => a.due - b.due)
       .slice(0, POLLS_PER_TURN);
+    // A job is kept only for a grant this object served, so it says whose repository this is.
+    this.served ??= due[0]?.repo;
     for (const job of due)
       try {
         await this.pollJob(job, now);
@@ -1050,12 +1099,13 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    * engine-reader.ts.)
    */
   protected servesGrant(v: Verified): void {
-    if (v.claim.repo !== this.ctx.id.name)
+    if (!isNamed(this.env.EngineDomain, this.ctx.id, v.claim.repo))
       throw new HttpError({
         status: 403,
         type: "grant-repo",
         message: "The grant is for another repository",
       });
+    this.served = v.claim.repo;
   }
 
   /** POST /code/:action: the action's parameters, with the packs and the egress grants added. */
@@ -1141,10 +1191,10 @@ export class EngineDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * POST /search/query: a code search over this repository's own index, under a code grant. The
+   * POST /search/query: a code search over this repository's own index, under a search grant. The
    * segments must be this repository's (`search/<repo>/`), at most twice SEARCH_MAX_SEGMENTS (a
    * manifest mid-merge), so a query reads a bounded number. The Container reads them through its
-   * egress; 1 Container call.
+   * egress, which are its subrequests, not this one's: here, the one Container call (FORWARD).
    */
   private async searchQuery(
     body: unknown,
@@ -1707,7 +1757,15 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     if (Reflect.get(Object(head), "stored") === true)
       headers.set("x-githost-stored", "1");
     const body = joined(
-      [nativeHead(v.scope.keys, egress.grants), commandList(h.commands)],
+      [
+        nativeHead(
+          v.scope.keys,
+          egress.grants,
+          undefined,
+          tokensRuleOf(Reflect.get(Object(head), "tokens")),
+        ),
+        commandList(h.commands),
+      ],
       rest,
     );
     return this.forward(v, "/receive-pack", headers, body);
@@ -1817,7 +1875,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    * POST /adopt: what `head` reaches in another repository of the network (`source`, its live packs
    * `from`) and this one's tips (`have`) don't, stored as one pack at `key` (forks.rs adopt). On a
    * push grant that writes this repository, for a key under its prefix; the grant's scope reads
-   * the source's packs (`from` among its keys, none the target's own), so its egress reaches them.
+   * the source's packs (`from` among its keys), so its egress reaches them. The source may list
+   * packs of the target's that the target has since repacked: those are read as the source's.
    */
   private async adopt(body: unknown, keys: IssuerKeys): Promise<Response> {
     const v = await this.verified(body, keys, "adopt");
@@ -1851,7 +1910,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       !strings(from) ||
       // The grant's keys decide what's read; `source` only names whose cache to look in first. A
       // fork of a fork lists packs of every repository above it, and may have none of its own.
-      !from.every((k) => !k.startsWith(`${repo}/`) && v.scope.keys.includes(k))
+      !from.every((k) => v.scope.keys.includes(k))
     )
       throw new HttpError({
         status: 403,
@@ -2176,7 +2235,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
 
   /** What this object's Container's egress is told at its start (egress.ts EgressProps). */
   protected egressProps(): EgressProps {
-    return { repo: this.ctx.id.name };
+    return { repo: this.ctx.id.name ?? this.served };
   }
 
   /** One request to the engine: sized, started, counted in flight until its body is read. */
@@ -2484,3 +2543,24 @@ export class EngineDomain extends DurableObject<EngineEnv> {
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
 meterRows(EngineDomain, ["ownUpload", "uploadEnded"]);
+
+/**
+ * A receive head's rule for githost's own tokens (ReceiveHead's `tokens`): absent is none, so every token
+ * refuses; anything but the rule is Repo's bug, refused rather than read as none.
+ */
+function tokensRuleOf(raw: unknown): TokensRule | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const allow: unknown = Reflect.get(Object(raw), "allow");
+  const report: unknown = Reflect.get(Object(raw), "report");
+  if (
+    !Array.isArray(allow) ||
+    allow.length > 32 ||
+    !allow.every((h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) ||
+    typeof report !== "boolean"
+  )
+    throw new HttpError({
+      status: 400,
+      message: "A push's tokens rule is {allow: hashes (≤ 32), report}",
+    });
+  return { allow: allow.map(String), report };
+}

@@ -15,8 +15,9 @@
 // agent's login is `owner/name`. Nothing goes through the acceptance interface.
 //
 // Times: the story runs over the past week or so, in order, to a few minutes ago. Commit dates say so; what the
-// host records (events, reviews, comments) reads its own clock, so those times all read "just now". There is no
-// dev clock (decided: test switches don't ship).
+// host records (events, reviews, comments) reads its own clock, and there is no dev clock (decided: test
+// switches don't ship). So the seed notes its story's clock (`clock` in seed.json, from ago() below), and
+// scripts/demo-system.ts moves those times onto the story afterwards with scripts/seed-team-clock.ts.
 //
 // Not seeded yet, until the system has them: provenance sessions, check-run annotations,
 // and waiting on orbit's record summary.
@@ -75,15 +76,24 @@ async function api<T = Resp>(
   body?: unknown,
   token: string = admin.token,
 ): Promise<T> {
-  const r = await fetch(BASE + path, {
-    method,
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: "application/vnd.github+json",
-      "content-type": "application/json",
-    },
-    body: body !== undefined ? JSON.stringify(body) : null,
-  });
+  const send = () =>
+    fetch(BASE + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/vnd.github+json",
+        "content-type": "application/json",
+      },
+      body: body !== undefined ? JSON.stringify(body) : null,
+    });
+  // One person's writes in a burst meet the secondary rate limit, as anyone's would: wait as told, and go on.
+  let r = await send();
+  for (let tries = 0; r.status === 429 && tries < 3; tries++) {
+    await r.body?.cancel();
+    const wait = Math.min(Number(r.headers.get("retry-after") ?? "5"), 60);
+    await new Promise((done) => setTimeout(done, wait * 1000));
+    r = await send();
+  }
   const t = await r.text();
   if (!r.ok) throw new Error(`${method} ${path} -> ${r.status} ${t}`);
   return (t !== "" ? JSON.parse(t) : null) as T;
@@ -161,8 +171,25 @@ const T0 = seedNow !== "" ? Date.parse(seedNow) : Date.now(),
 // atlas's breadth happens before orbit's week: everything before orbit is SHIFT minutes earlier still, so
 // the newest days (the Overview, the feeds) read as the program's work. orbit's week sets it to 0.
 let SHIFT = 3 * D;
-/** `m` minutes (plus SHIFT) before the seed started, as ISO. */
-const ago = (m: number) => new Date(T0 - (m + SHIFT) * 60_000).toISOString();
+// The story's clock: what the host records reads its own clock, so scripts/demo-system.ts moves it afterwards
+// (scripts/seed-team-clock.ts) from these notes of when each dated act really ran and how many minutes before
+// the story's end it happened. Where the story steps back (an act the code reaches after a later one), the
+// time holds until the step, so nothing recorded in between is spread across the gap. Not with SEED_NOW,
+// whose runs compare times run to run.
+const seedStarted = Date.now();
+const clock: [number, number][] = [];
+function note(m: number): void {
+  const now = Date.now();
+  const last = clock.at(-1);
+  if (last !== undefined && m > last[1])
+    clock.push([Math.max(last[0], now - 1), last[1]]);
+  clock.push([now, m]);
+}
+/** `m` minutes (plus SHIFT) before the seed started, as ISO; the act after it happens then. */
+const ago = (m: number) => {
+  note(m + SHIFT);
+  return new Date(T0 - (m + SHIFT) * 60_000).toISOString();
+};
 /**
  * The instance's first site administrator, ines, who leads the story: claimed as an operator claims
  * a fresh instance (tests/signin/claim.ts), with the OIDC provider scripts/demo-system.ts serves and
@@ -1275,6 +1302,50 @@ await api(
   undefined,
   human.token,
 );
+// Its people: ines owns it; rhea, pat and sam were invited and said yes. builder-7 is ines's own agent,
+// and routing-triage the organization's.
+for (const who of [rhea, pat, sam]) {
+  await api("PUT", `/api/v3/orgs/routing/memberships/${who.name}`, {
+    role: "member",
+  });
+  await api(
+    "PATCH",
+    "/api/v3/user/memberships/orgs/routing",
+    { state: "active" },
+    who.token,
+  );
+}
+for (const name of [builder.name, "routing/routing-triage"])
+  await api(
+    "PUT",
+    `/api/v3/orgs/routing/memberships/${encodeURIComponent(name)}`,
+    { role: "member" },
+  );
+// A role from each source, for "who can reach this, and why" (/routing/dispatch/people): ines owns the
+// organization; every member reads; the backend team, an agent in it, writes; sam is given a role directly.
+await api("PATCH", "/api/v3/orgs/routing", {
+  description: "Plans the fleet's routes, and sends them out.",
+  default_repository_permission: "read",
+});
+await api("POST", "/api/v3/orgs/routing/repos", {
+  name: "dispatch",
+  private: true,
+  auto_init: true,
+  description: "Sends each van its route, and changes it on the way.",
+});
+await api("POST", "/api/v3/orgs/routing/teams", { name: "backend" });
+for (const name of [rhea.name, "routing/routing-triage"])
+  await api(
+    "PUT",
+    `/api/v3/orgs/routing/teams/backend/memberships/${encodeURIComponent(name)}`,
+    { role: "member" },
+  );
+await api("PUT", "/api/v3/orgs/routing/teams/backend/repos/routing/dispatch", {
+  permission: "push",
+});
+await api("PUT", "/api/v3/repos/routing/dispatch/collaborators/reviewer-sam", {
+  permission: "maintain",
+});
 // Compute mergeability for every open review so lists show it.
 for (const p of await api<Resp[]>("GET", AT + "/pulls?state=open&per_page=100"))
   await api("GET", `${AT}/pulls/${p.number}`);
@@ -2124,10 +2195,128 @@ await says(
   "Running November's usage through the new invoice line to see whether it adds up.",
   `${bill}/issues/invoice-per-thousand.md`,
 );
+// atlas's wiki (program#395), the repository geo/atlas.wiki, as a team keeps one: started by an
+// agent through MCP (save_wiki_page makes the wiki on its first page, as GitHub's first page does in
+// the browser), then written over the week with git by people and agents, with pages in folders,
+// GitHub's _Sidebar and _Footer, links between pages and one not written yet. The pushed history
+// replaces the started one, so every edit reads in the story's order; docs-writer's MCP edit is last.
+{
+  const mcp = async (who: Who, name: string, args: unknown): Promise<void> => {
+    const r = await fetch(`${BASE}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${who.token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+    const t = await r.text();
+    if (!r.ok || t.includes('"isError":true'))
+      throw new Error(`mcp ${name} -> ${r.status} ${t}`);
+  };
+  await mcp(docs, "save_wiki_page", {
+    repo: `${ORG}/atlas`,
+    page: "Home",
+    content: "# atlas\n",
+    base: null,
+    message: "Start the wiki",
+  });
+  gitUrls.set(
+    "atlas.wiki",
+    must(gitUrls.get("atlas"), "atlas's git URL").replace(
+      /\.git$/,
+      ".wiki.git",
+    ),
+  );
+  const W = join(WORK, "atlas.wiki");
+  git(WORK, "clone", "-q", url("atlas.wiki", rhea), W);
+  // The branch the wiki was started on (its HEAD), begun again from nothing.
+  const branch = git(W, "rev-parse", "--abbrev-ref", "HEAD");
+  git(W, "checkout", "-q", "--orphan", "story");
+  git(W, "rm", "-rfq", ".");
+  commit(
+    W,
+    rhea,
+    "Start the wiki",
+    {
+      "Home.md":
+        "Welcome to **atlas**, the geocoding service the routing agents call. It turns a place as people write it into a point on the map, and back.\n\n## Where to start\n\n- [[Getting Started]]: run atlas on your machine and make your first lookup.\n- [[Architecture]]: how a lookup flows, from the query to the gazetteer.\n- [[Data Sources]]: where the place names come from, and how fresh they are.\n- [[Release Process]]: how a change reaches production.\n\n## Who works here\n\nines leads the launch. rhea and docs-writer keep these pages. builder-7 and planner write most of the code, and say so in their pull requests.\n\n## Writing here\n\nA page is rewritten whole when it changes; its history keeps the rest. Link a page by its name, like `[[Architecture]]`. A link to a page nobody has written yet, like [[Glossary]], starts it.\n",
+      "Getting-Started.md":
+        "# Getting Started\n\natlas needs Node 24 and pnpm.\n\n```sh\npnpm install\npnpm dev\n```\n\n## Your first lookup\n\n```sh\ncurl 'http://localhost:8787/?q=Zürich'\n```\n\nThe answer is the place's name as the gazetteer spells it, and its latitude and longitude.\n\n## Next\n\nRead [[Architecture]] before you change the parser.\n",
+      "_Sidebar.md":
+        "- [[Home]]\n- [[Getting Started]]\n\n### Design\n\n- [[Architecture]]\n  - [[Data Sources]]\n\n### Operating\n\n- [[Release Process]]\n- [[On Call|On call]]\n",
+      "_Footer.md":
+        "Kept by the geo team. Something wrong or missing? Edit the page, or open an issue in [geo/atlas](/geo/atlas/issues).\n",
+    },
+    ago(5 * D),
+  );
+  commit(
+    W,
+    builder,
+    "Describe how a lookup flows",
+    {
+      "design/Architecture.md":
+        "# Architecture\n\nA lookup is one request, answered from memory when it can be.\n\n## The parser\n\nThe query is read as people write places: a street and a number, a district, a city. The parser is quote-aware, and keeps accents as written.\n\n## The gazetteer\n\nEvery known place, by name and by tile. A lookup asks the tile cache first, then the gazetteer.\n\n## The tile cache\n\nThe busiest tiles are kept warm in each region. See [[Data Sources]] for how often they're rebuilt.\n\n## Radius search\n\nIn review: places within a distance of a point, for the routing agents' nearby stops.\n",
+    },
+    ago(4 * D),
+  );
+  commit(
+    W,
+    rhea,
+    "Where the place names come from",
+    {
+      "design/Data-Sources.md":
+        "# Data Sources\n\n| Source | What it gives | Refreshed |\n| --- | --- | --- |\n| OpenStreetMap | Streets, places, addresses | Weekly |\n| GeoNames | Alternate names, populations | Monthly |\n\nThe old gazetteer's table is being retired; nothing should read it after the launch.\n\nBack to [[Architecture]].\n",
+    },
+    ago(3 * D),
+  );
+  commit(
+    W,
+    ines,
+    "How a change reaches production",
+    {
+      "ops/Release-Process.md":
+        "# Release Process\n\n1. A pull request passes its checks and one person's review. An agent's pull request needs a person's.\n2. It joins the merge queue, which runs the checks again on main as it will be.\n3. main deploys to staging at once, and to production at 10:00 in each region, after the tiles warm.\n\nIf a release goes wrong, see [[On Call]].\n",
+      "ops/On-Call.md":
+        "# On Call\n\nOne person is on call each week, and the agents page them, never each other.\n\n## When lookups slow down\n\nCheck the tile cache first: a cold region answers in seconds, not milliseconds.\n\n## When names lose their accents\n\nThat's the fonts at zoom 16, not atlas. See the issue on diacritics.\n",
+    },
+    ago(2 * D),
+  );
+  commit(
+    W,
+    builder,
+    "Radius search is in review",
+    {
+      "design/Architecture.md":
+        "# Architecture\n\nA lookup is one request, answered from memory when it can be.\n\n## The parser\n\nThe query is read as people write places: a street and a number, a district, a city. The parser is quote-aware, and keeps accents as written.\n\n## The gazetteer\n\nEvery known place, by name and by tile. A lookup asks the tile cache first, then the gazetteer.\n\n## The tile cache\n\nThe busiest 500 tiles are kept warm in each region, from 07:00. See [[Data Sources]] for how often they're rebuilt.\n\n## Radius search\n\nIn review: places within a distance of a point, for the routing agents' nearby stops. It reads the same tiles, so a warm region answers it from memory too.\n",
+    },
+    ago(6 * H),
+  );
+  git(W, "push", "-q", "--force", "origin", `HEAD:${branch}`);
+  // docs-writer, through MCP as agents write: the blob it read is its base.
+  await mcp(docs, "save_wiki_page", {
+    repo: `${ORG}/atlas`,
+    page: "Getting-Started",
+    content:
+      "# Getting Started\n\natlas needs Node 24 and pnpm.\n\n```sh\npnpm install\npnpm dev\n```\n\n## Your first lookup\n\n```sh\ncurl 'http://localhost:8787/?q=Zürich'\n```\n\nThe answer is the place's name as the gazetteer spells it, and its latitude and longitude. A place it can't find answers 404, with the nearest names it knows.\n\n## Next\n\nRead [[Architecture]] before you change the parser, and [[Release Process]] before your first pull request.\n",
+    base: git(W, "rev-parse", "HEAD:Getting-Started.md").trim(),
+    message: "Say what a miss answers, and where to read next",
+  });
+}
 // (seed-demo.ts waits here for orbit's record summary and warms the Overview as ines, through the
 // gateway's /api/repos/orbit/record and /api/session; web's own reads take their place at the switch.)
 // Last: ines's runners and her agents' sessions, one of them running with a live transcript
-// (scripts/seed-runners.ts), for the agent and session pages and their live views.
+// (scripts/seed-runners.ts), for the agent and session pages and their live views. The story's end is
+// here: the runners report and their sessions run on the host's own clock, as live ones do.
+const ci = await failedRun();
+note(0);
 const runners = await seedRunners({
   base: BASE,
   human: { name: human.name, token: human.token },
@@ -2161,9 +2350,116 @@ writeFileSync(
       },
       merged: { oid: merged.sha, method: "rebase" },
       runners,
+      ...(ci !== undefined ? { ci } : {}),
+      ...(seedNow === ""
+        ? { clock: { started: seedStarted, points: clock } }
+        : {}),
     },
     null,
     2,
   ),
 );
 console.log("SEEDED", human.name, human.token);
+
+/**
+ * A run of CI that fails, run for real by serve's runner (crates/runner): builder-7 pushes a workflow to
+ * its branch in atlas, whose test job fails at its Test step and leaves package waiting; it re-runs the
+ * failed jobs, and they fail again. For docs/using/ci.md's pictures (`ci` in seed.json, scripts/ui-pages.ts).
+ * A step that can't finish warns and leaves `ci` out, and the shots that need it are skipped: the rest of
+ * the story stands without it.
+ */
+async function failedRun(): Promise<
+  | {
+      main: string;
+      runs: { failed: number };
+      jobs: { failed: number | undefined };
+    }
+  | undefined
+> {
+  type Run = {
+    id: number;
+    status: string;
+    conclusion: string | null;
+    run_attempt: number;
+  };
+  type Job = { id: number; name: string; conclusion: string | null };
+  const branch = "agents/builder-7/reverse-tests";
+  const until = async (id: number, attempt: number): Promise<Run> => {
+    for (let i = 0; i < 120; i++) {
+      const r = await api<Run>(
+        "GET",
+        `${AT}/actions/runs/${String(id)}`,
+        undefined,
+        builder.token,
+      );
+      if (r.run_attempt >= attempt && r.status === "completed") return r;
+      await new Promise((done) => setTimeout(done, 1500));
+    }
+    throw new Error(
+      `run ${String(id)} didn't finish attempt ${String(attempt)} in 3 minutes`,
+    );
+  };
+  try {
+    git(A, "remote", "set-url", "origin", url("atlas", builder));
+    git(A, "fetch", "-q", "origin");
+    const main = git(A, "rev-parse", "origin/main").trim();
+    git(A, "checkout", "-q", "-B", branch, "origin/main");
+    commit(
+      A,
+      builder,
+      "Test reverse lookups far from any named place\n\nAgent-Session: https://agents.ines.dev/runs/reverse-tests-0417",
+      {
+        ".github/workflows/ci.yml":
+          "name: CI\non:\n  push:\n    branches: ['agents/**']\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Lint\n        run: echo 'checked 14 files, no problems'\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Build\n        run: echo 'built dist/atlas.js (182 kB)'\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - name: Fixtures\n        run: echo 'loaded 2,431 places'\n      - name: Test\n        run: |\n          echo 'forward: 41 passed'\n          echo 'reverse: 11 passed, 1 failed'\n          echo 'FAIL reverse(0, -160): expected the nearest named place within 2 km, got coordinates'\n          exit 1\n  package:\n    needs: [lint, test]\n    runs-on: ubuntu-latest\n    steps:\n      - name: Package\n        run: echo 'atlas-linux-x64.tar.gz'\n",
+        "test/reverse.test.ts":
+          'import { reverse } from "../src/reverse";\n\n// Out at sea, nothing is named within 2 km: the answer is the coordinates.\nexport const farFromAnyPlace = () => reverse(0, -160);\n',
+      },
+      ago(50),
+    );
+    git(A, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
+    const sha = git(A, "rev-parse", "HEAD").trim();
+    let id: number | undefined;
+    for (let i = 0; i < 40 && id === undefined; i++) {
+      const page = await api<{
+        workflow_runs: { id: number; head_sha: string }[];
+      }>(
+        "GET",
+        `${AT}/actions/runs?branch=${encodeURIComponent(branch)}`,
+        undefined,
+        builder.token,
+      );
+      id = page.workflow_runs.find((r) => r.head_sha === sha)?.id;
+      if (id === undefined) await new Promise((done) => setTimeout(done, 1500));
+    }
+    if (id === undefined) throw new Error(`no run for ${sha} on ${branch}`);
+    const first = await until(id, 1);
+    if (first.conclusion !== "failure")
+      throw new Error(
+        `its first attempt ended ${String(first.conclusion)}, not failure`,
+      );
+    ago(35);
+    await api(
+      "POST",
+      `${AT}/actions/runs/${String(id)}/rerun-failed-jobs`,
+      undefined,
+      builder.token,
+    );
+    await until(id, 2);
+    const jobs = await api<{ jobs: Job[] }>(
+      "GET",
+      `${AT}/actions/runs/${String(id)}/jobs`,
+      undefined,
+      builder.token,
+    );
+    return {
+      main,
+      runs: { failed: id },
+      jobs: { failed: jobs.jobs.find((j) => j.conclusion === "failure")?.id },
+    };
+  } catch (e) {
+    console.error(
+      `seed-system: warning: the failed CI run skipped: ${(e as Error).message}`,
+    );
+    return undefined;
+  }
+}

@@ -1,21 +1,70 @@
-// The forks aspect's tables (migrations/forks): fork_network (one row), fork_held and forks. Every read is one
-// row, or one keyset page of forks_created.
+// The forks aspect's tables (migrations/forks): fork_network (one row), fork_held, forks and fork_outgoing;
+// and fork_pull_heads, the heads of fork pulls stored here, whose migrations are an aspect of their own
+// (migrations/fork-pull-heads). Every read is one row, or one keyset page of
+// forks_created.
 import { pastCounting } from "@githost/lib/page-skip";
-import type { SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStorage,
+  SqlStorage,
+} from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/forks/0001-forks.sql";
 import migration0002 from "../../migrations/forks/0002-outgoing.sql";
 import migration0003 from "../../migrations/forks/0003-held.sql";
 import migration0004 from "../../migrations/forks/0004-made-by.sql";
+import migration0005 from "../../migrations/forks/0005-reserved.sql";
+import migration0006 from "../../migrations/forks/0006-head-told.sql";
+import migration0008 from "../../migrations/forks/0008-count.sql";
+import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
+import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Forks from "./forks.ts";
+
+/**
+ * forks.made_by (4), added where a Repo's forks table doesn't have it, so every Repo's table has the same
+ * shape. ALTER TABLE has no IF NOT EXISTS: the table's columns are read first.
+ */
+function madeByColumn(storage: DurableObjectStorage): void {
+  const has =
+    storage.sql
+      .exec("SELECT 1 FROM pragma_table_info('forks') WHERE name = 'made_by'")
+      .toArray().length > 0;
+  if (!has) storage.sql.exec("ALTER TABLE forks ADD COLUMN made_by INTEGER");
+}
 
 const forksMigrations: readonly Migration[] = [
   { aspect: "forks", version: 1, name: "forks", sql: migration0001 },
   { aspect: "forks", version: 2, name: "outgoing", sql: migration0002 },
   { aspect: "forks", version: 3, name: "held", sql: migration0003 },
   { aspect: "forks", version: 4, name: "made-by", sql: migration0004 },
+  { aspect: "forks", version: 5, name: "reserved", sql: migration0005 },
+  { aspect: "forks", version: 6, name: "head-told", sql: migration0006 },
+  { aspect: "forks", version: 7, name: "made-by-column", run: madeByColumn },
+  { aspect: "forks", version: 8, name: "count", sql: migration0008 },
+  {
+    aspect: "fork-pull-heads",
+    version: 1,
+    name: "fork-pull-heads",
+    sql: pullHeads0001,
+  },
 ];
+
+/**
+ * Head `head` tells this repository of its event `seq` (deleted, or restored): false when it told a
+ * later one already, so this one arrived late.
+ */
+function hearHead(sql: SqlStorage, head: number, seq: number): boolean {
+  return (
+    sql
+      .exec(
+        "INSERT INTO fork_heads_told (head_repo_id, seq) VALUES (?1, ?2) " +
+          "ON CONFLICT (head_repo_id) DO UPDATE SET seq = ?2 WHERE seq <= ?2 RETURNING seq",
+        head,
+        seq,
+      )
+      .toArray().length > 0
+  );
+}
 
 /** Base `base` has pulls from branch `ref` here. */
 function trackOutgoing(sql: SqlStorage, ref: string, base: number): void {
@@ -155,7 +204,7 @@ function insertFork(
   fork: Forks.Val,
   madeBy: Repo.AccountId | null,
 ): void {
-  sql.exec(
+  const added = sql.exec(
     "INSERT OR IGNORE INTO forks (repo_id, owner_id, name, visibility, created_at, made_by) VALUES (?, ?, ?, ?, ?, ?)",
     fork.repoId,
     fork.ownerId,
@@ -163,7 +212,39 @@ function insertFork(
     fork.visibility,
     fork.createdAt,
     madeBy,
+  ).rowsWritten;
+  if (added > 0 && fork.visibility === "public") countFork(sql, 1);
+}
+
+/** fork_count moves by `by` (the migration made its row). */
+function countFork(sql: SqlStorage, by: 1 | -1): void {
+  sql.exec(
+    "UPDATE fork_count SET public = max(public + ?, 0) WHERE one = 1",
+    by,
   );
+}
+
+/**
+ * Fork `repoId` was deleted (`gone`), or restored: its row says so, and a public one moves the count.
+ * Nothing for a repository that isn't a fork of this one, or a telling that changes nothing.
+ */
+function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
+  const [row] = sql
+    .exec<{ visibility: string }>(
+      "UPDATE forks SET gone = ?1 WHERE repo_id = ?2 AND gone != ?1 RETURNING visibility",
+      gone ? 1 : 0,
+      repoId,
+    )
+    .toArray();
+  if (row?.visibility === "public") countFork(sql, gone ? -1 : 1);
+}
+
+/** GitHub's forks_count: this repository's public direct forks not deleted. One row. */
+function selectForkCount(sql: SqlStorage): number {
+  const [row] = sql
+    .exec<{ public: number }>("SELECT public FROM fork_count WHERE one = 1")
+    .toArray();
+  return row?.public ?? 0;
 }
 
 const hasFork = (sql: SqlStorage, repoId: number): boolean =>
@@ -251,9 +332,143 @@ function parseCursor(raw: string): ForksCursor | undefined {
   return { createdAt: Number(m[1]), repoId: Number(m[2]) };
 }
 
+// ---- the heads of pulls from forks, stored here (forks-copy.ts) ----
+
+type PullHeadRow = {
+  readonly heldOid: string | null;
+  readonly bytes: number;
+  readonly missingOid: string | null;
+  readonly missing: string | null;
+  readonly due: number | null;
+};
+
+const MISSING: readonly Pulls.HeadMissing[] = [
+  "too-large",
+  "repo-limit",
+  "unreadable",
+  "gone",
+  "failed",
+];
+
+/** Pull `number`'s stored head, or undefined when no copy was ever asked for. */
+function selectPullHead(
+  sql: SqlStorage,
+  number: number,
+): PullHeadRow | undefined {
+  return sql
+    .exec<PullHeadRow>(
+      "SELECT held_oid AS heldOid, bytes, missing_oid AS missingOid, missing, due " +
+        "FROM fork_pull_heads WHERE number = ?",
+      number,
+    )
+    .toArray()[0];
+}
+
+/** What pull `number`, whose head is at `head` in a fork, has stored of it here. */
+function selectHeadCopy(
+  sql: SqlStorage,
+  number: number,
+  head: Repo.Oid,
+): Pulls.HeadCopy {
+  const row = selectPullHead(sql, number);
+  return {
+    oid: row?.heldOid ?? null,
+    missing:
+      row?.missingOid === head
+        ? (MISSING.find((m) => m === row.missing) ?? null)
+        : null,
+  };
+}
+
+/** Whether `oid`, and all it reaches, is stored here as pull `number`'s head. */
+const holdsHead = (sql: SqlStorage, number: number, oid: Repo.Oid): boolean =>
+  selectPullHead(sql, number)?.heldOid === oid;
+
+/** Whether any pull's stored head is `oid`: the same branch can head a pull into each base. */
+const holdsAny = (sql: SqlStorage, oid: Repo.Oid): boolean =>
+  sql
+    .exec("SELECT 1 FROM fork_pull_heads WHERE held_oid = ? LIMIT 1", oid)
+    .toArray().length > 0;
+
+/** The pull's copy is due at `due` (null: none queued). */
+function setPullHeadDue(
+  sql: SqlStorage,
+  number: number,
+  due: number | null,
+): void {
+  sql.exec(
+    "INSERT INTO fork_pull_heads (number, due) VALUES (?1, ?2) ON CONFLICT (number) DO UPDATE SET due = ?2",
+    number,
+    due,
+  );
+}
+
+/** `oid` is stored here as the pull's head, in `bytes` more. */
+function setHeld(
+  sql: SqlStorage,
+  number: number,
+  oid: Repo.Oid,
+  bytes: number,
+): void {
+  sql.exec(
+    "INSERT INTO fork_pull_heads (number, held_oid, bytes) VALUES (?1, ?2, ?3) ON CONFLICT (number) " +
+      "DO UPDATE SET held_oid = ?2, bytes = bytes + ?3, missing_oid = NULL, missing = NULL",
+    number,
+    oid,
+    bytes,
+  );
+}
+
+/** The pull's head `oid` couldn't be stored, and why: the one held before it stays. */
+function setMissing(
+  sql: SqlStorage,
+  number: number,
+  oid: Repo.Oid,
+  missing: Pulls.HeadMissing,
+): void {
+  sql.exec(
+    "INSERT INTO fork_pull_heads (number, missing_oid, missing) VALUES (?1, ?2, ?3) " +
+      "ON CONFLICT (number) DO UPDATE SET missing_oid = ?2, missing = ?3",
+    number,
+    oid,
+    missing,
+  );
+}
+
+/** The bytes stored here of pulls whose author couldn't write here. */
+const outsideBytes = (sql: SqlStorage): number =>
+  sql
+    .exec<{ bytes: number }>(
+      "SELECT outside_bytes AS bytes FROM fork_pull_copies",
+    )
+    .one().bytes;
+
+function addOutsideBytes(sql: SqlStorage, bytes: number): void {
+  sql.exec(
+    "UPDATE fork_pull_copies SET outside_bytes = outside_bytes + ?",
+    bytes,
+  );
+}
+
+/** A removal let go of the pull's commits (PullsSql.letGo): nothing of its head is stored here for it. */
+function dropPullHead(sql: SqlStorage, number: number): void {
+  sql.exec("DELETE FROM fork_pull_heads WHERE number = ?", number);
+}
+
 export type { ForksCursor as Cursor };
 export {
+  hearHead,
   dropHeld,
+  dropPullHead,
+  outsideBytes,
+  addOutsideBytes,
+  holdsAny,
+  holdsHead,
+  selectHeadCopy,
+  selectPullHead,
+  setHeld,
+  setMissing,
+  setPullHeadDue,
   dropOutgoing,
   hasOutgoing,
   selectOutgoing,
@@ -264,6 +479,8 @@ export {
   hold,
   insertFork,
   isHeld,
+  markForkGone,
+  selectForkCount,
   letGo,
   parseCursor,
   selectForks,

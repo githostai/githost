@@ -2,7 +2,9 @@
 // who made whom. An owned agent has no directory row: its name is UNIQUE among the owner's live
 // agents, and its id comes from a block the owner takes from the directory (design/directory.md).
 
-import { tokenMakesRepos } from "@githost/lib/grant";
+import type { OrgsWithoutOwner } from "@githost/directory/org-owners";
+import { EFFORTS, isModelName } from "@githost/lib/agent-model";
+import { MAX_GRANT_MODELS, tokenMakesRepos } from "@githost/lib/grant";
 import { utf8Length } from "@githost/lib/bytes";
 import {
   MAX_GRANT_PATHS,
@@ -45,6 +47,13 @@ interface AgentsGrant {
    * administration: write, as such a grant always could.
    */
   readonly makesRepos: boolean;
+  /**
+   * The models it may start agents on, by exact name; null or absent: any. It bounds what it gives,
+   * never what it runs on, and a person's own start isn't held by it (lib's grant.ts).
+   */
+  readonly models?: readonly string[] | null | undefined;
+  /** The most effort it may start agents at, one of lib's EFFORTS; null or absent: any. */
+  readonly effort?: string | null | undefined;
 }
 
 /**
@@ -213,7 +222,7 @@ interface AgentsListed {
   readonly stop: Session.ListedStop | null;
   /** When its run, stop or budget's state last changed (0: not since it was listed). */
   readonly changedAt: number;
-  /** Suspended for a cause its owner can undo (Session.OwnerListed). */
+  /** Suspended for a cause its owner can undo (a stop, a spent budget): its home Tenant's listing says. */
   readonly readyForYou: boolean;
   /** Its creator chain inside this owner, root first, itself last: the tree's order and a cursor. */
   readonly path: string;
@@ -254,15 +263,6 @@ interface AgentsPage {
   /** The name to pass as `after` for the next page; null: the last. */
   readonly next: string | null;
   readonly total: number;
-}
-
-/** GET /agents?sort=tree|changed: a page of listing rows. */
-interface AgentsListingPage {
-  readonly agents: readonly AgentsListed[];
-  /** The cursor to pass as `after` for the next page; null: the last. */
-  readonly next: string | null;
-  /** The owner's live agents, for the whole list; null for a subtree or the ready ones (not counted). */
-  readonly total: number | null;
 }
 
 /** A repository role (repo's Reach.Role). */
@@ -468,6 +468,8 @@ interface AgentsReplaced {
 interface TreeRevoked {
   readonly accountId: number;
   readonly revokedAt: number;
+  /** The organizations this leaves with no owner who can act: a person's; null for an agent, which owns none. */
+  readonly withoutOwner: OrgsWithoutOwner | null;
 }
 
 /** A grant's ref pattern or path entry, at most this many characters (lib's byte caps are larger). */
@@ -580,6 +582,8 @@ function readGrant(value: unknown): AgentsGrant | string {
   const paths: unknown = Reflect.get(value, "paths");
   const expiresAt: unknown = Reflect.get(value, "expiresAt");
   const makesRepos: unknown = Reflect.get(value, "makesRepos");
+  const models: unknown = Reflect.get(value, "models") ?? null;
+  const effort: unknown = Reflect.get(value, "effort") ?? null;
   const levels = readScopes(scopes, "grant.scopes", GRANT_NAMES);
   if (typeof levels === "string") return levels;
   if (levels["agents"] === "read")
@@ -612,6 +616,24 @@ function readGrant(value: unknown): AgentsGrant | string {
     return "grant.expiresAt: null or a time in ms";
   if (makesRepos !== undefined && typeof makesRepos !== "boolean")
     return "grant.makesRepos: true or false, or left out";
+  if (
+    models !== null &&
+    !(
+      Array.isArray(models) &&
+      models.length <= MAX_GRANT_MODELS &&
+      models.every(isModelName)
+    )
+  )
+    return (
+      "grant.models: null for any, or at most " +
+      String(MAX_GRANT_MODELS) +
+      ' models by name, such as ["claude-sonnet-5-5"]'
+    );
+  if (
+    effort !== null &&
+    !(typeof effort === "string" && EFFORTS.includes(effort))
+  )
+    return "grant.effort: null for any, or one of " + EFFORTS.join(", ");
   return {
     scopes: levels,
     repos: repositories,
@@ -622,6 +644,9 @@ function readGrant(value: unknown): AgentsGrant | string {
     // administration: write (a stored grant from before it was a choice says so too).
     makesRepos:
       makesRepos ?? tokenMakesRepos({ repos: repositories, scopes: levels }),
+    // Kept only where set, so a grant without a limit reads and stores as before.
+    ...(models === null ? {} : { models: [...new Set(models)] }),
+    ...(effort === null ? {} : { effort }),
   };
 }
 
@@ -691,7 +716,6 @@ export type {
   AgentsPage as Page,
   AgentsInTree as InTree,
   AgentsTreePage as TreePage,
-  AgentsListingPage as ListingPage,
   TreeRetireBody as RetireBody,
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,

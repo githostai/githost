@@ -34,6 +34,10 @@ import {
   TEST_PRINCIPAL_PUBLIC_KEYS,
   TEST_SERVICE_PUBLIC_KEYS,
 } from "../../../packages/lib/test/fixtures/keys.ts";
+import {
+  listedAnswer,
+  type ListedRow,
+} from "../../../packages/directory/test/fixtures/listed-fake.ts";
 import type { Bindings, Limiter } from "../src/cloudflare.ts";
 
 /** One call a fake received. */
@@ -334,8 +338,77 @@ const DIRECTORY = {
   repos: [
     { id: 501, owner_id: 101, name: "kiosk" },
     { id: 502, owner_id: 102, name: "kiosk" },
+  ] as { id: number; owner_id: number; name: string }[],
+  // mona's private Project 1, linked to mona/kiosk; her closed 2 and her 3, public; hubot's private
+  // 1, linked to hubot/kiosk.
+  projects: [
+    {
+      id: 7,
+      owner_id: 101,
+      number: 1,
+      title: "Launch",
+      repo_id: 501,
+      public: 0,
+      closed: 0,
+    },
+    {
+      id: 12,
+      owner_id: 101,
+      number: 2,
+      title: "Zebra",
+      repo_id: 501,
+      public: 1,
+      closed: 1,
+    },
+    {
+      id: 13,
+      owner_id: 101,
+      number: 3,
+      title: "Beta",
+      repo_id: 501,
+      public: 1,
+      closed: 0,
+    },
+    {
+      id: 14,
+      owner_id: 102,
+      number: 1,
+      title: "Hubot's plans",
+      repo_id: 502,
+      public: 0,
+      closed: 0,
+    },
   ],
 } as const;
+
+/** A directory Project row, as project-reads.ts selects it. */
+function projectRow(p: (typeof DIRECTORY.projects)[number]) {
+  const o = DIRECTORY.accounts.find((a) => a.id === p.owner_id);
+  return {
+    id: p.id,
+    owner_id: p.owner_id,
+    login: o?.login ?? "",
+    type: o?.type ?? "User",
+    number: p.number,
+    title: p.title,
+    public: p.public,
+    closed: p.closed,
+    template: 0,
+    folder: null,
+    short_description: null,
+    readme: null,
+    items: 1,
+    fields: 4,
+    created_at: 1,
+    updated_at: 1,
+  };
+}
+
+/** The Projects as the lists read them (listedProjects). */
+const LISTED_ROWS: readonly ListedRow[] = DIRECTORY.projects.map((p) => ({
+  ...projectRow(p),
+  repos: [p.repo_id],
+}));
 
 /** The row a directory query's statement answers, as its typed query says. */
 type RowOf<F extends (...args: never[]) => Query<unknown[]>> =
@@ -400,11 +473,16 @@ function jsonParam(params: readonly unknown[]): unknown[] {
  * The directory's reads, answered from DIRECTORY by which of read.ts's statements is asked: the
  * repository by name and by id, accounts and agents by login and by id. Anything else is a test's mistake.
  */
-function directoryRows(sql: string, params: readonly unknown[]): unknown[] {
+function directoryRows(
+  sql: string,
+  params: readonly unknown[],
+  more: readonly (typeof DIRECTORY.repos)[number][] = [],
+): unknown[] {
+  const repos = [...DIRECTORY.repos, ...more];
   const lc = (x: unknown) => (typeof x === "string" ? x.toLowerCase() : "");
   if (sql.includes("repo_redirects")) {
     const [owner, , , name] = params;
-    return DIRECTORY.repos.flatMap((r) => {
+    return repos.flatMap((r) => {
       const o = DIRECTORY.accounts.find((a) => a.id === r.owner_id);
       return o !== undefined && o.login === lc(owner) && r.name === lc(name)
         ? [repoRow(r, o) satisfies RowOf<typeof repoByNameQuery>]
@@ -444,7 +522,7 @@ function directoryRows(sql: string, params: readonly unknown[]): unknown[] {
   }
   if (sql.includes("WHERE r.id IN (SELECT value FROM json_each(?))")) {
     const ids = jsonParam(params);
-    return DIRECTORY.repos.flatMap((r) => {
+    return repos.flatMap((r) => {
       const o = DIRECTORY.accounts.find((a) => a.id === r.owner_id);
       return o !== undefined && ids.includes(r.id) ? [repoRow(r, o)] : [];
     });
@@ -457,11 +535,33 @@ function directoryRows(sql: string, params: readonly unknown[]): unknown[] {
     const ids = jsonParam(params);
     return DIRECTORY.agents.filter((g) => ids.includes(g.id)).map(agentRow);
   }
+  if (
+    sql.includes("JOIN projects p ON p.owner_id = a.id WHERE a.login_lc = ?")
+  ) {
+    const [owner, number] = params;
+    return DIRECTORY.projects.flatMap((p) => {
+      const row = projectRow(p);
+      return row.login === lc(owner) && p.number === number ? [row] : [];
+    });
+  }
+  const listed = listedAnswer(sql, params, LISTED_ROWS);
+  if (listed !== undefined) return listed;
+  if (sql.includes("FROM projects p")) {
+    const [key] = params;
+    return DIRECTORY.projects.flatMap((p) =>
+      (sql.includes("project_links") ? p.repo_id : p.owner_id) === key
+        ? [projectRow(p)]
+        : [],
+    );
+  }
   throw new Error("the fake directory doesn't answer: " + sql);
 }
 
 /** A D1 over directoryRows; each query or batch is one call in `sent`, to "directory". */
-function fakeDirectory(sent: Sent[]): D1Like {
+function fakeDirectory(
+  sent: Sent[],
+  more: readonly (typeof DIRECTORY.repos)[number][] = [],
+): D1Like {
   // Each statement's rows, unrecorded, so a batch records itself once.
   const rowsOf = new Map<D1StatementLike, () => unknown[]>();
   const statement = (
@@ -480,10 +580,12 @@ function fakeDirectory(sent: Sent[]): D1Like {
           body: params,
         });
         // Rows are the statement's own shapes (read.ts types them by its Query<T>).
-        return Promise.resolve({ results: directoryRows(sql, params) as T[] });
+        return Promise.resolve({
+          results: directoryRows(sql, params, more) as T[],
+        });
       },
     };
-    rowsOf.set(st, () => directoryRows(sql, params));
+    rowsOf.set(st, () => directoryRows(sql, params, more));
     return st;
   };
   const session: D1SessionLike = {
@@ -523,6 +625,8 @@ interface FakeWorld {
 }
 
 interface FakeOptions {
+  /** Repositories the directory knows besides DIRECTORY's, such as a wiki. */
+  readonly repos?: readonly (typeof DIRECTORY.repos)[number][] | undefined;
   /** The upload's tag and time, as a deploy binds them; unset as in tests and a local serve. */
   readonly version?:
     | { readonly tag: string; readonly timestamp: string }
@@ -535,6 +639,7 @@ interface FakeOptions {
   readonly reads?: Responder | undefined;
   readonly repo?: Responder | undefined;
   readonly tenant?: Responder | undefined;
+  readonly project?: Responder | undefined;
   readonly account?: Responder | undefined;
   readonly anonAllow?: number | undefined;
   readonly credentialAllow?: number | undefined;
@@ -574,6 +679,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
     }));
   const repo = options.repo ?? (() => NO_CONTENT);
   const tenant = options.tenant ?? (() => NO_CONTENT);
+  const project = options.project ?? (() => NO_CONTENT);
   const account = options.account ?? (() => NO_CONTENT);
   const accounts = newAccounts();
   const known = Object.values(accounts);
@@ -604,8 +710,11 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
       InboxDomain: {
         getByName: (name: string) => fakeStub("inbox", name, sent, inbox),
       },
+      ProjectDomain: {
+        getByName: (name: string) => fakeStub("project", name, sent, project),
+      },
       RepoService: fakeStub("reads", "", sent, reads),
-      directory: fakeDirectory(sent),
+      directory: fakeDirectory(sent, options.repos),
       AnonLimiter: anon,
       CredentialLimiter: credentials,
       // The fakes' one address limiter answers for both, as AnonLimiter alone did before.
@@ -627,6 +736,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
           s.to === "repo" ||
           s.to === "tenant" ||
           s.to === "inbox" ||
+          s.to === "project" ||
           s.to === "reads" ||
           s.to === "directory",
       ),

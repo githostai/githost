@@ -1,4 +1,4 @@
-// The commits aspect's handler: POST /commits, matched in its own table. can() once at the route
+// The commits aspect's handlers: POST /commits and POST /commits/file, matched in its own table. can() once at the route
 // (contents:write on the branch); CommitsOps does the rest.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
@@ -12,6 +12,8 @@ import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as RecordOps from "../record/record-ops.ts";
 import * as CommitsOps from "./commits-ops.ts";
+import * as CommitsSave from "./commits-save.ts";
+import * as CommitsStage from "./commits-stage.ts";
 import { COMMITS_ROUTES } from "./commits-routes.ts";
 import type * as Commits from "./commits.ts";
 
@@ -56,11 +58,19 @@ function parseEdit(v: unknown, i: number): Commits.Edit {
     o["content"] !== undefined,
     o["contentBase64"] !== undefined,
     o["delete"] === true,
+    o["staged"] !== undefined,
   ].filter(Boolean).length;
   if (given !== 1)
     invalid(
-      at + " needs exactly one of content, contentBase64 or delete: true",
+      at +
+        " needs exactly one of content, contentBase64, staged or delete: true",
     );
+  const staged = o["staged"];
+  if (
+    staged !== undefined &&
+    (typeof staged !== "string" || !/^[0-9a-f-]{36}$/.test(staged))
+  )
+    invalid(at + ".staged must be an uploaded file's id");
   const text = o["content"];
   const b64 = o["contentBase64"];
   if (text !== undefined && typeof text !== "string")
@@ -74,13 +84,14 @@ function parseEdit(v: unknown, i: number): Commits.Edit {
   return {
     path,
     content:
-      o["delete"] === true
+      o["delete"] === true || typeof staged === "string"
         ? null
         : typeof text === "string"
           ? enc.encode(text)
           : base64(String(b64), at + ".contentBase64"),
     ...(mode !== undefined ? { mode } : {}),
     ...(baseOid !== undefined ? { base: baseOid } : {}),
+    ...(typeof staged === "string" ? { staged } : {}),
   };
 }
 
@@ -112,6 +123,56 @@ function parseCommit(body: unknown, head: () => string): Commits.Request {
   };
 }
 
+/** POST /commits/file's body. */
+function parseSave(body: unknown): Commits.Save {
+  const b = Parse.record(body);
+  const str = (k: string): string => {
+    const v = b[k];
+    return typeof v === "string" && v !== ""
+      ? v
+      : invalid(k + " must be a non-empty string");
+  };
+  const from = Parse.optStr(b["from"], "from");
+  const was = Parse.optStr(b["was"], "was");
+  const base = oidOrNull(b["base"], "base");
+  if (base === undefined)
+    return invalid("base must be the blob the editor opened, or null");
+  const b64 = b["contentBase64"];
+  if (typeof b64 !== "string") return invalid("contentBase64 must be a string");
+  const content = base64(b64, "contentBase64");
+  try {
+    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+  } catch {
+    invalid("contentBase64 must be UTF-8 text");
+  }
+  if (was !== undefined && base === null)
+    invalid("was needs base, the blob it was opened at");
+  return {
+    branch: str("branch"),
+    ...(from !== undefined ? { from } : {}),
+    path: str("path"),
+    ...(was !== undefined ? { was } : {}),
+    base,
+    content,
+    message: str("message"),
+  };
+}
+
+async function routeSave(
+  access: Repo.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { context } = access;
+  const req = parseSave(await readBody(request));
+  const answer = await can(access, "contents:write", {
+    ref: "refs/heads/" + req.branch,
+  });
+  const saved = await CommitsSave.saveFile(access, answer, req);
+  if (saved.saved && req.branch === context.entity.defaultBranch)
+    await RecordOps.settle(access, Date.now());
+  return json(saved);
+}
+
 async function routeCommits(
   access: Repo.ContextAccess,
   routing: Routing<Env>,
@@ -119,7 +180,41 @@ async function routeCommits(
   const { request, url } = routing;
   const { route } = matchRoute(COMMITS_ROUTES, request.method, url.pathname);
   requireAccepted(route, openedOf(access));
+  if (route.path === "/commits/file") return routeSave(access, request);
   const { context } = access;
+  if (route.path.startsWith("/commits/staged")) {
+    const b = Parse.record(await readBody(request));
+    const branch = b["branch"];
+    if (typeof branch !== "string" || branch === "")
+      invalid("branch must be a branch name");
+    const answer = await can(access, "contents:write", {
+      ref: "refs/heads/" + branch,
+    });
+    if (route.path === "/commits/staged")
+      return json(
+        await CommitsStage.stage(context, answer, Number(b["size"])),
+        201,
+      );
+    const blob = b["blob"];
+    if (typeof blob !== "string") invalid("blob must be an object id");
+    // Secret scanning found githost's tokens as RepoService streamed it: refused, its receive ended.
+    const leaked = b["leaked"];
+    if (Array.isArray(leaked) && leaked.length > 0)
+      throw await CommitsStage.refuseLeaked(
+        access,
+        answer,
+        url.pathname.slice("/commits/staged/".length),
+        leaked,
+        b["more"] === true,
+      );
+    CommitsStage.stored(
+      context,
+      answer,
+      url.pathname.slice("/commits/staged/".length),
+      blob,
+    );
+    return json({ ok: true });
+  }
   const req = parseCommit(await readBody(request), () =>
     headBranch(context.sql, context.entity.defaultBranch),
   );
@@ -133,9 +228,15 @@ async function routeCommits(
   return json(committed, 201);
 }
 
-/** Whether this aspect takes the request (POST /commits); the rest of the segment is pulls'. */
+/** Whether this aspect takes the request; the rest of the segment is pulls'. */
 function ownsCommitsPath(method: string, path: string): boolean {
-  return method === "POST" && path === "/commits";
+  return (
+    method === "POST" &&
+    (path === "/commits" ||
+      path === "/commits/file" ||
+      path === "/commits/staged" ||
+      /^\/commits\/staged\/[0-9a-f-]{36}$/.test(path))
+  );
 }
 
 export { ownsCommitsPath, parseCommit, routeCommits };

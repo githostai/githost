@@ -13,8 +13,13 @@
 //   and the alarm may run. After: initContext re-reads the row.
 // - await the route: each route's own account (see its ops).
 // - await the alarm's drain: one message at a time; requests interleave at each of its awaits.
+import { routeSecretScanning } from "../secret-scanning/secret-scanning-http.ts";
+import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
 import { DurableObject } from "cloudflare:workers";
-import type { DurableObjectState } from "@cloudflare/workers-types";
+import type {
+  AlarmInvocationInfo,
+  DurableObjectState,
+} from "@cloudflare/workers-types";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { whileStopped } from "../while-stopped.ts";
 import { ALARM_BUDGETS } from "../routes.ts";
@@ -30,10 +35,18 @@ import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
+import { routeDeployments } from "../deployments/deployments-http.ts";
+import * as DeploymentsSql from "../deployments/deployments-sql.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
 import * as SearchSql from "../search/search-sql.ts";
+import { routeSubscriptions } from "../subscriptions/subscriptions-http.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import { routeWatches } from "../watches/watches-http.ts";
 import { routeForks } from "../forks/forks-http.ts";
+import { routeWiki } from "../wiki/wiki-http.ts";
+import * as WikiOps from "../wiki/wiki-ops.ts";
+import * as WikiSql from "../wiki/wiki-sql.ts";
+import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
 import { routeRestore } from "../export/restore-http.ts";
@@ -41,8 +54,11 @@ import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
 import { routeImports } from "../imports/imports-http.ts";
 import * as ImportsSql from "../imports/imports-sql.ts";
-import { routeOverlap } from "../overlap/overlap-http.ts";
-import * as OverlapSql from "../overlap/overlap-sql.ts";
+import { routeOverlaps } from "../overlaps/overlaps-http.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
+import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
+import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
+import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeDecisions } from "../decisions/decisions-http.ts";
 import * as DecisionsSql from "../decisions/decisions-sql.ts";
@@ -86,11 +102,7 @@ import {
 import { codeVersionOf } from "@githost/lib/code-version";
 import { errorText, HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
-import {
-  applyAspectMigrations,
-  hasTable,
-  type Migration,
-} from "@githost/lib/migrate";
+import { type Migration, Schema } from "@githost/lib/migrate";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -106,7 +118,6 @@ import * as RepoOps from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReplicationSql from "../replication/replication-sql.ts";
-import { destKey } from "../replication/replication.ts";
 import * as RepoSql from "./repo-sql.ts";
 import { routeWebhooks } from "../webhooks/webhooks-http.ts";
 import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
@@ -116,6 +127,7 @@ import * as ObjectsSql from "../objects/objects-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { RECEIVE_HEADER } from "../git/git-receive.ts";
 import { meterRows } from "@githost/lib/row-meter";
+import { noteUnnamed } from "@githost/lib/object-name";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
@@ -123,6 +135,9 @@ const MIGRATIONS: readonly Migration[] = [
   // Before every aspect whose triggers write to it.
   ...AuditSql.migrations,
   ...RepoSql.migrations,
+  // On the repository's row: after the repo aspect's.
+  ...WikiSql.migrations,
+  ...WikiIndexSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
   ...RefsSql.migrations,
@@ -142,8 +157,11 @@ const MIGRATIONS: readonly Migration[] = [
   ...ReplicationSql.migrations,
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
+  ...DeploymentsSql.migrations,
   ...WatchesSql.migrations,
-  ...OverlapSql.migrations,
+  ...SubscriptionsSql.migrations,
+  ...OverlapsSql.migrations,
+  ...DefaultChecksSql.migrations,
   ...ForksSql.migrations,
   ...ImportsSql.migrations,
   ...ExportSql.migrations,
@@ -154,6 +172,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...ObjectsSql.migrations,
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,
+  ...SecretScanningSql.migrations,
 ];
 
 /** A contributing aspect's routes: the rest of the path after its segment. */
@@ -186,6 +205,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   "merge-queue": routeMergeQueue,
   decisions: routeDecisions,
   statuses: routeSaid,
+  agents: routeSaid,
   record: routeRecord,
   provenance: routeProvenance,
   "push-hooks": routePushHooks,
@@ -205,10 +225,16 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   packs: routePacks,
   protection: routeProtection,
   rules: routeProtection,
+  "secret-scanning": routeSecretScanning,
   releases: routeReleases,
+  deployments: routeDeployments,
+  environments: routeDeployments,
   watches: routeWatches,
-  overlaps: routeOverlap,
+  subscription: routeSubscriptions,
+  subscribers: routeSubscriptions,
+  overlaps: routeOverlaps,
   forks: routeForks,
+  wiki: routeWiki,
   imports: routeImports,
   webhooks: routeWebhooks,
   export: routeExport,
@@ -255,11 +281,20 @@ class RepoDomain extends DurableObject<Env> {
   context: Repo.Context | undefined;
   /** The ports the context carries: built once from env, or given by a test. */
   ports: Repo.Ports | undefined;
+  /**
+   * The schema, checked once per wake (lib/migrate.ts Schema): a deploy's migrations run with no
+   * export snapshot in their way (ExportOps.migrate).
+   */
+  readonly schema: Schema;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    noteUnnamed("Repo", ctx.id);
     this.context = undefined;
     this.ports = undefined;
+    this.schema = new Schema(ctx.storage, MIGRATIONS, {
+      apply: ExportOps.migrate,
+    });
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -288,11 +323,12 @@ class RepoDomain extends DurableObject<Env> {
     }
   }
 
-  override async alarm(): Promise<void> {
+  override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
     const context = this.initContext();
     if (context === undefined) return;
     try {
       await QueueOps.drain<Repo.Context, Messages.Message>(context, {
+        retrying: alarmInfo?.isRetry,
         entity: "repo:r" + String(context.entity.repoId),
         ...QueueOps.drainBudget<Repo.Context, Messages.Message>(
           ALARM_BUDGETS.RepoDomain,
@@ -308,19 +344,18 @@ class RepoDomain extends DurableObject<Env> {
         // The delete saga's part 6: every external resource is gone, so the object's own storage
         // goes last (backend-domain), the alarm and the queue with it.
         await this.ctx.storage.deleteAll();
+        QueueOps.forget(context);
         this.context = undefined;
+        this.schema.forget();
       } else await QueueOps.scheduleNextAlarm(context, Date.now());
     }
   }
 
   /** The Domain's context if constructed (whatever its state), else undefined. */
   initContext(): Repo.Context | undefined {
-    // Never constructed (or wiped): nothing to read, and nothing written (lib/migrate.ts hasTable).
-    if (!hasTable(this.ctx.storage.sql, "repo")) return undefined;
-    // Once a wake, a deploy's migrations with no export snapshot in their way (ExportOps.migrate).
-    if (this.context === undefined)
-      ExportOps.migrate(this.ctx.storage, MIGRATIONS);
-    else applyAspectMigrations(this.ctx.storage, MIGRATIONS);
+    // Never constructed (or wiped): nothing to read, and nothing written; the schema is checked
+    // once per wake (lib/migrate.ts Schema).
+    if (!this.schema.built()) return undefined;
     const entity = RepoSql.select(this.ctx.storage.sql);
     if (entity === undefined) return undefined;
     if (this.context !== undefined) {
@@ -336,6 +371,8 @@ class RepoDomain extends DurableObject<Env> {
       activeStream: undefined,
       ports: this.portsOf(),
     };
+    // Once a wake: branches open before overlaps kept rows get theirs. A fetch or alarm arms the alarm.
+    OverlapsOps.backfill(this.context, Date.now());
     return this.context;
   }
 
@@ -343,11 +380,6 @@ class RepoDomain extends DurableObject<Env> {
   portsOf(): Repo.Ports {
     this.ports ??= portsFromEnv(this.env, Reflect.get(this.ctx, "exports"));
     return this.ports;
-  }
-
-  /** This object's audience name. */
-  self(): string {
-    return this.ctx.id.name ?? this.ctx.id.toString();
   }
 
   async route(routing: Routing<Env>): Promise<Response> {
@@ -391,8 +423,22 @@ class RepoDomain extends DurableObject<Env> {
         : postPitrRestart(this.ctx);
     }
     const context = this.initContext();
-    if (context === undefined || context.entity.state !== "live")
+    if (context === undefined) {
+      // A wiki purged already says so: code from before this route answers 404 for a wiki that's there.
+      if (routing.path === "/wiki/purge")
+        throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();
+    }
+    // Between a repository and its wiki, whatever the state: a deleted one's wiki has to hear it, and
+    // hear that it's back, or gone for good. The table's row decides who may call.
+    if (BETWEEN_WIKI.has(routing.path))
+      return routeWiki(
+        { context, claims: opened?.claims, iss: opened?.iss },
+        { ...routing, path: rest },
+      );
+    // A wiki is what its repository is now (1). Forgetting held roles needs none of it.
+    if (segment !== "roles") await WikiOps.follow(context);
+    if (context.entity.state !== "live") return notFound();
     const access: Repo.ContextAccess = {
       context,
       claims: opened?.claims,
@@ -404,6 +450,31 @@ class RepoDomain extends DurableObject<Env> {
         : {}),
     };
     const next: Routing<Env> = { ...routing, path: rest };
+    try {
+      return await this.routeLive(segment, access, next, routing, opened);
+    } catch (error) {
+      // A signed-out caller a route doesn't take learns nothing a missing repository wouldn't tell:
+      // a public one's route asks for credentials (401, as GitHub's), any other is 404.
+      if (
+        opened === undefined &&
+        error instanceof HttpError &&
+        error.status === 401 &&
+        context.entity.visibility !== "public"
+      )
+        notFound();
+      throw error;
+    }
+  }
+
+  /** A live repository's routes, after its state is read. */
+  private async routeLive(
+    segment: string,
+    access: Repo.ContextAccess,
+    next: Routing<Env>,
+    routing: Routing<Env>,
+    opened: OpenedClaims | undefined,
+  ): Promise<Response> {
+    const { context } = access;
     switch (segment) {
       case "roles":
         requireAccepted(
@@ -412,6 +483,19 @@ class RepoDomain extends DurableObject<Env> {
           opened,
         );
         forgetRoles(context);
+        return new Response(null, { status: 204 });
+      case "facts":
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        context.storage.transactionSync(() => {
+          const now = Date.now();
+          if (context.entity.settings.archived)
+            ReplicationOps.recordFacts(context, now);
+          DefaultChecksOps.begin(context, now);
+        });
         return new Response(null, { status: 204 });
       case "agent-work": {
         const { route, params } = matchRoute(
@@ -490,7 +574,7 @@ class RepoDomain extends DurableObject<Env> {
     const now = Date.now();
     if (routing.request.method === "POST") {
       requireService(opened, CONSTRUCT);
-      ExportOps.migrate(this.ctx.storage, MIGRATIONS);
+      this.schema.build();
       const body = await readJson(routing.request);
       const { def, reservationId, fork, act, makers, cause, restorer } =
         Messages.parseConstruct(body);
@@ -508,16 +592,13 @@ class RepoDomain extends DurableObject<Env> {
       // The owner's Tenant learns the repository now (1), not on the alarm: until it does, it
       // answers no role here, so an org's member couldn't read what they just created (and a
       // repository the create answers 201 for must read at once). A failure stays queued.
-      if (context !== undefined)
-        await ReplicationOps.deliver(
-          context,
-          destKey(ReplicationOps.tenantDest(made)),
-        );
+      if (context !== undefined) await ReplicationOps.fanoutNow(context);
       return json(made, 201);
     }
     const context = this.initContext();
-    if (context === undefined || context.entity.state !== "live")
-      return notFound();
+    if (context === undefined) return notFound();
+    await WikiOps.follow(context);
+    if (context.entity.state !== "live") return notFound();
     requireAccepted(
       matchRoute(REPO_ROUTES, routing.request.method, "/").route,
       opened,
@@ -549,7 +630,9 @@ class RepoDomain extends DurableObject<Env> {
     segment: "restore" | "purge",
   ): Promise<Response> {
     const context = this.initContext();
-    if (context === undefined) return notFound();
+    // A wiki is deleted, brought back and purged with its repository, never by itself.
+    if (context === undefined || context.entity.wikiOf !== null)
+      return notFound();
     requireAccepted(
       matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
         .route,
@@ -640,6 +723,13 @@ meterRows(RepoDomain);
 
 export { RepoDomain, ASPECT_ROUTES, MIGRATIONS };
 
+/** What passes between a repository and its wiki (wiki-port.ts), whatever the state of either. */
+const BETWEEN_WIKI: ReadonlySet<string> = new Set([
+  "/wiki/state",
+  "/wiki/sync",
+  "/wiki/purge",
+  "/wiki/shared",
+]);
 const RECEIVE_START = "/git/receive/start";
 const RECEIVE_COMMIT = "/git/receive/commit";
 const IMPORT_FINISH =

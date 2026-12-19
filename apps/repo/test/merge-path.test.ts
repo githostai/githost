@@ -265,7 +265,7 @@ const garbage = (access: Repo.ContextAccess): string[] =>
 const settles = (access: Repo.ContextAccess): unknown[] =>
   access.context.sql
     .exec<{ payload: string }>(
-      "SELECT payload FROM actor_queue WHERE type = 'packs/settle'",
+      "SELECT payload FROM actor_queue WHERE type = 'packs/settle' ORDER BY messageId",
     )
     .toArray()
     .map((r) => JSON.parse(r.payload) as { bytes: number })
@@ -374,6 +374,7 @@ describe("MergePath", () => {
           registration: {
             tree: D,
             bundle: E,
+            permissions: null,
             hooks: [
               {
                 module: "register.ts",
@@ -977,6 +978,8 @@ describe("MergePath", () => {
     });
     expect(out.r).toMatchObject({ ok: false, status: 405 });
     if (out.r.ok) return;
+    // The message says why too, for a client that shows only it: each blocker's reason once.
+    expect(out.r.message).toMatch(/^protected branch: .*checks/);
     expect(out.r.blockers?.map((b) => b.rule)).toContain(
       "required_status_checks",
     );
@@ -1021,6 +1024,15 @@ describe("MergePath", () => {
         credential: { kind: "signed-in" },
         session: null,
       };
+      // Asked not to skip it, the same person is refused, and nothing lands.
+      const kept = await MergePath.merge(
+        { ...w.access, claims: caller },
+        { ...asOwner, bypass: true },
+        n,
+        { method: "merge", bypass: false },
+      );
+      expect(kept).toMatchObject({ ok: false, status: 405 });
+      expect(mergedEvents(w.access, n)).toEqual([]);
       const done = await MergePath.merge(
         { ...w.access, claims: caller },
         { ...asOwner, bypass: true },
@@ -1031,6 +1043,12 @@ describe("MergePath", () => {
         done,
         skips: skips(w.access),
         events: mergedEvents(w.access, n),
+        fed: w.access.context.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM repo_events WHERE type = 'pulls.merged'",
+          )
+          .toArray()
+          .map((r) => (JSON.parse(r.payload) as { bypass?: unknown }).bypass),
       };
     });
     const bypass = {
@@ -1040,6 +1058,7 @@ describe("MergePath", () => {
     };
     expect(out.done).toMatchObject({ ok: true, oid: C, bypass });
     expect(out.events).toEqual([{ event: "merged", commitOid: C, bypass }]);
+    expect(out.fed).toEqual([bypass]);
     expect(
       out.skips.map((e) => [e.by?.id, e.who, e.on, e.before, e.after]),
     ).toEqual([
@@ -1552,6 +1571,20 @@ describe("MergePath", () => {
   });
 
   it("a queue's landing registers the hooks its pull brought, as its enqueuer landed them, and building the group doesn't", async () => {
+    const credential = {
+      kind: "token",
+      id: "t-1",
+      limited: true,
+      // All it needs, so no path is held from it and the engine isn't asked what changed.
+      scopes: {
+        administration: "write",
+        contents: "write",
+        pull_requests: "write",
+        workflows: "write",
+      },
+      refs: [],
+      paths: [],
+    } as const;
     const register = { oid: D, source: "export function register() {}" };
     const out = await withCollab(async (base) => {
       const w = world(base, () => merged(), CLEAN, {
@@ -1606,7 +1639,7 @@ describe("MergePath", () => {
         groupHead: C,
         method: "merge" as const,
         enqueuer: { accountId: OWNER, ownerId: null },
-        by: actOf(OWNER),
+        by: actOf(OWNER, null, { credential }),
       };
       const verdict = await MergePath.queuePrepareLand(access, ask);
       const before = registered();
@@ -1629,7 +1662,7 @@ describe("MergePath", () => {
       landed: "ok",
       after: D,
       landing: {
-        act: { accountId: OWNER },
+        act: { accountId: OWNER, credential },
         old: A,
         new: C,
       },

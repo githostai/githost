@@ -1,10 +1,10 @@
 // The pull request forms' writes (collab-forms.ts PullWrites) on repo's typed clients: reviews and
 // line comments on the pulls client, the merge on the merge client, the queue on the merge-queue
 // client, and decisions on the decisions client. Each write is one call with the viewer's seal
-// (onRepo); naming someone (a decision handed on, a review's @mentions) adds one directory read for
+// (onRepo); naming someone (a reviewer asked, a review's @mentions) adds one directory read for
 // their ids, and submitting a pending review one more for its drafts, which tell no one until then.
 import { leftOutNotice } from "@githost/rest/bodies";
-import { mentionsOf, noOne } from "./collab-writes";
+import { mentionsOf, noOne, repoIssueWrites } from "./collab-writes";
 import { HttpError } from "@githost/lib/http-error";
 import * as DecisionsClient from "@githost/repo/decisions-client";
 import * as MergeClient from "@githost/repo/merge-client";
@@ -49,6 +49,28 @@ const lineOf = (c: LineComment): PullsClient.WireLineComment => {
   };
 };
 
+/**
+ * An update of the head branch that repo refused, said for the reader: what stood in the way, that
+ * nothing changed, and what to do. Any other refusal (a protected branch, a push hook) as it came.
+ */
+function updateRefused(e: unknown, method: "merge" | "rebase"): never {
+  if (!(e instanceof HttpError)) throw e;
+  const say = (message: string): never => {
+    throw new HttpError({ status: e.status, type: e.type, message });
+  };
+  if (/^merge conflict/.test(e.message))
+    return say(
+      method === "rebase"
+        ? "The branch wasn't changed: its commits conflict with the base branch when they're replayed on it. Try a merge commit, or rebase it yourself and push"
+        : "The branch wasn't changed: it conflicts with the base branch. Merge or rebase it yourself, resolve the conflicts and push",
+    );
+  if (e.status === 409 || /^expected head sha/.test(e.message))
+    return say(
+      "The branch wasn't changed: someone pushed to it while you were looking. Look at the new commits, then update it",
+    );
+  throw e;
+}
+
 /** A line comment refused because the head moved since its diff was read, said for the reader. */
 function headMoved(e: unknown): never {
   if (e instanceof HttpError && e.status === 409)
@@ -68,12 +90,6 @@ export function repoPullWrites(
   number: number,
 ): PullWrites {
   const { repoId, full } = repo;
-  /** Whom a form names, as an account id: a 422 for no one by that name. */
-  const idFor = async (login: string): Promise<number> => {
-    const id = (await accountIds(s, [login])).get(login.toLowerCase());
-    if (id === undefined) throw refused(noOne([login]));
-    return id;
-  };
   const act = async (
     id: number,
     input: Parameters<typeof DecisionsClient.actOnDecision>[3],
@@ -118,24 +134,7 @@ export function repoPullWrites(
           ),
         );
     },
-    askDecision: async (to, note) => {
-      const askedOf = await idFor(to);
-      await onRepo(s, "repo decision ask", (a) =>
-        DecisionsClient.askDecision(a, repoId, {
-          kind: "merge",
-          subject: number,
-          askedOf,
-          question: note ?? null,
-        }),
-      );
-    },
-    delegateDecision: async (id, to, note) => {
-      await act(id, {
-        action: "delegate",
-        to: await idFor(to),
-        note: note ?? null,
-      });
-    },
+    comment: (body) => repoIssueWrites(s, repo, number).comment(body),
     answerDecision: async (id, verdict, note) => {
       // A note on a review is the review's body, so it tells whom it names.
       const told = await mentionsOf(s, full, [note]);
@@ -192,10 +191,10 @@ export function repoPullWrites(
       );
     },
     // One draft comment of the viewer's pending review, by its id (pendingOf).
-    editPending: async (comment, body) => {
+    editPending: async (comment, body, was) => {
       const id = idOf(comment, "comment");
       await onRepo(s, "repo pending comment edit", (a) =>
-        PullsClient.editPendingComment(a, repoId, number, id, body),
+        PullsClient.editLineComment(a, repoId, id, body, was),
       );
     },
     deletePending: async (comment) => {
@@ -226,10 +225,10 @@ export function repoPullWrites(
       );
       return { id: out.commentId };
     },
-    editLine: async (comment, body) => {
+    editLine: async (comment, body, was) => {
       const id = idOf(comment, "comment");
       await onRepo(s, "repo line comment edit", (a) =>
-        PullsClient.editLineComment(a, repoId, id, body),
+        PullsClient.editLineComment(a, repoId, id, body, was),
       );
     },
     deleteLine: async (comment) => {
@@ -238,10 +237,10 @@ export function repoPullWrites(
         PullsClient.deleteLineComment(a, repoId, id),
       );
     },
-    editReview: async (review, body) => {
+    editReview: async (review, body, was) => {
       const id = idOf(review, "review");
       await onRepo(s, "repo review edit", (a) =>
-        PullsClient.editReview(a, repoId, number, id, body),
+        PullsClient.editReview(a, repoId, number, id, body, was),
       );
     },
     // One review comment's suggestion, committed onto the head branch as the viewer.
@@ -261,6 +260,7 @@ export function repoPullWrites(
             ...(m.title !== undefined ? { commitTitle: m.title } : {}),
             ...(m.message !== undefined ? { commitMessage: m.message } : {}),
             ...(sha !== undefined ? { sha } : {}),
+            bypass: m.bypass,
           }),
         );
         return { sha: out.oid };
@@ -320,6 +320,15 @@ export function repoPullWrites(
       await onRepo(s, "repo pull draft", (a) =>
         PullsClient.edit(a, repoId, number, { draft }),
       );
+    },
+    updateBranch: async ({ method, head }) => {
+      const expected = sha40(head);
+      await onRepo(s, "repo update branch", (a) =>
+        MergeClient.updateBranch(a, repoId, number, {
+          method,
+          ...(expected !== undefined ? { expected } : {}),
+        }),
+      ).catch((e: unknown) => updateRefused(e, method));
     },
     dequeue: async (queued) => {
       if (queued)

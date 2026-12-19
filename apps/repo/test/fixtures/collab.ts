@@ -75,7 +75,14 @@ const issueOne: Issues.Val = {
   closedBy: null,
   mergedAt: null,
   parent: null,
+  parentElsewhere: null,
   subIssues: { total: 0, completed: 0 },
+  dependencies: {
+    blockedBy: 0,
+    blocking: 0,
+    totalBlockedBy: 0,
+    totalBlocking: 0,
+  },
   type: null,
   version: "1",
 };
@@ -89,6 +96,7 @@ const pullTwoStored: Pulls.Stored = {
     repoId: REPOS.personRepo,
     goneAt: null,
   },
+  headCopy: null,
   base: { ref: "main", oid: MAIN, repoId: REPOS.personRepo },
   draft: false,
   maintainerCanModify: false,
@@ -156,6 +164,7 @@ const COLLAB_FIXTURES = {
           react: signIn,
         },
         reactions: [],
+        reacted: [],
         subscription: null,
       },
       timeline: {
@@ -169,6 +178,11 @@ const COLLAB_FIXTURES = {
       labels: { items: [bug], total: 1 },
       milestones: { items: [], total: 0 },
       types: [],
+      dependencies: {
+        blockedBy: [],
+        blocking: [],
+        away: { blockedBy: [], blocking: [] },
+      },
     },
     // The issue's times and the timeline's events are the Domain's own: checked by shape.
     match: ["viewer", "labels", "milestones"],
@@ -395,6 +409,7 @@ const COLLAB_FIXTURES = {
       autoMerge: null,
       canMerge: false,
       canAutoMerge: false,
+      codeOwners: null,
     },
     // The gate is the world's (its approvals, its tip): checked by shape.
     match: ["allowed", "autoMerge", "canMerge", "canAutoMerge"],

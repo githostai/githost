@@ -76,6 +76,19 @@ const REPO_ROUTES: readonly Route[] = [
   },
   {
     aspect: "repo",
+    method: "POST",
+    path: "/facts/backfill",
+    accepts: [service(["repo"], "facts-backfill")],
+    subrequests: 0,
+    summary:
+      "The owner's Tenant's backfill (directory 0011, 0012): an archived repository records its facts for the Tenant again, so its review lists learn it's archived, and one that hasn't worked out whether its default branch passes does, and sends it. 204.",
+    // The facts (a few rows) and, for a repository with no answer yet, its default branch worked out: the
+    // ref, up to 20 tips with their code commits, each tip's checks by the rank indexes, and when the
+    // deciding one finished. Written: the answer and the two sends.
+    rows: { read: 300, written: 12 },
+  },
+  {
+    aspect: "repo",
     method: "GET",
     path: "/agent-work/:agentId(\\d+)",
     accepts: [service(["repo"], "agent-work")],
@@ -99,25 +112,26 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 2,
     summary:
-      "The repository and the caller's permission, whether they're inside, whether it keeps a record, and for an administrator the payer's usage. Not-found for a caller who can't read it.",
+      "The repository and the caller's permission, whether they're inside, whether it keeps a record, how many public forks it has (forks_count, one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
+    rows: { read: 11, written: 0 },
   },
   {
     aspect: "repo",
     method: "PATCH",
     path: "/",
     accepts: [principal, COLLAB],
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
+      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
   },
   {
     aspect: "repo",
     method: "DELETE",
     path: "/",
     accepts: [principal, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "Delete (admin): 204 at once. Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
+      "Delete (admin): 204 at once, its wiki told first (503 with Retry-After if it couldn't be). Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
   },
   {
     aspect: "repo",
@@ -236,7 +250,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "GET",
     path: "/refs/kept/removed",
-    accepts: [principal, COLLAB],
+    accepts: [anonymous, principal, COLLAB],
     subrequests: 1,
     summary:
       "Removals of kept tips before they expired, newest first: who, when, and which ref's (null: every one's), never the ids. Paged by `before` (contents:write).",

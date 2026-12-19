@@ -12,6 +12,7 @@
 // shas repeat run to run). Server-made things (squash commit, ids, times) are whatever the host gives.
 // Node built-ins plus the git CLI.
 import { signInByLink } from "../signin/claim.ts";
+import { fetchSaying } from "../../scripts/backup.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -85,6 +86,8 @@ export interface Manifest {
   hooks?: Record<string, number[]>;
   /** Saved keys by name (program#364): one given to an agent and to the repository's workflows. */
   keys?: Record<string, string[]>;
+  /** Codespaces secrets by name: one held back. */
+  secrets?: Record<string, string[]>;
   incomplete?: string | undefined;
   seedMs?: number;
 }
@@ -143,7 +146,7 @@ export async function seed({
     token = admin,
     headers: Record<string, string> = {},
   ): Promise<{ status: number; json: unknown }> {
-    const r = await fetch(base + path, {
+    const r = await fetchSaying(base + path, {
       method,
       headers: {
         authorization: `Bearer ${token}`,
@@ -833,6 +836,21 @@ export async function seed({
     m.notes.push(
       `key not saved: ${saved.status} ${JSON.stringify(saved.json)}`,
     );
+  // ---- Two Codespaces secrets, one held back: they travel sealed too ----
+  const secrets = ["BACKUP_DRILL_PLAIN", "BACKUP_DRILL_HELD"];
+  for (const name of secrets)
+    await api(
+      "PUT",
+      `/api/v3/repos/acceptance/upa/codespaces/secrets/${name}`,
+      {
+        value: "made-up-backup-drill",
+        ...(name === "BACKUP_DRILL_HELD"
+          ? { held_back: { hosts: ["api.example.com"] } }
+          : {}),
+      },
+      ada.token,
+    );
+  m.secrets = { upa: secrets };
   log(`issues, pulls, releases, checks, hook: ${Date.now() - t0} ms`);
 
   // ---- Wait (bounded) for the real workflow run ----

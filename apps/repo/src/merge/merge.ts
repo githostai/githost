@@ -39,12 +39,16 @@ interface Methods {
 /** One CODEOWNERS line that decides some changed paths: its owners, resolved to ids. */
 interface OwnerSet {
   readonly pattern: string;
+  /** The line's owners as CODEOWNERS names them (`@login`, `@org/team`, an email), for hints. */
+  readonly names: readonly string[];
   readonly accounts: readonly Repo.AccountId[];
   readonly teams: readonly number[];
   /** Owners as CODEOWNERS names them that resolved to no account or team. */
   readonly unresolved: readonly string[];
   /** How many changed paths this line decides. */
   readonly paths: number;
+  /** The first 3 of them, in path order. */
+  readonly sample: readonly string[];
 }
 
 /** The code owners of a change, for one (head, base tip). */
@@ -56,6 +60,9 @@ interface Owners {
   readonly truncated: boolean;
   /** Why the file was found but not read (over 3 MB), or null. */
   readonly error: string | null;
+  /** Changed paths no line gives an owner, and the first 3 of them. */
+  readonly unowned: number;
+  readonly unownedSample: readonly string[];
 }
 
 /** What merge/compute stored for a pull: mergeability and owners at one (head, base tip). */
@@ -82,7 +89,8 @@ type BlockerRule =
   | "required_status_checks"
   | "required_check_source"
   | "strict"
-  | "merge_queue";
+  | "merge_queue"
+  | "head_gone";
 
 interface Blocker {
   readonly rule: BlockerRule;
@@ -155,6 +163,8 @@ interface CheckState {
    * of it exists (a status, or a check run posted through the API): shown, and it doesn't count.
    */
   readonly state: "pending" | "success" | "failure" | "reported";
+  /** A reported context's reporter, by login as they posted it; null when not known. */
+  readonly reportedBy?: string | null | undefined;
 }
 
 /** PUT /pulls/:n/auto-merge. */
@@ -174,6 +184,8 @@ interface MergeBox {
   readonly canMerge: boolean;
   /** The caller may turn auto-merge on or off (the repository allows it and they may merge). */
   readonly canAutoMerge: boolean;
+  /** The change's code owners at the pull's head and the base's tip; null while unknown. */
+  readonly codeOwners: Owners | null;
 }
 
 /** PUT /pulls/:n/merge: how, and the head the caller saw (GitHub's `sha`), refused when it moved. */
@@ -182,6 +194,23 @@ interface MergeRequest {
   readonly commitTitle?: string | undefined;
   readonly commitMessage?: string | undefined;
   readonly sha?: Repo.Oid | undefined;
+  /**
+   * `false`: refuse rather than skip any of the base's rule, for a page where skipping it is a
+   * choice of its own. Absent or `true`: skip what can() lets the caller skip, as GitHub's API does.
+   */
+  readonly bypass?: boolean | undefined;
+}
+
+/** PUT /pulls/:n/update-branch: how, and the head the caller saw, refused when it moved. */
+interface UpdateBranch {
+  readonly method: "merge" | "rebase";
+  readonly expected?: Repo.Oid | undefined;
+}
+
+/** The head branch updated: its new tip, and how. */
+interface UpdatedBranch {
+  readonly oid: Repo.Oid;
+  readonly method: UpdateBranch["method"];
 }
 
 /** A merge done: the base's new tip, and how it moved there. */
@@ -253,5 +282,7 @@ export type {
   RequiredCheck,
   AutoMergeEnable,
   MergeBox,
+  UpdateBranch,
+  UpdatedBranch,
 };
 export { MAX_CONFLICT_PATHS };

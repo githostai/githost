@@ -28,6 +28,7 @@ import * as IssuesSql from "../../src/issues/issues-sql.ts";
 import * as ProjectItemsSql from "../../src/project-items/project-items-sql.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as MirrorSql from "../../src/mirror/mirror-sql.ts";
+import * as SecretScanningSql from "../../src/secret-scanning/secret-scanning-sql.ts";
 import * as RetentionSql from "../../src/retention/retention-sql.ts";
 import * as StoredSql from "../../src/stored/stored-sql.ts";
 import * as PullsSql from "../../src/pulls/pulls-sql.ts";
@@ -40,7 +41,10 @@ import * as ProtectionSql from "../../src/protection/protection-sql.ts";
 import * as RefsSql from "../../src/refs/refs-sql.ts";
 import * as ReplicationSql from "../../src/replication/replication-sql.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
-import * as OverlapSql from "../../src/overlap/overlap-sql.ts";
+import * as WikiSql from "../../src/wiki/wiki-sql.ts";
+import * as DefaultChecksSql from "../../src/default-checks/default-checks-sql.ts";
+import * as OverlapsSql from "../../src/overlaps/overlaps-sql.ts";
+import * as SubscriptionsSql from "../../src/subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "../../src/watches/watches-sql.ts";
 import type { Role } from "../../src/repo/actions.ts";
 import type { RepoDomain } from "../../src/repo/repo-domain.ts";
@@ -120,6 +124,7 @@ const ports: Repo.Ports = {
       }),
     teamIds: () => Promise.resolve([]),
     expandTeams: () => Promise.resolve({ members: [], next: null }),
+    approvers: () => Promise.resolve([]),
     owns: async () => false,
     issueTypes: async () => [],
     deliver: () => Promise.reject(new Error("collab ops never deliver")),
@@ -132,6 +137,9 @@ const ports: Repo.Ports = {
     deliver: () => Promise.reject(new Error("collab ops never deliver")),
   },
   directory: {
+    claimWiki: () => Promise.reject(new Error("unused")),
+    settle: () => Promise.reject(new Error("unused")),
+    wikiOf: async () => null,
     markDeleted: () => Promise.reject(new Error("unused")),
     restore: () => Promise.reject(new Error("unused")),
     release: () => Promise.reject(new Error("unused")),
@@ -164,6 +172,8 @@ async function withCollab<T>(
       applyAspectMigrations(state.storage, [
         ...QueueSql.migrations,
         ...AuditSql.migrations,
+        // As RepoDomain orders them: later aspects' migrations read it.
+        ...ActsSql.migrations,
         ...EventsSql.migrations,
         ...WebhooksSql.migrations,
         ...IssuesSql.migrations,
@@ -172,6 +182,7 @@ async function withCollab<T>(
         ...StoredSql.migrations,
         ...RefsSql.migrations,
         ...RepoSql.migrations,
+        ...WikiSql.migrations,
         ...ReplicationSql.migrations,
         ...CiSql.migrations,
         ...MergeSql.migrations,
@@ -182,13 +193,15 @@ async function withCollab<T>(
         ...RecordSql.migrations,
         ...SaidSql.migrations,
         ...WatchesSql.migrations,
-        ...OverlapSql.migrations,
+        ...SubscriptionsSql.migrations,
+        ...OverlapsSql.migrations,
+        ...DefaultChecksSql.migrations,
         ...ForksSql.migrations,
-        ...ActsSql.migrations,
         ...PushHooksSql.migrations,
         ...ObjectsSql.migrations,
         ...RetentionSql.migrations,
         ...MirrorSql.migrations,
+        ...SecretScanningSql.migrations,
       ]);
       // The repository's row, as construction leaves it: replication reads it when collab records.
       RepoSql.insert(state.storage.sql, repo, repo.createdAt);

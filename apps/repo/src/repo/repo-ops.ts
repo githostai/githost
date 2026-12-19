@@ -14,10 +14,13 @@ import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Forks from "../forks/forks.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
+import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -74,9 +77,14 @@ interface ForkPart {
   readonly act: Acts.Def;
 }
 
-/** Whether `name` may name a repository: what construction and an edit check, and create before its claim. */
+/**
+ * Whether `name` may name a repository: what construction and an edit check, and create before its
+ * claim. `.wiki` is a wiki's (wiki/wiki.ts), as on GitHub: a repository is never named so itself.
+ */
 const validName = (name: string): boolean =>
-  NAME.test(name) && !name.toLowerCase().endsWith(".git");
+  NAME.test(name) &&
+  !name.toLowerCase().endsWith(".git") &&
+  !name.toLowerCase().endsWith(".wiki");
 
 /**
  * POST /: construct. The caller (RepoService's create) has reserved the slot and claimed the name;
@@ -95,7 +103,12 @@ function constructRepo(
   cause: Audit.Cause | null = null,
   restorer: number | null = null,
 ): Repo.Val {
-  if (!validName(def.name)) return invalid("name", "Invalid repository name");
+  if (
+    def.wikiOf === undefined || def.wikiOf === null
+      ? !validName(def.name)
+      : !def.name.endsWith(".wiki") || !validName(def.name.slice(0, -5))
+  )
+    return invalid("name", "Invalid repository name");
   const act: AuditSql.ActParams = {
     actor: {
       by: cause?.by ?? null,
@@ -115,6 +128,8 @@ function constructRepo(
         message: "Already constructed",
       });
     const made = RepoSql.insert(context.sql, def, now);
+    // Made since overlaps kept rows: nothing was open before.
+    OverlapsSql.setBackfilled(context.sql, now);
     AuditSql.entry(context.sql, {
       what: "repository",
       who: null,
@@ -180,6 +195,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
+    forksCount: ForksSql.selectForkCount(sql),
     inside: answer.inside,
     ...(answer.visitor === true ? { visitor: true } : {}),
     record: RecordSql.hasRecord(sql),
@@ -227,6 +243,7 @@ async function editRepo(
   now: number,
 ): Promise<Repo.Val> {
   const { subject, act } = await can(access, "members:admin");
+  notAWiki(access.context);
   if (edit.name !== undefined && !validName(edit.name))
     return invalid("name", "Invalid repository name");
   if (edit.defaultBranch !== undefined && edit.defaultBranch.length === 0)
@@ -253,6 +270,15 @@ async function editRepo(
     context.entity.parentId !== null
   )
     return invalid("visibility", "a fork's visibility can't be changed");
+  // It would do nothing until the repository was made public, and then publish what was said meanwhile.
+  if (
+    edit.settings?.publicStatuses === true &&
+    (edit.visibility ?? context.entity.visibility) === "private"
+  )
+    return invalid(
+      "public_agent_statuses",
+      "a private repository's statuses are for those with a role in it: make it public first",
+    );
   // The acceptance battery's repositories stay private, as on main: the battery writes there.
   if (
     edit.visibility !== undefined &&
@@ -307,15 +333,23 @@ async function editRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
-    // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts).
-    if (current.visibility === "public" && after.visibility !== "public")
-      enqueueBeaconPurge(context, now);
+    // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
+    // wiki's too. A public one's wiki turned off: the wiki's alone.
+    if (current.visibility === "public") {
+      if (after.visibility !== "public") {
+        enqueueBeaconPurge(context, now);
+        // Its issues' dependencies with other owners' issues go (access-set, issues-deps-away.ts).
+        IssuesDepsAway.turnedPrivate(context, now);
+      } else if (current.settings.hasWiki && !after.settings.hasWiki)
+        enqueueWikiBeaconPurge(context, now);
+    }
     context.entity = after;
+    if (current.defaultBranch !== after.defaultBranch)
+      DefaultChecksOps.tipMoved(context, now);
     return after;
   });
 }
 
-/**
 /**
  * DELETE /: part 1 of the delete saga (program notebooks/repo-domain-sagas.md; the window, undo.md).
  * In one transaction: the tombstone (`deleted`, restorable for RESTORE_WINDOW_DAYS), the job row,
@@ -328,6 +362,7 @@ async function removeRepo(
 ): Promise<void> {
   const { subject, act } = await can(access, "members:admin");
   const { context } = access;
+  notAWiki(context);
   // The acceptance battery's repositories stay, as on main: the battery writes there.
   if (context.entity.ownerId === ACCEPTANCE_ORG_ID)
     return invalid("repository", "acceptance repositories can't be deleted");
@@ -358,7 +393,7 @@ async function removeRepo(
       now,
     );
     // Its pulls into other repositories show their head as deleted (forks/head-gone).
-    ForksOps.deleting(context, actorOf(subject));
+    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/delete" },
@@ -439,7 +474,7 @@ async function restoreRepo(
     RepoSql.setState(context.sql, "live", now);
     RepoSql.deleteDeletion(context.sql);
     RepoSql.insertRestore(context.sql, held.reservationId, now);
-    RecordEvent.event(
+    const seq = RecordEvent.event(
       context,
       {
         type: "repo.restored",
@@ -450,6 +485,8 @@ async function restoreRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    // And its pulls elsewhere have their head again.
+    ForksOps.tellBases(context, actorOf(subject), seq, true);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/restore" },
@@ -574,6 +611,7 @@ async function transferRepo(
   now: number,
 ): Promise<Repo.Val> {
   const { context } = access;
+  notAWiki(context);
   const before = liveRow(context);
   // A stale or repeated transfer is a no-op, answered with the row as it stands.
   if (before.ownerId !== t.from || t.generation <= before.generation)
@@ -734,6 +772,30 @@ function enqueueBeaconPurge(context: Repo.Context, now: number): void {
     { type: "repo/beacon-purge", since: now, attempt: 0 },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
+  enqueueWikiBeaconPurge(context, now);
+}
+
+/** The same for its wiki alone, if it has one: who reads a wiki is the repository's to change. */
+function enqueueWikiBeaconPurge(context: Repo.Context, now: number): void {
+  const { wikiId } = context.entity;
+  if (wikiId === null) return;
+  QueueSql.enqueue(
+    context.sql,
+    { type: "repo/beacon-purge", since: now, attempt: 0, repoId: wikiId },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+/**
+ * A wiki's name, owner, visibility, settings and deletion are its repository's (wiki/wiki-ops.ts
+ * follow), so they're changed there: 422 in the wiki. Asked after can(), so it tells a stranger nothing.
+ */
+function notAWiki(context: Repo.Context): void {
+  if (context.entity.wikiOf !== null)
+    return invalid(
+      "repository",
+      "a wiki changes with its repository: change that",
+    );
 }
 
 /** In the transfer's transaction: its saga row and `repo/transfer`. A repeated generation is kept. */
@@ -763,6 +825,7 @@ function enqueueTransfer(context: Repo.Context, j: TransferJob): void {
 
 export type { ConstructContext };
 export {
+  ACCEPTANCE_ORG_ID,
   constructRepo,
   validName,
   viewRepo,

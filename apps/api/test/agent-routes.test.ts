@@ -123,7 +123,11 @@ describe("REST v3 messages", () => {
       s.path === "/messages"
         ? {
             status: 201,
-            body: { messageId: "m-2", to: { id: 101, login: "mona" } },
+            body: {
+              messageId: "m-2",
+              to: { id: 101, login: "mona" },
+              uncertain: true,
+            },
           }
         : undefined,
     );
@@ -132,7 +136,11 @@ describe("REST v3 messages", () => {
       body: { text: "hello" },
     });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
-    expect(r.body).toMatchObject({ to: "mona", retired: "mona/scout" });
+    expect(r.body).toMatchObject({
+      to: "mona",
+      retired: "mona/scout",
+      uncertain: true,
+    });
   });
 
   it("refuses empty or oversized text and an unknown recipient", async () => {
@@ -191,24 +199,57 @@ describe("REST v3 whether a message was read", () => {
   });
 });
 
-describe("REST v3 stop", () => {
-  it("stops an agent, saying who and when and the session it's ending, and lifts the stop", async () => {
+describe("REST v3 suspended", () => {
+  it("suspends an agent as GitHub suspends a user, saying who and when and the session it's ending, and unsuspends it", async () => {
     const w = world();
     const auth = "Bearer " + w.accounts.person.token;
-    const path = "/api/v3/users/mona/scout/stop";
-    const r = await call(w, "POST", path, { auth });
+    const path = "/api/v3/users/mona/scout/suspended";
+    const r = await call(w, "PUT", path, { auth });
     expect(r.status, JSON.stringify(r.body)).toBe(202);
     expect(r.body).toEqual({
-      stopped: {
-        reason: "stopped",
+      suspended: {
         by: "mona",
         at: "2023-11-14T22:13:20Z",
-        why: "",
+        reason: "",
       },
       session: { id: "s-1", state: "stopping" },
     });
     expect((await call(w, "DELETE", path, { auth })).status).toBe(204);
     expect((await call(w, "GET", path, { auth })).status).toBe(405);
+    // The old address is gone.
+    expect(
+      (await call(w, "POST", "/api/v3/users/mona/scout/stop", { auth })).status,
+    ).toBe(404);
+  });
+});
+
+describe("REST v3 model", () => {
+  it("chooses an agent's model or effort, null choosing none, and refuses what no harness takes before asking auth", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const path = "/api/v3/users/mona/scout/model";
+    const r = await call(w, "PUT", path, {
+      auth,
+      body: { model: null, effort: "high" },
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toEqual({ model: null, effort: "high" });
+    expect(w.sent.find((s) => s.path === "/session/model")?.body).toEqual({
+      model: null,
+      effort: "high",
+    });
+    const read = await call(w, "GET", path, { auth });
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    expect(read.body).toEqual({ model: null, effort: "high" });
+    const count = w.sent.length;
+    const bad = await call(w, "PUT", path, {
+      auth,
+      body: { model: "--print" },
+    });
+    expect(bad.status).toBe(422);
+    expect(
+      w.sent.slice(count).filter((s) => s.path === "/session/model"),
+    ).toEqual([]);
   });
 });
 

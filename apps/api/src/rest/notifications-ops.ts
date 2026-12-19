@@ -71,7 +71,11 @@ async function getNotifications(call: RestCall): Promise<Response> {
           String(Notifications.WAIT_MAX_S),
       );
     return json(
-      await Notifications.takeDelivery(await depsOf(call, READ_METER), w),
+      await Notifications.takeDelivery(
+        await depsOf(call, READ_METER),
+        w,
+        call.url.searchParams.get("turn") === "true",
+      ),
     );
   }
   const q = queryOf(call.url);
@@ -131,6 +135,19 @@ async function deleteThread(call: RestCall, id: string): Promise<Response> {
     threadOf(id),
   );
   return new Response(null, { status: 204 });
+}
+
+/** @route GET /api/v3/notifications/threads/:thread_id/subscription */
+async function getThreadSubscription(
+  call: RestCall,
+  id: string,
+): Promise<Response> {
+  return json(
+    await Notifications.getThreadSubscription(
+      await depsOf(call, READ_METER),
+      threadOf(id),
+    ),
+  );
 }
 
 /** @route PUT /api/v3/notifications/threads/:thread_id/subscription */
@@ -242,6 +259,7 @@ export {
   getNotifications,
   getRepoNotifications,
   getThread,
+  getThreadSubscription,
   patchThread,
   postAck,
   postRead,

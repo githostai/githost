@@ -58,6 +58,12 @@ export const PULL_FILES_PAGE = 50;
  */
 export class GrantStale extends Error {}
 
+/** Why a pull's head can't be read (its fork deleted, no copy kept here), when `e` is that failure; else null. */
+export const headGoneWhy = (e: unknown): string | null =>
+  e instanceof ApiError && e.status === 409 && e.body["type"] === "head-gone"
+    ? e.message
+    : null;
+
 /** What the code reads call besides /code: each one call, injected so tests fake them without casts. */
 export interface CodeJoins {
   /** For each commit email, the account it names on this host (directory/people.ts commitPeople). */
@@ -245,17 +251,24 @@ export function codeReads(d: CodeReadDeps) {
         throw e;
       }
     },
-    /** A commit. `pull`: the pull request it's read from, whose fork may be where it is. */
+    /**
+     * A commit. `pull`: the pull request it's read from, whose fork may be where it is. `w`:
+     * whitespace changes hidden (lib/diff-view.ts), sent only then.
+     */
     commit: (
       r: string,
       oid: string,
-      q?: { hl?: 1; pull?: number | undefined },
+      q?: { hl?: 1; pull?: number | undefined; w?: boolean },
     ) =>
       json(
         d,
         r,
         "commit",
-        { oid, ...(q?.hl === 1 ? { hl: true } : {}) },
+        {
+          oid,
+          ...(q?.hl === 1 ? { hl: true } : {}),
+          ...(q?.w === true ? { ignoreWhitespace: true } : {}),
+        },
         q?.pull,
       ),
     history: async (
@@ -286,6 +299,8 @@ export function codeReads(d: CodeReadDeps) {
         ref?: string | undefined;
         path?: string | undefined;
         limit?: number | undefined;
+        /** Every file under `path`, not just its own entries (a wiki's page list). */
+        recursive?: boolean | undefined;
       },
     ) =>
       json(
@@ -295,6 +310,7 @@ export function codeReads(d: CodeReadDeps) {
         given({
           ref: q.ref,
           path: q.path ?? "",
+          recursive: q.recursive,
           limit: Math.min(q.limit ?? TREE_MAX, TREE_MAX),
         }),
       ),
@@ -310,7 +326,12 @@ export function codeReads(d: CodeReadDeps) {
     /** The directory's README, or null when it has none. */
     readme: async (
       r: string,
-      q: { ref?: string | undefined; path?: string | undefined },
+      q: {
+        ref?: string | undefined;
+        path?: string | undefined;
+        /** Where its relative links go, when not the repository's blob and tree pages (a wiki's pages). */
+        links?: { blob: string; tree: string; raw: string } | undefined;
+      },
     ) => {
       try {
         return await json(
@@ -322,7 +343,7 @@ export function codeReads(d: CodeReadDeps) {
             path: q.path ?? "",
             file: true,
             // The links name the ref as asked: the Repo DO resolves it the same way for both.
-            links: readmeLinks(r, q.ref ?? "HEAD"),
+            links: q.links ?? readmeLinks(r, q.ref ?? "HEAD"),
           }),
         );
       } catch (e) {
@@ -383,10 +404,20 @@ export function codeReads(d: CodeReadDeps) {
         lines: h.lines,
       };
     },
-    /** `path`: that one file's diff alone, under the engine's one-file budget (a "Load diff"). */
+    /**
+     * `path`: that one file's diff alone, under the engine's one-file budget (a "Load diff"). `w`:
+     * whitespace changes hidden (lib/diff-view.ts).
+     */
     compare: (
       r: string,
-      q: { base: string; head: string; page?: number; hl?: 1; path?: string },
+      q: {
+        base: string;
+        head: string;
+        page?: number;
+        hl?: 1;
+        path?: string;
+        w?: boolean;
+      },
     ) =>
       json(
         d,
@@ -399,6 +430,7 @@ export function codeReads(d: CodeReadDeps) {
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,
           path: q.path,
+          ignoreWhitespace: q.w === true ? true : undefined,
         }),
       ),
     /**
@@ -447,12 +479,19 @@ export function codeReads(d: CodeReadDeps) {
     /**
      * A page of a pull request's changed files, PULL_FILES_PAGE at a time, from the merge base of
      * `base` (the base branch's name for an open pull; the stored base commit for a closed one) and
-     * its head, with highlighting tokens: diff's. `last` is the last page; `pull` as pullCommits'.
+     * its head, with highlighting tokens: diff's. `last` is the last page; `pull` as pullCommits';
+     * `w` whitespace changes hidden (lib/diff-view.ts).
      * One subrequest.
      */
     pullFiles: async (
       r: string,
-      q: { base: string; head: string; page: number; pull: number },
+      q: {
+        base: string;
+        head: string;
+        page: number;
+        pull: number;
+        w?: boolean;
+      },
     ) => {
       const out = await json(
         d,
@@ -464,6 +503,7 @@ export function codeReads(d: CodeReadDeps) {
           page: q.page,
           perPage: PULL_FILES_PAGE,
           hl: true,
+          ignoreWhitespace: q.w === true ? true : undefined,
         }),
         q.pull,
       );
@@ -500,6 +540,17 @@ export function codeReads(d: CodeReadDeps) {
       );
       return { ...out, commits };
     },
+    /** Up to `limit` branch names containing `q`, latest pushed first: the branch picker's search
+     *  of every branch, one read and none of the page's joins. */
+    branchNames: async (r: string, q: string, limit: number) => {
+      const out = await json(
+        d,
+        r,
+        "branches",
+        given({ page: 1, perPage: limit, q }),
+      );
+      return out.branches.map((b) => shortHead(b.name));
+    },
     /** A page of branches: each with protection, its tip author's account and its open pull request. */
     branches: async (
       r: string,
@@ -535,6 +586,7 @@ export function codeReads(d: CodeReadDeps) {
       return {
         default: out.default,
         total: out.total,
+        listed: out.listed,
         page: out.page,
         perPage: out.perPage,
         branches: out.branches.map((x) => ({
@@ -564,6 +616,7 @@ export function codeReads(d: CodeReadDeps) {
       );
       return {
         total: out.total,
+        listed: out.listed,
         page: out.page,
         perPage: out.perPage,
         tags: out.branches.map((x) => {

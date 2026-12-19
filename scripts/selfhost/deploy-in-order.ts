@@ -3,6 +3,7 @@
 // things stand.
 import { errorCodes, said, type CfResult, type Deploy } from "./cf.ts";
 import type { Checked } from "./live-check.ts";
+import { afterPartial, rolledBackWhy, type RolledBack } from "./token-guard.ts";
 
 /**
  * Did Cloudflare refuse the sign-in? `cf` renews its sign-in (an hour long) as a command starts,
@@ -27,7 +28,7 @@ export interface DeployPorts {
    */
   guard?: ((d: Deploy) => Promise<Checked | undefined>) | undefined;
   /** Put these back on the versions they served before, the last first; answers what happened. */
-  rollBack?: ((uploaded: readonly Deploy[]) => Promise<string[]>) | undefined;
+  rollBack?: ((uploaded: readonly Deploy[]) => Promise<RolledBack>) | undefined;
 }
 
 /** Where a deploy that didn't finish left the instance. */
@@ -79,23 +80,40 @@ export async function deployInOrder(
       };
     }
     const failing = await ports.guard?.(d);
+    // Said when it holds too, so a guard that ran reads differently from one that didn't.
+    if (ports.guard !== undefined && failing === undefined)
+      ports.say(`  ${d.worker}: sign-in held after its upload`);
     if (failing !== undefined) {
       const uploaded = deploys.slice(0, i + 1);
       const back =
         ports.rollBack !== undefined
           ? await ports.rollBack(uploaded)
-          : ["nothing rolled back: this deploy has no way back"];
+          : {
+              lines: ["nothing rolled back: this deploy has no way back"],
+              wentBack: [],
+              stayed: uploaded.map((u) => u.worker),
+            };
+      const after = await afterPartial(back, async () => ports.guard?.(d));
       const message = [
         `sign-in stopped working after ${d.worker}'s upload: ${failing.name}, ${failing.detail}`,
-        "Rolled back, the last uploaded first:",
-        ...back.map((l) => `  ${l}`),
+        "Rolling back, the last uploaded first:",
+        ...back.lines.map((l) => `  ${l}`),
+        ...(after === undefined ? [] : [after]),
         `Never uploaded: ${names(i + 1)}.`,
+        ...(back.wentBack.length === 0
+          ? []
+          : [
+              "Tell whoever answers for this instance now: code that went back may show what newer code keeps private, and may store again what newer migrations cleared.",
+            ]),
         "Find why this commit refuses tokens before deploying it again.",
       ].join("\n");
       return {
         message,
         rolledBack: ports.rollBack !== undefined,
-        why: `Sign-in stopped working after ${d.worker}'s upload (${failing.name}, ${failing.detail}), so what had gone up went back.`,
+        why: rolledBackWhy(
+          `Sign-in stopped working after ${d.worker}'s upload (${failing.name}, ${failing.detail})`,
+          back,
+        ),
       };
     }
   }

@@ -124,6 +124,12 @@ export const ACTIONS = {
     min: "write",
     token: [["secrets", "write"]],
   },
+  // As GitHub's REST documents: only a repository's admins set or delete its Codespaces secrets. Its writers list them.
+  "codespaces-secrets:admin": {
+    does: "setting or deleting a repository's Codespaces secrets",
+    min: "admin",
+    token: [["secrets", "write"]],
+  },
   // GitHub asks for a role here, not only sight of a public repository: the routes check `inside`.
   "variables:read": {
     does: "reading Actions variables",
@@ -134,6 +140,16 @@ export const ACTIONS = {
     does: "managing Actions variables",
     min: "write",
     token: [["variables", "write"]],
+  },
+  "deployments:read": {
+    does: "reading deployments",
+    min: "read",
+    token: [["deployments", "read"]],
+  },
+  "deployments:write": {
+    does: "deploying or reporting a deployment's status",
+    min: "write",
+    token: [["deployments", "write"]],
   },
   "hooks:admin": {
     does: "managing webhooks",
@@ -176,4 +192,5 @@ export const TOKEN_PERMISSIONS = [
   "administration",
   "metadata",
   "workflows",
+  "deployments",
 ] as const;

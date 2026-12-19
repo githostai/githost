@@ -17,7 +17,8 @@
 // ADMIN_CLAIM and AUTH_* (sign-in's providers), GITHOST_PLANS and GITHOST_STRIPE_* (plans and billing),
 // GITHOST_CLAUDE_API (Claude's API for auth and the engine; by default a stand-in on loopback,
 // scripts/claude-key-stand-in.ts, which takes made-up keys, sk-ant-stand-in-…),
-// GITHOST_ENGINE_CLASS_OBJECTS and _BYTES (the engine's classes' first limits, apps/engine/src/engine-size.ts).
+// GITHOST_ENGINE_CLASS_OBJECTS and _BYTES (the engine's classes' first limits, apps/engine/src/engine-size.ts),
+// GITHOST_NOTIFY_SETTLE (the inbox's settle waits as a factor of production's, e.g. 0.1).
 //
 // The CI runner (crates/runner) stands in for each JobDomain's Container the same way: a native
 // process on loopback at RUNNER_URL, behind a door secret made fresh each start (RUNNER_SECRET), that
@@ -256,7 +257,7 @@ if (prebuilt !== undefined) {
     await shutdown(1);
   }
   engineBin = join(prebuilt, "githost-engine");
-  runnerBin = join(prebuilt, "githost-runner");
+  runnerBin = join(prebuilt, "githost-job-runner");
 } else await buildHere();
 
 /** Build in the checkout, under its build lock. */
@@ -269,7 +270,7 @@ async function buildHere(): Promise<void> {
       buildNative({
         onBinary: (name, path) => {
           if (name === "githost-engine") engineBin = path;
-          if (name === "githost-runner") runnerBin = path;
+          if (name === "githost-job-runner") runnerBin = path;
         },
       }),
       Promise.resolve().then(() => {
@@ -370,6 +371,11 @@ const vapidKeys =
 const vapidPublicKey = (JSON.parse(vapidKeys) as { publicKey: string })
   .publicKey;
 vars.repo = { ...vars.repo, VAPID_KEYS: vapidKeys };
+// The inbox's settle waits as a factor of production's (repo's NOTIFY_SETTLE), for suites that wait
+// on what settles: tests/api runs at a tenth.
+const notifySettle = env("GITHOST_NOTIFY_SETTLE");
+if (notifySettle !== undefined && notifySettle !== "")
+  vars.repo = { ...vars.repo, NOTIFY_SETTLE: notifySettle };
 // A stand-in push service's origin (tests/push/service.ts), beside the browser vendors'.
 const pushOrigins = env("GITHOST_PUSH_ORIGINS");
 if (pushOrigins !== undefined)
@@ -543,8 +549,8 @@ if (!ownRunner) await runnerHeld.free();
 if (ownRunner) {
   const why =
     runnerBin === undefined
-      ? "cargo built no githost-runner"
-      : staleBinary("githost-runner", runnerBin);
+      ? "cargo built no githost-job-runner"
+      : staleBinary("githost-job-runner", runnerBin);
   if (why !== null || runnerBin === undefined) {
     await runnerHeld.free();
     log(`runner not started: ${why ?? "no binary"}; serving on without it`);

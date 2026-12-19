@@ -6,10 +6,13 @@
 
 import type * as Audit from "@githost/lib/audit";
 import type { Excerpt } from "../../events/excerpt.ts";
+import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
+import type * as Listing from "../listing/listing.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
+import type * as WikiText from "../wiki-text/wiki-text.ts";
 
 /** Whose stream: a repository's, or an account's (a person, an org, or an agent the owner owns). */
 type StreamKind = "repo" | "account";
@@ -201,13 +204,112 @@ interface AccountSessionEvent extends StreamEventBase {
   readonly why: SessionWhy | null;
   /** When it carries on by itself (ms): `waiting` only, null otherwise. */
   readonly until: number | null;
-  /** The runner's own words, as it said them ("API Error: 400 …"), at most MAX_SESSION_DETAIL; null when none. */
+  /** The runner's own words, as it said them ("Claude's API refused the turn (400)"), at most MAX_SESSION_DETAIL; null when none. */
   readonly detail: string | null;
   /** Who stopped or retired it, by account id: an ended moment's, when someone did. Null otherwise. */
   readonly by: number | null;
 }
 
+/**
+ * An agent's run as its compact state says, recorded where that state changes (auth's recompact),
+ * and what its live session is on: the listing row's run (MECHANISMS.md §1). A bridge: step 5's run
+ * transitions on account/session replace it.
+ */
+interface AccountRunEvent extends StreamEventBase {
+  readonly type: "account/run";
+  /** The agent. */
+  readonly accountId: number;
+  readonly state: Listing.RunState;
+  readonly since: number | null;
+  readonly session: string | null;
+  /** What its live session is on (`owner/name#12`, `owner/name:path`), or null. */
+  readonly goal: string | null;
+  /** What stopped it that nobody chose, or null. */
+  readonly stopped: AgentStopped | null;
+}
+
+/** What stopped an agent that nobody chose: auth decides it (session/ending.ts's causes). */
+interface AgentStopped {
+  readonly cause: string;
+  /** The one thing that would put it right: an account (an agent or its owner), or a machine. */
+  readonly about: { readonly kind: "account" | "runner"; readonly id: string };
+  readonly since: number;
+  /** When githost starts it again by itself, when that's known. */
+  readonly until: number | null;
+}
+
+/**
+ * An agent's spend (micro-dollars): on every budget crossing at once (spent, funded, set), and spend
+ * alone at most every 5 minutes, its last included (auth's budget aspect). The listing row's spend.
+ */
+interface AccountSpendEvent extends StreamEventBase {
+  readonly type: "account/spend";
+  /** The agent. */
+  readonly accountId: number;
+  readonly spent: number;
+  /** Null: no budget of its own (unlimited). */
+  readonly budget: number | null;
+  readonly allotted: number;
+  readonly exhaustedAt: number | null;
+  /**
+   * What the agent itself spent, wherever charged, as a running total from when auth began keeping
+   * it; null (or absent) from an Account that told before it did.
+   */
+  readonly own?: number | null;
+  /** When that total began; null: nothing spent since. */
+  readonly ownSince?: number | null;
+}
+
+/**
+ * The model and effort chosen for an agent and the most it may choose (auth, where either changes):
+ * null where nobody chose. The listing row's copy; its own Account decides.
+ */
+interface AccountModelEvent extends StreamEventBase {
+  readonly type: "account/model";
+  /** The agent. */
+  readonly accountId: number;
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly modelsAllowed: readonly string[] | null;
+  readonly effortMax: string | null;
+}
+
+/**
+ * The goal an agent has, as it stands: told where it's set, claimed, called, or goes idle or back to
+ * work (auth's goal aspect). The listing row's copy; its own Account decides.
+ */
+interface AccountGoalEvent extends StreamEventBase {
+  readonly type: "account/goal";
+  /** The agent. */
+  readonly accountId: number;
+  readonly state: Listing.GoalState;
+  readonly sentence: string;
+  readonly setBy: number;
+  readonly setAt: number;
+  readonly claim: Listing.GoalClaim | null;
+  readonly lastCall: Listing.GoalCall | null;
+  /** The goal's version; null in a fact told before it was carried. */
+  readonly version: number | null;
+}
+
+/**
+ * An agent's machine (program#394: its codespace), as its Account keeps it, told where any of it changes:
+ * a start's size and repository, whose Claude login it runs on, and each transition githostd reports
+ * (MECHANISMS.md §8). Null: it has no machine. The listing row's copy; its own Account decides.
+ */
+interface AccountMachineEvent extends StreamEventBase {
+  readonly type: "account/machine";
+  /** The agent. */
+  readonly accountId: number;
+  readonly machine: Listing.Machine | null;
+}
+
 type AccountEvent =
+  | AccountMachineEvent
+  | AccountGoalEvent
+  | AccountModelEvent
+  | AccountRunEvent
+  | AccountSpendEvent
   | AccountSessionEvent
   | AccountChainEvent
   | AccountCreatedEvent
@@ -290,6 +392,24 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly refs: number;
   /** How many pull requests are open. */
   readonly openPulls: number;
+  /**
+   * Whether it's archived: its pull requests and issues leave the review lists that span
+   * repositories (readReviews' default). Absent from an event recorded before Repo sent it: the
+   * row keeps what it had.
+   */
+  readonly archived?: boolean;
+  /**
+   * Whether what agents say about it is for everyone who can read it (Repo.Settings): another
+   * repository shows a status that names this one only then. Absent as `archived` is.
+   */
+  readonly publicStatuses?: boolean;
+}
+
+/** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */
+interface RepoChecksEvent extends StreamEventBase {
+  readonly type: "repo/checks";
+  readonly repoId: number;
+  readonly checks: DefaultChecks.Val;
 }
 
 /**
@@ -388,6 +508,7 @@ type RepoEvent =
   | RepoRenamedEvent
   | RepoVisibilityEvent
   | RepoFactsEvent
+  | RepoChecksEvent
   | RepoLabelEvent
   | RepoDeletedEvent
   | RepoRemovedEvent
@@ -395,7 +516,25 @@ type RepoEvent =
   | FeedEvent
   | FeedRewordedEvent
   | ReviewUpsertEvent
-  | ReviewRemovedEvent;
+  | ReviewRemovedEvent
+  | WikiPageEvent
+  | WikiPageRemovedEvent;
+
+/**
+ * One page of the repository's wiki as it stands (program#442): what searches across wikis find. The
+ * wiki hands its changed pages to its repository, which streams them, so they're in order with the
+ * repository's visibility, transfer and removal. `text` is at most SEARCH_TEXT characters.
+ */
+interface WikiPageEvent extends StreamEventBase, WikiText.Page {
+  readonly type: "wiki/page";
+}
+
+/** A page of the repository's wiki that's gone, or moved to another file. */
+interface WikiPageRemovedEvent extends StreamEventBase {
+  readonly type: "wiki/page-removed";
+  readonly repoId: number;
+  readonly path: string;
+}
 
 type StreamEvent = AccountEvent | RepoEvent;
 
@@ -404,13 +543,14 @@ const MAX_DELIVER_EVENTS = 100;
 
 interface DeliverBody {
   readonly stream: StreamRef;
-  /** In seq order, contiguous. The first follows the Tenant's last ack, or the batch isn't applied. */
+  /** In seq order, not necessarily contiguous: each past the Tenant's last ack is applied, the rest skipped. */
   readonly events: readonly StreamEvent[];
 }
 
 /**
- * `acked`: every event up to it is applied, and the sender may prune them. `resendFrom`: the batch
- * didn't follow on; nothing of it was applied, and the sender resends from that seq. An event
+ * `acked`: every event up to it is applied, and the sender may prune them. `resendFrom` is no longer
+ * answered (a gap in seqs is normal: a Repo's stream numbers items log seq x SLOTS); senders still
+ * handle it until it's removed from both ends. An event
  * the Tenant refuses (a contract bug between versions) is recorded and acked past, never retried.
  */
 type DeliverAnswer =
@@ -423,6 +563,9 @@ export type {
   StreamEvent,
   AccountEvent,
   AccountSessionEvent,
+  AccountRunEvent,
+  AccountSpendEvent,
+  AgentStopped,
   SessionMoment,
   SessionWhy,
   AccountChainEvent,
@@ -440,6 +583,7 @@ export type {
   RepoRenamedEvent,
   RepoVisibilityEvent,
   RepoFactsEvent,
+  RepoChecksEvent,
   RepoLabelEvent,
   RepoDeletedEvent,
   RepoRemovedEvent,
@@ -449,6 +593,8 @@ export type {
   FeedSubject as Subject,
   ReviewUpsertEvent,
   ReviewRemovedEvent,
+  WikiPageEvent,
+  WikiPageRemovedEvent,
   DeliverBody,
   DeliverAnswer,
 };

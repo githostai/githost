@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFakeRunner } from "./fake-runner.ts";
+import { listenPushService } from "../push/service.ts";
 import { witnessedChecks } from "./witnessed.ts";
 import { ciChecks } from "./ci.ts";
 import { collab } from "./collab.ts";
@@ -48,6 +49,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { startSystem } from "./system.ts";
 import { systemHelpers } from "./on-system.ts";
 import { unthrottle } from "./unthrottle.ts";
+import { addressOf } from "./addresses.ts";
 
 // The API shapes this file reads (only the fields it reads), named where `ok<…>` / `call<…>` take them.
 interface SearchRepo {
@@ -226,6 +228,8 @@ const PARTS = [
   "archive",
   "conversation",
   "retire",
+  "goal",
+  "agent-browser",
   "record",
   "conversations",
   "files",
@@ -233,6 +237,7 @@ const PARTS = [
   "scoped",
   "mcp",
   "plugin",
+  "wakes",
   "roles",
   "messages",
   "oauth",
@@ -437,11 +442,20 @@ async function main() {
   const runner = await startFakeRunner();
   process.env.RUNNER_URL = runner.url;
   process.env.INTERNAL_SECRET = runner.secret;
+  // A push service standing in for the browser vendors' (tests/push/service.ts): edits.ts plays its phone.
+  const push = await listenPushService();
   const system = await startSystem({
     tmp,
     port: PORT,
     token: ACCEPTANCE_TOKEN,
-    env: { GITHOST_TEST_RECEIVERS: "1", RUNNER_SECRET: runner.secret },
+    env: {
+      GITHOST_TEST_RECEIVERS: "1",
+      RUNNER_SECRET: runner.secret,
+      GITHOST_PUSH_ORIGINS: push.svc.origin,
+      // The inbox settles at a tenth of production's waits (repo's NOTIFY_SETTLE): what waits on a
+      // settle (watches, mcp, retire) waits seconds, not minutes. The settle part serves its own.
+      GITHOST_NOTIFY_SETTLE: process.env.GITHOST_NOTIFY_SETTLE ?? "0.1",
+    },
   });
   const server = system;
   const R = `api${Date.now().toString(36)}`;
@@ -457,6 +471,8 @@ async function main() {
   ({ call, ok, until, basic, bearer, remote, mkRepo } = h);
   // Every principal the parts make is lifted past the rate limits (tests/api/unthrottle.ts): the
   // parts write in bulk through these few accounts. The defaults are tests/api/limits.ts's.
+  // Lifting them is the administrator's own write, one for each, so they come first.
+  await unthrottle(call, server.admin.login);
   const mk = h.mk;
   const alice = await mk("alice"); // writer, unscoped
   const bob = await mk("bob"); // writer scoped to refs/heads/bob/**
@@ -887,7 +903,7 @@ async function main() {
       "human approves and merges (fast-forward), attributed to them",
       async () => {
         const as = { auth: bearer(hana) };
-        // main is protected (one approval of the head, the merger an approver), so an unapproved
+        // main is protected (one approval of the head), so an unapproved
         // merge is blocked, even for an admin, and the pull request says why.
         const early = await call<V3Merge>("PUT", `${V}/pulls/${rid}/merge`, {
           ...as,
@@ -1068,7 +1084,7 @@ async function main() {
     // Diverge: main gets a change on line 1 (via a pull request), a second edits line 3: a clean merge.
     const other = join(tmp, "o");
     await git(tmp, "clone", "-q", remote(R, alice), other);
-    // hana approves and merges: on the protected main the merger must be an approver.
+    // hana approves and merges: the protected main asks for an approval by someone other than the author.
     const approveAndMerge = (n: number, body: object) =>
       ok("POST", `${V}/pulls/${n}/reviews`, {
         auth: bearer(hana),
@@ -1245,14 +1261,21 @@ async function main() {
           ),
           "a push event for an internal ref",
         );
-        // Paging back: the newest two, then the two before them.
-        const page = await feed(`${q}&limit=2`, rita);
-        const back = await feed(
-          `${q}&limit=2&before=${enc(must(page.older ?? undefined, "older"))}`,
-          rita,
-        );
+        // Paging back, two at a time, to the newest four. A page leaves out what GitHub has no event
+        // for after it's read, so it can be short or empty while older goes on.
+        const back: string[] = [];
+        for (let at: string | null | undefined, n = 0; n < 50; n++) {
+          const page: SysFeed = await feed(
+            `${q}&limit=2${at == null ? "" : `&before=${enc(at)}`}`,
+            rita,
+          );
+          expect(page.events.length <= 2, "a page holds at most its limit");
+          back.unshift(...page.events.map((e) => e.id));
+          at = page.older;
+          if (back.length >= 4 || at == null) break;
+        }
         eq(
-          [...back.events, ...page.events].map((e) => e.id),
+          back.slice(-4),
           all.events.slice(-4).map((e) => e.id),
           "paged back",
         );
@@ -1875,6 +1898,17 @@ async function main() {
           auth: bearer(uma),
           body: { default_repository_permission: "read" },
         });
+        // A member who isn't an owner is told whose it is to change.
+        const notOwner = await call<{ message?: string }>(
+          "PATCH",
+          `/api/v3/orgs/${org}`,
+          { auth: bearer(mo), body: { description: "Not mine to say." } },
+        );
+        eq(
+          [notOwner.status, notOwner.json.message],
+          [403, "Only an owner of the organization can change it"],
+          "a member's change to the organization",
+        );
         const asMember = await ok<V3Repo>("GET", svc, { auth: bearer(mo) });
         eq(
           [
@@ -2251,6 +2285,40 @@ async function main() {
           200,
           "anonymous API read",
         );
+        // Its pull requests read signed out too, as on GitHub, listed and one by one.
+        await git(anon, "switch", "-q", "-c", "topic");
+        await git(anon, "commit", "-q", "--allow-empty", "-m", "topic");
+        await git(anon, "push", "-q", remote(pub, pat), "topic");
+        const opened = await ok<{ number: number }>(
+          "POST",
+          `/api/v3/repos/${pub}/pulls`,
+          {
+            auth: bearer(pat),
+            body: { title: "Topic", head: "topic", base: "main" },
+          },
+        );
+        interface Seen {
+          number: number;
+          head?: { repo: { private: boolean } | null };
+        }
+        const one = await call<Seen>(
+          "GET",
+          `/api/v3/repos/${pub}/pulls/${opened.number}`,
+          { auth: null },
+        );
+        const all = await call<Seen[]>("GET", `/api/v3/repos/${pub}/pulls`, {
+          auth: null,
+        });
+        eq(
+          [one.status, one.json.head?.repo?.private, all.status],
+          [200, false, 200],
+          `anonymous pull request reads: ${one.text.slice(0, 300)}`,
+        );
+        eq(
+          all.json.map((p) => p.number),
+          [opened.number],
+          "anonymous list",
+        );
         // A private repository refuses a stranger: 401 asks for credentials, 404 hides it; both read nothing.
         const priv = (
           await call("GET", `/api/v3/repos/acceptance/${R}`, { auth: null })
@@ -2264,6 +2332,163 @@ async function main() {
             .code !== 0,
           true,
           "anonymous push refused",
+        );
+        // Every read a signed-out caller may make under a repository answers a private one exactly as
+        // one that doesn't exist: 404, the same words, so nobody learns what's there (GitHub's).
+        const hidden = (
+          await ok<V3Repo>("POST", "/api/v3/user/repos", {
+            auth: bearer(pat),
+            body: { name: "closed", private: true },
+          })
+        ).full_name;
+        await git(anon, "push", "-q", remote(hidden, pat), "main", "topic");
+        await ok("POST", `/api/v3/repos/${hidden}/pulls`, {
+          auth: bearer(pat),
+          body: { title: "Topic", head: "topic", base: "main" },
+        });
+        // And a wiki with a page, so its name is in the directory: a stranger mustn't tell it either.
+        const page = await call<{
+          result?: {
+            isError?: boolean;
+            structuredContent?: { saved?: boolean };
+          };
+        }>("POST", "/mcp", {
+          auth: bearer(pat),
+          headers: {
+            accept: "application/json, text/event-stream",
+            "content-type": "application/json",
+            "mcp-protocol-version": "2026-07-28",
+            "mcp-method": "tools/call",
+            "mcp-name": "save_wiki_page",
+          },
+          raw: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "save_wiki_page",
+              arguments: {
+                repo: hidden,
+                page: "Home",
+                content: "# Home\n",
+                base: null,
+              },
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            },
+          }),
+        });
+        expect(
+          page.json.result?.structuredContent?.saved === true,
+          `the private wiki's first page: ${page.status} ${page.text.slice(0, 300)}`,
+        );
+        const table = readFileSync(
+          join(root, "apps/api/src/routes.ts"),
+          "utf8",
+        );
+        const reads = [
+          ...table.matchAll(
+            /method: "GET",\s*path: "\/api\/v3\/repos\/:owner\/:repo([^"]*)",\s*accepts: \[([^\]]*)\]/g,
+          ),
+        ]
+          .filter((m) => (m[2] ?? "").includes("anonymous"))
+          .map((m) => m[1] ?? "");
+        expect(reads.length > 100, `signed-out reads found: ${reads.length}`);
+        const PARAMS: Record<string, string> = {
+          number: "1",
+          branch: "main",
+          ref: "main",
+          sha: "0".repeat(40),
+          commit_sha: "0".repeat(40),
+          tag: "v1",
+          name: "x",
+          archive_format: "tarball",
+          environment_name: "production",
+        };
+        const fill = (path: string): string =>
+          path.replace(
+            /:(\w+)(\([^)]*\))?/g,
+            (_, p: string) => PARAMS[p] ?? "1",
+          );
+        const missing = `acceptance/no-such-${Date.now().toString(36)}`;
+        const differ: string[] = [];
+        for (const path of reads) {
+          // Each route from an address of its own: a stranger's 60 a minute would run out long before.
+          const at = (repo: string) =>
+            call("GET", `/api/v3/repos/${repo}${fill(path)}`, {
+              auth: null,
+              headers: { "cf-connecting-ip": addressOf(`signed out ${path}`) },
+            });
+          const [p, m] = await Promise.all([at(hidden), at(missing)]);
+          const said = (r: { status: number; text: string }) =>
+            `${String(r.status)} ${r.text.replace(new RegExp(`${hidden}|${missing}`, "g"), "R")}`;
+          // The same answer, whatever it is: a 422 for a malformed id, before anything is read, or a
+          // 401 from a route that wants a credential before it looks at any repository (codespaces,
+          // as on GitHub), is the same either way, and tells nobody the private one is there.
+          if (said(p) !== said(m))
+            differ.push(`${path}: private ${said(p)} / missing ${said(m)}`);
+        }
+        // A wiki reads as `<repo>.wiki`: a private one's, a missing one's and a public repository's
+        // without a wiki answer alike, so a stranger can't tell which private repositories have one.
+        for (const path of ["/contents/Home.md", "/contents/"]) {
+          const wiki = (repo: string) =>
+            call("GET", `/api/v3/repos/${repo}.wiki${path}`, {
+              auth: null,
+              headers: {
+                "cf-connecting-ip": addressOf(`signed out wiki ${path}`),
+              },
+            });
+          const seen = await Promise.all([hidden, missing, pub].map(wiki));
+          // Whole bodies, the names aside: the same words from the same place.
+          const said = seen.map((r) => [
+            r.status,
+            r.text.replace(new RegExp(`${hidden}|${missing}|${pub}`, "g"), "R"),
+          ]);
+          if (
+            said.some(
+              (x) =>
+                x[0] === 401 ||
+                x[0] === 403 ||
+                JSON.stringify(x) !== JSON.stringify(said[0]),
+            )
+          )
+            differ.push(
+              `.wiki${path}: private, missing, public ${JSON.stringify(said)}`,
+            );
+        }
+        eq(differ, [], "signed-out reads of a private repository");
+        // A public repository's route that wants a credential asks for one in GitHub's words.
+        const asks = await call<{ message?: string }>(
+          "GET",
+          `/api/v3/repos/${pub}/hooks`,
+          {
+            auth: null,
+            headers: { "cf-connecting-ip": addressOf("signed out pub hooks") },
+          },
+        );
+        eq(
+          [asks.status, asks.json.message],
+          [401, "Requires authentication"],
+          "a public repository's hooks, signed out",
+        );
+        // So does a write whose body is wrong too: who may comes first, then the body's 422.
+        const empty = await call<{ message?: string }>(
+          "POST",
+          `/api/v3/repos/${pub}/hooks`,
+          {
+            auth: null,
+            body: {},
+            headers: {
+              "cf-connecting-ip": addressOf("signed out pub hooks post"),
+            },
+          },
+        );
+        eq(
+          [empty.status, empty.json.message],
+          [401, "Requires authentication"],
+          "a public repository's new hook without config, signed out",
         );
         // An outsider follows a public repository's events; made private, its history hides again
         // (with repo=, a repository the reader can't read is 404: docs/api/events.md).
@@ -2332,9 +2557,6 @@ async function main() {
       "cross-repository views stay within the subrequest budget at 60 repositories",
       async () => {
         const N = 60;
-        // The administrator writes the 60 grants below in a burst, past the 80 writes a minute
-        // every account gets: lifted as the parts' bulk writers are (tests/api/unthrottle.ts).
-        await unthrottle(call, server.admin.login);
         const others: Principal[] = [];
         for (let i = 0; i < 20; i++) others.push(await mk(`scale-agent-${i}`));
         const w = join(tmp, "scale");
@@ -2590,6 +2812,11 @@ async function main() {
     await (await import("./conversation.ts")).run(helpers);
   // Retiring an agent: the four-level tree hands a worker's open work to its project lead (tests/api/retire.ts).
   if (part("retire")) await (await import("./retire.ts")).run(helpers);
+  // An agent's goal: set, claimed, called and overruled (tests/api/goal.ts).
+  if (part("goal")) await (await import("./goal.ts")).run(helpers);
+  // An agent's own browser: its link, its pages, a fine-grained token's narrowing (tests/api/agent-browser.ts).
+  if (part("agent-browser"))
+    await (await import("./agent-browser.ts")).run(helpers);
   // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
   if (part("record")) await (await import("./record.ts")).run(helpers);
   // Conversations: issue files and database issues through one read layer, written as the caller.
@@ -2609,10 +2836,16 @@ async function main() {
   if (part("mcp")) await (await import("./mcp.ts")).run(helpers);
   // githost's Claude Code plugin against the real take_delivery (tests/api/plugin.ts).
   if (part("plugin")) await (await import("./plugin.ts")).run(helpers);
+  // Who starts an agent's turns, with a budget and without (tests/api/wakes.ts).
+  if (part("wakes")) await (await import("./wakes.ts")).run(helpers);
   // A session's role and guide, read from its program (tests/api/roles.ts).
   if (part("roles")) await (await import("./roles.ts")).run(helpers);
   // Messages between accounts under one root (tests/api/messages.ts).
-  if (part("messages")) await (await import("./messages.ts")).run(helpers);
+  if (part("messages")) {
+    await (await import("./messages.ts")).run(helpers);
+    // What's already on its way follows a comment's edits and its delete (tests/api/edits.ts).
+    await (await import("./edits.ts")).run(helpers, push.svc);
+  }
   // githost as the OAuth authorization server for /mcp: the owner's connector (tests/api/oauth.ts).
   if (part("oauth")) await (await import("./oauth.ts")).run(helpers);
   // Notifications settle, through real pushes: it serves its own host with the waits a tenth of
@@ -4062,6 +4295,7 @@ async function main() {
       expect(state !== undefined, "serve didn't say where its state is");
       // serve's group (serve and what it started) is gone once stop() returns.
       await server.stop();
+      await push.close();
       expect(!existsSync(state), `left ${state} behind`);
       await new Promise((r) => setTimeout(r, 1000));
       expect(
@@ -4664,7 +4898,8 @@ async function codeReads({
       eq((await raw.arrayBuffer()).byteLength, big.length, "raw bytes");
     },
   );
-  await check("v3: outsiders get 404, anonymous 401", async () => {
+  // A stranger signed out is told no more than an outsider: a private repository is 404 to both.
+  await check("v3: outsiders and anonymous get 404", async () => {
     eq(
       (await call("GET", `${V}/contents/a.txt`, { auth: bearer(olga) })).status,
       404,
@@ -4672,7 +4907,7 @@ async function codeReads({
     );
     eq(
       (await call("GET", `${V}/contents/a.txt`, { auth: null })).status,
-      401,
+      404,
       "anonymous",
     );
     eq(

@@ -129,21 +129,27 @@ function hasBranches(sql: SqlStorage): boolean {
 /** The highest code point: `prefix + TOP` bounds every name that starts with `prefix` (BINARY order). */
 const TOP = "\u{10FFFF}";
 
-/** Refs under `prefix`, by name, after `after`, at most `limit`: one range of the primary key. */
+/**
+ * Refs under `prefix`, by name, after `after`, at most `limit`: one range of the primary key. The
+ * range starts at the later of the two, as one bound: given both, SQLite seeks to the first and reads
+ * every earlier page again (`+name` keeps the other from being a bound). Descending, it starts at the
+ * earlier of `after` and the prefix's end, so an `after` past the prefix lists nothing outside it.
+ */
 function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
   if (q.descending === true)
     return sql
       .exec<RefRow>(
-        "SELECT name, oid, peeled FROM refs WHERE name >= ? AND name < ? ORDER BY name DESC LIMIT ? OFFSET ?",
+        "SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < min(?2, ?3) ORDER BY name DESC LIMIT ?4 OFFSET ?5",
         q.prefix,
         q.after === "" ? q.prefix + TOP : q.after,
+        q.prefix + TOP,
         q.limit,
         q.skip ?? 0,
       )
       .toArray();
   return sql
     .exec<RefRow>(
-      "SELECT name, oid, peeled FROM refs WHERE name >= ? AND name > ? AND name < ? ORDER BY name LIMIT ? OFFSET ?",
+      "SELECT name, oid, peeled FROM refs WHERE name >= max(?1, ?2) AND +name > ?2 AND name < ?3 ORDER BY name LIMIT ?4 OFFSET ?5",
       q.prefix,
       q.after,
       q.prefix + TOP,
@@ -151,6 +157,50 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
       q.skip ?? 0,
     )
     .toArray();
+}
+
+/** How far back in the ref log selectRecent looks: the rows one picker's list may read. */
+const RECENT_MOVES = 1000;
+
+/**
+ * At most `limit` refs under `prefix` for a picker: `lead` (a full name) first, then those moved in
+ * the last RECENT_MOVES log rows, latest first, then the rest by name. Reads the same few rows
+ * however many refs there are. Refs one push moved together share a time and go by name, tags
+ * highest first, so an imported repository's newest versions lead.
+ */
+function selectRecent(
+  sql: SqlStorage,
+  prefix: string,
+  lead: string,
+  limit: number,
+): Refs.Val[] {
+  const names = prefix === "refs/tags/" ? "DESC" : "ASC";
+  const moved = sql
+    .exec<RefRow>(
+      `SELECT r.name, r.oid, r.peeled
+       FROM (SELECT ref, max(at) AS at FROM (SELECT ref, at FROM ref_log ORDER BY seq DESC LIMIT ?1)
+             WHERE ref >= ?2 AND ref < ?3 GROUP BY ref) m
+       CROSS JOIN refs r ON r.name = m.ref
+       ORDER BY m.at DESC, r.name ${names} LIMIT ?4`,
+      RECENT_MOVES,
+      prefix,
+      prefix + TOP,
+      limit,
+    )
+    .toArray();
+  const first = lead.startsWith(prefix) ? selectRef(sql, lead) : undefined;
+  const out = new Map<string, Refs.Val>();
+  if (first !== undefined) out.set(first.name, first);
+  for (const r of moved) if (out.size < limit) out.set(r.name, r);
+  if (out.size < limit)
+    for (const r of sql.exec<RefRow>(
+      `SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < ?2 ORDER BY name ${names} LIMIT ?3`,
+      prefix,
+      prefix + TOP,
+      limit,
+    ))
+      if (out.size < limit) out.set(r.name, r);
+  return [...out.values()];
 }
 
 /**
@@ -337,6 +387,16 @@ function applyRefCommands(
   for (const c of commands) {
     if (refusals.has(c.name)) continue;
     const peeled = keeps(c) ? (selectRef(sql, c.name)?.peeled ?? null) : null;
+    const held =
+      write.addsToHead === true && c.old !== ZERO_OID
+        ? ActsSql.put(
+            sql,
+            Acts.heldTo(
+              write.act,
+              selectPushAct(sql, c.name, c.old) ?? Acts.nobody,
+            ),
+          )
+        : act;
     if (c.new === ZERO_OID) sql.exec("DELETE FROM refs WHERE name = ?", c.name);
     else
       sql.exec(
@@ -354,7 +414,7 @@ function applyRefCommands(
         c.new,
         by?.accountId ?? null,
         by?.ownerId ?? null,
-        act,
+        held,
         c.reason ?? write.reason,
         write.session,
         now,
@@ -590,6 +650,25 @@ function selectPushAct(
     )
     .toArray()[0];
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
+}
+
+/** `ref`'s last move, as its log says: when, and by whom (null: no account). One seek of ref_log_ref; null: never logged. */
+function lastMove(
+  sql: SqlStorage,
+  ref: string,
+): {
+  readonly at: number;
+  readonly agentId: number | null;
+  readonly ownerId: number | null;
+} | null {
+  return (
+    sql
+      .exec<{ at: number; agentId: number | null; ownerId: number | null }>(
+        "SELECT at, agent_id AS agentId, agent_owner_id AS ownerId FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT 1",
+        ref,
+      )
+      .toArray()[0] ?? null
+  );
 }
 
 /** The act that last moved `ref`, as its log says; nobody's when no account did, or it never moved. */
@@ -1171,6 +1250,7 @@ export {
   hasBranches,
   selectRefs as selectMany,
   selectContaining,
+  selectRecent,
   selectNamed,
   branchesAt,
   selectTargets,
@@ -1192,6 +1272,7 @@ export {
   selectAcceptanceLog,
   lastLogSeq,
   lastMover,
+  lastMove,
   movedFromAt,
   selectKept,
   selectKeptMany,

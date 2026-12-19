@@ -1,11 +1,13 @@
 // The Account Domain's actor queue, composed (backend-actor): every aspect's message union and
 // policies, and the receiver that dispatches by type prefix to the owning aspect.
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
 import * as AgentsActor from "../agents/agents-actor.ts";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as BillingActor from "../billing/billing-actor.ts";
 import * as BudgetActor from "../budget/budget-actor.ts";
+import * as GoalActor from "../goal/goal-actor.ts";
 import * as NoticeActor from "../notice/notice-actor.ts";
+import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
 import * as StreamActor from "../stream/stream-actor.ts";
@@ -19,7 +21,9 @@ type AccountMessage =
   | AuditActor.Message
   | BillingActor.Message
   | BudgetActor.Message
+  | GoalActor.Message
   | NoticeActor.Message
+  | RunnerActor.Message
   | CredentialActor.Message
   | SessionActor.Message
   | StreamActor.Message
@@ -32,7 +36,9 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...AuditActor.policies,
   ...BillingActor.policies,
   ...BudgetActor.policies,
+  ...GoalActor.policies,
   ...NoticeActor.policies,
+  ...RunnerActor.policies,
   ...CredentialActor.policies,
   ...SessionActor.policies,
   ...StreamActor.policies,
@@ -48,6 +54,7 @@ async function receiveAccountMessage(
   switch (message.type) {
     case "agents/member-left":
     case "agents/repath":
+    case "agents/retell":
       return await AgentsActor.receive(access, message);
     case "audit/deliver":
       return await AuditActor.receive(access, message);
@@ -60,24 +67,32 @@ async function receiveAccountMessage(
     case "budget/spend":
     case "budget/spent":
     case "budget/tell":
+    case "budget/told":
       return await BudgetActor.receive(access, message);
+    case "goal/message":
+      return await GoalActor.receive(access, message);
     case "notice/page":
       return await NoticeActor.receive(access, message);
+    case "runner/removed":
+      return await RunnerActor.receive(access, message);
     case "credential/retention":
     case "credential/carry":
     case "credential/ending":
     case "credential/ending-notice":
       return await CredentialActor.receive(access, message);
     case "session/prepare":
+    case "session/unheard":
     case "session/listed":
     case "session/line":
     case "session/stop":
     case "session/waited":
+    case "session/rested":
     case "session/retire":
       return await SessionActor.receive(access, message);
     case "stream/deliver":
       return await StreamActor.receive(access, message);
     case "tree/step":
+    case "tree/notice":
       return await TreeActor.receive(access, message);
     case "usage/goal":
     case "usage/cause":
@@ -85,7 +100,10 @@ async function receiveAccountMessage(
     case "transcript/retention":
     case "transcript/merge":
     case "transcript/whole":
+    case "transcript/leaked":
       return await TranscriptActor.receive(access, message);
+    default:
+      return Queue.unknownMessage(message);
   }
 }
 

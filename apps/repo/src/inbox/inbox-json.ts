@@ -2,6 +2,7 @@
 // aspects wrote (a subject, a watch's match, a slot's facets, a net change). Each reader builds a
 // fresh value from what it checked, and answers undefined for anything that doesn't fit, so a body
 // becomes a 400 and a stored value that doesn't parse is skipped, never trusted.
+import { isReason as isShapesReason } from "@githost/github-shapes/notifications";
 import {
   isInt,
   isIntOrNull,
@@ -33,31 +34,6 @@ const SUBJECT_TYPES: readonly Inbox.SubjectType[] = [
   "KeyAsk",
 ];
 
-const REASONS: readonly Inbox.Reason[] = [
-  "author",
-  "assign",
-  "comment",
-  "mention",
-  "review_requested",
-  "team_mention",
-  "state_change",
-  "ci_activity",
-  "manual",
-  "delegated",
-  "account",
-  "invitation",
-  "subscribed",
-  "watch",
-  "hook",
-  "next",
-  "goal_closed",
-  "goal",
-  "message",
-  "budget",
-  "key_ask",
-  "watch_done",
-];
-
 const VISIBILITIES: readonly Inbox.RepoRef["visibility"][] = [
   "public",
   "private",
@@ -82,8 +58,8 @@ function oneOf<T extends string>(
 const isSubjectType = (v: unknown): v is Inbox.SubjectType =>
   oneOf(SUBJECT_TYPES, v) !== undefined;
 
-const isReason = (v: unknown): v is Inbox.Reason =>
-  oneOf(REASONS, v) !== undefined;
+/** Whether `v` is a notification reason: github-shapes' one table says. */
+const isReason = (v: unknown): v is Inbox.Reason => isShapesReason(v);
 
 /** JSON text as a value, or undefined when it isn't JSON. */
 function parseText(text: string): unknown {
@@ -157,7 +133,11 @@ function actorOf(v: unknown): Inbox.ActorRef | undefined {
   if (oneOf(["User", "Bot"] as const, v.kind) === undefined) return undefined;
   // The kind is the id's to say, whatever the sender inferred.
   const ref = actorRef(v.accountId, v.ownerId);
-  return isIdList(v.above) ? { ...ref, above: v.above } : ref;
+  return {
+    ...ref,
+    ...(isIdList(v.above) ? { above: v.above } : {}),
+    ...(isStr(v.via) && v.via !== "" ? { via: v.via } : {}),
+  };
 }
 
 function watchMatchOf(v: unknown): Inbox.WatchMatch | undefined {
@@ -252,6 +232,8 @@ function changeOf(v: unknown): Inbox.Change | undefined {
         : undefined;
     case "mentioned":
       return { kind: "mentioned" };
+    case "approval_requested":
+      return { kind: "approval_requested" };
     case "wrote":
       return wroteIn(v);
     case "merge_off": {
@@ -399,6 +381,8 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
   if (!reach.ok) return 'reach must be "now", "send" or null';
   if (typeof body.look !== "boolean" || typeof body.admin !== "boolean")
     return "look and admin must be booleans";
+  if (body.rewrite !== undefined && typeof body.rewrite !== "boolean")
+    return "rewrite must be a boolean";
   return {
     event: body.event,
     repo: repo.value,
@@ -410,6 +394,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     watch: watch.value,
     state: state.value,
     look: body.look,
+    ...(body.rewrite === true ? { rewrite: true } : {}),
     admin: body.admin,
     reach: reach.value,
     at: body.at,
@@ -479,6 +464,9 @@ function wroteIn(v: Record<string, unknown>): Inbox.Wrote | undefined {
     : undefined;
 }
 
+/** The facets that keep which workflow runs wait for approval: `approval:<workflow path>`. */
+const APPROVAL = "approval:";
+
 /** The facet a written text is kept under in a slot: `wrote:<what>:<id>`. */
 const wroteKey = (what: Inbox.WroteWhat, id: number): string =>
   "wrote:" + what + ":" + String(id);
@@ -493,7 +481,6 @@ function wroteOf(key: string, value: string): Inbox.Wrote | undefined {
 
 export type { Facets };
 export {
-  REASONS,
   SUBJECT_TYPES,
   actorOf,
   changeOf,
@@ -515,5 +502,6 @@ export {
   subjectOf,
   watchMatchOf,
   wroteKey,
+  APPROVAL,
   wroteOf,
 };

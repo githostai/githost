@@ -170,15 +170,17 @@ export class BackupEgress extends WorkerEntrypoint<
   override fetch(req: Request): Promise<Response> {
     return backupEgress(req, {
       run: this.ctx.props.run === true,
-      gateway: this.env.RUNNER_GATEWAY,
+      api: {
+        ApiService: this.env.ApiService,
+        origin: this.env.RUNNER_GATEWAY,
+        seal: () => instanceExportSeal(this.env.SERVICE_KEYS),
+      },
       // As backupStart names the instance to the Container (BACKUP_HOST).
       host: new URL(this.env.RUNNER_GATEWAY).host,
-      mint: () => instanceExportSeal(this.env.SERVICE_KEYS),
       bucket: backupBucket(this.env.backups),
       heard: () => this.env.BackupDomain.getByName(BACKUP_OBJECT).heard(),
       report: (body) =>
         this.env.BackupDomain.getByName(BACKUP_OBJECT).report(body),
-      send: (r) => fetch(r),
     });
   }
 }
@@ -209,6 +211,10 @@ export class KeyDoor extends WorkerEntrypoint<
   Partial<AgentKeys.KeyDoorProps>
 > {
   override async fetch(req: Request): Promise<Response> {
+    // As the start that registered this intercept said. An intercept outlives a deploy with the props it
+    // was given (githost#87), so a field added here is absent for
+    // every container, CI job or mirror push already running: only the three fields every door has had are
+    // required, and each later one says what its absence means (`upgrade`: not upgraded).
     const { caller, host, standIns, upgrade } = this.ctx.props;
     const opens = this.env.KEYS_PRIVATE_KEYS;
     if (

@@ -9,7 +9,14 @@ import {
   checkGrantVersion,
   type Token as ClaimsToken,
 } from "@githost/lib/claims";
-import { excessOf, excessOfToken, liesIn } from "@githost/lib/grant";
+import {
+  choiceBeyond,
+  excessOf,
+  excessOfToken,
+  liesIn,
+  meetEffort,
+  meetModels,
+} from "@githost/lib/grant";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -171,6 +178,20 @@ function withinGrant(
         ? (own.expiresAt ?? above.expiresAt)
         : Math.min(own.expiresAt, above.expiresAt),
     makesRepos: own.makesRepos && above.makesRepos,
+    ...limitsWithin(own, above),
+  };
+}
+
+/** What's left of the models and effort limits once `own` is narrowed by `above`; left out where neither has one. */
+function limitsWithin(
+  own: Agents.Grant,
+  above: Agents.Grant,
+): Pick<Agents.Grant, "models" | "effort"> {
+  const models = meetModels(own.models, above.models);
+  const effort = meetEffort(own.effort, above.effort);
+  return {
+    ...(models === null ? {} : { models }),
+    ...(effort === null ? {} : { effort }),
   };
 }
 
@@ -198,6 +219,19 @@ function constructGrant(
       stopped: null,
     },
     now,
+  );
+  if (!sameCaps(null, grant)) recordChoice(context, now);
+}
+
+/** Whether two grants let their agents start agents on the same models and effort. */
+function sameCaps(a: Agents.Grant | null, b: Agents.Grant | null): boolean {
+  const am = a?.models ?? null;
+  const bm = b?.models ?? null;
+  return (
+    (a?.effort ?? null) === (b?.effort ?? null) &&
+    (am === null || bm === null
+      ? am === bm
+      : am.length === bm.length && am.every((m) => bm.includes(m)))
   );
 }
 
@@ -361,9 +395,61 @@ async function requireStartsAgents(
   access: Account.ContextAccess,
   agent: { readonly id: number; readonly login: string },
   now: number,
-): Promise<void> {
+): Promise<Agents.Grant | null> {
   const held = await grantAt(access, agent.id);
   requireAgentsWrite(agent.login, held.covers, now);
+  return held.covers;
+}
+
+/**
+ * Tell the agent's home the model and effort chosen for it as they stand, null where nobody chose, and
+ * what its grant lets it start agents on (account/model): the listing row's copy. Call it in the
+ * transaction of a change to either.
+ */
+function recordChoice(context: Account.Context, now: number): void {
+  const { accountId } = context.entity;
+  const { model, effort } = SessionSql.selectModelChoice(
+    context.sql,
+    accountId,
+  );
+  const grant = AgentsSql.selectGrant(context.sql, accountId)?.grant ?? null;
+  StreamOps.record(
+    context,
+    {
+      type: "account/model",
+      accountId,
+      model,
+      effort,
+      modelsAllowed: grant?.models ?? null,
+      effortMax: grant?.effort ?? null,
+    },
+    now,
+  );
+  StreamOps.schedulePending(context, now);
+}
+
+/**
+ * 403 unless a model and effort an agent gives one it starts lie within its grant's `models` and
+ * `effort` (#236), naming what goes past and what's allowed. Null in `choice`, nothing named, passes
+ * here: its start checks what it's filled in with. Its grant as it stands now, at every start; `limit`
+ * null: no grant, so nothing limits it.
+ */
+function requireChoiceWithin(
+  login: string,
+  limit: {
+    readonly models?: readonly string[] | null | undefined;
+    readonly effort?: string | null | undefined;
+  } | null,
+  choice: { readonly model: string | null; readonly effort: string | null },
+): void {
+  if (limit === null) return;
+  const beyond = choiceBeyond(limit, choice);
+  if (beyond.length > 0)
+    throw forbidden(
+      login +
+        "'s grant doesn't let it start agents on this: " +
+        beyond.join("; "),
+    );
 }
 
 /**
@@ -703,10 +789,12 @@ async function writeGrant(
         accountId: entity.accountId,
         version: view.version,
         grant: homeGrant(context, view.grant),
-        stopped: StopOps.factOf(context),
+        stopped: StopOps.homeFactOf(context),
       },
       now,
     );
+    // The listing's copy of what it may start agents on.
+    if (!sameCaps(was, view.grant)) recordChoice(context, now);
     if (chosen !== undefined)
       AgentsSql.setChosen(sql, entity.accountId, chosen);
     if (chosen !== undefined && chosen !== null)
@@ -810,11 +898,35 @@ function bumpGrantVersion(context: Account.Context, now: number): boolean {
       accountId: entity.accountId,
       version: view.version,
       grant: homeGrant(context, view.grant),
-      stopped: StopOps.factOf(context),
+      stopped: StopOps.homeFactOf(context),
     },
     now,
   );
   return true;
+}
+
+/**
+ * Tell the agent's home the stop that stands on it again, with why, which a home that heard it before
+ * the owner's listing kept none of: its grant as it is, at the version it has, which the home applies
+ * as the same one. Nothing where no stop stands. In the caller's transaction; delivered on the queue.
+ */
+function retellStop(context: Account.Context, now: number): void {
+  const { sql, entity } = context;
+  const stopped = StopOps.homeFactOf(context);
+  const current = AgentsSql.selectGrant(sql, entity.accountId);
+  if (stopped === null || current === undefined) return;
+  StreamOps.record(
+    context,
+    {
+      type: "account/grant",
+      accountId: entity.accountId,
+      version: current.version,
+      grant: homeGrant(context, current.grant),
+      stopped,
+    },
+    now,
+  );
+  StreamOps.schedulePending(context, now);
 }
 
 /**
@@ -1494,6 +1606,8 @@ async function makeOwned(
 ): Promise<Made> {
   const { creatorId } = lineage;
   const { context, rid } = access;
+  // Its first token goes to whoever asked: never to a browser a token opened.
+  if (firstToken) AccountOps.refuseOpenedMaking(access);
   const owner = context.entity;
   const login = owner.login + "/" + body.name;
   let held = AgentsSql.selectLiveByName(context.sql, body.name);
@@ -1822,7 +1936,8 @@ function parsePlaceholderBody(
  * Who may make a placeholder here (rev-auth): an owner of the organization (its Tenant says, 1) on a
  * full credential or their token that manages its agents, never a session's; or one of its agents
  * under the deputy rules: its person still an owner (1), and its own grant with agents: write that
- * hasn't ended (its Account, 1). Who it is, for the audit log.
+ * hasn't ended (its Account, 1). Or a site administrator restoring a backup (S(api, admin), whom api
+ * asked auth about), for a retired agent its history names. Who it is, for the audit log.
  */
 async function requirePlaceholderMaker(
   access: Account.ContextAccess,
@@ -1833,6 +1948,15 @@ async function requirePlaceholderMaker(
   const principal = AccountOps.principalOf(access);
   if (org.type !== "Organization")
     throw invalid("Placeholders are an organization's");
+  const { caller } = access;
+  if (
+    caller.kind === "claims" &&
+    caller.opened.iss === "api" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.purpose === "admin" &&
+    caller.opened.claims.acting.kind === "for"
+  )
+    return caller.opened.claims.acting.id;
   const refused = new HttpError({
     status: 403,
     type: "forbidden",
@@ -2086,119 +2210,74 @@ function limitOf(params: URLSearchParams): number {
 }
 
 /**
- * GET /agents?sort=tree|changed&below=&ready=1&after=&limit=: a page of the owner's listing rows
- * (MECHANISMS.md §1, "Reading agents as a team"). `tree`: the tree in path order, or the subtree
- * below `below` (an account id, without it); `changed`: newest change first, or with `ready=1`
- * only those waiting on their owner. One index range of at most `limit` + 1 rows: the rows read
- * follow the page, never the team. The owner's readers; an account may ask below itself.
+ * Each agent of a page as the owner's list shows it: where the tree has it (here), and its state as
+ * its home Tenant's listing row keeps it, whether its chain's head left the org included (1 call for
+ * the page, S(auth, listing)). An agent the Tenant has no row for yet shows no run, spend or stop.
  */
-async function listListing(
-  access: Account.ContextAccess,
-  params: URLSearchParams,
-): Promise<Agents.ListingPage> {
-  const { context } = access;
-  const sort = params.get("sort");
-  if (sort !== "tree" && sort !== "changed")
-    throw invalid("sort: tree or changed");
-  // ?below= names the subtree's root: an account id, or the name of one of this owner's agents.
-  const belowText = params.get("below");
-  const belowId =
-    belowText === null
-      ? null
-      : /^[0-9]+$/.test(belowText)
-        ? Number(belowText)
-        : (AgentsSql.selectLiveByName(context.sql, belowText)?.accountId ?? -1);
-  if (belowId !== null && (!Number.isSafeInteger(belowId) || belowId === 0))
-    throw invalid("below: an account id or an agent's name");
-  const readyText = params.get("ready");
-  if (readyText !== null && readyText !== "1" && readyText !== "true")
-    throw invalid("ready: 1");
-  const ready = readyText !== null;
-  if (sort === "changed" && belowId !== null)
-    throw invalid("below: in tree order only");
-  if (sort === "tree" && ready) throw invalid("ready: in changed order only");
-  const me = AccountOps.principalOf(access)?.id;
-  if (
-    belowId === null ||
-    belowId < 0 ||
-    me === undefined ||
-    (me !== belowId && !AgentsSql.isBelow(context.sql, belowId, me))
-  )
-    await requireOwnerReader(access);
-  const limit = limitOf(params);
-  const below =
-    belowId === null
-      ? null
-      : belowId < 0
-        ? undefined
-        : AgentsSql.selectPath(context.sql, belowId);
-  if (below === undefined) return { agents: [], next: null, total: 0 };
-  const rows = AgentsSql.pageListing(context.sql, {
-    order: sort,
-    below,
-    ready,
-    after: params.get("after"),
-    limit,
-  });
-  const page = rows.slice(0, limit);
-  const last = page.at(-1);
-  return {
-    agents: await listedOf(access, page),
-    next:
-      rows.length > limit && last !== undefined
-        ? sort === "tree"
-          ? last.path
-          : AgentsSql.changedCursor(last)
-        : null,
-    total:
-      belowId === null && !ready
-        ? AgentsSql.selectLiveCount(context.sql)
-        : null,
-  };
-}
-
-/** Each agent of a page as the owner's list shows it: its listing row, and whether its chain's head left. */
 async function listedOf(
   access: Account.ContextAccess,
   page: readonly AgentsSql.Listing[],
 ): Promise<Agents.Listed[]> {
   const { context } = access;
-  // An organization's whose chain starts from someone who left are stopped.
-  const heads =
-    context.entity.type === "Organization"
-      ? AgentsSql.selectHeads(
-          context.sql,
-          page.map((agent) => agent.accountId),
-        )
-      : new Map<number, number>();
-  const people = [...new Set(heads.values())].filter(
-    (id) => id !== context.entity.accountId,
+  const rows = await homeRows(
+    access,
+    page.map((agent) => agent.accountId),
   );
-  const members = new Set(
-    await membersAmong(access, context.entity.accountId, people),
-  );
-  const left = new Set(people.filter((id) => !members.has(id)));
   return page.map((agent) => {
-    const head = heads.get(agent.accountId);
-    const { listed } = agent;
+    const row = rows.get(agent.accountId);
+    const spend = row?.spend ?? null;
     return {
       key: keyOf(context.entity, agent),
       displayName: agent.displayName,
       createdAt: agent.createdAt,
       creatorId: agent.creatorId,
-      creatorLeft: head !== undefined && left.has(head),
-      session: listed.session,
-      usage: listed.usage,
-      budget: listed.budget,
-      goal: listed.goal,
-      stop: listed.stop,
-      changedAt: listed.changedAt,
-      readyForYou: listed.readyForYou,
+      creatorLeft: row?.creatorLeft ?? false,
+      session:
+        row === undefined
+          ? { state: "none", since: null, session: null }
+          : row.run,
+      usage: null,
+      budget:
+        spend === null
+          ? null
+          : {
+              budget: spend.budget,
+              spent: spend.spent,
+              allotted: spend.allotted,
+              unpriced: [],
+              exhaustedAt: spend.exhaustedAt,
+            },
+      goal: row?.goal ?? null,
+      stop: row?.stop ?? null,
+      changedAt: row?.changedAt ?? 0,
+      readyForYou: row?.readyForYou ?? false,
       path: agent.path,
       depth: agent.depth,
       created: agent.created,
     };
   });
+}
+
+/** The home Tenant's listing rows of `ids` (the owner's agents), by id: one call, none for none. */
+async function homeRows(
+  access: Account.ContextAccess,
+  ids: readonly number[],
+): Promise<ReadonlyMap<number, TenantClient.Listing.Listed>> {
+  if (ids.length === 0) return new Map();
+  const { env, entity } = access.context;
+  const token = await signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "listing",
+    aud: ["repo"],
+    acting: { for: entity.accountId },
+    rid: access.rid,
+  });
+  const { agents } = await TenantClient.listingRows(
+    { TenantDomain: env.TenantDomain, token },
+    { tenantId: entity.accountId },
+    ids,
+  );
+  return new Map(agents.map((a) => [a.accountId, a]));
 }
 
 const TREE_DEPTH = 4;
@@ -2396,10 +2475,13 @@ export {
   grantAt,
   requireInReach,
   requireStartsAgents,
+  requireChoiceWithin,
+  recordChoice,
   selfKey,
   tokenUsed,
   bumpGrantVersion,
   requireFreshSeal,
+  retellStop,
   constructGrant,
   deliverGrantChange,
   ACCEPTANCE_ORG_ID,
@@ -2411,7 +2493,6 @@ export {
   listAgents,
   listTree,
   markListed,
-  listListing,
   parseListedMark,
   parseAcceptanceAgentBody,
   parseAgentCreateBody,

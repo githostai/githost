@@ -34,6 +34,23 @@ export const JOB_USER: Account = {
   type: "Bot",
 };
 
+/**
+ * Who githost's own check runs are by (the `overlaps` check), shown as an App's bot would be. Its id
+ * is no account's here or on GitHub.
+ */
+export const GITHOST_USER: Account = {
+  id: -2,
+  login: "githost[bot]",
+  type: "Bot",
+};
+
+/** Who a repository's mods write as (directory's MODS_ID). Its id is no account's here either. */
+export const MODS_USER: Account = {
+  id: 41898283,
+  login: "githost-mods[bot]",
+  type: "Bot",
+};
+
 /** GitHub's REST `node_id` for an account: base64 of `<prefix>_<id>`. */
 export const accountNodeId = (type: AccountType, id: number): string =>
   btoa(
