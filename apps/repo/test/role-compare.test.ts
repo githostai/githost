@@ -256,6 +256,7 @@ function compared(
   const counts = {
     pairs: 0,
     roles: 0,
+    gains: 0,
     reviews: 0,
     limits: 0,
     bothLimited: 0,
@@ -312,7 +313,11 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
           found.teams += counts.fromTeams;
           found.base += counts.fromBase;
           found.differ += counts.limitsDiffer;
-          expect(counts.reviews, "seed " + String(seed)).toBe(0);
+          expect(counts, "seed " + String(seed)).toMatchObject({
+            reviews: 0,
+            gains: 0,
+            limits: 0,
+          });
           const closed = new Set(
             sql
               .exec<{ repoId: number }>(
@@ -352,6 +357,60 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
       expect(n, what).toBeGreaterThan(0);
   }, 300_000);
 
+  const [OURS = 0, THEIRS = 0] = AGENTS;
+
+  it("finds a gain and a lost limit where a conversion has them", async () => {
+    const stub = await tenant(692, "Organization");
+    await runInDurableObject(
+      stub,
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        fill(sql, 692, "Organization", 7);
+        sql.exec("DELETE FROM access");
+        sql.exec("DELETE FROM base");
+        sql.exec("DELETE FROM members WHERE account_id >= ?", AGENT_IDS);
+        sql.exec("DELETE FROM team_members");
+        sql.exec("DELETE FROM shut_out");
+        sql.exec("DELETE FROM made_agents");
+        sql.exec("DELETE FROM agent_made_repos");
+        sql.exec("DELETE FROM agent_grants");
+        sql.exec(
+          "UPDATE accounts SET chain = '[11]', owner_id = 11 WHERE kind = 'Bot'",
+        );
+        for (const [repoId, who, role] of [
+          [501, 11, "admin"],
+          [502, 11, "admin"],
+          [501, OURS, "write"],
+          [502, OURS, "read"],
+        ] as const)
+          sql.exec(
+            "INSERT INTO access (repo_id, account_id, role, refs) VALUES (?, ?, ?, ?)",
+            repoId,
+            who,
+            role,
+            who === OURS ? '["main"]' : null,
+          );
+        sql.exec(
+          "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, 'x', 'Bot', '', 11, '[11]')",
+          OURS,
+        );
+        // A trigger stands in for a fault in the conversion itself.
+        sql.exec(
+          "CREATE TRIGGER wrong AFTER UPDATE ON access WHEN new.account_id = " +
+            String(OURS) +
+            " AND new.refs IS NOT NULL BEGIN UPDATE access SET role = 'admin', refs = NULL " +
+            "WHERE repo_id = new.repo_id AND account_id = new.account_id; END",
+        );
+        const { counts, agents } = compared(state, 692, "Organization");
+        expect(counts).toMatchObject({ gains: 2, limits: 2 });
+        expect(agents.find((a) => a.id === OURS)?.repos).toMatchObject([
+          { repoId: 501, was: "write", is: "admin", limits: "lost" },
+          { repoId: 502, was: "read", is: "admin", limits: "lost" },
+        ]);
+      },
+    );
+  });
+
   it("names agents and private repositories in githost's own organization alone", async () => {
     const stub = await tenant(690, "Organization");
     await runInDurableObject(
@@ -360,6 +419,19 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
         const { sql } = state.storage;
         fill(sql, 690, "Organization", 7);
         sql.exec("UPDATE repos SET visibility = 'private'");
+        // Two nobody here knows the makers of, so both are listed: one the organization's own.
+        for (const [who, owner] of [
+          [OURS, 690],
+          [THEIRS, 11],
+        ] as const) {
+          sql.exec("DELETE FROM made_agents WHERE account_id = ?", who);
+          sql.exec(
+            "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, ?, 'Bot', '', ?, NULL)",
+            who,
+            "a" + String(who),
+            owner,
+          );
+        }
         const says = (): Reach.ComparedAgent[] =>
           compared(state, 690, "Organization").agents;
         const elsewhere = says();
@@ -369,17 +441,11 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
           "UPDATE accounts SET login = 'githost' WHERE account_id = 690",
         );
         const ours = says();
-        expect(ours.some((a) => a.login === "a" + String(a.id))).toBe(true);
+        const login = (who: number): string | null | undefined =>
+          ours.find((a) => a.id === who)?.login;
+        expect(login(OURS)).toBe("a" + String(OURS));
         // Another owner's agent's login says whose it is.
-        const theirs = sql
-          .exec<{ id: number }>(
-            "SELECT account_id AS id FROM accounts WHERE kind = 'Bot' AND owner_id <> 690",
-          )
-          .toArray()
-          .map((r) => r.id);
-        expect(ours.some((a) => theirs.includes(a.id))).toBe(true);
-        for (const a of ours)
-          if (theirs.includes(a.id)) expect(a.login).toBe(null);
+        expect(login(THEIRS)).toBe(null);
         expect(
           ours
             .flatMap((a) => a.repos)

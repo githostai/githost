@@ -14,7 +14,7 @@ import * as ReachSql from "./reach-sql.ts";
 const PAIRS = 500;
 /** Agents one page looks at, when there are few repositories or none. */
 const AGENTS = 50;
-/** Repositories one agent's entry lists; the rest are counted (`more`). */
+/** Repositories one agent's entry lists, besides any that would be a fault; the rest are counted (`more`). */
 const LISTED = 20;
 
 const OWN = { public: false, direct: true } as const;
@@ -134,6 +134,7 @@ function comparePage(
   const counts = {
     pairs: 0,
     roles: 0,
+    gains: 0,
     reviews: 0,
     limits: 0,
     bothLimited: 0,
@@ -165,6 +166,7 @@ function comparePage(
     if (held === undefined) continue;
     const tree = [agent.id, ...agent.chain];
     const maker = agent.chain[0];
+    const faults: Reach.ComparedRepo[] = [];
     const differing: Reach.ComparedRepo[] = [];
     for (const h of b.had) {
       const { repoId } = h.repo;
@@ -185,35 +187,41 @@ function comparePage(
       const differ = h.refs.length > 1 || h.paths.length > 1;
       const through = now > 0 ? h.through : [];
       if (now !== h.rank) counts.roles++;
+      if (now > h.rank) counts.gains++;
       if (through.includes("team")) counts.fromTeams++;
       if (through.includes("base")) counts.fromBase++;
       if (h.rank >= WRITE && bothLimited(sql, repoId, agent)) {
         counts.bothLimited++;
         if (differ) counts.limitsDiffer++;
       }
-      if (now !== h.rank || through.length > 0)
-        differing.push({
+      // Branch and path limits hold only who can write.
+      const lost =
+        now >= WRITE &&
+        (differ ||
+          (row?.refs ?? null) !== (h.refs[0] ?? null) ||
+          (row?.paths ?? null) !== (h.paths[0] ?? null));
+      if (lost) counts.limits++;
+      if (now !== h.rank || lost || through.length > 0) {
+        const entry: Reach.ComparedRepo = {
           repoId,
           repo: ours || h.repo.visibility === "public" ? h.repo.name : null,
           was: ReachSql.roleAt(h.rank),
           is: ReachSql.roleAt(now),
-          ...(differ && { limits: "differ" as const }),
+          ...(lost
+            ? { limits: "lost" as const }
+            : differ && { limits: "differ" as const }),
           through,
-        });
+        };
+        // What would be a fault first, so it's never among the ones only counted.
+        if (now > h.rank || lost) faults.push(entry);
+        else differing.push(entry);
+      }
       // Where it has no role, whose review its would be decides nothing.
       if (h.rank === 0 || now === 0) continue;
       const giver = mine?.giverRoot ?? null;
       const itself = owns || giver === null || !tree.includes(giver);
       if (maker !== undefined && isAgentId(maker) && h.itself !== itself)
         counts.reviews++;
-      // Branch and path limits hold only who can write.
-      if (
-        now >= WRITE &&
-        (differ ||
-          (row?.refs ?? null) !== (h.refs[0] ?? null) ||
-          (row?.paths ?? null) !== (h.paths[0] ?? null))
-      )
-        counts.limits++;
     }
     const makerNothing =
       b.nothing === null &&
@@ -226,7 +234,7 @@ function comparePage(
       b.nothing === null &&
       !makerNothing &&
       held.all === null &&
-      differing.length === 0
+      faults.length + differing.length === 0
     )
       continue;
     const who = RoleCompareSql.known(sql, agent.id);
@@ -237,7 +245,7 @@ function comparePage(
       makerNothing,
       all: held.all?.role ?? null,
       allFromBase: held.all !== null && b.base,
-      repos: differing.slice(0, LISTED),
+      repos: [...faults, ...differing.slice(0, LISTED)],
       more: Math.max(differing.length - LISTED, 0),
     });
   }

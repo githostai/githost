@@ -274,8 +274,11 @@ interface ComparedRepo {
   readonly repo: string | null;
   readonly was: Role | null;
   readonly is: Role | null;
-  /** The branch or path limits on it and the agents above it differ, so its row reads. */
-  readonly limits?: "differ";
+  /**
+   * `differ`: the branch or path limits on it and the agents above it differ, so its row reads.
+   * `lost`: its row wouldn't hold it to the limits that hold it now, a fault in the conversion.
+   */
+  readonly limits?: "differ" | "lost";
   /** What it had there came from these too: its row stays when they no longer give it. */
   readonly through: readonly ("team" | "base")[];
 }
@@ -299,7 +302,8 @@ interface ComparedAgent {
 
 /**
  * `GET /reach/compare`: of a page of agents and repositories here, how many pairs differ between the
- * rule that decides and the one that replaces it (role-compare-ops.ts): in role, in whose review it
+ * rule that decides and the one that replaces it (role-compare-ops.ts): in role, with those that would
+ * have more apart (`gains`, a fault in the conversion), in whose review it
  * counts as, in which branch and path limits hold it; where an agent and one above it both have
  * limits, and how many of those differ; and how many roles come from a team or the base role. Then
  * each agent to look at. `next` is null past the last.
@@ -307,6 +311,7 @@ interface ComparedAgent {
 interface RoleComparison {
   readonly pairs: number;
   readonly roles: number;
+  readonly gains: number;
   readonly reviews: number;
   readonly limits: number;
   readonly bothLimited: number;

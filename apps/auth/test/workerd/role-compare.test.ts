@@ -15,6 +15,7 @@ import { makeWorld } from "./replay.ts";
 const none = {
   pairs: 4,
   roles: 0,
+  gains: 0,
   reviews: 0,
   limits: 0,
   bothLimited: 0,
@@ -28,7 +29,7 @@ const none = {
 async function progress(): Promise<Progress> {
   const row = await env.signin
     .prepare(
-      "SELECT tenants, unanswered, pairs, roles, done_at AS doneAt FROM role_compare",
+      "SELECT tenants, unanswered, pairs, roles, gains, listed, done_at AS doneAt FROM role_compare",
     )
     .first<Progress>();
   if (row === null) throw new Error("no progress");
@@ -56,7 +57,7 @@ describe("comparing the role rules on every Tenant", () => {
     await makeWorld(AGENTS_FIXTURES.create);
     await env.signin
       .prepare(
-        "UPDATE role_compare SET run = 0, account_id = 0, agent_id = 0, repo_id = 0, misses = 0, tenants = 0, unanswered = 0, pairs = 0, roles = 0, done_at = NULL",
+        "UPDATE role_compare SET run = 0, account_id = 0, agent_id = 0, repo_id = 0, misses = 0, tenants = 0, unanswered = 0, pairs = 0, roles = 0, gains = 0, listed = 0, done_at = NULL",
       )
       .run();
     for (let i = 0; i < 7; i++)
@@ -141,6 +142,45 @@ describe("comparing the role rules on every Tenant", () => {
       expect.stringContaining(at + " agrees "),
       at + " look at " + JSON.stringify(agent),
     ]);
+  });
+
+  it("stops a run that has logged a lot, and goes on in the next, every agent listed", async () => {
+    const [first = 0] = await accounts();
+    const agent = (id: number) => ({
+      id,
+      login: "x".repeat(30_000),
+      nothing: null,
+      makerNothing: false,
+      all: null,
+      allFromBase: false,
+      repos: [],
+      more: 0,
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const ask: Ask = (id, at) =>
+      Promise.resolve(
+        id !== first
+          ? none
+          : {
+              ...none,
+              gains: 1,
+              agents: [agent(at.agentId)],
+              next:
+                at.agentId === 9
+                  ? null
+                  : { agentId: at.agentId + 1, repoId: 0 },
+            },
+      );
+    await compareRoles(env, 1, ask);
+    expect(
+      warn.mock.calls.reduce((n, [x]) => n + String(x).length, 0),
+    ).toBeLessThan(140_000);
+    await finish(ask);
+    expect(
+      warn.mock.calls.filter(([x]) => String(x).includes("look at")),
+    ).toHaveLength(10);
+    warn.mockRestore();
+    expect(await progress()).toMatchObject({ gains: 10, listed: 10 });
   });
 
   it("asks a Tenant that doesn't answer again, then counts it as unanswered and goes on", async () => {
