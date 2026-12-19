@@ -1688,6 +1688,8 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
+    // A phone's top bar names the page, not what was searched for.
+    assert.match(page, /class="section-title"[^>]*>Search</);
     assert.match(page, /href="\/acceptance\/atlas"/);
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.

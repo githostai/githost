@@ -803,7 +803,8 @@ so and reaches the rest. What it does depends on what the list is to the page; t
   activity, Actions runs, notifications): `Pagination` under it, as GitHub's list pages, and a
   true count in its head (`Count`, or the tab's `Counter`). By number where the API pages by
   number (`page`, `last` from the Link header, the total from `x-total-count`); by cursor (Newer,
-  Older) where it pages by cursor or time. Two lists on one page page separately
+  Older) where it pages by cursor or time. The way back is at the left and the way on at the
+  right, even alone. Two lists on one page page separately
   (`members_page`, `teams_page`), and Change…, Remove… and posts keep where each was.
 - **A list inside a page** (a conversation's timeline, reviews and inline comments, a pull's
   commits, check runs, a run's jobs): the first page and the newest stay, and a `MoreRow` stands
