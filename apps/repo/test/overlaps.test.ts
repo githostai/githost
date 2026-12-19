@@ -2,7 +2,7 @@
 // branch row from mergeability's paths (+0 engine calls) and its `overlaps` check run, by
 // githost[bot], neutral either way; the first of two pull requests hears of the second without a
 // push; a merge takes its row away and the other's check stops naming it; one line of work never
-// overlaps; past a page the check goes on in a queued step; a measure unchanged writes nothing.
+// overlaps; past a page the check compares the newest and says so; a measure unchanged writes nothing.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { GITHOST_ID } from "@githost/directory/read";
 import type { CodeActions } from "@githost/engine/contract";
@@ -415,27 +415,38 @@ describe("overlaps: the check run on pull requests", () => {
     });
   });
 
-  it("past a page of rows, the check goes on in a queued step and counts every branch", async () => {
+  it("past a page of branches, compares the most recently pushed and says so", async () => {
     await withCollab(async (plain) => {
-      const access = measuring(plain, { [B]: paths("hot.ts") }, []);
-      seed(access, { "zz-mine": B });
-      // 150 other open branches, the last of them changing the same file.
+      const access = measuring(
+        plain,
+        { [B]: paths("hot.ts"), [C]: paths("old.ts") },
+        [],
+      );
+      const { sql } = access.context;
+      seed(access, { "zz-mine": B, "zz-none": C });
+      // 150 other open branches, b149 pushed last. The oldest changes one file here, the newest the other.
       for (let i = 0; i < 150; i++)
-        access.context.sql.exec(
-          "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths) VALUES (?, 'main', ?, ?)",
+        sql.exec(
+          "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, pushed_at) VALUES (?, 'main', ?, ?, ?)",
           "refs/heads/b" + String(i).padStart(3, "0"),
           D,
-          i === 149 ? "hot.ts" : "cold" + String(i) + ".ts",
+          i === 149
+            ? "hot.ts"
+            : i === 0
+              ? "old.ts"
+              : "cold" + String(i) + ".ts",
+          i,
         );
-      OverlapsSql.forget(access.context.sql);
-      const n = openPull(access, "zz-mine", B);
-      await compute(access, n);
-      expect(checkAt(access, B)).toBeUndefined();
-      expect(await drainChecks(access)).toBe(1);
+      OverlapsSql.forget(sql);
+      await compute(access, openPull(access, "zz-mine", B));
+      expect(await drainChecks(access)).toBe(0);
       expect(titleAt(access, B)).toBe("Overlaps b149 on hot.ts");
       expect(checkAt(access, B)?.output.summary).toContain(
-        "Compared with every other open branch",
+        "Compared with the 100 branches pushed to most recently.",
       );
+      // Only work older than those shares its file: no check, not even to say that.
+      await compute(access, openPull(access, "zz-none", C));
+      expect(checkAt(access, C)).toBeUndefined();
     });
   });
 
@@ -478,13 +489,10 @@ describe("overlaps: the words (pure)", () => {
     const others = Array.from({ length: 30 }, (_, i) =>
       row({ ref: "refs/heads/o" + String(i), pull: 100 + i, paths: ["f.ts"] }),
     );
-    const t = OverlapsOps.tallied(me, others, {
-      found: [],
-      more: 0,
-    });
+    const t = OverlapsOps.tallied(me, others);
     expect(t.found).toHaveLength(Overlaps.LISTED);
     expect(t.more).toBe(30 - Overlaps.LISTED);
-    expect(OverlapsOps.outputOf(me, t, () => null).title).toBe(
+    expect(OverlapsOps.outputOf(me, t, false, () => null).title).toBe(
       "Overlaps #100, #101, #102, #103, #104 and 25 more on f.ts",
     );
   });
@@ -804,7 +812,7 @@ describe("overlaps: pushes", () => {
       fill(access, Overlaps.PAGE);
       const later = OverlapsOps.pushLines(access.context, [second], other, T0);
       expect(later.lines.at(-1)).toContain(
-        "a pull request's overlaps check compares every one",
+        "compared with the 100 branches pushed to most recently",
       );
     });
   });
@@ -906,7 +914,6 @@ describe("overlaps: the page kept in memory", () => {
         return n;
       };
       expect(read(() => OverlapsSql.selectRecent(sql))).toBe(0);
-      expect(read(() => OverlapsSql.selectPage(sql, "", 10))).toBe(0);
       storage.transactionSync(() => {
         OverlapsSql.putMeasure(sql, rowAt("b7", 900));
       });

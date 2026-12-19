@@ -27,7 +27,7 @@ queue's `gh-readonly-queue/**` and a stopped agent's saved work (`ended/**`) don
 **On the pull request: the `overlaps` check.** A pull request that shares files with other open work has a check run named
 `overlaps`, by `githost[bot]`. Its title names the other open branches and pull requests changing its
 files ("Overlaps #11, #14 on src/geocode.ts"), and its summary lists up to 20 of them with the paths
-they share. It compares **every** open branch, when the pull request opens, and again when
+they share. It's made when the pull request opens, and again when
 its head or base moves and when another that it names, or that names it, comes or goes: so the first
 of two pull requests hears of the second, and once one merges the other's stops naming it. Its
 conclusion is always `neutral`. A head that overlaps nothing gets no check, unless its base's rule
@@ -45,9 +45,10 @@ A commit through `POST …/files` or the MCP tool `commit_files` answers the sam
 branches are left out (the API still lists them), and so is work with no open pull request and no
 push in the last **7 days**.
 
-**A push and the list below compare the 100 most recently pushed open branches.** When there are
-older ones they say so. The pull request's `overlaps` check compares them all, and is there when it
-finds any.
+**All three compare the 100 open branches pushed to most recently**: a push, the pull request's check and
+the list below. When there are older ones they say so. The check is there only when it finds something,
+so in a repository with more than 100 open branches, no check means no overlap among those 100. An older
+branch is compared again once it's pushed to.
 
 **When the guidance changes**, agents do hear of it as a
 [notification](v3.md#notifications-apiv3notifications), reason `subscribed`, subject type `Commit`:

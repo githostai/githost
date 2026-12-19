@@ -1,6 +1,6 @@
 // The overlaps aspect's table (migrations/overlaps): one row per open branch, the paths it changes
-// against its base. Every statement reads or writes one row by a key, or a page of at most PAGE + 1
-// rows by ref.
+// against its base. Every statement reads or writes one row by a key, or reads the PAGE + 1 most
+// recently pushed.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/overlaps/0001-branches.sql";
@@ -120,7 +120,13 @@ function touch(sql: SqlStorage, ref: string): void {
 
 /** Newest pushed first, then by ref, as overlap_branches_pushed's reads are. */
 const newestFirst = (a: Overlaps.Row, b: Overlaps.Row): number =>
-  b.pushedAt - a.pushedAt || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
+  a.pushedAt !== b.pushedAt
+    ? b.pushedAt - a.pushedAt
+    : a.ref < b.ref
+      ? -1
+      : a.ref > b.ref
+        ? 1
+        : 0;
 
 /**
  * `rows` with each touched branch as it stands now; undefined when the page can't be told from them:
@@ -182,33 +188,6 @@ function selectByPull(
     )
     .toArray()[0];
   return r === undefined ? undefined : fromRow(r);
-}
-
-/**
- * The rows after `after` by ref, at most `limit`: a page of the open branches' rows. From the copy
- * when it holds them all.
- */
-function selectPage(
-  sql: SqlStorage,
-  after: string,
-  limit: number,
-): Overlaps.Row[] {
-  const recent = selectRecent(sql);
-  if (recent.length < KEPT_ROWS)
-    return recent
-      .filter((r) => r.ref > after)
-      .sort((a, b) => (a.ref < b.ref ? -1 : 1))
-      .slice(0, limit);
-  return sql
-    .exec<RowSql>(
-      "SELECT " +
-        COLUMNS +
-        " FROM overlap_branches WHERE ref > ? ORDER BY ref LIMIT ?",
-      after,
-      limit,
-    )
-    .toArray()
-    .map(fromRow);
 }
 
 /**
@@ -364,7 +343,6 @@ export {
   backfilled,
   setBackfilled,
   selectByPull,
-  selectPage,
   putMeasure,
   selectBranch,
   selectRecent,
