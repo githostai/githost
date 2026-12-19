@@ -2921,6 +2921,42 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/admin/accounts/:login/transcripts/rescan",
+    name: "a site administrator not yet verified starts an agent's rescan",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "POST",
+        "/api/admin/accounts/" +
+          encodeURIComponent("acceptance-agents/w") +
+          "/transcripts/rescan",
+        { auth: "Bearer " + w.accounts.admin.token, body: { again: true } },
+      );
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/accounts/:login/transcripts/rescan",
+    name: "a site administrator not yet verified reads an agent's rescan",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "GET",
+        "/api/admin/accounts/" +
+          encodeURIComponent("acceptance-agents/w") +
+          "/transcripts/rescan",
+        { auth: "Bearer " + w.accounts.admin.token },
+      );
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/admin/accounts/:login/grant",
     name: "a site administrator's grant naming a repository, with a choice whose chooser's chain is read",
@@ -5376,6 +5412,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/accounts/:login/identities": 4,
       "DELETE /api/principals/:name/token": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
+      "GET /api/admin/accounts/:login/transcripts/rescan": 6,
+      "POST /api/admin/accounts/:login/transcripts/rescan": 6,
       "POST /api/orgs": 7,
       "POST /api/principals": 6,
       "POST /api/admin/pitr": 7,
