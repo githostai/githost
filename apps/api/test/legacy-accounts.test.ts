@@ -87,7 +87,10 @@ describe("POST /api/orgs", () => {
       body: { name: "octo-labs", owners: [] },
     });
     expect(r.status).toBe(201);
-    expect(w.sent.at(-1)?.body).toEqual({ base: "read" });
+    expect(w.sent.at(-1)?.body).toEqual({
+      base: "read",
+      why: "organization-made",
+    });
   });
 
   it("makes an administrator the owner of the organization they create, unless they say no one is", async () => {
