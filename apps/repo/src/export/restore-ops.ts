@@ -29,6 +29,7 @@ import * as CollectOps from "../packs/collect-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
 import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
@@ -319,6 +320,7 @@ async function commit(
       storageKey(repo.repoId),
       MIGRATIONS,
     );
+    RefsSql.forget(context.sql);
     rebuildDerived(access, now);
     const dangling = RestoreSql.selectDangling(context.sql);
     if (dangling !== undefined)
