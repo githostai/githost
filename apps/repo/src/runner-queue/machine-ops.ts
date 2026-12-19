@@ -110,7 +110,7 @@ async function noteReport(
   );
 }
 
-/** Its container is gone, or never came: Failed when nobody asked for that. */
+/** Its container is gone, or never came. */
 async function noteGone(
   context: Ctx.Context,
   failed: boolean,

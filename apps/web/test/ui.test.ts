@@ -608,8 +608,8 @@ void describe("server rendering", () => {
     // The directory, then its Account, tree, sessions, budget, tokens, runners, repositories and
     // activity together, with what a stop put down (its home answers 404 when it isn't stopped),
     // then names and repositories, then which the viewer reads; and the shell. Its stream is read
-    // beside its activity (program#379), and what it may use (its keys, its owner's Claude login) 2,
-    // and what its statuses name 1 (tests/web/budget.ts says when it goes back to 20).
+    // beside its activity (program#379), and what it may use (its keys, the viewer's Claude login) 2,
+    // and what its statuses name 1.
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 21);
     const page = await res.text();
     // First, what it's on: its newest status as it wrote it, what it points to and when, and its
@@ -668,7 +668,7 @@ void describe("server rendering", () => {
     // Who else reads a message: everyone above it, by name, the viewer left out.
     assert.match(
       on,
-      /Only you and builder-1 can read this\.|Only you, builder-1, [^<.]+ can read this\./,
+      /Only you and builder-1 can read this\.|Only you, builder-1[^<.]* and [^<.]+ can read this\./,
     );
     assert.match(on, /value="message"[^>]*>[\s\S]*?Send/);
     assert.match(on, /name="number" value="3"/);
@@ -733,7 +733,8 @@ void describe("server rendering", () => {
       await get("/agents/ada/builder-1?confirm=release")
     ).text();
     assert.match(release, /Take your Claude login back from builder-1\?/);
-    assert.match(release, /name="action" value="stop"/);
+    assert.match(release, /name="action" value="release"/);
+    assert.match(release, /turns Remote Control off for it/);
     // Starting it asks for no key: with no credential kept, it says where to set the secret, in a tab of its own.
     const start = await (
       await get("/agents/ada/builder-1?tab=sessions&start")
@@ -4313,7 +4314,7 @@ void describe("server rendering", () => {
     assert.equal(made.status, 200);
     assert.match(await made.text(), /ghn_shownonce/);
     // identify, the unread count, auth's register, and its queue constructed (the stand-in refuses
-    // a wrong owner or id), and the Claude key the page shows beside the runners.
+    // a wrong owner or id), and whether this githost runs containers.
     assert.equal(made.headers.get("x-githost-web-subrequests"), "7");
     // A new capacity is the queue's too, so lowering it bites.
     const sized = await post("/settings/runners/r1", {
@@ -6200,6 +6201,19 @@ void describe("server rendering", () => {
         await post("/acceptance/atlas/settings/branches/release/*", [
           ["strict_was", "off"],
           ["action", "save"],
+        ]),
+      ),
+      /done=release\/\* is protected\./,
+    );
+    // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
+    assert.match(fresh, /name="block-creations"(?![^>]*\bchecked\b)[^>]*>/);
+    assert.match(fresh, /commits nobody has reviewed/);
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["action", "lands"],
+          ["lands", "1"],
+          ["block-creations", "on"],
         ]),
       ),
       /done=release\/\* is protected\./,

@@ -16,18 +16,12 @@ import { PRIORITY_FOREGROUND, type Message } from "@githost/lib/queue";
 /** An aspect's mark: its table (one row, id 1) and its due column. Constants, never input. */
 interface MarkSpec {
   readonly table:
-    | "slots_state"
     | "wake_state"
     | "push_state"
     | "retention_state"
     | "timeline_state"
     | "mentions_state";
-  readonly column:
-    | "settle_at"
-    | "judge_at"
-    | "drain_at"
-    | "prune_at"
-    | "send_at";
+  readonly column: "judge_at" | "drain_at" | "prune_at" | "send_at";
 }
 
 /** The class a handler's own successor runs under (its backoff, or the next window). */

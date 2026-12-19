@@ -3,7 +3,7 @@
 // the other suites don't reach. "ready" means it accepts requests, all of them:
 //   1. Cold: with the engine binary gone (cargo must build it again), git operations that need
 //      the engine work at the moment "ready" is printed: a push, then a clone.
-//   2. A client that blocks its event loop between requests (as scripts/seed-demo.ts does with
+//   2. A client that blocks its event loop between requests (as scripts/seed-system.ts does with
 //      synchronous git calls) can reuse its keep-alive socket: workerd keeps idle sockets well
 //      past Node's 5 s default.
 //   3. gh's local hosts (scripts/gh-local.ts, docs/api/gh.md "gh"): an absolute-form request for

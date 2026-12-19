@@ -733,6 +733,8 @@ interface HeadMove {
   readonly forced: boolean;
   /** The act that moved it: a CI job's too, which `by` isn't. */
   readonly act: Acts.Def;
+  /** False: the new head has no workflow file (Refs.Command.workflows), so its event starts no run of it. */
+  readonly workflows?: boolean | undefined;
   /**
    * It changes files its pusher's credential or grant leaves out, or whose paths weren't read. A
    * proposal's alone: a branch's push of any is refused.
@@ -805,6 +807,7 @@ function moveHead(
       }
     // The feed's synchronize names the revision the push made ("revision N").
     const pushed = { before: row.headOid, after: move.head };
+    const none = move.workflows === false ? { workflows: false } : {};
     const event = move.forced ? "head_ref_force_pushed" : "head_ref_pushed";
     // The timeline's row. A head that stays put (only the base moved) has none.
     if (row.headOid !== move.head)
@@ -821,7 +824,7 @@ function moveHead(
         by,
         "pulls.synchronized",
         pullSubject(move.number),
-        { event, ...pushed, revision },
+        { event, ...pushed, revision, ...none },
         now,
       );
     else
@@ -830,7 +833,7 @@ function moveHead(
         by,
         "pulls.synchronized",
         pullSubject(move.number),
-        { ...pushed, revision },
+        { ...pushed, revision, ...none },
         now,
       );
     touch(access, move.number, now);
@@ -1253,10 +1256,7 @@ function decide(access: Repo.ContextAccess, number: number): void {
     number,
     row.revision,
   );
-  // The latest verdict per reviewer counts.
-  const latest = new Map<number, string>();
-  for (const r of standing) latest.set(r.authorId, r.state);
-  const states = [...latest.values()];
+  const states = standing.map((r) => r.state);
   const decision = states.includes("CHANGES_REQUESTED")
     ? "changes_requested"
     : states.includes("APPROVED")
@@ -1407,6 +1407,9 @@ function settleReview(
   now: number,
 ): void {
   const { sql } = access.context;
+  // can() gives every act a role; one without would read as given when only writers could (COUNTS).
+  if (state !== "COMMENTED" && acting.act.role === null)
+    forbidden("a verdict needs a role on this repository");
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);
