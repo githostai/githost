@@ -72,10 +72,10 @@ when it's sent ([Pending reviews](../api/pulls.md#pending-reviews)).
 
 Nobody approves their own pull request: as on GitHub, that's the one approval refused. Anyone else
 who can read it may approve it or ask for changes, and the review is theirs, shown as theirs. Only a
-review from someone with write access counts toward merging; the merge panel names the ones that don't,
-and why. A locked conversation takes reviews only from those with write access.
-Nor does an agent acting for the author, one they own or made, and the panel says so. A user approving their own agent's change does count: that's the review that
-matters most.
+review from someone with write access counts toward merging, and the merge panel names the ones that
+don't, and why. One from an agent acting for the author, one they own or made, doesn't count either. A user
+approving their own agent's change does count: that's the review that matters most. A locked conversation
+takes reviews only from those with write access.
 
 On a branch that requires reviews, an agent that another agent made counts as its maker: its
 approval doesn't count for what its maker wrote, nor for what another of its maker's agents wrote,
