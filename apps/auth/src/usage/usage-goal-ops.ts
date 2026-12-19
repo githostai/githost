@@ -1,14 +1,15 @@
 // What agents spent on an issue, told to that issue's repository (program #389, "Coming back, see
-// what the money went to"), by the budget it was spent from: after each spend, what that agent has
+// what the money went to"), by the budget it was spent from: while it spends, what that agent has
 // spent on it from this budget goes to the Repo, which keeps it for "where the work stands" and the
 // issue sidebar, shown only to whoever may read the agent's budget. And that the budget was used up,
 // for the repository's hooks.
 //
 // - Only a goal that names an issue or issue file goes (goalKey `owner/name#12` or `owner/name:path`);
 //   words alone and "not said" stay here.
-// - The message is the goal and the agent, so spends while one waits merge into it (QueueSql.ensure),
-//   and it sends the sum as it stands when it runs, kept as the larger at the Repo, so a retry or a
-//   late one changes nothing.
+// - The message is the goal and the agent, and runs Ledger.SPEND_EVERY_MS after the first spend it
+//   covers: the spends while it waits join it and write nothing (QueueSql.ensure). It sends the sum as it
+//   stands when it runs, kept as the larger at the Repo, so a retry or a late one changes nothing, and
+//   the Repo is never further behind than that, the last spend of a session included.
 // - The Repo keeps it only for an issue there, while the agent can read that repository. A
 //   refusal, or a repository that isn't there, leaves the total here under its goal, as the agent named
 //   it: the agent's own page still says what it was set on, and the next report
@@ -69,7 +70,10 @@ function noteGoal(
   QueueSql.ensure<UsageGoalMessage>(
     context.sql,
     { type: "usage/goal", goal, agentId, chain },
-    { priority: Queue.PRIORITY_BACKGROUND },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + Ledger.SPEND_EVERY_MS,
+    },
   );
 }
 

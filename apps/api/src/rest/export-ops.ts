@@ -36,7 +36,7 @@
 //   POST   /api/repos/:r/restore/:id/commit                          → {rows}
 //   DELETE /api/repos/:r/restore/:id                                 → 204
 //
-// `:r` is `owner%2Fname`, as backup.ts names it, or `:owner/:repo`. A site administrator goes on
+// `:r` is `:owner/:repo`. A site administrator goes on
 // S(api, admin) instead (access, below): the operator's whole-instance backup. So does the
 // instance's scheduled backup, acting for its administrator (admin/instance-export.ts), on the
 // export routes alone: never a restore.
