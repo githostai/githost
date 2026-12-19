@@ -177,7 +177,7 @@ function kept(id: string, name: string): string {
   const to = join(scratch, name);
   const r = spawnSync(
     "docker",
-    ["cp", `${id}:/home/agent/.githostd/${name}`, to],
+    ["cp", `${id}:/home/agent/.githostd/${name}`, to], // paths-ok: the container's own home
     { encoding: "utf8" },
   );
   return r.status === 0 ? readFileSync(to, "utf8") : r.stderr;

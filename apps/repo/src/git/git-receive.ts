@@ -501,7 +501,7 @@ async function openReceive(
   const scope: GrantScope = {
     read: readPrefixes(keys, prefix),
     keys,
-    forget: PacksSql.selectForget(context.sql).filter((k) => !live.has(k)),
+    forget: PacksSql.selectForgetNow(context.sql, live, Date.now()),
   };
   const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
     purpose: "push",
@@ -1057,7 +1057,16 @@ function applyReceive(
             },
           },
           now,
-          { act },
+          {
+            act,
+            // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
+            // out what the default branch has too.
+            ...(u.name === HEADS + context.entity.defaultBranch &&
+            u.old !== ZERO_OID &&
+            u.changed?.truncated === false
+              ? { changed: u.changed.paths }
+              : {}),
+          },
         );
     if (applied.some((u) => fanout.quiet.has(u.name) && RefsSql.keeps(u)))
       ReplicationOps.recordTagsReplaced(context, context.entity, now);

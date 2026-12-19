@@ -89,9 +89,13 @@ async function postSession(
   return AccountOps.json(started, started.again ? 200 : 202);
 }
 
-/** DELETE /session: end the agent's session, and only that: the agent isn't suspended. */
-async function deleteSession(access: Account.ContextAccess): Promise<Response> {
-  await SessionOps.endSession(access, Date.now());
+/** DELETE /session: end the agent's session, and only that: the agent isn't suspended. With ?remoteControl=off, that too. */
+async function deleteSession(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const off = new URL(request.url).searchParams.get("remoteControl") === "off";
+  await SessionOps.endSession(access, Date.now(), off);
   return new Response(null, { status: 204 });
 }
 
@@ -320,6 +324,23 @@ async function postMod(
   return Response.json(await SessionOps.startByMod(access, body, Date.now()));
 }
 
+/** POST /session/assign: an assignment's start, answered as {key, session, why}. */
+async function postAssign(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isAssignStartMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "An assign-start message",
+    });
+  return Response.json(
+    await SessionOps.startByAssign(access, body, Date.now()),
+  );
+}
+
 /** POST /session/wake-check. */
 async function postWakeCheck(
   access: Account.ContextAccess,
@@ -378,6 +399,7 @@ export {
   getToken,
   postCovered,
   postHeard,
+  postAssign,
   postMod,
   postDisk,
   postMachineState,

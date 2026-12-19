@@ -13,6 +13,7 @@ import {
   skipOf,
 } from "../client-url.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as IssuesImportLinksSql from "./issues-import-links-sql.ts";
 import type * as Issues from "./issues.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -182,12 +183,33 @@ async function importIssue(
   access: CollabAccess,
   repoId: number,
   path: string,
-): Promise<{ readonly issue: Issues.Val; readonly status: 200 | 201 | 202 }> {
+): Promise<{
+  readonly issue: Issues.Val;
+  readonly conflicts: readonly Issues.ImportConflict[];
+  readonly status: 200 | 201 | 202;
+}> {
   const r = await callRepo(access, repoId, "POST", "/issues/import", {
     path,
   });
   const status = r.status === 201 ? 201 : r.status === 202 ? 202 : 200;
-  return { issue: await r.json<Issues.Val>(), status };
+  return {
+    ...(await r.json<{
+      issue: Issues.Val;
+      conflicts: readonly Issues.ImportConflict[];
+    }>()),
+    status,
+  };
+}
+
+/** `POST /issues/import/links`: a page of paths to issue files made references (a repository admin). */
+async function linkImported(
+  access: CollabAccess,
+  repoId: number,
+  from: unknown,
+): Promise<IssuesImportLinksSql.Links> {
+  return (
+    await callRepo(access, repoId, "POST", "/issues/import/links", from)
+  ).json<IssuesImportLinksSql.Links>();
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
@@ -866,6 +888,18 @@ async function react(
   };
 }
 
+/** `POST /issues/:number/picked-up`: 👀 as the agent auth's claim acts for, whose owner is `ownerId`. */
+async function pickedUp(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  ownerId: number,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", issuePath(number) + "/picked-up", {
+    ownerId,
+  });
+}
+
 /** `DELETE …/reactions/:content`: the caller's own. */
 async function unreact(
   access: CollabAccess,
@@ -1134,6 +1168,7 @@ export {
   editIssue as edit,
   promoteItem as promote,
   importIssue,
+  linkImported,
   lockIssue as lock,
   labelIssue as label,
   unlabelIssue as unlabel,
@@ -1169,6 +1204,7 @@ export {
   deleteComment,
   listReactions,
   react,
+  pickedUp,
   unreact,
   listLabels,
   pickLabels,

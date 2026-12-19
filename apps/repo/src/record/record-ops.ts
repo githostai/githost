@@ -27,6 +27,7 @@ import type {
 } from "@githost/engine/contract";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_NAMED, mentionsOf } from "@githost/lib/mentions";
 import * as NotifyState from "../notify/notify-state.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -690,22 +691,6 @@ function put(
 
 // ---- who a diff tells (R2) ----
 
-/** @names a text mentions, GitHub's way: not inside a word, an email or code. At most MAX_NAMED. */
-const MENTION =
-  /(?<![\w@/.`])@([a-z0-9][a-z0-9-]{0,38}(?:\/[a-z0-9][a-z0-9._-]{0,38})?)(?![\w-])/gi;
-const MAX_NAMED = 50;
-
-function mentionsOf(text: string): string[] {
-  const prose = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
-  const out = new Set<string>();
-  for (const m of prose.matchAll(MENTION)) {
-    const name = m[1];
-    if (name !== undefined) out.add(name.toLowerCase());
-    if (out.size >= MAX_NAMED) break;
-  }
-  return [...out];
-}
-
 /** A front matter's assignees: a list or a string of names, `@` optional. */
 function assigneesOf(front: Record_.Front | undefined): string[] {
   const v = front?.["assignees"] ?? front?.["assignee"];
@@ -1092,7 +1077,7 @@ function tellsOf(
     readonly tell: Map<number, Inbox.Reason>;
     readonly reach: Map<number, Issues.ReachChoice>;
     readonly own: Map<number, NotifyState.Change>;
-    /** Told only by hooks' comments, which wait (IssuesReach.WAITS), so far. */
+    /** Told only by mods' comments, which wait (IssuesReach.waitsFor), so far. */
     readonly waiting: Set<number>;
     comments: number;
     change: NotifyState.Change;
@@ -1172,7 +1157,7 @@ function tellsOf(
         ? null
         : credit(f.changed_by).accountId;
     const entry = entryOf(subject, actor);
-    // A hook's comment waits for each agent's next pause, until something else is told with it.
+    // A mod's comment waits for each agent's next pause, until something else is told with it.
     const waits =
       f.kind === "comment" &&
       IssuesReach.waitsFor(RecordSql.selectCommentReach(sql, f.path));
@@ -1276,8 +1261,10 @@ function tellsOf(
       // A comment githost wrote: how each agent it mentions hears it, as judged then.
       for (const [id, c] of IssuesReach.choicesOf(
         RecordSql.selectCommentReach(sql, f.path),
-      ))
+      )) {
+        entry.waiting.delete(id);
         entry.reach.set(id, c);
+      }
     } else if (was.body !== f.body && entry.rewrote.length < WROTE_MAX) {
       entry.rewrote.push({
         id: RecordSql.commentId(sql, f.path),
@@ -2519,6 +2506,7 @@ export {
   changesNoCode,
   issueKeysOf,
   assigneesOf,
+  mentionsOf,
   frontOf,
   quietPaths,
   put,

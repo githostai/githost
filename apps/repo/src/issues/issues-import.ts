@@ -10,9 +10,10 @@
 // - Each comment file becomes a comment, at the time the commit that added it was made.
 // - Each change the record's history keeps to the state, labels or assignees becomes that event.
 // - Each part is credited by the commit it came from. A real account is credited only when the
-//   commit's verified pusher (provenance) is the account its author email names, which a history
-//   push of others' commits never is. Otherwise the part is ghost's (account 0), and the identity
-//   the commit names is kept beside it. Every part's commit, identity and credit are in
+//   commit's verified pusher (provenance) is the account its author email names, or when it names
+//   one of the owner's agents and the owner's own side pushed it: the owner, a person who owns the
+//   organization, or another of its agents. Otherwise the part is ghost's (account 0), and the
+//   identity the commit names is kept beside it. Every part's commit, identity and credit are in
 //   issue_import_credits, and the issue's import in issue_imports.
 // - Nothing is announced: no subscription, notification, webhook or feed entry. An assignee is
 //   history, as the file named them, and nobody is asked to act.
@@ -22,7 +23,8 @@
 // number (tested). That such a merge isn't announced as a new issue file is not tested: if one ever
 // is, the fix is in the record's events path, not here.
 //
-// Idempotent by number: importing a file already imported answers the issue and writes nothing.
+// Idempotent by number: importing a file already imported brings in what the file gained since
+// (`update`), and answers the issue.
 // Only a repository admin may import. Bounds: can() 1, then for a file not yet imported its history
 // (1 engine read) and its comment folder's (1, when it has comments), its text when it was added
 // (1), and the people its front matter names (≤ 2): 6 subrequests. A file whose history and
@@ -39,10 +41,13 @@ import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as RecordOps from "../record/record-ops.ts";
 import * as RecordPeople from "../record/record-people.ts";
 import * as RecordSql from "../record/record-sql.ts";
+import * as RecordText from "../record/record-text.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as DirectoryPort from "../repo/directory-port.ts";
 import { recorded } from "../repo/acting.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as IssueLinks from "./issue-links.ts";
 import * as IssuesImportSql from "./issues-import-sql.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -104,6 +109,40 @@ interface Read {
   readonly text: string;
 }
 
+/** Rewrites followed to a commit's original: a rebase of a rebase, and one more. */
+const MAX_ORIGINS = 3;
+
+/**
+ * The push that brought each commit's words, by its id. A rebase merge's commits are recorded under
+ * whoever merged, and keep their author lines: each is followed to the original, so merging a
+ * stranger's commit never vouches for the name on it. One whose original githost never saw pushed
+ * here, as a fork's, has no push. One statement, and one more for each level of rewrite.
+ */
+function broughtBy(
+  sql: Repo.Context["sql"],
+  shas: readonly string[],
+): ReadonlyMap<string, ProvenanceSql.CommitPush> {
+  const rows = new Map(ProvenanceSql.selectCommitPushes(sql, shas));
+  for (let i = 0; i < MAX_ORIGINS; i++) {
+    const more = [...rows.values()].flatMap((r) =>
+      r.origin === null || rows.has(r.origin) ? [] : [r.origin],
+    );
+    if (more.length === 0) break;
+    for (const [oid, row] of ProvenanceSql.selectCommitPushes(sql, more))
+      rows.set(oid, row);
+  }
+  return new Map(
+    shas.flatMap((sha) => {
+      let row = rows.get(sha);
+      for (let i = 0; i < MAX_ORIGINS && row !== undefined; i++) {
+        if (row.origin === null) break;
+        row = rows.get(row.origin);
+      }
+      return row === undefined || row.origin !== null ? [] : [[sha, row]];
+    }),
+  );
+}
+
 /**
  * Credit each commit: a real account only where its verified pusher is the account its author email
  * names by id. One read of commit_pushes for them all.
@@ -114,7 +153,7 @@ function creditor(
   mapping: Mapping | undefined,
   placeholders: Placeholders,
 ): (sha: string | null, fallback: string) => Credited {
-  const pushes = ProvenanceSql.selectCommitPushes(sql, [...commits.keys()]);
+  const pushes = broughtBy(sql, [...commits.keys()]);
   return (sha, fallback) => {
     const c = sha === null ? undefined : commits.get(sha);
     if (c === undefined)
@@ -167,7 +206,27 @@ function creditor(
     const ownPush =
       push !== undefined &&
       (push.agentId === placeholders.ownerId ||
-        push.ownerId === placeholders.ownerId);
+        push.ownerId === placeholders.ownerId ||
+        (push.agentId !== null && placeholders.owners.has(push.agentId)));
+    // What one of the owner's agents wrote is that agent's, whoever of the owner's pushed it: its own
+    // noreply address, by id and login, or its name at agents.invalid, on a commit the owner, an owner of the organization or
+    // another of its agents pushed.
+    const agent = ownAgentOf(c, placeholders.host);
+    const its =
+      agent !== undefined && placeholders.agents.get(agent.login) === agent.id
+        ? agent.id
+        : name !== undefined
+          ? placeholders.named.get(name)
+          : undefined;
+    if (its !== undefined && push !== undefined && ownPush)
+      return {
+        actor: { accountId: its, ownerId: placeholders.ownerId },
+        credit: "push",
+        source,
+        sha: c.oid,
+        at: c.author.at,
+        mappedIn: null,
+      };
     const placeholder =
       name === undefined ||
       push === undefined ||
@@ -198,11 +257,102 @@ function creditor(
 /** A legacy agent's address, `<name>@agents.invalid`: its bare name. */
 const AGENT_NAME = /^([a-z0-9][a-z0-9-]{0,38})@agents\.invalid$/;
 
-/** The owner's imported identities the commits name, and the push time a commit must precede. */
+/** The agent a commit's noreply address on this deployment names: its id and its login (`owner/name`). */
+function ownAgentOf(
+  c: CodeEngineCommit,
+  host: string,
+): { readonly id: Repo.AccountId; readonly login: string } | undefined {
+  const m = NOREPLY_KEY.exec(c.author.email.trim().toLowerCase());
+  return m?.[2] === undefined || m[3] !== host || !m[2].includes(".")
+    ? undefined
+    : { id: Number(m[1]), login: m[2].replace(".", "/") };
+}
+
+/** The owner's imported identities and agents the commits name, and the push time a commit must precede. */
 interface Placeholders {
   readonly ownerId: Repo.AccountId;
   readonly to: ReadonlyMap<string, Repo.AccountId>;
   readonly before: number;
+  /** This deployment's noreply host. */
+  readonly host: string;
+  /** The owner's agents the commits' authors name, by login. */
+  readonly agents: ReadonlyMap<string, Repo.AccountId>;
+  /** The owner's agents a legacy address names, where the name is no placeholder's, by bare name. */
+  readonly named: ReadonlyMap<string, Repo.AccountId>;
+  /** The people among the commits' pushers who own the organization that owns the repository. */
+  readonly owners: ReadonlySet<Repo.AccountId>;
+}
+
+/** The most people asked of, whether they own the organization: pushers of one file's commits. */
+const MAX_PUSHERS = 3;
+
+/**
+ * The owner's agents that commits someone else pushed name as author, and which of the people who
+ * pushed them own the organization. `names` are the legacy names no placeholder has. At most two
+ * directory reads and MAX_PUSHERS ownership reads, none when every commit was pushed by its author.
+ */
+async function ownAgents(
+  context: Repo.Context,
+  commits: readonly CodeEngineCommit[],
+  names: readonly string[],
+): Promise<Pick<Placeholders, "host" | "agents" | "named" | "owners">> {
+  const { ownerId } = context.entity;
+  const host = noreplyHost(context.env.PUBLIC_ORIGIN);
+  const pushes = broughtBy(
+    context.sql,
+    commits.map((c) => c.oid),
+  );
+  const logins = new Set<string>();
+  const people = new Set<Repo.AccountId>();
+  for (const c of commits) {
+    const push = pushes.get(c.oid);
+    if (push === undefined || push.agentId === null) continue;
+    const agent = ownAgentOf(c, host);
+    const legacy = AGENT_NAME.test(c.author.email.trim().toLowerCase());
+    if (agent === undefined && !legacy) continue;
+    if (agent?.id === push.agentId) continue;
+    if (agent !== undefined) logins.add(agent.login);
+    if (push.ownerId === null && push.agentId !== ownerId)
+      people.add(push.agentId);
+  }
+  // A legacy address has only the agent's name: the owner's login makes it whole.
+  const home =
+    names.length === 0
+      ? undefined
+      : (await context.ports.directory.logins([ownerId]))
+          .get(ownerId)
+          ?.toLowerCase();
+  if (home !== undefined) for (const n of names) logins.add(home + "/" + n);
+  if (logins.size > DirectoryPort.MAX_OWNER_NAMES)
+    fail(413, "too-large", "more agents wrote it than one read can name");
+  const found =
+    logins.size === 0
+      ? undefined
+      : await context.ports.directory.codeOwners(ownerId, [...logins]);
+  const owner = found?.owner?.login.toLowerCase();
+  const owns = await Promise.all(
+    [...people]
+      .slice(0, MAX_PUSHERS)
+      .map(async (id) =>
+        (await context.ports.tenant.owns(ownerId, id)) ? [id] : [],
+      ),
+  );
+  const agents = new Map(
+    [...(found?.ids ?? [])].filter(
+      ([login]) => owner !== undefined && login.startsWith(owner + "/"),
+    ),
+  );
+  return {
+    host,
+    agents,
+    named: new Map(
+      names.flatMap((n) => {
+        const id = agents.get((owner ?? "") + "/" + n);
+        return id === undefined ? [] : [[n, id] as const];
+      }),
+    ),
+    owners: new Set(owns.flat()),
+  };
 }
 
 /**
@@ -213,13 +363,14 @@ interface Placeholders {
  */
 async function placeholdersOf(
   context: Repo.Context,
-  commits: Iterable<CodeEngineCommit>,
+  of: Iterable<CodeEngineCommit>,
   before: number,
 ): Promise<Placeholders> {
   const { ownerId } = context.entity;
+  const commits = [...of];
   const names = [
     ...new Set(
-      [...commits].flatMap((c) => {
+      commits.flatMap((c) => {
         const n = AGENT_NAME.exec(c.author.email.trim().toLowerCase())?.[1];
         return n === undefined ? [] : [n];
       }),
@@ -237,7 +388,16 @@ async function placeholdersOf(
     names.length === 0
       ? new Map<string, Repo.AccountId>()
       : await context.ports.directory.placeholders(ownerId, names);
-  return { ownerId, to, before };
+  return {
+    ownerId,
+    to,
+    before,
+    ...(await ownAgents(
+      context,
+      commits,
+      names.filter((n) => !to.has(n)),
+    )),
+  };
 }
 
 /**
@@ -264,9 +424,8 @@ function tipOf(context: Repo.Context, branch: string | null): string {
 
 /**
  * The owner's identity mapping at the default branch's tip, verified, or none when there's no file
- * (resolver step 2: rev-auth, 2026-12-16). Its last commit must be a person's own, by its verified
- * pusher whose noreply id its author email names, and that person must be the repository's owner or
- * an owner of the organization that is, as it stands. A file that fails that, or names what isn't the
+ * (resolver step 2). Its last commit must have been pushed by a person, as githost saw it, and that
+ * person must be the repository's owner or an owner of the organization that is, as it stands. A file that fails that, or names what isn't the
  * owner's agent, refuses the import (409): an import is final, so a mapping is never half taken. The
  * history 1, the text 1, ownership 1, the names 1: 4 subrequests, none without a file.
  */
@@ -289,19 +448,12 @@ async function mappingOf(
   if (last === undefined) return undefined;
   const refuse = (why: string): never =>
     fail(409, "conflict", MAPPING_PATH + " at " + last.oid + " " + why);
-  const push = ProvenanceSql.selectCommitPushes(sql, [last.oid]).get(last.oid);
-  const id = NOREPLY_ID.exec(last.author.email.trim())?.[1];
-  if (
-    push === undefined ||
-    push.agentId === null ||
-    push.ownerId !== null ||
-    id === undefined ||
-    push.agentId !== Number(id)
-  )
-    return refuse("isn't a person's own commit, pushed by them");
+  const push = broughtBy(sql, [last.oid]).get(last.oid);
+  if (push === undefined || push.agentId === null || push.ownerId !== null)
+    return refuse("wasn't pushed by a person");
   const by = push.agentId;
   if (by !== entity.ownerId && !(await ports.tenant.owns(entity.ownerId, by)))
-    return refuse("was committed by someone who doesn't own this repository");
+    return refuse("was pushed by someone who doesn't own this repository");
   const b = await ports.engine.code<CodeActions["blobs"]["answer"]>(
     await codeGrant(context, null),
     "blobs",
@@ -469,6 +621,15 @@ function bodyOf(text: string, title: string): string {
   ).trim();
 }
 
+/** A file's title as its own text gives it: front matter's `title`, else its first heading; null for neither. */
+function titleIn(text: string): string | null {
+  const { front, body } = RecordText.frontMatter(text);
+  const named = front["title"];
+  return typeof named === "string" && named !== ""
+    ? named
+    : (/^\s*#\s+(.+?)\s*$/m.exec(body)?.[1] ?? null);
+}
+
 /** The engine's part: the file's and its comments' commits, and the file's text when it was added. */
 async function readFile(
   context: Repo.Context,
@@ -532,10 +693,19 @@ async function importIssue(
   // Imported already: walk its next commit, or answer it as it is when the walk is done.
   const walk = IssuesImportSql.selectWalk(sql, path);
   if (walk !== undefined) {
-    const outcome = walk.done
-      ? await again(access, path, walk, now)
-      : await step(access, path, walk, now);
-    return { issue: IssuesOps.mustIssue(access, walk.number), outcome };
+    const since = walk.done ? await update(access, path, walk, now) : undefined;
+    const { outcome, conflicts = [] } =
+      since ??
+      (walk.done
+        ? { outcome: await again(access, path, walk, now) }
+        : await step(access, path, walk, now));
+    if (outcome === "done" || outcome === "recredited")
+      settle(access, path, walk.number, now);
+    return {
+      issue: IssuesOps.mustIssue(access, walk.number),
+      outcome,
+      ...(conflicts.length === 0 ? {} : { conflicts }),
+    };
   }
   const row = RecordSql.selectListed(sql, path);
   // The record's own reading of the path: the default branch, or the project's own branch it reads
@@ -649,14 +819,7 @@ async function importIssue(
 
     // Labels, as the file names them now; a name the repository lacks is made, as opening makes it.
     for (const name of list(front["labels"])) {
-      const label =
-        IssuesSql.selectLabelByName(sql, context.entity.repoId, name) ??
-        IssuesSql.insertLabel(
-          sql,
-          context.entity.repoId,
-          { name, color: "ededed", description: null },
-          now,
-        );
+      const label = labelOf(context, name, now);
       IssuesSql.insertIssueLabel(sql, number, label.labelId);
     }
     for (const name of RecordOps.assigneesOf(front)) {
@@ -748,7 +911,88 @@ async function importIssue(
 /** What an import call did: made the issue, walked one more commit of its file, or found it done. */
 interface Imported {
   readonly issue: Issues.Val;
-  readonly outcome: "made" | "walked" | "done" | "recredited";
+  readonly outcome: "made" | "walked" | "done" | "recredited" | "updated";
+  /** What the file and the issue both changed since the import: the issue's stands. */
+  readonly conflicts?: readonly Issues.ImportConflict[] | undefined;
+}
+
+/**
+ * The issue's body as the file's `text` left it, under the file's title or the issue's; undefined
+ * when the issue says something else, so someone edited it there.
+ */
+function leftBy(
+  context: Repo.Context,
+  path: string,
+  issue: { readonly title: string; readonly body: string },
+  text: string,
+  peeled: readonly string[],
+): string | undefined {
+  const stands = linked(context, path, issue.body.trim());
+  return [titleIn(text) ?? issue.title, issue.title]
+    .map((t) => without(peeled, bodyOf(text, t)))
+    .find((body) => linked(context, path, body) === stands);
+}
+
+/** `body` without the blocks others added to it, which are their comments. */
+const without = (peeled: readonly string[], body: string): string =>
+  peeled.reduce(
+    (b, block) =>
+      b
+        .replace(block, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim(),
+    body,
+  );
+
+/**
+ * The text's links to issue files, as references to the issues they became: `path` is the text's own
+ * file, or a file beside a comment's. A comment file's path is its issue's number.
+ */
+function linked(context: Repo.Context, path: string, text: string): string {
+  const { sql } = context;
+  // Its own repository goes unnamed: only its own files are looked up.
+  return IssueLinks.linkIssues(text, { repo: "", path }, (repo, to) => {
+    if (repo !== "") return undefined;
+    const issue =
+      IssuesImportSql.selectPathNumber(sql, to) ??
+      IssuesImportSql.selectPathNumber(sql, to.replace(/\/[^/]*$/, ".md"));
+    return issue?.number;
+  });
+}
+
+/**
+ * An imported issue whose walk is done, settled: the links to issue files in its body and comments
+ * become references, the words as they were kept as a version, and the owner's lists and search have
+ * the issue as it stands. Nothing looks newer for it and nobody is told. No subrequest; nothing but
+ * the index entry is written where the text has no such link.
+ */
+function settle(
+  access: Repo.ContextAccess,
+  path: string,
+  number: number,
+  now: number,
+): void {
+  const { context } = access;
+  const { sql } = context;
+  AuditActs.byCaller(access, { now }, () => {
+    const body = IssuesSql.selectRow(sql, number)?.body ?? "";
+    const is = linked(context, path, body);
+    if (is !== body) {
+      const thing = "issue/" + String(number) + "/body";
+      IssuesOps.keep(access, null, thing, body, "links", now);
+      IssuesImportSql.updateBody(sql, number, is, 0);
+    }
+    // A comment's links are written from its own folder, or from its issue's file.
+    const folder = path.replace(/\.md$/, "/comment.md");
+    for (const c of IssuesImportSql.selectLinking(sql, number)) {
+      const said = linked(context, path, linked(context, folder, c.body));
+      if (said === c.body) continue;
+      const thing = "comment/" + String(c.id);
+      IssuesOps.keep(access, null, thing, c.body, "links", now);
+      IssuesImportSql.updateCommentBody(sql, c.id, said);
+    }
+    ReplicationOps.recordReview(context, number, now);
+  });
 }
 
 /** Someone credited by a commit, as the versions table names who made a change; no act of theirs here. */
@@ -767,14 +1011,18 @@ const actingAs = (actor: Repo.Actor): Issues.Acting =>
  * that commit. Someone else's text added after the body as it stood becomes their comment, at that
  * commit's time, and later bodies leave the block out. Someone else's rewrite is a version credited
  * to them (or ghost), never folded silently into the opener's words. The walk ends at the file's
- * tip: the body is where it ends.
+ * tip: the body is where it ends. A body someone edited on the issue since the last step stands: the
+ * walk ends there, with a conflict. One text read more than the above, of the commit it stood at.
  */
 async function step(
   access: Repo.ContextAccess,
   path: string,
   walk: IssuesImportSql.Walk,
   now: number,
-): Promise<"walked" | "done"> {
+): Promise<{
+  readonly outcome: "walked" | "done" | "updated";
+  readonly conflicts?: readonly Issues.ImportConflict[];
+}> {
   const { context } = access;
   const { sql } = context;
   const issue = IssuesSql.selectRow(sql, walk.number);
@@ -816,26 +1064,44 @@ async function step(
         walk.peeled,
       ),
     );
-    return "done";
+    return { outcome: "done" };
   }
-  const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
-    await codeGrant(context, null),
-    "blobs",
-    { commit: next.oid, paths: [path] },
-  );
+  const grant = await codeGrant(context, null);
+  const textAt = (commit: string) =>
+    context.ports.engine.code<CodeActions["blobs"]["answer"]>(grant, "blobs", {
+      commit,
+      paths: [path],
+    });
+  const stood = oldestFirst[at];
+  const [r, b] = await Promise.all([
+    textAt(next.oid),
+    stood === undefined ? undefined : textAt(stood.oid),
+  ]);
   if (!r.ok) return fail(503, "unavailable", "engine: " + r.message);
+  if (b?.ok === false) return fail(503, "unavailable", "engine: " + b.message);
+  const before = b?.value.files[0]?.text ?? null;
   const text = r.value.files[0]?.text;
-  let body =
-    text === undefined || text === null ? null : bodyOf(text, issue.title);
-  for (const block of walk.peeled)
-    if (body !== null)
-      body = body
-        .replace(block, "")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim();
+  const body =
+    text === undefined || text === null
+      ? null
+      : without(walk.peeled, bodyOf(text, titleIn(text) ?? issue.title));
   return AuditActs.byCaller(access, { now }, () => {
-    const prior = IssuesSql.selectRow(sql, walk.number)?.body ?? "";
+    const held = IssuesSql.selectRow(sql, walk.number) ?? issue;
+    const prior = held.body;
     const peeled = [...walk.peeled];
+    if (
+      before !== null &&
+      body !== prior &&
+      leftBy(context, path, held, before, peeled) === undefined
+    ) {
+      const last = oldestFirst.at(-1) ?? next;
+      const conflicts: Issues.ImportConflict[] = [
+        { field: "body", sha: last.oid },
+      ];
+      IssuesImportSql.updateWalk(sql, walk.number, last.oid, true, peeled);
+      audit(access, walk.number, "updated", last.oid, mapping, [], conflicts);
+      return { outcome: "updated" as const, conflicts };
+    }
     if (body !== null && body !== prior) {
       const by = creditor(
         sql,
@@ -893,9 +1159,293 @@ async function step(
       }
     }
     IssuesImportSql.updateWalk(sql, walk.number, next.oid, false, peeled);
-    return "walked";
+    return { outcome: "walked" as const };
   });
 }
+
+/**
+ * What a file imported already gained since, brought into its issue (the last pass, before the files
+ * go): comment files added since as comments, its front matter's changes as their events, and its text
+ * walked on from where the import left it, a commit a call. The issue is the one people have used
+ * since, so it stands: a field both changed differently is a conflict, answered and never
+ * overwritten, and a label or an assignee the file added or took off is all that moves of those.
+ * Undefined when the file has nothing new. Tells nobody, as the import.
+ *
+ * The commit the import stood at is found in the file's history by its id, or where a history push
+ * changed it by its author and time. Bounds: can() 1, the histories ≤ 3, the text 1, the mapping ≤ 4,
+ * the authors ≤ 2 and MAX_PUSHERS, the people ≤ 2.
+ */
+async function update(
+  access: Repo.ContextAccess,
+  path: string,
+  walk: IssuesImportSql.Walk,
+  now: number,
+): Promise<
+  | {
+      readonly outcome: "updated" | "walked";
+      readonly conflicts: readonly Issues.ImportConflict[];
+    }
+  | undefined
+> {
+  const { context } = access;
+  const { sql } = context;
+  const row = RecordSql.selectListed(sql, path);
+  if (row === undefined || row.kind !== "issue" || walk.walked === null)
+    return undefined;
+  const tip = tipOf(context, row.branch);
+  if (tip === walk.tip) return undefined;
+  const own = await historyOf(context, tip, path);
+  let at = own.findIndex((c) => c.oid === walk.walked);
+  if (at < 0 && walk.tip !== null) {
+    const was = (await historyOf(context, walk.tip, path)).find(
+      (c) => c.oid === walk.walked,
+    );
+    const same =
+      was === undefined
+        ? null
+        : found(
+            new Map(own.map((c) => [c.oid, c])),
+            null,
+            was.author.name,
+            was.author.at,
+          );
+    at = own.findIndex((c) => c.oid === same);
+  }
+  const base = own[at];
+  const last = own[0];
+  if (base === undefined || last === undefined)
+    return fail(
+      409,
+      "conflict",
+      path + "'s history no longer has where its import stood",
+    );
+  const comments = RecordSql.selectComments(sql, path, MAX_IMPORT_COMMENTS + 1);
+  if (comments.length > MAX_IMPORT_COMMENTS)
+    fail(
+      413,
+      "too-large",
+      path + " has more than " + String(MAX_IMPORT_COMMENTS) + " comments",
+    );
+  const fresh = newComments(sql, walk.number, comments);
+  if (at === 0 && fresh.length === 0) {
+    IssuesImportSql.updateTip(sql, walk.number, base.oid, tip);
+    return undefined;
+  }
+  const folder =
+    fresh.length === 0
+      ? []
+      : await historyOf(context, tip, path.replace(/\.md$/, ""));
+  const commits = new Map([...own, ...folder].map((c) => [c.oid, c]));
+  const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
+    await codeGrant(context, null),
+    "blobs",
+    { commit: base.oid, paths: [path] },
+  );
+  if (!r.ok) return fail(503, "unavailable", "engine: " + r.message);
+  const before = r.value.files[0]?.text ?? "";
+  const was = RecordText.frontMatter(before).front;
+  const is = RecordSql.frontOf(row.front);
+  const mapping = await mappingOf(access, tipOf(context, null));
+  const placeholders = await placeholdersOf(context, commits.values(), now);
+  const people = await RecordPeople.people(
+    context,
+    [],
+    [...RecordOps.assigneesOf(was), ...RecordOps.assigneesOf(is)],
+  );
+  const keys = RecordOps.issueKeysOf(
+    sql,
+    row.project,
+    RecordOps.issuesFolderOf(sql),
+  );
+  return AuditActs.byCaller(access, { now }, () => {
+    const number = walk.number;
+    // Read again inside: another call may have brought it in while this one read the engine.
+    if (IssuesImportSql.selectWalk(sql, path)?.tip !== walk.tip)
+      return { outcome: "updated" as const, conflicts: [] };
+    const issue = IssuesOps.mustIssue(access, number);
+    const credit = creditor(sql, commits, mapping, placeholders);
+    const credited: Credited[] = [];
+    const kept = (part: string, c: Credited): void => {
+      IssuesImportSql.insertCredit(sql, part, number, c);
+      credited.push(c);
+    };
+    const conflicts: Issues.ImportConflict[] = [];
+    // The front matter's net change, by the last commit to touch the file.
+    const by = credit(last.oid, "");
+    const when = last.author.at;
+    const events: Issues.EventData[] = [];
+
+    const closedIn = (front: typeof is): boolean =>
+      list(front[keys.state.key])[0] === keys.state.closed;
+    const closes = closedIn(is);
+    const turned =
+      closes !== closedIn(was) && closes !== (issue.state === "closed");
+    // Closed or reopened on the issue since: that stands.
+    if (turned && IssuesImportSql.turnedSince(sql, number))
+      conflicts.push({ field: "state", sha: last.oid });
+    else if (turned) {
+      IssuesSql.update(sql, {
+        number,
+        state: closes ? "closed" : "open",
+        stateReason: closes ? "completed" : "reopened",
+        closedAt: closes ? when : null,
+        closedBy: closes ? by.actor : null,
+        updatedAt: when,
+      });
+      events.push(
+        closes
+          ? {
+              event: "closed",
+              stateReason: "completed",
+              commitOid: last.oid,
+              pull: null,
+            }
+          : { event: "reopened" },
+      );
+    }
+
+    const titled = titleIn(before) ?? issue.title;
+    if (row.title !== titled && row.title !== issue.title) {
+      if (issue.title === titled) {
+        IssuesSql.update(sql, {
+          number,
+          title: row.title,
+          updatedAt: when,
+        });
+        events.push({ event: "renamed", from: titled, to: row.title });
+      } else conflicts.push({ field: "title", sha: last.oid });
+    }
+
+    const labelsWere = list(was["labels"]);
+    const labelsAre = list(is["labels"]);
+    const held = new Set(issue.labels.map((l) => l.name.toLowerCase()));
+    for (const name of labelsAre.filter((l) => !labelsWere.includes(l))) {
+      if (held.has(name.toLowerCase())) continue;
+      const label = labelOf(context, name, now);
+      IssuesSql.insertIssueLabel(sql, number, label.labelId);
+      events.push({ event: "labeled", label: { name, color: label.color } });
+    }
+    for (const name of labelsWere.filter((l) => !labelsAre.includes(l))) {
+      const label = issue.labels.find(
+        (l) => l.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (label === undefined) continue;
+      IssuesSql.deleteIssueLabel(sql, number, label.labelId);
+      events.push({ event: "unlabeled", label: { name, color: label.color } });
+    }
+
+    const idsOf = (front: typeof is): Set<Repo.AccountId> =>
+      new Set(
+        RecordOps.assigneesOf(front).flatMap((n) => people.account(n) ?? []),
+      );
+    const [assignedWere, assignedAre] = [idsOf(was), idsOf(is)];
+    for (const id of assignedAre)
+      if (!assignedWere.has(id) && !issue.assignees.includes(id)) {
+        IssuesImportSql.insertAssignee(sql, number, id);
+        events.push({ event: "assigned", assignee: id });
+      }
+    for (const id of assignedWere)
+      if (!assignedAre.has(id) && issue.assignees.includes(id)) {
+        IssuesSql.deleteAssignee(sql, number, id);
+        events.push({ event: "unassigned", assignee: id });
+      }
+
+    if (list(was[keys.parent])[0] !== list(is[keys.parent])[0]) {
+      const parent =
+        row.parent === null
+          ? undefined
+          : IssuesImportSql.selectPathNumber(sql, row.parent)?.number;
+      if (parent !== undefined && issue.parent === null)
+        IssuesSql.setParent(
+          sql,
+          number,
+          parent,
+          IssuesImportSql.nextSubPosition(sql, parent),
+        );
+      else if (parent !== (issue.parent ?? undefined))
+        conflicts.push({ field: "parent", sha: last.oid });
+    }
+
+    for (const data of events) {
+      const id = IssuesSql.insertEvent(
+        sql,
+        number,
+        by.credit !== "ghost" ? by.actor : null,
+        data,
+        when,
+      );
+      kept("event/" + String(id), by);
+    }
+    for (const c of fresh) {
+      const author = credit(...commentCommit(commits, c));
+      const id = IssuesImportSql.insertComment(
+        sql,
+        number,
+        author.actor,
+        author.credit !== "ghost" ? "contributor" : "none",
+        c.body,
+        c.added_at ?? when,
+      );
+      kept("comment/" + String(id), author);
+    }
+
+    // The text walks on only from the text the import left: one edited on the issue since stands.
+    const asImported = leftBy(context, path, issue, before, walk.peeled);
+    const walks = at > 0 && asImported !== undefined;
+    if (at > 0 && asImported === undefined)
+      conflicts.push({ field: "body", sha: last.oid });
+    // The walk compares the file's own words: its links are references again once it's done.
+    if (walks && asImported !== issue.body)
+      IssuesImportSql.updateBody(sql, number, asImported, 0);
+    IssuesImportSql.updateTip(sql, number, walks ? base.oid : last.oid, tip);
+    if (walks)
+      IssuesImportSql.updateWalk(sql, number, base.oid, false, walk.peeled);
+    audit(access, number, "updated", last.oid, mapping, credited, conflicts);
+    return {
+      outcome: walks ? ("walked" as const) : ("updated" as const),
+      conflicts,
+    };
+  });
+}
+
+/** The comment files of an imported issue it has no comment from: told by each one's author and time. */
+function newComments(
+  sql: Repo.Context["sql"],
+  number: number,
+  comments: readonly RecordSql.ListedRow[],
+): RecordSql.ListedRow[] {
+  const key = (at: number | null, name: string): string =>
+    String(at ?? 0) + " " + name;
+  const had = new Map<string, number>();
+  for (const c of IssuesImportSql.selectStoredCredits(sql, number)) {
+    if (!c.part.startsWith("comment/")) continue;
+    const k = key(c.at, nameIn(c.source));
+    had.set(k, (had.get(k) ?? 0) + 1);
+  }
+  return comments.filter((c) => {
+    const k = key(c.added_at, whoOf(c.added_by));
+    const n = had.get(k) ?? 0;
+    if (n > 0) had.set(k, n - 1);
+    return n === 0;
+  });
+}
+
+/** The name in an identity as a commit wrote it (`name <email>`), or the whole of one with no email. */
+const nameIn = (source: string): string => source.replace(/ <[^<>]*>$/, "");
+
+/** The repository's label `name`, made when it has none. */
+const labelOf = (
+  context: Repo.Context,
+  name: string,
+  now: number,
+): Issues.LabelVal =>
+  IssuesSql.selectLabelByName(context.sql, context.entity.repoId, name) ??
+  IssuesSql.insertLabel(
+    context.sql,
+    context.entity.repoId,
+    { name, color: "ededed", description: null },
+    now,
+  );
 
 /**
  * An import done, credited again by the same rules from the same pinned commit (product-head,
@@ -967,6 +1517,9 @@ async function again(
         someone === held
       )
         continue;
+      // A part someone is credited with never becomes nobody's: a commit whose id changed, or whose
+      // push was recorded again, is no reason to doubt it.
+      if (held !== null && is.credit === "ghost") continue;
       IssuesImportSql.recredit(sql, walk.number, was.part, is.actor, is);
       changes.push({ part: was.part, before: was, after: is });
     }
@@ -1021,10 +1574,11 @@ async function again(
 function audit(
   access: Repo.ContextAccess,
   number: number,
-  step: "made" | "walked",
+  step: "made" | "walked" | "updated",
   sha: string,
   mapping: Mapping | undefined,
   credited: readonly Credited[],
+  conflicts: readonly Issues.ImportConflict[] = [],
 ): void {
   const count = (k: IssuesImportSql.Credit) =>
     credited.filter((c) => c.credit === k).length;
@@ -1046,6 +1600,9 @@ function audit(
         placeholder: count("placeholder"),
         ghost: count("ghost"),
       },
+      ...(conflicts.length === 0
+        ? {}
+        : { conflicts: conflicts.map((c) => c.field) }),
     },
   });
 }

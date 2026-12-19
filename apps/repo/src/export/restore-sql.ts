@@ -468,6 +468,33 @@ function* stagedRows(
   }
 }
 
+/** The ids AUTOINCREMENT gives in `table` climb past `seq`, and never back. */
+function climbPast(sql: SqlStorage, table: string, seq: number): void {
+  sql.exec(
+    "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?",
+    seq,
+    table,
+  );
+  sql.exec(
+    "INSERT INTO sqlite_sequence (name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)",
+    table,
+    seq,
+    table,
+  );
+}
+
+/** The last id AUTOINCREMENT gave in `table`; 0: none yet. */
+function lastId(sql: SqlStorage, table: string): number {
+  return (
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM sqlite_sequence WHERE name = ?",
+        table,
+      )
+      .toArray()[0]?.seq ?? 0
+  );
+}
+
 /**
  * Put the staged rows into `tables`, by column name, and the counters of their ids: the caller's
  * transaction. Returns how many. Throws for a table that doesn't exist at the migrations applied.
@@ -495,17 +522,7 @@ function putRows(sql: SqlStorage, tables: readonly string[]): number {
       const seq = vals[cols.indexOf("seq")];
       if (typeof name !== "string" || typeof seq !== "number") continue;
       // A counter only climbs: past the export's ids, and past any this repository used already.
-      sql.exec(
-        "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?",
-        seq,
-        name,
-      );
-      sql.exec(
-        "INSERT INTO sqlite_sequence (name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)",
-        name,
-        seq,
-        name,
-      );
+      climbPast(sql, name, seq);
       continue;
     }
     const known = have.get(r.tbl);
@@ -548,11 +565,12 @@ function commit(
     rebuilt.add(a);
   }
   for (const a of changers(list, owner, rebuilt)) rebuilt.add(a);
-  // What stays this repository's: its identity, and its events' numbering.
+  // What stays this repository's: its identity, and its events' and hook runs' numbering.
   const [identity] = sql
     .exec<Record<string, SqlStorageValue>>("SELECT * FROM repo")
     .toArray();
   const lastEvent = EventsSql.nextSeq(sql) - 1;
+  const lastRun = lastId(sql, "push_hook_runs");
   // The rebuilt aspects' tables, newest first (a table made later may name an earlier one).
   for (const t of [...owner.keys()].reverse())
     if (rebuilt.has(owner.get(t) ?? ""))
@@ -594,14 +612,10 @@ function commit(
     );
   }
   // Event numbers climb past any this repository recorded already.
-  sql.exec(
-    "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'repo_events'",
-    lastEvent,
-  );
-  sql.exec(
-    "INSERT INTO sqlite_sequence (name, seq) SELECT 'repo_events', ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'repo_events')",
-    lastEvent,
-  );
+  climbPast(sql, "repo_events", lastEvent);
+  // So do hook runs': auth keeps what a run's start was answered by its id, so one given twice would
+  // be taken for the first, and start no one.
+  climbPast(sql, "push_hook_runs", lastRun);
   // The restored events were never this repository's to send: its fan-out starts past them.
   sql.exec(
     "INSERT INTO stream_fanout (id, done) SELECT 1, COALESCE(MAX(seq), 0) * ? + ? - 1 FROM repo_events WHERE true " +

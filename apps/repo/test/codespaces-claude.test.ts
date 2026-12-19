@@ -1,8 +1,8 @@
 // Claude's two paths in an account's keys object (codespaces-claude-ops.ts), in the Workers runtime: the owner's
 // runtime credential (CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY), and the lease on a person's
 // REMOTE_CONTROL_CREDENTIALS_JSON: given once per (boot, version), one holder, reseeded once to the holder when the
-// person sets it anew, written back only by the holder and only while the version holds, gone when deleted, and the
-// one-time carry that never overrides the person's own. Only api's claim reaches them. Every value is made up.
+// person sets it anew, written back only by the holder and only while the version holds, and gone when deleted. Only
+// api's claim reaches them. Every value is made up.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { openBox } from "@githost/lib/sealed-box";
@@ -319,27 +319,36 @@ describe("the login's lease", () => {
     });
   });
 
-  it("carries the old store's login once, at its generation and with its holder, never over the person's own", async () => {
+  it("tells auth which agent holds it while the lease runs, and nobody else", async () => {
     const p = await person();
-    const carry = (box: string) =>
-      claude<CodespacesClaude.LoginCarried>(p.name, "/login/carry", {
-        box,
-        expiresAt: 5_000,
-        generation: 7,
-        by: p.id,
-        holder: { boot: BOOT_1, agentId: AGENT, until: Date.now() + 60_000 },
+    const claim = (id: number) =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose: "codespaces-claude", for: id },
       });
-    expect((await carry("b1.carried")).body).toEqual({ carried: true });
-    // The holder renews at its old generation and keeps it.
-    expect((await hold(p.name, 7)).body).toMatchObject({ kind: "held" });
-    // Its boot was given generation 7: never again.
-    expect((await ask(p.name, BOOT_1)).body).toEqual({ kind: "refused" });
-    expect((await carry("b1.again")).body).toEqual({ carried: false });
-    // The person sets their own: the holder is reseeded at 8.
-    await p.set(LOGIN, "theirs");
-    expect((await hold(p.name, 7)).body).toMatchObject({
-      kind: "reseeded",
-      generation: 8,
+    const holder = async (token: string) =>
+      await call<CodespacesClaude.LoginHolding>(
+        p.name,
+        token,
+        "POST",
+        "/claude/login/holder",
+        {},
+      );
+    const mine = async () => (await holder(await claim(p.id))).body;
+    expect(await mine()).toEqual({ kept: false, holder: null });
+    await p.set(LOGIN, "made-up");
+    expect(await mine()).toEqual({ kept: true, holder: null });
+    const given = (await ask(p.name, BOOT_1)).body;
+    if (given.kind !== "given") throw new Error(given.kind);
+    expect(await mine()).toEqual({
+      kept: true,
+      holder: { agentId: AGENT, until: given.until },
     });
+    // Taken from the agent: nobody holds it.
+    await claude(p.name, "/login/refuse", { agentId: AGENT });
+    expect(await mine()).toEqual({ kept: true, holder: null });
+    expect([401, 403]).toContain((await holder(await claim(fresh()))).status);
+    expect([401, 403]).toContain((await holder(await api())).status);
   });
 });

@@ -31,6 +31,15 @@ async function stopSession(
   await Client.callAccount(access, ref, "DELETE", "/session", null);
 }
 
+/** `DELETE /session?remoteControl=off`: stop it, and its next start isn't under Remote Control either. */
+async function takeLoginBack(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  const path = "/session?remoteControl=off";
+  await Client.callAccount(access, ref, "DELETE", path, null);
+}
+
 /** `PUT /stop`: stop the agent, with a session or without; answers once its home Tenant has it. */
 async function stopAgent(
   access: Client.AccountAccess,
@@ -326,6 +335,22 @@ async function startByMod(
     {
       json: body,
     },
+  );
+  return response.json<Session.ModStart>();
+}
+
+/** `POST /session/assign`: an assignment's start of the agent (auth `assign-start`). */
+async function startByAssign(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.AssignStartMessage,
+): Promise<Session.ModStart> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/assign",
+    { json: body },
   );
   return response.json<Session.ModStart>();
 }
@@ -700,6 +725,7 @@ export {
   liftStop,
   stopAgent,
   stopSession,
+  takeLoginBack,
   setSessionGoal,
   setSessionRole,
   wakeSession,
@@ -718,6 +744,7 @@ export {
   runnerMachine,
   runnerRemoved,
   sessionMoved,
+  startByAssign,
   startByMod,
   wakeCheck,
   covered,

@@ -197,15 +197,18 @@ export default async function repo(t: GhCtx) {
   await check(
     "gh repo create <org>/<name>: in an organization its owner made",
     async () => {
-      const made = await fetch(BASE + "/api/orgs", {
+      const made = await fetch(BASE + "/api/v3/admin/organizations", {
         method: "POST",
         headers: {
           authorization: `Bearer ${owner.token}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ login: org, baseRole: "read" }),
+        body: JSON.stringify({ login: org }),
       });
-      expect(made.ok, `POST /api/orgs: ${made.status} ${await made.text()}`);
+      expect(
+        made.ok,
+        `POST /api/v3/admin/organizations: ${made.status} ${await made.text()}`,
+      );
       await me.gh(["repo", "create", inOrg, "--private", "-d", "in the org"]);
       const j = await json<{ full_name: string; private: boolean }>(me, [
         "api",

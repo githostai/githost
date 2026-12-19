@@ -329,7 +329,7 @@ try {
       };
       step(
         "githostd's records of what failed",
-        copied("/home/agent/.githostd/records.jsonl")
+        copied("/home/agent/.githostd/records.jsonl") // paths-ok: the container's own home
           .split("\n")
           .filter((l) => /fail|not_cloned|No such|Error/i.test(l))
           .join("\n"),

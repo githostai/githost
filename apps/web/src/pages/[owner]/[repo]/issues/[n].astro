@@ -15,6 +15,7 @@ import Who from "../../../../components/Who.astro";
 import Comment from "../../../../components/collab/Comment.astro";
 import Blocked from "../../../../components/collab/Blocked.astro";
 import Composer from "../../../../components/collab/Composer.astro";
+import ImportedRow from "../../../../components/collab/ImportedRow.astro";
 import EventRow from "../../../../components/collab/EventRow.astro";
 import IssueState from "../../../../components/collab/IssueState.astro";
 import NextBand from "../../../../components/collab/NextBand.astro";
@@ -39,6 +40,7 @@ import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
 import { commitPath, issuePath, newIssuePath, plural, pullPath, repoParam, repoPath } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
+import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
 import { flash, load } from "../../../../lib/page";
 import { issueFilePath } from "../../../../lib/record";
@@ -162,6 +164,13 @@ const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE
   issueEntries(run.filter(isCommented), run.filter((e): e is IssueEvent => !isCommented(e) && !isReviewed(e))),
 );
 const editing = Astro.url.searchParams.get("edit") === "1" && can.can_edit.ok;
+// Each unticked checklist line in the description offers to become an issue of its own, to whoever may
+// edit it (promote's rule). A sub-issue takes triage: its author without it gets an issue the line names.
+const convert = can.can_label.ok ? "Convert to sub-issue" : "Convert to issue";
+const bodyHtml =
+  can.can_edit.ok && issue.body_html !== undefined
+    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}">${convert}</button></form>`)
+    : issue.body_html;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
@@ -236,8 +245,9 @@ const open = issue.state === "open";
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={issue.body_html} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} imported={issue.imported_from === undefined ? undefined : { from: issue.imported_from, commits: commitPath(name, "") }} />
+          <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} imported={issue.imported_from === undefined ? undefined : { from: issue.imported_from, commits: commitPath(name, "") }} />
           <ol class="conv-list" data-more-list="timeline">
+            {issue.imported_from?.path && <ImportedRow repo={name} path={issue.imported_from.path} sha={issue.imported_from.sha} />}
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
@@ -277,4 +287,23 @@ const open = issue.state === "open";
   .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; color: var(--fg-muted); }
   .issue-facts > span:first-child { color: var(--fg-default); }
   @media (min-width: 64rem) { .issue-facts { display: none; } }
+  /* Convert to sub-issue. Where there's a fine pointer it follows its checklist line, shown on hover or
+     focus; on touch it's always there, on a row of its own under the line, its words where the
+     line's wrapped text starts. */
+  .conv :global(.convert-b) { font-size: var(--text-sm); color: var(--fg-muted); }
+  .conv :global(form.convert) { display: block; }
+  .conv :global(form.convert .convert-b) { padding-inline: 0; }
+  /* With a fine pointer in a window of 40rem and more, it follows its line's text, out of the flow,
+     so showing it moves nothing: the form is a zero-width box right after the text, and the button
+     hangs from it over padding the line keeps for it. In a narrower window that room would cost the
+     text too much, so it's a row of its own there, always shown, as on touch. */
+  @media (hover: hover) and (pointer: fine) and (width >= 40rem) {
+    .conv :global(li:has(> form.convert)) { padding-inline-end: 11rem; }
+    .conv :global(li > form.convert) { display: inline-block; position: relative; inline-size: 0; block-size: 1lh; vertical-align: top; }
+    /* The gap is margin, not padding, so the focus ring keeps clear of the last word; the button is
+       one line tall with its ring inside it, so the ring keeps clear of the line above too. */
+    .conv :global(li > form.convert .convert-b) { position: absolute; inset-inline-start: 0; margin-inline-start: var(--space-2); top: 50%; translate: 0 -50%; white-space: nowrap; padding-inline: var(--space-1); min-height: 1lh; --focus-offset: -2px; }
+    .conv :global(li:not(:hover):not(:focus-within) > form.convert) { opacity: 0; }
+    .conv :global(li:not(:hover):not(:focus-within) > form.convert .convert-b) { pointer-events: none; }
+  }
 </style>

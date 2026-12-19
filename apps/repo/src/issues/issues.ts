@@ -108,6 +108,12 @@ interface IssueActingFacts {
   /** The caller's relation, kept on what they write. */
   readonly relation: IssueAuthorRelation;
   /**
+   * The caller's credential could start an agent by hand (auth's requireFullCredential): a person's
+   * signed-in session or full-access token, or an agent's own session. Absent for a fine-grained
+   * token, a CI job, a connector, and wherever no can() answered (a ref write's author).
+   */
+  readonly full?: true | undefined;
+  /**
    * can()'s `paths`: the caller's path limits, which the path rule holds an issue's writes to
    * (project-items-gate.ts). Absent where no can() answered: no limit.
    */
@@ -164,6 +170,13 @@ interface IssueImportedFrom {
   readonly identity: string;
   readonly credit: "push" | "mapped" | "placeholder" | "ghost";
   readonly mappedIn: string | null;
+}
+
+/** A field an issue's file and the issue each changed since its import, differently: the issue's stands. */
+interface IssueImportConflict {
+  readonly field: "state" | "title" | "body" | "parent";
+  /** The file's commit that changed it. */
+  readonly sha: string;
 }
 
 interface IssueVal extends IssueDef, Repo.Versioned {
@@ -1102,6 +1115,7 @@ export type {
   IssueDef as Def,
   IssueFile as File,
   IssueImportedFrom as ImportedFrom,
+  IssueImportConflict as ImportConflict,
   IssueVal as Val,
   IssueSubIssues as SubIssues,
   IssueDependencyCounts as DependencyCounts,
