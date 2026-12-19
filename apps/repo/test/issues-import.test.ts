@@ -1347,7 +1347,7 @@ describe("issues import", () => {
     const now = T0 + 3 * HOUR;
     const later =
       "---\nstate: todo\ntitle: Fix it soon\nlabels: [api, web]\n---\n\n" +
-      "What's wrong, and why. See [the other](other.md).\n";
+      "What's wrong, and why.\n\nSee [the other](other.md).\n";
     for (const edited of [false, true])
       await withCollab(async (plain) => {
         const before = withEngine(plain, []);
@@ -1386,7 +1386,7 @@ describe("issues import", () => {
             PATH,
             "issue",
             { state: "todo", title: "Fix it soon", labels: ["api", "web"] },
-            "What's wrong, and why. See [the other](other.md).",
+            "What's wrong, and why.\n\nSee [the other](other.md).",
             added,
           ),
           title: "Fix it soon",
@@ -1409,12 +1409,11 @@ describe("issues import", () => {
         });
 
         const first = await call(after, now);
-        expect(first.outcome).toBe(edited ? "updated" : "walked");
+        expect(first.outcome).toBe("updated");
         expect(first.conflicts?.map((c) => c.field)).toEqual(
-          edited ? ["title", "body"] : undefined,
+          edited ? ["title"] : undefined,
         );
-        let last = await call(after, now);
-        while (last.outcome === "walked") last = await call(after, now);
+        const last = await call(after, now);
         expect(last.outcome).toBe("done");
 
         const ref = "#" + String(other);
@@ -1422,9 +1421,8 @@ describe("issues import", () => {
           number,
           state: "open",
           title: edited ? "Ours" : "Fix it soon",
-          body: edited
-            ? "Our words."
-            : "What's wrong, and why. See the other (" + ref + ").",
+          // Its words are never replaced: what the file gained is its writer's comment.
+          body: edited ? "Our words." : "What's wrong, and why.",
         });
         expect(last.issue.labels.map((l) => l.name).toSorted()).toEqual([
           "api",
@@ -1438,6 +1436,11 @@ describe("issues import", () => {
           .toArray();
         expect(comments).toEqual([
           { author: 0, body: "Swept: it's still there.", at: T0 - 2 * HOUR },
+          {
+            author: AGENT,
+            body: "See the other (" + ref + ").",
+            at: T0 + HOUR,
+          },
           { author: AGENT, body: "As " + ref + " says.", at: T0 + 2 * HOUR },
         ]);
 
@@ -1445,7 +1448,7 @@ describe("issues import", () => {
         const was = sql.exec("SELECT * FROM issue_events").toArray();
         expect((await call(after, now)).outcome).toBe("done");
         expect(sql.exec("SELECT * FROM issue_events").toArray()).toEqual(was);
-        expect(issueRowComments(sql, number)).toBe(2);
+        expect(issueRowComments(sql, number)).toBe(3);
       });
   });
 
@@ -1497,14 +1500,108 @@ describe("issues import", () => {
         texts,
       });
       const first = await call(after);
-      expect(first.outcome).toBe("walked");
-      expect(first.conflicts).toEqual([{ field: "state", sha: EDIT }]);
-      sql.exec("UPDATE issues SET body = 'Mine.' WHERE number = ?", number);
-      const second = await call(after);
-      expect(second.conflicts).toEqual([{ field: "body", sha: EDIT }]);
+      expect(first.outcome).toBe("updated");
+      // A rewrite of the file's text is never brought in either.
+      expect(first.conflicts).toEqual([
+        { field: "state", sha: EDIT },
+        { field: "body", sha: EDIT },
+      ]);
       const last = await call(after);
       expect(last.outcome).toBe("done");
-      expect(last.issue).toMatchObject({ state: "closed", body: "Mine." });
+      expect(last.issue).toMatchObject({
+        state: "closed",
+        body: "What's wrong, and why.",
+      });
+    });
+    // While the first import still walks the file's commits, the same.
+    await withCollab(async (plain) => {
+      const access = withEngine(plain, [], {
+        history: [edit, closed, added],
+        texts,
+      });
+      const number = seed(access);
+      const { sql } = plain.context;
+      const call = () =>
+        IssuesImport.importIssue(access, acting(OWNER, "admin"), PATH, now);
+      expect((await call()).outcome).toBe("made");
+      sql.exec("UPDATE issues SET body = 'Mine.' WHERE number = ?", number);
+      const conflicts = [];
+      let next = await call();
+      for (; next.outcome !== "done"; next = await call())
+        conflicts.push(...(next.conflicts ?? []));
+      expect(conflicts).toEqual([{ field: "body", sha: EDIT }]);
+      expect(next.issue.body).toBe("Mine.");
+    });
+  });
+
+  it("finds in git when it closed, who was assigned and who wrote a comment, where the record had none of it", async () => {
+    await withCollab(async (plain) => {
+      const open =
+        "---\nstate: todo\nassignees: [builder]\n---\n\n# Fix it\n\nWhat's wrong, and why.\n";
+      const access = withDirectory(
+        withEngine(plain, [], {
+          history: [closed, added],
+          texts: new Map([
+            [ADD, open],
+            [CLOSE, open.replace("todo", "done")],
+          ]),
+          folder: [note],
+        }),
+        { "acme/sweep": SWEEP },
+      );
+      const number = seed(access);
+      const { sql } = plain.context;
+      sql.exec("DELETE FROM record_history");
+      sql.exec(
+        "UPDATE record_files SET changed_at = NULL, added_sha = NULL, added_at = NULL, added_by = NULL",
+      );
+      const call = () =>
+        IssuesImport.importIssue(access, acting(OWNER, "admin"), PATH, T0);
+      const made = await call();
+      expect(made.issue.closedAt).toBe(made.issue.createdAt);
+      const comment = () =>
+        sql
+          .exec<{ id: number; author: number; body: string; at: number }>(
+            "SELECT comment_id AS id, author_id AS author, body, created_at AS at FROM issue_comments WHERE number = ?",
+            number,
+          )
+          .one();
+      const was = comment();
+      expect(was).toMatchObject({ author: 0, at: made.issue.createdAt });
+      // Tidied here since: its words stay.
+      sql.exec(
+        "UPDATE issue_comments SET body = 'Swept: it is still there.' WHERE number = ?",
+        number,
+      );
+      let last = await call();
+      while (last.outcome !== "done") last = await call();
+      expect(last.issue).toMatchObject({
+        state: "closed",
+        closedAt: closed.author.at,
+        closedBy: { accountId: AGENT },
+        updatedAt: made.issue.updatedAt,
+      });
+      expect(comment()).toEqual({
+        id: was.id,
+        author: SWEEP,
+        body: "Swept: it is still there.",
+        at: note.author.at,
+      });
+      const events = () =>
+        sql
+          .exec<{ event: string; actor: number; at: number }>(
+            "SELECT event, actor_id AS actor, at FROM issue_events WHERE number = ? ORDER BY at",
+            number,
+          )
+          .toArray();
+      const closing = {
+        event: "closed",
+        actor: AGENT,
+        at: closed.author.at,
+      };
+      expect(events().filter((e) => e.event === "closed")).toEqual([closing]);
+      expect((await call()).outcome).toBe("done");
+      expect(events().filter((e) => e.event === "closed")).toEqual([closing]);
     });
   });
 

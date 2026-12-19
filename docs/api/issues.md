@@ -548,18 +548,25 @@ Once the walk is done, a link to another issue file, or its path in plain text, 
 and comments becomes that issue's number (`the plan (#12)`). The prior text is kept as a version.
 The old path still finds the issue in search, and its page names the file first in its timeline.
 
-A file that changed after its issue was imported can be imported again, to bring in what it gained:
-comment files added since become comments, changes to its state, title, labels, assignees and parent
-become their events, and its text is walked on. It answers 202 while there is more to bring in. The
-issue stands wherever people changed it too: a state, a title, a body or a parent that both changed is left
-as the issue has it, and the answer lists it in `import_conflicts`, `{field, sha}` each.
+A file that changed after its issue was imported can be imported again, to add what the issue lacks:
+
+- A comment file added since becomes a comment. So does text added to the file, as its writer's.
+- A change since to the state, title, labels, assignees or parent becomes its event.
+- Where the import found no history of the file, its closing, reopening, labels and assignments come
+  from the commits that made them, and so do the closing time and who closed it. A comment the import
+  found no commit for gets its author and its date.
+
+It only adds. The words on an issue are never replaced, and what people changed there stands: where
+the file changed its state, title or parent differently, or its text was rewritten, the answer
+lists it in `import_conflicts`, `{field, sha}` each. It answers 202 when it added something, and 200
+when there's nothing more.
 
 An import announces nothing: no notification, subscription, webhook or feed entry. A file whose
 history and comments together pass 100 commits is refused (413), never cut short.
 
 An import is final. Once imported, the path is never numbered again, so the file can be deleted when every issue is in.
 
-Calling it again on a path whose walk is done and whose file hasn't changed credits the import again: each imported part is
+Calling it again when there's nothing more to add credits the import again: each imported part is
 credited by the same rules, from the same pinned commit, with the identity mapping as it stands now.
 Only who each part is credited to can change: its author or actor, and its `imported_from`, and a
 part an account is credited with never becomes nobody's. Numbers,
