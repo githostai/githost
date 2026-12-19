@@ -96,6 +96,10 @@ import * as WatchesSql from "./watches/watches-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 
+/** How long a watch that answers once counts as waiting, as an unanswered mention does (tenant/waiting). */
+const WAITS_MS = 24 * 3600_000;
+/** The newest such watches looked at. */
+const MAX_WAITS = 5;
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
   ...QueueSql.migrations,
@@ -1019,6 +1023,15 @@ class InboxDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const sql = context.sql;
     switch (key) {
+      case "GET /watches/waiting": {
+        const now = context.ports.now();
+        const answer: Inbox.WatchesWaiting = {
+          waiting: WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS).some(
+            (repoId) => reaches(scope, repoId),
+          ),
+        };
+        return json(answer);
+      }
       case "GET /watches": {
         const limit = limitParam(url, PAGE);
         const raw = url.searchParams.get("cursor");
