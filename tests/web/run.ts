@@ -418,10 +418,14 @@ function browser(session = "", also = "") {
       };
     },
     /** A raw body posted as a page's script sends one, such as a file the upload page streams ahead of its commit. */
-    async send(path: string, body: Uint8Array): Promise<Page> {
+    async send(
+      path: string,
+      body?: Uint8Array,
+      method = "POST",
+    ): Promise<Page> {
       const res = await fetch(BASE + path, {
-        method: "POST",
-        body: new Uint8Array(body).buffer,
+        method,
+        ...(body === undefined ? {} : { body: new Uint8Array(body).buffer }),
         headers: {
           origin: BASE,
           "cf-connecting-ip": address,
@@ -430,7 +434,7 @@ function browser(session = "", also = "") {
         },
         redirect: "manual",
       });
-      budget.record("POST", path, res, cookie);
+      budget.record(method, path, res, cookie);
       store(res);
       return {
         status: res.status,
@@ -6460,6 +6464,132 @@ jobs:
           r.html.includes("Late notes."),
         `gone: ${r.status} ${r.location}`,
       );
+    },
+  );
+
+  await check(
+    "Release files: attached from the form in parts, replaced and removed as it's saved, and downloaded as they were sent",
+    async () => {
+      const R = "/acceptance/atlas/releases";
+      const typed = {
+        tag: "v9.1.0",
+        target: "main",
+        name: "With files",
+        body: "",
+        latest: "on",
+      };
+      const held = (html: string) =>
+        Object.fromEntries(
+          [...html.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map(
+            ([, k, v]) => [k ?? "", v ?? ""],
+          ),
+        ) as Record<string, string>;
+      // As the script saves it: a draft, its editor opened again.
+      let r = await b.post(`${R}/new`, { ...typed, do: "draft", then: "edit" });
+      expect(
+        r.status === 303 &&
+          (r.location ?? "").includes("/releases/edit/v9.1.0"),
+        `saved ahead: ${r.status} ${r.location}`,
+      );
+      const edit = `${R}/edit/v9.1.0`;
+      const { id = "" } = held((await b.get(edit)).html);
+      expect(id !== "", "the editor names no release");
+      const begin = (name: string, bytes: number) =>
+        b.send(
+          `${R}/assets?${new URLSearchParams({ release: id, name, type: "application/zip", bytes: String(bytes) }).toString()}`,
+        );
+      const attach = async (name: string, data: Uint8Array) => {
+        const begun = await begin(name, data.length);
+        expect(begun.status === 200, `begin: ${begun.status} ${begun.html}`);
+        const asset = JSON.parse(begun.html) as {
+          id: number;
+          partSize: number;
+        };
+        expect(asset.partSize >= data.length, `parts of ${asset.partSize}`);
+        const at = `${R}/assets/${asset.id}`;
+        const part = await b.send(`${at}?part=1`, data, "PUT");
+        expect(part.status === 200, `part: ${part.status} ${part.html}`);
+        const end = await b.send(
+          at,
+          new TextEncoder().encode(
+            JSON.stringify({ parts: [JSON.parse(part.html) as unknown] }),
+          ),
+        );
+        expect(end.status === 200, `complete: ${end.status} ${end.html}`);
+        return asset.id;
+      };
+      const data = new Uint8Array(300_000).map((_, i) => i % 251);
+      const first = await attach("atlas.zip", data);
+      const taken = await begin("atlas.zip", 5);
+      expect(
+        taken.status === 422 && taken.html.includes("already on the release"),
+        `taken: ${taken.status} ${taken.html}`,
+      );
+      // Given up partway, its name is free again.
+      const dropped = JSON.parse((await begin("half.zip", 5)).html) as {
+        id: number;
+      };
+      const off = await b.send(
+        `${R}/assets/${dropped.id}`,
+        undefined,
+        "DELETE",
+      );
+      expect(off.status === 200, `delete: ${off.status} ${off.html}`);
+      const stranger = await browser().send(
+        `${R}/assets?release=${id}&name=x&bytes=1`,
+      );
+      expect(
+        stranger.status === 303 &&
+          (stranger.location ?? "").startsWith("/signin"),
+        `signed out: ${stranger.status} ${stranger.location}`,
+      );
+
+      let page = await b.get(edit);
+      expect(
+        page.html.includes('data-name="atlas.zip"') &&
+          !page.html.includes('data-name="half.zip"'),
+        "the editor doesn't list what's there",
+      );
+      // Refused, the form keeps the box ticked, and the file.
+      r = await b.post(edit, {
+        ...held(page.html),
+        ...typed,
+        tag: "v 9",
+        remove: String(first),
+        do: "draft",
+      });
+      expect(
+        r.status === 200 &&
+          new RegExp(`value="${first}"[^>]* checked`).test(r.html),
+        `refused: ${r.status} ${r.location}`,
+      );
+      // Replaced: the old one goes with the save, and its name is free for the new.
+      r = await b.post(edit, {
+        ...held(page.html),
+        ...typed,
+        remove: String(first),
+        do: "draft",
+        then: "edit",
+      });
+      expect(r.status === 303, `removed: ${r.status}`);
+      const second = data.slice(1);
+      await attach("atlas.zip", second);
+      page = await b.get(edit);
+      r = await b.post(edit, { ...held(page.html), ...typed, do: "publish" });
+      expect(
+        said(r, "done") === "v9.1.0 is published.",
+        `publish: ${r.status} ${r.location}`,
+      );
+      const got = await fetch(`${BASE}${R}/download/v9.1.0/atlas.zip`, {
+        headers: { authorization: asBuilder },
+      });
+      const back = new Uint8Array(await got.arrayBuffer());
+      expect(
+        got.status === 200 && Buffer.compare(back, second) === 0,
+        `the download: ${got.status}, ${back.length} bytes`,
+      );
+      r = await b.post(`${R}/tag/v9.1.0`, { action: "delete", id });
+      expect(r.status === 303, `delete the release: ${r.status}`);
     },
   );
 

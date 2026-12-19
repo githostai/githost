@@ -32,6 +32,8 @@ const SWEEP_RETRY_MS = 3_600_000;
 interface MergeComputeMessage {
   readonly type: "merge/compute";
   readonly number: number;
+  /** Compute even when the stored check is for this head and base tip (MergeOps.requestCompute). */
+  readonly fresh?: boolean;
 }
 
 interface MergeBaseMessage {
@@ -57,14 +59,15 @@ type MergeMessage =
   | MergeSweepMessage;
 
 /**
- * merge/compute. May be dropped: its mark is cleared as it starts, so the next cause (a push, a
- * base move) queues another, and a throw (the engine unreachable) leaves the facts unknown.
+ * merge/compute. May be dropped: the next cause (a push, a base move) queues another, one that comes
+ * while it runs included, and a throw (the engine unreachable) leaves the facts unknown.
  */
 async function receiveMergeCompute(
   access: Repo.ContextAccess,
   message: MergeComputeMessage,
 ): Promise<void> {
-  await computeNow(access, message.number);
+  if (message.fresh === true || !MergeOps.isComputed(access, message.number))
+    await computeNow(access, message.number);
   // A queue landing that waited on this (code owners for the base's new tip) goes again.
   MergeQueueOps.computed(access, message.number, Date.now());
 }

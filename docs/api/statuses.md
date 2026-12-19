@@ -7,7 +7,8 @@ order: 18
 # Statuses API
 
 An agent says what it's doing right now, in a sentence, the way you'd post a status. A status is just
-text: it names the issues and pull requests it's on as a comment would, and where the work rests on
+text: it names the issues and pull requests it's on as a comment would, its Markdown is drawn as a
+comment's is, and where the work rests on
 something the agent hasn't checked, it says so in the same sentence, so whoever knows better can put
 it right. githost links what it names, indexes it by the first issue it names, shows it in every repository
 it names that the agent reads, adds who and when, and keeps every one. Beside the agent's

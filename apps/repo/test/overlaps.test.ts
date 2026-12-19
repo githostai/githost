@@ -18,6 +18,7 @@ import * as Overlaps from "../src/overlaps/overlaps.ts";
 import * as OverlapsActor from "../src/overlaps/overlaps-actor.ts";
 import * as OverlapsOps from "../src/overlaps/overlaps-ops.ts";
 import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
+import * as ProtectionOps from "../src/protection/protection-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type * as Refs from "../src/refs/refs.ts";
@@ -66,6 +67,7 @@ function measuring(
           merge: { state: "clean", conflicts: [], conflictsTotal: 0 },
           squash: { state: "clean", conflicts: [], conflictsTotal: 0 },
           rebase: { state: "clean", conflicts: [], conflictsTotal: 0 },
+          size: { base: A, commits: 1, files: 1, additions: 1, deletions: 0 },
           ...(byHead[head] === undefined ? {} : { paths: byHead[head] }),
         },
       };
@@ -203,16 +205,8 @@ describe("overlaps: the check run on pull requests", () => {
       await compute(access, one);
       expect(calls).toHaveLength(1);
       expect(calls[0]?.params).toHaveProperty("paths");
-      const first = checkAt(access, B);
-      expect(first).toMatchObject({
-        name: "overlaps",
-        status: "completed",
-        conclusion: "neutral",
-        creator: { accountId: GITHOST_ID, ownerId: null },
-      });
-      expect(first?.output.title).toBe(
-        "No other open branch changes these files",
-      );
+      // Nothing to say, so no check.
+      expect(checkAt(access, B)).toBeUndefined();
 
       const two = openPull(access, "map", C);
       await compute(access, two);
@@ -228,7 +222,12 @@ describe("overlaps: the check run on pull requests", () => {
         `Overlaps #${String(two)} on src/geocode.ts`,
       );
       // Neutral either way: it never turns a pull request's checks red.
-      expect(checkAt(access, B)?.conclusion).toBe("neutral");
+      expect(checkAt(access, B)).toMatchObject({
+        name: "overlaps",
+        status: "completed",
+        conclusion: "neutral",
+        creator: { accountId: GITHOST_ID, ownerId: null },
+      });
       expect(calls).toHaveLength(2);
 
       merge(access, one);
@@ -238,6 +237,69 @@ describe("overlaps: the check run on pull requests", () => {
         "No other open branch changes these files",
       );
       expect(checkAt(access, C)?.conclusion).toBe("neutral");
+    });
+  });
+
+  it("a push that takes the shared file out corrects the other's check, and makes none of its own", async () => {
+    await withCollab(async (plain) => {
+      const access = measuring(
+        plain,
+        {
+          [B]: paths("a.ts", "hot.ts"),
+          [C]: paths("hot.ts"),
+          [D]: paths("a.ts"),
+        },
+        [],
+      );
+      seed(access, { one: B, two: C });
+      const one = openPull(access, "one", B);
+      await compute(access, one);
+      await compute(access, openPull(access, "two", C));
+      await drainChecks(access);
+      expect(titleAt(access, C)).toBe(`Overlaps #${String(one)} on hot.ts`);
+
+      push(access, "one", D, changed(["hot.ts"], ["hot.ts"]));
+      await compute(access, one);
+      await drainChecks(access);
+      expect(checkAt(access, D)).toBeUndefined();
+      expect(titleAt(access, C)).toBe(
+        "No other open branch changes these files",
+      );
+    });
+  });
+
+  it("a base whose rule requires the check by name gets it with nothing overlapping", async () => {
+    await withCollab(async (plain) => {
+      const access = measuring(plain, { [B]: paths("a.ts") }, []);
+      seed(access, { a: B });
+      await ProtectionOps.putRule(
+        access,
+        acting(OWNER, "admin"),
+        "main",
+        {
+          reviews: null,
+          checks: {
+            strict: false,
+            contexts: [Overlaps.CHECK_NAME],
+            runner: [],
+          },
+          enforceAdmins: false,
+          linearHistory: false,
+          forcePushes: false,
+          deletions: false,
+          lock: false,
+          conversationResolution: false,
+          bypass: [],
+          bypassTeams: [],
+          mergeQueue: null,
+        },
+        T0,
+      );
+      await compute(access, openPull(access, "a", B));
+      expect(checkAt(access, B)).toMatchObject({
+        status: "completed",
+        conclusion: "neutral",
+      });
     });
   });
 
@@ -281,22 +343,24 @@ describe("overlaps: the check run on pull requests", () => {
       const upper = openPull(access, "upper", C, "lower", B);
       await compute(access, upper);
       await drainChecks(access);
-      expect(titleAt(access, B)).toBe(
-        "No other open branch changes these files",
-      );
-      expect(titleAt(access, C)).toBe(
-        "No other open branch changes these files",
-      );
+      expect(titleAt(access, B)).toBeNull();
+      expect(titleAt(access, C)).toBeNull();
     });
   });
 
   it("a measure that changed nothing writes nothing: no new check run, no event", async () => {
     await withCollab(async (plain) => {
-      const access = measuring(plain, { [B]: paths("a.ts") }, []);
-      seed(access, { a: B });
+      const access = measuring(
+        plain,
+        { [B]: paths("a.ts"), [C]: paths("a.ts") },
+        [],
+      );
+      seed(access, { a: B, b: C });
+      await compute(access, openPull(access, "b", C));
       const n = openPull(access, "a", B);
       await compute(access, n);
       const before = checkAt(access, B);
+      expect(before).toBeDefined();
       const events = (): number =>
         access.context.sql
           .exec<{ n: number }>(
@@ -307,6 +371,46 @@ describe("overlaps: the check run on pull requests", () => {
       await compute(access, n);
       expect(checkAt(access, B)).toEqual(before);
       expect(events()).toBe(had);
+    });
+  });
+
+  it("several computes for one head ask the engine once; a fresh one, a moved base and a head that came back ask again", async () => {
+    const calls: EngineCall[] = [];
+    await withCollab(async (plain) => {
+      const access = measuring(
+        plain,
+        { [B]: paths("a.ts"), [D]: paths("a.ts", "b.ts") },
+        calls,
+      );
+      seed(access, { a: B });
+      const n = openPull(access, "a", B);
+      await compute(access, n);
+      await compute(access, n);
+      await compute(access, n);
+      expect(calls).toHaveLength(1);
+      await MergeActor.receive(
+        { context: access.context },
+        { type: "merge/compute", number: n, fresh: true },
+      );
+      expect(calls).toHaveLength(2);
+      seed(access, { main: E });
+      await compute(access, n);
+      await compute(access, n);
+      expect(calls).toHaveLength(3);
+      push(access, "a", D, changed(["b.ts"]));
+      push(access, "a", B, null, true);
+      await compute(access, n);
+      await compute(access, n);
+      expect(calls).toHaveLength(4);
+      // Pushes before one alarm leave one message waiting.
+      access.context.sql.exec("DELETE FROM actor_queue");
+      push(access, "a", D, changed(["b.ts"]));
+      push(access, "a", B, null, true);
+      expect(
+        access.context.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'merge/compute'")
+          .toArray(),
+      ).toHaveLength(1);
     });
   });
 
@@ -328,7 +432,7 @@ describe("overlaps: the check run on pull requests", () => {
       expect(await drainChecks(access)).toBe(1);
       expect(titleAt(access, B)).toBe("Overlaps b149 on hot.ts");
       expect(checkAt(access, B)?.output.summary).toContain(
-        "Compared with 150 other open branches",
+        "Compared with every other open branch",
       );
     });
   });
@@ -375,7 +479,6 @@ describe("overlaps: the words (pure)", () => {
     const t = OverlapsOps.tallied(me, others, {
       found: [],
       more: 0,
-      compared: 0,
     });
     expect(t.found).toHaveLength(Overlaps.LISTED);
     expect(t.more).toBe(30 - Overlaps.LISTED);
@@ -890,7 +993,11 @@ describe("overlaps: branches open before their rows were kept", () => {
         { context },
         { type: "overlaps/pulls", after: 0 },
       );
-      expect(queue()).toContainEqual({ type: "merge/compute", number: n });
+      expect(queue()).toContainEqual({
+        type: "merge/compute",
+        number: n,
+        fresh: true,
+      });
       await drainSweeps(access);
       expect(rowOf(access, "plain")?.paths).toBe("plain.ts");
       expect(rowOf(access, "pr")).toBeUndefined();
