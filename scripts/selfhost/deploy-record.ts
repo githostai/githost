@@ -1,16 +1,16 @@
 // The deploy's own record on the instance (journey 10): what it did with the instance at its end,
-// held or rolled back and why, sent to `POST /api/admin/instance/deploy` with the deploying
+// held or failed and why, sent to `POST /api/admin/instance/deploy` with the deploying
 // agent's token. A site administrator's token is needed; any other gets a 403, and the deploy goes
 // on, saying it wasn't recorded. Recording never fails a deploy: the instance is already what the
 // deploy left it, and the record only says so.
 
 /**
- * What a deploy did. A rollback always says why (the route refuses one without); a hold says nothing.
+ * What a deploy did. A failure always says why (the route refuses one without); a hold says nothing.
  * `version` is the deployed commit: the route takes `[0-9A-Za-z][0-9A-Za-z._-]*`, up to 64 characters.
  */
 export type DeployRecord =
   | { version: string; outcome: "held" }
-  | { version: string; outcome: "rolled_back"; why: string };
+  | { version: string; outcome: "failed"; why: string };
 
 /** The body, cut to what the route keeps: `why` at most 300 characters, null on a hold. */
 export function recordBody(r: DeployRecord): string {
@@ -21,7 +21,7 @@ export function recordBody(r: DeployRecord): string {
       why: null,
     });
   const said = r.why.replace(/\s+/g, " ").trim().slice(0, 300);
-  const why = said !== "" ? said : "Rolled back; the deploy gave no reason.";
+  const why = said !== "" ? said : "Failed; the deploy gave no reason.";
   return JSON.stringify({ version: r.version, outcome: r.outcome, why });
 }
 
