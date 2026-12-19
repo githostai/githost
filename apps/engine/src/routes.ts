@@ -78,16 +78,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "backup")],
     subrequests: 1,
     summary:
-      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs, the last deploy recorded. {version, deployed_at, backup, backup_running, deploy} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
-  },
-  {
-    aspect: "backup",
-    method: "POST",
-    path: "/instance/deploy",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      'A deploy, as the deploying tool records it at its end: {version, outcome: "held" | "failed", why} (lib\'s parseDeploy; why a sentence when it failed, else null), kept by BackupDomain.deployed (1). 201 the record with its at; 400 another shape; 413 past 4 KB.',
+      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs. {version, deployed_at, backup, backup_running} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
   },
   {
     aspect: "plan",

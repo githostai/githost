@@ -90,7 +90,7 @@ export const VERSION_BINDING = "VERSION";
  * The commit a deploy uploaded from, as a plain var on every Worker it deploys. It says the same as
  * VERSION's tag, and outlives it: a version made by setting a secret (`wrangler secret put`, the
  * dashboard) carries the previous version's bindings, plain vars included, but no tag. So a reader of
- * the deployed commit (the backup, /version) takes the tag, then this. The deploy sets it from the
+ * the deployed commit (the backup, /api/instance) takes the tag, then this. The deploy sets it from the
  * environment of `cf build` and `cf deploy` (scripts/selfhost/cf.ts deployArgs), never from what's live.
  */
 export const COMMIT_VAR = "GITHOST_COMMIT";
@@ -132,8 +132,6 @@ export const WORKERS: readonly WorkerSpec[] = [
     www: true,
     // Strangers' pages of public repositories (apps/web/src/lib/stranger-pages.ts).
     cached: ["Pages"],
-    // `/healthz/version`: its own tag, and a Tenant's and a Repo's.
-    version: true,
     binds: [
       edge("auth", ["AccountDomain"]),
       // KeysDomain: a person's and an organization's secrets, on their Settings pages.
@@ -200,7 +198,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     defines: [...REPO_DOMAINS, "NetworkDomain", "KeysDomain"],
     // The visibility beacon (src/repo/beacon.ts).
     cached: ["Beacon"],
-    // Its Tenants and Repos answer `GET /version`.
+    // A Tenant keeps which version refused an event (tenant/ingest/refused-replay-ops.ts).
     version: true,
     binds: [
       edge("hooks"),

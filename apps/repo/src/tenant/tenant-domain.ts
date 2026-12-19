@@ -29,7 +29,6 @@ import {
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { codeVersionOf } from "@githost/lib/code-version";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_MERGED_SKIP, skipParam } from "@githost/lib/page-skip";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -705,9 +704,6 @@ class TenantDomain extends DurableObject<Env> {
     );
     requireAccepted(route, opened);
     const key = route.method + " " + route.path;
-    // Which code answers (serving.ts), before anything is read or migrated.
-    if (key === "GET /version")
-      return json(codeVersionOf(this.env.VERSION, this.env.GITHOST_COMMIT));
     if (key === "POST /") return this.construct(request);
     if (key === "DELETE /") {
       await this.ctx.storage.deleteAlarm();

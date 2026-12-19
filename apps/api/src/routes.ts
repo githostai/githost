@@ -234,16 +234,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running, deploy: {at, version, outcome: held | failed, why} | null}, times in epoch ms; the newest backup that verified, in counts, never names.",
-  },
-  {
-    aspect: "admin",
-    method: "POST",
-    path: "/api/admin/instance/deploy",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{version, outcome: held | failed, why}: a deploy, as the deploying tool records it at its end (why a sentence when it failed, null when it held). After the caller and auth's site-admin (1), the engine's POST /instance/deploy on S(api, backup) for them (1). 201 the record with its at; 400 another shape; 413 past 4 KB.",
+      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running}, times in epoch ms; the newest backup that verified, in counts, never names.",
   },
   {
     aspect: "admin",
