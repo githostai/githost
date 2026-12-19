@@ -680,7 +680,25 @@ interface CredentialLeakedResult {
   readonly unknown: number;
 }
 
+/**
+ * POST /credentials/end-before's body: the kind letter of the credentials to end (`p`, `o`, `a`, `u`
+ * or `r`), those made before `before` (ms), and the words for where, for their holder's notice.
+ */
+interface CredentialEndBeforeBody {
+  readonly kind: string;
+  readonly before: number;
+  readonly where: string;
+}
+
+/** How many ended; `more` when others are left past the page, for the caller to ask again. */
+interface CredentialEndedBefore {
+  readonly ended: number;
+  readonly more?: true;
+}
+
 export type {
+  CredentialEndBeforeBody as EndBeforeBody,
+  CredentialEndedBefore as EndedBefore,
   CredentialBrowserVal as BrowserVal,
   CredentialBrowserCodeBody as BrowserCodeBody,
   CredentialBrowserCode as BrowserCode,
