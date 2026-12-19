@@ -19,10 +19,20 @@
 // read that found it still reads it), and the session's whole transcript, assembled from the old
 // bytes, is let go. The cursor moves past the part, and the next step is queued.
 //
+// Each step also records whose credentials, and of what kind, it found outside the agent's chain
+// (TranscriptRescanHolder): those it ends, and those already written over with `*`, whose kind letter
+// and account the stored bytes keep. At most HOLDERS_PAGE new pairs a step; past them it counts
+// (holdersPast). A rescan started again lets go of the last one's, a page a step, before its first.
+//
 // Nothing is logged of a credential but its account and where it was (answerLeaks); a step logs its
 // account, session and offset only.
 import { HttpError } from "@githost/lib/http-error";
-import { findLeaks, redact } from "@githost/lib/leaked";
+import {
+  findLeaks,
+  findRedacted,
+  redact,
+  type Leak,
+} from "@githost/lib/leaked";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -38,6 +48,12 @@ import * as TranscriptSql from "./transcript-sql.ts";
  * accounts' ends, and the agent's narrowed grant delivered once.
  */
 const RESCAN_COST = 2 + TranscriptLeaks.MAX_REVOKE_NOW + 1;
+
+/** Most holder pairs a step records, and lets go of while a rescan started again clears the last's. */
+const HOLDERS_PAGE = 64;
+
+/** Most holders GET /transcripts/rescan answers: past them, `holders_more`. */
+const MAX_HOLDERS = 1000;
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -110,13 +126,58 @@ function startRescan(
   });
 }
 
-/** GET /transcripts/rescan, at an agent's own object (404 for anyone else's): where its rescan stands, null for none. */
+/**
+ * GET /transcripts/rescan, at an agent's own object (404 for anyone else's): where its rescan stands,
+ * and the holders it found outside the agent's chain (MAX_HOLDERS at most, `holders_more` past them,
+ * or when a step found more than it records); null for none.
+ */
 function rescanState(
   context: Account.Context,
-): Session.TranscriptRescanState | null {
+): Session.TranscriptRescanRead | null {
   if (context.entity.type !== "Bot") throw notFound();
-  const r = TranscriptRescanSql.select(context.sql, context.entity.accountId);
-  return r === undefined ? null : stateOf(r);
+  const accountId = context.entity.accountId;
+  const r = TranscriptRescanSql.select(context.sql, accountId);
+  if (r === undefined) return null;
+  // The last rescan's, not yet let go, aren't this one's.
+  const { holders, more } =
+    r.holdersClear !== 0
+      ? { holders: [], more: false }
+      : TranscriptRescanSql.selectHolders(context.sql, accountId, MAX_HOLDERS);
+  return {
+    ...stateOf(r),
+    holders,
+    holders_more: more || r.holdersPast > 0,
+  };
+}
+
+/**
+ * The (holder, kind) pairs in what a step scanned, outside the agent's chain: the credentials it
+ * found, and those already redacted, past the tail (what lies wholly in it was the last step's). At
+ * most HOLDERS_PAGE, by account and kind, and how many more.
+ */
+function holdersIn(
+  context: Account.Context,
+  joined: Uint8Array,
+  tail: number,
+  found: readonly Leak[],
+): { readonly holders: Transcript.RescanHolder[]; readonly past: number } {
+  const seen = new Map<string, Transcript.RescanHolder>();
+  const shapes = [
+    ...found.map((l) => ({ accountId: l.accountId, kind: l.token.charAt(2) })),
+    ...findRedacted(joined).filter((r) => r.end > tail),
+  ];
+  if (shapes.length === 0) return { holders: [], past: 0 };
+  const chain = TranscriptLeaks.chainOf(context);
+  for (const s of shapes)
+    if (!chain.has(s.accountId))
+      seen.set(String(s.accountId) + s.kind, { id: s.accountId, kind: s.kind });
+  const all = [...seen.values()].sort((a, b) =>
+    a.id !== b.id ? a.id - b.id : a.kind < b.kind ? -1 : 1,
+  );
+  return {
+    holders: all.slice(0, HOLDERS_PAGE),
+    past: Math.max(0, all.length - HOLDERS_PAGE),
+  };
 }
 
 /** Where the step scans: the part, its session, and the tail before the part's byte `from`. */
@@ -169,6 +230,14 @@ async function stepRescan(
   const accountId = context.entity.accountId;
   const r = TranscriptRescanSql.select(sql, accountId);
   if (r === undefined || r.doneAt !== null) return;
+  if (r.holdersClear !== 0) {
+    // The last rescan's holders go first, a page a step, so this one's are its own.
+    context.storage.transactionSync(() => {
+      TranscriptRescanSql.clearHolders(sql, accountId, HOLDERS_PAGE);
+      scheduleStep(context);
+    });
+    return;
+  }
   const place = placeOf(context, r);
   if (place === undefined) {
     context.storage.transactionSync(() => {
@@ -210,14 +279,27 @@ async function stepRescan(
   const found = findLeaks(joined, Number.POSITIVE_INFINITY).leaks.filter(
     (l) => l.end > tail.length,
   );
+  const held = holdersIn(context, joined, tail.length, found);
+  if (held.past > 0)
+    console.log(
+      JSON.stringify({
+        event: "transcript-rescan-holders-past",
+        accountId,
+        session: ref.session,
+        offset: part.start,
+        past: held.past,
+      }),
+    );
   if (found.length === 0) {
     context.storage.transactionSync(() => {
+      TranscriptRescanSql.insertHolders(sql, accountId, held.holders);
       TranscriptRescanSql.advance(sql, accountId, {
         session: ref.session,
         at: end,
         tail: TranscriptLeaks.tailOf(joined),
         redacted: 0,
         ended: 0,
+        holdersPast: held.past,
       });
       scheduleStep(context);
     });
@@ -278,15 +360,25 @@ async function stepRescan(
       }
     }
     TranscriptOps.scheduleAfterChange(context);
+    TranscriptRescanSql.insertHolders(sql, accountId, held.holders);
     TranscriptRescanSql.advance(sql, accountId, {
       session: ref.session,
       at: end,
       tail: TranscriptLeaks.tailOf(redacted),
       redacted: answered.redacted,
       ended: answered.ended,
+      holdersPast: held.past,
     });
     scheduleStep(context);
   });
 }
 
-export { RESCAN_COST, parseRescanBody, rescanState, startRescan, stepRescan };
+export {
+  HOLDERS_PAGE,
+  MAX_HOLDERS,
+  RESCAN_COST,
+  parseRescanBody,
+  rescanState,
+  startRescan,
+  stepRescan,
+};

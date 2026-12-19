@@ -65,8 +65,9 @@ const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
     why: "Queued so a rescan of the stored transcripts runs in the alarm, a part a message, never beside a merge, an assembly or retention, which rewrite or let go of the same parts. Its row's cursor says where it is and moves only with a step's work, so a dropped message loses nothing: the next start (POST /transcripts/rescan, which scripts/rescan-transcripts.ts sends again) queues it again while the row isn't done, and the step goes on from the cursor. Its cost is fixed: the part's R2 get and its redacted put, MAX_REVOKE_NOW other accounts' ends, and the agent's narrowed grant delivered once.",
     cost: TranscriptRescanOps.RESCAN_COST,
     // The row and the part found (3), the agent's chain (4), each own credential's revoke, the swap
-    // with its gone keys, whole and tail, retention's mark, the queued ends and the next step.
-    rows: { read: 60, written: 30 },
+    // with its gone keys, whole and tail, retention's mark, the queued ends and the next step; and
+    // HOLDERS_PAGE (64) holder pairs recorded, or (a step of its own) let go of.
+    rows: { read: 190, written: 95 },
   },
 };
 
