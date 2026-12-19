@@ -2684,12 +2684,11 @@ async function pickRunner(
     throw new HttpError({
       status: 422,
       type: "not-there",
-      message:
-        `${agent.login} runs on ${placeWords(picked.place, picked.name)}: ` +
-        (picked.chosen
-          ? "a person chose that, and an agent can't start it anywhere else"
-          : "only a person can choose githost for it, because that spends its owner's money") +
-        ". Leave the runner out, and it starts there",
+      message: picked.chosen
+        ? `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
+          "can't start it anywhere else. Leave the runner out, and it starts there"
+        : `Nobody has chosen githost for ${agent.login}. Ask whoever it answers to to choose it on its page, ` +
+          "or leave the runner out, and it starts on its owner's computers",
     });
   if (!picked.picked && picked.why === "removed")
     throw new HttpError({

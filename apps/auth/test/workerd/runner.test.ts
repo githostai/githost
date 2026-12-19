@@ -1172,7 +1172,7 @@ describe("pick", () => {
     await world();
     const a = await register("person", "person", "a");
     await standing(a.id, 1000, 0);
-    const lead = 9_100_002;
+    const lead = ACCOUNTS.agent + 9;
     await inAccount("person", (context) => {
       RunnerSql.place(context.sql, {
         accountId: ACCOUNTS.person,
@@ -1399,7 +1399,7 @@ describe("each route's calls, within its row", () => {
       (a) =>
         RunnerOps.pickRunner(
           a,
-          { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner: null },
+          { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner: "githost" },
           Date.now(),
         ),
     );
