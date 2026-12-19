@@ -310,18 +310,6 @@ function shownToken(html: string): string | undefined {
   return m?.[1] ?? m?.[2];
 }
 
-/** A file on an acceptance repository's default branch, read through the contents API, as text. */
-async function blobOf(
-  repo: string,
-  path: string,
-): Promise<{ content: string }> {
-  const file = await api<{ content: string }>(
-    "GET",
-    `/api/v3/repos/acceptance/${repo}/contents/${path}`,
-  );
-  return { content: Buffer.from(file.content, "base64").toString("utf8") };
-}
-
 /** A page the browser client fetched: status, redirect target, cookie it set, body. */
 interface Page {
   status: number;
@@ -4118,9 +4106,6 @@ jobs:
         ["/acceptance/blank/issues", "No open issues"],
         // Projects lists the linked Projects: none yet, and how one is linked.
         ["/acceptance/blank/projects", "No projects linked to this repository"],
-        // The folders' board: with no project yet it says how one starts, or shows its empty
-        // columns; never an error.
-        ["/acceptance/blank/projects/board", "Board"],
       ];
       for (const [path, text] of blanks) {
         const r = await b.get(path);
@@ -6427,7 +6412,7 @@ jobs:
         form(opened(page.html), { "big.bin": new Uint8Array(1 << 21) }),
       );
       expect(
-        r.status === 200 && r.html.includes("more than 1 MiB"),
+        r.status === 200 && r.html.includes("more than 1 MB"),
         `too large: ${r.status} ${r.location}`,
       );
       // Larger than that, as the page's script sends it (#286): the file streamed on its own first,
@@ -6876,7 +6861,8 @@ jobs:
           form.includes("RFC 4180 allows them") &&
           form.includes("Create pull request") &&
           form.includes("Create draft") &&
-          form.includes("1 commit · 1 file"),
+          // Each count is kept whole on its line, in a tag of its own.
+          form.replace(/<[^>]+>/g, "").includes("1 commit · 1 file"),
         `compare's form: ${form.slice(0, 400)}`,
       );
       let v = await audit(cmpPath, c.html);
@@ -7927,7 +7913,7 @@ jobs:
   );
 
   await check(
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
+    "a writer starts a project folder from the Projects tab: one commit, said so; again is refused; an empty repository offers no form",
     async () => {
       await blankRepo();
       const { url: surl } = await api<{ url: string }>(
@@ -7952,51 +7938,51 @@ jobs:
         name: AGENT_LOGIN("builder"),
         token: builder.token,
       });
-      const page = "/acceptance/starts/projects/board";
+      const page = "/acceptance/starts/projects";
       const form = await wb.get(page);
       expect(
-        form.html.includes("Start project"),
-        "no Start project form for a writer",
+        form.html.includes("New project folder"),
+        "no New project folder form for a writer",
       );
       const r = await wb.post(page, {
-        op: "start",
+        op: "folder",
         name: "Field notes",
         parent: "",
       });
       expect(
         r.status === 303 &&
-          (r.location ?? "").includes("made=field-notes%2FSTATUS.md"),
+          (r.location ?? "").includes("field-notes%2FSTATUS.md"),
         `start: ${r.status} ${r.location}`,
       );
       const after = await wb.get(
         new URL(r.location!, BASE).pathname + new URL(r.location!, BASE).search,
       );
       expect(
-        after.html.includes("Started Field notes:") &&
-          after.html.includes("field-notes/STATUS.md") &&
-          !after.html.includes("STATUS.md/STATUS.md"),
-        "the page doesn't say the project was started",
+        after.html.includes("Started Field notes, with field-notes/STATUS.md."),
+        "the page doesn't say the folder was started",
       );
       const v = await audit(page, after.html);
       expect(v.length === 0, v.join("\n    "));
       const again = await wb.post(page, {
-        op: "start",
+        op: "folder",
         name: "Field notes",
         parent: "",
       });
       expect(
         again.status === 200 &&
-          again.html.includes("Not started.") &&
+          shows(
+            again.html.replace(/&#39;|&#x27;/g, "'"),
+            "There's a project folder there already",
+          ) &&
           again.html.includes("path=field-notes%2FSTATUS.md"),
         `again: ${again.status} ${again.location}`,
       );
-      const blank = await wb.get("/acceptance/blank/projects/board");
+      const blank = await wb.get("/acceptance/blank/projects");
       expect(
-        blank.status === 200 && !blank.html.includes("Start project"),
+        blank.status === 200 && !blank.html.includes("New project folder"),
         "an empty repository offers a form that can't work",
       );
-      // An issue in the new project needs no setup: the board's New issue files it as an issue file, and the
-      // project's issues/ folder comes in the same commit.
+      // The folder is listed once the record has read the commit.
       let listed = false;
       for (let i = 0; i < 40 && !listed; i++) {
         listed = (await wb.get(page)).html.includes(
@@ -8005,26 +7991,7 @@ jobs:
         if (!listed) await new Promise((ok) => setTimeout(ok, 250));
       }
       expect(listed, "the started project never listed");
-      const fresh = await wb.get(
-        "/acceptance/starts/issues/new?kind=file&project=field-notes",
-      );
-      expect(
-        fresh.status === 200 && fresh.html.includes("?kind=file"),
-        "the board's New issue doesn't file an issue file in a repository with a project",
-      );
-      const filed = await wb.post("/acceptance/starts/issues/new?kind=file", {
-        title: "Walk the north ridge",
-        project: "field-notes",
-        body: "## Done when\n\n- the ridge is walked",
-      });
-      expect(
-        filed.status === 303 &&
-          (filed.location ?? "").startsWith(
-            "/acceptance/starts/issues/field-notes/issues/",
-          ),
-        `file an issue with no issues folder yet: ${filed.status} ${filed.location}`,
-      );
-      // main taking changes only by pull request: Start project puts it on its own branch and opens
+      // main taking changes only by pull request: a new folder goes on its own branch and opens
       // the pull request, and the writer lands on it, never on a git command.
       await api(
         "PUT",
@@ -8041,7 +8008,7 @@ jobs:
         },
       );
       const proposed = await wb.post(page, {
-        op: "start",
+        op: "folder",
         name: "Coast path",
         parent: "",
       });
@@ -8058,7 +8025,7 @@ jobs:
           pr.html.includes("project/coast-path") &&
           pr.html.includes("Proposed.") &&
           pr.html.includes(
-            "main takes changes by pull request, so Coast path starts here. Merge it to start the project.",
+            "main takes changes by pull request, so Coast path starts here. Merge it to add the folder.",
           ),
         "the pull request page doesn't show the proposed project",
       );
@@ -8239,8 +8206,7 @@ jobs:
         join(rw, "projects", "maps", "notes.md"),
         "# Tile cache notes\n\nWarm the last 4,000 tiles.\n",
       );
-      // A project folder named board: /projects/board was the old board's address, so its board is
-      // …/board/board and its page …/board/overview.
+      // A project folder named board, at its own address like any other.
       mkdirSync(join(rw, "board"), { recursive: true });
       writeFileSync(
         join(rw, "board", "STATUS.md"),
@@ -8293,16 +8259,13 @@ jobs:
       );
       const v = await audit("/acceptance/rec", r.html);
       expect(v.length === 0, v.join("\n    "));
-      const p = await b.get("/acceptance/rec/projects/projects/maps/overview");
+      const p = await b.get("/acceptance/rec/projects/projects/maps");
       expect(
         p.status === 200 &&
           p.html.includes("Prefetch along routes is in review."),
         `the project's page, with its branch's status: ${p.status}`,
       );
-      const pv = await audit(
-        "/acceptance/rec/projects/projects/maps/overview",
-        p.html,
-      );
+      const pv = await audit("/acceptance/rec/projects/projects/maps", p.html);
       expect(pv.length === 0, pv.join("\n    "));
       const missing = await b.get("/acceptance/rec/projects/projects/nowhere");
       expect(
@@ -8360,26 +8323,11 @@ jobs:
         ["/acceptance/rec/record", "/acceptance/rec"],
         [
           "/acceptance/rec/record/projects/maps?x=1",
+          "/acceptance/rec/projects/projects/maps?x=1",
+        ],
+        [
           "/acceptance/rec/projects/projects/maps/overview?x=1",
-        ],
-        [
-          "/acceptance/rec/record/projects/maps/notes.md",
-          "/acceptance/rec/issues/projects/maps/notes.md",
-        ],
-        ["/acceptance/rec/board", "/acceptance/rec/projects/board"],
-        [
-          "/acceptance/rec/board/projects/maps?by=assignees",
-          "/acceptance/rec/projects/projects/maps?by=assignees",
-        ],
-        // The board's old addresses under /projects: a project's board is its own address now, and
-        // every folder's board is /projects/board (the tab lists the linked Projects).
-        [
-          "/acceptance/rec/projects?layout=table",
-          "/acceptance/rec/projects/board?layout=table",
-        ],
-        [
-          "/acceptance/rec/projects/projects/maps/board?lanes=assignee",
-          "/acceptance/rec/projects/projects/maps?lanes=assignee",
+          "/acceptance/rec/projects/projects/maps?x=1",
         ],
       ] as const) {
         const moved = await b.get(from);
@@ -8388,52 +8336,25 @@ jobs:
           `${from}: ${moved.status} ${moved.location} (wanted 301 ${to})`,
         );
       }
-      // Projects lists the linked Projects (none here), with one line to the folders' board, and
-      // the tab is current.
+      // Projects lists the linked Projects (none here), then the folders, and the tab is current.
       const tab = await b.get("/acceptance/rec/projects");
       expect(
         tab.status === 200 &&
           shows(tab.html, "No projects linked to this repository") &&
-          /href="\/acceptance\/rec\/projects\/board"[^>]*>their own board</.test(
-            tab.html,
-          ) &&
+          tab.html.includes('href="/acceptance/rec/projects/projects/maps"') &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Projects</.test(
             tab.html,
           ),
-        `the Projects tab lists linked Projects, with a Folders line: ${tab.status}`,
+        `the Projects tab lists linked Projects, then the folders: ${tab.status}`,
       );
       const tabv = await audit("/acceptance/rec/projects", tab.html);
       expect(tabv.length === 0, tabv.join("\n    "));
-      // Every folder's board: its picker offers each project's board, and the tab is current.
-      const projects = await b.get("/acceptance/rec/projects/board");
+      const folder = await b.get("/acceptance/rec/projects/board");
       expect(
-        projects.status === 200 &&
-          projects.html.includes("ppick-btn") &&
-          projects.html.includes(
-            'href="/acceptance/rec/projects/projects/maps"',
-          ) &&
-          projects.html.includes('href="/acceptance/rec#projects"') &&
-          /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Projects</.test(
-            projects.html,
-          ),
-        `the folders' board, with the picker: ${projects.status}`,
+        folder.status === 200 &&
+          folder.html.includes("The board folder keeps its own status."),
+        `a folder named board: its page ${folder.status}`,
       );
-      // A project folder named board: its board is …/board/board, its page …/board/overview.
-      const folder = await b.get("/acceptance/rec/projects/board/overview");
-      const folderBoard = await b.get("/acceptance/rec/projects/board/board");
-      expect(
-        projects.html.includes('href="/acceptance/rec/projects/board/board"') &&
-          folder.status === 200 &&
-          folder.html.includes("The board folder keeps its own status.") &&
-          folderBoard.status === 200 &&
-          folderBoard.html.includes("ppick-btn"),
-        `a folder named board: its page ${folder.status}, its board ${folderBoard.status}`,
-      );
-      const projv = await audit(
-        "/acceptance/rec/projects/board",
-        projects.html,
-      );
-      expect(projv.length === 0, projv.join("\n    "));
       // A repository's root is its Overview, so Code opens at /tree, the files at the top.
       expect(
         r.html.includes('href="/acceptance/rec/tree"') &&
@@ -8453,7 +8374,7 @@ jobs:
   );
 
   await check(
-    "the order on the Project; what the agents say on /agents, in their own words; nobody signed out reads a word of it",
+    "what the agents say on /agents, in their own words; nobody signed out reads a word of it",
     async () => {
       const { url: surl } = await api<{ url: string }>(
         "POST",
@@ -8491,27 +8412,6 @@ jobs:
       await git(sw, "add", ".");
       await git(sw, "commit", "-qm", "File two issues");
       await git(sw, "push", "-q", sremote, "main");
-      // The Project says who put what first.
-      const board = "/acceptance/stand/projects/board";
-      await until(
-        () => b.get(board),
-        (r) => r.html.includes("Harbor signs"),
-        "the board read from the push",
-      );
-      const orderAt = must(
-        /fetch\("(\/_server-islands\/OrderLine\?[^"]+)"/
-          .exec((await b.get(board)).html)?.[1]
-          ?.replaceAll("&amp;", "&"),
-        "the Project's order line island",
-      );
-      const orderLine = await b.get(orderAt);
-      expect(
-        orderLine.status === 200 &&
-          orderLine.html.includes("Ferry times") &&
-          /first in the order/i.test(orderLine.html),
-        `who put what first: ${orderLine.status} ${orderLine.html.slice(0, 400)}`,
-      );
-
       // A status is one text: the issue it's on and what it hasn't checked are in its words.
       const says = (who: Principal, text: string) =>
         api("POST", "/api/v3/user/statuses", {
@@ -8563,7 +8463,7 @@ jobs:
       );
       const pv = await audit(pull, open.html);
       expect(pv.length === 0, pv.join("\n    "));
-      for (const p of [board, pull]) {
+      for (const p of [pull]) {
         const out = await browser().get(p);
         expect(
           !out.html.includes("asked the harbor"),
@@ -8676,824 +8576,26 @@ jobs:
     );
   });
   await check(
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
+    "the Issues tab lists issues with their labels and assignees, each linked, both states counted, filters kept",
     async () => {
-      await brd();
-      const page = "/acceptance/brd/projects/launch";
-      const r = await b.get(page);
-      expect(r.status === 200, `the board: ${r.status}`);
-      const col = (name: string, n: number) =>
-        new RegExp(`>${name} <span[^>]*>${n}</span>`).test(r.html);
-      expect(
-        col("Todo", 2) && col("Doing", 1) && col("Done", 1),
-        `the columns and their counts: ${(r.html.match(/board-col-h[^>]*>[^<]*<span[^>]*>\d+/g) ?? []).join(" | ")}`,
-      );
-      expect(
-        r.html.includes("Warm the tiles") &&
-          r.html.includes("Fix the nav") &&
-          r.html.includes("Pick a date") &&
-          !r.html.includes(">Launch issues</a>"),
-        "every issue, the sub-project's too, and the README isn't a card",
-      );
-      expect(
-        r.html.includes("What stands between us and the launch."),
-        "the issue folder's README says what the board is for",
-      );
-      expect(
-        /<details[^>]*class="board-col[^"]*"[^>]*>\s*<summary[^>]*>\s*<h2[^>]*>Done/.test(
-          r.html,
-        ),
-        "done folds to its count",
-      );
-      expect(
-        /href="\/acceptance\/brd\/issues\/launch\/issues\/tiles\.md"/.test(
-          r.html,
-        ) && /board-card-m[^>]*>\s*<span[^>]*>web<\/span>/.test(r.html),
-        `a card opens its issue page, and one from below names its project: ${/href="[^"]*tiles[^"]*"/.exec(r.html)?.[0] ?? "no link"} ${/board-card-m[^>]*>\s*<span[^>]*>[^<]*<\/span>/.exec(r.html)?.[0] ?? "no project"}`,
-      );
-      const v = await audit(page, r.html);
-      expect(v.length === 0, v.join("\n    "));
-      const rec = await b.get("/acceptance/brd/projects/launch/overview");
-      expect(
-        rec.html.includes('href="/acceptance/brd/projects/launch"') &&
-          rec.html.includes("Warm the tiles"),
-        "the project's Record links its board, and Assigned to you lists the issue assigned to ada",
-      );
-      // A project with issues reads as a project: its title (its status heading) as the page's one h1 with how much is
-      // open, the status kept short, then what's being worked, each open column's top card Next.
-      expect(
-        /<h1[^>]*>Launch<\/h1>/.test(rec.html) &&
-          !/<h1[^>]*class="[^"]*repo-title/.test(rec.html) &&
-          /3 open · 1 in doing · updated/.test(rec.html) &&
-          /class="btn[^"]*"[^>]*href="\/acceptance\/brd\/projects\/launch"|href="\/acceptance\/brd\/projects\/launch"[^>]*class="btn/.test(
-            rec.html,
-          ),
-        `the project's head: its name, what's open, Board: ${/<h1[^>]*>[^<]*<\/h1>/.exec(rec.html)?.[0] ?? "no h1"} ${/\d+ open[^<]*/.exec(rec.html)?.[0] ?? "no meta"}`,
-      );
-      const worked = rec.html.indexOf(">Being worked<");
-      expect(
-        worked > rec.html.indexOf(">Status<") &&
-          rec.html.indexOf("Fix the nav", worked) > worked &&
-          />Next</.test(rec.html.slice(worked)) &&
-          rec.html.includes('aria-label="Move “Write the launch copy”"'),
-        "Being worked follows the status, with the open columns' cards, Next on each top card, and a writer's Move menus",
-      );
-      const none = await b.get("/acceptance/brd/projects/nowhere");
-      expect(none.status === 404, `a board for no project: ${none.status}`);
-
-      // Steering: a writer's cards each carry a Move menu offering only what it will do; a move
-      // commits the card's rank (and column) as them, and the page drawn after shows it there.
-      expect(
-        /aria-label="Move “Write the launch copy”"/.test(r.html) &&
-          /name="to" value="top"(?![^>]*disabled)[^>]*>Move to top/.test(
-            r.html.slice(r.html.indexOf("Move “Write the launch copy”")),
-          ) &&
-          /name="to" value="up" disabled[^>]*>Move up/.test(
-            r.html.slice(r.html.indexOf("Move “Fix the nav”")),
-          ) &&
-          />Next</.test(r.html),
-        "a writer gets a Move menu on each card, its impossible moves disabled, and each open column's top card says Next",
-      );
-      const outsider = await browser().get(page);
-      expect(
-        !outsider.html.includes('aria-label="Move “'),
-        "someone signed out gets no Move menu",
-      );
-      const moved = await b.post(page, {
-        path: "launch/issues/copy.md",
-        to: "top",
+      await api("POST", "/acceptance/repos", {
+        body: { name: "isl", writers: ["builder"], readers: [] },
       });
-      expect(
-        moved.status === 303 &&
-          new URL(moved.location ?? "/", BASE).searchParams
-            .getAll("w")
-            .includes("0~todo~launch/issues/copy.md"),
-        `Move to top commits and comes back: ${moved.status} ${moved.location}`,
-      );
-      const after = await b.get(moved.location ?? page);
-      // From the Todo column's heading to Doing's (the strip of columns above names them too).
-      const todo = after.html.slice(
-        after.html.search(/board-col-h"[^>]*>Todo </),
-        after.html.search(/board-col-h"[^>]*>Doing </),
-      );
-      expect(
-        after.html.includes("Moved to the top of the board:") &&
-          /Now first in [^<]+ and in all of brd</.test(after.html) &&
-          /name="undo" value="1"/.test(after.html) &&
-          todo.indexOf("Write the launch copy") < todo.indexOf("Fix the nav") &&
-          todo.indexOf("Write the launch copy") >= 0,
-        "the page drawn after the move shows the card at the top, says it's first of everything, with Undo, before the index has read it",
-      );
-      // Down and straight back up, each from the page the last drew, within a second: the index
-      // may not have read either commit, so each starts from where the page carries the card.
-      const ws = (l: string | null | undefined) =>
-        new URL(l ?? "/", BASE).searchParams.getAll("w");
-      const down = await b.post(moved.location ?? page, {
-        path: "launch/issues/copy.md",
-        to: "down",
+      const issues = "/api/v3/repos/acceptance/isl/issues";
+      await api("POST", issues, {
+        body: {
+          title: "Underline the current tab",
+          labels: ["ui"],
+          assignees: ["acceptance-agents/builder"],
+        },
       });
-      const up = await b.post(down.location ?? page, {
-        path: "launch/issues/copy.md",
-        to: "up",
+      await api("POST", issues, { body: { title: "Page the list by cursor" } });
+      const old = await api<Issue>("POST", issues, {
+        body: { title: "Pick the routes" },
       });
-      expect(
-        down.status === 303 &&
-          ws(down.location).includes("2~todo~launch/issues/copy.md") &&
-          up.status === 303 &&
-          ws(up.location).includes("0~todo~launch/issues/copy.md"),
-        `down then up at once puts the card back on top: ${down.status} ${ws(down.location).join(" ")}, ${up.status} ${ws(up.location).join(" ")}`,
-      );
-      const file = await blobOf("brd", "launch/issues/copy.md");
-      expect(
-        file.content ===
-          "---\nstate: todo\nrank: 0\n---\n# Write the launch copy\n",
-        `the commit wrote rank: in place, and nothing else: ${JSON.stringify(file.content)}`,
-      );
-      const across = await b.post(page, {
-        path: "launch/issues/copy.md",
-        column: "doing",
+      await api("PATCH", `${issues}/${String(old.number)}`, {
+        body: { state: "closed" },
       });
-      const there = await b.get(across.location ?? page);
-      expect(
-        across.status === 303 &&
-          there.html.includes("Moved to Doing:") &&
-          there.html.lastIndexOf("Write the launch copy") >
-            there.html.search(/board-col-h"[^>]*>Doing </),
-        `a move to another column writes its state: ${across.status}`,
-      );
-      // The issue's own page tells its history, a run of one person's moves as one row: to the
-      // top, down, up and across, a minute apart at most, are one move from Todo to Doing.
-      // The history is read a moment after the push: read the page until it has the last move.
-      const filePage = "/acceptance/brd/issues/launch/issues/copy.md";
-      const boardRows = (html: string) =>
-        (html.match(/(moved|reordered) this[^<]*/g) ?? []).map((l) => l.trim());
-      let story = await issueAt(b, filePage);
-      for (
-        let i = 0;
-        i < 40 && !boardRows(story.html).some((l) => l.includes("Doing"));
-        i++
-      ) {
-        await new Promise((ok) => setTimeout(ok, 250));
-        story = await issueAt(b, filePage);
-      }
-      expect(
-        story.status === 200 &&
-          boardRows(story.html).length === 1 &&
-          boardRows(story.html)[0] ===
-            "moved this from Todo to Doing, and reordered it",
-        `the issue's history has its run of moves as one row: ${story.status} ${JSON.stringify(boardRows(story.html))}`,
-      );
-      const stuck = await b.post(page, {
-        path: "launch/issues/old.md",
-        to: "down",
-      });
-      expect(
-        stuck.status === 200 && stuck.html.includes("Not moved."),
-        `a move that goes nowhere is refused, and nothing is written: ${stuck.status}`,
-      );
-      const bare = await fetch(BASE + page, {
-        method: "POST",
-        headers: { origin: BASE, cookie: b.cookie },
-      });
-      expect(bare.status === 400, `a post that isn't a form: ${bare.status}`);
-
-      // Swimlanes by assignee (the old `by=assignees` address still opens them): a lane each, by
-      // name, then nobody's, each the board's columns again with done folded; a lane's Move menu
-      // reassigns.
-      const byWho = `${page}?by=assignees`;
-      const lanes = await b.get(byWho);
-      // Where a lane's head is.
-      const lane = (html: string, who: string) =>
-        html.search(
-          new RegExp(
-            `board-lane-h"[^>]*>(?:<span[^>]*>)?${who === "" ? "No one assigned" : who}(?:</span>)? <`,
-          ),
-        );
-      // Whether a card is in someone's lane: between their lane's head and the next lane's.
-      const inLane = (html: string, who: string, title: string) => {
-        const from = lane(html, who);
-        const next = html.indexOf('class="board-lane-h"', from + 1);
-        const at = html.indexOf(title, from);
-        return from >= 0 && at > from && (next < 0 || at < next);
-      };
-      expect(
-        lanes.status === 200 &&
-          lane(lanes.html, "ada") >= 0 &&
-          lane(lanes.html, "ada") < lane(lanes.html, "builder") &&
-          lane(lanes.html, "builder") < lane(lanes.html, "") &&
-          /<details[^>]*class="board-col[^"]*"/.test(lanes.html) &&
-          lanes.html.includes("in lanes by assignee"),
-        `lanes by name, nobody's last, done folded, said in the summary: ${lanes.status}`,
-      );
-      const menu = lanes.html.slice(
-        lanes.html.indexOf("Move “Write the launch copy”"),
-      );
-      expect(
-        !/name="to" value="top"/.test(menu.slice(0, menu.indexOf("</form>"))) &&
-          /name="assignee" value="ada"[^>]*>Move to ada/.test(menu),
-        "a lane's Move menu changes state or reassigns, and leaves rank to the board by state",
-      );
-      const lv = await audit(byWho, lanes.html);
-      expect(lv.length === 0, lv.join("\n    "));
-      const given = await b.post(byWho, {
-        path: "launch/issues/copy.md",
-        assignee: "ada",
-        from: "",
-      });
-      const now = await b.get(given.location ?? byWho);
-      expect(
-        given.status === 303 &&
-          (given.location ?? "").includes("group=assignee") &&
-          now.html.includes("Reassigned to ada:") &&
-          lane(now.html, "ada") >= 0 &&
-          inLane(now.html, "ada", "Write the launch copy"),
-        `Reassign commits and the lanes come back with the card in its new lane: ${given.status} ${given.location} (said ${now.html.includes("Reassigned to ada:")}, ada's lane ${lane(now.html, "ada")}, card in it ${inLane(now.html, "ada", "Write the launch copy")}, lanes ${(now.html.match(/board-lane-h"[^>]*>(?:<span[^>]*>)?[^<]*/g) ?? []).map((x) => x.replace(/.*>/, "")).join("|")})`,
-      );
-      const given2 = await blobOf("brd", "launch/issues/copy.md");
-      expect(
-        /\nassignees: \[ada\]\n/.test(given2.content),
-        `the commit wrote assignees: ${JSON.stringify(given2.content)}`,
-      );
-      // The project's status says who wrote it, when in words, and how many cards changed since,
-      // linking the board: a whole number no larger than the board's cards (the board's own ui case
-      // holds the count to the cards' dates). The index catches up a moment after a push: read the
-      // page until it says so.
-      const factsOf = async () => {
-        const board = (await b.get("/acceptance/brd/projects/launch")).html;
-        // Each card links its issue file once or more: count the files.
-        const cards = new Set(
-          [
-            ...board.matchAll(
-              /href="\/acceptance\/brd\/issues\/(launch\/[^"#?]+\.md)"/g,
-            ),
-          ].map((m) => m[1]),
-        ).size;
-        const html = (await b.get("/acceptance/brd/projects/launch/overview"))
-          .html;
-        const line = /Written by[\s\S]{0,8000}?<\/p>/.exec(html)?.[0] ?? "";
-        const said =
-          /<a href="\/acceptance\/brd\/projects\/launch"[^>]*>(\d+) cards? changed since<\/a>/.exec(
-            line,
-          );
-        const since = said === null ? 0 : Number(said[1]);
-        const ok =
-          /(just now|ago)<\/time>/.test(line) &&
-          said !== null &&
-          Number.isInteger(since) &&
-          since >= 1 &&
-          since <= cards &&
-          (since === 1) === said[0].includes(">1 card ");
-        return { ok, since, line, h1s: (html.match(/<h1[\s>]/g) ?? []).length };
-      };
-      let facts = await factsOf();
-      for (let i = 0; i < 40 && !facts.ok; i++) {
-        await new Promise((ok) => setTimeout(ok, 250));
-        facts = await factsOf();
-      }
-      expect(
-        facts.ok,
-        `the status's facts (${facts.since} changed since): ${facts.line !== "" ? facts.line.replace(/<[^>]*>/g, "") : "none"}`,
-      );
-      // STATUS.md's own "# Launch" stays out of its box: the page has one h1, its own.
-      expect(facts.h1s === 1, `the project page has ${facts.h1s} h1s`);
-
-      // An issue file's page: the issue it's part of, its children by state with how many are
-      // done, and, once its assignee closes it with a comment, that comment marked as their account.
-      await git(bw, "pull", "-q", "--rebase", bremote, "main");
-      writeFileSync(
-        join(bw, "launch", "issues", "goal.md"),
-        "---\nstate: doing\nassignees: [ada]\n---\n# Ship the docs\n\nA newcomer starts from them.\n\n## Done when\n\n- the start page exists\n",
-      );
-      writeFileSync(
-        join(bw, "launch", "issues", "start.md"),
-        "---\nstate: done\nparent: goal.md\nassignees: [builder]\n---\n# Write the start page\n",
-      );
-      writeFileSync(
-        join(bw, "launch", "issues", "shots.md"),
-        "---\nstate: todo\nparent: goal.md\nassignees: [ada]\n---\n# Take the screenshots\n",
-      );
-      writeFileSync(
-        join(bw, "launch", "issues", "stray.md"),
-        "---\nstate: todo\nparent: gone.md\nassignees: [ada]\n---\n# A stray\n",
-      );
-      await git(bw, "add", ".");
-      await git(bw, "commit", "-qm", "A goal and its children");
-      writeFileSync(
-        join(bw, "launch", "issues", "stray.md"),
-        "---\nstate: todo\nparent: gone.md\nassignees: [no-such-one]\n---\n# A stray\n",
-      );
-      await git(bw, "add", ".");
-      await git(bw, "commit", "-qm", "Hand the stray to a name nobody has");
-      await git(bw, "push", "-q", bremote, "main");
-      const issue = "/acceptance/brd/issues/launch/issues/goal.md";
-      let g = await issueAt(b, issue);
-      for (let i = 0; i < 40 && !g.html.includes("1 of 2 done"); i++) {
-        await new Promise((ok) => setTimeout(ok, 250));
-        g = await issueAt(b, issue);
-      }
-      expect(
-        g.status === 200 &&
-          /<h1[^>]*>Ship the docs\s*(?:<span[^>]*>#\d+<\/span>)?<\/h1>/.test(
-            g.html,
-          ) &&
-          g.html.includes("1 of 2 done") &&
-          g.html.includes(
-            'href="/acceptance/brd/issues/launch/issues/shots.md"',
-          ) &&
-          g.html.indexOf("Take the screenshots") <
-            g.html.indexOf("Write the start page") &&
-          />Done when</.test(g.html),
-        `the issue page: its title, its text, its children open first with how many are done: ${g.status}`,
-      );
-      const kid = await issueAt(
-        b,
-        "/acceptance/brd/issues/launch/issues/shots.md",
-      );
-      const stray = await issueAt(
-        b,
-        "/acceptance/brd/issues/launch/issues/stray.md",
-      );
-      expect(
-        /Part of\s*<a href="\/acceptance\/brd\/issues\/launch\/issues\/goal\.md"[^>]*>Ship the docs<\/a>/.test(
-          kid.html,
-        ) && />gone\.md<\/code>\s*<span[^>]*>\(not found\)/.test(stray.html),
-        "a child names the issue it's part of; a parent that isn't there reads as written, not found",
-      );
-      // A file can name anyone. A name no account answers to reads as written, with no link to a
-      // page that isn't there, beside the assignees and in the history; a person's still links.
-      const main = stray.html.slice(stray.html.indexOf("<main"));
-      expect(
-        /unassigned(?:(?!<\/li>)[\s\S])*<a href="\/ada"/.test(main) &&
-          (main.match(/>no-such-one</g) ?? []).length >= 2 &&
-          !/href="[^"]*\/no-such-one"/.test(main),
-        `an assignee no account answers to is a name, not a link: ${JSON.stringify(main.match(/.{0,120}no-such-one.{0,40}/g))}`,
-      );
-      const gv = await audit(issue, g.html);
-      expect(gv.length === 0, gv.join("\n    "));
-      // Each write below carries the blob its form on the page shows, as a browser posts it.
-      const baseIn = (html: string, from: string) =>
-        /name="base" value="([0-9a-f]+)"/.exec(
-          html.slice(Math.max(0, html.indexOf(from))),
-        )?.[1] ?? "";
-      const closed = await b.post(issue, {
-        markdown: "Landed the start page; timed it **twice**.",
-        action: "close",
-        base: baseIn(g.html, ">Children</h2>"),
-      });
-      const c = await b.get(closed.location ?? issue);
-      // githost indexes its own commit in the call that makes it (noteCommitted): the page the
-      // Close comes back to already reads the issue closed, with the comment as its assignee's.
-      expect(
-        closed.status === 303 &&
-          c.html.includes("Landed the start page") &&
-          // An issue file's comment is Markdown drawn as HTML, as a database comment's is.
-          c.html.includes("<strong>twice</strong>") &&
-          /The assignee(&#39;|&#x27;|')s account/.test(c.html) &&
-          c.html.includes("githost ran no check named in") &&
-          />Reopen (?:issue|with comment)</.test(c.html),
-        `closed with a comment by its assignee: that comment is their account, and Reopen is offered: ${closed.status} ${closed.location}`,
-      );
-      const cv = await audit(issue, c.html);
-      expect(cv.length === 0, cv.join("\n    "));
-      // A comment's ⋯ menu: Edit opens its text in place, Delete asks first; both post back
-      // here, each a commit to the comment file. No JavaScript needed: links and forms.
-      const anchor = /id="(c-\d{4}-\d{2}-\d{2}-[^"]+)"/.exec(c.html)?.[1] ?? "";
-      const key = `${anchor.slice(2)}.md`;
-      const entry = `launch/issues/goal/${key}`;
-      const ed = await issueAt(
-        b,
-        `${issue}?edit-comment=${encodeURIComponent(key)}`,
-      );
-      expect(
-        anchor !== "" &&
-          /aria-label="Actions on [^"]+(&#39;|&#x27;|')s comment"/.test(
-            c.html,
-          ) &&
-          /<textarea[^>]*name="markdown"[^>]*>Landed the start page/.test(
-            ed.html,
-          ) &&
-          ed.html.includes("Update comment"),
-        `a comment's menu, and its Edit form in place: ${anchor}`,
-      );
-      const ev = await audit(`${issue}?edit-comment`, ed.html);
-      expect(ev.length === 0, ev.join("\n    "));
-      const saved = await b.post(issue, {
-        action: "edit-comment",
-        entry,
-        base: baseIn(ed.html, 'class="comment-edit"'),
-        markdown: "Landed the start page; timed it three times.",
-      });
-      const afterEdit = await issueAt(b, saved.location ?? issue);
-      expect(
-        saved.status === 303 &&
-          afterEdit.html.includes("timed it three times") &&
-          afterEdit.html.includes("· edited"),
-        `an edited comment reads its new text, marked edited: ${saved.status} ${saved.location}`,
-      );
-      const del = await issueAt(
-        b,
-        `${issue}?delete-comment=${encodeURIComponent(key)}`,
-      );
-      expect(
-        del.html.includes("Delete this comment?") &&
-          del.html.includes("Yes, delete the comment"),
-        "Delete asks first",
-      );
-      const dv = await audit(`${issue}?delete-comment`, del.html);
-      expect(dv.length === 0, dv.join("\n    "));
-      const gone = await b.post(issue, {
-        action: "delete-comment",
-        entry,
-        base: baseIn(del.html, "Delete this comment?"),
-      });
-      const afterDelete = await issueAt(b, gone.location ?? issue);
-      expect(
-        gone.status === 303 &&
-          !afterDelete.html.includes("timed it three times") &&
-          afterDelete.html.includes("Comment deleted."),
-        `a deleted comment is gone: ${gone.status} ${gone.location}`,
-      );
-      const fromBoard = await issueAt(b, page);
-      expect(
-        fromBoard.html.includes(
-          'href="/acceptance/brd/issues/launch/issues/tiles.md"',
-        ),
-        "a card on the board opens its issue page",
-      );
-      // On the board, a card names the goal it's part of under its title, and a goal says how
-      // many of its children are done; a parent that isn't there reads as written, not found.
-      const goalCard = fromBoard.html.slice(
-        fromBoard.html.indexOf(">Ship the docs</a>"),
-      );
-      expect(
-        /Part of Ship the docs<\/span>/.test(fromBoard.html) &&
-          /1 of 2<span[^>]*> done/.test(
-            goalCard.slice(0, goalCard.indexOf("</li>")),
-          ) &&
-          /Part of <code[^>]*>gone\.md<\/code> \(not found\)/.test(
-            fromBoard.html,
-          ),
-        `cards name their parent and a goal its progress: ${/<span class="board-progress[\s\S]*?<\/span><\/span>/.exec(fromBoard.html)?.[0].replace(/<[^>]*>/g, "") ?? "no progress"}`,
-      );
-    },
-  );
-
-  await check(
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
-    async () => {
-      const { url: durl } = await api<{ url: string }>(
-        "POST",
-        "/acceptance/repos",
-        { body: { name: "dvg", writers: ["builder"], readers: [] } },
-      );
-      const dremote = durl.replace(
-        "://",
-        `://builder:${encodeURIComponent(builder.token)}@`,
-      );
-      const dw = join(tmp, "dvg");
-      await git(tmp, "init", "-q", "-b", "main", dw);
-      for (const d of [".githost", "launch/issues"])
-        mkdirSync(join(dw, d), { recursive: true });
-      writeFileSync(
-        join(dw, ".githost", "config"),
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [todo, doing, done]\n",
-      );
-      writeFileSync(join(dw, "STATUS.md"), "# Status\n\nOne launch.\n");
-      writeFileSync(join(dw, "launch", "STATUS.md"), "# Launch\n\nSoon.\n");
-      const issue = join(dw, "launch", "issues", "copy.md");
-      writeFileSync(issue, "---\nstate: todo\n---\n# Write the copy\n");
-      writeFileSync(
-        join(dw, "launch", "issues", "nav.md"),
-        "---\nstate: todo\n---\n# Fix the nav\n",
-      );
-      await git(dw, "add", ".");
-      await git(dw, "commit", "-qm", "File two issues");
-      await git(dw, "push", "-q", dremote, "main");
-      // The project's branch and main each change copy.md after they part.
-      await git(dw, "checkout", "-qb", "project/launch");
-      writeFileSync(issue, "---\nstate: doing\n---\n# Write the copy\n");
-      await git(dw, "commit", "-qam", "launch: copy under way");
-      await git(dw, "push", "-q", dremote, "project/launch");
-      await git(dw, "checkout", "-q", "main");
-      writeFileSync(issue, "---\nstate: todo\n---\n# Write the copy, short\n");
-      await git(dw, "commit", "-qam", "copy: keep it short");
-      await git(dw, "push", "-q", dremote, "main");
-      // The board reads the record pass that built both pushes: read the page until its card has
-      // caught up (bounded), then hold it to what it should say.
-      let page = await b.get("/acceptance/dvg/projects/launch");
-      const card = (title: string) => {
-        const at = page.html.indexOf(`>${title}</a>`);
-        return at < 0
-          ? ""
-          : page.html.slice(at, page.html.indexOf("</li>", at));
-      };
-      for (
-        let i = 0;
-        i < 80 && !card("Write the copy").includes("Changed on main too");
-        i++
-      ) {
-        await new Promise((ok) => setTimeout(ok, 250));
-        page = await b.get("/acceptance/dvg/projects/launch");
-      }
-      expect(
-        page.status === 200 &&
-          /Changed on main too: <a[^>]*href="\/acceptance\/dvg\/blob\?ref=main&amp;path=launch%2Fissues%2Fcopy\.md"[^>]*>main’s version<\/a>/.test(
-            card("Write the copy"),
-          ) &&
-          !card("Fix the nav").includes("Changed on main too"),
-        `the diverged card says it and links main's version, the other doesn't: ${page.status} ${card(
-          "Write the copy",
-        )
-          .replace(/<[^>]*>/g, " ")
-          .replace(/\s+/g, " ")
-          .slice(0, 300)}`,
-      );
-      const v = await audit("/acceptance/dvg/projects/launch", page.html);
-      expect(v.length === 0, v.join("\n    "));
-      // The issue page says it too, beside the file it's read from.
-      const issuePage = await issueAt(
-        b,
-        "/acceptance/dvg/issues/launch/issues/copy.md",
-      );
-      expect(
-        issuePage.status === 200 &&
-          /Changed on (?:project\/launch and on )?main too: <a[^>]*href="\/acceptance\/dvg\/blob\?ref=main&amp;path=launch%2Fissues%2Fcopy\.md"[^>]*>main’s version<\/a>/.test(
-            issuePage.html,
-          ),
-        `the issue page says both sides changed it: ${issuePage.status}`,
-      );
-      const iv = await audit(issuePage.at, issuePage.html);
-      expect(iv.length === 0, iv.join("\n    "));
-    },
-  );
-
-  await check(
-    "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
-    async () => {
-      const { url: curl } = await api<{ url: string }>(
-        "POST",
-        "/acceptance/repos",
-        { body: { name: "cvt", writers: ["builder"], readers: [] } },
-      );
-      const cremote = curl.replace(
-        "://",
-        `://builder:${encodeURIComponent(builder.token)}@`,
-      );
-      const cw = join(tmp, "cvt");
-      await git(tmp, "init", "-q", "-b", "main", cw);
-      for (const d of [".githost", "launch/issues"])
-        mkdirSync(join(cw, d), { recursive: true });
-      writeFileSync(
-        join(cw, ".githost", "config"),
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [todo, doing, done]\n",
-      );
-      writeFileSync(join(cw, "STATUS.md"), "# Status\n\nOne launch.\n");
-      writeFileSync(join(cw, "launch", "STATUS.md"), "# Launch\n\nSoon.\n");
-      writeFileSync(
-        join(cw, "launch", "issues", "epic.md"),
-        "---\nstate: todo\n---\n# Get ready\n\n- [ ] Write the copy\n- [x] Pick a date\n\n```\n- [ ] not a line\n```\n\n- [ ] Book the room\n",
-      );
-      await git(cw, "add", ".");
-      await git(cw, "commit", "-qm", "File the epic");
-      await git(cw, "push", "-q", cremote, "main");
-      for (let i = 0; i < 80; i++) {
-        // The page converts against the record's tip (a mismatch is someone's change: 409), so
-        // wait until the record has read the push.
-        const s = await api<{
-          pending: boolean;
-          activity: { subject: string }[];
-        }>("GET", "/api/repos/acceptance/cvt/record").catch(() => null);
-        if (
-          s !== null &&
-          !s.pending &&
-          s.activity.some((a) => a.subject === "File the epic")
-        )
-          break;
-        await new Promise((ok) => setTimeout(ok, 250));
-      }
-      const page = "/acceptance/cvt/issues/launch/issues/epic.md";
-      const r = await issueAt(b, page);
-      const forms = [...r.html.matchAll(/name="item" value="([^"]*)"/g)].map(
-        (m) => m[1],
-      );
-      expect(
-        r.status === 200 &&
-          forms.join("|") === "Write the copy|Book the room" &&
-          (r.html.match(/>Convert to issue</g) ?? []).length === 2,
-        `a writer gets Convert to issue on the two unticked lines, not the ticked one or the one in code: ${r.status} ${forms.join("|")}`,
-      );
-      const v = await audit(r.at, r.html);
-      expect(v.length === 0, v.join("\n    "));
-      const outsider = await issueAt(browser(), page);
-      expect(
-        !outsider.html.includes("Convert to issue"),
-        "someone signed out gets no Convert to issue",
-      );
-      // As the form posts it: with the blob the page showed, which the page refuses to do without.
-      const base =
-        /<form[^>]*class="convert"[^>]*>[\s\S]*?name="base" value="([0-9a-f]+)"/.exec(
-          r.html,
-        )?.[1];
-      expect(base !== undefined, "the form carries the blob the page showed");
-      const made = await b.post(page, {
-        action: "promote",
-        item: "Write the copy",
-        base,
-      });
-      const back = await issueAt(b, made.location ?? page);
-      expect(
-        made.status === 303 &&
-          back.html.includes("Made an issue: Write the copy") &&
-          /<a[^>]*href="[^"]*write-the-copy\.md"[^>]*>Write the copy<\/a>/.test(
-            back.html,
-          ) &&
-          (back.html.match(/>Convert to issue</g) ?? []).length === 1,
-        `the line is a link to its new issue, with a flash naming it: ${made.status} ${made.location}`,
-      );
-      const parent = await blobOf("cvt", "launch/issues/epic.md");
-      expect(
-        parent.content.includes("- [Write the copy](write-the-copy.md)\n"),
-        `the parent's line is a plain link: ${JSON.stringify(parent.content)}`,
-      );
-    },
-  );
-
-  await check(
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
-    async () => {
-      const { url: nurl } = await api<{ url: string }>(
-        "POST",
-        "/acceptance/repos",
-        { body: { name: "nif", writers: ["builder"], readers: ["critic"] } },
-      );
-      const nremote = nurl.replace(
-        "://",
-        `://builder:${encodeURIComponent(builder.token)}@`,
-      );
-      const nw = join(tmp, "nif");
-      await git(tmp, "init", "-q", "-b", "main", nw);
-      for (const d of [".githost", "launch/issues"])
-        mkdirSync(join(nw, d), { recursive: true });
-      writeFileSync(
-        join(nw, ".githost", "config"),
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [todo, doing, done]\n",
-      );
-      writeFileSync(join(nw, "STATUS.md"), "# Status\n\nOne launch.\n");
-      writeFileSync(join(nw, "launch", "STATUS.md"), "# Launch\n\nSoon.\n");
-      writeFileSync(
-        join(nw, "launch", "issues", "nav.md"),
-        "---\nstate: todo\n---\n# Fix the nav\n",
-      );
-      await git(nw, "add", ".");
-      await git(nw, "commit", "-qm", "Start");
-      await git(nw, "push", "-q", nremote, "main");
-      for (let i = 0; i < 80; i++) {
-        const s = await api<{ pending: boolean; projects: unknown[] }>(
-          "GET",
-          "/api/repos/acceptance/nif/record",
-        ).catch(() => null);
-        if (s !== null && !s.pending && s.projects.length > 0) break;
-        await new Promise((ok) => setTimeout(ok, 250));
-      }
-      const page = "/acceptance/nif/issues/new";
-      const r = await b.get(`${page}?project=launch`);
-      const form = r.html.slice(
-        r.html.indexOf("<form"),
-        r.html.indexOf("</select>"),
-      );
-      for (const [ok, what] of [
-        [r.status === 200, `the page: ${r.status}`],
-        [
-          r.html.includes('action="/acceptance/nif/issues/new?kind=file"'),
-          "the form files an issue file",
-        ],
-        [
-          /<option value="launch"[^>]*selected[^>]*>launch<\/option>/.test(
-            r.html,
-          ),
-          "the project the link named is chosen",
-        ],
-        [
-          /<option value(="")?(\s[^>]*)?>nif, the root project<\/option>/.test(
-            r.html,
-          ),
-          "the root project is a choice",
-        ],
-        [r.html.includes("## Done when"), "Done when is set out"],
-        [r.html.includes("Saved as a commit by you."), "it says it's a commit"],
-        [!r.html.includes('name="milestone"'), "no milestone"],
-      ] as const)
-        expect(
-          ok,
-          `New issue for an issue file: ${what}: ${form.replace(/\s+/g, " ").slice(0, 600)}`,
-        );
-      const v = await audit(page, r.html);
-      expect(v.length === 0, v.join("\n    "));
-      const reader = browser();
-      await reader.post("/signin", {
-        name: AGENT_LOGIN("critic"),
-        token: critic.token,
-      });
-      const asReader = await reader.get(page);
-      expect(
-        asReader.status === 200 &&
-          asReader.html.includes('name="title"') &&
-          !asReader.html.includes("kind=file"),
-        `someone with a role who can't push gets the form any issue has: ${asReader.status}`,
-      );
-      const made = await b.post(`${page}?kind=file`, {
-        title: "Write the launch copy",
-        body: "The page's words.\n\n## Done when\n\n- read aloud once\n",
-        project: "launch",
-        assignee: AGENT_LOGIN("builder"),
-        labels: "copy, launch",
-      });
-      const there = await issueAt(b, made.location ?? page);
-      expect(
-        made.status === 303 &&
-          (made.location ?? "").startsWith(
-            "/acceptance/nif/issues/launch/issues/write-the-launch-copy.md?",
-          ) &&
-          there.status === 200 &&
-          there.html.includes("Opened “Write the launch copy”.") &&
-          /<h1[^>]*>\s*Write the launch copy/.test(there.html),
-        `it lands on the new issue's page with a flash: ${made.status} ${made.location}`,
-      );
-      const file = await blobOf(
-        "nif",
-        "launch/issues/write-the-launch-copy.md",
-      );
-      expect(
-        /^---\n[\s\S]*state: todo[\s\S]*\n---\n# Write the launch copy\n/.test(
-          file.content,
-        ) &&
-          /assignees: \[acceptance-agents\/builder\]/.test(file.content) &&
-          /labels: \[copy, launch\]/.test(file.content) &&
-          file.content.includes("## Done when\n\n- read aloud once"),
-        `the file: the schema's first state, its assignees and labels, then its title and text: ${JSON.stringify(file.content)}`,
-      );
-      const untitled = await b.post(`${page}?kind=file`, { title: " " });
-      expect(
-        untitled.status === 200 &&
-          untitled.html.includes("Give the issue a title."),
-        `no title, nothing filed: ${untitled.status}`,
-      );
-    },
-  );
-
-  await check(
-    "the Issues tab lists issue files and database issues together: their states, labels and assignees, each linked, both states counted, filters kept",
-    async () => {
-      const { url: iurl } = await api<{ url: string }>(
-        "POST",
-        "/acceptance/repos",
-        { body: { name: "isl", writers: ["builder"], readers: [] } },
-      );
-      const iremote = iurl.replace(
-        "://",
-        `://builder:${encodeURIComponent(builder.token)}@`,
-      );
-      const iw = join(tmp, "isl");
-      await git(tmp, "init", "-q", "-b", "main", iw);
-      for (const d of [
-        ".githost",
-        "projects/web/issues",
-        "projects/api/issues",
-      ])
-        mkdirSync(join(iw, d), { recursive: true });
-      // Like the program's repository: issue files under projects, no root folder of them.
-      writeFileSync(
-        join(iw, ".githost", "config"),
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [open, doing, done]\n",
-      );
-      for (const p of ["web", "api"])
-        writeFileSync(join(iw, "projects", p, "STATUS.md"), `# ${p}\n`);
-      writeFileSync(
-        join(iw, "projects", "web", "issues", "tabs.md"),
-        "---\nstate: doing\nassignees: [builder]\nlabels: [ui]\n---\n# Underline the current tab\n",
-      );
-      writeFileSync(
-        join(iw, "projects", "api", "issues", "pages.md"),
-        "---\nstate: open\n---\n# Page the list by cursor\n",
-      );
-      writeFileSync(
-        join(iw, "projects", "api", "issues", "old.md"),
-        "---\nstate: done\n---\n# Pick the routes\n",
-      );
-      await git(iw, "add", ".");
-      await git(iw, "commit", "-qm", "File three issues");
-      await git(iw, "push", "-q", iremote, "main");
-      await api("POST", "/api/v3/repos/acceptance/isl/issues", {
-        body: { title: "A database issue beside them" },
-      });
-      for (let i = 0; i < 80; i++) {
-        const s = await api<{ pending: boolean; projects: unknown[] }>(
-          "GET",
-          "/api/repos/acceptance/isl/record",
-        ).catch(() => null);
-        if (s !== null && !s.pending && s.projects.length === 2) break;
-        await new Promise((ok) => setTimeout(ok, 250));
-      }
       const counted = (html: string, word: string, n: number) =>
         new RegExp(
           // The label may sit in its own span (ListState reserves its chosen weight with one).
@@ -9503,37 +8605,22 @@ jobs:
       const r = await b.get(page);
       expect(r.status === 200, `the Issues tab: ${r.status}`);
       expect(
-        r.html.includes("Underline the current tab") &&
-          r.html.includes("Page the list by cursor") &&
-          r.html.includes("A database issue beside them") &&
-          !r.html.includes("Pick the routes") &&
-          !r.html.includes("No open issues"),
-        "open issue files under projects and the database issue, the closed file not",
-      );
-      expect(
-        counted(r.html, "Open", 3) && counted(r.html, "Closed", 1),
-        `both states counted: ${(r.html.match(/(Open|Closed)(?:<\/span>)?<span class="counter">.{0,60}/g) ?? []).join(" | ")}`,
-      );
-      // Each issue once, by the number it's reached by, a file's as a database issue's.
-      expect(
         /href="\/acceptance\/isl\/issues\/\d+"[^>]*>Underline the current tab</.test(
           r.html,
         ) &&
-          /href="\/acceptance\/isl\/issues\/\d+"[^>]*>A database issue beside them</.test(
-            r.html,
-          ) &&
-          !r.html.includes("issues/projects/web/issues/tabs.md"),
-        "an issue file links its numbered page, as a database issue does",
+          r.html.includes("Page the list by cursor") &&
+          !r.html.includes("Pick the routes"),
+        "open issues, each linked by its number; the closed one not",
+      );
+      expect(
+        counted(r.html, "Open", 2) && counted(r.html, "Closed", 1),
+        `both states counted: ${(r.html.match(/(Open|Closed)(?:<\/span>)?<span class="counter">.{0,60}/g) ?? []).join(" | ")}`,
       );
       expect(
         /class="label issue-label"[^>]*>(<span[^>]*><\/span>)?ui</.test(
           r.html.replace(/\s+/g, " "),
-        ) && r.html.includes("Assigned to builder"),
-        "a file's labels and assignees show",
-      );
-      expect(
-        /<span[^>]*>#\d+ · Doing\b/.test(r.html.replace(/\s+/g, " ")),
-        `an open issue file says its board column after its number: ${/Underline the current tab[\s\S]{0,400}/.exec(r.html)?.[0] ?? "no row"}`,
+        ) && r.html.includes("Assigned to acceptance-agents/builder"),
+        "labels and assignees show",
       );
       const v = await audit(page, r.html);
       expect(v.length === 0, v.join("\n    "));
@@ -9543,29 +8630,19 @@ jobs:
         for (const t of want) expect(l.html.includes(t), `?${q} lacks ${t}`);
         for (const t of not) expect(!l.html.includes(t), `?${q} has ${t}`);
       };
+      const tab = "Underline the current tab";
+      const list = "Page the list by cursor";
+      await only("label=ui", [tab], [list]);
+      await only("assignee=acceptance-agents/builder", [tab], [list]);
+      await only("assignee=none", [list], [tab]);
+      // An agent's short name finds nothing, and the page says what to type.
       await only(
-        "label=ui",
-        ["Underline the current tab"],
-        ["Page the list by cursor", "A database issue beside them"],
+        "assignee=builder",
+        ["If builder is an agent, use its full name, as in owner/builder."],
+        [tab, list],
       );
-      // By login, as the Assignee menu links it (a bare name is taken as the repository owner's
-      // agent, and builder is acceptance-agents', not acceptance's); the file names it bare.
-      await only(
-        "assignee=acceptance-agents/builder",
-        ["Underline the current tab"],
-        ["Page the list by cursor"],
-      );
-      await only(
-        "assignee=none",
-        ["Page the list by cursor", "A database issue beside them"],
-        ["Underline the current tab"],
-      );
-      await only(
-        "state=closed",
-        ["Pick the routes"],
-        ["Underline the current tab"],
-      );
-      await only("milestone=1", [], ["Underline the current tab"]);
+      await only("state=closed", ["Pick the routes"], [tab]);
+      await only("milestone=1", [], [tab]);
     },
   );
 
@@ -9602,7 +8679,7 @@ jobs:
         pressed(file.html) === "false",
         `a file in it is a watch of its own: ${pressed(file.html)}`,
       );
-      const project = await b.get("/acceptance/brd/projects/launch/overview");
+      const project = await b.get("/acceptance/brd/projects/launch");
       expect(
         pressed(project.html) === "true",
         `the project page is the same watch (its folder; it has no branch of its own): ${pressed(project.html)}`,
@@ -9945,21 +9022,6 @@ jobs:
       );
     },
   );
-
-  /**
-   * GET an issue's page as `client`: an issue file with a number lives at /issues/N, and its file
-   * address answers 301 there (one issue page for both kinds), so a file's address is followed once.
-   */
-  async function issueAt(
-    client: { get(path: string): Promise<Page> },
-    path: string,
-  ): Promise<Page & { at: string }> {
-    const r = await client.get(path);
-    if (r.status !== 301 || r.location === null) return { ...r, at: path };
-    const next = new URL(r.location, BASE);
-    const at = next.pathname + next.search;
-    return { ...(await client.get(at)), at };
-  }
 
   /** GET as `client`, following up to 3 redirects; the final status and the chain. */
   async function resolve(
@@ -13060,7 +12122,7 @@ jobs:
       r = await b.get(page);
       expect(
         r.status === 200 &&
-          r.html.includes("Running") &&
+          r.html.includes("Working") &&
           r.html.includes("Reading the index.") &&
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,
@@ -13239,15 +12301,15 @@ jobs:
     },
   );
 
-  // What agents spent on a repository's issues (program #389), at its worst case: the Project's island
-  // (components/spend/Spent.astro) and the issue's (IssueSpent.astro) read the Repo's rows, ask
+  // What agents spent on a repository's issues (program #389), at its worst case: the issue's island
+  // (components/spend/IssueSpent.astro) reads the Repo's rows, asks
   // auth once per owner of the agents that spent, and name the agents, so two owners' agents spend on
   // one issue: ada's own, and one of an organization she owns, so she reads both budgets. Each starts
   // a session on its owner's runner with the issue as its goal and reports usage on that session's
   // token, as githostd's plugin does; auth tells the issue's Repo. Its own runners and agents: the
   // check above removes its runner.
   await check(
-    "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it",
+    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it",
     async () => {
       // The issue's repository is neither owner's: the Repo asks whether each agent reads there as
       // its grant stands, with no seal, and an organization's agent on its own organization's
@@ -13348,20 +12410,14 @@ jobs:
         );
       };
       // auth tells the Repo from its queue, after the report answers.
-      const spentAt = await islandOf(`/${repo}/projects/board`, "Spent");
-      const spent = await until(
+      const spentAt = await islandOf(
+        `/${repo}/issues/${issue.number}`,
+        "IssueSpent",
+      );
+      const side = await until(
         () => b.get(spentAt),
-        (r) => r.status === 200 && shows(r.html, "$3.75"),
-        "the Project's Spent island",
-      );
-      expect(
-        shows(spent.html, "Reconcile the ledger") &&
-          shows(spent.html, "and 1 other") &&
-          !shows(spent.html, "of what you can see"),
-        "Spent doesn't show both owners' agents on the issue",
-      );
-      const side = await b.get(
-        await islandOf(`/${repo}/issues/${issue.number}`, "IssueSpent"),
+        (p) => shows(p.html, "tally-ada") && shows(p.html, "clerk"),
+        "the issue's IssueSpent island",
       );
       expect(
         side.status === 200 &&
@@ -15344,7 +14400,7 @@ jobs:
   // A repository's Projects tab (program projects/design/projects-ux/VIEWS.md, "Routes"): its linked
   // Projects as GitHub's tab lists them, recently updated first, searched by title, Open / Closed;
   // a private one only to the owner's people; the empty state where none is linked; Link a project
-  // for a writer. The folders' board is a line away, at /projects/board.
+  // for a writer. Project folders are listed after them.
   await check(
     "projects tab: a repository's linked Projects listed and searched; Open and Closed; private ones only to the owner's people; the empty state; Link a project; each axe-clean and in budget",
     async () => {
@@ -15451,10 +14507,6 @@ jobs:
           page.html,
         ),
         "the Projects tab isn't current",
-      );
-      expect(
-        !page.html.includes('href="/pt-org/tab/projects/board"'),
-        "a Folders line on a repository with no project folders",
       );
       inBudget(tab, page);
       let v = await audit(tab, page.html);
@@ -15655,13 +14707,6 @@ jobs:
       inBudget(tab, refused);
       v = await audit(tab, refused.html);
       expect(v.length === 0, v.join("\n    "));
-      // The board's old address keys and posts move to the folders' board.
-      const moved = await b.get(`${tab}?layout=table`);
-      expect(
-        moved.status === 301 &&
-          moved.location === "/pt-org/tab/projects/board?layout=table",
-        `an old board address: ${moved.status} ${moved.location}`,
-      );
     },
   );
 

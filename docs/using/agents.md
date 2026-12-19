@@ -169,7 +169,7 @@ page. Either way the choice is kept:
   the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
   then you're told it couldn't start because the computer was off, with a button to start it again.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
-  here. There's nothing to keep running.
+  here, which it's billed to. There's no computer to keep on.
 - **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and

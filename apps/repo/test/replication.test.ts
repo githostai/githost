@@ -144,7 +144,6 @@ async function withRepo<T>(
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),
             settle: () => Promise.reject(new Error("unused")),
-            linkStatuses: async () => [],
             removeStatus: () => Promise.resolve(),
             audit: () => Promise.resolve(),
             unlist: () => Promise.reject(new Error("unused")),

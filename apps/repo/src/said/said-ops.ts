@@ -21,7 +21,7 @@ import { rank } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Status from "../tenant/status/status.ts";
-import * as RecordOps from "../record/record-ops.ts";
+import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import { reposNamedIn } from "./said-names.ts";
 import * as SaidNamesOps from "./said-names-ops.ts";
 import * as Said from "./said.ts";
@@ -244,38 +244,30 @@ async function remove(
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 
-/** `GET /statuses/issues`, once the caller may read them. An issue file may hold a number. */
+/** `GET /statuses/issues`, once the caller may read them. A path is the number the file there became. */
 function issues(
   { context: { sql } }: Repo.ContextAccess,
   numbers: readonly number[],
   paths: readonly string[],
 ): Said.IssueNow[] {
-  const numbered = IssuesSql.selectFilePaths(sql, numbers);
-  const files = new Map(
-    RecordOps.titles(sql, [...paths, ...numbered.map((f) => f.path)]).map(
-      (f) => [f.path, f],
-    ),
+  const became = new Map(
+    paths.flatMap((path) => {
+      const at = IssuesImportSql.selectPathNumber(sql, path);
+      return at === undefined ? [] : [[path, at.number] as const];
+    }),
   );
-  const file = (path: string, issue: Said.Issue): Said.IssueNow[] => {
-    const f = files.get(path);
-    return f === undefined
-      ? []
-      : [
-          {
-            issue,
-            title: f.title,
-            isPull: false,
-            state: f.open ? "open" : "closed",
-          },
-        ];
+  const titles = new Map(
+    IssuesSql.selectTitles(sql, [
+      ...new Set([...numbers, ...became.values()]),
+    ]).map(({ number, ...now }) => [number, now]),
+  );
+  const named = (issue: Said.Issue, number: number | undefined) => {
+    const now = number === undefined ? undefined : titles.get(number);
+    return now === undefined ? [] : [{ issue, ...now }];
   };
   return [
-    ...IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
-      issue: { number },
-      ...now,
-    })),
-    ...numbered.flatMap((f) => file(f.path, { number: f.number })),
-    ...paths.flatMap((path) => file(path, { path })),
+    ...numbers.flatMap((number) => named({ number }, number)),
+    ...paths.flatMap((path) => named({ path }, became.get(path))),
   ];
 }
 

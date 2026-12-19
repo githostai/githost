@@ -2375,7 +2375,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     // the platform refuses is a 503 with Retry-After.
     await readyOrRefused(this.starts, c, this.plan(c));
     // The secret the running Container was started with: derived from the key that was first in the
-    // ring then, which after a rotation's switch is still there, second (scripts/selfhost/rotate-key.ts).
+    // ring then, if the ring still has it.
     headers.set("x-githost-secret", await this.inbound());
     this.quiesce.begin();
     let res: Response;

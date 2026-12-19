@@ -231,7 +231,7 @@ describe("sub-issues", () => {
     expect(out.missing).toBe(404);
   });
 
-  it("refuses a loop, itself, nesting past GitHub's depth, a pull request, an issue file, and a reader", async () => {
+  it("refuses a loop, itself, nesting past GitHub's depth, a pull request, and a reader", async () => {
     const out = await withCollab((access) => {
       const chain = Array.from({ length: Issues.MAX_SUB_DEPTH + 1 }, (_, i) =>
         open(access, "level " + String(i)),
@@ -241,17 +241,10 @@ describe("sub-issues", () => {
       const top = chain[0] ?? 0;
       const deepest = chain[Issues.MAX_SUB_DEPTH - 1] ?? 0;
       const spare = chain[Issues.MAX_SUB_DEPTH] ?? 0;
-      const file = IssuesSql.allocateNumber(
-        access.context.sql,
-        "file",
-        "issues/x.md",
-        T0,
-      );
       return {
         loop: thrown(() => add(access, deepest, top)).status,
         self: thrown(() => add(access, top, top)).status,
         deep: thrown(() => add(access, deepest, spare)).status,
-        file: thrown(() => add(access, top, file)).status,
         reader: thrown(() =>
           IssuesSubs.addSubIssue(
             access,
@@ -267,7 +260,6 @@ describe("sub-issues", () => {
       loop: 422,
       self: 422,
       deep: 422,
-      file: 422,
       reader: 403,
     });
   });

@@ -60,13 +60,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const node = process.execPath;
 // test:api in three shards, each on its own host (and in --plan its own machine): the parts API_FIRST names,
 // those API_WAITS names, and --skip for every other part of tests/api/run.ts's PARTS, including any added later.
-// A part prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci, settle and wakes
+// A part prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci and wakes
 // take over half of what used to be one shard of 23 minutes, most of it waiting. On one machine, hosts side by
 // side slow each other's CPU-bound parts 3-7x, so there api/3 starts when api/1 ends. `--no-api-shards` runs
 // test:api whole instead.
 // limits (tests/api/limits.ts) and plans (tests/api/plans.ts) serve their own hosts; they run while search's queue wait leaves the CPU idle.
 const API_FIRST = "accounts,search,limits,plans";
-const API_WAITS = "ci,settle,wakes";
+const API_WAITS = "ci,wakes";
 
 /** A suite: its command, and when and how it runs. */
 interface Suite {

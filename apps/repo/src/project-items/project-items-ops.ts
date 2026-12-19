@@ -28,7 +28,6 @@ import type * as Issues from "../issues/issues.ts";
 import * as Projects from "../projects/projects.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Repo from "../repo/repo.ts";
-import * as RecordNumbers from "../record/record-numbers.ts";
 import * as ProjectItemsSql from "./project-items-sql.ts";
 
 /** Tell `projectId` that issue `number` changed. */
@@ -244,8 +243,8 @@ async function factsStep(
 
 /**
  * project-items/offer: the issue as it is now, to a Project that adds from here, one call. Its
- * filter decides; added, the membership is recorded from its answer. An issue file, one already its
- * item or one gone sends nothing; "gone" (the Project is no more) ends the listening.
+ * filter decides; added, the membership is recorded from its answer. One already its item or one gone
+ * sends nothing; "gone" (the Project is no more) ends the listening.
  */
 async function offerStep(
   context: Repo.Context,
@@ -260,8 +259,7 @@ async function offerStep(
   };
   const issue = context.storage.transactionSync(() =>
     ProjectItemsSql.takeOffer(sql, number, projectId) &&
-    IssuesSql.selectRow(sql, number) !== undefined &&
-    RecordNumbers.fileAt(sql, number) === undefined
+    IssuesSql.selectRow(sql, number) !== undefined
       ? IssuesOps.mustIssue(access, number)
       : undefined,
   );
