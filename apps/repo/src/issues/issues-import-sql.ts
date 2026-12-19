@@ -589,16 +589,6 @@ function updateCommentBody(sql: SqlStorage, id: number, body: string): void {
     .toArray();
 }
 
-/** The issue file an imported issue came from; undefined for an issue that never was one. */
-function selectPath(sql: SqlStorage, number: number): string | undefined {
-  return sql
-    .exec<{ path: string }>(
-      "SELECT path FROM issue_imports WHERE number = ?",
-      number,
-    )
-    .toArray()[0]?.path;
-}
-
 export type {
   ImportCredit as Credit,
   ImportedIssue,
@@ -624,7 +614,6 @@ export {
   selectImportedEvents,
   selectLinking,
   selectLost,
-  selectPath,
   selectPathNumber,
   selectWalk,
   setClosedBy,
