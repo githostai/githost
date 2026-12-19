@@ -13,6 +13,10 @@
 // start's environment: GITHOSTD_IDLE_SECS=10 for a walk of sleep), and GITHOST_AGENT_KEEP=1 (an exited
 // container is left for `docker logs`; removed when the host stops).
 //
+// GITHOST_AGENT_HTTPS=1 (Linux, where this may listen on port 443) answers the container's HTTPS to the hosts a start
+// intercepts (saved keys' and held-back secrets'), as the platform does: the container's own hosts file sends them
+// to a loopback address here, with a certificate made here that the image's trust-intercept.sh trusts.
+//
 // On Linux the container shares the machine's network (one at a time, since each door is port 7703).
 //
 // To kill one mid-turn, as a machine dies: `docker kill githost-ac-<ContainerDomain's name>`.
@@ -30,17 +34,19 @@
 //
 // Every container it starts is named githost-ac-* and labeled with this checkout. When it stops it removes
 // its checkout's containers and their volumes, since the disk is shared, and leaves other checkouts' alone.
-import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   createServer,
   request as httpRequest,
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
+import { createServer as createTlsServer, type Server } from "node:https";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createSecureContext, type TLSSocket } from "node:tls";
 import { parseArgs } from "node:util";
 import { promisify } from "node:util";
 
@@ -146,12 +152,124 @@ function envFor(
   return out;
 }
 
+// ---- the container's HTTPS to the hosts a start intercepts (GITHOST_AGENT_HTTPS=1) ----
+
+const HTTPS_HERE = HOST_NETWORK && process.env.GITHOST_AGENT_HTTPS === "1";
+/** Where the platform puts its certificate in a container (agent-keys.ts INTERCEPT_CA). */
+const INTERCEPT_CA = "/etc/cloudflare/certs/cloudflare-containers-ca.crt";
+const caFile = join(scratch, "ca.crt");
+const tlsServers = new Map<string, Server>();
+let nextAddress = 1;
+
+const openssl = (...args: string[]): void => {
+  execFileSync("openssl", args, { cwd: scratch, stdio: "pipe" });
+};
+const NEW_KEY = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"];
+
+if (HTTPS_HERE)
+  openssl(
+    ...["req", "-x509", ...NEW_KEY, "-nodes", "-days", "2"],
+    ...["-subj", "/CN=githost stand-in", "-keyout", "ca.key", "-out", "ca.crt"],
+  );
+
+/** A certificate for `host`, signed by the one the container trusts. */
+function certificateOf(host: string): { key: Buffer; cert: Buffer } {
+  const at = host.replace(/[^a-z0-9.-]/g, "_");
+  writeFileSync(
+    join(scratch, `${at}.ext`),
+    `subjectAltName=DNS:${host}\nbasicConstraints=CA:FALSE\n`,
+  );
+  openssl(
+    ...["req", "-new", ...NEW_KEY, "-nodes", "-subj", "/CN=intercepted"],
+    ...["-keyout", `${at}.key`, "-out", `${at}.csr`],
+  );
+  openssl(
+    ...[
+      "x509",
+      "-req",
+      "-in",
+      `${at}.csr`,
+      "-CA",
+      "ca.crt",
+      "-CAkey",
+      "ca.key",
+    ],
+    ...["-CAcreateserial", "-days", "2", "-extfile", `${at}.ext`],
+    ...["-out", `${at}.crt`],
+  );
+  return {
+    key: readFileSync(join(scratch, `${at}.key`)),
+    cert: readFileSync(join(scratch, `${at}.crt`)),
+  };
+}
+
+/** Docker's arguments for a container whose HTTPS to `hosts` is answered here, its listener up. */
+async function intercepting(
+  name: string,
+  hosts: readonly string[],
+): Promise<string[]> {
+  tlsServers.get(name)?.close();
+  const contexts = new Map(
+    hosts.map((h) => [h, createSecureContext(certificateOf(h))]),
+  );
+  const tls = createTlsServer(
+    {
+      SNICallback: (sni, done) => {
+        const context = contexts.get(sni.toLowerCase());
+        if (context === undefined) done(new Error(`not intercepted: ${sni}`));
+        else done(null, context);
+      },
+    },
+    (req, res) => {
+      const { servername } = req.socket as TLSSocket;
+      const doorUrl = new URL(door);
+      proxy(req, res, {
+        port: Number(doorUrl.port),
+        path: `/${encodeURIComponent(name)}/https:${String(servername)}${req.url ?? "/"}`,
+        headers: {
+          ...req.headers,
+          [SECRET_HEADER]: secret,
+          "x-githost-asked-host": req.headers.host,
+          host: doorUrl.host,
+        },
+      });
+    },
+  );
+  const address = `127.0.1.${String(nextAddress++)}`;
+  await new Promise<void>((ok, no) => {
+    tls.once("error", no);
+    tls.listen(443, address, ok);
+  });
+  tlsServers.set(name, tls);
+  // The machine's own names, but for these.
+  const others = readFileSync("/etc/hosts", "utf8")
+    .split("\n")
+    .map((l) => {
+      const [at, ...names] = l.replace(/#.*/, "").trim().split(/\s+/);
+      return [at, ...names.filter((n) => !contexts.has(n.toLowerCase()))];
+    })
+    .filter((l) => l.length > 1)
+    .map((l) => l.join(" "));
+  const file = join(scratch, `${dockerName(name)}.hosts`);
+  writeFileSync(
+    file,
+    [...others, ...hosts.map((h) => `${address} ${h}`)].join("\n") + "\n",
+  );
+  log(`answering ${hosts.join(", ")} for ${dockerName(name)} on ${address}`);
+  return ["-v", `${caFile}:${INTERCEPT_CA}:ro`, "-v", `${file}:/etc/hosts:ro`];
+}
+
 async function start(name: string, body: unknown): Promise<void> {
   const env = Reflect.get(Object(body), "env") as
     | Record<string, string>
     | undefined;
   // A stopped one left behind (its waiter gone with an earlier host) goes first.
   await docker("rm", "-f", "-v", dockerName(name)).catch(() => "");
+  const https = Reflect.get(Object(body), "https") as string[] | undefined;
+  const intercepts =
+    HTTPS_HERE && https !== undefined && https.length > 0
+      ? await intercepting(name, https)
+      : [];
   // The environment holds the start's secrets: a file only this host reads, gone once Docker has it.
   const file = join(scratch, `${dockerName(name)}.env`);
   writeFileSync(
@@ -179,6 +297,7 @@ async function start(name: string, body: unknown): Promise<void> {
           "-p",
           "127.0.0.1::7703",
         ]),
+    ...intercepts,
     ...(githostd === ""
       ? []
       : ["-v", `${githostd}:/usr/local/bin/githost-runner:ro`]),

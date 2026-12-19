@@ -14,7 +14,7 @@ import Button from "../Button.astro";
 import type * as Place from "@githost/auth/place";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WhereFields from "../agents/WhereFields.astro";
-import { heldIn, ON_GITHOST, whereChoices, type ClaudeHere } from "../../lib/where";
+import { firstPick, heldIn, ON_GITHOST, whereChoices, type ClaudeHere } from "../../lib/where";
 import type { NextRunsOn } from "../../lib/runs-on";
 import type { Runner } from "../../lib/sessions";
 import { amountWords, centsUp, claudeKeyPath, dollars, secretPath, type StartRefusal, type StartValues } from "../../lib/account/start";
@@ -52,12 +52,11 @@ const unset = containers && state === "none";
 const notFor = containers && claude?.credential?.state === "not-chosen" ? claude.credential.secret : null;
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
 const whose = owner.mine ? "your" : `${owner.login}’s`;
-const choices = whereChoices({ runners, claude, maySet, whose });
+const choices = whereChoices({ runners, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
 // What was sent; else what's chosen for it, and nothing in its stead where that can't be had; else, nobody having
-// chosen, the viewer's last choice, else a computer, one that's on first.
-const unchosen = () => (valid(remembered) ? remembered : ((choices.find((c) => c.on) ?? choices[0])?.value ?? null));
-const chosen = valid(values?.where) ? values!.where : place !== null ? heldIn(choices, place) : unchosen();
+// chosen, the viewer's last choice, else a computer (firstPick).
+const chosen = valid(values?.where) ? values!.where : place !== null ? heldIn(choices, place) : firstPick(choices, remembered);
 // One place, and it's the one: nothing to choose, so nothing is kept.
 const asks = choices.length > 1 || (choices.length === 1 && chosen === null);
 const canStart = choices.length > 0;

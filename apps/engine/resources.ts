@@ -16,9 +16,8 @@ export const resources: ResourcesOf = (mode) => ({
     { binding: "packs", name: "githost-packs" },
     { binding: "folders", name: "githost-folders" },
     // The instance's scheduled backups (src/backup-egress.ts): written only by the backup Container,
-    // through BackupEgress; its layout is scripts/backup-upload.ts's, which a deploy's check reads.
-    // The account's, not the instance's (scripts/selfhost/backup-check.ts BACKUP_BUCKET, which a deploy
-    // reads): named as it is, and never removed with the instance.
+    // through BackupEgress; its layout is scripts/backup-upload.ts's.
+    // The account's, not the instance's: named as it is, and never removed with the instance.
     { binding: "backups", name: "githost-backups", account: true },
   ],
   queues: {

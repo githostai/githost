@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   choiceOf,
+  firstPick,
   heldIn,
+  nextPlace,
   overflowWords,
   placeWords,
   whereChoices,
@@ -30,32 +32,39 @@ const offered = (
   runners: readonly WhereRunner[],
   here: ClaudeHere | null,
   maySet = true,
-) => whereChoices({ runners, claude: here, maySet, whose: "your" });
+) =>
+  whereChoices({
+    runners,
+    claude: here,
+    maySet,
+    whose: "your",
+    starting: true,
+  });
 
 void describe("what a form offers", () => {
-  void it("is each computer, one that's on first, then githost, then the one and the other", () => {
+  void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {
     assert.deepEqual(
       offered([studio, laptop], kept).map((c) => [c.value, c.label]),
       [
-        ["r2", "On laptop"],
-        ["r1", "On studio"],
         ["computer", "On any of your computers"],
         ["githost", "On githost"],
         [
           "computer-or-githost",
           "On any of your computers, or on githost when they’re off or full",
         ],
+        ["r2", "On laptop"],
+        ["r1", "On studio"],
       ],
     );
     assert.deepEqual(
       offered([studio], kept).map((c) => [c.value, c.label]),
       [
-        ["r1", "On studio"],
         ["githost", "On githost"],
         [
           "computer-or-githost:r1",
           "On studio, or on githost when it’s off or full",
         ],
+        ["r1", "On studio"],
       ],
     );
   });
@@ -72,10 +81,10 @@ void describe("what a form offers", () => {
     );
     assert.deepEqual(offered([], null), []);
     // Whoever may set the credential is told what's missing, on both lines that need it.
-    const [, githost, both] = offered([studio], none);
+    const [githost, both] = offered([studio], none);
     assert.match(githost?.detail ?? "", /^Once your Claude API key is set/);
     assert.match(both?.detail ?? "", /once your Claude API key is set/);
-    const [, named] = offered(
+    const [named] = offered(
       [studio],
       claude({ state: "not-chosen", secret: "ANTHROPIC_API_KEY" }),
     );
@@ -114,6 +123,25 @@ void describe("a choice", () => {
       assert.equal(heldIn(offered([], kept), held), null);
     }
     assert.equal(heldIn(choices, null), null);
+  });
+
+  void it("starts, with nobody having chosen, as any of several computers, whichever the viewer last used", () => {
+    const two = offered([studio, laptop], kept);
+    assert.equal(firstPick(two, null), "computer");
+    assert.equal(firstPick(two, "r1"), "computer");
+    assert.equal(firstPick(two, "githost"), "githost");
+    assert.equal(firstPick(offered([studio], kept), null), "r1");
+    assert.equal(firstPick(offered([], kept), "r1"), "githost");
+    assert.equal(firstPick([], null), null);
+  });
+
+  void it("that nobody made goes back to its computer, else to githost with a credential, else to a computer", () => {
+    const two = offered([studio, laptop], kept);
+    assert.equal(nextPlace(two, kept, true), "computer");
+    assert.equal(nextPlace(two, kept, false), "githost");
+    const none = claude({ state: "none" });
+    assert.equal(nextPlace(offered([studio], none), none, false), "r1");
+    assert.equal(nextPlace(offered([], none), none, false), null);
   });
 
   void it("is said in words", () => {
