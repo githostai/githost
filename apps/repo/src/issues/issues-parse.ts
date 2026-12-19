@@ -262,7 +262,6 @@ function parseIssueOpen(body: unknown): {
     create: {
       title: str(b["title"], "title"),
       body: optStr(b["body"], "body"),
-      project: optStr(b["project"], "project")?.replace(/^\/+|\/+$/g, ""),
       labels: optStrs(b["labels"], "labels"),
       assignees: optIds(b["assignees"], "assignees"),
       milestone: milestone === null ? null : optId(milestone, "milestone"),
@@ -371,20 +370,6 @@ function parseSaid(v: unknown): CrossRefsPort.Said {
     title,
     sentence: str(s["sentence"], "said.sentence").slice(0, MAX_SENTENCE),
   };
-}
-
-/** POST /issues/import: `{path}`, an issue file's path in the repository. */
-function parseImport(body: unknown): { readonly path: string } {
-  const b = record(body);
-  const path = str(b["path"], "path");
-  if (
-    path === "" ||
-    path.length > MAX_PATH ||
-    path.startsWith("/") ||
-    path.split("/").includes("..")
-  )
-    contract("path must be an issue file's path in the repository");
-  return { path };
 }
 
 /** PUT /issues/:n/lock (an empty body locks without a reason). */
@@ -672,7 +657,6 @@ function parseIssueQuery(url: URL): Issues.Query {
     sort: queryOneOf(url, "sort", ["created", "updated", "comments"]),
     direction: queryOneOf(url, "direction", ["asc", "desc"]),
     pulls: q.get("pulls") === "true",
-    files: q.get("files") === "true",
     cursor: q.get("cursor") ?? undefined,
   };
 }
@@ -713,7 +697,6 @@ function parseSubscribed(body: unknown): boolean {
 }
 
 export {
-  parseImport,
   parseSubscribed,
   MAX_TEXT,
   MAX_PATH,

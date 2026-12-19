@@ -21,7 +21,6 @@ import { rank } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Status from "../tenant/status/status.ts";
-import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import { reposNamedIn } from "./said-names.ts";
 import * as SaidNamesOps from "./said-names-ops.ts";
 import * as Said from "./said.ts";
@@ -252,8 +251,8 @@ function issues(
 ): Said.IssueNow[] {
   const became = new Map(
     paths.flatMap((path) => {
-      const at = IssuesImportSql.selectPathNumber(sql, path);
-      return at === undefined ? [] : [[path, at.number] as const];
+      const at = IssuesSql.selectPathNumber(sql, path);
+      return at === undefined ? [] : [[path, at] as const];
     }),
   );
   const titles = new Map(
