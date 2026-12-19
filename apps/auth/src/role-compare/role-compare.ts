@@ -17,7 +17,7 @@ import * as SignInD1 from "../signin/signin-d1.ts";
 /** Goes up to compare everything again, as when the comparison or the new rule changed. */
 const RUN = 2;
 /** Tenants' pages one run asks, one after another. */
-const PAGES = 3;
+const PAGES = 10;
 /** Asks a Tenant may miss, a run apart, before it's counted as unanswered and passed. */
 const MISSES = 3;
 
