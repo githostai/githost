@@ -8011,10 +8011,10 @@ describe("the feed and reviews, as a reader sees them", () => {
       (_instance: TenantDomain, state: DurableObjectState) => {
         const { sql } = state.storage;
         const [last, ...before] = StatusSql.migrations
-          .filter((m) => m.aspect === "status")
+          .filter((m) => m.aspect === "status" && m.version <= 6)
           .reverse();
         if (last === undefined || last.version !== 6)
-          throw new Error("status's newest migration isn't its 0006");
+          throw new Error("status has no migration 0006");
         applyAspectMigrations(state.storage, before.reverse());
         const put = (
           text: string,

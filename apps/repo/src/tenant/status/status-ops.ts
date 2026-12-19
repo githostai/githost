@@ -183,7 +183,7 @@ function say(
   access: Tenant.ContextAccess,
   def: Status.Saying,
   now: number,
-): Status.UserVal {
+): Status.Val {
   const p = TenantAuth.principalOf(access);
   if (p.kind !== "agent")
     throw new HttpError({
@@ -194,7 +194,9 @@ function say(
   // An expired grant is 401 here, as everywhere the agent acts.
   TenantAuth.reposWithin(access, p);
   if (p.owner !== access.context.entity.tenantId) throw notFound();
-  return keep(access.context.sql, p, def, now);
+  // Its emoji, expiry and scope are GitHub's user status's alone: this never sets them.
+  const { user: _none, ...said } = keep(access.context.sql, p, def, now);
+  return said;
 }
 
 /** Keep what the account acting says; an agent's is also where its owner's lists find it. */
