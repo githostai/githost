@@ -153,6 +153,95 @@ function selectPartAt(
     .toArray()[0];
 }
 
+// ---- A rescan of what's stored (transcript-rescan-ops.ts)
+
+/**
+ * The part holding byte `at`, else the first part starting after it; undefined past the end. Two
+ * reads by the key, each one row, so a long transcript isn't walked from its start.
+ */
+function selectPartFrom(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+  at: number,
+): Transcript.Part | undefined {
+  const holding = sql
+    .exec<Transcript.Part>(
+      "SELECT " +
+        PART_COLUMNS +
+        " FROM TranscriptPart WHERE accountId = ? AND session = ? AND start <= ? " +
+        "ORDER BY start DESC LIMIT 1",
+      ref.accountId,
+      ref.session,
+      at,
+    )
+    .toArray()[0];
+  if (holding !== undefined && holding.start + holding.length > at)
+    return holding;
+  return sql
+    .exec<Transcript.Part>(
+      "SELECT " +
+        PART_COLUMNS +
+        " FROM TranscriptPart WHERE accountId = ? AND session = ? AND start > ? " +
+        "ORDER BY start LIMIT 1",
+      ref.accountId,
+      ref.session,
+      at,
+    )
+    .toArray()[0];
+}
+
+/**
+ * The first part of the first session after `session` (by id) that has one, with its session: where
+ * a session's first kept byte is (keptFrom). Undefined when no later session has a part.
+ */
+function selectFirstPartAfter(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+): (Transcript.Part & { readonly session: string }) | undefined {
+  return sql
+    .exec<Transcript.Part & { session: string }>(
+      "SELECT session, " +
+        PART_COLUMNS +
+        " FROM TranscriptPart WHERE accountId = ? AND session > ? ORDER BY session, start LIMIT 1",
+      accountId,
+      session,
+    )
+    .toArray()[0];
+}
+
+/**
+ * A part's bytes rewritten at `objectKey` (the same length, at the same offset): if the row still
+ * holds `part` as read, it takes the new key, the old key goes to the gone list and the new one
+ * comes off it. False when the part changed under it (dropped meanwhile): nothing changes, and the
+ * new key stays on the gone list. Call it in a transaction.
+ */
+function swapPartKey(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+  part: Transcript.Part,
+  objectKey: string,
+  after: number,
+): boolean {
+  const swapped =
+    sql
+      .exec(
+        "UPDATE TranscriptPart SET objectKey = ? WHERE accountId = ? AND session = ? AND start = ? " +
+          "AND length = ? AND objectKey = ? RETURNING start",
+        objectKey,
+        ref.accountId,
+        ref.session,
+        part.start,
+        part.length,
+        part.objectKey,
+      )
+      .toArray().length > 0;
+  if (!swapped) return false;
+  markGone(sql, ref.accountId, part.objectKey, after);
+  deleteGone(sql, ref.accountId, [objectKey]);
+  return true;
+}
+
 /**
  * A transcript let go, a page at a time: its first `limit` parts' keys to the gone list and their
  * rows deleted (its keptFrom moved past them), and once no part is left, its row too. How many keys
@@ -747,6 +836,9 @@ function deleteRetention(sql: SqlStorage, accountId: number): void {
 }
 
 export {
+  selectFirstPartAfter,
+  selectPartFrom,
+  swapPartKey,
   selectTail,
   upsertTail,
   clearWholeMark,
