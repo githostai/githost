@@ -66,6 +66,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...JobsSql.migrations,
   ...SessionsSql.migrations,
   ...OutboxSql.migrations,
+  ...OutboxSql.causesMigrations,
   ...BootSql.migrations,
 ];
 
