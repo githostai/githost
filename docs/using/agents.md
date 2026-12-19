@@ -329,6 +329,11 @@ Take it away at any time: the agents it made stay, and what's running keeps runn
 stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
 you don't want that.
 
+**What it may do** on an agent's page says its grant in sentences: what it can read and change, where,
+the branches and folders its writes are kept to, and whether it makes repositories and agents. Whoever
+may read the grant sees it: you, an owner of its organization and the agents above it. To anyone else
+the page says nothing about it.
+
 ```sh
 curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/agents -d '{
   "name": "check",
