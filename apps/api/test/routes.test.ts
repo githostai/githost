@@ -1654,7 +1654,6 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
   ["GET", R_ + "/issues/:number/parent", PIN_ + "/issues/2/parent", undefined],
-  ["POST", { path: "issues/fix-it.md" }],
   [
     "PUT",
     R_ + "/issues/:number/lock",
