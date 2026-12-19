@@ -36,9 +36,9 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls",
     accepts: read,
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review. Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
+      "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review (whether they may still write, where a base's rule asks for reviews ≤1). Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
   },
   {
     aspect: "pulls",
@@ -72,9 +72,9 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/view",
     accepts: read,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A pull request as an API client's one look reads it (Pulls.View, pulls:read, 1): the pull as GET /pulls/:n answers it, its first 100 reviews, its first and last 100 comments, its head's checks rolled up with a page of contexts from `checks_cursor` (Ci.Rollup; null without checks:read, 1), and its base branch's required contexts. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
+      "A pull request as an API client's one look reads it (Pulls.View, pulls:read, 1): the pull as GET /pulls/:n answers it, its first 100 reviews, its first and last 100 comments, its head's checks rolled up with a page of contexts from `checks_cursor` (Ci.Rollup; null without checks:read, 1), its base branch's required contexts, and how it stands (whether its reviewers may still write ≤1). An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
   },
   {
     aspect: "pulls",

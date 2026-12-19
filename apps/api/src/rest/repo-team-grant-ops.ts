@@ -94,4 +94,4 @@ async function putRepoTeamGrant(
   return Response.json({ slug, role });
 }
 
-export { ROUTE_CALLS, putRepoTeamGrant };
+export { ROUTE_CALLS, putRepoTeamGrant, roleOf };

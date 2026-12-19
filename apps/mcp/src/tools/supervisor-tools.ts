@@ -157,11 +157,10 @@ const GRANT = {
 const GOAL = {
   type: ["object", "null"],
   description:
-    'Its goal: `text`, one sentence that will be true when the agent is done and that makes sense by itself, since it\'s what people read beside what the agent says: `{"text": "New customers can sign up with an email link"}`. With an issue that carries the work, name it too: `{"repo": "owner/name", "number": 12, "text": …}` (or an issue file, `{"repo", "path": "issues/x.md", …}`): its comments and subscribers carry corrections to the agent. What else it should know goes in `message`.',
+    'Its goal: `text`, one sentence that will be true when the agent is done and that makes sense by itself, since it\'s what people read beside what the agent says: `{"text": "New customers can sign up with an email link"}`. With an issue that carries the work, name it too: `{"repo": "owner/name", "number": 12, "text": …}`: its comments and subscribers carry corrections to the agent. What else it should know goes in `message`.',
   properties: {
     repo: { type: "string" },
     number: { type: "integer", minimum: 1 },
-    path: { type: "string" },
     text: {
       type: "string",
       maxLength: 2000,
@@ -358,7 +357,6 @@ function goalOf(a: ToolArgs): Session.Goal | null | undefined | string {
   if (typeof g !== "object" || Array.isArray(g)) return "goal is an object";
   const repo: unknown = Reflect.get(g, "repo");
   const number: unknown = Reflect.get(g, "number");
-  const path: unknown = Reflect.get(g, "path");
   const text: unknown = Reflect.get(g, "text");
   if (
     text !== undefined &&
@@ -368,18 +366,15 @@ function goalOf(a: ToolArgs): Session.Goal | null | undefined | string {
   )
     return "goal.text is words, up to 2,000 characters";
   const words = typeof text === "string" ? { text } : {};
-  if (repo === undefined && number === undefined && path === undefined)
+  if (repo === undefined && number === undefined)
     return typeof text === "string"
       ? { text }
-      : "goal names an issue, an issue file, or its words (text)";
+      : "goal names an issue, or its words (text)";
   if (typeof repo !== "string" || !REPO.test(repo))
     return "goal.repo is owner/name";
-  if (number !== undefined && path !== undefined)
-    return "goal names a number or a path, not both";
   if (typeof number === "number" && Number.isInteger(number) && number >= 1)
     return { repo, number, ...words };
-  if (typeof path === "string" && path !== "") return { repo, path, ...words };
-  return "goal names an issue number or a file path";
+  return "goal names an issue's number";
 }
 
 /** The message argument: undefined when absent, or the message why it isn't one. */
@@ -430,6 +425,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: loginOf(named, s.endedBy),
+    place: s.place,
   });
   return e === null
     ? {}
@@ -965,7 +961,7 @@ const startAgent: Tool = {
       runner: {
         type: "string",
         description:
-          "A runner's id, or \"githost\" for a container of githost's, to choose it yourself.",
+          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
       },
       role: ROLE,
       program: PROGRAM,

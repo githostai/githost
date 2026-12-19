@@ -452,12 +452,6 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /runner/start-secrets":
         return await RunnerDomain.postStartSecrets(access);
-      case "PUT /claude-key":
-        return await ClaudeDomain.putKey(access, request);
-      case "GET /claude-key":
-        return await ClaudeDomain.getKey(access);
-      case "DELETE /claude-key":
-        return await ClaudeDomain.deleteKey(access);
       case "GET /claude":
         return await ClaudeDomain.getHere(access, url.searchParams);
       case "POST /claude/spend":
@@ -466,14 +460,12 @@ class AccountDomain extends DurableObject<Env> {
         return await ClaudeDomain.getLogin(access);
       case "POST /claude-login/standing":
         return await ClaudeDomain.postLoginStanding(access, request);
-      case "DELETE /claude-login/old":
-        return await ClaudeDomain.deleteOldLogin(access);
       case "POST /runners/pick":
         return await RunnerDomain.postPick(access, request);
       case "POST /session":
         return await SessionDomain.postSession(access, request);
       case "DELETE /session":
-        return await SessionDomain.deleteSession(access);
+        return await SessionDomain.deleteSession(access, request);
       case "PUT /stop":
         return await SessionDomain.putStop(access, request);
       case "DELETE /stop":
@@ -572,6 +564,11 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /transcripts/:session/whole":
         return await TranscriptDomain.getWhole(access, params["session"] ?? "");
+      case "DELETE /transcripts/:session":
+        return await TranscriptDomain.deleteTranscript(
+          access,
+          params["session"] ?? "",
+        );
       case "PUT /transcripts/:session":
         return await TranscriptDomain.putTranscript(
           access,
@@ -593,6 +590,14 @@ class AccountDomain extends DurableObject<Env> {
         return await MachineDomain.postAsk(access, request);
       case "GET /machines":
         return MachineDomain.getMachines(access);
+      case "GET /machine-choices":
+        return await MachineDomain.getChoices(access);
+      case "PUT /machine-choices/:id":
+        return await MachineDomain.putChoice(
+          access,
+          params["id"] ?? "",
+          request,
+        );
       case "PUT /machines/:id":
         return await MachineDomain.putAnswer(
           access,

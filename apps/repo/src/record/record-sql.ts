@@ -92,7 +92,8 @@ const FILE_COLUMNS =
 // ---- meta ----
 
 type MetaKey =
-  | "gen"
+  /** The branches moved last, how many there are, and the ref generation (record-tips.ts). */
+  | "moved"
   | "armed"
   | "places"
   | "issues_from"
@@ -127,15 +128,15 @@ function metaSet(sql: SqlStorage, k: MetaKey, v: string | undefined): void {
     );
 }
 
-/** The ref generation: bumped by every branch update, compared after a pass. */
-function gen(sql: SqlStorage): number {
-  return Number(metaGet(sql, "gen") ?? 0);
-}
-
-function bumpGen(sql: SqlStorage): void {
-  sql.exec(
-    "INSERT INTO record_meta (k, v) VALUES ('gen', '1') ON CONFLICT (k) DO UPDATE SET v = CAST(v AS INTEGER) + 1",
-  );
+/** How many branches there are but those under `queue`: a scan of them all, for record-tips.ts's first read. */
+function countBranches(sql: SqlStorage, queue: string): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM refs WHERE name >= 'refs/heads/' AND name < 'refs/heads0' AND substr(name, 1, ?) <> ?",
+      queue.length,
+      queue,
+    )
+    .one().n;
 }
 
 // ---- summary and projects ----
@@ -189,15 +190,27 @@ interface StoredProject {
   readonly activity: readonly Record_.Activity[];
 }
 
-/** Replace the projects whole (at most 500, record.rs MAX_PROJECTS). */
+/**
+ * Make the stored projects these (at most 500, record.rs MAX_PROJECTS): a project is written when
+ * what's stored differs, and one that's gone is deleted, so a pass that changed none writes nothing.
+ */
 function replaceProjects(
   sql: SqlStorage,
   projects: readonly StoredProject[],
 ): void {
-  sql.exec("DELETE FROM record_projects");
+  sql
+    .exec(
+      "DELETE FROM record_projects WHERE path NOT IN (SELECT value FROM json_each(?)) RETURNING path",
+      JSON.stringify(projects.map((p) => p.project.path)),
+    )
+    .toArray();
   for (const p of projects)
     sql.exec(
-      "INSERT INTO record_projects (path, parent, last_at, body, doc, activity) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO record_projects (path, parent, last_at, body, doc, activity) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (path) DO UPDATE SET parent = excluded.parent, last_at = excluded.last_at, body = excluded.body, " +
+        "doc = excluded.doc, activity = excluded.activity " +
+        "WHERE parent IS NOT excluded.parent OR last_at IS NOT excluded.last_at OR body IS NOT excluded.body " +
+        "OR doc IS NOT excluded.doc OR activity IS NOT excluded.activity",
       p.project.path,
       p.project.parent,
       p.project.last?.at ?? null,
@@ -1525,8 +1538,7 @@ export {
   migrations,
   metaGet,
   metaSet,
-  gen,
-  bumpGen,
+  countBranches,
   selectSummary,
   hasRecord,
   putSummary,
