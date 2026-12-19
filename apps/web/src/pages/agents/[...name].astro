@@ -362,6 +362,9 @@ const work = workOf(events).filter((w) => !(pullHrefs.has(w.href) && (w.kind ===
 // agent with nowhere to open an issue for it, and one retired or revoked, has no box.
 // Anyone who may reach it writes to it: a message always, a comment where there's a thread or a repository.
 const mayWrite = a !== null && !revoked && retired === null && !isSelf;
+// Someone else's agent: not the viewer's, nor one they're above, nor (an agent viewing) its owner's other.
+const viewerName = me.name.toLowerCase();
+const outside = a !== null && !a.chain.some((l) => l.toLowerCase() === viewerName) && viewerName.split("/")[0] !== login.split("/")[0]?.toLowerCase();
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
 // Words another page wrote for them to send (the codespace page's "Tell it…"): filled in, never sent.
 const writeDraft = (Astro.url.searchParams.get("draft") ?? "").slice(0, 16384);
@@ -465,10 +468,10 @@ const haltRunner = live === undefined ? null : (() => {
       {on !== null && (
         <OnCard status={on.latest} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
           {a.saidTo === null && <p class="pf-quiet">What you said to {short} in comments couldn't be read just now.</p>}
-          {mayWrite && <WriteBox to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} inCard />}
+          {mayWrite && <WriteBox to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} outside={outside} inCard />}
         </OnCard>
       )}
-      {on === null && mayWrite && <WriteBox to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} />}
+      {on === null && mayWrite && <WriteBox to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} outside={outside} />}
       {asks.length > 0 && (
         <section aria-labelledby="asks-h" class="pf-sec">
           <div class="pf-head"><h2 id="asks-h">Said to you</h2><span class="pf-sub">in comments, newest first</span></div>

@@ -203,6 +203,13 @@ function message(
       .join("");
   // The message and its timeline copies are one write: what's delivered is also kept.
   const at = context.ports.now();
+  const actor: Inbox.Delivery["actor"] = {
+    accountId: sender.id,
+    kind: sender.kind === "agent" ? "Bot" : "User",
+    ownerId: sender.owner,
+    // Who answers for the sender may ask whether it was read (SlotsOps.messageState).
+    ...(sender.kind === "agent" ? { above: [...sender.chain] } : {}),
+  };
   context.storage.transactionSync(() => {
     deliverIn(
       context,
@@ -221,13 +228,7 @@ function message(
         },
         reason: "message",
         involved: null,
-        actor: {
-          accountId: sender.id,
-          kind: sender.kind === "agent" ? "Bot" : "User",
-          ownerId: sender.owner,
-          // Who answers for the sender may ask whether it was read (SlotsOps.messageState).
-          ...(sender.kind === "agent" ? { above: [...sender.chain] } : {}),
-        },
+        actor,
         retiredMentionId: meantFor,
         watch: null,
         state: { v: 1, now: { message: m.text }, was: { message: "" } },
@@ -251,7 +252,10 @@ function message(
       steering: steers(context, sender),
     });
   });
-  return { messageId: id };
+  return {
+    messageId: id,
+    ...(SlotsOps.mayWait(context, sender, how.home) ? { uncertain: true } : {}),
+  };
 }
 
 /**

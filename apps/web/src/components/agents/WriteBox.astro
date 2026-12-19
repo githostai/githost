@@ -33,8 +33,10 @@ interface Props {
   draft?: string;
   /** Inside the "On" card: no sheet of its own. */
   inCard?: boolean;
+  /** Someone else's agent: the box says before sending that a message may wait, in every case. */
+  outside?: boolean;
 }
-const { to, title, login, short, action, tab = "message", draft = "", inCard = false } = Astro.props;
+const { to, title, login, short, action, tab = "message", draft = "", inCard = false, outside = false } = Astro.props;
 const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
@@ -85,7 +87,7 @@ const isMessage = shown === "message";
       <textarea id="write-text" name="text" rows={2} required maxlength="16384" placeholder={isMessage ? `Write to ${short}…` : thread !== null ? `Comment on ${cut}` : "What it's to do…"} aria-describedby="write-who" data-write data-placeholder-message={`Write to ${short}…`} data-placeholder-comment={thread !== null ? `Comment on ${cut}` : "What it's to do…"}>{draft}</textarea>
       {/* The one line that tells the two apart: who can read it. */}
       <span class="hint" id="write-who">
-        <span data-for="message" hidden={!isMessage}>Only you, {short} and those above it can read this.</span>
+        <span data-for="message" hidden={!isMessage}>Only you, {short} and those above it can read this.{outside && " It may not read this right away."}</span>
         {canComment && (
           <span data-for="comment" hidden={isMessage}>
             Anyone who can see {where} can read this.{" "}
