@@ -108,7 +108,11 @@ void test("a conversation opened with /clear has its own run and transcript, the
     files.set(
       path(),
       (files.get(path()) ?? "") +
-        JSON.stringify({ type: "user", message: said }) +
+        JSON.stringify({
+          type: "user",
+          message: said,
+          timestamp: new Date().toISOString(),
+        }) +
         "\n",
     );
     await fire("turn.complete");
@@ -120,6 +124,19 @@ void test("a conversation opened with /clear has its own run and transcript, the
   // /clear: the conversation ends, and the process goes on under another id.
   await fire("session.end", { reason: "clear", sessionId: "one" });
   id = "two";
+  // What Claude Code has in the new file by then: /clear's own lines.
+  const own = [
+    { type: "derived-from" },
+    { type: "system", subtype: "local_command" },
+    { type: "user", message: "/clear" },
+  ];
+  files.set(
+    path(),
+    own
+      .map((l) => ({ ...l, timestamp: new Date().toISOString() }))
+      .map((l) => JSON.stringify(l) + "\n")
+      .join(""),
+  );
   await turn("second");
   await turn("third");
 
@@ -131,7 +148,8 @@ void test("a conversation opened with /clear has its own run and transcript, the
   );
   assert.match(held.get("run-one") ?? "", /first/);
   assert.doesNotMatch(held.get("run-one") ?? "", /second|third/);
-  assert.match(held.get("run-two") ?? "", /second[^]*third/);
+  assert.match(held.get("run-two") ?? "", /local_command[^]*second[^]*third/);
+  assert.doesNotMatch(held.get("run-two") ?? "", /derived-from/);
   assert.equal(
     (store.get("transcript/one http://localhost 7") as { ended: boolean })
       .ended,
