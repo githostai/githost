@@ -100,11 +100,15 @@ const sourceRow = (): Row => {
       : "A reported result doesn't count for this check. Push, and the workflow runs it.",
   };
 };
+// A fork's run waiting for approval (its stand-in check, action_required): the required checks
+// wait on someone approving it, not on a runner, so they're never said to be running.
+const held = checks.some((c) => c.conclusion === "action_required");
+const pendingWords = held ? "Required checks waiting for approval" : "Required checks running";
 const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
     : b.rule === "required_status_checks"
-    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : "Required checks running", names: blockerChecks(b), tail: "" }
+    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : pendingWords, names: blockerChecks(b), tail: "" }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : { cls: "wait", icon: "alert", lead: "", names: [], tail: `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}: ${b.hint}.` };
@@ -116,7 +120,7 @@ const shortOf = (b: Blocker): string =>
     : b.rule === "required_status_checks"
       ? blockerChecks(b).length > 0
         ? `${b.reason === "checks failing" ? "Failing" : "Waiting on"} ${names(blockerChecks(b))}`
-        : b.reason === "checks failing" ? "Required checks failing" : "Required checks running"
+        : b.reason === "checks failing" ? "Required checks failing" : pendingWords
       : b.rule === "strict"
         ? `Behind ${REF}`
         : `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}`;

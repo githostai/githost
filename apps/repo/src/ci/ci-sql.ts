@@ -103,8 +103,12 @@ const PASSING: readonly (Ci.Conclusion | null)[] = [
   "skipped",
 ];
 
+/**
+ * A run waiting for approval (a fork's: its stand-in check, completed and action_required) hasn't
+ * run, so it's pending, never failing: nothing failed for anyone to look for.
+ */
 function checkRank(status: Ci.Status, conclusion: Ci.Conclusion | null): Rank {
-  if (status !== "completed") return 1;
+  if (status !== "completed" || conclusion === "action_required") return 1;
   return PASSING.includes(conclusion) ? 2 : 0;
 }
 
