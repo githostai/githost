@@ -6,6 +6,7 @@
  * Subrequests, at most: the repository (2), the environments with their newest deployments (1),
  * the people (1): 4.
  */
+import Blankslate from "../../../../components/Blankslate.astro";
 import DataTable from "../../../../components/DataTable.astro";
 import Oid from "../../../../components/Oid.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -15,7 +16,7 @@ import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { commitPath, deploymentsPath, environmentPath, plural, repoParam } from "../../../../lib/format";
 import { load } from "../../../../lib/page";
-import { readEnvironments, webLink } from "../../../../lib/repo/deployments";
+import { readEnvironments, servedAt } from "../../../../lib/repo/deployments";
 import { repoPage } from "../../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -26,10 +27,16 @@ if (data instanceof Response) return data;
 const { items, total } = data;
 ---
 <Layout title={`Deployments · ${name}`} repo={{ name, tab: "code", code: "deployments", detail: found.detail, openPulls: found.openPulls }}>
-  <PageHeader title="Deployments" named><Fragment slot="description">{plural(total, "environment")} · <a href={`${deploymentsPath(name)}/activity_log`}>All deployments</a></Fragment></PageHeader>
   {items.length === 0 ? (
-    <div class="empty stack"><p>No deployments yet. Whoever deploys from this repository records each deployment with <code>POST /api/v3/repos/{name}/deployments</code> and its outcome with a status (<a href="/docs/api/deployments">Deployments</a>).</p></div>
+    <>
+    <PageHeader title="Deployments" named />
+    <Blankslate level={2} icon="rocket" title="No deployments yet">
+      What's running where shows here once whatever deploys this repository, a script or a workflow, says so through the <a href="/docs/api/deployments">Deployments API</a>.
+    </Blankslate>
+    </>
   ) : (
+    <>
+    <PageHeader title="Deployments" named><Fragment slot="description">{plural(total, "environment")} · <a href={`${deploymentsPath(name)}/activity_log`}>All deployments</a></Fragment></PageHeader>
     <DataTable caption="Environments, each with its newest deployment" captionHidden>
       <thead><tr><th scope="col">Environment</th><th scope="col">State</th><th scope="col">Commit</th><th scope="col">Deployed</th><th scope="col"><span class="sr-only">Links</span></th></tr></thead>
       <tbody>
@@ -47,8 +54,8 @@ const { items, total } = data;
                 <td data-label="Commit" class="small nowrap"><Oid oid={e.newest.sha} href={commitPath(name, e.newest.sha)} /> <span class="ref"><span class="ref-t">{e.newest.ref}</span></span></td>
                 <td data-label="Deployed" class="small nowrap"><Who name={e.newest.creator.login} kind={e.newest.creator.kind} size={16} /> <Time at={e.newest.createdAt} /></td>
                 <td data-label="Links" class="small nowrap">
-                  {webLink(e.newest.environmentUrl) !== undefined && <a href={webLink(e.newest.environmentUrl)} rel="nofollow noopener">View deployment<span class="sr-only"> of {e.name}</span></a>}
-                  {webLink(e.newest.environmentUrl) !== undefined && " · "}
+                  {servedAt(e.newest) !== undefined && <a href={servedAt(e.newest)} rel="nofollow noopener">View deployment<span class="sr-only"> of {e.name}</span></a>}
+                  {servedAt(e.newest) !== undefined && " · "}
                   <a href={environmentPath(name, e.name)}>History<span class="sr-only"> of {e.name}</span></a>
                 </td>
               </>
@@ -57,6 +64,7 @@ const { items, total } = data;
         ))}
       </tbody>
     </DataTable>
+    </>
   )}
 </Layout>
 <style>
