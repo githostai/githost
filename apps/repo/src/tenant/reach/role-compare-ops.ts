@@ -215,12 +215,25 @@ function comparePage(
       )
         counts.limits++;
     }
-    if (b.nothing === null && held.all === null && differing.length === 0)
+    const makerNothing =
+      b.nothing === null &&
+      agent.chain.some((id) => {
+        if (!isAgentId(id)) return false;
+        const above = RoleCompareSql.nextAgent(sql, id - 1);
+        return above?.id === id && unknown(context, above) !== null;
+      });
+    if (
+      b.nothing === null &&
+      !makerNothing &&
+      held.all === null &&
+      differing.length === 0
+    )
       continue;
     listed.push({
       id: agent.id,
       login: ours ? (RoleCompareSql.known(sql, agent.id)?.login ?? null) : null,
       nothing: b.nothing,
+      makerNothing,
       all: held.all?.role ?? null,
       allFromBase: held.all !== null && b.base,
       repos: differing.slice(0, LISTED),

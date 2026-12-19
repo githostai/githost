@@ -287,6 +287,8 @@ interface ComparedAgent {
   readonly login: string | null;
   /** It's given nothing, since this Tenant doesn't know who made it, or can't read its grant. */
   readonly nothing: "chain" | "grant" | null;
+  /** It keeps what it has, and an agent above it is given nothing. */
+  readonly makerNothing: boolean;
   /** The role of its "all of" row. */
   readonly all: Role | null;
   readonly allFromBase: boolean;

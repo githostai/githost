@@ -124,6 +124,7 @@ describe("comparing the role rules on every Tenant", () => {
       id: 9,
       login: null,
       nothing: "chain" as const,
+      makerNothing: false,
       all: null,
       allFromBase: false,
       repos: [],

@@ -290,6 +290,7 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
     const found = {
       pairs: 0,
       chain: 0,
+      maker: 0,
       grant: 0,
       less: 0,
       teams: 0,
@@ -324,6 +325,10 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
           for (const agent of agents) {
             const at = JSON.stringify({ seed, agent });
             if (agent.nothing !== null) found[agent.nothing]++;
+            if (agent.makerNothing) {
+              found.maker++;
+              expect(agent.nothing, at).toBe(null);
+            }
             if (agent.nothing !== null) expect(agent.all, at).toBe(null);
             expect(agent.login, at).toBe(null);
             for (const r of agent.repos) {
@@ -360,7 +365,9 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
         const elsewhere = says();
         expect(elsewhere.flatMap((a) => a.repos).length).toBeGreaterThan(0);
         expect(JSON.stringify(elsewhere)).not.toMatch(/"(?:login|repo)":"/);
-        sql.exec("UPDATE accounts SET login = 'githost' WHERE account_id = 690");
+        sql.exec(
+          "UPDATE accounts SET login = 'githost' WHERE account_id = 690",
+        );
         const ours = says();
         expect(ours.some((a) => a.login === "a" + String(a.id))).toBe(true);
         expect(
