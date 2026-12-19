@@ -1918,7 +1918,6 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       lastPush: null,
       refs: 1,
       openPulls: 0,
-      archived: false,
       role: "write",
     };
     return {

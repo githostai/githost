@@ -97,7 +97,6 @@ describe("forks", () => {
         lastPush: null,
         refs: 1,
         openPulls: 0,
-        archived: false,
         role: "read" as const,
       },
     });
