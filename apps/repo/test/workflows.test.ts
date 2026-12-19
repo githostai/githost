@@ -1556,8 +1556,11 @@ describe("an event no hook would run on", () => {
   });
 
   it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
-    const got = await inWorld(onBug, async (w) => {
-      await land(w, onBug);
+    const onOpened: Register = (on) => {
+      on("issues.opened", function greet() {});
+    };
+    const got = await inWorld(onOpened, async (w) => {
+      await land(w, onOpened);
       const tried: number[] = [];
       for (let i = 0; i < 3; i++) {
         bug(w, STRANGER);
