@@ -27,6 +27,8 @@ interface Props {
   pull: Pull;
   /** Each reviewer's latest review that counts (not dismissed). */
   reviews: PullReview[];
+  /** Those that don't count, since whoever gave them can't write here: said in a line, deciding nothing. */
+  notCounted?: PullReview[];
   can: Can;
   /** What a form of this box just did, or why it didn't: said here, where it was pressed. */
   note?: { kind: "ok" | "bad"; text: string } | null;
@@ -51,10 +53,8 @@ interface Props {
   canDraft?: boolean;
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
   canUpdate?: boolean;
-  /** The commit approvals are of, where only issues and comments came after it, and how many (the gate's). */
-  code?: { readonly oid: string; readonly since: number } | null;
 }
-const { repo, pull, reviews, can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, canUpdate = false, code = null } = Astro.props;
+const { repo, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, canUpdate = false } = Astro.props;
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
 const REF = "\u0000";
@@ -129,6 +129,12 @@ const heldBy = (bs: readonly Blocker[]): string => {
 };
 const approved = reviews.filter((r) => r.state === "APPROVED");
 const changes = reviews.filter((r) => r.state === "CHANGES_REQUESTED");
+// What people without write access said: two named, the rest counted.
+const NAMED = 2;
+const aside = [
+  { asks: false, all: notCounted.filter((r) => r.state === "APPROVED") },
+  { asks: true, all: notCounted.filter((r) => r.state === "CHANGES_REQUESTED") },
+].flatMap(({ asks, all }) => (all.length === 0 ? [] : [{ asks, all, shown: all.slice(0, NAMED), more: all.length - NAMED }]));
 const conflict = pull.mergeable === false;
 // What of the rule merging now would skip: the viewer may, so it's offered, as an act of its own.
 const skips = can.ok ? (pull.merge_bypass ?? []) : [];
@@ -272,12 +278,25 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
               it is): the row names who asked, and the rule's need is a sentence of its own. */}
           <span class="mb-row-t">{changes.length ? <>{changes.length === 1 ? "Review from" : "Reviews from"} {changes.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}</> : approved.length > 0 && reviewsOk ? "Approved" : needMore ? "Approval needed" : "No approval yet"}</span>
           <span class="mb-row-d">
-            {approved.length > 0 && <span class="mb-line">{changes.length > 0 || !reviewsOk ? "Approved by" : "By"} {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} {code ? <>at <Oid oid={code.oid} href={commitPath(repo, code.oid)} />. Only {code.since === 1 ? "one issue update" : `${String(code.since)} issue updates`} since, no code.</> : "at the current head."}</span>}
+            {approved.length > 0 && <span class="mb-line">{changes.length > 0 || !reviewsOk ? "Approved by" : "By"} {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head.</span>}
             {approved.length === 0 && changes.length === 0 && !needMore && <>No approval at the current head{reviewBlock.length ? <>; <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> needs one</> : ""}.</>}
             {needMore && <span class="mb-line">{needMore.hint}.</span>}
           </span>
         </div>
       </li>}
+      {aside.map(({ asks, all, shown, more }) => (
+        <li data-not-counted={asks ? "changes" : "approvals"}>
+          <span class="disc" aria-hidden="true"><Icon name={asks ? "comment" : "check"} /></span>
+          <div class="mb-row">
+            <span class="mb-row-d ink-links">
+              {shown.map((r, i) => <>{i > 0 && (more > 0 ? ", " : " and ")}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}{more > 0 && ` and ${String(more)} ${more === 1 ? "other" : "others"}`}
+              {asks
+                ? <>{" "}asked for {all.length === 1 && shown[0] ? <a href={`#pullrequestreview-${shown[0].id}`}>changes</a> : <>changes ({shown.map((r, i) => <>{i > 0 && ", "}<a href={`#pullrequestreview-${r.id}`}>{sentenceName(r.user)}'s</a></>)})</>}. {all.length === 1 ? "It doesn't" : "They don't"} hold the merge, because only reviews from those with write access count here.</>
+                : <>{" "}approved{approved.length > 0 && " too"}, but only reviews from those with write access count here.</>}
+            </span>
+          </div>
+        </li>
+      ))}
       {others.map((b) => {
         const r = rowOf(b);
         const update = updates && b.rule === "strict";

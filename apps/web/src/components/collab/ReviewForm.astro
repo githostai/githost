@@ -4,7 +4,8 @@
  * - a writer who isn't the author: Approve, Request changes, Request a review;
  * - the author: one plain line ("Authors can't approve their own pull request") and Request a review;
  *   no disabled buttons;
- * - a reader: the reason only.
+ * - a reader who may comment: the same answers, and that theirs doesn't count toward merging;
+ * - anyone else: the reason only.
  * Once the viewer's own approval of this head stands, the sheet folds to one quiet row ("You approved
  * ‹sha› · 2 min ago") with "Review again", a <details> holding the rest of the sheet (no Approve:
  * it's done). A push moves the head and the full sheet comes back.
@@ -32,6 +33,8 @@ import type { ReachHere } from "../../lib/reach";
 interface Props {
   pull: Pull;
   can: Abilities;
+  /** The viewer's verdict counts toward merging: they may write here. */
+  counts?: boolean;
   id?: string | undefined;
   me?: string | null | undefined;
   /** Names to offer while typing whom to ask: whoever could review it. */
@@ -43,7 +46,7 @@ interface Props {
   /** The pull request, for the reach line under the note; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { pull, can, id = "review", me = null, reviewers = [], approved, pending = null, here } = Astro.props;
+const { pull, can, counts = true, id = "review", me = null, reviewers = [], approved, pending = null, here } = Astro.props;
 // A draft unfolds the sheet: there is something to send.
 const folded = approved !== undefined && pending === null;
 const open = pull.state === "open" && !pull.merged;
@@ -73,6 +76,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     {folded && <summary class="rf-again-s">Review again</summary>}
     <header class="rf-head">
       <h2 id={folded ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
+      {full && !counts && <p class="rf-pending">Only reviews from those with write access count toward merging, so yours won't. {sentenceName(pull.user)} still sees it.</p>}
       {finishing && <p class="rf-pending">{pending.comments === 1 ? "1 pending comment" : `${pending.comments} pending comments`}, seen only by you until you send them, together, as one review.</p>}
       <p class="rf-lede">{folded && full ? "Request changes, or request a review from someone else. Each is recorded in the conversation." : full ? (ask ? "Approve, request changes, or request a review from someone else. Each is recorded in the conversation." : "Approve or request changes. Each is recorded in the conversation.") : !ask ? `${can.can_review.ok || can.can_review.why === "" ? "Only writers approve or request reviews here." : can.can_review.why} You can still comment below.` : author ? "Authors can't approve their own pull request. Request a review from someone else." : "You can request a review."}</p>
     </header>
@@ -113,7 +117,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
                 <input type="radio" name="event" value="REQUEST_CHANGES" aria-keyshortcuts="R" required />
                 <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
                 <span class="rf-name">Request changes<kbd class="rf-key" aria-hidden="true">R</kbd></span>
-                <span class="rf-what">Changes for {sentenceName(pull.user)} to make. Merging waits for the next push.</span>
+                <span class="rf-what">Changes for {sentenceName(pull.user)} to make.{counts && " Merging waits for the next push."}</span>
               </label>
             )}
             {ask && !finishing && (

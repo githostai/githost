@@ -255,7 +255,15 @@ for (const r of [...verdictReviews].sort((a, b) => ms(a.submitted_at) - ms(b.sub
   else if (r.state === "DISMISSED" && latest.get(r.user.login)?.id === r.id) latest.delete(r.user.login);
 // The viewer's own: a standing approval of this head folds the review sheet to one row.
 const mine = me !== null ? latest.get(me.name) : undefined;
-const counting = [...latest.values()].filter((r) => r.state === "CHANGES_REQUESTED" || r.revision === pull.revision);
+const standing = [...latest.values()].filter((r) => r.state === "CHANGES_REQUESTED" || r.revision === pull.revision);
+const NOT_COUNTED = "Doesn't count toward merging: only reviews from those with write access do.";
+// Whose verdict the gate leaves out: only reviews from people with write access decide a merge.
+const leftOut = new Set(data.box.notCounted);
+const uncounted = new Set(page.verdicts.items.filter((v) => leftOut.has(v.author.accountId)).map((v) => who(v.author.accountId).login));
+const counting = standing.filter((r) => !uncounted.has(r.user.login));
+const notCounting = standing.filter((r) => uncounted.has(r.user.login));
+// The viewer's own review would count: they may write here.
+const weighs = can.can_review.ok && viewerCan(repo, "pulls:review");
 
 // Each run of the window drawn by pullEntries. Line comments outside any review (loose threads)
 // aren't timeline entries: each goes into the run whose time it falls in (the first run reaches
@@ -288,7 +296,7 @@ const queueReady = !!pull.merge_queue_required && !pull.draft && pull.mergeable 
 const met = can.can_merge.ok && (pull.merge_bypass ?? []).length === 0;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : met || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
-const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && can.can_review.ok;
+const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
 // Everyone who has spoken here, agents and people, in order of first appearance.
 // Locked to the viewer: the Locked line says why, and there's nothing to compose.
 const composes = !(pull.locked && !can.can_comment.ok);
@@ -325,7 +333,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={here}>Cancel</Button></div>
         </form>
       </Box>
-    ) : <PullHeader me={Astro.locals.me?.name} canWeighIn={can.can_review.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} />}
+    ) : <PullHeader me={Astro.locals.me?.name} canWeighIn={weighs} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} />}
 
     <div class="cols">
       <div class="conv-col">
@@ -362,7 +370,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         <div class="gutter-item station">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class="station-card">
-            <MergeBox repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} can={can.can_merge} note={inBox && !askedNow ? note : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} canUpdate={mayUpdate} code={data.box.gate.code}>
+            <MergeBox repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? note : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} canUpdate={mayUpdate}>
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} owners={owners} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
             {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} owners={owners} canApprove={!!me && viewerCan(repo, "actions:write")} />}
@@ -371,7 +379,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {me && <div class="gutter-item">
           <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
           <div class="stack">
-            <ReviewForm pull={pull} can={can} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} />
+            <ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} />
             <Locked locked={pull.locked} gutter={false} />
             {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} quiet={pull.state === "open" && !pull.merged} here={{ kind: "pull", repo: name, number: pull.number }} />}
           </div>
@@ -403,7 +411,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
               {[...latest.values()].map((r) => (
                 <li class="side-pair"><Who name={r.user.login} kind={kindOf(r.user)} showKind />
                   <span class="rv-state">
-                    {asked.has(r.user.login) ? <StateLabel state="pending" label="review requested again" size="sm" /> : r.state === "APPROVED" ? (r.revision === pull.revision ? <StateLabel state="approved" size="sm" /> : <StateLabel state="pending" label="approved earlier head" size="sm" />) : <StateLabel state="rejected" label="changes requested" size="sm" />}
+                    {asked.has(r.user.login) ? <StateLabel state="pending" label="review requested again" size="sm" /> : uncounted.has(r.user.login) ? <span class="state label-default state-sm" title={NOT_COUNTED}><Icon name={r.state === "APPROVED" ? "check" : "comment"} size={12} />{r.state === "APPROVED" ? "approved" : "changes requested"}<span class="sr-only">. {NOT_COUNTED}</span></span> : r.state === "APPROVED" ? (r.revision === pull.revision ? <StateLabel state="approved" size="sm" /> : <StateLabel state="pending" label="approved earlier head" size="sm" />) : <StateLabel state="rejected" label="changes requested" size="sm" />}
                     {mayRequest && <form method="post" class="rv-act"><input type="hidden" name="action" value="request_review" /><input type="hidden" name="reviewer" value={r.user.login} />{asked.has(r.user.login) ? <><input type="hidden" name="mode" value="withdraw" /><button type="submit" class="rv-btn" title={`Withdraw the request from ${r.user.login}`} aria-label={`Withdraw the request from ${r.user.login}`}><Icon name="x" /></button></> : <button type="submit" class="rv-btn" title={`Request a review from ${r.user.login} again`} aria-label={`Request a review from ${r.user.login} again`}><Icon name="sync" /></button>}</form>}
                   </span>
                 </li>
