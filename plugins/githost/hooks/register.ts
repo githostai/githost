@@ -2634,6 +2634,16 @@ function comesFromHere(
   const own = new Set(known.map((id) => id?.toLowerCase()));
   return ids(line.sessions).length > 0 && ids(line).every((id) => own.has(id));
 }
+/**
+ * The conversations one begun by /clear may say it came from: the one cleared and those it could,
+ * unless that one was held by its data rules, whose lines are never vouched for through another.
+ */
+export function clearedFrom(
+  cleared: string,
+  before: Pick<Own, "rules" | "from"> | undefined,
+): string[] {
+  return before?.rules === "held" ? [] : [cleared, ...(before?.from ?? [])];
+}
 /** A first prompt can be stamped a little before the session's start reaches the plugin. */
 const START_SLACK_MS = 60_000;
 
@@ -3670,7 +3680,7 @@ async function follow($: Host): Promise<void> {
           ...here,
           size: 0,
           at: clearedAt,
-          from: [open.nativeId, ...(before?.from ?? [])],
+          from: clearedFrom(open.nativeId, before),
         };
   clearedAt = undefined;
   // Not waited for: the prompt goes on, and the turn's end sends what there is.

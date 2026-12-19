@@ -13,6 +13,7 @@ import {
   type Dock,
   type Host,
   type Rules,
+  clearedFrom,
   dock,
   GITHOST_TOKEN,
   hideHome,
@@ -1035,6 +1036,15 @@ void describe("sending a session's transcript", () => {
     w.write(from + say("two"));
     await again.ship(id);
     assert.equal(w.githost(), say("one") + say("two"));
+  });
+
+  void test("one held by its data rules is never one a conversation /clear began may say it came from", () => {
+    assert.deepEqual(clearedFrom("c2", { rules: "clear", from: ["c1"] }), [
+      "c2",
+      "c1",
+    ]);
+    assert.deepEqual(clearedFrom("c2", undefined), ["c2"]);
+    assert.deepEqual(clearedFrom("c2", { rules: "held", from: ["c1"] }), []);
   });
 
   void test("what was vouched for and never sent goes as the conversation is opened again, before anything holds it", async () => {
