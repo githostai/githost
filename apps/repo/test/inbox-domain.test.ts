@@ -374,6 +374,7 @@ async function withFakes(name: string): Promise<void> {
     env.InboxDomain.getByName(name),
     (d: InboxDomain) => {
       d.ports = ports;
+      if (d.context !== undefined) d.context.ports = ports;
     },
   );
 }
@@ -3817,6 +3818,12 @@ async function until(check: () => boolean | Promise<boolean>): Promise<void> {
 }
 
 const UNTIL_MS = 15_000;
+/** When the Inbox last handled its last channel's close (in memory), or undefined. */
+const closedAt = (name: string): Promise<number | undefined> =>
+  runInDurableObject(
+    stubOf(name),
+    (d: InboxDomain) => d.context?.channelClosedAt,
+  );
 
 const openSockets = (name: string): Promise<number> =>
   runInDurableObject(
@@ -3984,6 +3991,44 @@ describe("the agents' channel and the wake", () => {
     expect(fake.wakes.at(-1)).toMatchObject({ kind: "took", agentId: A.agent });
     expect(fake.wakes).toHaveLength(2);
     back.ws.close(1000, "bye");
+  });
+
+  it("never says a long-poll that goes on is gone, judges it a few times an hour, and says so within 20 minutes once it stops", async () => {
+    const name = await fresh("agent");
+    const poll = async (): Promise<void> => {
+      const r = await call(name, "POST", "/deliveries/take", as("agent"));
+      expect(r.status).toBe(200);
+      await r.text();
+    };
+    /** When the judgment is armed for, as the queue holds it. */
+    const armedFor = (): Promise<number[]> =>
+      runInDurableObject(stubOf(name), (_: InboxDomain, state) =>
+        state.storage.sql
+          .exec<{ at: number }>(
+            "SELECT scheduled AS at FROM actor_queue WHERE type = 'wake/judge'",
+          )
+          .toArray()
+          .map((r) => r.at),
+      );
+    // An hour of polls 40 s apart, nothing addressed to it.
+    const armings = new Set<number>();
+    for (let i = 0; i < 90; i++) {
+      await poll();
+      for (const at of await armedFor()) armings.add(at);
+      await settle(name, 40_000);
+    }
+    expect(fake.wakes).toEqual([]);
+    // Judged 5, 10, 15 and then every 15 minutes: a handful an hour, never one a poll.
+    console.log(`a long-poll's hour: judged at ${String(armings.size)} times`);
+    expect(armings.size).toBeLessThanOrEqual(7);
+    // It stops: told once, within the longest step and GONE_AFTER_MS.
+    await settle(name, 5 * 60_000);
+    await settle(name, 15 * 60_000);
+    expect(fake.wakes).toMatchObject([{ kind: "gone", agentId: A.agent }]);
+    // Back: the "took", and gone judged from the first step again.
+    await poll();
+    await runQueue(name);
+    expect(fake.wakes.at(-1)).toMatchObject({ kind: "took" });
   });
 
   it("wakes an agent for what comes just after it went asleep, with its channel still open", async () => {
@@ -5176,26 +5221,12 @@ describe("who's asking", () => {
     fake.roles.set(on + String(A.agent), "write");
     const first = await openChannel(name);
     await until(() => first.frames.length >= 1);
-    const opened = await listenedAt(name);
-    // A later clock, so the close's mark is told from the open's.
-    fake.skew += 1;
     first.ws.close(1000, "bye");
-    // Gone from the list before the Inbox has handled the close: wait for its mark too, or the
-    // next settle can run first and the close's quiet minute starts after it.
-    await until(async () => (await listenedAt(name)) !== opened);
+    // Gone from the list before the Inbox has handled the close: wait for it too, or the next
+    // settle can run first and judge with a channel still listed.
+    await until(async () => (await closedAt(name)) !== undefined);
     return name;
   }
-  /** When the Inbox last marked its agent listening (wake.took_at): at a channel's open, or its close. */
-  const listenedAt = (name: string): Promise<number | null> =>
-    runInDurableObject(
-      stubOf(name),
-      (_d: InboxDomain, state: DurableObjectState) =>
-        state.storage.sql
-          .exec<{ at: number | null }>(
-            "SELECT took_at AS at FROM wake WHERE id = 1",
-          )
-          .toArray()[0]?.at ?? null,
-    );
   const member: Inbox.ActorRef = {
     accountId: A.member,
     kind: "User",
@@ -6084,6 +6115,73 @@ describe("what an agent's line says changed", () => {
     const again = await call(name, "POST", path, as("agent")).then(takenIn);
     expect(again?.threads[0]?.change?.text).toBe("2 comments");
     expect(again?.deliveryId).not.toBe(lost?.deliveryId);
+  });
+
+  it("says a comment that was still settling when the delivery was taken, after its acknowledgment", async () => {
+    const name = await fresh("agent");
+    const [assigned, one] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+    });
+    if (assigned === undefined || one === undefined)
+      throw new Error("two deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    // In the slot, and not in what the take says: the acknowledgment can't have heard it.
+    await deliver(name, one);
+    expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
+    await settle(name);
+    expect(await hear(name)).toEqual([["assign", "1 comment"]]);
+    await settle(name);
+    expect(await hear(name)).toEqual([]);
+  });
+
+  it("repeats rather than loses what was still settling on a slot from before it kept what it said", async () => {
+    const name = await fresh("agent");
+    const [assigned, one] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+    });
+    if (assigned === undefined || one === undefined)
+      throw new Error("two deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+      state.storage.sql.exec("UPDATE slots SET said_facets = NULL");
+    });
+    await deliver(name, one);
+    expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
+    await settle(name);
+    expect(await hear(name)).toEqual([
+      ["assign", "assigned to you, 1 comment"],
+    ]);
+    await settle(name);
+    expect(await hear(name)).toEqual([]);
+  });
+
+  it("tells a comment's repository its mention was heard only once a delivery said it", async () => {
+    const name = await fresh("agent");
+    const mentioned = (seq: number): Inbox.Delivery =>
+      delivery(5, {
+        event: "r" + String(REPOS.personRepo) + "." + String(seq),
+        state: {
+          v: seq,
+          now: { comments: String(seq) },
+          was: { comments: String(seq - 1) },
+        },
+      });
+    const heard = (): unknown[] => fake.mentionsHeard.flatMap((m) => m.heard);
+    await deliver(name, mentioned(41));
+    await settle(name);
+    await deliver(name, mentioned(42));
+    expect(await hear(name)).toHaveLength(1);
+    await settle(name);
+    expect(heard()).toMatchObject([{ seq: 41 }]);
+    expect(await hear(name)).toHaveLength(1);
+    await settle(name);
+    expect(heard()).toMatchObject([{ seq: 41 }, { seq: 42 }]);
   });
 
   it("leaves a person's Inbox as it was: a thread folds until they read it", async () => {

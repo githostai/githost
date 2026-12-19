@@ -399,9 +399,9 @@ class InboxDomain extends DurableObject<Env> {
   }
 
   /**
-   * The last open channel closed: what waits is judged for a wake once the quiet minute passes. Not
-   * one closed because its session went asleep: nothing was listening on it until now, and a minute's
-   * wait would hold up whatever comes just after.
+   * The last open channel closed: if something that may wake the agent waits, it's judged once a next
+   * poll has had time to open (WakeOps.stopListening); with nothing waiting, nothing is written. Not
+   * one closed because its session went asleep: /asleep judged already.
    */
   async channelClosed(ws: WebSocket): Promise<void> {
     const context = this.initContext();
@@ -615,10 +615,15 @@ class InboxDomain extends DurableObject<Env> {
           });
         if (key === "POST /deliveries/take") {
           const turn = url.searchParams.get("turn") === "1";
-          // A take is a listen too: an agent that stops taking is woken for what waits. One beside a
-          // turn starting isn't: the plugin's own take listens.
+          // A take is a listen, ended at once: what it leaves unacked is judged after the gap, as a
+          // channel's close is (nothing waiting, nothing written). One beside a turn starting isn't:
+          // the plugin's own take listens.
           if (!turn)
-            context.storage.transactionSync(() => WakeOps.listen(context, now));
+            context.storage.transactionSync(() => {
+              WakeOps.listen(context, now);
+              if (this.ctx.getWebSockets().length === 0)
+                WakeOps.stopListening(context, now);
+            });
           return json(await SlotsOps.take(context, now, scope, turn));
         }
         const deliveryId = params.deliveryId ?? "";
