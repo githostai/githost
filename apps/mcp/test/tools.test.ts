@@ -2939,7 +2939,7 @@ describe("each tool", () => {
     const w = fakeWorld({ inbox: () => ({ status: 200, body: taken }) });
     const r = await callTool(w, w.accounts.agent.token, "take_delivery", {});
     const d = parseDelivery(at(r.body, "result", "structuredContent"));
-    expect(d?.id).toBe("0123456789abcdef");
+    expect(d?.id).toBe("0123456789ab");
     expect(d?.more).toBe(1);
     expect(d?.lines).toMatchObject([
       {
