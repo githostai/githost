@@ -8,6 +8,7 @@ import migration0003 from "../../../migrations/status/0003-assuming.sql";
 import migration0004 from "../../../migrations/status/0004-answered.sql";
 import migration0005 from "../../../migrations/status/0005-no-answered.sql";
 import migration0006 from "../../../migrations/status/0006-assuming-in-words.sql";
+import migration0007 from "../../../migrations/status/0007-user-status.sql";
 import copiesMigration0001 from "../../../migrations/status-copies/0001-copies.sql";
 import type * as Status from "./status.ts";
 
@@ -23,6 +24,7 @@ const statusMigrations: readonly Migration[] = [
     name: "assuming-in-words",
     sql: migration0006,
   },
+  { aspect: "status", version: 7, name: "user-status", sql: migration0007 },
   {
     aspect: "status-copies",
     version: 1,
@@ -72,6 +74,32 @@ const COLUMNS =
   ", " +
   AGENT_NOW;
 
+/** What a status has as a GitHub user status, beside COLUMNS. */
+type UserRow = {
+  readonly emoji: string | null;
+  readonly expiresAt: number | null;
+  readonly limited: number;
+  readonly scope: string | null;
+  readonly scopeOrgId: number | null;
+};
+
+const USER_COLUMNS =
+  "emoji, expires_at AS expiresAt, limited, scope, scope_org_id AS scopeOrgId";
+
+function scopeOf(row: UserRow): Status.Scope | null {
+  if (row.scope === "public") return { kind: "public" };
+  return row.scope === "org" && row.scopeOrgId !== null
+    ? { kind: "org", orgId: row.scopeOrgId }
+    : null;
+}
+
+const userOf = (row: UserRow): Status.User => ({
+  emoji: row.emoji,
+  expiresAt: row.expiresAt,
+  limited: row.limited === 1,
+  scope: scopeOf(row),
+});
+
 function issueOf(row: StatusRow): Status.Issue | null {
   if (row.issueRepoId === null || row.issueRepo === null) return null;
   const repository = { repoId: row.issueRepoId, repo: row.issueRepo };
@@ -105,35 +133,45 @@ function fromRow(row: StatusRow): Status.Val {
 }
 
 /** Who speaks, and when: what githost adds to the agent's own words. */
-interface StatusSaid extends Status.Saying {
+interface StatusSaid extends Status.Def {
+  readonly copies: readonly number[];
+  /** What changeUserStatus gave it beside its words; absent for the `status` tool's. */
+  readonly user?: Status.User;
   readonly at: number;
   readonly agentId: number;
   readonly creatorId: number | null;
   readonly session: string | null;
 }
 
-/** Keep what an agent said. */
-function insertStatus(sql: SqlStorage, said: StatusSaid): Status.Val {
-  const { issue } = said;
-  return fromRow(
-    sql
-      .exec<StatusRow>(
-        "INSERT INTO status (at, agent_id, creator_id, session, text, issue_repo_id, issue_repo, " +
-          "issue_number, issue_path, copies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
-          COLUMNS,
-        said.at,
-        said.agentId,
-        said.creatorId,
-        said.session,
-        said.text,
-        issue?.repoId ?? null,
-        issue?.repo ?? null,
-        issue !== null && "number" in issue ? issue.number : null,
-        issue !== null && "path" in issue ? issue.path : null,
-        JSON.stringify(said.copies),
-      )
-      .one(),
-  );
+/** Keep what an account said. */
+function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
+  const { issue, user } = said;
+  const row = sql
+    .exec<StatusRow & UserRow>(
+      "INSERT INTO status (at, agent_id, creator_id, session, text, issue_repo_id, issue_repo, " +
+        "issue_number, issue_path, copies, emoji, expires_at, limited, scope, scope_org_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        COLUMNS +
+        ", " +
+        USER_COLUMNS,
+      said.at,
+      said.agentId,
+      said.creatorId,
+      said.session,
+      said.text,
+      issue?.repoId ?? null,
+      issue?.repo ?? null,
+      issue !== null && "number" in issue ? issue.number : null,
+      issue !== null && "path" in issue ? issue.path : null,
+      JSON.stringify(said.copies),
+      user?.emoji ?? null,
+      user?.expiresAt ?? null,
+      user?.limited === true ? 1 : 0,
+      user?.scope?.kind ?? null,
+      user?.scope?.kind === "org" ? user.scope.orgId : null,
+    )
+    .one();
+  return { ...fromRow(row), user: userOf(row) };
 }
 
 function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
@@ -157,33 +195,55 @@ function selectCopies(sql: SqlStorage, id: number): readonly number[] {
   return row.issue === null ? others : [row.issue, ...others];
 }
 
+/** What one of an account's newest statuses named, and who its scope shows it to. */
+interface StatusRecent {
+  readonly id: number;
+  /** Its issue's repository, then its copies'. */
+  readonly repos: readonly number[];
+  readonly namesIssue: boolean;
+  readonly user: Status.User;
+}
+
 /**
- * The repositories an agent's newest `looked` statuses named, newest first, each once with the newest
- * status that named it, at most `most`: each status's issue's, then its copies'. One range of
- * status_agent, `looked` rows.
+ * An account's newest `looked` statuses since it last cleared its own, newest first, those expired by
+ * `now` left out. One range of status_agent, `looked` rows.
  */
-function selectNamedIn(
+function selectRecent(
   sql: SqlStorage,
-  agentId: number,
+  accountId: number,
   looked: number,
-  most: number,
-): Status.NamedIn[] {
+  now: number,
+): StatusRecent[] {
   const rows = sql
-    .exec<{ seq: number; issue: number | null; copies: string }>(
-      "SELECT seq, issue_repo_id AS issue, copies FROM status INDEXED BY status_agent " +
-        "WHERE agent_id = ? ORDER BY seq DESC LIMIT ?",
-      agentId,
+    .exec<
+      {
+        seq: number;
+        issue: number | null;
+        copies: string;
+        clearedAt: number | null;
+      } & UserRow
+    >(
+      "SELECT seq, issue_repo_id AS issue, copies, cleared_at AS clearedAt, " +
+        USER_COLUMNS +
+        " FROM status INDEXED BY status_agent WHERE agent_id = ? ORDER BY seq DESC LIMIT ?",
+      accountId,
       looked,
     )
     .toArray();
-  const named = new Map<number, number>();
-  for (const row of rows) {
-    // This column's own writer, insertStatus.
-    const others = JSON.parse(row.copies) as readonly number[];
-    for (const repoId of row.issue === null ? others : [row.issue, ...others])
-      if (named.size < most && !named.has(repoId)) named.set(repoId, row.seq);
-  }
-  return [...named].map(([repoId, statusId]) => ({ repoId, statusId }));
+  const cleared = rows.findIndex((row) => row.clearedAt !== null);
+  return rows
+    .slice(0, cleared === -1 ? undefined : cleared)
+    .filter((row) => row.expiresAt === null || row.expiresAt > now)
+    .map((row) => {
+      // This column's own writer, insertStatus.
+      const others = JSON.parse(row.copies) as readonly number[];
+      return {
+        id: row.seq,
+        repos: row.issue === null ? others : [row.issue, ...others],
+        namesIssue: row.issue !== null,
+        user: userOf(row),
+      };
+    });
 }
 
 /** Empty one's words, keeping its place; the first removal stands. */
@@ -193,7 +253,7 @@ function removeStatus(
   removed: Status.Removed,
 ): void {
   sql.exec(
-    "UPDATE status SET text = '', removed_by = ?, removed_at = ? " +
+    "UPDATE status SET text = '', emoji = NULL, removed_by = ?, removed_at = ? " +
       "WHERE seq = ? AND removed_at IS NULL",
     removed.by,
     removed.at,
@@ -271,10 +331,47 @@ function selectLatest(
   return new Map(rows.map((row) => [row.agentId, fromRow(row)]));
 }
 
-/** An agent's newest status, unless it removed it: where it stands now. One index seek. */
-function selectNow(sql: SqlStorage, agentId: number): Status.Val | null {
-  const s = selectLatest(sql, [agentId]).get(agentId);
-  return s === undefined || s.removed !== null ? null : s;
+/** A status with its user status's parts, by id; undefined for none. */
+function selectUser(sql: SqlStorage, id: number): Status.UserVal | undefined {
+  const row = sql
+    .exec<StatusRow & UserRow>(
+      "SELECT " + COLUMNS + ", " + USER_COLUMNS + " FROM status WHERE seq = ?",
+      id,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : { ...fromRow(row), user: userOf(row) };
+}
+
+/**
+ * An account's newest status, unless it was removed, cleared, or has expired: where it stands now, and
+ * its GitHub user status. One index seek.
+ */
+function selectNow(
+  sql: SqlStorage,
+  accountId: number,
+  now: number,
+): Status.UserVal | null {
+  const newest = sql
+    .exec<{ id: number | null }>(
+      "SELECT MAX(seq) AS id FROM status WHERE agent_id = ? AND (SELECT s.removed_at IS NULL " +
+        "AND s.cleared_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?) " +
+        "FROM status s WHERE s.agent_id = ? ORDER BY s.seq DESC LIMIT 1)",
+      accountId,
+      now,
+      accountId,
+    )
+    .one().id;
+  return newest === null ? null : (selectUser(sql, newest) ?? null);
+}
+
+/** What an account said so far is no longer what it's on: the mark is on its newest. */
+function clearNow(sql: SqlStorage, accountId: number, at: number): void {
+  sql.exec(
+    "UPDATE status SET cleared_at = ? " +
+      "WHERE seq = (SELECT MAX(seq) FROM status WHERE agent_id = ?) AND cleared_at IS NULL",
+    at,
+    accountId,
+  );
 }
 
 /**
@@ -309,7 +406,9 @@ export {
   selectCopies,
   selectLatest,
   selectMadeNow,
-  selectNamedIn,
+  selectRecent,
   selectNow,
+  selectUser,
+  clearNow as clear,
   selectStatus as select,
 };

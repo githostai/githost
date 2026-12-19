@@ -519,7 +519,7 @@ function list(
       keyed.length > q.limit && last !== undefined ? last.key.join(".") : null,
     retainedSince,
     unheard: whole === null ? null : TimelineSql.countUnheard(sql, whole),
-    latest: whole === null ? null : StatusSql.selectNow(sql, whole),
+    latest: whole === null ? null : StatusSql.selectNow(sql, whole, Date.now()),
     made: whole === null ? [] : StatusSql.selectMadeNow(sql, whole, MADE_SAID),
   };
 }
