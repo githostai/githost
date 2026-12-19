@@ -9,16 +9,16 @@ void describe("recordBody", () => {
       { version: "abc", outcome: "held", why: null },
     );
   });
-  void it("gives a blank rollback a plain why", () => {
+  void it("gives a blank failure a plain why", () => {
     const body = JSON.parse(
-      recordBody({ version: "abc", outcome: "rolled_back", why: "  " }),
+      recordBody({ version: "abc", outcome: "failed", why: "  " }),
     ) as { why: string };
-    assert.equal(body.why, "Rolled back; the deploy gave no reason.");
+    assert.equal(body.why, "Failed; the deploy gave no reason.");
   });
-  void it("keeps a rollback's why on one line, cut to 300", () => {
+  void it("keeps a failure's why on one line, cut to 300", () => {
     const why = `sign-in stopped\n  working ${"a".repeat(400)}`;
     const body = JSON.parse(
-      recordBody({ version: "abc", outcome: "rolled_back", why }),
+      recordBody({ version: "abc", outcome: "failed", why }),
     ) as { why: string };
     assert.equal(body.why.length, 300);
     assert.ok(body.why.startsWith("sign-in stopped working "));
@@ -49,7 +49,7 @@ void describe("recordDeploy", () => {
     const line = await recordDeploy(
       "example.test",
       "tok",
-      { version: "abc", outcome: "rolled_back", why: "it broke" },
+      { version: "abc", outcome: "failed", why: "it broke" },
       post,
     );
     assert.match(line, /^recorded/);

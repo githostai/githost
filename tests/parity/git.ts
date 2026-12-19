@@ -331,7 +331,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/git.ts:724",
     check:
       'Ref name validity per ref (crates/wire); a bad one is refused alone as "funny refname".',
-    system: "apps/repo/src/refs/refs.ts:298",
+    system: "apps/repo/src/refs/refs.ts:305",
     anchor: "utf8.encode(name).length >= MAX_REF_BYTES",
     status: "same",
     how: '[G-git-27] Same since refname-bytes-1: repo\'s isRefName refuses a name of 1024 UTF-8 bytes or more, as crates/wire did, and a bad ref is refused alone as "funny refname" (git-receive.ts), the rest of the push applying.',
@@ -626,7 +626,7 @@ const GIT: readonly Row[] = [
     main: "crates/engine/src/main.rs:1646",
     check:
       "Pack object count against the engine class (objects in the repo plus the pack header's count over max_objects)",
-    system: "crates/engine/src/main.rs:2758",
+    system: "crates/engine/src/main.rs:2767",
     anchor: "if needs > max {",
     status: "same",
     how: "[G-git-53] ",
@@ -638,7 +638,7 @@ const GIT: readonly Row[] = [
     main: "crates/engine/src/main.rs:1756",
     check:
       "Every referenced object and tip must be in the pushed pack or a listed one (connectivity)",
-    system: "crates/engine/src/main.rs:2903",
+    system: "crates/engine/src/main.rs:2912",
     anchor: 'return Err(format!("missing object {id}").into());',
     status: "same",
     how: "[G-git-54] ",
@@ -760,8 +760,9 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/git.ts:232",
     check:
       "Streamed packs ≤ MAX_STREAM_BYTES (32 GiB), so the stream fits the Worker's CPU limit.",
-    system: "apps/repo/src/git/git-service.ts:239",
-    anchor: "const pack = await engine.service.concat(service, plan.concat);",
+    system: "apps/repo/src/git/git-service.ts:240",
+    anchor:
+      "const { pack } = await engine.service.concat(service, plan.concat);",
     status: "different",
     how: "[G-git-64] Moot and as strong: the system concatenates a streamed clone's packs in the engine container (EngineService concat), not in a Worker, so the Worker CPU limit main's 32 GiB bound protected doesn't apply; the plan caps (packs, duplicates, objects, redundancy) hold as on main.",
     owner: "plat-d1",
@@ -772,7 +773,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/repo.ts:5299",
     check:
       "Fan-out per push: tags get no events past 3 in one push, other refs past 5,000, and only the first 20 refs start workflows; the pusher is told.",
-    system: "apps/repo/src/git/git-receive.ts:1027",
+    system: "apps/repo/src/git/git-receive.ts:1031",
     anchor: "const fanout = pushFanout(",
     status: "same",
     how: "[G-git-65] Same since push-fanout-2 (e9bae55b7): a push of more than 3 tags records no events for its tags, refs past the first 20 (the default branch apart) get events marked workflowsSkipped that start no run, and the pusher is told; main's 5,000-ref event cap is met by the 5,000-update cap (MAX_REF_UPDATES).",
@@ -998,7 +999,7 @@ const IMPORTS: readonly Row[] = [
     main: "crates/engine/src/main.rs:2555",
     check:
       "A bundle may name at most 5,000 refs: the engine checks and so does the gateway.",
-    system: "crates/engine/src/main.rs:4175",
+    system: "crates/engine/src/main.rs:4184",
     anchor: "if refs.len() == MAX_REF_UPDATES {",
     status: "same",
     how: "[G-import-19] I1 fixed.",
@@ -1010,7 +1011,7 @@ const IMPORTS: readonly Row[] = [
     kind: "size",
     main: "crates/engine/src/main.rs:2496",
     check: "Each bundle header line is at most 8 KiB.",
-    system: "crates/engine/src/main.rs:4080",
+    system: "crates/engine/src/main.rs:4089",
     anchor: "const MAX_BUNDLE_LINE: u64 = 8 << 10;",
     status: "same",
     how: "[G-import-20] I7 fixed.",
@@ -1022,7 +1023,7 @@ const IMPORTS: readonly Row[] = [
     kind: "authorization",
     main: "crates/engine/src/main.rs:2523",
     check: "The engine reads only an object under its own repo's prefix.",
-    system: "crates/engine/src/main.rs:4134",
+    system: "crates/engine/src/main.rs:4143",
     anchor:
       "if !r.object.strip_prefix(repo).is_some_and(|o| o.starts_with('/')) {",
     status: "same",
@@ -2127,7 +2128,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/ci/store.ts:1769",
     check: "Fork PR runs get a read-only job token whatever the workflow asks.",
-    system: "apps/repo/src/ci/ci-dispatch-ops.ts:1084",
+    system: "apps/repo/src/ci/ci-dispatch-ops.ts:1088",
     anchor: "perms: trusted ? perms : readOnly(perms),",
     status: "same",
     how: "[G-ci-8] Every job of a run without secrets (ci_runs.no_secrets), a fork's included, has its permissions cut to reading when it's made (readOnly, ci-retry.ts).",
@@ -2447,7 +2448,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/store.ts:1111",
     check:
       "Fork PR run held for approval unless its author writes here, author capped by its agent chain.",
-    system: "apps/repo/src/ci/ci-dispatch-ops.ts:652",
+    system: "apps/repo/src/ci/ci-dispatch-ops.ts:657",
     anchor:
       "const forkWaits = author !== null && !(await writesHere(access, author));",
     status: "same",
@@ -2482,7 +2483,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/repo.ts:750",
     check: "At most 20 refs of one push start runs.",
-    system: "apps/repo/src/git/git-receive.ts:1345",
+    system: "apps/repo/src/git/git-receive.ts:1360",
     anchor: "let left = MAX_PUSH_WORKFLOWS;",
     status: "same",
     how: "[G-ci-39] Same since push-fanout-2 (e9bae55b7): past a push's first 20 refs (the default branch apart) refs.pushed carries workflowsSkipped and ci-dispatch-ops dispatchFor starts no run for it.",
@@ -2704,7 +2705,7 @@ const CI: readonly Row[] = [
     kind: "reserve",
     main: "apps/gateway/src/ci/runner.ts:154",
     check: "Plan refusal of a dispatch before a runner starts (CI minutes)",
-    system: "apps/repo/src/ci/ci-dispatch-ops.ts:650",
+    system: "apps/repo/src/ci/ci-dispatch-ops.ts:655",
     anchor:
       "const admitted = await ports.tenant.admitCi(tenantId, { repoId });",
     status: "same",
@@ -3020,7 +3021,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:272",
     check:
       "a session token goes only to the runner the session is on, for a Bot whose session hasn't ended; a revoked agent gets one only for its stopping session, in the last hour.",
-    system: "apps/auth/src/session/session-ops.ts:4391",
+    system: "apps/auth/src/session/session-ops.ts:4408",
     anchor:
       "* GET /session/token?session=: a token for the session, for the runner that holds it (its runner",
     status: "same",
@@ -3033,7 +3034,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:306",
     check:
       "transcript append: offset is required digits; ≤ MAX_PIECE (4 MiB) by both Content-Length and bytes read.",
-    system: "apps/auth/src/transcript/transcript-domain.ts:116",
+    system: "apps/auth/src/transcript/transcript-domain.ts:126",
     anchor: "const bytes = await readCapped(request, Transcript.MAX_PIECE);",
     status: "same",
     how: "[G-ci-86] ",
@@ -3045,7 +3046,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/transcripts-sql.ts:131",
     check:
       "only the session's runner appends; refused once closed; offset must equal the end; MAX_PARTS.",
-    system: "apps/auth/src/transcript/transcript-ops.ts:124",
+    system: "apps/auth/src/transcript/transcript-ops.ts:132",
     anchor: "async function appendersSession(",
     status: "different",
     how: "[G-ci-87] The same for a runner's session. Besides it, an agent appends to its own session on a person's own machine, which no runner holds: to no other session, and only while that person says the machine's transcripts go to githost, asked of their own object at every check and append (refused not-chosen otherwise).",
@@ -3057,7 +3058,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/accounts/account.ts:4859",
     check:
       "reading a transcript (session logs) needs mayRun: person owner, chain, or site admin.",
-    system: "apps/auth/src/transcript/transcript-ops.ts:342",
+    system: "apps/auth/src/transcript/transcript-ops.ts:375",
     anchor: "if (!own && !(await AccountOps.isChainMember(access, chain)))",
     status: "different",
     how: "Narrower than main's, since a transcript holds everything an agent saw and was told: the transcript read admits the agent itself, its person owner and its chain (still a member, and each for the sessions started since they came to be above it), with a full credential, and no one else: not a site administrator, nor a fine-grained token. Anyone else gets the 404 a missing session gets. The route's bound is 2 (chain, R2). Tested in transcript.test.ts, and on every surface in tests/system/transcript-private.test.ts.",
@@ -3174,7 +3175,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/runner.ts:154",
     check:
       "before each dispatch send, the owner's admitCompute; a refusal ends the dispatch, not retried.",
-    system: "apps/repo/src/ci/ci-dispatch-ops.ts:650",
+    system: "apps/repo/src/ci/ci-dispatch-ops.ts:655",
     anchor:
       "const admitted = await ports.tenant.admitCi(tenantId, { repoId });",
     status: "same",
@@ -3186,7 +3187,7 @@ const CI: readonly Row[] = [
     kind: "reserve",
     main: "apps/gateway/src/plans/plans-ops.ts:362",
     check: "refuse new CI once used ≥ floor(ciMinutes × grace)",
-    system: "apps/repo/src/tenant/usage/usage-ops.ts:478",
+    system: "apps/repo/src/tenant/usage/usage-ops.ts:495",
     anchor: "function ciAdmit(",
     status: "same",
     how: "[G-ci-99] Inert because of G-270.",
@@ -3246,7 +3247,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/dispatchtoken.ts:1",
     check:
       "the runner holds only a per-dispatch HMAC token (its repository and dispatch), never INTERNAL_SECRET; its own door takes a per-dispatch derived secret.",
-    system: "apps/engine/src/index.ts:87",
+    system: "apps/engine/src/index.ts:82",
     anchor: "mint: (job) => mintReportClaims(this.env.SERVICE_KEYS, job),",
     status: "same",
     how: "[G-ci-104] Stronger: the container holds nothing that opens githost. JobEgress adds a claim for that one job, good for a minute, to each of its calls on the way out; the runner's own door takes a secret derived for that job.",
@@ -4559,7 +4560,7 @@ const REST: readonly Row[] = [
     system: "apps/repo/src/export/restore-service.ts:108",
     anchor: 'await bounded(request, MANIFEST_BYTES, "a manifest"),',
     status: "same",
-    how: "[G-rest-104] Served at main's own paths (/api/repos/:repo/export… and /restore…, apps/api/src/rest/export-ops.ts): each asks members:admin in Repo (export-ops, restore-ops), and bodies are capped as main's were: the manifest 4 MiB, a table's rows 2×PAGE_BYTES, a parts list 1 MiB.",
+    how: "[G-rest-104] Served at /api/repos/:owner/:repo/export… and /restore… (apps/api/src/rest/export-ops.ts): each asks members:admin in Repo (export-ops, restore-ops), and bodies are capped as main's were: the manifest 4 MiB, a table's rows 2×PAGE_BYTES, a parts list 1 MiB.",
     owner: "plat-fetch",
   },
   {
@@ -5690,7 +5691,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pulls/protection.ts:928",
     check:
       "Branch/pattern path parameter: `*rest` captures slashes, so `branches/release/*/protection` names pattern release/*.",
-    system: "apps/api/src/service.ts:1787",
+    system: "apps/api/src/service.ts:1823",
     anchor:
       "// A branch may hold slashes, plain or encoded: …/branches/<b…>/protection, …/branches/<b…>.",
     status: "same",

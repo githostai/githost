@@ -1,6 +1,7 @@
 // A commit's builds as one answer, for a watch on it (watches-once-ops.ts): still to come, going,
 // finished, or none. Local SQL over two index ranges: the commit's own dispatches and runs.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { isBuiltinBot } from "@githost/directory/read";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 
@@ -61,16 +62,26 @@ function selectCommitBuilds(sql: SqlStorage, oid: Repo.Oid): CommitBuilds {
   };
 }
 
-/** Who asked for the commit's latest dispatch: whose push it was. */
+/**
+ * Whose push the commit was: who asked for its latest dispatch, else who brought it here (a commit
+ * with no workflow file has no dispatch). Null for a job's push, which asks for none.
+ */
 function selectPusher(sql: SqlStorage, oid: Repo.Oid): Repo.Actor | null {
-  const row = sql
-    .exec<{ actorId: number | null; ownerId: number | null }>(
-      "SELECT actor_id AS actorId, actor_owner_id AS ownerId FROM ci_dispatches " +
-        "WHERE json_extract(body, '$.sha') = ? ORDER BY created_at DESC LIMIT 1",
-      oid,
-    )
-    .toArray()[0];
-  return row === undefined || row.actorId === null
+  const row =
+    sql
+      .exec<{ actorId: number | null; ownerId: number | null }>(
+        "SELECT actor_id AS actorId, actor_owner_id AS ownerId FROM ci_dispatches " +
+          "WHERE json_extract(body, '$.sha') = ? ORDER BY created_at DESC LIMIT 1",
+        oid,
+      )
+      .toArray()[0] ??
+    sql
+      .exec<{ actorId: number | null; ownerId: number | null }>(
+        "SELECT agent_id AS actorId, owner_id AS ownerId FROM commit_pushes WHERE oid = ?",
+        oid,
+      )
+      .toArray()[0];
+  return row === undefined || row.actorId === null || isBuiltinBot(row.actorId)
     ? null
     : { accountId: row.actorId, ownerId: row.ownerId };
 }

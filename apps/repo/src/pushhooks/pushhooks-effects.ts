@@ -478,12 +478,15 @@ const effectsPolicies: Queue.Policies<EffectsMessage | CommentFileMessage> = {
     why: "What one hook asked for about one event, queued with its run: its notices' readers, then all of it in one transaction, once. Schedules its own retry, and marks the run when it can't; never throws.",
     // The notices' logins 1 and readers 4, and the comments' mentions 2.
     cost: 7,
+    // At most 5 notices to 50 people and 3 comments (EFFECT_CAPS), and 10 agents woken.
+    rows: { read: 1600, written: 600 },
   },
   "pushhooks/comment-file": {
     kind: "must-not-be-lost",
     why: "A hook's comment on an issue file: a commit as the mods bot, too costly to share another message's alarm. Queued once; a refusal marks the hook's run. Never throws.",
     // Its Reach-Now trailers' logins 1, then the commit.
     cost: 1 + CommitsOps.COMMIT_CALLS,
+    rows: { read: 200, written: 76 },
   },
 };
 
