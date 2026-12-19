@@ -595,7 +595,12 @@ const haltRunner = live === undefined ? null : (() => {
         )}
         <p class="pf-links"><a href={tabPath("activity")}>Everything it did</a></p>
       </section>
-      {retired === null && !revoked && <MayDo may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />}
+      {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
+        <section aria-labelledby="may-h" class="pf-sec">
+          <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
+          <MayDo labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />
+        </section>
+      )}
       {a.started.length > 0 && (
         <section aria-labelledby="started-h" class="pf-sec">
           <div class="pf-head"><h2 id="started-h">Agents it started</h2><a class="pf-more" href={`/agents/tree?${new URLSearchParams({ under: login })}`}>Its team</a></div>
