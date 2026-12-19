@@ -7,7 +7,7 @@
 //   (the old gateway's check that an MCP call costs exactly its route's subrequests is retired: the
 //   system sends no x-githost-subrequests header, and tests/system/subrequests.ts counts them);
 // - commit_files commits as the agent, refuses readers, and reports a stale base with what's there;
-// - project and board are their record routes;
+// - project is its record route;
 // - the transport refuses what the spec says to: no token (401 with WWW-Authenticate), a foreign
 //   Origin, batches, GET, mismatched headers, unsupported versions, unknown tools.
 import {
@@ -63,8 +63,6 @@ const TOOLS = [
   "wiki_pages",
   "archived_refs",
   "remove_archived",
-  "board",
-  "schema",
   "promote",
   "projects",
   "project_view",

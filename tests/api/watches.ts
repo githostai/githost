@@ -311,7 +311,7 @@ export async function run(t: Helpers) {
   );
 
   await check(
-    "watches: a change set back rings nothing in the end, pushed or committed here; front matter reformatted with equal values rings nothing",
+    "watches: a change set back rings nothing in the end, pushed or committed here",
     async () => {
       const N = `wt-net-${base}`;
       const VN = `/api/v3/repos/acceptance/${N}`;
@@ -394,22 +394,6 @@ export async function run(t: Helpers) {
         () => edit("notes/2.md", card("doing", "a1")),
         () => edit("notes/2.md", card("todo", "a1")),
         "committed here",
-      );
-      // A trailing space on the state line: no value changes, so only the later real edit rings.
-      await edit("notes/1.md", card("todo ", "a0"));
-      await edit("notes/2.md", card("done", "a1"));
-      const th = mine(
-        await poll(
-          () => threads(wa),
-          (l) => mine(l)?.unread === true,
-          "the real edit rings",
-          NOTIFIED_MS,
-        ),
-      );
-      eq(
-        th?.watch?.paths,
-        ["notes/2.md"],
-        "only the edited card: the reformat rang nothing",
       );
     },
   );

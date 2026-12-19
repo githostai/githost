@@ -31,7 +31,6 @@ import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
-import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as MergeQueueSql from "../src/merge-queue/merge-queue-sql.ts";
 import { MAX_REQUESTED } from "../src/pulls/pulls.ts";
@@ -210,6 +209,7 @@ function fakes(
         restore: async (repoId) => {
           calls.push(`restore ${String(repoId)}`);
         },
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async (repoId) => {
           calls.push(`markDeleted ${String(repoId)}`);
@@ -419,6 +419,21 @@ describe("issues over HTTP", () => {
       open: 1,
       closed: 0,
     });
+    // By its labels: the issue with every one asked, however many are.
+    const labeled = async (names: readonly string[]): Promise<number[]> => {
+      const found = await call(
+        stub,
+        null,
+        "GET",
+        "/issues?labels=" + names.join(","),
+      );
+      return (found.body as Issues.List<Issues.Val>).items.map((i) => i.number);
+    };
+    expect(await labeled(["Bug"])).toEqual([1]);
+    expect(await labeled(["bug", "header"])).toEqual([]);
+    expect(await labeled(Array.from({ length: 101 }, () => "bug"))).toEqual([
+      1,
+    ]);
     const facts = await call(
       stub,
       null,
@@ -1858,6 +1873,17 @@ describe("triage and branch reads over HTTP", () => {
     expect(heads.status).toBe(200);
     const items = (heads.body as { items: Pulls.Stored[] }).items;
     expect(items.map((p) => p.head.ref)).toEqual(["trim", "wrap"]);
+    // As many as it takes, in one statement.
+    const most = await call(
+      stub,
+      null,
+      "GET",
+      "/pulls/heads?refs=wrap," +
+        Array.from({ length: 99 }, (_, i) => "b" + String(i)).join(","),
+    );
+    expect(
+      (most.body as { items: Pulls.Stored[] }).items.map((p) => p.head.ref),
+    ).toEqual(["wrap"]);
     const tooMany = await call(
       stub,
       null,

@@ -68,6 +68,16 @@ export interface ImportedFromFacts {
   readonly mappedIn: string | null;
 }
 
+/** How an author stood to the repository when they wrote, in GitHub's words (author_association). */
+export const ASSOCIATION = {
+  owner: "OWNER",
+  member: "MEMBER",
+  collaborator: "COLLABORATOR",
+  contributor: "CONTRIBUTOR",
+  "first-time": "FIRST_TIME_CONTRIBUTOR",
+  none: "NONE",
+} as const;
+
 export interface IssueFacts {
   /** Where it was imported from; absent when it wasn't. */
   readonly importedFrom?: ImportedFromFacts | undefined;
@@ -75,6 +85,8 @@ export interface IssueFacts {
   readonly title: string;
   readonly body: string;
   readonly author: ActorFacts;
+  /** How its author stood to the repository when they wrote it. */
+  readonly authorRelation: keyof typeof ASSOCIATION;
   readonly isPull: boolean;
   readonly state: "open" | "closed";
   readonly stateReason:
@@ -175,6 +187,8 @@ export interface CommentFacts {
   readonly commentId: number;
   readonly issue: number;
   readonly author: ActorFacts;
+  /** How its author stood to the repository when they wrote it. */
+  readonly authorRelation: keyof typeof ASSOCIATION;
   readonly body: string;
   readonly reactions: ReactionCountsFacts;
   readonly createdAt: number;
@@ -325,7 +339,7 @@ export function issueShape(
     created_at: iso(i.createdAt),
     updated_at: iso(i.updatedAt),
     closed_by: i.closedBy === null ? null : actor(s, i.closedBy),
-    author_association: "COLLABORATOR",
+    author_association: ASSOCIATION[i.authorRelation],
     reactions: reactionsShape(url, i.reactions),
     ...(i.isPull
       ? {}
@@ -354,7 +368,7 @@ export function commentShape(s: Shaping, m: CommentFacts) {
     performed_via_github_app: performedVia(s, m.author),
     created_at: iso(m.createdAt),
     updated_at: iso(m.updatedAt ?? m.createdAt),
-    author_association: "COLLABORATOR",
+    author_association: ASSOCIATION[m.authorRelation],
     reactions: reactionsShape(url, m.reactions),
     ...importedFromShape(m.importedFrom),
     ...reachShape(s, m.reach),
