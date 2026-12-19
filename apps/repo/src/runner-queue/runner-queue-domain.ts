@@ -418,7 +418,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /ended": {
-        const { cut, ran } = Parse.parseEnded(await readObject(request));
+        const { cut, failed, ran } = Parse.parseEnded(
+          await readObject(request),
+        );
         // Its minutes first: a charge that fails answers an error, and the engine tells it again,
         // charged once by its key, before anything here moves.
         if (ran !== undefined && context.entity.agentId !== null)
@@ -463,7 +465,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (context.entity.kind === "container") {
-          await MachineOps.noteGone(context, cut !== undefined, now);
+          await MachineOps.noteGone(context, failed === true, now);
           await BootActor.givePlaceBack(context);
         }
         return noContent();

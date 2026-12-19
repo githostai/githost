@@ -112,7 +112,7 @@ interface InstanceBackup {
 }
 
 /** How a deploy ended, as the deploying tool tells the instance (POST /api/admin/instance/deploy). */
-type DeployOutcome = "held" | "rolled_back";
+type DeployOutcome = "held" | "failed";
 
 /** Whether a report's copy was uploaded, read back out of the bucket and found whole, with nothing that stopped it after. */
 function readBackWhole(report: BackupReportBody): boolean {
@@ -173,7 +173,7 @@ interface InstanceDeployBody {
   /** The commit, or the tag, it deployed. */
   readonly version: string;
   readonly outcome: DeployOutcome;
-  /** Why it rolled back, in a sentence; null when it held. */
+  /** Why it failed, in a sentence; null when it held. */
   readonly why: string | null;
 }
 
@@ -213,10 +213,10 @@ function parseDeploy(v: unknown): InstanceDeployBody | undefined {
     version.length > VERSION_MAX_CHARS
   )
     return undefined;
-  if (outcome !== "held" && outcome !== "rolled_back") return undefined;
+  if (outcome !== "held" && outcome !== "failed") return undefined;
   if (why !== null && typeof why !== "string") return undefined;
   const said = why === null ? null : cut(why).slice(0, WHY_MAX_CHARS);
-  if (outcome === "rolled_back" && (said === null || said.trim() === ""))
+  if (outcome === "failed" && (said === null || said.trim() === ""))
     return undefined;
   return { version, outcome, why: outcome === "held" ? null : said };
 }
