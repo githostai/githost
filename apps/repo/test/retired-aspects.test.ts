@@ -31,6 +31,7 @@ const EVER = [
   "fork-pull-heads",
   "forks",
   "imports",
+  "issue-commits",
   "issue-counts",
   "issue-via",
   "issue-dependencies",
