@@ -13,10 +13,6 @@
 // Writes accept a job too: a CI job's token with `issues: write` comments and labels, as GitHub's
 // GITHUB_TOKEN does. can() checks the job's permissions block.
 //
-// A number, or a comment id, that an issue file holds is answered from the record instead
-// (record/record-numbers.ts): a read names the people in its front matter, and a write is a commit.
-// Such a route's `subrequests` is that larger bound; an issue's own stays at 1.
-//
 // Path parameters written `:name(\d+)` match digits only (route-guard.ts), so `/issues/versions` and
 // `/issues/comments/…` can't fall into `/issues/:number`.
 import {
@@ -53,7 +49,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 6,
     summary:
-      "A page of issues (and pull requests with `pulls=true`), with open and closed counts under the same filters (Issues.List): state, labels, assignee, author, mentioned, milestone, since, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). With `files=true`, the numbered issue files too, for a caller who may read the contents.",
+      "A page of issues (and pull requests with `pulls=true`), with open and closed counts under the same filters (Issues.List): state, labels, assignee, author, mentioned, milestone, since, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100).",
     rows: { read: 30, written: 0 },
   },
   {
@@ -63,7 +59,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary:
-      "Possible duplicates (?title=&except=): {items}, at most 5 of the newest 500 open issues and pull requests, those whose titles share the most telling words with `title`, best match first, leaving out number `except`. The numbered issue files are among them for a caller who may read the contents.",
+      "Possible duplicates (?title=&except=): {items}, at most 5 of the newest 500 open issues and pull requests, those whose titles share the most telling words with `title`, best match first, leaving out number `except`.",
     rows: { read: 20, written: 0 },
   },
   {
@@ -71,10 +67,10 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues",
     accepts: write,
-    // can() 2, whom it assigns 1, their logins 1, the writer's 1, the commit 8 (FEW_CALLS), the people it names 2.
+    // can() 2, whom it assigns 1, their logins 1, the writer's 1, the people it names 2.
     subrequests: 16,
     summary:
-      "Open an issue (issues:write). Where the repository keeps issues as files and the caller may commit to the default branch, an issue file in `project`'s folder (the repository's own when left out), by one commit of theirs; a milestone is a 422 there. Else a numbered issue: labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val, whose `file` names the file.",
+      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val.",
     rows: { read: 80, written: 39 },
   },
   {
@@ -111,7 +107,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 17,
     summary:
-      "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value. An issue file: state, labels and assignees, one commit; 422 for its title, body or a milestone.",
+      "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
   },
   {
     aspect: "issues",
@@ -120,7 +116,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 13,
     summary:
-      "Make an unticked checklist item of the issue's body an issue of its own, {item, title?, body?, mentions?}, its last sub-issue, and the item a plain line naming it, `- item (#12)` (issues:write; the author or triage). Where it can't be a sub-issue (Issues.Promoted's parentRefused says why) it's opened all the same. 422 when there's no such item, or on a pull request. On an issue file, POST /record/promote against its blob. 201 with Issues.Promoted.",
+      "Make an unticked checklist item of the issue's body an issue of its own, {item, title?, body?, mentions?}, its last sub-issue, and the item a plain line naming it, `- item (#12)` (issues:write; the author or triage). Where it can't be a sub-issue (Issues.Promoted's parentRefused says why) it's opened all the same. 422 when there's no such item, or on a pull request. 201 with Issues.Promoted.",
   },
   {
     aspect: "issues",
@@ -158,7 +154,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 1,
     summary:
-      "The caller's subscription to the issue or pull request (issues:read): {number, subscribed, reason, at}; 404 when it has none. A numbered issue's only: an issue file has none yet.",
+      "The caller's subscription to the issue or pull request (issues:read): {number, subscribed, reason, at}; 404 when it has none.",
   },
   {
     aspect: "issues",
@@ -187,11 +183,12 @@ const ISSUES_ROUTES: readonly Route[] = [
     // the identity mapping 4 (its history, its text, its committer's ownership, the agents it names).
     // The owner's imported identities 1. A walk's step: can() 1, the history 1, the mapping 4, the
     // text it stood at and the next 2, the imported identity 1. Either way the owner's agents its
-    // commits name 2, and whether at most 3 pushers own the organization 3. A file changed since:
-    // can() 1, its histories 3, its comments' 1, its text 1, the mapping 4, those 6, the people 2.
-    subrequests: 18,
+    // commits name 2, and whether at most 3 pushers own the organization 3. A file imported before:
+    // can() 1, its histories 3, its comments' 1 and one by one at most 10, its text at no more than
+    // 20 commits, the mapping 4, those 6, the people 2.
+    subrequests: 47,
     summary:
-      "{path}: the issue file at `path` made a numbered issue (a repository admin), keeping its number, then walked one commit of its file per call (issues-import.ts): its text when added, its comments and its front matter's history as events, then each later commit's body change as the opener's version, another's comment or another's version. Each part is credited by its commit's verified pusher, or to the owner's agent it names when the owner's side pushed it, else by the owner's identity mapping (.githost/imported-identities.yml, its last commit pushed by a person who owns the repository: 409 otherwise, and only commits pushed before it), else to the owner's imported identity (placeholder agent) of a legacy `<name>@agents.invalid` for commits pushed before the import began, else to ghost, and each write is in the audit log. 201 with Issues.Val when made, 202 when walked one more commit, 200 when the walk is done. 413 past 100 commits, comments or mapped identities.",
+      "{path}: the issue file at `path` made a numbered issue (a repository admin), keeping its number, then walked one commit of its file per call (issues-import.ts): its text when added, its comments and its front matter's history as events, then each later commit's body change as the opener's version, another's comment or another's version. Each part is credited by its commit's verified pusher, or to the owner's agent it names when the owner's side pushed it, else by the owner's identity mapping (.githost/imported-identities.yml, its last commit pushed by a person who owns the repository: 409 otherwise, and only commits pushed before it), else to the owner's imported identity (placeholder agent) of a legacy `<name>@agents.invalid` for commits pushed before the import began, else to ghost, and each write is in the audit log. 201 with Issues.Val when made, 202 when walked one more commit, 202 too when a file imported before had more to add (only added: the issue's own words and changes stand, listed as conflicts), 200 when there's nothing more. 413 past 100 commits, comments or mapped identities.",
   },
   {
     aspect: "issues",
@@ -268,7 +265,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary:
-      "The issue's sub-issues in their order (GitHub's sub-issues): `limit` of them (at most 100) past `skip`. An issue file has none here.",
+      "The issue's sub-issues in their order (GitHub's sub-issues): `limit` of them (at most 100) past `skip`.",
   },
   {
     aspect: "issues",
@@ -277,7 +274,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary:
-      "{sub_issue_id, replace_parent?}: that issue made this one's last sub-issue (triage), the parent after (201). Both are this repository's issues, never a pull request or an issue file; at most Issues.MAX_SUB_ISSUES under a parent and Issues.MAX_SUB_DEPTH levels, no loop, and one that has a parent only with replace_parent. 422 otherwise.",
+      "{sub_issue_id, replace_parent?}: that issue made this one's last sub-issue (triage), the parent after (201). Both are this repository's issues, never a pull request; at most Issues.MAX_SUB_ISSUES under a parent and Issues.MAX_SUB_DEPTH levels, no loop, and one that has a parent only with replace_parent. 422 otherwise.",
   },
   {
     aspect: "issues",
@@ -368,7 +365,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary:
-      "The issues that block it, whole, the latest linked first: `limit` of them (at most 100) past `skip`. An issue file has none.",
+      "The issues that block it, whole, the latest linked first: `limit` of them (at most 100) past `skip`.",
   },
   {
     aspect: "issues",
@@ -377,7 +374,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary:
-      "The issues it blocks, whole, the latest linked first: `limit` of them (at most 100) past `skip`. An issue file has none.",
+      "The issues it blocks, whole, the latest linked first: `limit` of them (at most 100) past `skip`.",
   },
   {
     aspect: "issues",
@@ -386,7 +383,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary:
-      "{issue_id}: that issue blocks this one (triage), this one after (201). Both are this repository's issues, never a pull request or an issue file, nor one issue twice; at most Issues.MAX_DEPENDENCIES each way. 422 otherwise.",
+      "{issue_id}: that issue blocks this one (triage), this one after (201). Both are this repository's issues, never a pull request, nor one issue twice; at most Issues.MAX_DEPENDENCIES each way. 422 otherwise.",
   },
   {
     aspect: "issues",
@@ -450,7 +447,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 3,
     summary:
-      "The issue's parent, its sub-issues in their order, and what blocks it and what it blocks (at most Issues.MAX_DEPENDENCIES each, the latest linked first), each as a link shows it (Issues.Family: number, title, state): GraphQL's parent, subIssues, blockedBy and blocking in one read. An issue file has none here.",
+      "The issue's parent, its sub-issues in their order, and what blocks it and what it blocks (at most Issues.MAX_DEPENDENCIES each, the latest linked first), each as a link shows it (Issues.Family: number, title, state): GraphQL's parent, subIssues, blockedBy and blocking in one read.",
   },
   {
     aspect: "issues",
@@ -476,7 +473,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 13,
     summary:
-      "Comment (issues:write; pulls:write for a pull request). A locked conversation takes comments from write access up. 201 with CommentVal. On an issue file, a comment file beside it.",
+      "Comment (issues:write; pulls:write for a pull request). A locked conversation takes comments from write access up. 201 with CommentVal.",
     rows: { read: 90, written: 49 },
   },
   {
@@ -493,10 +490,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/comments",
     accepts: read,
-    // issues:read 1, and contents:read 1 for issue files' comments.
     subrequests: 2,
     summary:
-      "A page of the repository's live comments on every issue and pull request, then on issue files for a caller who may read the contents, each in its id's order (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
+      "A page of the repository's live comments on every issue and pull request, in id order (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
   },
   {
     aspect: "issues",
@@ -505,7 +501,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 3,
     summary:
-      "A page of an issue's events, oldest first (cursor, limit); its comments aren't events. An issue file has none: its history is git's.",
+      "A page of an issue's events, oldest first (cursor, limit); its comments aren't events.",
   },
   {
     aspect: "issues",

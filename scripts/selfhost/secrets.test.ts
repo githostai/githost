@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { makeKeys, withNewSigningKeys } from "../../config/keys.ts";
 import { stripeCredentials } from "./secrets.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "githost-secrets-test-"));
@@ -58,4 +59,15 @@ void test("one without the other is refused, naming both and the file, never the
   );
   assert.ok("error" in g);
   assert.match(g.error, /has STRIPE_WEBHOOK_SECRET but not STRIPE_SECRET_KEY/);
+});
+
+void test("new signing keys replace every one, both halves, and no key that opens something kept", () => {
+  const kept = makeKeys("git.example.com");
+  const next = withNewSigningKeys(kept, makeKeys("git.example.com"));
+  assert.deepEqual(next.shared, kept.shared);
+  for (const k of ["principal", "principalPublic", "servicePublic"] as const)
+    assert.notEqual(next[k], kept[k], k);
+  assert.deepEqual(Object.keys(next.service), Object.keys(kept.service));
+  for (const [role, ring] of Object.entries(next.service))
+    assert.notEqual(ring, Reflect.get(kept.service, role), role);
 });
