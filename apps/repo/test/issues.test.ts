@@ -24,6 +24,7 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
+import migration0025 from "../migrations/issues/0025-no-paths.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
@@ -64,6 +65,37 @@ describe("issues: opening", () => {
       "issues.assigned",
       "issues.opened",
     ]);
+  });
+
+  it("keeps every number and its sequence when issues/0025 makes the table again, with the issues on them", async () => {
+    const out = await withCollab((access) => {
+      const { sql, storage } = access.context;
+      const open = (title: string) =>
+        IssuesOps.openIssue(access, owner, { create: { title }, mentions: [] }, T0)
+          .number;
+      const a = open("A");
+      const pull = IssuesSql.allocateNumber(sql, "pull", T0);
+      const gone = open("C");
+      // A number given and then gone, as a purge leaves it: never given again.
+      sql.exec("DELETE FROM issues WHERE number = ?", gone);
+      sql.exec("DELETE FROM issue_numbers WHERE number = ?", gone);
+      storage.transactionSync(() => sql.exec(migration0025));
+      return {
+        numbers: sql
+          .exec("SELECT number, kind FROM issue_numbers ORDER BY number")
+          .toArray(),
+        next: open("D"),
+        dangling: sql.exec("PRAGMA foreign_key_check").toArray(),
+        a,
+        pull,
+      };
+    });
+    expect(out.numbers).toEqual([
+      { number: out.a, kind: "issue" },
+      { number: out.pull, kind: "pull" },
+    ]);
+    expect(out.next).toBe(out.pull + 2);
+    expect(out.dangling).toEqual([]);
   });
 
   it("refuses a blank or overlong title", async () => {
