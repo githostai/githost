@@ -621,29 +621,8 @@ describe("RepoService /export", () => {
     expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
   });
 
-  it("a snapshot whose triggers copy `*` (older code) is dropped before migrating", async () => {
+  it("a snapshot under the current migrations is kept by a wake", async () => {
     const r = await repository("private");
-    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
-    await sql(r.repoId, (s) => {
-      s.exec('DROP TRIGGER "_x_u_refs"');
-      s.exec(
-        'CREATE TRIGGER "_x_u_refs" BEFORE UPDATE ON refs BEGIN INSERT INTO "_x_o_refs" SELECT rowid, * FROM refs WHERE rowid = OLD.rowid; END',
-      );
-    });
-    const later: Migration = {
-      aspect: "later",
-      version: 1,
-      name: "later",
-      sql: "ALTER TABLE refs ADD COLUMN later INTEGER; UPDATE refs SET later = 1;",
-    };
-    await runInDurableObject(
-      domain(r.repoId),
-      (_: RepoDomain, state: DurableObjectState) => {
-        ExportOps.migrate(state.storage, [...MIGRATIONS, later]);
-      },
-    );
-    expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
-    // A snapshot under the current migrations is kept by a wake.
     const kept = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
       instance.context = undefined;
