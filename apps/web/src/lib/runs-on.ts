@@ -176,7 +176,7 @@ const listed = (items: readonly string[]): string =>
     : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
 
 /**
- * The header's line for what its grant lets it start agents on: "Can start agents on Sonnet 5.5 and
+ * What an agent's page says its grant lets it start agents on: "Can start agents on Sonnet 5.5 and
  * Haiku 5.5, up to high effort." Null where its grant limits neither.
  */
 export function startsOnWords(on: StartsOn | null): string | null {
