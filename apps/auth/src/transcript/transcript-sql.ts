@@ -7,6 +7,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/transcript/0001-initial.sql";
 import migration0002 from "../../migrations/transcript/0002-whole.sql";
 import migration0003 from "../../migrations/transcript/0003-tail.sql";
+import migration0004 from "../../migrations/transcript/0004-unread.sql";
 import * as Transcript from "./transcript.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
@@ -14,6 +15,7 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 1, name: "initial", sql: migration0001 },
   { aspect: "transcript", version: 2, name: "whole", sql: migration0002 },
   { aspect: "transcript", version: 3, name: "tail", sql: migration0003 },
+  { aspect: "transcript", version: 4, name: "unread", sql: migration0004 },
 ];
 
 const COLUMNS =
