@@ -108,7 +108,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
         <>
           <label for={id("brief")}>Its brief <span class="gf-quiet">(Markdown, optional)</span></label>
           <textarea id={id("brief")} name="body" rows="8" aria-describedby={id("who")}>{acted?.typedBody ?? g.body}</textarea>
-          <p class="gf-quiet" id={id("who")}>Anyone who can see this agent reads its goal. Only those above it read its brief.</p>
+          <p class="gf-quiet" id={id("who")}>Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</p>
         </>
       )}
       <p class="gf-quiet" id={id("when")}>{when}{!next && !brief && " Its brief stays as it is."}</p>

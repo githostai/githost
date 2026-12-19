@@ -75,8 +75,8 @@ void test("a full grant says each thing it allows, agents among them in their ow
     }),
     [
       "Can read and change contents and administration",
-      "Can make repositories",
       "Can't change workflow files or hooks",
+      "Can make repositories",
       RUNS,
       "Is also held to its role in each of",
     ],

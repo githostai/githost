@@ -147,15 +147,6 @@ export function mayDo(
   // Outside its list it reads what's public as a signed-out visitor does.
   if (g.repos !== "all")
     out.push(said("Can read any public repository, as anyone can"));
-  out.push(
-    said(
-      !g.makesRepos
-        ? "Can't make repositories"
-        : g.repos === "all"
-          ? "Can make repositories"
-          : "Can make repositories, and works in those it makes",
-    ),
-  );
   // These narrow what it writes, so they say nothing of one that only reads.
   if (g.scopes["contents"] === "write") {
     if (g.refs !== null)
@@ -179,6 +170,15 @@ export function mayDo(
         out.push(said("Can't change githost's settings file, .githost/config"));
     }
   }
+  out.push(
+    said(
+      !g.makesRepos
+        ? "Can't make repositories"
+        : g.repos === "all"
+          ? "Can make repositories"
+          : "Can make repositories, and works in those it makes",
+    ),
+  );
   if (runs) {
     out.push(...runsAgents(org));
     const on = startsOnWords({
