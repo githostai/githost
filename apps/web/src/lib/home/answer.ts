@@ -42,6 +42,7 @@ const OWN: Readonly<Record<string, string>> = {
   "role-unread": "stopped: it couldn't read its role",
   "memory-failed": "stopped: its memory couldn't be restored or saved",
   "turn-refused": "stopped: Claude refused its last turn",
+  "no-model": "stopped: its model wasn't found",
   "wake-refused": "stopped, and couldn't be woken",
   "start-failed": "couldn't start",
 };
