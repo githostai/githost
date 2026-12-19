@@ -46,7 +46,7 @@
 // its Account's PUT /grant (1).
 //
 //   POST /api/admin/accounts/:login/transcripts/rescan {again?} → 200 {startedAt, doneAt, session, at, redacted, ended}
-//   GET  /api/admin/accounts/:login/transcripts/rescan → 200 the same, or null for none; starts nothing
+//   GET  /api/admin/accounts/:login/transcripts/rescan → 200 the same and {holders: [{id, kind}], holders_more}, or null for none; starts nothing
 //
 // A rescan of an agent's stored transcripts for githost credentials (scripts/rescan-transcripts.ts
 // asks it of every agent). The agent (`owner%2Fname`, a retired one too, whose transcripts are kept

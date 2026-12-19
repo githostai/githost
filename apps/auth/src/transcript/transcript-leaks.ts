@@ -248,6 +248,7 @@ export type { Answered, TranscriptLeakedMessage as LeakedMessage, Scanned };
 export {
   MAX_REVOKE_NOW,
   answerLeaks,
+  chainOf,
   receiveLeaked,
   scanAppend,
   tailOf,
