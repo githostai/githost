@@ -544,7 +544,7 @@ const eventPolicies: Queue.Policies<EventMessage> = {
     cost: 6,
     // At most 64 hooks (MAX_MATCHERS) hear it: each a run, what it asked for and its start queued, and
     // its count; with the event's body, and for `work` the open branches' rows.
-    rows: { read: 700, written: 900 },
+    rows: { read: 700, written: 600 },
   },
 };
 

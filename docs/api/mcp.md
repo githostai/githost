@@ -81,8 +81,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
 
 - **`start_agent`** makes the agent, when you give a `grant` (anything its owner allows, within any
   grant a person chose for you), and starts it with a
-  `goal` and your first words (`message`), in one act. A goal is an issue, an issue file, words
-  (`text`), or an issue or file with words beside it. It acts with your role on each repository,
+  `goal` and your first words (`message`), in one act. A goal is an issue, words (`text`), or an
+  issue with words beside it. It acts with your role on each repository,
   within that grant, so nobody has to give it one. Without `runner`, githost picks your
   person's: an online runner with room, else the one seen last, where the start waits. The result's
   first line says which: "Starting on box (2 of 3)", or "Queued on box, offline since …".
