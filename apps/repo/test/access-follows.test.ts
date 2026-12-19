@@ -702,6 +702,28 @@ describe("an agent that answers to another now", () => {
     }
   });
 
+  it("escapes nothing withdrawn above it where its rows carried no path yet", async () => {
+    await takeOff(MAKER, R1);
+    await takeOff(MAKER, R2);
+    await runInDurableObject(
+      stub(),
+      (_: TenantDomain, state: DurableObjectState) => {
+        for (const table of ["access", "agent_all"])
+          state.storage.sql.exec(
+            `UPDATE ${table} SET creator_path = NULL WHERE account_id = ?`,
+            CHILD,
+          );
+      },
+    );
+    await moves(CHILD, [TAKER, PERSON]);
+    for (const when of ["at once", "after"]) {
+      expect(await now(R1), when).toBe(null);
+      expect(await now(R2), when).toBe(null);
+      expect(await now(R3), when).toBe("write");
+      if (when === "at once") await drain();
+    }
+  });
+
   it("escapes nothing as the agent above it retires", async () => {
     await all("DELETE", MAKER);
     await moves(CHILD, [PERSON]);

@@ -75,6 +75,8 @@ interface Had {
   readonly known: boolean;
   readonly names: boolean;
   readonly rank: number;
+  /** The same without the person above them, whom the conversion doesn't count: they cap each request. */
+  readonly uncapped: number;
   /** The limits on it and the agents above it; the person above them is asked on each request. */
   readonly refs: readonly string[];
   readonly paths: readonly string[];
@@ -98,6 +100,12 @@ function before(
       known,
       names: names === null || names.includes(repoId),
       rank: OldRule.chainRankOn(sql, repoId, accounts, OWN),
+      uncapped: OldRule.chainRankOn(
+        sql,
+        repoId,
+        accounts.filter(isAgentId),
+        OWN,
+      ),
       refs: OldRule.limitsOn(sql, repoId, accounts.filter(isAgentId), "refs"),
       paths: OldRule.limitsOn(sql, repoId, accounts.filter(isAgentId), "paths"),
     }));
@@ -177,7 +185,7 @@ describe("what agents hold once each has rows of its own", () => {
             continue;
           }
           const differ = h.refs.length > 1 || h.paths.length > 1;
-          if (differ && h.rank >= WRITE) {
+          if (differ && h.uncapped >= WRITE) {
             seen.differ++;
             expect(rank, at).toBeLessThanOrEqual(1);
           } else if (h.names) {

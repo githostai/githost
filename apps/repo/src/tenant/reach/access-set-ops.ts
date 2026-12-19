@@ -53,6 +53,9 @@ async function pathOf(
     : creatorPath(held.ownerId, held.chain, accountId, isAgentId);
 }
 
+/** How long after a request that names other makers than an agent's rows do its path is looked up. */
+const MOVED_WAIT_MS = 60_000;
+
 /**
  * On an agent's request here, its path onto rows that don't carry one yet, from what its seal says
  * (its owner and chain): two point reads, and a write only the first time. Where they carry another,
@@ -72,7 +75,8 @@ function fillPathOnUse(
   const path = creatorPath(ownerId, chain, accountId, isAgentId);
   if (held.includes(null)) AccessSetSql.fillPath(sql, repoId, accountId, path);
   // Moved, as its seal has it. A seal can be older than the move, so which is so is asked (movedStep).
-  // At its home, auth's stream says so.
+  // At its home, auth's stream says so. A minute on, so the requests an old seal still makes share one
+  // lookup: its home has told this Tenant by then.
   if (
     ownerId !== context.entity.tenantId &&
     held.some((p) => p !== null && p !== path)
@@ -84,7 +88,10 @@ function fillPathOnUse(
         agentId: accountId,
         tenantId: null,
       } satisfies MovedMessage,
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: Date.now() + MOVED_WAIT_MS,
+      },
     );
 }
 
@@ -382,7 +389,8 @@ function left(
     withdrawBelow(context, 0, path, null, now, true);
     return;
   }
-  // Nobody knows its makers, so no row below it names it either: its own go here.
+  // Nobody knows its makers, so there's no path to mark: its own rows go here, and one below it that
+  // carries a path keeps its own.
   for (const repoId of ReachSql.heldRows(
     sql,
     accountId,
@@ -473,9 +481,11 @@ function moved(
   const is = AccessSetSql.selectLineage(sql, accountId);
   if (was === undefined || is === undefined || !isAgentId(accountId)) return;
   const path = creatorPath(is.ownerId, is.chain, accountId, isAgentId);
+  const old = creatorPath(was.ownerId, was.chain, accountId, isAgentId);
   // Adopted from one person by another: the same agents above it, if any.
-  if (path === creatorPath(was.ownerId, was.chain, accountId, isAgentId))
-    return;
+  if (path === old) return;
+  // A row that carries no path yet takes its old one first, so what's withdrawn above it finds it.
+  AccessSetSql.fillPaths(sql, accountId, old);
   movedHere(context, accountId, path, now);
   for (const tenantId of AccessSetSql.tenantsOf(sql, accountId))
     if (tenantId !== context.entity.tenantId)

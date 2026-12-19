@@ -379,6 +379,50 @@ function chainRankOn(
   return row?.rank ?? 0;
 }
 
+/** A principal's rank on a repository over its chain, and what its own rows alone give it. */
+interface Judged {
+  readonly lowest: number;
+  readonly own: number;
+}
+
+/**
+ * chainRankOn by granted roles only (a public repository's read left out), and an agent's own rank
+ * beside it, read in the one statement: they differ where its person holds less. 0 and 0 when the
+ * repository isn't here.
+ */
+function judgedOn(
+  sql: SqlStorage,
+  repoId: number,
+  accounts: readonly number[],
+): Judged {
+  const options = { public: false, direct: true } as const;
+  const id = accounts[0] ?? 0;
+  const person = accounts.find((x) => !isAgentId(x));
+  if (!isAgentId(id) || person === undefined) {
+    const lowest = chainRankOn(sql, repoId, accounts, options);
+    return { lowest, own: lowest };
+  }
+  const own = agentRank(id, options);
+  const cap = reachRank(options);
+  const row = sql
+    .exec<{ readonly own: number; readonly cap: number }>(
+      "SELECT " +
+        own.sql +
+        " AS own, " +
+        cap.sql +
+        " AS cap FROM repos r WHERE r.repo_id = ?",
+      ...own.args,
+      ...cap.args(person),
+      repoId,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? { lowest: 0, own: 0 }
+    : { lowest: Math.min(row.own, row.cap), own: row.own };
+}
+
+export { type Judged, judgedOn };
+
 /** Shut an agent out of a repository, whatever its maker's role there; whether it wasn't already. */
 function shutOut(sql: SqlStorage, repoId: number, accountId: number): boolean {
   return (

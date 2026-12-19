@@ -136,22 +136,17 @@ function countsAs(
 
 /**
  * RoleAnswer.cappedBy: the person at the root of an agent's chain, where they hold less here than
- * the agent's own rows give it. At most one read.
+ * the agent's own rows give it (`own`). No read but their login.
  */
 function cappedBy(
   context: Tenant.Context,
-  repoId: number,
   accounts: readonly number[],
-  lowest: number,
+  { lowest, own }: ReachSql.Judged,
 ): CappedBy | null {
   const [principal, ...chain] = accounts;
   const person = chain.find((id) => !isAgentId(id));
   if (principal === undefined || !isAgentId(principal) || person === undefined)
     return null;
-  const own = ReachSql.rankOn(context.sql, repoId, principal, {
-    public: false,
-    direct: true,
-  });
   return lowest >= own
     ? null
     : {
@@ -174,6 +169,9 @@ function narrowing(
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
 } {
+  // A grant without limits keeps to none, so the rank isn't read.
+  if (grant.refs === null && grant.paths === null)
+    return { refs: null, paths: null };
   const others = ReachSql.rankOn(sql, repoId, accountId, {
     public: true,
     direct: false,
@@ -188,14 +186,15 @@ function narrowing(
 
 /**
  * The lowest rank over a principal and its chain (`accounts`, the principal first) here: an agent's
- * own rows, at most its person's role (ReachSql.lowestRank). An organization's own agent with no
- * person in its chain (none is made so: a person or the organization starts every chain) has nothing.
+ * own rows, at most its person's role (ReachSql.lowestRank), and what its own rows alone give. An
+ * organization's own agent with no person in its chain (none is made so: a person or the organization
+ * starts every chain) has nothing.
  */
-function judgedRank(
+function judged(
   context: Tenant.Context,
   repoId: number,
   accounts: readonly number[],
-): number {
+): ReachSql.Judged {
   const [principal] = accounts;
   const { entity } = context;
   const unrooted =
@@ -205,12 +204,16 @@ function judgedRank(
     DirectorySql.selectAccount(context.sql, principal)?.ownerId ===
       entity.tenantId;
   return unrooted
-    ? 0
-    : ReachSql.chainRankOn(context.sql, repoId, accounts, {
-        public: false,
-        direct: true,
-      });
+    ? { lowest: 0, own: 0 }
+    : ReachSql.judgedOn(context.sql, repoId, accounts);
 }
+
+/** `judged`'s lowest rank alone. */
+const judgedRank = (
+  context: Tenant.Context,
+  repoId: number,
+  accounts: readonly number[],
+): number => judged(context, repoId, accounts).lowest;
 
 /**
  * `GET /reach/role`: no role where a repository is only public, since its own row says whether it
@@ -233,7 +236,8 @@ async function role(
   const accounts = [q.accountId, ...q.chain];
   // A row reach 0022 couldn't give a path takes the one this request names, once.
   AccessSetOps.fillPathOnUse(context, q.repoId, q.accountId, q.homeId, q.chain);
-  const lowest = judgedRank(context, q.repoId, accounts);
+  const ranks = judged(context, q.repoId, accounts);
+  const { lowest } = ranks;
   const refs: GrantScope[] = [];
   const paths: GrantScope[] = [];
   for (const id of accounts) {
@@ -262,7 +266,7 @@ async function role(
     refs,
     paths,
     countsAs: countsAs(context, q.repoId, accounts),
-    cappedBy: cappedBy(context, q.repoId, accounts, lowest),
+    cappedBy: cappedBy(context, accounts, ranks),
     grantVersion: home?.version ?? null,
     grant:
       home === null || home.grant === null
