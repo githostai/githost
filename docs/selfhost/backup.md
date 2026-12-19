@@ -239,8 +239,38 @@ In order, from the least to the most drastic:
 
    The objects stay in storage for as long as the kept tip does, and count in the repository's usage. After 90 days the kept tip expires and the objects only it held are deleted for good.
 
-3. **One repository damaged or deleted by mistake.** Restore its latest export into a new repository, or into the same name once you've deleted the damaged one.
-4. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
+3. **Objects missing after clean-up.** githost's clean-up writes a repository's packs again without the objects nothing needs, and keeps each pack it replaced this way for a week (not one replaced for a [removal](../api/archived-refs.md#removing-a-commit) someone asked for). If a clone or a page then says an object is missing, and `GET /api/admin/repos/acme/web/check` agrees, the pack that has it can be listed again by hand. List a copy under a new key, never the old key: the engines were told to forget that one, and won't read it.
+
+   1. Open the repository's object in [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/): the `RepoDomain` namespace, and the name `r` followed by the repository's id (`r42`). The replaced packs, newest first:
+
+      ```sql
+      SELECT key, datetime(at / 1000, 'unixepoch') AS replaced FROM pack_garbage
+      WHERE reason = 'rewritten' ORDER BY at DESC;
+      ```
+
+   2. Download the one replaced just before the trouble began from the packs bucket, and check that it has the object (the id the check names). Any S3 client works ([rclone](https://developers.cloudflare.com/r2/examples/rclone/), say):
+
+      ```sh
+      rclone copyto r2:<prefix>-packs/r42/1765432100000-ab12.pack kept.pack
+      git index-pack kept.pack
+      git verify-pack -v kept.idx | grep <object id>
+      ```
+
+   3. Copy it to a new key in the same folder, then list it at once, since a pack nothing lists is deleted in time. `git show-index < kept.idx | wc -l` counts its objects, and `wc -c < kept.pack` its bytes:
+
+      ```sh
+      rclone copyto r2:<prefix>-packs/r42/1765432100000-ab12.pack r2:<prefix>-packs/r42/1765432100000-again.pack
+      ```
+
+      ```sql
+      INSERT INTO packs (key, objects, bytes, agent, at)
+      VALUES ('r42/1765432100000-again.pack', <objects>, <bytes>, 'operator', unixepoch() * 1000);
+      ```
+
+   4. Run the check again. It should find nothing missing. Then report what happened as a bug: until its cause is fixed, the next clean-up can make the same mistake, though it keeps what it replaces for a week again.
+
+4. **One repository damaged or deleted by mistake.** Restore its latest export into a new repository, or into the same name once you've deleted the damaged one.
+5. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
    - **SQLite Durable Objects** (repositories and accounts) can each be recovered to any moment in the last 30 days, with an administrator's token:
 
      ```sh
@@ -256,7 +286,7 @@ In order, from the least to the most drastic:
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.
 
    - **D1, the directory** (accounts, repositories, sign-in, search facts): `npx wrangler d1 time-travel restore <database> --timestamp=<unix time>`. Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
-5. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) and run `pnpm backup restore-all` on the latest backup.
+6. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) and run `pnpm backup restore-all` on the latest backup.
 
 ## What to rehearse on your instance
 

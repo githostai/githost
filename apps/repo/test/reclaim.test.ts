@@ -36,6 +36,7 @@ import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -171,10 +172,7 @@ async function repository(
           },
           1,
         );
-      context.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
-        oid(1),
-      );
+      moveRef(context.sql, "refs/heads/main", oid(1));
     });
   });
   return keys;
@@ -473,12 +471,7 @@ describe("reclaim", () => {
     const req = started.at(-1);
     if (req === undefined) throw new Error("no job");
     const job = rewriteOf(req);
-    await inRepo(9269, (c) =>
-      c.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/moved', ?, NULL)",
-        oid(41),
-      ),
-    );
+    await inRepo(9269, (c) => moveRef(c.sql, "refs/heads/moved", oid(41)));
     const info = vi.spyOn(console, "info");
     try {
       await reportAndSwap(9269, req, {
@@ -946,10 +939,7 @@ describe("reclaim", () => {
           },
           1,
         );
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/topic', ?, NULL)",
-          oid(9),
-        );
+        moveRef(c.sql, "refs/heads/topic", oid(9));
       });
     });
     const req = started[1];
@@ -979,10 +969,7 @@ describe("reclaim", () => {
     // It's refused too (the root moved again); by now the set is RECLAIM_STRAY_MS old, with a pack
     // listed since it: the next step scans, though there's still a pick.
     await inRepo(9264, async (c) => {
-      c.sql.exec(
-        "UPDATE refs SET oid = ? WHERE name = 'refs/heads/topic'",
-        oid(10),
-      );
+      moveRef(c.sql, "refs/heads/topic", oid(10));
     });
     await reportAndSwap(9264, again, {
       ok: true,
@@ -1158,11 +1145,7 @@ describe("reclaim", () => {
     // A root of every aspect that owns one.
     await inRepo(9202, (c) => {
       c.storage.transactionSync(() => {
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/tags/v1', ?, ?)",
-          oid(2),
-          oid(3),
-        );
+        moveRef(c.sql, "refs/tags/v1", oid(2), oid(3));
         c.sql.exec(
           "INSERT INTO kept_tips (seq, ref, oid, peeled, at) VALUES (1, 'refs/heads/old', ?, ?, 1)",
           oid(4),
@@ -1280,7 +1263,7 @@ describe("reclaim", () => {
     // Each aspect's root moves in turn while a rewrite runs: no swap, the same key started again
     // with the roots now, and the extras so far kept for it.
     const moves: [string, string][] = [
-      ["UPDATE refs SET oid = ? WHERE name = 'refs/heads/main'", oid(21)],
+      ["refs/heads/main", oid(21)],
       ["UPDATE refs SET peeled = ? WHERE name = 'refs/tags/v1'", oid(22)],
       ["UPDATE kept_tips SET oid = ? WHERE seq = 1", oid(23)],
       ["UPDATE kept_tips SET peeled = ? WHERE seq = 1", oid(24)],
@@ -1302,7 +1285,10 @@ describe("reclaim", () => {
       const req = started.at(-1);
       if (req === undefined) throw new Error("no job");
       const job = rewriteOf(req);
-      await inRepo(9202, (c) => c.sql.exec(update, moved));
+      await inRepo(9202, (c) => {
+        if (update.startsWith("refs/")) moveRef(c.sql, update, moved);
+        else c.sql.exec(update, moved);
+      });
       await reportAndSwap(9202, req, {
         ok: true,
         kind: "rewrite",
@@ -1380,10 +1366,7 @@ describe("reclaim", () => {
     const KEPT = 2_000;
     await inRepo(9271, (c) => {
       c.storage.transactionSync(() => {
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/topic', ?, NULL)",
-          oid(2),
-        );
+        moveRef(c.sql, "refs/heads/topic", oid(2));
         c.sql.exec(
           "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, act) VALUES (1, 'feature', ?, 9271, 'main', ?, 0)",
           oid(4),
@@ -1416,16 +1399,13 @@ describe("reclaim", () => {
     // only the pull's base: no longer visible either), and a kept tip expires (no longer a root).
     await inRepo(9271, async (c) => {
       c.storage.transactionSync(() => {
-        c.sql.exec("DELETE FROM refs WHERE name = 'refs/heads/topic'");
+        moveRef(c.sql, "refs/heads/topic", undefined);
         c.sql.exec(
           "INSERT INTO kept_tips (seq, ref, oid, peeled, at) VALUES (?, 'refs/heads/topic', ?, NULL, 2)",
           KEPT + 1,
           oid(2),
         );
-        c.sql.exec(
-          "UPDATE refs SET oid = ? WHERE name = 'refs/heads/main'",
-          oid(3),
-        );
+        moveRef(c.sql, "refs/heads/main", oid(3));
         c.sql.exec("DELETE FROM kept_tips WHERE seq = 1");
       });
       // The copy for the next job: every root read, only the changes written.
@@ -1864,10 +1844,7 @@ describe("reclaim", () => {
     if (pick === undefined) throw new Error("one pack");
     const lost = oid(2);
     await inRepo(9292, (c) => {
-      c.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/topic', ?, NULL)",
-        lost,
-      );
+      moveRef(c.sql, "refs/heads/topic", lost);
     });
     await step(9292);
     const [scan] = started;
@@ -2016,10 +1993,7 @@ describe("reclaim", () => {
     // delta, which an engine from before the delta, or one reading the stored list alone, leaves out.
     const pushed = oid(3);
     await inRepo(9294, (c) => {
-      c.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/late', ?, NULL)",
-        pushed,
-      );
+      moveRef(c.sql, "refs/heads/late", pushed);
     });
     /** Report `roots` for the rewrite `req` started, and swap it. → whether it was swapped. */
     const answer = async (

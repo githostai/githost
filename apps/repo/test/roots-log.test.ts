@@ -18,6 +18,7 @@ import { visibleQueries } from "../src/packs/readable-ops.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -192,16 +193,8 @@ describe("reclaim's roots log", () => {
     await inRepo(9812, (c) => {
       c.storage.transactionSync(() => {
         for (let i = 1; i <= 6; i++)
-          c.sql.exec(
-            "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
-            `refs/heads/b${String(i)}`,
-            oid(i),
-          );
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/tags/t', ?, ?)",
-          oid(20),
-          oid(21),
-        );
+          moveRef(c.sql, `refs/heads/b${String(i)}`, oid(i));
+        moveRef(c.sql, "refs/tags/t", oid(20), oid(21));
         c.sql.exec(
           "INSERT INTO kept_tips (ref, oid, peeled, at) VALUES ('refs/heads/b1', ?, NULL, 1)",
           oid(30),
@@ -225,26 +218,22 @@ describe("reclaim's roots log", () => {
     await inRepo(9812, (c) => {
       c.storage.transactionSync(() => {
         // A ref moved, to a root another ref has too, then its old value nowhere.
-        c.sql.exec(
-          "UPDATE refs SET oid = ? WHERE name = 'refs/heads/b1'",
-          oid(2),
-        );
+        moveRef(c.sql, "refs/heads/b1", oid(2));
         // A ref moved to a review ref: still a root, no longer one a clone may reach.
-        c.sql.exec(
-          "UPDATE refs SET name = 'refs/reviews/b3' WHERE name = 'refs/heads/b3'",
-        );
+        moveRef(c.sql, "refs/heads/b3", undefined);
+        moveRef(c.sql, "refs/reviews/b3", oid(3));
         // A tag re-peeled, and one deleted.
         c.sql.exec(
           "UPDATE refs SET peeled = ? WHERE name = 'refs/tags/t'",
           oid(22),
         );
-        c.sql.exec("DELETE FROM refs WHERE name = 'refs/heads/b4'");
+        moveRef(c.sql, "refs/heads/b4", undefined);
         // A kept tip that's also a ref's: the ref's going leaves it a root, but not a visible one.
         c.sql.exec(
           "INSERT INTO kept_tips (ref, oid, peeled, at) VALUES ('refs/heads/b5', ?, NULL, 2)",
           oid(5),
         );
-        c.sql.exec("DELETE FROM refs WHERE name = 'refs/heads/b5'");
+        moveRef(c.sql, "refs/heads/b5", undefined);
         // A removal settled, a made object forgotten.
         c.sql.exec("DELETE FROM commit_removals");
         c.sql.exec("DELETE FROM made_objects");
@@ -263,10 +252,7 @@ describe("reclaim's roots log", () => {
     await inRepo(9812, (c) => {
       c.storage.transactionSync(() => {
         // Back again: a ref to a value that was a root once, and a kept tip expiring.
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/b4', ?, NULL)",
-          oid(4),
-        );
+        moveRef(c.sql, "refs/heads/b4", oid(4));
         c.sql.exec("DELETE FROM kept_tips WHERE oid = ?", oid(30));
         // An update that changes nothing a root query reads logs nothing.
         c.sql.exec("UPDATE refs SET oid = oid WHERE name = 'refs/heads/b6'");
@@ -317,15 +303,9 @@ describe("reclaim's roots log", () => {
         if (steps.length === 2)
           // One the seed has passed moves, one it has passed goes, and one it hasn't reached goes.
           c.storage.transactionSync(() => {
-            c.sql.exec(
-              "UPDATE refs SET oid = ? WHERE name = 'refs/heads/b1'",
-              "f".repeat(40),
-            );
-            c.sql.exec("DELETE FROM refs WHERE name = 'refs/heads/b2'");
-            c.sql.exec(
-              "DELETE FROM refs WHERE name = ?",
-              `refs/heads/b${String(ROOTS - 1)}`,
-            );
+            moveRef(c.sql, "refs/heads/b1", "f".repeat(40));
+            moveRef(c.sql, "refs/heads/b2", undefined);
+            moveRef(c.sql, `refs/heads/b${String(ROOTS - 1)}`, undefined);
           });
         return false;
       });
@@ -363,11 +343,7 @@ describe("reclaim's roots log", () => {
     await inRepo(9815, async (c) => {
       c.storage.transactionSync(() => {
         for (let i = 1; i <= 600; i++)
-          c.sql.exec(
-            "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
-            `refs/heads/b${String(i)}`,
-            oid(i),
-          );
+          moveRef(c.sql, `refs/heads/b${String(i)}`, oid(i));
       });
       await ReclaimOps.copyRoots(c);
       expect(ReclaimOps.rootsChanged(c.sql, 9815)).toBe(false);
@@ -395,24 +371,16 @@ describe("reclaim's roots log", () => {
       const ROOTS = 5_000;
       c.storage.transactionSync(() => {
         for (let i = 1; i <= ROOTS; i++)
-          c.sql.exec(
-            "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
-            `refs/heads/b${String(i)}`,
-            oid(i),
-          );
+          moveRef(c.sql, `refs/heads/b${String(i)}`, oid(i));
       });
       await synced(c);
       expect(await ReclaimOps.wrongRoots(c)).toEqual([]);
       // Moved, made and gone since: the log says so.
       c.storage.transactionSync(() => {
-        c.sql.exec(
-          "UPDATE refs SET oid = ? WHERE name = 'refs/heads/b3'",
-          oid(ROOTS + 1),
-        );
-        c.sql.exec("DELETE FROM refs WHERE name = 'refs/heads/b4'");
-        c.sql.exec(
-          "UPDATE refs SET name = 'refs/reviews/b5' WHERE name = 'refs/heads/b5'",
-        );
+        moveRef(c.sql, "refs/heads/b3", oid(ROOTS + 1));
+        moveRef(c.sql, "refs/heads/b4", undefined);
+        moveRef(c.sql, "refs/heads/b5", undefined);
+        moveRef(c.sql, "refs/reviews/b5", oid(5));
       });
       expect(await ReclaimOps.wrongRoots(c)).toEqual([]);
       await synced(c);
@@ -490,13 +458,18 @@ describe("reclaim's roots log", () => {
   it("folds a long log though nothing is due a reclaim", async () => {
     await repository(9819);
     await inRepo(9819, async (c) => {
+      // Kept tips ending: each logs its own id, where a branch moved is in ref_log already.
       const move = (times: number): void => {
         c.storage.transactionSync(() => {
-          for (let i = 0; i < times; i++)
+          for (let i = 0; i < times; i++) {
+            moveRef(c.sql, "refs/heads/b", oid(i + 1));
             c.sql.exec(
-              "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/b', ?, NULL) ON CONFLICT (name) DO UPDATE SET oid = excluded.oid",
+              "INSERT INTO kept_tips (ref, oid, peeled, at) VALUES ('refs/heads/b', ?, ?, 1)",
               oid(i + 1),
+              oid(i + 10_000),
             );
+            c.sql.exec("DELETE FROM kept_tips");
+          }
         });
       };
       // Never seeded: the first seed reads every root itself.
