@@ -101,7 +101,7 @@ the issues assigned to you, its projects and what changed. [Overview](overview.m
 [Status and plans](../program/status-and-plans.md)
 
 **Program.** A body of work that people and their agents carry on together over weeks or longer,
-run from a repository's status, plans, issues and decisions. A way of using a repository, not a
+run from a repository's status, plans and issues. A way of using a repository, not a
 kind of one. [Running a program](../program/index.md)
 
 **Project.** Any folder in a repository that holds a status or plan file (`STATUS.md`,
