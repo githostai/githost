@@ -27,7 +27,7 @@ import {
   placeActs,
   type Row,
 } from "../lib/transcript";
-import { folds, heardRuns, heardWords, isLong, isPerson } from "../lib/heard";
+import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
 import { sessionActs } from "../lib/acts";
 import { agentPath, moment, profilePath, timeOfDay } from "../lib/format";
 
@@ -371,7 +371,16 @@ function Heard({ run }: { run: readonly Entry[] }) {
             <Svg name="bell" size={14} />
           </span>
           <span className="tx-heard-words">
-            {heardWords(run.flatMap((e) => e.delivery?.parts ?? []))}
+            {heardPieces(run.flatMap((e) => e.delivery?.parts ?? [])).map(
+              (p, i) =>
+                p.name ? (
+                  <span key={i} className="tx-heard-name">
+                    {p.text}
+                  </span>
+                ) : (
+                  p.text
+                ),
+            )}
             {steps.length > 0 && (
               <span className="tx-heard-did">
                 {" "}

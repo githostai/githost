@@ -344,6 +344,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-heard > details > summary > .tx-when { margin-left: var(--space-3); }
   .tx-heard > details > summary:hover .tx-heard-words { color: var(--fg-default); text-decoration: underline; }
   .tx-heard-words { min-width: 0; overflow-wrap: anywhere; }
+  /* A login is whole on one line, the line breaking between names; one wider than the line is cut at its edge. */
+  .tx-heard-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   .tx-heard-list { margin-top: var(--space-4); padding-left: var(--space-4); border-left: 2px solid var(--border-muted); }
   /* What it did between its words: one quiet line, its steps under it when opened. */
   .tx-steps { padding-left: calc(1.75rem + var(--space-3)); font-size: var(--text-sm); color: var(--fg-muted); }
