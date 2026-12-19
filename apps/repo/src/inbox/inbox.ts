@@ -1,6 +1,6 @@
 // The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
-// watches, open decisions, involvement search, mutes and push devices. The shapes are the
+// watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
 // repository ids instead of logins. A front shows names by resolving the ids in one directory read.
 
@@ -467,30 +467,6 @@ interface Watch extends WatchCopy {
   readonly lastRangAt: number | null;
 }
 
-/** `POST /feed`: open decisions asked of the principal, from Repo's record (versioned per path). */
-interface DecisionEntry {
-  readonly repoId: number;
-  readonly path: string;
-  readonly v: number;
-  readonly open: boolean;
-  readonly askedAt: number;
-  readonly card: Readonly<Record<string, unknown>>;
-}
-
-interface FeedBody {
-  readonly decisions: readonly DecisionEntry[];
-}
-
-interface DecisionsAnswer extends Withheld {
-  readonly decisions: readonly DecisionEntry[];
-  readonly total: number;
-}
-
-interface DecisionReposAnswer {
-  readonly repoIds: readonly number[];
-  readonly more: boolean;
-}
-
 interface InvolvedQuery {
   readonly q: string;
   readonly cursor: string | null;
@@ -659,11 +635,6 @@ interface PageQuery {
   readonly skip?: number | undefined;
 }
 
-interface DecisionsQuery extends PageQuery {
-  /** Only these repositories; empty: all. */
-  readonly repoIds: readonly number[];
-}
-
 /** A repository the principal watches, and since when: its copy of the Repo's row. */
 interface RepoSubscription {
   readonly repoId: number;
@@ -673,6 +644,11 @@ interface RepoSubscription {
 interface SubscriptionsAnswer {
   readonly subscriptions: readonly RepoSubscription[];
   readonly next: string | null;
+}
+
+/** `GET /watches/waiting`: whether the principal waits on a watch that answers once. */
+interface WatchesWaiting {
+  readonly waiting: boolean;
 }
 
 interface WatchesAnswer {
@@ -784,10 +760,10 @@ export type {
   RetiredBody,
   InboxDomainAccess as DomainAccess,
   PageQuery,
-  DecisionsQuery,
   RepoSubscription,
   SubscriptionsAnswer,
   WatchesAnswer,
+  WatchesWaiting,
   MutesAnswer,
   MutePut,
   DevicesAnswer,
@@ -828,10 +804,6 @@ export type {
   DoneFacet,
   WatchCopyRef,
   Watch,
-  DecisionEntry,
-  FeedBody,
-  DecisionsAnswer,
-  DecisionReposAnswer,
   InvolvedQuery,
   InvolvedAnswer,
   MuteKind,

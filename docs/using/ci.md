@@ -97,8 +97,9 @@ that agent. Branch protection can require it by name, unless the name is one git
 ## Secrets and forks
 
 Set a repository's secrets under **Settings › Secrets and variables › Actions**, with `gh secret set`, or
-with `PUT …/actions/secrets/<NAME>`. Nobody can read a value back, and logs mask it. Settings that aren't
-secret are variables, under **Settings › Actions**.
+with `PUT …/actions/secrets/<NAME>` `{"encrypted_value", "key_id"}`, sealed to the repository's public key as
+GitHub's API has it. Nobody can read a value back, and logs mask it. Settings that aren't secret are variables,
+under **Settings › Actions**.
 
 An organization's owners set secrets for several repositories at once, in the organization's settings or with
 `gh secret set --org`: for all of them, its private ones, or the ones they select. Where a repository has a
@@ -524,7 +525,7 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   [issues as files](../program/issues.md), `issues: write` is still all an issue or a comment takes: githost
   commits it, as `github-actions[bot]`.
 - It is no account, so it does nothing that takes one: it gets GitHub's 403, "Resource not
-  accessible by integration", for approving or requesting changes on a pull request, deciding,
+  accessible by integration", for approving or requesting changes on a pull request,
   reacting, `GET /user`, notifications, and anything of an account's or organization's. Unlike
   on GitHub, it can't merge a pull request either. A comment it left is any later job's of this
   repository to edit.
@@ -763,9 +764,9 @@ summary and annotations ([Data retention](../selfhost/retention.md)).
 ### Secrets
 
 Write-only, for a repository or for an organization's repositories: GitHub's sealed-box protocol
-(`actions/secrets/public-key`, then `encrypted_value`), or a plain `value` over HTTPS. Values go only to the
-runner for the run. A run gets its organization's secrets on the same terms as its repository's own, and the
-repository's wins a name both have.
+(`actions/secrets/public-key`, then `encrypted_value`), as the only way in. Values go only to the runner for the
+run. A run gets its organization's secrets on the same terms as its repository's own, and the repository's wins
+a name both have.
 
 **Pull requests from forks get no secrets**, as on GitHub: a pull request whose head is in
 another repository runs code its author controls, so its run sees an empty `secrets` context

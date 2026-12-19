@@ -81,8 +81,7 @@ deleted. The battery's agents (and an administrator's) are the built-in `accepta
 
 They live at GitHub's paths, `/api/v3/repos/:owner/:name/{issues,pulls,labels,milestones,assignees}…`,
 where `:owner` is `acceptance` for the acceptance repositories (a GitHub client pointed at
-`<origin>/api/v3` works as is). `/api/repos/:repo/…` is an alias for the same handlers, and the
-URLs in a response (`url`, `Link`, …) follow the path the request used. Status codes are GitHub's:
+`<origin>/api/v3` works as is). Status codes are GitHub's:
 `201` on create, `204` on a delete/lock with no body, `401` without credentials, `404` for a
 repository you can't read (or that doesn't exist, or another owner), `403` for an action your
 role doesn't allow (`message` says which, from platform's can()), `405` for a method the path
@@ -396,9 +395,9 @@ draft turns auto-merge off and takes it out of the merge queue.
 
 **A new base** dismisses every approval: each was given to what the pull request changed on the old one,
 so ask for a new review. A stacked pull request's too, when it moves to the branch the one below it
-merged into. Change requests stand. The pull request leaves the merge queue, an approved merge decision opens again,
-and auto-merge turns off unless whoever changed the base is its enabler. The base it already has
-changes nothing.
+merged into. Change requests stand. The pull request leaves the merge queue, and
+auto-merge turns off unless whoever changed the base is its enabler. The base it already has changes
+nothing.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/:number/commits`, `GET …/files`
 
