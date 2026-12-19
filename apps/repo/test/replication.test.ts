@@ -93,6 +93,7 @@ async function withRepo<T>(
       before?.(state.storage);
       applyAspectMigrations(state.storage, [
         ...ActsSql.migrations,
+        ...PacksSql.rootsLogMigrations,
         ...QueueSql.migrations,
         ...AuditSql.migrations,
         ...EventsSql.migrations,
