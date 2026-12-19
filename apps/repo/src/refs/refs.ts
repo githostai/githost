@@ -36,7 +36,7 @@ interface RefCommand {
   readonly reason?: Repo.RefReason | undefined;
   /**
    * The parts of the branch's rule this update was let past, by GitHub's rule names (`pull_request`,
-   * `non_fast_forward`): written to the audit log with it. Absent or empty: none.
+   * `non_fast_forward`, `creation`): written to the audit log with it. Absent or empty: none.
    */
   readonly skipped?: readonly string[] | undefined;
   /**
@@ -45,6 +45,11 @@ interface RefCommand {
    * ask the engine for. Only branch updates carry it.
    */
   readonly changed?: RefChanged | null | undefined;
+  /**
+   * False: the engine looked, and the new tip has no workflow file, so nothing at it can start a
+   * run. Undefined: not looked at, which is never read as none.
+   */
+  readonly workflows?: boolean | undefined;
 }
 
 /**
@@ -153,6 +158,8 @@ interface RefWrite {
    * the repository's own.
    */
   readonly addsToHead?: true | undefined;
+  /** The caller sends the repository's facts with the event it records for this write, not as a row of their own. */
+  readonly factsWithEvent?: true | undefined;
 }
 
 /**

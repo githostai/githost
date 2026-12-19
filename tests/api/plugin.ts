@@ -575,9 +575,13 @@ export async function run(t: Helpers): Promise<void> {
         });
       }
       const seenNotices = JSON.stringify(notices);
-      assert.match(notice()?.subject.title ?? seenNotices, /stopped by|suspended/);
+      assert.match(
+        notice()?.subject.title ?? seenNotices,
+        /stopped by|suspended/,
+      );
       assert.ok(
-        notice()?.subject.html_url.endsWith(`/${repo}/issues/${refused}`),
+        notice()?.subject.html_url.endsWith(`/${repo}/issues/${refused}`) ===
+          true,
         seenNotices,
       );
       // By then the running one's second assignment, made first, has been answered too.

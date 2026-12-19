@@ -2038,6 +2038,15 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         message:
           "A tail is built beyond one or two of this repository's covers",
       });
+    const most = field("most");
+    if (
+      most !== undefined &&
+      (typeof most !== "number" || !Number.isSafeInteger(most) || most < 0)
+    )
+      throw new HttpError({
+        status: 400,
+        message: "A tail's most is a number of bytes",
+      });
     const egress = await this.egressFor(v, false);
     const headers = new Headers({
       "content-type": "application/json",
@@ -2054,6 +2063,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         wants,
         haves,
         exclude,
+        most,
         egress_grants: Object.fromEntries(egress.grants),
       }),
     );
