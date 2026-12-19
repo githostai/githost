@@ -126,7 +126,7 @@ impl Cause {
             Cause::ProviderAway => "The model provider kept failing: what it's sent next wakes it.",
             Cause::TurnRefused => "The model refused its last turn, and would refuse it again.",
             Cause::NoModel => "Its model wasn't found.",
-            // auth's session.ts waitsOnKey reads "no Claude secret it can use" in it.
+            // auth's ending.ts reads "no Claude secret it can use" in it.
             Cause::NoKey => "There's no Claude secret it can use.",
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness stopped on its own.",

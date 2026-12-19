@@ -391,7 +391,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
         asleep({ wakeRefused: "failed: " + why, cause: null }),
       );
       assert.equal(e?.cause, "no-key", why);
-      assert.equal(e.why, "it has no Claude secret it can use");
+      assert.equal(e.why, "there's no Claude secret for it to use");
     }
     assert.deepEqual(
       toldOf({

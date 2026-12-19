@@ -10,7 +10,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
-import type { Place } from "./ending.ts";
+import { causeOfText, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -289,7 +289,7 @@ function waitsOnBudget(
 
 /**
  * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
- * refused its turn (githostd's cause.rs, NoKey). Starting it again once there's one wakes it where it
+ * refused its turn (githostd's cause.rs, NoKey), or a message's wake since. Starting it again once there's one wakes it where it
  * stopped, as a message does.
  */
 function waitsOnKey(
@@ -298,7 +298,7 @@ function waitsOnKey(
   return (
     session.state === "asleep" &&
     session.wakeRefused !== null &&
-    /no Claude secret it can use/i.test(session.wakeRefused)
+    causeOfText(session.wakeRefused) === "no-key"
   );
 }
 

@@ -171,7 +171,7 @@ function sentence(
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "no-key":
-      return "it has no Claude secret it can use";
+      return "there's no Claude secret for it to use";
     case "provider-away":
       return "its model provider wasn't answering";
     case "harness-failed":

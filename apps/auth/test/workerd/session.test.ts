@@ -3515,6 +3515,14 @@ describe("a turn githost refused for want of a Claude secret", () => {
     );
     expect(await newest()).toMatchObject({ id, wokenBy: null });
 
+    // A message came before there was one: its wake was refused too, in the door's own words.
+    await move(moveOf(id, 3, "running", { runner }));
+    await move(
+      moveOf(id, 4, "asleep", {
+        runner,
+        why: "failed: githost couldn't run it: There's no Claude credential for this agent to run on: mona can set ANTHROPIC_API_KEY as a Codespaces secret of mona",
+      }),
+    );
     await kept({ kept: true });
     const again = await start();
     expect(again.status, JSON.stringify(again.body)).toBe(202);
