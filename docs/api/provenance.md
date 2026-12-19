@@ -91,10 +91,10 @@ file.
 
 ### Where it shows
 
-- `GET /api/v3/repos/{owner}/{repo}/commits`, `…/commits/{ref}`, and `/api/repos/:repo/commits`:
+- `GET /api/v3/repos/{owner}/{repo}/commits` and `…/commits/{ref}`:
   each commit's `provenance` (beside `pushed_by` / `pushedBy`, unchanged). No added subrequest.
 - `GET …/pulls/{n}/commits` (v3 and `/api`): each commit's `provenance` (one more Repo DO call).
-- Blame (`GET /api/v3/repos/{owner}/{repo}/blame/{path}` and `/api/repos/:repo/blame`): each
+- Blame (`GET /api/v3/repos/{owner}/{repo}/blame/{path}`): each
   `commits[oid]` has `provenance`, joined in one Repo DO call over the distinct commits shown, at
   most 2000 (past that, `provenance_truncated: true` and the rest have no `provenance`; use
   `ranges` to ask for the lines you need).
