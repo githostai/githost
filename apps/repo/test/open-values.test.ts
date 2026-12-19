@@ -350,18 +350,18 @@ describe("open_values: each open item's column in each field", () => {
     readable: () => number[],
     ask: Partial<Projects.GridQuery> = {},
   ): Promise<Projects.Grid> => {
-    const ports = {
+    const ports: Partial<ProjectsOps.ProjectPorts> = {
       standing: () =>
         Promise.resolve({
           standing: "owner",
           readable: readable(),
           cap: null,
-        } as const),
-    } as ProjectsOps.ProjectPorts;
+        }),
+    };
     return ProjectsOps.grid(
       {
         sql,
-        ports,
+        ports: ports as ProjectsOps.ProjectPorts,
         caller: undefined,
         now: Date.parse("2026-12-19T12:00:00Z"),
       } as ProjectsOps.ProjectContext,
