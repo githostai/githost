@@ -1245,8 +1245,8 @@ function checkRef(
       refuse(
         403,
         "forbidden",
-        "protected: creating it is not allowed",
-        "a maintainer allows it in its protection rule (block_creations)",
+        `protected: new branches named ${p.pattern} aren't allowed here`,
+        "use another name, or ask an administrator",
         "branch_protected",
       );
     return p.pattern;

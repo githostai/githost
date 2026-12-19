@@ -1168,7 +1168,7 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
-    const links = [...keptLinks(applied, now), ...proposed.links];
+    const links = [...keptLinks(sql, applied, now), ...proposed.links];
     return {
       unpack: "ok",
       refs: [
@@ -1213,13 +1213,24 @@ const keepsWorkflows = (u: Refs.Command): boolean =>
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have
  * done it to remove a secret: until when githost keeps them, that anyone who reads the repository can
  * still get them meanwhile, where they're listed, and, if they held a secret, to change it first
- * and then remove them for good (rev-auth's line). Two lines however many refs. Pure.
+ * and then remove them for good (rev-auth's line). Two lines however many refs, and none for a tip that
+ * a branch, a tag or a merged pull request still shows: nothing is taken back there.
  */
 function keptLinks(
+  sql: Repo.ContextAccess["context"]["sql"],
   applied: readonly Refs.Command[],
   now: number,
 ): { text: string; path: string; root?: true }[] {
-  const [first, ...more] = applied.filter(RefsSql.keeps);
+  const kept = applied.filter(RefsSql.keeps);
+  if (kept.length === 0) return [];
+  const tips = JSON.stringify([...new Set(kept.map((c) => c.old))]);
+  const shown = new Set([
+    ...RefsSql.selectRefsAt(sql, tips)
+      .filter((r) => /^refs\/(heads|tags)\//.test(r.name))
+      .map((r) => r.oid),
+    ...PullsSql.selectMergedHeads(sql, tips),
+  ]);
+  const [first, ...more] = kept.filter((c) => !shown.has(c.old));
   if (first === undefined) return [];
   const until = new Date(now + RESTORE_WINDOW_MS).toLocaleDateString("en-US", {
     day: "numeric",
