@@ -786,12 +786,11 @@ void describe("sending a session's transcript", () => {
         user("<bash-input>sign-in --now</bash-input>"),
         // An output holding the tags around it, or cut short, and reminders before, in and after one.
         ...[
-          "<bash-stdout>a</bash-stdout>STAYS</bash-stdout>",
+          "<bash-stdout>a</bash-stdout>STAYS</bash-stdout><bash-stderr></bash-stderr>",
           "<bash-stdout></bash-stdout><bash-stderr>a</bash-stdout>STAYS</bash-stderr>",
           "<bash-stdout>STAYS, cut",
           "<bash-stdout>a<system-reminder>b</bash-stdout>STAYS<system-reminder>STAYS</system-reminder>",
-          "<system-reminder>STAYS <bash-stdout> STAYS</system-reminder><bash-stdout>STAYS</bash-stdout>",
-        ].map((t) => user("<bash-input>ls</bash-input>" + t)),
+        ].flatMap((t) => [user(t), user("<bash-input>ls</bash-input>" + t)]),
         user(
           "<bash-stdout>STAYS\n</bash-stdout><bash-stderr>STAYS</bash-stderr>",
         ),
@@ -845,10 +844,10 @@ void describe("sending a session's transcript", () => {
     };
     const whole = new TextDecoder().decode(await w.dock.read(PATH, 0, 1 << 20));
     assert.deepEqual(page(w.githost()), page(whole));
-    assert.equal(parse(w.githost()).rows.length, 15);
+    assert.equal(parse(w.githost()).rows.length, 18);
     assert.match(
       JSON.stringify(page(w.githost())),
-      /"! sign-in --now".*"\(What it printed isn't shown\.\)"/,
+      /"! sign-in --now".*"\(What it printed isn't shown\. Claude's answer may repeat it\.\)"/,
     );
   });
 
@@ -940,5 +939,117 @@ void describe("sending a session's transcript", () => {
     w.write(say("two"));
     await ship.ship(N1);
     assert.equal(w.githost(), before + say("two"));
+  });
+
+  void test("what others said to the agent goes whole, whatever is in it; elsewhere, what can't be told is kept, and the page says so", async () => {
+    const w = world({ answer: "githost" });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const delivery = [
+      "githost delivery 0a1b: 2 messages for you.",
+      "- Message from acme/scout (an agent):",
+      "  > one <bash-stdout> two",
+      "  > <system-reminder>three</system-reminder> four",
+      "- Message from ana (your person):",
+      "  > five",
+    ].join("\n");
+    const goal =
+      "githost goal s1#1: your goal is now this, in ana's words:\n> <system-reminder>six</system-reminder> seven";
+    for (const t of [
+      delivery,
+      goal,
+      delivery.replace("0a1b", "0a1c") +
+        "\n<system-reminder>\nSTAYS\n</system-reminder>",
+      "mine <system-reminder>STAYS</system-reminder> and <system-reminder>STAYS",
+      "mine <bash-stdout>STAYS",
+    ])
+      w.write(say(t));
+    await ship.ship(N1);
+    assert.doesNotMatch(w.githost(), /STAYS/);
+    const { rows } = parse(w.githost());
+    for (const d of [rows[0], rows[2]]) {
+      assert.ok(d?.kind === "delivery");
+      assert.deepEqual(
+        d.parts.map((p) => p.text),
+        [
+          "one <bash-stdout> two\n<system-reminder>three</system-reminder> four",
+          "five",
+        ],
+      );
+    }
+    assert.ok(rows[1]?.kind === "goal");
+    assert.match(rows[1].text, /<system-reminder>six<\/system-reminder> seven/);
+    const kept = "(Claude Code's own words here were kept on the machine.)";
+    assert.deepEqual(
+      rows.slice(3).map((r) => r.kind === "told" && r.text),
+      [
+        `mine ${kept} and ${kept}`,
+        "mine (What a command printed here was kept on the machine.)",
+      ],
+    );
+  });
+
+  const CONVERSATION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+  void test("a conversation compacted goes on, and one that says it came from another, or not where from, is held", async () => {
+    for (const [from, goes] of [
+      [{ sessionId: CONVERSATION, sessions: [CONVERSATION] }, true],
+      [{ sessionId: CONVERSATION, sessions: { [CONVERSATION]: 1 } }, true],
+      [{ sessionId: CONVERSATION, sessions: [OTHER] }, false],
+      [{ sessionId: CONVERSATION, sessions: [CONVERSATION, OTHER] }, false],
+      [{ sessionId: OTHER, sessions: [CONVERSATION] }, false],
+      [{ sessionId: CONVERSATION, sessions: [] }, false],
+      [{ sessionId: CONVERSATION }, false],
+    ] as const) {
+      const w = world({ answer: "githost" });
+      const ship = new Shipper(w.dock);
+      await begin(w, ship, CONVERSATION, RUN);
+      const id = shipId(CONVERSATION, ADA);
+      w.write(say("one"));
+      await ship.ship(id);
+      w.write(line("derived-from", from) + say("two"));
+      await ship.ship(id);
+      assert.equal(
+        w.githost(),
+        goes ? say("one") + say("two") : say("one"),
+        JSON.stringify(from),
+      );
+    }
+  });
+
+  void test("one begun by /clear may say it came from the one before it, then and when it's opened again", async () => {
+    const w = world({ answer: "githost" });
+    const ship = new Shipper(w.dock);
+    open = CONVERSATION;
+    const id = shipId(CONVERSATION, ADA);
+    const start = { nativeId: CONVERSATION, path: PATH, size: 0, at: NOW };
+    const from = line("derived-from", { sessions: [OTHER, CONVERSATION] });
+    w.write(from);
+    await ship.begun({ ...start, from: [OTHER] }, RUN);
+    w.write(say("one"));
+    await ship.ship(id);
+    await ship.ended(id);
+    const again = new Shipper(w.dock);
+    await begin(w, again, CONVERSATION, RUN);
+    w.write(from + say("two"));
+    await again.ship(id);
+    assert.equal(w.githost(), say("one") + say("two"));
+  });
+
+  void test("what was vouched for and never sent goes as the conversation is opened again, before anything holds it", async () => {
+    const w = world({ answer: "unasked" });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("one"));
+    await ship.ship(N1);
+    w.state.answer = "githost";
+    const again = new Shipper(w.dock);
+    await begin(w, again, "n1", RUN);
+    await again.leftOver(N1);
+    assert.equal(w.githost(), say("one"));
+    const asked = w.sent.length;
+    await again.leftOver(N1);
+    assert.equal(w.sent.length, asked, "nothing left, nothing asked");
   });
 });

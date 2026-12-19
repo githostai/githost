@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Host, register } from "../hooks/register.ts";
 
+const ONE = "11111111-1111-4111-8111-111111111111";
+const TWO = "22222222-2222-4222-8222-222222222222";
+const THREE = "33333333-3333-4333-8333-333333333333";
+
 type Hook = (
   $: Host,
   e: unknown,
@@ -24,7 +28,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
   const held = new Map<string, string>();
   const calls: { tool: string; args: Record<string, unknown> }[] = [];
   const waits: Promise<unknown>[] = [];
-  let id = "one";
+  let id = ONE;
   let reached = true;
   const logged: string[] = [];
   const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -122,11 +126,11 @@ void test("a conversation opened with /clear has its own run and transcript, the
   await fire("session.start");
   await turn("first");
   // /clear: the conversation ends, and the process goes on under another id.
-  await fire("session.end", { reason: "clear", sessionId: "one" });
-  id = "two";
+  await fire("session.end", { reason: "clear", sessionId: ONE });
+  id = TWO;
   // What Claude Code has in the new file by then: /clear's own lines.
   const own = [
-    { type: "derived-from" },
+    { type: "derived-from", sessionId: TWO, sessions: [ONE] },
     { type: "system", subtype: "local_command" },
     { type: "user", message: { content: "<command-name>/clear" } },
     { type: "user", message: { content: "said at once" } },
@@ -145,29 +149,29 @@ void test("a conversation opened with /clear has its own run and transcript, the
     calls
       .filter((c) => c.tool === "begin_session")
       .map((c) => c.args.native_id),
-    ["one", "two"],
+    [ONE, TWO],
   );
-  assert.match(held.get("run-one") ?? "", /first/);
-  assert.doesNotMatch(held.get("run-one") ?? "", /second|third/);
-  assert.match(held.get("run-two") ?? "", /said at once[^]*second[^]*third/);
+  assert.match(held.get(`run-${ONE}`) ?? "", /first/);
+  assert.doesNotMatch(held.get(`run-${ONE}`) ?? "", /second|third/);
+  assert.match(held.get(`run-${TWO}`) ?? "", /said at once[^]*second[^]*third/);
   assert.doesNotMatch(
-    held.get("run-two") ?? "",
+    held.get(`run-${TWO}`) ?? "",
     /derived-from|local_command|command-name/,
   );
   assert.equal(
-    (store.get("transcript/one http://localhost 7") as { ended: boolean })
+    (store.get(`transcript/${ONE} http://localhost 7`) as { ended: boolean })
       .ended,
     true,
   );
 
   // githost out of reach as the next one starts: said in the log, and all of it goes once it's back.
-  await fire("session.end", { reason: "clear", sessionId: "two" });
-  id = "three";
+  await fire("session.end", { reason: "clear", sessionId: TWO });
+  id = THREE;
   reached = false;
   await turn("fourth");
-  assert.equal(held.get("run-three"), undefined);
+  assert.equal(held.get(`run-${THREE}`), undefined);
   assert.ok(logged.some((l) => l.includes("couldn't begin on githost")));
   reached = true;
   await turn("fifth");
-  assert.match(held.get("run-three") ?? "", /fourth[^]*fifth/);
+  assert.match(held.get(`run-${THREE}`) ?? "", /fourth[^]*fifth/);
 });

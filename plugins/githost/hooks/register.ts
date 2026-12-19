@@ -2448,8 +2448,8 @@ export interface Own {
   clear: number;
   /** When it began, in ms: text older than that was copied in from another conversation. */
   since: number;
-  /** /clear began it here, so nothing in it is another's. */
-  cleared?: boolean;
+  /** The conversations /clear began it from, here: the only others its file may say it came from. */
+  from?: string[];
   /** The Claude Code session ended: once all of it is up, its last piece closes it. */
   ended: boolean;
   at: string;
@@ -2476,8 +2476,8 @@ export interface Start {
   size: number;
   /** When it began, in ms. */
   at: number;
-  /** /clear began it, in this process: what its file holds already is this session's own. */
-  cleared?: boolean;
+  /** The conversations /clear began it from, in this process. */
+  from?: string[];
 }
 
 /**
@@ -2485,25 +2485,44 @@ export interface Start {
  * printed, which was for the person (/status has their account), and a background task's return.
  */
 const MACHINERY =
-  /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/;
+  /^\s*<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/;
+/** What this plugin itself wrote (renderPile, renderGoal, renderNudge): others' words, quoted line by line. */
+const DELIVERED = /^githost(?::| (?:delivery|goal|role|budget) )/;
+/** What says, in the page's row, that something was kept here. */
+const KEPT_REMINDER = "<system-reminder></system-reminder>";
+const KEPT_OUTPUT = "<bash-stdout></bash-stdout>";
 
 /**
- * What the page leaves out of words the agent was given (its UNSAID): Claude Code's reminders, and what
- * a command the person typed with `!` printed. The agent read that, but people sign in to things that
- * way: the command goes, its output stays, and empty tags have the page say so. An output can hold
- * any text, these very tags too, or be cut short, so nothing after where one starts is sent.
+ * Words the agent was given, without Claude Code's own; empty where they're all its own. The reminders
+ * before them go unsaid, as on the page. Further on, a tag is Claude Code's or in somebody's words:
+ * - in what this plugin wrote, every line of theirs starts with a quote's mark or a dash, so only one
+ *   that starts a line is Claude Code's, and their words go whole;
+ * - anywhere else it can't be told, so it's kept here, and the row says so.
+ * What a command typed with `!` printed stays too, from where it starts: people sign in to things that
+ * way, and an output can hold any text, these tags as well, or be cut short.
  */
-const UNSAID =
-  /<system-reminder>[\s\S]*?<\/system-reminder>|<bash-(?:stdout|stderr)>[\s\S]*$/g;
-
-/** Words the agent was given, without Claude Code's own; empty where they're all its own. */
 function toldIn(text: string): string {
-  const words = text
-    .replace(UNSAID, (m) =>
-      m.startsWith("<bash-") ? "<bash-stdout></bash-stdout>" : "",
-    )
-    .trim();
-  return MACHINERY.test(words) ? "" : words;
+  const reminder = /\s*<system-reminder>[\s\S]*?<\/system-reminder>/y;
+  let at = 0;
+  while (reminder.test(text)) at = reminder.lastIndex;
+  const words = text.slice(at).trim();
+  if (MACHINERY.test(words)) return "";
+  const tags = DELIVERED.test(words)
+    ? /(?<=\n)<(?:system-reminder|bash-stdout|bash-stderr)>/g
+    : /<(?:system-reminder|bash-stdout|bash-stderr)>/g;
+  const close = "</system-reminder>";
+  let out = "";
+  at = 0;
+  for (const m of words.matchAll(tags)) {
+    if (m.index < at) continue;
+    out += words.slice(at, m.index);
+    if (m[0] !== "<system-reminder>") return out + KEPT_OUTPUT;
+    out += KEPT_REMINDER;
+    const end = words.indexOf(close, m.index);
+    if (end < 0) return out;
+    at = end + close.length;
+  }
+  return out + words.slice(at);
 }
 
 /** A tool's answer as the page shows it: its text, and where an image was. */
@@ -2597,8 +2616,24 @@ function conversation(line: unknown): object | undefined {
 /** Whether any of a parsed line leaves this machine. */
 const leaves = (line: unknown): boolean => conversation(line) !== undefined;
 
-/** A conversation that came from another, by /branch, --fork-session or /clear, says so with one. */
+/** A conversation that came from another, by /branch, --fork-session or /clear, or was compacted, says so with one. */
 const DERIVED = "derived-from";
+const CONVERSATION_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi;
+/**
+ * Whether a DERIVED line names only conversations in `known`: one compacted says it came from itself.
+ * One that names none, or in a way not known here, isn't taken to.
+ */
+function comesFromHere(
+  line: Readonly<Record<string, unknown>>,
+  known: readonly (string | undefined)[],
+): boolean {
+  const ids = (v: unknown): string[] =>
+    (JSON.stringify(v ?? null).match(CONVERSATION_ID) ?? []).map((id) =>
+      id.toLowerCase(),
+    );
+  const own = new Set(known.map((id) => id?.toLowerCase()));
+  return ids(line.sessions).length > 0 && ids(line).every((id) => own.has(id));
+}
 /** A first prompt can be stamped a little before the session's start reaches the plugin. */
 const START_SLACK_MS = 60_000;
 
@@ -2964,7 +2999,7 @@ export class Shipper {
     start: Start,
     run: Pick<Own, "session" | "who">,
   ): Promise<string> {
-    const { nativeId, path, size, at, cleared } = start;
+    const { nativeId, path, size, at } = start;
     const id = shipId(nativeId, run.who);
     this.native = nativeId;
     this.own = id;
@@ -2991,7 +3026,7 @@ export class Shipper {
       ...(why === undefined ? {} : { why, saw: types ?? [] }),
       clear,
       since: at,
-      ...(cleared === true ? { cleared } : {}),
+      from: [...new Set([...(start.from ?? []), ...(was?.from ?? [])])],
       ended: false,
       at: new Date(this.dock.now()).toISOString(),
     };
@@ -3088,7 +3123,7 @@ export class Shipper {
         if (!isObj(line)) continue;
         const copied =
           line.type === DERIVED
-            ? own.cleared !== true
+            ? !comesFromHere(line, [this.native, ...(own.from ?? [])])
             : leaves(line) &&
               !(
                 typeof line.timestamp === "string" &&
@@ -3182,6 +3217,16 @@ export class Shipper {
       });
     this.running = next;
     return next;
+  }
+
+  /**
+   * As a conversation is opened again: what was vouched for here and never sent, as its session ended
+   * first. It goes now, as a later hold would keep it.
+   */
+  async leftOver(id: string): Promise<void> {
+    const own = await this.kept(id);
+    if (own === undefined || own.rules === "held") return;
+    if ((await this.sent(id, own)).local < own.clear) await this.ship(id);
   }
 
   /** The session ended: marked, so the last of it goes, now or from the next session here. */
@@ -3593,7 +3638,10 @@ function shipFrom($: Host, start: Start | undefined): Promise<void> {
     if (open !== start) return;
     shipping = s;
     if (s !== undefined)
-      void s.shipper.catchUp(s.id, s.who).catch(() => undefined);
+      void s.shipper
+        .leftOver(s.id)
+        .then(() => s.shipper.catchUp(s.id, s.who))
+        .catch(() => undefined);
   })().catch((error: unknown) => {
     if (open !== start) return;
     unreached = true;
@@ -3613,11 +3661,17 @@ function shipFrom($: Host, start: Start | undefined): Promise<void> {
 async function follow($: Host): Promise<void> {
   if (open === undefined || (await $.session.id()) === open.nativeId) return;
   const here = await startHere($);
+  const before = await shipping?.shipper.kept(shipping.id);
   // /clear's own lines are already in the new file, and they're this session's.
   const start =
     here === undefined || clearedAt === undefined
       ? here
-      : { ...here, size: 0, at: clearedAt, cleared: true };
+      : {
+          ...here,
+          size: 0,
+          at: clearedAt,
+          from: [open.nativeId, ...(before?.from ?? [])],
+        };
   clearedAt = undefined;
   // Not waited for: the prompt goes on, and the turn's end sends what there is.
   if (start !== undefined) void shipFrom($, start);
