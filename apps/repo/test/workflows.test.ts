@@ -44,6 +44,7 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
 import * as Inbound from "@githost/lib/inbound";
 import type { Landing, Listing } from "../src/pushhooks/pushhooks.ts";
+import * as PushHooksJudge from "../src/pushhooks/pushhooks-judge.ts";
 import * as PushHooksWrite from "../src/pushhooks/pushhooks-write.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
@@ -866,7 +867,7 @@ describe("a landing", () => {
           sql,
           {
             ref: "refs/heads/main",
-            registration: { ...stored.registration, bundle },
+            registration: { ...stored, bundle },
             code,
           },
           landedBy(WRITER),
@@ -936,7 +937,7 @@ describe("making another branch the default", () => {
       const { sql } = access.context;
       return {
         asked: w.asked[0],
-        tree: PushHooksSql.selectRegistration(sql)?.registration.tree,
+        tree: PushHooksSql.selectRegistration(sql)?.tree,
         landed: PushHooksSql.selectLanding(sql),
       };
     });
@@ -1298,8 +1299,8 @@ describe("a file registered before `push` was the webhook's", () => {
           stored === null
             ? null
             : {
-                problem: registrationProblem(stored.registration),
-                events: stored.registration.hooks.map((h) => [h.name, h.event]),
+                problem: registrationProblem(stored),
+                events: stored.hooks.map((h) => [h.name, h.event]),
               },
         );
       },
@@ -1402,6 +1403,103 @@ describe("a push", () => {
         expect.stringContaining("couldn't see all of this push") as unknown,
       ],
     ]);
+  });
+});
+
+describe("an event no hook would run on", () => {
+  const onSource: Register = (on) => {
+    on("push", { paths: ["src/**"] }, function built() {});
+  };
+
+  it("queues nothing for a push whose every changed path is known and none is the hook's", async () => {
+    const got = await inWorld(onSource, async (w) => {
+      await land(w, onSource);
+      const pushed = (changed: readonly string[] | undefined): number => {
+        const { sql } = w.access.context;
+        const actor = { accountId: WRITER, ownerId: null };
+        RecordEvent.event(
+          w.access.context,
+          {
+            type: "refs.pushed",
+            actor,
+            subject: { kind: "ref", id: "refs/heads/main" },
+            payload: {
+              ref: "refs/heads/main",
+              old: OLD,
+              new: NEW,
+              forced: false,
+              reason: "push",
+            },
+          },
+          Date.now(),
+          { ...byOf(sql, "writer", actor), changed },
+        );
+        return take(w, "pushhooks/event").length;
+      };
+      return [
+        pushed(["README.md", "docs/src/a.ts"]),
+        pushed(["README.md", "src/a.ts"]),
+        pushed([]),
+        // Moved out of src/: it's at both its paths.
+        pushed(["lib/a.ts", "src/a.ts"]),
+        // Unknown: the reaction asks the engine.
+        pushed(undefined),
+      ];
+    });
+    expect(got).toEqual([0, 1, 0, 1, 1]);
+  });
+
+  it("queues a stranger's act once for a hook that doesn't hear strangers, and nothing after it has said so", async () => {
+    const got = await inWorld(onBug, async (w) => {
+      await land(w, onBug);
+      const tried: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        bug(w, STRANGER);
+        tried.push(queued(w, "pushhooks/event").length);
+        await react(w);
+      }
+      bug(w, WRITER);
+      tried.push(queued(w, "pushhooks/event").length);
+      return { tried, runs: runs(w).map((r) => r.outcome) };
+    });
+    expect(got).toEqual({ tried: [1, 0, 0, 1], runs: ["skipped"] });
+  });
+});
+
+describe("whether a hook's globs may cover a push's paths", () => {
+  const { mayCover } = PushHooksJudge;
+
+  it("agrees with the engine's glob (owners.rs), and says yes to what it won't work out", () => {
+    for (const [glob, path, covers] of [
+      ["*.rs", "main.rs", true],
+      ["*.rs", "src/main.rs", false],
+      ["src/**/*.rs", "src/main.rs", true],
+      ["src/**/*.rs", "src/a/b/main.rs", true],
+      ["src/**/*.rs", "src/a/b/main.ts", false],
+      ["**", "a/b/c", true],
+      ["a/?.txt", "a/b.txt", true],
+      ["a/?.txt", "a/bc.txt", false],
+      ["a?b", "a/b", false],
+      ["/src/**", "src/a", true],
+      ["src/**", "src", false],
+      ["**/AGENTS.md", "AGENTS.md", true],
+      ["**/AGENTS.md", "a/b/AGENTS.md", true],
+      ["**/AGENTS.md", "a/xAGENTS.md", false],
+      ["src", "src/a", false],
+    ] as const)
+      expect([glob, path, mayCover([glob], [path])]).toEqual([
+        glob,
+        path,
+        covers,
+      ]);
+    expect(mayCover(null, ["a"])).toBe(true);
+    expect(mayCover(["b"], [])).toBe(false);
+    expect(
+      mayCover(
+        ["b".repeat(2_000)],
+        Array.from({ length: 200 }, () => "a".repeat(100)),
+      ),
+    ).toBe(true);
   });
 });
 
