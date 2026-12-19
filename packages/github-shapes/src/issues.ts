@@ -68,7 +68,10 @@ export interface ImportedFromFacts {
   readonly mappedIn: string | null;
 }
 
-/** How an author stood to the repository when they wrote, in GitHub's words (author_association). */
+/**
+ * How an author stood to the repository when they wrote, in GitHub's words (author_association).
+ * Always from what's kept, never a constant: people's workflows and mods trust an author by it.
+ */
 export const ASSOCIATION = {
   owner: "OWNER",
   member: "MEMBER",

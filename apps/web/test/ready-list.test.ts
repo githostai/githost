@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  asksWhenArchived,
   isYours,
   readyList,
   readyOrder,
@@ -153,4 +154,11 @@ void test("an agent is yours when its owner is you or one of your organizations,
   assert.equal(isYours("Atlas", own), true);
   assert.equal(isYours("harbor", own), false);
   assert.equal(isYours(undefined, own), false);
+});
+
+void test("in an archived repository only an invitation or a key still asks", () => {
+  for (const type of ["PullRequest", "Issue", "File", "CheckSuite", "Commit"])
+    assert.equal(asksWhenArchived({ type }), false, type);
+  for (const type of ["RepositoryInvitation", "KeyAsk"])
+    assert.equal(asksWhenArchived({ type }), true, type);
 });

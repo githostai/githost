@@ -899,7 +899,10 @@ function readsHandler(
     return {
       asOf: 0,
       unread: { names: [], ids: [] },
-      found: [...found, ...named],
+      found: [...found, ...named].map((f) => ({
+        ...f,
+        repo: { ...f.repo, archived: false },
+      })),
     } satisfies ReadableAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/search") {
