@@ -287,6 +287,38 @@ if (step === "land") {
     put.status,
     put.json.message,
   );
+} else if (step === "limited-land") {
+  // harbor/lead, with a fine-grained token, puts the starting register.ts in place: its starts are refused.
+  const writer = process.env.WRITER ?? "harbor/lead";
+  const made = await call("POST", `/api/v3/users/${writer}/tokens`, {
+    name: `use-mods-limited-${Date.now()}`,
+    permissions: { contents: "write", workflows: "write" },
+  });
+  const at = await call(
+    "GET",
+    `/api/v3/repos/${REPO}/contents/.githost/register.ts`,
+  );
+  const put = await call(
+    "PUT",
+    `/api/v3/repos/${REPO}/contents/.githost/register.ts`,
+    {
+      message:
+        "mods: start an agent on a labeled issue, put in place with a fine-grained token",
+      content: Buffer.from(
+        REGISTER.replace("Starting", "Starting (again)"),
+      ).toString("base64"),
+      ...(at.status === 200 ? { sha: at.json.sha } : {}),
+    },
+    made.json.token,
+  );
+  console.log(
+    "limited-land",
+    made.status,
+    put.status,
+    put.json?.commit?.sha ?? put.json?.message,
+  );
+  const h = await call("GET", `/api/v3/repos/${REPO}/push-hooks?per_page=2`);
+  console.log("landed", JSON.stringify(h.json.registration?.landed));
 } else if (step === "get") {
   const r = await call(
     process.argv[4] ?? "GET",

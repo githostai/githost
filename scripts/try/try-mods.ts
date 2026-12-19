@@ -163,6 +163,12 @@ try {
     "overview",
   );
   // A job's comment that mentions a sleeping agent, then a mod's comment and notice.
+  // A start refused: whoever put the file in place couldn't start the agent by hand.
+  use("limited-land");
+  use("label");
+  await sleep(20);
+  use("look", "1");
+  use("run", "0");
   await until(/^put \S+ 20[01]/m, "workflow");
   use("issue", "job");
   await sleep(90);
