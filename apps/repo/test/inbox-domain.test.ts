@@ -9,6 +9,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
+  SqlStorage,
   DurableObjectState,
   DurableObjectStub,
   WebSocket,
@@ -2009,6 +2010,25 @@ describe("a Repo's stream of notifications", () => {
       expect(await waits()).toEqual({ waiting: false });
       await put("build", at - HOUR, at + 600 * HOUR);
       expect(await waits()).toEqual({ waiting: true });
+
+      // However many have run out, it looks at five.
+      for (let i = 0; i < 40; i++)
+        await put("out" + String(i), at - HOUR - 1 - i, at - 1);
+      const read = await runInDurableObject(stubOf(name), (_d, state) => {
+        const { sql } = state.storage;
+        const exec = sql.exec.bind(sql);
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counted = {
+          exec: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        } as unknown as SqlStorage;
+        expect(WatchesSql.once(counted, at - 24 * HOUR, at, 5)).toHaveLength(1);
+        return cursors.reduce((n, c) => n + c.rowsRead, 0);
+      });
+      expect(read).toBeLessThanOrEqual(12);
     });
 
     it("leaves out a watch, and doesn't say a mute's repository, once they have no role there", async () => {

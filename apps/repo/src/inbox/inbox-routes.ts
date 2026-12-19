@@ -280,7 +280,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Whether the principal waits on a watch that answers once (a build, a commit, an issue or pull request closing), set in the last day: for the goal check at an agent's turn's end. Within a narrowed token's repositories.",
-    rows: { read: 10, written: 0 },
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "subscriptions",

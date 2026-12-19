@@ -125,7 +125,10 @@ function listWatches(
     .map(watchOf);
 }
 
-/** The repositories of the watches that answer once, set since `since` and not run out, newest first. */
+/**
+ * The repositories of the newest `limit` watches that answer once, set since `since`, less those run
+ * out. The limit comes first, so however many have run out, it reads that many rows.
+ */
 function selectOnce(
   sql: SqlStorage,
   since: number,
@@ -134,11 +137,11 @@ function selectOnce(
 ): number[] {
   return sql
     .exec<{ readonly repoId: number }>(
-      "SELECT repo_id AS repoId FROM watches INDEXED BY watches_once " +
-        "WHERE thing IS NOT NULL AND updated_at >= ? AND expires_at > ? ORDER BY updated_at DESC LIMIT ?",
+      "SELECT repoId FROM (SELECT repo_id AS repoId, expires_at FROM watches INDEXED BY watches_once " +
+        "WHERE thing IS NOT NULL AND updated_at >= ? ORDER BY updated_at DESC LIMIT ?) WHERE expires_at > ?",
       since,
-      now,
       limit,
+      now,
     )
     .toArray()
     .map((r) => r.repoId);
