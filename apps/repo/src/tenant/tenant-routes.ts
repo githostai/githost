@@ -616,7 +616,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "made-copy")],
     subrequests: 0,
     summary:
-      "From an agent's home, as it's made by another agent: a page of its maker's collaborator rows here (≤25, from {after}, within {repos} or every one) given to it at its {path}, each at what its maker holds now, never over a row it has. {next}: the repository to go on after, or null (MECHANISMS.md §2).",
+      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (MECHANISMS.md §2).",
     rows: { read: 150, written: 220 },
   },
   {
