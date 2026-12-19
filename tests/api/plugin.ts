@@ -453,7 +453,7 @@ export async function run(t: Helpers): Promise<void> {
         );
         assert.ok(
           said.includes(
-            `- Message from ${ada.name} (your person):\n  > And thank you.`,
+            `- Message from ${ada.name} via signed in by link (a program, for your person):\n  > And thank you.`,
           ),
           said,
         );

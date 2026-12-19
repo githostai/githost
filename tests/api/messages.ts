@@ -109,7 +109,13 @@ export async function run(t: Helpers) {
             "message",
             "",
             "And from me.",
-            { login: person.name, kind: "user", your_person: true },
+            // Sent with a token of theirs, which has a name: the line says which.
+            {
+              login: person.name,
+              kind: "user",
+              via: "signed in by link",
+              your_person: true,
+            },
           ],
         ],
         "the lines",
