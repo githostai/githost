@@ -124,6 +124,21 @@ type TranscriptWhole = TranscriptRef & {
   readonly failed: string | null;
 };
 
+/**
+ * A rescan of the agent's stored transcripts (transcript-rescan-ops.ts): its cursor, the next byte to
+ * scan (`at` of `session`, '' before the first), the bytes stored just before it, and what it found.
+ */
+type TranscriptRescan = {
+  readonly accountId: number;
+  readonly session: string;
+  readonly at: number;
+  readonly tail: Uint8Array;
+  readonly startedAt: number;
+  readonly doneAt: number | null;
+  readonly redacted: number;
+  readonly ended: number;
+};
+
 /** Where a whole transcript stands for its reader (the session aspect's wire type). */
 type TranscriptWholeState = Session.TranscriptWholeState;
 
@@ -186,6 +201,7 @@ export type {
   TranscriptMergePlan as MergePlan,
   TranscriptRetention as Retention,
   TranscriptWhole as Whole,
+  TranscriptRescan as Rescan,
   TranscriptWholeState as WholeState,
 };
 export {
