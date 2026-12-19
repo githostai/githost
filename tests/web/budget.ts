@@ -109,15 +109,15 @@ export const CEILINGS: Record<string, number> = {
   // The Projects tab (lib/projects/repo-projects.ts): the repository's linked Projects. The shell's 2,
   // the repository (2), the caller's standing with its owner (1, signed in and not the owner: whether
   // the owner's private Projects show), then one directory batch, a page of 30 with the Open and
-  // Closed counts (1); beside them the record's first page of project folders (1, the Folders line)
+  // Closed counts (1); beside them the record's first page of project folders (1)
   // and, for a writer, the owner's Projects Link a project offers (1): 8 whatever the number linked.
   // A link that's refused draws the page after its write (+1); one that's made redirects first. New
   // project makes the Project at the owner's Tenant (1) and links it (1), then redirects to it before
   // any read (6); refused, the page after the make (+1). An organization's templates, for New project
-  // (1). The
-  // board's old posts and view keys here redirect (307, 301) to /projects/board before any read.
+  // (1). New
+  // project folder commits (1), then redirects; refused, the page after it (+1).
   "[owner]/[repo]/projects/index.astro": 10,
-  "[owner]/[repo]/projects/[...path].astro": 11, // a project's board (9, below), or its overview: repo, its record summary (one Repo DO read), the status rendered, the read marker, the watches, its plan rendered, its board, plus the shell's fixed calls
+  "[owner]/[repo]/projects/[...path].astro": 12, // a project folder's page: the repository (2), its record summary (1), then the people it names, the status and the plan rendered, the read marker, the watches (1 each), the viewer's standing with the owner and the Project tied to the folder (2), plus the shell's 2
   // An issue file (…/issues/<path>.md): repo, its conversation, who has worked here (whose agent a bare
   // assignee is), the file rendered, what agents said they're on about it (1) and their names (1, when
   // any did), plus the shell's fixed calls: 11. A post that's made redirects (the entry and the state).
@@ -125,14 +125,6 @@ export const CEILINGS: Record<string, number> = {
   // was typed kept: the page's 11, plus the people its comment names (1) and the refused write (1). A
   // refused delete or Convert redirects.
   "[owner]/[repo]/issues/[...path].astro": 13,
-  // A folder's board (lib/board-page.ts), every project folder's at /projects/board, or one named
-  // board or overview: the shell's and the repository's fixed calls, the board, the projects for the
-  // picker, then the issue folder's README (or, with no board, the record, to tell a missing project
-  // from an unset board): 9. A move or a drop adds the card's blob read and the commit, and redirects
-  // before the README; Start a project adds POST /projects. Filters, swimlanes and the list are
-  // drawn from the same board read. Elsewhere, the older address: a 301.
-  "[owner]/[repo]/projects/[...path]/board.astro": 9,
-  "[owner]/[repo]/board/[...path].astro": 3, // where the boards were: a 301, past the shell's fixed calls
   "[owner]/[repo]/issues/[n].astro": 13, // +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 11,
   "[owner]/[repo]/issues/new.astro": 8,

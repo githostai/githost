@@ -34,7 +34,7 @@ import { accountOf, assigneeNames, markOf, titleOf, type Named } from "../../lib
 import { blobPath, issuePath, newIssuePath, plural } from "../../lib/format";
 import { outline } from "../../lib/doc";
 import { nested } from "../../lib/nest";
-import { boardPath, issueFilePath, shortRef, type ConversationWho, type FileConversation, type FileEvent } from "../../lib/record";
+import { issueFilePath, recordPath, shortRef, type ConversationWho, type FileConversation, type FileEvent } from "../../lib/record";
 import TitleText from "../TitleText.astro";
 import OnIt from "../collab/OnIt.astro";
 import type { People } from "../../lib/repo/collab";
@@ -197,7 +197,7 @@ const bareName = (a: string): string => { const n = a.replace(/^@/, ""); return 
         <p class="issue-facts small">
           <span>{subject.assignees.length > 0 ? <>Assigned to {names(subject.assignees.map(bareName))}</> : "No one assigned"}</span>
           <span aria-hidden="true">·</span>
-          <span>{subject.column !== null && <>{titleOf(subject.column)} in </>}<a href={boardPath(name, project)}>{projectName}</a></span>
+          <span>{subject.column !== null && <>{titleOf(subject.column)} in </>}<a href={recordPath(name, project)}>{projectName}</a></span>
           <span aria-hidden="true">·</span>
           <a href="#side-assignees">Details</a>
         </p>
@@ -251,7 +251,7 @@ const bareName = (a: string): string => { const n = a.replace(/^@/, ""); return 
                 {late.map((l, i) => <>{i > 0 && ", "}<a href={childPath(l.id)}>{l.title}</a>{"\u00a0"}<span class="muted">(<Due date={l.due} bare />)</span></>)}.
               </p>
             )}
-            {(children.more || total > kids.length) && <p class="small muted">{total - kids.length} more below these, in <a href={boardPath(name, project)}>{projectName}</a>.</p>}
+            {(children.more || total > kids.length) && <p class="small muted">{total - kids.length} more below these, in <a href={recordPath(name, project)}>{projectName}</a>.</p>}
             {children.stale.count > 0 && <p class="small muted">{plural(children.stale.count, "issue")} still name{children.stale.count === 1 ? "s" : ""} this one's old path as its parent.</p>}
           </div></section>
         )}
@@ -298,7 +298,7 @@ const bareName = (a: string): string => { const n = a.replace(/^@/, ""); return 
         </section>
         <section class="side-sec" aria-labelledby="side-board">
           <h2 id="side-board" class="side-h">Projects</h2>
-          <p class="small"><a href={boardPath(name, project)}>{projectName}</a>{subject.column !== null && <> · Status: {titleOf(subject.column)}</>}</p>
+          <p class="small"><a href={recordPath(name, project)}>{projectName}</a>{subject.column !== null && <> · Status: {titleOf(subject.column)}</>}</p>
         </section>
         <section class="side-sec" aria-labelledby="side-labels">
           <h2 id="side-labels" class="side-h">Labels</h2>

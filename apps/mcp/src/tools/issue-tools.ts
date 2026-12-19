@@ -20,7 +20,6 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Said from "@githost/repo/said";
 import * as SaidClient from "@githost/repo/said-client";
 import * as PullsClient from "@githost/repo/pulls-client";
-import * as RecordClient from "@githost/repo/record-client";
 import { MAX_READABLE, readable } from "@githost/repo/reads";
 import { mentionsAmong } from "@githost/rest/names";
 import {
@@ -959,7 +958,7 @@ function keptWords(o: Issues.Opened): string {
     case "file":
       return "this repository keeps its issues as files, so it's committed there, and whoever works here next reads it, and what's said on it, in the repository";
     case "no-files":
-      return "this repository keeps no issue files (no .githost/ folder), so it's a numbered issue, kept on githost: read it with issue, and find it with issues and board";
+      return "this repository keeps no issue files (no .githost/ folder), so it's a numbered issue, kept on githost: read it with issue, and find it with issues";
     case "refused":
       return (
         "this repository keeps its issues as files, but this one couldn't be committed for you" +
@@ -973,7 +972,7 @@ const updateIssue: Tool = {
   name: "update_issue",
   title: "Update an issue",
   description:
-    "Changes an issue as you: its title or body (its author, or triage and up), its state (close as completed or not_planned, or reopen), its labels or its assignees (each replaced whole), its issue type (`type`, by name; triage), or where it stands on the repository's board (triage and up): `column`, one of the board's (see board; its closed column closes it, any other reopens it), and `rank`, its order there, lowest first. Any issue moves this way, a file or not. `parent` makes a numbered issue a sub-issue of another, moving it from any parent it had, and null takes it from its parent (GitHub's sub-issues; triage). `add_blocked_by` and `remove_blocked_by` change which issues here block it (GitHub's issue dependencies; triage): it's blocked while one of them is open. `add_blocked_by_elsewhere` or `remove_blocked_by_elsewhere` does the same for one issue in another repository, of this owner or another owner's public one, with triage there too, in a call of its own. Pass only what changes.",
+    "Changes an issue as you: its title or body (its author, or triage and up), its state (close as completed or not_planned, or reopen), its labels or its assignees (each replaced whole) or its issue type (`type`, by name; triage). Where it stands in a Project is the Project's (project_set_item). `parent` makes a numbered issue a sub-issue of another, moving it from any parent it had, and null takes it from its parent (GitHub's sub-issues; triage). `add_blocked_by` and `remove_blocked_by` change which issues here block it (GitHub's issue dependencies; triage): it's blocked while one of them is open. `add_blocked_by_elsewhere` or `remove_blocked_by_elsewhere` does the same for one issue in another repository, of this owner or another owner's public one, with triage there too, in a call of its own. Pass only what changes.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -987,14 +986,6 @@ const updateIssue: Tool = {
       },
       labels: S.labels,
       assignees: S.logins("Who works on it, replacing who did"),
-      column: {
-        type: "string",
-        description: "The board column to move it to, one of board's",
-      },
-      rank: {
-        type: "number",
-        description: "Its order in its column, lowest first",
-      },
       parent: {
         type: ["integer", "null"],
         minimum: 1,
@@ -1025,10 +1016,10 @@ const updateIssue: Tool = {
   ),
   annotations: { title: "Update an issue", ...EDIT },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the edit, the board's move, its parent's (a read to find it, and
+  // The directory batch, the edit, its parent's (a read to find it, and
   // the write), and what blocks it. A blocker elsewhere is a call of its own: the batch, its
   // repository's (1), and its two ends, the first undone if the second refuses (3).
-  bound: 6,
+  bound: 5,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -1055,14 +1046,6 @@ const updateIssue: Tool = {
       );
     const title = str(a, "title");
     const body = str(a, "markdown");
-    const column = str(a, "column");
-    const rankArg = a["rank"];
-    if (
-      rankArg !== undefined &&
-      (typeof rankArg !== "number" || !Number.isFinite(rankArg))
-    )
-      return badArguments("rank must be a number");
-    const rank = rankArg;
     // `parent`: a number to set, null to clear, absent to leave.
     const parentArg = a["parent"];
     const parent =
@@ -1101,8 +1084,6 @@ const updateIssue: Tool = {
     );
     if (
       !edits &&
-      column === undefined &&
-      rank === undefined &&
       parent === undefined &&
       !blockers &&
       awayAdd === null &&
@@ -1132,20 +1113,6 @@ const updateIssue: Tool = {
           }),
         )
       : null;
-    // Where it stands on the board: the record's move, by number, whichever kind the issue is.
-    if (column !== undefined || rank !== undefined)
-      await ctx.call("repo", (token) =>
-        RecordClient.moveCards(collab(ctx, token), repoId, {
-          said: column !== undefined ? `Moved to ${column}` : "Reordered",
-          cards: [
-            {
-              path: "#" + String(number),
-              ...(column === undefined ? {} : { column }),
-              ...(rank === undefined ? {} : { rank: String(rank) }),
-            },
-          ],
-        }),
-      );
     // Its parent: added to one (from any it had), or taken from the one it has.
     if (parent !== undefined) {
       const sub = number;
@@ -1243,8 +1210,6 @@ const updateIssue: Tool = {
         ...(updated === null
           ? {}
           : { state: updated.state, state_reason: updated.stateReason }),
-        ...(column === undefined ? {} : { column }),
-        ...(rank === undefined ? {} : { rank }),
         ...(parent === undefined ? {} : { parent }),
         ...(elsewhereRefused === undefined
           ? {}

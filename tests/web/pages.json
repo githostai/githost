@@ -37,7 +37,7 @@
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
   "../components/record/OrderLine.astro": [
-    "the order on the Project; what the agents say on /agents, in their own words; nobody signed out reads a word of it"
+    "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
   ],
   "../components/spend/IssueSpent.astro": [
     "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it"
@@ -129,9 +129,6 @@
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "[owner]/[repo]/board/[...path].astro": [
-    "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
-  ],
   "[owner]/[repo]/branches.astro": [
     "Branches: a writer makes one from the branch picker and deletes it; one with an open pull request asks first; axe-clean",
     "kept tips: a branch's history offers Restore…, a taken new-branch name is refused beside its field, a deleted branch comes back from Branches; axe-clean",
@@ -212,18 +209,14 @@
   ],
   "[owner]/[repo]/issues/[...path].astro": [
     "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
-    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours"
+    "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too"
   ],
   "[owner]/[repo]/issues/[n].astro": [
     "Convert to issue: a writer's issue page offers it on each unticked checklist line, never in code; it makes the line a child issue and a link",
     "Convert to sub-issue: whoever may edit an issue gets it on each unticked checklist line, never in code; it makes the line a sub-issue, which the line then names",
     "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
     "a reader sees issues without triage or close controls, and is told why",
     "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
@@ -242,7 +235,7 @@
   ],
   "[owner]/[repo]/issues/new.astro": [
     "New issue in a program repository files an issue file as the writer, Done when set out, in the project chosen; a reader gets the form too",
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
+    "a writer starts a project folder from the Projects tab: one commit, said so; again is refused; an empty repository offers no form",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "page /acceptance/atlas/issues/new renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
@@ -256,19 +249,11 @@
   ],
   "[owner]/[repo]/projects/[...path].astro": [
     "Watch: a toggle on a folder, file and project page whose glob comes from the page; Settings › Watching lists it with Unwatch",
-    "a card whose file its project's branch and main both changed says so, linking main's version, and so does its issue page",
-    "a project's board: its issues by column, rolled up from the projects below, the folder's README above, done folded; a card links its file and says whose it is; the Record links it and Assigned to you lists yours",
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
-  ],
-  "[owner]/[repo]/projects/[...path]/board.astro": [
-    "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home",
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
-    "an empty repository's pages show empty states, not errors, and are axe-clean",
-    "the order on the Project; what the agents say on /agents, in their own words; nobody signed out reads a word of it",
-    "what the agents spent: two owners' agents report usage on an issue, and the Project's and the issue's islands show it"
   ],
   "[owner]/[repo]/projects/index.astro": [
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home",
+    "a writer starts a project folder from the Projects tab: one commit, said so; again is refused; an empty repository offers no form",
     "an empty repository's pages show empty states, not errors, and are axe-clean",
     "projects tab: a repository's linked Projects listed and searched; Open and Closed; private ones only to the owner's people; the empty state; Link a project; each axe-clean and in budget"
   ],
@@ -305,7 +290,7 @@
     "a review whose author owes an answer is 'waiting on the author', not 'awaiting a verdict', until the author pushes again",
     "a review whose required check fails waits on its author, with the check named, and isn't offered for approval",
     "a suggestion from the files tab, applied with its button: the pull request gets a new head with the change",
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
+    "a writer starts a project folder from the Projects tab: one commit, said so; again is refused; an empty repository offers no form",
     "comment through the UI reaches the review and the author's feed",
     "merge queue: Add to merge queue and Remove from queue through the PR page's forms; a reader is told why; the queue page empties as it lands; axe-clean",
     "merge through the UI moves main, attributed to the approver",
@@ -317,7 +302,7 @@
     "pull request: a line comment's ⋯ menu edits and deletes it, on the conversation and the files tab; a review's author edits its body",
     "reject, then approve, through the UI",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "the order on the Project; what the agents say on /agents, in their own words; nobody signed out reads a word of it"
+    "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
   ],
   "[owner]/[repo]/pulls/index.astro": [
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
@@ -508,7 +493,7 @@
     "page /agents renders real data and is axe-clean",
     "page /agents?everyone=1 renders real data and is axe-clean",
     "revoke, then rotate, an agent's token from its page, behind a confirmation",
-    "the order on the Project; what the agents say on /agents, in their own words; nobody signed out reads a word of it"
+    "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
   ],
   "agents/stopped.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
@@ -785,7 +770,7 @@
     "a reader sees issues without triage or close controls, and is told why",
     "a reader sees no Settings tab and no merge or verdict controls",
     "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home",
-    "a writer starts a project from the Projects page: one commit, said so; again is refused; an empty repository offers no form",
+    "a writer starts a project folder from the Projects tab: one commit, said so; again is refused; an empty repository offers no form",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
     "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",

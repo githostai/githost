@@ -276,14 +276,10 @@ const PAGES: readonly (readonly [
   // A root issue file's address is one segment, which the numbered issue's page hands on.
   ["/acceptance/atlas/issues/roadmap.md", "Plan the 0.3 roadmap"],
   ["/acceptance/atlas/issues/nope.md", "Page not found"],
-  // The Projects tab lists the repository's linked Projects; every folder's board is /projects/board.
+  // The Projects tab lists the repository's linked Projects, then its project folders.
   ["/acceptance/atlas/projects", "Projects"],
-  ["/acceptance/atlas/projects/board", "Every project: board"],
-  ["/acceptance/atlas/projects/board?layout=table", "Every project: table"],
-  ["/acceptance/atlas/projects/board?layout=roadmap", "Every project: roadmap"],
-  ["/acceptance/atlas/projects/csv", "csv: board"],
-  ["/acceptance/atlas/projects/csv/overview", "csv"],
-  ["/acceptance/atlas/projects/nope/overview", "Page not found"],
+  ["/acceptance/atlas/projects/csv", "csv"],
+  ["/acceptance/atlas/projects/nope", "Page not found"],
   ["/acceptance/atlas/issues/5", "Empty input crashes parse()"],
   ["/acceptance/empty-repo/issues", "Issues"],
   ["/acceptance/nope", "Page not found"],
@@ -3886,109 +3882,35 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("a project's board and overview are repo's record, and the board's forms commit through repo", async () => {
-    const at = `${base}/acceptance/atlas/projects/csv`;
-    const get = (p: string) =>
-      fetch(`${base}/acceptance/atlas/projects/${p}`, {
-        headers: { cookie: `githost_session=${SESSION}` },
+  void test("the Projects tab lists project folders, a folder's page is its status and plan, and New project folder commits one", async () => {
+    const get = (p: string, session = SESSION) =>
+      fetch(`${base}/acceptance/atlas/projects${p}`, {
+        headers: { cookie: `githost_session=${session}` },
+        redirect: "manual",
       });
     const text = (html: string) =>
       html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    const board = text(await (await get("csv")).text());
-    // What the board is for comes first, then the project's status, then the count.
-    assert.match(
-      board,
-      /Work on the CSV parser\. .*Quoting is next\. Status and plan .*2 open issues and 1 done in csv/,
-    );
-    assert.match(board, /Part of Quote-aware fields Backslash escapes/);
-    assert.match(board, /Quote-aware fields Due Dec 20 1 of 2 done/);
-    assert.match(board, /Add column/);
-    // An empty column still stands, with its head menu (old main's): its limit, its details, and,
-    // being empty, a delete.
-    assert.match(
-      board,
-      /Review 0 Set limit None Most issues in Review .* Edit details .* Delete column Review goes from the board and the schema/,
-    );
-    // A reader (builder-1 reads atlas) sees the board without its forms.
-    const read = text(
-      await (
-        await fetch(at, {
-          headers: { cookie: `githost_session=${AGENT_SESSION}` },
-        })
-      ).text(),
-    );
-    assert.match(read, /Quote-aware fields/);
-    assert.doesNotMatch(read, /Add column|Move to top|Set limit|Edit details/);
-    const overview = text(await (await get("csv/overview")).text());
-    assert.match(
-      overview,
-      /Quoting is next: quote-aware fields, then escapes\./,
-    );
-    assert.match(
-      overview,
-      /Assigned to you .* Quote-aware fields Due Dec 20 · Doing/,
-    );
-    assert.match(overview, /csv: quoting is next/);
-    assert.match(overview, /1 done · on the board/);
-    assert.equal((await get("nope")).status, 404);
-    assert.equal((await get("nope/overview")).status, 404);
-    const send = (fields: Record<string, string>) =>
-      fetch(at, {
-        method: "POST",
-        body: new URLSearchParams(fields),
-        headers: {
-          origin: base,
-          "content-type": "application/x-www-form-urlencoded",
-          cookie: `githost_session=${SESSION}`,
-        },
-        redirect: "manual",
-      });
-    const moved = (r: Response) =>
-      new URL(r.headers.get("location") ?? "/", base).searchParams;
-    // A move: the card's front matter rewritten against the blob it was read at.
-    const move = await send({
-      path: "issues/csv/quoting/escapes.md",
-      column: "doing",
-    });
-    assert.equal(move.status, 303);
-    assert.equal(moved(move).get("moved"), "issues/csv/quoting/escapes.md");
-    const gone = text(
-      await (await send({ path: "issues/csv/nope.md", to: "top" })).text(),
-    );
-    assert.match(
-      gone,
-      /That card isn(?:'|’|&#39;)t on this board any more, so it wasn(?:'|’|&#39;)t moved\. Here(?:'|’|&#39;)s the board as it stands\./,
-    );
-    const added = await send({ op: "add", value: "blocked" });
-    assert.equal(moved(added).get("added"), "blocked");
-    const renamed = moved(
-      await send({ op: "rename", from: "todo", value: "backlog" }),
-    );
-    assert.equal(renamed.get("renamed"), "todo");
-    assert.equal(renamed.get("n"), "2");
-    // The column menu's other writes: a limit, the details, and a delete, each through repo.
-    const limited = moved(
-      await send({ op: "limit", from: "doing", limit: "3" }),
-    );
-    assert.equal(limited.get("edited"), "doing");
-    assert.equal(limited.get("limit"), "3");
-    const detailed = moved(
-      await send({
-        op: "details",
-        from: "doing",
-        value: "doing",
-        color: "green",
-        description: "In hand",
-      }),
-    );
-    assert.equal(detailed.get("edited"), "doing");
+    const tab = await (await get("")).text();
+    assert.match(tab, /href="\/acceptance\/atlas\/projects\/csv"/);
+    assert.match(text(tab), /Folders .* csv .*Quoting is next\./);
+    assert.match(tab, /New project folder/);
+    // A reader (builder-1 reads atlas) sees the folders without the form.
+    const read = await (await get("", AGENT_SESSION)).text();
+    assert.match(read, /href="\/acceptance\/atlas\/projects\/csv"/);
+    assert.doesNotMatch(read, /New project folder/);
+    const page = text(await (await get("/csv")).text());
+    assert.match(page, /Quoting is next: quote-aware fields, then escapes\./);
+    assert.match(page, /csv: quoting is next/);
+    assert.equal((await get("/nope")).status, 404);
+    const older = await get("/csv/overview");
+    assert.equal(older.status, 301);
     assert.equal(
-      moved(await send({ op: "delete", from: "review" })).get("deleted"),
-      "review",
+      older.headers.get("location"),
+      "/acceptance/atlas/projects/csv",
     );
-    const started = await fetch(`${base}/acceptance/atlas/projects/board`, {
+    const started = await fetch(`${base}/acceptance/atlas/projects`, {
       method: "POST",
-      body: new URLSearchParams({ op: "start", name: "parsers", parent: "" }),
+      body: new URLSearchParams({ op: "folder", name: "parsers", parent: "" }),
       headers: {
         origin: base,
         "content-type": "application/x-www-form-urlencoded",
@@ -3996,7 +3918,13 @@ void describe("server rendering", () => {
       },
       redirect: "manual",
     });
-    assert.equal(moved(started).get("made"), "parsers/status.md");
+    assert.equal(started.status, 303);
+    assert.match(
+      new URL(started.headers.get("location") ?? "/", base).searchParams.get(
+        "done",
+      ) ?? "",
+      /^Started parsers, with parsers\/status\.md\./,
+    );
   });
 
   void test("New issue opens one on repo and goes to it", async () => {
