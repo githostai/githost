@@ -63,6 +63,7 @@ const EVER = [
   "repo-subscriptions",
   "reporter-login",
   "review-via",
+  "roots-log",
   "said",
   "said-first",
   "said-names",

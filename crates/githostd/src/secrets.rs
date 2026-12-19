@@ -52,7 +52,7 @@ pub fn take() {
     for (i, k) in names.split_whitespace().enumerate() {
         if !valid(k) {
             eprintln!(
-                "githostd: secret {} of {NAMES_ENV} isn't a variable's name; skipped",
+                "githost-runner: secret {} of {NAMES_ENV} isn't a variable's name; skipped",
                 i + 1
             );
             continue;
@@ -78,7 +78,7 @@ pub fn usable(pass_env: &[String]) -> Vec<(String, String)> {
                 .filter(|(k, _)| {
                     let r = reserved(k, pass_env);
                     if r {
-                        eprintln!("githostd: secret {k} is a name githostd sets itself; skipped");
+                        eprintln!("githost-runner: secret {k} is a name githost-runner sets itself; skipped");
                     }
                     !r
                 })

@@ -4,6 +4,9 @@
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:dev .
 //   node tests/runner/container/run.ts [image] [key|token]
 //
+// With BEFORE=<an earlier image>, the first container runs that one, and what it saved is woken by
+// `image`: what every agent asleep goes through when the image changes.
+//
 // Each container is thrown away, its disk with it, so whatever the agent still has came back from
 // where it was saved.
 import assert from "node:assert/strict";
@@ -12,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const IMAGE = process.argv[2] ?? "githost-agent:dev";
+let booted = false;
 /** What Claude Code is told it runs on (the engine's agent-start.ts): `key` or `token`. */
 const CLAUDE = process.argv[3] ?? "key";
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -104,6 +108,8 @@ const job = (
   });
 };
 function boot(saveSecs = 3): void {
+  const image = booted ? IMAGE : (process.env.BEFORE ?? IMAGE);
+  booted = true;
   docker([
     ...[
       "run",
@@ -136,7 +142,7 @@ function boot(saveSecs = 3): void {
       `GITHOST_CLAUDE=${CLAUDE}`,
       "-e",
       `GITHOSTD_SAVE_SECS=${String(saveSecs)}`,
-      IMAGE,
+      image,
     ],
   ]);
 }
