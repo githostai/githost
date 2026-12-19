@@ -1246,7 +1246,7 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/auth/can.ts:666",
       check: "Writes to refs/archive/* (kept tips) are refused.",
-      system: "apps/repo/src/refs/refs-sql.ts:749",
+      system: "apps/repo/src/refs/refs-sql.ts:831",
       anchor: "r.agentId === null",
       status: "different",
       how: "Kept tips are rows in the Repo's SQL table, not refs, so no push to refs/archive/* can overwrite or forge one.",
@@ -4869,7 +4869,7 @@ export const area: Area = {
       check:
         "strList: assignees and labels lists in collab bodies (issues, PATCH /conversations/:subject, new issue files) are at most 100 entries of at most 100 characters each, checked before any lookup.",
       system: "apps/repo/src/issues/issues-ops.ts:309",
-      anchor: 'if (want.length > Issues.MAX_LABELS)',
+      anchor: "if (want.length > Issues.MAX_LABELS)",
       status: "different",
       how: "An issue takes at most 100 labels and 10 assignees (issues-ops.ts), checked before anything is written; a label's name is held to the label's own limit.",
       owner: "collab-port",
@@ -5633,7 +5633,7 @@ export const area: Area = {
       check:
         "PUT /pulls/:n/merge with a sha other than the current head is refused 409 (the caller merges what they reviewed).",
       system: "apps/repo/src/merge/merge-path.ts:148",
-      anchor: 'if (req.sha !== undefined && req.sha !== pull.headOid)',
+      anchor: "if (req.sha !== undefined && req.sha !== pull.headOid)",
       status: "same",
       how: "",
       owner: "plat-actors",
@@ -8526,7 +8526,7 @@ export const area: Area = {
       check:
         "MCP `promote` acts as the caller through POST …/conversations/:subject/promote, so that route's authorization applies to the tool.",
       system: "apps/mcp/src/tools/promote-tools.ts:60",
-      anchor: 'IssuesClient.promote(collab(ctx, token), repoId, number, {',
+      anchor: "IssuesClient.promote(collab(ctx, token), repoId, number, {",
       status: "different",
       how: "promote takes the issue's number and calls the Repo's POST /issues/:n/promote as the caller (S(mcp, collab)), which asks can() for issues:write: the issue's author or triage, as editing it does. Main refused a numbered issue (422).",
       owner: "plat-record",
