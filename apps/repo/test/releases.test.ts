@@ -150,6 +150,7 @@ function fakes(
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => undefined,
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async () => undefined,
         release: async () => undefined,
@@ -701,6 +702,39 @@ describe("releases", () => {
     expect(page.body).toMatchObject({ next: "2" });
     const rest = await as(stub, OWNER, "GET", "/releases?limit=1&before=2");
     expect(tags(rest)).toEqual(["v1"]);
+  });
+
+  it("lists a full page of releases, each with its assets", async () => {
+    const stub = await repo(nextRepo++, fakes(new Map()));
+    await as(stub, OWNER, "POST", "/releases", { tag: "v1" });
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 100) " +
+            "INSERT INTO releases (repo_id, tag, target, author_id, created_at, published_at) " +
+            "SELECT repo_id, 'v' || i, target, author_id, created_at, published_at FROM releases, n WHERE release_id = 1",
+        );
+        sql.exec(
+          "INSERT INTO release_assets (repo_id, release_id, name, content_type, bytes, state, uploader_id, created_at, updated_at) " +
+            "SELECT repo_id, release_id, 'app.zip', 'application/zip', 1, 'uploaded', author_id, created_at, created_at FROM releases",
+        );
+      },
+    );
+    const page = await as(stub, OWNER, "GET", "/releases?limit=100");
+    expect(page.status).toBe(200);
+    expect(
+      (page.body as Releases.List).items.map((r) => [
+        r.tag,
+        r.assets.map((a) => a.name),
+      ]),
+    ).toEqual(
+      Array.from({ length: 100 }, (_, i) => [
+        "v" + String(100 - i),
+        ["app.zip"],
+      ]),
+    );
   });
 
   it("answers a tags page's published releases in one read, never a draft, and at most 100 tags", async () => {
