@@ -6,9 +6,8 @@
 //   ready for its agent all the same (github-shapes' tiers); only the mark leaves it out.
 // - A hook's comment waits (WAITS): it never wakes anyone.
 //
-// What's kept is the judged choices, by account id: on the comment's row (issue_comments.reach), or
-// an issue file's comment's id row (record_comment_ids.reach), and on the comment's event payload
-// (`reach`) for notify. A comment's reads show only what was asked now: `reach: [{accountId, act}]`.
+// What's kept is the judged choices, by account id: on the comment's row (issue_comments.reach), and on
+// the comment's event payload (`reach`) for notify. A comment's reads show only what was asked now: `reach: [{accountId, act}]`.
 import type * as Repo from "../repo/repo.ts";
 import type * as Issues from "./issues.ts";
 

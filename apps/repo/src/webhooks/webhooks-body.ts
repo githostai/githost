@@ -1270,7 +1270,6 @@ async function withNames<T>(
 
 /**
  * The body of `w` for `ev` (`facts`: the event as github-shapes reads it). 1 subrequest, the names,
- * and at most 2 more for an issue file's people;
  * and for an event whose payload carries commits, the engine's: a push at most PUSH_READS, a run, a
  * suite or a status 1.
  */
