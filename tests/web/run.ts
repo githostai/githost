@@ -334,14 +334,13 @@ interface Page {
 
 /** How many browsers this run has made: each is a visitor at an address of its own. */
 let visitors = 0;
-/** A browser-ish client for the UI: keeps the session and bookmark cookies (and sends `also`, a
+/** A browser-ish client for the UI: keeps the session and flash cookies (and sends `also`, a
  * cookie of the caller's), posts forms with an Origin. Each is its own visitor, at an address of its
  * own (a /64 of the documentation range, as Cloudflare would name it): one machine runs the whole suite,
  * so one shared address would spend a stranger's 60 page views a minute for all of them. */
 function browser(session = "", also = "") {
   const address = `2001:db8:${(0xa000 + ++visitors).toString(16)}::1`;
   let cookie = session !== "" ? `githost_session=${session}` : "";
-  let bookmark = ""; // githost_bookmark: read-your-writes across a form post's redirect (apps/web lib/bookmark.ts)
   let flash = ""; // githost_flash: a form's outcome, stamped by its redirect (apps/web lib/flash.ts)
   const store = (res: Response) => {
     const c = res.headers.get("set-cookie") ?? "";
@@ -350,19 +349,13 @@ function browser(session = "", also = "") {
       const v = m[1] ?? "";
       cookie = v !== "" ? `githost_session=${v}` : "";
     }
-    const bm = /githost_bookmark=([^;]*)/.exec(c);
-    if (bm !== null) {
-      const v = bm[1] ?? "";
-      bookmark = v !== "" ? `githost_bookmark=${v}` : "";
-    }
     const fl = /githost_flash=([^;]*)/.exec(c);
     if (fl !== null) {
       const v = fl[1] ?? "";
       flash = v !== "" ? `githost_flash=${v}` : "";
     }
   };
-  const jar = () =>
-    [cookie, bookmark, flash, also].filter((c) => c !== "").join("; ");
+  const jar = () => [cookie, flash, also].filter((c) => c !== "").join("; ");
   return {
     get cookie() {
       return cookie;
@@ -370,9 +363,6 @@ function browser(session = "", also = "") {
     /** Become `session`'s browser: a session its person signed in to, not one a token opened. */
     adopt(session: string) {
       cookie = `githost_session=${session}`;
-    },
-    get bookmark() {
-      return bookmark;
     },
     async get(path: string): Promise<Page> {
       const res = await fetch(BASE + path, {
