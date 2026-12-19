@@ -897,6 +897,7 @@ function inboxEvent(v: unknown): Stream.Event | null {
 
 export type { FanoutMessage, Pending, Send, Recording, RetryMessage };
 export {
+  streams,
   SLOTS,
   batched,
   drained,

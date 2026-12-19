@@ -28,6 +28,7 @@ import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
+import * as UsageActor from "../usage/usage-actor.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import { isAgentId } from "@githost/directory/read";
 import { isAgentSize } from "@githost/lib/agent-size";
@@ -584,6 +585,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
         isIntOrNull(v.pushedAt) &&
+        (v.pushedBytes === undefined || isInt(v.pushedBytes)) &&
         isLastPush(v.lastPush) &&
         isInt(v.refs) &&
         isInt(v.openPulls) &&
@@ -602,6 +604,9 @@ function parseEvent(v: unknown): StreamEvent | null {
             lastPush: v.lastPush,
             refs: v.refs,
             openPulls: v.openPulls,
+            ...(v.pushedBytes === undefined
+              ? {}
+              : { pushedBytes: v.pushedBytes }),
             ...(v.archived === undefined ? {} : { archived: v.archived }),
             ...(v.publicStatuses === undefined
               ? {}
@@ -1030,20 +1035,28 @@ function applyEvent(
       return true;
     case "repo/facts":
       // A repository not listed here (deleted, in its window) takes none: its restore sends them.
-      DirectorySql.setFacts(sql, {
-        repoId: e.repoId,
-        description: e.description,
-        defaultBranch: e.defaultBranch,
-        parentId: e.parentId,
-        updatedAt: e.updatedAt,
-        pushedAt: e.pushedAt ?? 0,
-        lastPushRef: e.lastPush?.ref ?? null,
-        lastPushId: e.lastPush?.accountId ?? null,
-        refs: e.refs,
-        openPulls: e.openPulls,
-        archived: e.archived ?? null,
-        publicStatuses: e.publicStatuses ?? null,
-      });
+      if (
+        DirectorySql.setFacts(sql, {
+          repoId: e.repoId,
+          description: e.description,
+          defaultBranch: e.defaultBranch,
+          parentId: e.parentId,
+          updatedAt: e.updatedAt,
+          pushedAt: e.pushedAt ?? 0,
+          lastPushRef: e.lastPush?.ref ?? null,
+          lastPushId: e.lastPush?.accountId ?? null,
+          refs: e.refs,
+          openPulls: e.openPulls,
+          archived: e.archived ?? null,
+          publicStatuses: e.publicStatuses ?? null,
+        }) !== undefined &&
+        e.pushedBytes !== undefined
+      )
+        UsageActor.enqueueCrossing(
+          sql,
+          UsageOps.heard(sql, e.repoId, e.pushedBytes),
+          Date.now(),
+        );
       return true;
     case "repo/checks":
       // As with facts: a repository not listed here takes none, and its restore sends them.

@@ -17,6 +17,7 @@ import type * as Repo from "./repo.ts";
 type TenantReserved =
   | {
       readonly ok: true;
+      /** Empty: nothing is held, only for a push whose bytes are counted (Usage.ReserveBody.counted). */
       readonly reservationId: string;
       /** What a push says when the payer's storage is past 80% of its plan. */
       readonly notice?: string | undefined;
