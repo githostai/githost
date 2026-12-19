@@ -556,6 +556,9 @@ const eventPolicies: Queue.Policies<EventMessage> = {
     // A push: the body 3, its changed paths 1, the other work's pushers' logins 1 (a hook with
     // `work: true`, when there's work), the leaf 1.
     cost: 6,
+    // At most 64 hooks (MAX_MATCHERS) hear it: each a run, what it asked for and its start queued, and
+    // its count; with the event's body, and for `work` the open branches' rows.
+    rows: { read: 700, written: 600 },
   },
 };
 
