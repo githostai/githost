@@ -128,6 +128,38 @@ void describe("continue or rest", () => {
     assert.deepEqual(rested, [{ version: 3, as: "idle" }]);
   });
 
+  void test("idle on its goal, a message that needs only a line brings no second nudge; work moving does", async () => {
+    const { check, githost, rested } = setUp();
+    githost(async () => answer("none", "idle"));
+    for (let i = 0; i < 7; i++)
+      assert.equal(
+        await check.stopping({ background: false }, false),
+        undefined,
+      );
+    assert.deepEqual(
+      new Set(rested.map((r) => r.as)),
+      new Set(["idle"]),
+      "said as idle, which githost has already",
+    );
+    // A watch it set: waiting. githost then has it working again, and its next stop is nudged.
+    githost(async () => ({
+      ...answer("none", "idle"),
+      waiting: [{ on: "watch", person: false }],
+    }));
+    assert.equal(await check.stopping({ background: false }, false), undefined);
+    assert.deepEqual(rested.at(-1), {
+      version: 3,
+      as: "waiting",
+      on: ["watch"],
+      person_only: false,
+    });
+    githost(async () => answer());
+    assert.notEqual(
+      await check.stopping({ background: false }, false),
+      undefined,
+    );
+  });
+
   void test("a prompt after the nudge starts over, and its turn isn't counted as the nudge's", async () => {
     const { check, asked } = setUp();
     assert.notEqual(
@@ -256,7 +288,13 @@ void describe("continue or rest", () => {
     assert.equal(runsInBackground(at("completed")), false);
     assert.equal(runsInBackground({ background_tasks: [] }), false);
     assert.equal(runsInBackground({}), false);
-    const goal = { sentence: "x", url: "", version: 1, saysDone: false };
+    const goal = {
+      sentence: "x",
+      url: "",
+      version: 1,
+      saysDone: false,
+      idle: false,
+    };
     const e = { goal, waiting: [], nudged: false, toolless: 0 };
     assert.equal(continueOrRest({ ...e, background: true }), "waiting");
   });

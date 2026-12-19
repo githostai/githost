@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/watches/0001-watches.sql";
 import migration0002 from "../../../migrations/watches/0002-by-repo.sql";
 import migration0003 from "../../../migrations/watches/0003-once.sql";
+import migration0004 from "../../../migrations/watches/0004-once-index.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { isStrs } from "../../tenant/tenant-parse.ts";
 import { parseText } from "../inbox-json.ts";
@@ -14,6 +15,7 @@ const watchesMigrations: readonly Migration[] = [
   { aspect: "watches", version: 1, name: "watches", sql: migration0001 },
   { aspect: "watches", version: 2, name: "by-repo", sql: migration0002 },
   { aspect: "watches", version: 3, name: "once", sql: migration0003 },
+  { aspect: "watches", version: 4, name: "once-index", sql: migration0004 },
 ];
 
 type WatchRow = {
@@ -123,6 +125,28 @@ function listWatches(
     .map(watchOf);
 }
 
+/**
+ * The repositories of the newest `limit` watches that answer once, set since `since`, less those run
+ * out. The limit comes first, so however many have run out, it reads that many rows.
+ */
+function selectOnce(
+  sql: SqlStorage,
+  since: number,
+  now: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly repoId: number }>(
+      "SELECT repoId FROM (SELECT repo_id AS repoId, expires_at FROM watches INDEXED BY watches_once " +
+        "WHERE thing IS NOT NULL AND updated_at >= ? ORDER BY updated_at DESC LIMIT ?) WHERE expires_at > ?",
+      since,
+      limit,
+      now,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
 /** A `<repoId>:<watchId>` cursor as cursorAfter wrote it; undefined when it isn't one. */
 function cursorOf(cursor: string): Inbox.WatchCopyRef | undefined {
   const m = /^(\d{1,15}):(.+)$/.exec(cursor);
@@ -157,6 +181,7 @@ export {
   listWatches as list,
   putWatch as put,
   rangWatch as rang,
+  selectOnce as once,
   selectWatch as select,
   watchesMigrations as migrations,
 };
