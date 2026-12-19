@@ -169,6 +169,13 @@
   "[owner]/[repo]/compare/[...spec].ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "[owner]/[repo]/deployments/activity_log.astro": [
+    "page /acceptance/atlas/deployments/activity_log renders real data and is axe-clean",
+    "page /acceptance/atlas/deployments/activity_log?environments_filter=production renders real data and is axe-clean"
+  ],
+  "[owner]/[repo]/deployments/index.astro": [
+    "page /acceptance/atlas/deployments renders real data and is axe-clean"
+  ],
   "[owner]/[repo]/edit.astro": [
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
     "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits"
