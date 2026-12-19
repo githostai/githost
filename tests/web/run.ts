@@ -15644,6 +15644,52 @@ jobs:
   );
 
   await check(
+    "the Issues list puts the newest first, as GitHub's does, and Sort puts the recently updated first",
+    async () => {
+      await api("POST", "/acceptance/repos", {
+        body: { name: "in-order", writers: [], readers: [] },
+      });
+      const R = "/api/v3/repos/acceptance/in-order/issues";
+      const older = await api<Issue>("POST", R, {
+        body: { title: "Map the old pier" },
+      });
+      await api<Issue>("POST", R, { body: { title: "Light the new pier" } });
+      await api("POST", `${R}/${String(older.number)}/comments`, {
+        body: { body: "Still there." },
+      });
+      const order = async (q: string) => {
+        const html = (await b.get(`/acceptance/in-order/issues${q}`)).html;
+        return {
+          html,
+          first:
+            html.indexOf("Light the new pier") <
+            html.indexOf("Map the old pier"),
+        };
+      };
+      const plain = await order("");
+      expect(
+        plain.first &&
+          plain.html.includes("Sort: Newest") &&
+          plain.html.includes("newest first"),
+        "the list isn't newest first, or doesn't say so",
+      );
+      const updated = await order("?sort=updated-desc");
+      expect(
+        !updated.first && updated.html.includes("Sort: Recently updated"),
+        "Recently updated doesn't put the commented one first",
+      );
+      expect(
+        plain.html.includes(
+          'href="/acceptance/in-order/issues?sort=updated-desc"',
+        ),
+        "the Sort menu doesn't link Recently updated",
+      );
+      const v = await audit("/acceptance/in-order/issues", plain.html);
+      expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
+  await check(
     "issue dependencies: marked on one issue, shown on both, gone from the list when the blocker closes",
     async () => {
       const issues = "/acceptance/atlas/issues";
