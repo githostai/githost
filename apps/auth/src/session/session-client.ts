@@ -493,11 +493,14 @@ async function deleteTranscript(
   );
 }
 
-/** `GET /transcripts/rescan`: where the agent's rescan of its stored transcripts stands; null for none. */
+/**
+ * `GET /transcripts/rescan`: where the agent's rescan of its stored transcripts stands, and the
+ * holders it found outside the agent's chain; null for none.
+ */
 async function getTranscriptsRescan(
   access: Client.AccountAccess,
   ref: Account.Ref,
-): Promise<Session.TranscriptRescanState | null> {
+): Promise<Session.TranscriptRescanRead | null> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -505,7 +508,7 @@ async function getTranscriptsRescan(
     "/transcripts/rescan",
     null,
   );
-  return response.json<Session.TranscriptRescanState | null>();
+  return response.json<Session.TranscriptRescanRead | null>();
 }
 
 /**

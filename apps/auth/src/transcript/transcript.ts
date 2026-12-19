@@ -139,6 +139,16 @@ type TranscriptRescan = {
   readonly doneAt: number | null;
   readonly redacted: number;
   readonly ended: number;
+  /** Holder pairs its steps found past the most a step records. */
+  readonly holdersPast: number;
+  /** 1 while the last rescan's holders are still being let go. */
+  readonly holdersClear: number;
+};
+
+/** A credential's holder a rescan found outside the agent's chain, and its kind letter. */
+type TranscriptRescanHolder = {
+  readonly id: number;
+  readonly kind: string;
 };
 
 /** Where a whole transcript stands for its reader (the session aspect's wire type). */
@@ -206,6 +216,7 @@ export type {
   TranscriptRetention as Retention,
   TranscriptWhole as Whole,
   TranscriptRescan as Rescan,
+  TranscriptRescanHolder as RescanHolder,
   TranscriptWholeState as WholeState,
 };
 export {

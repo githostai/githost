@@ -231,7 +231,7 @@ async function startRescan(
 /** GET /transcripts/rescan at `as`'s object, as api for the site administrator. */
 async function readRescan(
   as: FixtureAccount,
-): Promise<{ status: number; state: Session.TranscriptRescanState | null }> {
+): Promise<{ status: number; state: Session.TranscriptRescanRead | null }> {
   const r = await stubOf(as).fetch("https://auth/transcripts/rescan", {
     headers: {
       Authorization:
@@ -243,7 +243,7 @@ async function readRescan(
   });
   return {
     status: r.status,
-    state: await r.json<Session.TranscriptRescanState | null>(),
+    state: await r.json<Session.TranscriptRescanRead | null>(),
   };
 }
 
@@ -417,6 +417,65 @@ describe("a rescan of transcripts stored before they were scanned", () => {
       await inAgent((c) => TranscriptRescanSql.select(c.sql, AGENT)),
     ).toMatchObject({ redacted: 0, ended: 0 });
     expect((await partsNow()).map((p) => p.key)).toEqual(now.map((p) => p.key));
+  });
+
+  it("records whose credentials it found outside the chain, ended or already redacted, and their kinds", async () => {
+    await world();
+    const live = await rawToken("admin", "personal", "admin");
+    const stars = "*".repeat(43);
+    // Written over before: a stranger's personal token and refresh token, the person's web session
+    // and the agent's own session token (the chain's, so not recorded).
+    const text =
+      `{"out":"A=ghp_${stars}.1.${String(ACCOUNTS.stranger)} B=${live} ` +
+      `C=ghr_${stars}.1.${String(ACCOUNTS.stranger)} D=gho_${stars}.1.${String(ACCOUNTS.person)} ` +
+      `E=gha_${stars}.1.${String(AGENT)}"}\n`;
+    const ref = { accountId: AGENT, session: "s1" };
+    const key = Transcript.partKey(ref, 0, "planted-holders");
+    await env.transcripts.put(key, text);
+    await inAgent((c) => {
+      TranscriptSql.appendPart(
+        c.sql,
+        ref,
+        { start: 0, length: text.length, objectKey: key },
+        false,
+        Date.now(),
+      );
+    });
+
+    await startRescan("agent", {});
+    await drainRescan();
+    const expected = [
+      { id: ACCOUNTS.stranger, kind: "p" },
+      { id: ACCOUNTS.stranger, kind: "r" },
+      { id: ACCOUNTS.admin, kind: "p" },
+    ];
+    const read = await readRescan("agent");
+    expect(read.status).toBe(200);
+    expect(read.state).toMatchObject({
+      redacted: 0,
+      ended: 1,
+      holders: expected,
+      holders_more: false,
+    });
+    expect(await verifies("admin", live)).toBe(401);
+
+    // Started again, the last one's pairs go before it records its own: the live one, redacted now,
+    // is found again as a shape.
+    await inAgent((c) => {
+      TranscriptRescanSql.insertHolders(c.sql, AGENT, [{ id: 999, kind: "n" }]);
+    });
+    expect((await readRescan("agent")).state?.holders).toContainEqual({
+      id: 999,
+      kind: "n",
+    });
+    const over = await startRescan("agent", { again: true });
+    expect(over.status).toBe(200);
+    expect((await readRescan("agent")).state?.holders).toEqual([]);
+    await drainRescan();
+    expect(await readRescan("agent")).toMatchObject({
+      status: 200,
+      state: { redacted: 0, ended: 0, holders: expected, holders_more: false },
+    });
   });
 
   it("is an agent's only: 404 at a person's object; a read starts nothing", async () => {
