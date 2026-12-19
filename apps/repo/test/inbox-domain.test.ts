@@ -5330,6 +5330,16 @@ describe("who's asking", () => {
     await settle(name, 2 * 60_000);
     expect(asked()).toEqual({ by: A.person, at: first.at });
 
+    // Its owner's assignment wakes a sleeper, and starts one that isn't running by a path of its own.
+    fake.wakes = [];
+    const given = await gone();
+    await deliver(
+      given,
+      delivery(1, { event: "a1", reason: "assign", actor: owner }),
+    );
+    await settle(given);
+    expect(asked()).toBeUndefined();
+
     // An agent above it counts.
     fake.wakes = [];
     const led = await gone();

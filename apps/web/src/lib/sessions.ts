@@ -345,7 +345,14 @@ const time = (v: unknown): number | null =>
 /** What started a session, from the API's `rule` (docs/api/runners.md): null for a start by hand. */
 export function causeOf(s: Json): StartCause | null {
   const r = s.rule;
-  if (typeof r !== "object" || r === null) return null;
+  if (typeof r !== "object" || r === null) {
+    // An assignment is GitHub's `issues` (or `pull_request`) event with no rule, its issue the goal.
+    const pull = s.event === "pull_request";
+    const goal = goalOf(s.goal);
+    return (s.event === "issues" || pull) && goal !== null && "number" in goal
+      ? { kind: "assignment", repo: goal.repo, number: goal.number, pull }
+      : null;
+  }
   const o = r as Json;
   return typeof o.repository === "string" && typeof o.name === "string"
     ? { kind: "rule", repo: o.repository, hook: o.name }
