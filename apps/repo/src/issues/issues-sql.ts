@@ -145,9 +145,6 @@ type IssueRow = {
   readonly mergedAt: number | null;
   readonly version: number;
   readonly comments: number;
-  /** Its column on the repository's board, where it was moved (migration 11); null for none. */
-  readonly boardState: string | null;
-  readonly boardRank: string | null;
   /** Its parent's number (migration 13); null for none. */
   readonly parent: number | null;
   /** Its parent in another repository, `[repoId, number]` as JSON (migrations/issue-links); null for none. */
@@ -172,7 +169,7 @@ const ISSUE_COLUMNS =
   "i.state_reason AS stateReason, i.locked, i.lock_reason AS lockReason, i.milestone, " +
   "i.created_at AS createdAt, i.updated_at AS updatedAt, i.closed_at AS closedAt, " +
   "i.closed_by_id AS closedById, i.closed_by_owner_id AS closedByOwnerId, " +
-  "i.merged_at AS mergedAt, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
+  "i.merged_at AS mergedAt, i.version, " +
   // Kept on the row (migrations/issues/0024-counts.sql): a read counts nothing.
   "i.comments, i.parent, i.sub_total AS subTotal, i.sub_closed AS subClosed, " +
   "i.blocked_by_open AS blockedByOpen, i.blocked_by_total AS blockedByTotal, " +
@@ -646,10 +643,6 @@ type IssueUpdate = IssueRowKey & {
   readonly closedAt?: Repo.Millis | null | undefined;
   readonly closedBy?: Repo.Actor | null | undefined;
   readonly mergedAt?: Repo.Millis | null | undefined;
-  /** Its column on the repository's board (null: none, where its state puts it); a close or reopen without one clears it. */
-  readonly boardState?: string | null | undefined;
-  /** Its order in that column. */
-  readonly boardRank?: string | null | undefined;
   /** Comments added (1) or taken away (-1, a delete) by the write this update ends: the row's count moves with it. */
   readonly commentsDelta?: 1 | -1 | undefined;
   readonly updatedAt: Repo.Millis;
@@ -692,19 +685,6 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
   if (update.authorRelation !== undefined) {
     columns.push("author_relation = ?");
     values.push(update.authorRelation);
-  }
-  if (update.boardState !== undefined) {
-    columns.push("board_state = ?");
-    values.push(update.boardState);
-  } else if (update.state !== undefined) {
-    // A close or reopen takes the card out of the column it was moved to: it stands where its state
-    // puts it (an UPDATE reads the row as it was, so `state` here is the old one).
-    columns.push("board_state = CASE WHEN state = ? THEN board_state END");
-    values.push(update.state);
-  }
-  if (update.boardRank !== undefined) {
-    columns.push("board_rank = ?");
-    values.push(update.boardRank);
   }
   if (update.state !== undefined) {
     columns.push("state = ?");
@@ -4036,8 +4016,7 @@ function insertMentioned(
 
 /**
  * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing; one push's file_changed may tell of several
- * comments. Returns how many were kept.
+ * told the account of no mention keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
