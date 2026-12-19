@@ -153,10 +153,16 @@ describe("a transcript append holding githost credentials", () => {
     expect(await stored()).not.toContain(secretOf(key));
     const computer = await runInDurableObject(
       stubOf("person"),
-      (_instance, state) => RunnerSql.selectByHash(state.storage.sql, hash),
+      (_instance, state) => ({
+        revokedAt: RunnerSql.selectByHash(state.storage.sql, hash)?.revokedAt,
+        keyFound: RunnerSql.selectKeyFound(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          id: "r2",
+        }),
+      }),
     );
-    expect(computer?.revokedAt).toBeNull();
-    expect(computer?.keyFound).toMatchObject({
+    expect(computer.revokedAt).toBeNull();
+    expect(computer.keyFound).toMatchObject({
       where: expect.stringMatching(/^in a conversation of .+'s?$/),
       note: "It was hidden before it was kept.",
     });

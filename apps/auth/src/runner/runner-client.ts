@@ -39,7 +39,7 @@ async function getRunner(
   access: Client.AccountAccess,
   ref: Account.Ref,
   id: string,
-): Promise<Runner.View> {
+): Promise<Runner.Detail> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -47,7 +47,7 @@ async function getRunner(
     "/runners/" + segment(id),
     null,
   );
-  return response.json<Runner.View>();
+  return response.json<Runner.Detail>();
 }
 
 /** `PUT /runners/:id/capacity`: size a runner. */

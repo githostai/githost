@@ -293,7 +293,7 @@ async function listRunners(
 async function getRunner(
   access: Account.ContextAccess,
   id: string,
-): Promise<Runner.View> {
+): Promise<Runner.Detail> {
   await requireRunnerRole(access, "member");
   const { context } = access;
   const runner = RunnerSql.select(context.sql, {
@@ -301,7 +301,10 @@ async function getRunner(
     id,
   });
   if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
-  return Runner.viewOf(runner);
+  return {
+    ...Runner.viewOf(runner),
+    keyFound: RunnerSql.selectKeyFound(context.sql, runner),
+  };
 }
 
 /** A container is its agent's: it isn't sized or removed as a computer is. */
@@ -362,7 +365,10 @@ function revokeRow(
 ): Runner.Val | undefined {
   return context.storage.transactionSync(() => {
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
-    if (runner !== undefined) queueRemoved(context, { runnerId: runner.id });
+    if (runner !== undefined) {
+      RunnerSql.dropKeyFound(context.sql, ref);
+      queueRemoved(context, { runnerId: runner.id });
+    }
     return runner;
   });
 }

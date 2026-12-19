@@ -188,6 +188,7 @@ describe("POST /credential/leaked, a connector token", () => {
     expect(await r.json<unknown>()).toEqual({
       revoked: ["connector:g-a", "connector:g-b"],
       unknown: 0,
+      computers: [],
     });
     const after = await runInDurableObject(
       stubOf("person"),

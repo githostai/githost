@@ -16,7 +16,6 @@ const runnerView: Runner.View = {
   lastUsedAt: null,
   revokedAt: null,
   revokedBy: null,
-  keyFound: null,
 };
 
 const register = {
@@ -83,9 +82,9 @@ const get = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 200,
-  answer: runnerView,
+  answer: { ...runnerView, keyFound: null },
   match: ["id", "name", "kind", "capacity", "createdBy", "revokedAt"],
-} satisfies Fixture<null, Runner.View>;
+} satisfies Fixture<null, Runner.Detail>;
 
 const getMissing = {
   name: "a runner that isn't there is a 404",

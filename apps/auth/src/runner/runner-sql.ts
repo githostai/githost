@@ -8,7 +8,7 @@ import migration0001 from "../../migrations/runner/0001-initial.sql";
 import migration0002 from "../../migrations/runner/0002-container.sql";
 import migration0003 from "../../migrations/runner/0003-allowed.sql";
 import migration0004 from "../../migrations/runner/0004-revoked-by.sql";
-import migration0005 from "../../migrations/runner/0005-key-found.sql";
+import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
 
 /** The runner aspect's migrations, spread into the Domain's list. Append only. */
@@ -17,12 +17,17 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner", version: 2, name: "container", sql: migration0002 },
   { aspect: "runner", version: 3, name: "allowed", sql: migration0003 },
   { aspect: "runner", version: 4, name: "revoked-by", sql: migration0004 },
-  { aspect: "runner", version: 5, name: "key-found", sql: migration0005 },
+  // Where a computer's credential was found leaked: a table, and an aspect, of its own.
+  {
+    aspect: "runner-key-found",
+    version: 1,
+    name: "initial",
+    sql: keyFound0001,
+  },
 ];
 
 const RUNNER_COLUMNS =
-  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, " +
-  "keyFoundAt, keyFoundWhere, keyFoundNote";
+  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy";
 const PLACEMENT_COLUMNS = "accountId, agentId, runnerId, since";
 
 function selectRunner(
@@ -124,7 +129,7 @@ function insertRunner(
     .exec<Runner.Row>(
       "INSERT INTO Runner (" +
         RUNNER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         RUNNER_COLUMNS,
       params.accountId,
       params.id,
@@ -138,9 +143,6 @@ function insertRunner(
       params.lastUsedAt ?? null,
       params.revokedAt ?? null,
       params.revokedBy ?? null,
-      params.keyFound?.at ?? null,
-      params.keyFound?.where ?? null,
-      params.keyFound?.note ?? null,
     )
     .one();
   return Runner.fromRow(row);
@@ -187,26 +189,56 @@ function revokeRunner(
   return row === undefined ? undefined : Runner.fromRow(row);
 }
 
-/**
- * Record that a live computer's credential was found, by its hash: the latest finding is the one kept.
- * Undefined when the hash names no live runner.
- */
-function markKeyFound(
+/** Record where a live runner's credential was found; a later finding replaces an earlier one. */
+function setKeyFound(
   sql: SqlStorage,
-  hash: string,
+  ref: Runner.Ref,
   found: Runner.KeyFound,
-): Runner.Val | undefined {
-  const row = sql
-    .exec<Runner.Row>(
-      "UPDATE Runner SET keyFoundAt = ?, keyFoundWhere = ?, keyFoundNote = ? WHERE hash = ? AND revokedAt IS NULL RETURNING " +
-        RUNNER_COLUMNS,
+): void {
+  sql
+    .exec(
+      "INSERT INTO RunnerKeyFound (accountId, runnerId, at, place, note) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (accountId, runnerId) DO UPDATE SET at = excluded.at, place = excluded.place, note = excluded.note " +
+        "RETURNING runnerId",
+      ref.accountId,
+      ref.id,
       found.at,
       found.where,
       found.note,
-      hash,
+    )
+    .toArray();
+}
+
+/** Where a runner's credential was last found; null: never. */
+function selectKeyFound(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+): Runner.KeyFound | null {
+  const row = sql
+    .exec<{
+      readonly at: number;
+      readonly place: string;
+      readonly note: string | null;
+    }>(
+      "SELECT at, place, note FROM RunnerKeyFound WHERE accountId = ? AND runnerId = ?",
+      ref.accountId,
+      ref.id,
     )
     .toArray()[0];
-  return row === undefined ? undefined : Runner.fromRow(row);
+  return row === undefined
+    ? null
+    : { at: row.at, where: row.place, note: row.note };
+}
+
+/** A removed runner's credential is nothing to end any more. */
+function dropKeyFound(sql: SqlStorage, ref: Runner.Ref): void {
+  sql
+    .exec(
+      "DELETE FROM RunnerKeyFound WHERE accountId = ? AND runnerId = ? RETURNING runnerId",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
 }
 
 /** Record a use of the runner at `now`. */
@@ -410,7 +442,9 @@ export {
   insertRunner as insert,
   setRunnerCapacity as setCapacity,
   revokeRunner as revoke,
-  markKeyFound,
+  setKeyFound,
+  selectKeyFound,
+  dropKeyFound,
   touchRunner as touch,
   selectRunnerLoads as selectLoads,
   placeSession as place,

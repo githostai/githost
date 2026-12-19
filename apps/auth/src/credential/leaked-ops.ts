@@ -130,12 +130,13 @@ function revokeLeaked(
       revoked.push(id);
       continue;
     }
-    const computer = RunnerSql.markKeyFound(sql, hash, {
-      at: now,
-      where: body.where,
-      note: body.note,
-    });
-    if (computer !== undefined) {
+    const computer = RunnerSql.selectByHash(sql, hash);
+    if (computer !== undefined && computer.revokedAt === null) {
+      RunnerSql.setKeyFound(sql, computer, {
+        at: now,
+        where: body.where,
+        note: body.note,
+      });
       NoticeOps.record(
         context,
         "leaked:runner:" + computer.id,
