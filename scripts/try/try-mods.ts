@@ -164,13 +164,41 @@ try {
   );
   // A job's comment that mentions a sleeping agent, then a mod's comment and notice.
   // A register.ts from someone without write runs only once someone with write merges it.
-  const nell = spawnSync(
-    process.execPath,
-    ["scripts/demo-signin.ts", BASE, "nell"],
-    { cwd: root, encoding: "utf8" },
-  );
-  env.NELL = /githost_session=(\S+)/.exec(nell.stdout)?.[1] ?? "";
-  console.log("nell signed in:", env.NELL !== "", nell.stderr.slice(0, 300));
+  {
+    // nell: a person mara (the admin) makes and hands a sign-in link, as an operator does.
+    const seed = JSON.parse(readFileSync(join(work, "seed.json"), "utf8")) as {
+      token: string;
+      session: string;
+    };
+    const as = (bearer: string, method: string, path: string, body: unknown) =>
+      fetch(BASE + path, {
+        method,
+        headers: {
+          authorization: `Bearer ${bearer}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }).then(async (r) => ({
+        status: r.status,
+        json: (await r.json().catch(() => ({}))) as Record<string, unknown>,
+      }));
+    const made = await as(seed.token, "POST", "/api/v3/admin/users", {
+      login: "nell",
+    });
+    const link = await as(seed.session, "POST", "/api/admin/signin/links", {
+      login: "nell",
+    });
+    console.log("nell made", made.status, "link", link.status);
+    const { signInByLink } = await import("../../tests/signin/claim.ts");
+    try {
+      env.NELL = (
+        await signInByLink(BASE, String(link.json.url), "nell", "nell")
+      ).token;
+    } catch (error) {
+      console.log("nell's sign-in failed:", error);
+    }
+    console.log("nell signed in:", (env.NELL ?? "") !== "");
+  }
   use("fork");
   await sleep(10);
   use("issue", "fork");
