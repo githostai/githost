@@ -156,9 +156,9 @@ void test("a published line names no account, organization or team, nor what an 
   );
   assert.equal(
     redact(
-      "GET /api/orgs/acme/teams/core/members?limit=100: 502; trying again",
+      "GET /api/admin/orgs/acme/teams/core/members?limit=100: 502; trying again",
     ),
-    "GET /api/orgs/*/teams/*/members?limit=100: 502; trying again",
+    "GET /api/admin/orgs/*/teams/*/members?limit=100: 502; trying again",
   );
   assert.equal(
     redact(

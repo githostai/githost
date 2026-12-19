@@ -3,14 +3,15 @@
  * The Projects tab: the repository's linked Projects, as GitHub's tab lists them (program
  * projects/design/projects-ux/VIEWS.md, "Routes"), each one click away: the list an organization's
  * and a person's Projects share (components/projects/ProjectList.astro), with Link a project and New
- * project. A Project that is the board of a folder here links that folder's board; the folders' own
- * board is one "Folders" line, at /projects/board (lib/projects/repo-projects.ts says what it reads).
+ * project; then the repository's project folders (ProjectFolders), each leading to its page. A Project
+ * tied to a folder here links that folder (lib/projects/repo-projects.ts says what it reads).
  */
 import Blankslate from "../../../../components/Blankslate.astro";
 import Flash from "../../../../components/Flash.astro";
 import Icon from "../../../../components/Icon.astro";
 import Menu from "../../../../components/Menu.astro";
 import MenuFilter from "../../../../components/MenuFilter.astro";
+import ProjectFolders from "../../../../components/projects/ProjectFolders.astro";
 import NewProject from "../../../../components/projects/NewProject.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import ProjectList from "../../../../components/projects/ProjectList.astro";
@@ -18,7 +19,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { ownerProjectsPath, repoParam } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { atLeast, exactly } from "../../../../lib/paging";
-import { boardPath, projectsPath } from "../../../../lib/record";
+import { projectsPath, recordPath, shortRef } from "../../../../lib/record";
 import { folderHere, repoProjectsTab } from "../../../../lib/projects/repo-projects";
 
 const name = repoParam(Astro.params);
@@ -42,7 +43,7 @@ const howTo =
 const actions = linkable !== undefined || tab.canCreate;
 const folderOf = (p: Parameters<typeof folderHere>[0]) => {
   const folder = folderHere(p, found.repoId);
-  return folder === undefined ? undefined : { label: "Folder:", text: folder, href: boardPath(name, folder) };
+  return folder === undefined ? undefined : { label: "Folder:", text: folder, href: recordPath(name, folder) };
 };
 ---
 <Layout title={`Projects · ${name}`} repo={{ name, tab: "projects", detail: repo, openPulls: found.openPulls }}>
@@ -80,12 +81,9 @@ const folderOf = (p: Parameters<typeof folderHere>[0]) => {
     </Blankslate>
   </ProjectList>
   {page.open + page.closed > 0 && <p class="rp-all"><a href={ownersList}>All of {owner}'s projects</a></p>}
-  {tab.folders && <p class="rp-folders"><Icon name="file-directory-fill" />This repository's project folders have <a href={tab.foldersHref}>their own board</a>.</p>}
+  <ProjectFolders repo={name} base={shortRef(repo.defaultBranch ?? "main")} folders={tab.folders} canWrite={tab.canWrite} refused={tab.refusedFolder} />
 </Layout>
 <style>
-  /* One sentence that wraps as prose; the icon rides its first line, muted like the meta icons. */
-  .rp-folders { margin: var(--space-4) 0 0; }
-  .rp-folders > :global(svg) { color: var(--fg-muted); vertical-align: text-bottom; margin-inline-end: var(--space-1); }
   .rp-all { margin: var(--space-3) 0 0; }
   .rp-link-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   /* A linked one carries the check; the others keep its room, so the names line up. */

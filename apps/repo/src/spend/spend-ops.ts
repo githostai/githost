@@ -13,8 +13,8 @@ import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
+import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
-import * as RecordSql from "../record/record-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as Can from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -95,11 +95,7 @@ function agentOf(access: Repo.ContextAccess): number {
   return claims.acting.id;
 }
 
-/**
- * The key an issue here is kept under ("#12", or ":path" for an issue file without a number), or
- * undefined when no such issue is here: a number no issue or issue file holds, or a path that isn't an
- * issue file.
- */
+/** The key an issue here is kept under ("#12"), or undefined when no such issue is here. */
 function issueKey(
   access: Repo.ContextAccess,
   issue: Spend.Issue,
@@ -110,12 +106,8 @@ function issueKey(
       IssuesSql.selectFilePath(sql, issue.number) !== undefined
       ? "#" + String(issue.number)
       : undefined;
-  const number = IssuesSql.selectFileNumber(sql, issue.path);
-  if (number !== undefined) return "#" + String(number);
-  return RecordSql.selectFileRow(sql, "record_files", issue.path)?.kind ===
-    "issue"
-    ? ":" + issue.path
-    : undefined;
+  const number = IssuesImportSql.selectPathNumber(sql, issue.path)?.number;
+  return number === undefined ? undefined : "#" + String(number);
 }
 
 /** The agent as it stands here now, if it may read issues; a refusal (403 or 404) is undefined, anything else throws. */
@@ -255,10 +247,8 @@ const filesOf = (
 
 /** An issue's title, as the pages name it: its file's, or its numbered issue's; null with none. */
 function titleOf({ sql }: Repo.Context, issue: Spend.Issue): string | null {
-  const found =
-    "number" in issue
-      ? IssuesSql.selectRow(sql, issue.number)?.title
-      : RecordSql.selectFileRow(sql, "record_files", issue.path)?.title;
+  if (!("number" in issue)) return null;
+  const found = IssuesSql.selectRow(sql, issue.number)?.title;
   return found === undefined || found === "" ? null : found;
 }
 

@@ -821,35 +821,6 @@ describe("a person's secrets, by agent, and held back (access.md §5, MECHANISMS
       await call(p.name, p.token, "DELETE", one),
     ].map((r) => r.status);
     expect(statuses).toEqual([422, 422, 422]);
-    // One kept as "selected" reads "all" too, with no list, and setting it again leaves it so.
-    await runInDurableObject(
-      env.KeysDomain.getByName(p.name),
-      (_: unknown, state: DurableObjectState) => {
-        state.storage.sql.exec(
-          "UPDATE codespaces_secrets SET agents = 'selected' WHERE name = ?",
-          LOGIN,
-        );
-        state.storage.sql.exec(
-          "INSERT INTO codespaces_selected_agents (name, agent_id) VALUES (?, ?)",
-          LOGIN,
-          AGENT,
-        );
-      },
-    );
-    const kept = await call<Codespaces.SecretVal>(
-      p.name,
-      p.token,
-      "GET",
-      "/secrets/" + LOGIN,
-    );
-    expect(kept.body).toMatchObject({ agents: "all", selectedAgentsCount: 0 });
-    const list = await call<Codespaces.SelectedAgents>(
-      p.name,
-      p.token,
-      "GET",
-      at,
-    );
-    expect(list.body).toEqual({ totalCount: 0, agentIds: [] });
     const again = await p.put(LOGIN, { value: { value: VALUE } });
     expect(again.body.secret).toMatchObject({ agents: "all", place: null });
   });

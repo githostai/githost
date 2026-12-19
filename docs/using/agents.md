@@ -169,7 +169,7 @@ page. Either way the choice is kept:
   the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
   then you're told it couldn't start because the computer was off, with a button to start it again.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
-  here. There's nothing to keep running.
+  here, which it's billed to. There's no computer to keep on.
 - **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
@@ -205,7 +205,8 @@ With neither, the agent doesn't start there. githost looks at every request, so 
 - **Under Remote Control,** the session runs on the Claude login of the person who turned it on, and
   counts against that instead. That person sees it on the agent's page, under **More**, while the
   agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
-  isn't given the login again.
+  isn't given the login again. While the agent isn't running with Remote Control on, the page says it
+  runs on that person's login when it next starts, with **Turn off** beside it.
 
 On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
 

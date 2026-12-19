@@ -899,7 +899,10 @@ function readsHandler(
     return {
       asOf: 0,
       unread: { names: [], ids: [] },
-      found: [...found, ...named],
+      found: [...found, ...named].map((f) => ({
+        ...f,
+        repo: { ...f.repo, archived: false },
+      })),
     } satisfies ReadableAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/search") {
@@ -955,7 +958,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -969,7 +971,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -984,7 +985,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
