@@ -902,25 +902,8 @@ describe("POST /commits", () => {
         ["README.md", 0o100644, one.blobs["README.md"] ?? ""],
         ["notes.md", 0o100644, two.blobs["notes.md"] ?? ""],
       ]);
-      // An issue githost writes for someone who can't push: their commit, but not a push.
-      const three = await CommitsOps.commitFiles(w.access, owner(), {
-        branch: "main",
-        expect: two.commit,
-        message: "Open it\n",
-        edits: [edit("issues/it.md", "# It\n")],
-        as: "issue",
-        role: "triage",
-      });
-      const rows = ProvenanceSql.selectCommitPushes(sql, [
-        two.commit,
-        three.commit,
-      ]);
       return {
         push: { agentId: push?.agentId, login: push?.act.login },
-        marks: [two.commit, three.commit].map((c) => {
-          const r = rows.get(c);
-          return [r?.act.login, r?.as, r?.act.hook, r?.act.role];
-        }),
         runs: sql
           .exec<{ n: number }>("SELECT count(*) AS n FROM ci_dispatches")
           .one().n,
@@ -941,18 +924,10 @@ describe("POST /commits", () => {
           ]),
       };
     });
-    expect(out.log).toEqual(["octo", "octo", "octo"]);
-    // The notes set off the `push` hook and a run, as the first commit did its run. The issue sets off
-    // the hook alone, as the act of someone who can't push.
-    expect(out.pushers).toEqual([
-      [OWNER, "writer"],
-      [OWNER, "stranger"],
-    ]);
+    expect(out.log).toEqual(["octo", "octo"]);
+    // The notes set off the `push` hook and a run, as the first commit did its run.
+    expect(out.pushers).toEqual([[OWNER, "writer"]]);
     expect(out.runs).toBe(2);
-    expect(out.marks).toEqual([
-      ["octo", null, null, "admin"],
-      ["octo", "issue", null, "triage"],
-    ]);
     // Who pushed the commit, as a decision's page reads it.
     expect(out.push).toEqual({ agentId: OWNER, login: "octo" });
   });

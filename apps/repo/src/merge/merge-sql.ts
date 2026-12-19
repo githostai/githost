@@ -6,6 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/merge/0001-merge.sql";
 import migration0002 from "../../migrations/merge/0002-auto-merge-decision.sql";
 import migration0003 from "../../migrations/merge/0003-merge-base.sql";
+import issueCommits0001 from "../../migrations/issue-commits/0001-dropped.sql";
 import ownersAsked0001 from "../../migrations/owners-asked/0001-owners-asked.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -26,6 +27,13 @@ const mergeMigrations: readonly Migration[] = [
     version: 1,
     name: "owners-asked",
     sql: ownersAsked0001,
+  },
+  // After refs', pulls' and merge's own: it drops a column from each.
+  {
+    aspect: "issue-commits",
+    version: 1,
+    name: "dropped",
+    sql: issueCommits0001,
   },
 ];
 
