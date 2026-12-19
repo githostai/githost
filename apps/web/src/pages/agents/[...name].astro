@@ -91,7 +91,7 @@ if (Astro.request.method === "POST") {
         const done = `${name} is revoked, with every agent they made. They can't sign in again.`;
         if (left.organizations.length === 0 && left.complete) return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
         const n = left.organizations.length;
-        const orgs = n === 0 ? "" : ` It left ${left.more ? "these and more" : n === 1 ? "1 organization" : `${n} organizations`} with no owner who can act: name one for each here.`;
+        const orgs = n === 0 ? "" : ` It left ${left.more ? "these and more" : n === 1 ? "1 organization" : `${n} organizations`} with no owner who can act: ${n === 1 && !left.more ? "name one here" : "name one for each here"}.`;
         return Astro.redirect(`/settings/instance/organizations?${new URLSearchParams({ done: done + orgs })}`, 303);
       } catch (e) {
         if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -625,7 +625,7 @@ const haltRunner = live === undefined ? null : (() => {
           {confirm === "revoke-person" && canCutOff ? (
             <Confirm id="revoke-person" title={`Revoke ${login}'s account?`} action={here} value="revoke-person" confirm={`Revoke ${login}`} cancel={creds}>
               <p>{login} can't sign in again, and every token, web session and connected app they hold ends. Every agent they made is revoked too, and every agent those made, including agents made for an organization. Their sessions stop.</p>
-              {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name an owner for each straight after.</p>}
+              {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name {alone.organizations.length === 1 && !alone.more ? "one" : "an owner for each"} straight after.</p>}
               {alone !== null && !alone.complete && <p>Some organizations may be missing from this: not all of them have said who their owners are yet. The page after lists any it left.</p>}
               <p>A person's account can't be restored. Their agents can be, one at a time, each with a new token, by a site administrator.</p>
             </Confirm>
