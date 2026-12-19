@@ -370,6 +370,16 @@ describe("comparing today's roles with the ones agents' own rows would give", ()
         );
         const ours = says();
         expect(ours.some((a) => a.login === "a" + String(a.id))).toBe(true);
+        // Another owner's agent's login says whose it is.
+        const theirs = sql
+          .exec<{ id: number }>(
+            "SELECT account_id AS id FROM accounts WHERE kind = 'Bot' AND owner_id <> 690",
+          )
+          .toArray()
+          .map((r) => r.id);
+        expect(ours.some((a) => theirs.includes(a.id))).toBe(true);
+        for (const a of ours)
+          if (theirs.includes(a.id)) expect(a.login).toBe(null);
         expect(
           ours
             .flatMap((a) => a.repos)

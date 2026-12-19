@@ -229,9 +229,10 @@ function comparePage(
       differing.length === 0
     )
       continue;
+    const who = RoleCompareSql.known(sql, agent.id);
     listed.push({
       id: agent.id,
-      login: ours ? (RoleCompareSql.known(sql, agent.id)?.login ?? null) : null,
+      login: ours && who?.ownerId === entity.tenantId ? who.login : null,
       nothing: b.nothing,
       makerNothing,
       all: held.all?.role ?? null,
