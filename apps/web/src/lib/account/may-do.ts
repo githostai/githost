@@ -64,10 +64,23 @@ const said = (
 });
 
 // What agents: write allows (docs/using/agents.md): making agents, and being a deputy of its owner's
-// others (auth's deputy-ops.ts), which takes in setting their grants.
-const RUNS_AGENTS = said(
-  "Can make agents, and start, steer, fund and retire any of its owner's agents that isn't above it, and change what they may do",
-);
+// others (auth's deputy-ops.ts), which takes in setting their grants. An organization's agent is a
+// deputy only while the person its chain starts from is one of the organization's owners.
+const runsAgents = (org: boolean): readonly MaySentence[] =>
+  org
+    ? [
+        said(
+          "Can make agents, and start, steer, fund and retire those it made, and change what they may do",
+        ),
+        said(
+          "Can do the same for its organization's other agents that aren't above it, while the person it acts for is an owner",
+        ),
+      ]
+    : [
+        said(
+          "Can make agents, and start, steer, fund and retire any of its owner's agents that isn't above it, and change what they may do",
+        ),
+      ];
 
 /**
  * The sentences for `read` at `now`. `org` is whether an organization owns the agent: there its grant
@@ -87,7 +100,7 @@ export function mayDo(
   if (g === null)
     return [
       said("Has no limits but its role in each of", { roles: true }),
-      RUNS_AGENTS,
+      ...runsAgents(org),
     ];
   // Past its end, every request it signs is refused, reads of public repositories included (auth's
   // sealGrantVersion, repo's can), so nothing else the grant says is true any more. It isn't "can't do
@@ -108,8 +121,8 @@ export function mayDo(
       .map(([k]) => LABELS.get(k) ?? k.replaceAll("_", " "));
   const writes = having("write");
   const reads = having("read");
-  const runsAgents = g.scopes["agents"] === "write";
-  if (writes.length === 0 && reads.length === 0 && !runsAgents)
+  const runs = g.scopes["agents"] === "write";
+  if (writes.length === 0 && reads.length === 0 && !runs)
     return [said("Has no permissions until its access is set")];
   const out: MaySentence[] = [];
   if (writes.length > 0)
@@ -157,9 +170,17 @@ export function mayDo(
           ? said("Can't change any file")
           : said("Changes files only in", { code: g.paths }),
       );
+    // Changing contents reads as changing every file, and these take a permission of their own
+    // (repo's path-gate.ts, HELD_PATHS).
+    if (g.paths?.length !== 0) {
+      if (g.scopes["workflows"] !== "write")
+        out.push(said("Can't change workflow files or hooks"));
+      if (g.scopes["administration"] !== "write")
+        out.push(said("Can't change githost's settings file, .githost/config"));
+    }
   }
-  if (runsAgents) {
-    out.push(RUNS_AGENTS);
+  if (runs) {
+    out.push(...runsAgents(org));
     const on = startsOnWords({
       models: g.models ?? null,
       effortMax: g.effort ?? null,
@@ -168,10 +189,9 @@ export function mayDo(
   } else out.push(said("Can't make or start agents"));
   out.push(
     org
-      ? said(
-          "Never does more than the person its chain starts from could, in each of",
-          { roles: true },
-        )
+      ? said("Never does more than the person it acts for could, in each of", {
+          roles: true,
+        })
       : said("Is also held to its role in each of", { roles: true }),
   );
   if (g.expiresAt !== null)

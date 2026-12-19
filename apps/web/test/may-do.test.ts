@@ -62,7 +62,7 @@ void test("an organization's agent with no grant set reads as what it covers, no
     "Can read metadata and contents, and not change them",
     "Can't make repositories",
     "Can't make or start agents",
-    "Never does more than the person its chain starts from could, in each of",
+    "Never does more than the person it acts for could, in each of",
   ]);
 });
 
@@ -76,6 +76,7 @@ void test("a full grant says each thing it allows, agents among them in their ow
     [
       "Can read and change contents and administration",
       "Can make repositories",
+      "Can't change workflow files or hooks",
       RUNS,
       "Is also held to its role in each of",
     ],
@@ -101,6 +102,30 @@ void test("a narrow grant still reads what's public, and works in what it makes 
       "Can make repositories, and works in those it makes",
     ),
   );
+});
+
+void test("an organization's agent runs others only while the person it acts for is an owner", () => {
+  const m = words({ ...FULL, scopes: { agents: "write" } }, true);
+  assert.ok(
+    m.includes(
+      "Can do the same for its organization's other agents that aren't above it, while the person it acts for is an owner",
+    ),
+  );
+  assert.ok(!m.includes(RUNS));
+});
+
+void test("files that take a permission of their own are said only of an agent that writes contents", () => {
+  const workflows = "Can't change workflow files or hooks";
+  const settings = "Can't change githost's settings file, .githost/config";
+  const held = words(FULL);
+  assert.ok(held.includes(workflows) && held.includes(settings));
+  const both = words({
+    ...FULL,
+    scopes: { contents: "write", workflows: "write", administration: "write" },
+  });
+  assert.ok(!both.includes(workflows) && !both.includes(settings));
+  const reads = words({ ...FULL, scopes: { contents: "read" } });
+  assert.ok(!reads.includes(workflows) && !reads.includes(settings));
 });
 
 void test("branch and folder limits say nothing of an agent that can't write", () => {

@@ -4302,13 +4302,14 @@ jobs:
           set: {
             permissions: {
               contents: "write",
+              workflows: "write",
               administration: "write",
               agents: "write",
             },
             repositories: "all",
           },
           says: [
-            "Can read and change contents and administration.",
+            "Can read and change contents, workflows and administration.",
             "Can make repositories.",
             "Can make agents, and start, steer, fund and retire",
           ],
@@ -4339,6 +4340,8 @@ jobs:
             "Works only in acceptance/atlas.",
             "Pushes and merges only to refs/heads/agent/*.",
             "Changes files only in docs/ and README.md.",
+            "Can't change workflow files or hooks.",
+            "Can't change githost's settings file, .githost/config.",
           ],
           not: ["Can make"],
         },
