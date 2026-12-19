@@ -242,7 +242,7 @@ function dropRepo(sql: SqlStorage, repoId: number): void {
 function rewritePushes(sql: SqlStorage, p: Push): void {
   sql
     .exec(
-      "UPDATE push_queue SET title = ?, body = ? WHERE key = ? AND thread_id = ? RETURNING key",
+      "UPDATE push_queue SET title = ?, body = ? WHERE device_id IN (SELECT device_id FROM devices) AND key = ? AND thread_id = ? RETURNING key",
       p.title,
       p.body,
       p.key,

@@ -36,7 +36,7 @@ interface RefCommand {
   readonly reason?: Repo.RefReason | undefined;
   /**
    * The parts of the branch's rule this update was let past, by GitHub's rule names (`pull_request`,
-   * `non_fast_forward`): written to the audit log with it. Absent or empty: none.
+   * `non_fast_forward`, `creation`): written to the audit log with it. Absent or empty: none.
    */
   readonly skipped?: readonly string[] | undefined;
   /**
@@ -160,6 +160,8 @@ interface RefWrite {
   readonly addsToHead?: true | undefined;
   /** The caller sends the repository's facts with the event it records for this write, not as a row of their own. */
   readonly factsWithEvent?: true | undefined;
+  /** What a push stored that nothing settles, for the repository's count (RepoSql.setPushedAt). */
+  readonly pushedBytes?: number | undefined;
 }
 
 /**

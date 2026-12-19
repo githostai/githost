@@ -89,12 +89,21 @@ function enqueueSettleOf(
   );
 }
 
+/**
+ * Whether what this receive stores goes in the repository's count of pushed bytes, which its facts
+ * take to the Tenant, and isn't settled: the Tenant held no room for it (Usage.ReserveBody.counted).
+ */
+const countsPushed = (receive: PacksSql.Receive): boolean =>
+  receive.reservation === "";
+
 /** Settle a receive: the bytes it added, or 0 to release what it reserved. */
 function enqueueSettle(
   context: Repo.Context,
   receive: PacksSql.Receive,
   bytes: number,
 ): void {
+  // Nothing held: a push whose bytes go in the repository's count (countsPushed).
+  if (countsPushed(receive)) return;
   enqueueSettleOf(
     context.sql,
     "receive:" + receive.id,
@@ -451,6 +460,7 @@ export type {
   PacksSettleMessage as SettleMessage,
 };
 export {
+  countsPushed,
   enqueueSettle,
   enqueueSettleOf,
   expireReceive,

@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import {
   A_DAY,
   changed,
+  doneBy,
   DONE_SHOWN,
   doneOf,
   ownersOf,
+  SAID_SHOWN,
+  saidFirst,
   stillHere,
 } from "../src/lib/repo/at-work-words.ts";
 import { agentsNamed, statusParts } from "../src/lib/status-refs.ts";
@@ -55,6 +58,35 @@ void test("the latest they got merged, where nothing was today", () => {
   assert.equal(r.today, false);
   assert.equal(r.done.length, DONE_SHOWN);
   assert.deepEqual(doneOf([pull(7, 1)], NOW), { done: [], today: false });
+});
+
+void test("done is a pull request merged, by its author, or an issue closed as completed, by who closed it", () => {
+  const x = {
+    isPull: false,
+    author: { accountId: 7 },
+    mergedAt: null,
+    closedAt: 50,
+    closedBy: { accountId: AGENT },
+    stateReason: "completed",
+  };
+  assert.deepEqual(doneBy(x), { authorId: AGENT, at: 50 });
+  assert.deepEqual(doneBy({ ...x, stateReason: null }), {
+    authorId: AGENT,
+    at: 50,
+  });
+  for (const gaveUp of ["not_planned", "duplicate"])
+    assert.equal(doneBy({ ...x, stateReason: gaveUp }), null);
+  assert.deepEqual(doneBy({ ...x, isPull: true, mergedAt: 40 }), {
+    authorId: 7,
+    at: 40,
+  });
+  assert.equal(doneBy({ ...x, isPull: true }), null);
+});
+
+void test("the first agents, and the rest only where a press brings a few", () => {
+  assert.equal(saidFirst(3), 3);
+  assert.equal(saidFirst(SAID_SHOWN + 2), SAID_SHOWN + 2);
+  assert.equal(saidFirst(54), SAID_SHOWN);
 });
 
 void test("each owner once, whatever the case of its name", () => {
