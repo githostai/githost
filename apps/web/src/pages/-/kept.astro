@@ -17,7 +17,7 @@ const inArea = (v: string) => (/^\r?\n/.test(v) ? `\n${v}` : v);
 const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
 ---
 <Layout title="Not saved">
-  <div class="stack-lg kept">
+  <div class="stack-lg kept" data-kept>
     <h1>Not saved</h1>
     <Flash variant="danger" title="Not done." focus>{kept.why}</Flash>
     {kept.signedOut && sends ? <p>What you wrote is below. <a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here and send it.</p>
