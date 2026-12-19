@@ -39,7 +39,7 @@ function migrateUnderExport(
     applyAspectMigrations(storage, list);
   }
   const after = storage.transactionSync(() =>
-    ExportSql.keepAfterMigrating(storage.sql),
+    ExportSql.keepAfterMigrating(storage.sql, list),
   );
   if (after === "kept")
     console.log("export: a snapshot was kept through an upgrade");

@@ -222,6 +222,7 @@ async function repository(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
+        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
         unlist: async () => {},
@@ -277,7 +278,6 @@ async function repository(
         markDeleted: async () => {},
         release: async () => {},
         move: async () => "moved" as const,
-        ended: async () => new Set<number>(),
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -761,7 +761,11 @@ describe("RepoService POST /git/receive", () => {
       w.includes(`/acme/${r.name}/security/secret-scanning/unblock-secret/`),
     );
     expect(unblock).toHaveLength(2);
-    expect(words.at(-1)).toBe("      If it's live, it's being revoked.");
+    // Which kinds are being revoked, and that a computer's key isn't: the push names no token's kind.
+    expect(words.slice(-2)).toEqual([
+      "      If it's a live ghp_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
+      "      If it's a computer's key (ghn_), it still works: end it by running `githostd leave` on that computer.",
+    ]);
     const placeholders = unblock.map((w) => w.split("/").at(-1) ?? "");
     for (const p of placeholders) expect(p).toMatch(/^[0-9A-Za-z]{27}$/);
     // The pusher alone takes a placeholder's bypass, with GitHub's reason; anyone else hears 404.
@@ -3805,7 +3809,7 @@ describe("push hooks on a push", () => {
       reg: PushHooksSql.selectRegistration(s),
       day: PushHooksSql.selectRegistering(s, Date.now()),
     }));
-    expect(stored.reg?.registration).toEqual({
+    expect(stored.reg).toEqual({
       tree: GITHOST_TREE,
       bundle: REGISTER,
       hooks: [{ module: "register.ts", ...HOOK, work: false }],
@@ -3994,8 +3998,7 @@ describe("push hooks on a push", () => {
     );
     expect(writer).toContain('"ok":true');
     expect(
-      (await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s)))
-        ?.registration.tree,
+      (await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s)))?.tree,
     ).toBe(TREE);
     // A registration stored broken (two hooks of one name) refuses every judged update ...
     await sql(r.repoId, (s) =>
@@ -4049,7 +4052,7 @@ describe("push hooks on a push", () => {
     expect(fixed).toContain('"ok":true');
     expect(fixed).toContain("a push that changes only .githost/");
     const reg = await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s));
-    expect(reg?.registration.bundle).toBe(B);
+    expect(reg?.bundle).toBe(B);
   });
 
   it("asks for the push again when another push changed the registration while the engine held this one", async () => {

@@ -157,6 +157,14 @@ export function repoIssueWrites(
           IssuesClient.removeSubIssue(a, repo.repoId, from, number),
         );
     },
+    async promote(item) {
+      // The Repo reads the body as it makes the issue, and refuses a line that's no longer there.
+      const made = await onRepo(s, "repo issue promote", (a) =>
+        IssuesClient.promote(a, repo.repoId, number, { item }),
+      );
+      if (made.number === null) throw refused("The new issue has no number.");
+      return { number: made.number, refused: made.parentRefused };
+    },
     async changeDependency(side, other, on) {
       // One link has one write, on the blocked issue, whichever end's page asks.
       const [blocked, by] =

@@ -183,6 +183,19 @@ function tenantPort(env: Env): Tenant.Port {
         if (!(error instanceof HttpError && error.status === 404)) throw error;
       }
     },
+    async linkStatuses(homeId, body) {
+      const ref = { tenantId: homeId };
+      try {
+        return await TenantClient.linkStatuses(
+          await tenantAccess(env, ref, "status"),
+          ref,
+          body,
+        );
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return [];
+        throw error;
+      }
+    },
     async unlist(tenantId, repoId, cause) {
       const ref = { tenantId };
       await TenantClient.unlist(
@@ -415,18 +428,6 @@ function directoryPort(env: Env): Directory.Port {
         .bind(...ownerIds, ...names.map((n) => n.toLowerCase()))
         .all<{ name_lc: string }>();
       return new Set(rows.results.map((r) => r.name_lc));
-    },
-    async ended(ids) {
-      const named = await DirectoryRead.namedByIds(
-        DirectoryRead.reads(env.directory),
-        ids,
-      );
-      const out = new Set<number>();
-      for (const [id, a] of named.accounts)
-        if (a.revoked || a.retiredAt !== undefined) out.add(id);
-      for (const [id, g] of named.agents)
-        if (g.revoked || g.retiredAt !== undefined) out.add(id);
-      return out;
     },
     placeholders(ownerId, names) {
       return DirectoryRead.placeholdersByNames(

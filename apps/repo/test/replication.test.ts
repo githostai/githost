@@ -143,6 +143,7 @@ async function withRepo<T>(
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),
             settle: () => Promise.reject(new Error("unused")),
+            linkStatuses: async () => [],
             removeStatus: () => Promise.resolve(),
             audit: () => Promise.resolve(),
             unlist: () => Promise.reject(new Error("unused")),
@@ -184,7 +185,6 @@ async function withRepo<T>(
             markDeleted: () => Promise.reject(new Error("unused")),
             release: () => Promise.reject(new Error("unused")),
             move: () => Promise.reject(new Error("unused")),
-            ended: () => Promise.reject(new Error("unused")),
             siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
             askHearers: () =>
               Promise.resolve({ owner: null, saver: null, people: [] }),

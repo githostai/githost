@@ -291,7 +291,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     summary:
       "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts (1).",
     // §4's figure: the items counted on the Project's row, so a draft costs the same at any size.
-    rows: { read: 30, written: 15 },
+    rows: { read: 40, written: 15 },
   },
   {
     aspect: "projects",
@@ -386,9 +386,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/items/:itemId(\\d+)",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 7,
     summary:
-      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed (1).",
+      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
     // 2 for each value set, up to all 50 in one call (MECHANISMS §4).
     rows: { read: 70, written: 102 },

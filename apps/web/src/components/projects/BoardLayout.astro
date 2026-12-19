@@ -62,7 +62,7 @@ const sliced: KeySet[] = grid.slice === null || grid.slice.applied === null || g
 const presets = (c: GridColumn, g: GridGroup): KeySet[] => [
   ...sliced,
   ...(moves?.field !== undefined && c.key !== "none" ? [{ fieldId: moves.field.fieldId, key: c.key }] : []),
-  ...(moves?.lane !== undefined && g.key !== "none" ? [{ fieldId: moves.lane.fieldId, key: g.key }] : []),
+  ...(moves?.lane !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.lane.fieldId, key: g.key }] : []),
 ];
 const listOf = (c: GridColumn, g: GridGroup) =>
   moves === undefined ? {} : { "data-pj-list": "", "data-col": c.key, "data-lane": g.key, "data-name": laned ? `${c.name}, ${g.name}` : c.name };
@@ -221,7 +221,8 @@ const boardData =
   .pj-lanes-room { container-type: inline-size; }
   .pj-lanes { position: relative; display: grid; grid-template-columns: repeat(var(--pj-cols), minmax(14rem, 1fr)); column-gap: var(--space-3); overflow: auto; max-height: max(24rem, calc(100dvh - var(--space-5))); overscroll-behavior-x: contain; border-radius: var(--radius-container); }
   .pj-heads, .pj-lane { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
-  .pj-heads { position: sticky; top: 0; z-index: 2; background: var(--bg-page); }
+  /* Over the cards that scroll under them, and their menus (z-index 2). */
+  .pj-heads { position: sticky; top: 0; z-index: 3; background: var(--bg-page); }
   .pj-head { display: grid; align-content: start; gap: var(--space-1); padding: var(--space-2); background: var(--bg-subtle); border-radius: var(--radius-container) var(--radius-container) 0 0; }
   .pj-head .pj-col-desc { margin: 0; }
   .pj-lane-h { grid-column: 1 / -1; position: sticky; left: 0; justify-self: start; display: flex; align-items: center; min-height: 40px; margin: 0; padding: var(--space-2) var(--space-1) var(--space-1); font-size: var(--text-body); font-weight: var(--fw-semibold); }
@@ -251,8 +252,9 @@ const boardData =
     /* A phone reads lanes down: each lane's head, then its cells with items, each under its column's name. */
     .pj-lanes { display: block; overflow: visible; max-height: none; }
     .pj-heads { display: none; }
-    /* Who may write keeps the heads, for their menus: one row to scroll above the lanes, never one a lane. */
-    .pj-heads.steered { position: static; display: flex; gap: var(--space-2); margin-inline: calc(-1 * var(--page-pad)); padding: 0 var(--page-pad) var(--space-2); overflow-x: auto; scrollbar-width: none; }
+    /* Who may write keeps the heads, for their menus: one row to scroll above the lanes, never one a lane.
+       Positioned, so a limit's visually hidden words are clipped with it and never widen the page. */
+    .pj-heads.steered { position: relative; z-index: auto; display: flex; gap: var(--space-2); margin-inline: calc(-1 * var(--page-pad)); padding: 0 var(--page-pad) var(--space-2); overflow-x: auto; scrollbar-width: none; }
     .pj-heads.steered .pj-head { flex: none; max-width: 80%; padding: var(--space-1) var(--space-2); border-radius: var(--radius-container); }
     .pj-heads.steered .pj-col-desc { display: none; }
     .pj-lane { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); }

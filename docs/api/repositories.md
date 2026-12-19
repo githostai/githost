@@ -67,7 +67,7 @@ and taken with `PUT` and `DELETE /api/v3/repos/:owner/:repo/collaborators/:usern
 Each protected pattern has a branch protection rule (below), written with
 `PUT /api/v3/repos/:owner/:repo/branches/:branch/protection`, where `:branch` may be a pattern.
 
-### Export and restore: `/api/repos/:repo/export`, `/api/repos/:repo/restore` (repository admins)
+### Export and restore: `/api/repos/:owner/:repo/export`, `/api/repos/:owner/:repo/restore` (repository admins)
 
 A whole repository, out and back in bounded pieces. `pnpm backup` drives these, and [Backups](../selfhost/backup.md) describes the format and what a restore keeps.
 
@@ -85,7 +85,7 @@ A whole repository, out and back in bounded pieces. `pnpm backup` drives these, 
 - `POST …/restore/:id/commit` → `{rows}`. Replaces the repository's tables with the export's in one transaction.
 - `POST …/restore/publish` → `{visibility}`. After the commit, makes the repository public if the export says it was. 409 if it wasn't, if its owner made the repository rather than the restore, or if anyone has acted in it since. 422 for a fork or a wiki.
 
-### Imports: `/api/repos/:repo/imports` (writers)
+### Imports: `/api/repos/:owner/:repo/imports` (writers)
 
 A repository's history can arrive as an import: a git bundle (v2 or v3) or a pack of any size,
 uploaded in parts, then checked and applied like a push. The ref
@@ -192,7 +192,7 @@ Every tip a force push or a deletion replaces is kept for 90 days, hidden from g
 lists. Anyone who can push the branch can put it back, and an administrator of the repository can
 remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](archived-refs.md).
 
-### Branch protection (GitHub's shapes; under `/api/repos/:repo` and `/api/v3/repos/:owner/:name`)
+### Branch protection (GitHub's shapes; under `/api/v3/repos/:owner/:name`)
 
 - `GET|PUT|DELETE …/branches/{branch}/protection` (admins, or a token with `administration: write`, as on GitHub; maintain can't). `{branch}` may be
   a branch or a pattern (`release/*`, URL-encoded or not). GET returns the rule written for

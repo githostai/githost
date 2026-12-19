@@ -157,7 +157,7 @@ if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 ```
 
 `viewerCan(repo, action)` answers **repository-level** abilities. It reads `repo.permissions`
-(`{admin, maintain, push, triage, pull}`, sent by `/api/repos/:repo` and `/api/v3/repos/:o/:r`)
+(`{admin, maintain, push, triage, pull}`, sent by `/api/v3/repos/:o/:r`)
 and falls back to `repo.role` while a server doesn't send them. Actions and the permission each
 needs are the `NEEDS` map in `can.ts`; add an action there rather than testing a role in a page.
 `viewerCanPushRef` uses the ref's `viewerCanPush` (v3: `viewer_can_push`) and falls back to
@@ -184,19 +184,18 @@ The server still decides: hiding a control is a courtesy, never the check.
   any account by `orgPath(login)` when you don't know its kind: the repo header's owner and a
   bot's "Works with" do.
 - **Organizations**: `/<org>` (its repositories the viewer can read), `/orgs/<org>/people` (Members) and
-  `/orgs/<org>/teams` render on ProfileLayout with `orgTabs(org, member)`, fed by `lib/orgs.ts`
-  (`/api/v3/orgs/:org`, its members, owners via `role=admin`, and teams). Membership is private:
+  `/orgs/<org>/teams` render on ProfileLayout with `orgTabs(org, member)`, fed by
+  `lib/account/orgs.ts` (the organization, its members with their roles, and its teams). Membership is private:
   an outsider sees no Teams tab (and `/teams` is 404, as the API refuses them), and Members says
   "Members only". Members also see their own role and the base role. `/orgs` is "Your
-  organizations" (`/api/me/orgs`), in the avatar menu. `FEATURES.orgs` in `nav.ts` turns all of
+  organizations" (`myOrgs`), in the avatar menu. `FEATURES.orgs` in `nav.ts` turns all of
   this off: 404s and no links.
-- **Accounts by login** (`lib/users.ts`): `loadAccount` reads `/api/v3/users/:login` (type User,
-  Bot or Organization; a Bot's `agent_owner`) and `loadAccountRepos` its repositories, filtered
-  to the viewer. Behind `FEATURES.users`. API ids in lists are provisional: key by login, never id.
+- **Accounts by login** (`lib/account/profile.ts`): `personRead` and `agentProfile` read the account,
+  and `personRepos` its repositories, filtered to the viewer. Behind `FEATURES.users`. API ids in lists are provisional: key by login, never id.
 - **`layouts/SettingsLayout.astro`**: a side nav plus content. Repository settings
   (`repoSettingsNav`: General, Access, Branches at `/<owner>/<repo>/settings[/access\|/branches]`,
   `repoSettingsPath(repo, section?)`) and your settings (`userSettingsNav`: Profile, Tokens, Agents). `/settings` redirects to Profile.
-- **Your settings**: Profile edits your name and bio (`PATCH /api/v3/user`). Agents (`lib/agents.ts`)
+- **Your settings**: Profile edits your name and bio (`PATCH /api/v3/user`). Agents (`lib/account/agents.ts`)
   lists the agents you own; New agent (`?new=1`) creates one and goes to its tokens; Revoke… and
   Restore… go through Confirm (`level={2}` there: the page has no h2 above them). Revocation is
   sticky: a revoked agent's row says no token works and none can be made (the API answers 409)
@@ -208,8 +207,8 @@ The server still decides: hiding a control is a courtesy, never the check.
   the same for an agent you own (`/api/v3/users/:agent/tokens`); the API's refusal is a 404. `<SettingsLayout title repo={{ name, detail }}
   current="access">`. On phones the side nav becomes a scrolling row above the content.
 - **New repository** (`/new`, `newRepoPath(owner?)`, the "+" menu's first entry): owner (you,
-  or an organization you own, from `/api/v3/user/orgs`), name, private or public; `createRepo`
-  in `lib/users.ts` posts to `/user/repos` or `/orgs/:org/repos`, then 303 to the repository.
+  or an organization you own), name, private or public; `createRepository` in
+  `lib/account/new-repo.ts` makes it, then 303 to the repository.
   The API's 422 (a taken or invalid name) and 403 become a Flash on the form, with what was typed
   kept. Hidden from the administrator token, which owns nothing. No description field: the API
   takes none yet.
@@ -220,27 +219,30 @@ The server still decides: hiding a control is a courtesy, never the check.
   "Add users or agents" (`?add=1`: login, role, ref patterns), Change… (`?edit=<login>`) and
   Remove… (Confirm, `?confirm=remove&login=`); maintainers see it read-only. Teams granted the
   repository are listed; an owner of the repository's org adds and removes them.
-- **Members** (`/<owner>/<repo>/people`, `peoplePath(repo, after?)`; `lib/people.ts`): everyone who
-  holds a role on the repository, from every source (`/api/v3/repos/:o/:r/collaborators?affiliation=all`
-  with `sources`), users and agents mixed, on one sheet with a group a role, in GitHub's order:
-  Admin, Maintain, Write, Triage, Read (an empty group isn't drawn). Under each name, where its
+- **Members** (`/<owner>/<repo>/people`, `peoplePath(repo, after?, role?)`; `lib/people.ts`): everyone who
+  holds a role on the repository, from every source (the Tenant's `GET /reach/people/by-role`, one
+  call however many there are), on one sheet with a group a role, in GitHub's order: Admin,
+  Maintain, Write, Triage, Read (an empty group isn't drawn), and within a group people before
+  agents, each by login, so whoever holds the most power is the first thing a reader sees. Each
+  group shows its first 20 and a "Show more Admin" that pages that group alone
+  (`?role=admin&after=…`, 100 at a time, with "Everyone" back to the whole sheet). Under each name, where its
   role comes from ("via team geo", "as an owner of acme", "added directly, limited to agents/**")
   and the next source if any, its role spelled as the headings ("also Read as a member of acme").
   An organization's agent holds its grant's role; where the role it was added with would give it
   more, the row names both and which won ("added directly, limited to Read by its grant"), and a
   team of its with a higher role is named as not reaching it ("team geo's Write doesn't reach an
-  organization's agents"). A person's agent who is a member does get its teams' roles, so the line says
-  whose agents it means. A reader outside the owning org gets a trimmed list (the API's
-  `X-Githost-Members: trimmed`): no counts, and a line in the sheet's foot. Anyone who reads the repository sees it. No tab: the
-  code page's "Access" box (the repository's own grants, "Added directly to <repo>:") links it as "Everyone with access". A page of 100 by login, Next by the API's Link; group
-  counts only when everyone is on the one page.
+  organization's agents"). A person's agent who is a member does get its teams' roles, so the line
+  says whose agents it means. A reader outside the owning org gets a trimmed list (`trimmed` in the
+  answer): no counts, and a line in the sheet's foot. Anyone who reads the repository sees it. No
+  tab: the code page's "Access" box (the repository's own grants, "Added directly to <repo>:") links
+  it as "Everyone with access". Group counts only when every group is whole on the page.
 - **Organization settings** (`/orgs/<org>/settings`, `orgSettingsPath(org, q?)`; the org's
   Settings tab, shown by `orgTabs(org, viewerRole)` to owners only; anyone else gets a 404): the
   base role (PATCH `default_repository_permission`); Members: add a user or agent as member or
   owner, Make owner / Make member, Remove… through Confirm; teams: create, and `?team=<slug>` opens
   one team: add or remove members (Confirm), grant it a repository of the org with a role, delete
   it (Confirm). A repository's Access lists its teams and removes a grant. The writes are in
-  `lib/orgs.ts`; the API's refusals become Flashes. Fixed cost: the org, its members (two
+  `lib/account/org-settings.ts`; the API's refusals become Flashes. Fixed cost: the org, its members (two
   calls), its teams, and the open team's members.
 - **Visibility** (General's Danger zone): "Change visibility…" → Confirm → `PATCH {visibility}`.
   Not offered for acceptance repositories, which stay private. Name, description and default
@@ -586,16 +588,16 @@ issues. Its reading order is the design: the title and its state, with a "Next �
 happens next; then the conversation on a rail, each author's mark in the gutter; then the merge
 panel; then the viewer's own review. Each piece and why it is the way it is:
 
-| component                                          | what it is, and why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PullHeader`                                       | the 30px title (`--text-title`, sans, tight tracking), the state pill, and "Next · …". Size and position lead, not weight                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `Comment`, `EventRow`, `EventNote`, `ReviewThread` | the rail: comments are sheets with prose at 15/1.6; events are a quieter 14px line of the same document, not fine print. `EventNote` is a line drawn as an event that says what the timeline leaves out and links it. Reply has its icon and a gap, and darkens on hover                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Reactions`                                        | reaction counts as square bordered chips; the add control (a smiley) appears on its comment's hover or focus, and always where reactions exist, so it doesn't repeat down the page. Touch screens keep it shown                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `MergeBox`                                         | the second landing: a head tinted in the verdict's color with a 20px headline in the state's words ("Review required", "Ready to merge"), a subline saying what's needed, then each requirement as a two-line row on a `.disc`, with the checks folded in as the last row (`ChecksSummary row`). Its state icon also ends the rail                                                                                                                                                                                                                                                                                                                                           |
-| `ReviewForm`                                       | **Review**, the page's signature, below the merge panel: "Review on ‹sha›", then three equal answers, Approve, Request changes, Request a review (from someone else, in your place if yours was requested), each named by its effect, from the decisions API's `viewer` fields (the author gets "Request a review" with that answer only; a reader the reason, and that comments are still open). The sheet has a firmer edge and its head on `--bg-subtle`, so it reads as a different kind of surface, not a louder one. Keys A/R/K show on hover or focus. The act reads "Send", muted, until a choice is made, then names it in the primary: the one primary on the page |
-| `Composer`                                         | the comment box at the end. `quiet` makes Comment secondary when another act leads the view. Give it `here` (the issue or pull request) and it carries the reach line                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `Reach`                                            | the reach line under a comment box (Composer, the issue file's form): a row per agent the draft mentions, its state first, then when it will read the comment: after the step it's on, or woken. There's no choice to make, and it's the same whoever writes. It reads web's `GET /-/read/reach` once per completed mention; the words are `lib/reach.ts`                                                                                                                                                                                                                                                                                                                    |
-| `Sidebar`                                          | one sticky sheet beside the conversation: diffstat, reviewers, who's in the conversation (users and agents side by side, with their kind), then assignees, labels and milestone with Edit at the heading's right                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| component                                          | what it is, and why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PullHeader`                                       | the 30px title (`--text-title`, sans, tight tracking), the state pill, and "Next · …". Size and position lead, not weight                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Comment`, `EventRow`, `EventNote`, `ReviewThread` | the rail: comments are sheets with prose at 15/1.6; events are a quieter 14px line of the same document, not fine print. `EventNote` is a line drawn as an event that says what the timeline leaves out and links it. Reply has its icon and a gap, and darkens on hover                                                                                                                                                                                                                                                                                                                                                                                 |
+| `Reactions`                                        | reaction counts as square bordered chips; the add control (a smiley) appears on its comment's hover or focus, and always where reactions exist, so it doesn't repeat down the page. Touch screens keep it shown                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `MergeBox`                                         | the second landing: a head tinted in the verdict's color with a 20px headline in the state's words ("Review required", "Ready to merge"), a subline saying what's needed, then each requirement as a two-line row on a `.disc`, with the checks folded in as the last row (`ChecksSummary row`). Its state icon also ends the rail                                                                                                                                                                                                                                                                                                                       |
+| `ReviewForm`                                       | **Review**, the page's signature, below the merge panel: "Review on ‹sha›", then three equal answers, Approve, Request changes, Request a review (from someone else, in your place if yours was requested), each named by its effect, by the viewer's role (the author gets "Request a review" with that answer only; a reader the reason, and that comments are still open). The sheet has a firmer edge and its head on `--bg-subtle`, so it reads as a different kind of surface, not a louder one. Keys A/R/K show on hover or focus. The act reads "Send", muted, until a choice is made, then names it in the primary: the one primary on the page |
+| `Composer`                                         | the comment box at the end. `quiet` makes Comment secondary when another act leads the view. Give it `here` (the issue or pull request) and it carries the reach line                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `Reach`                                            | the reach line under a comment box (Composer, the issue file's form): a row per agent the draft mentions, its state first, then when it will read the comment: after the step it's on, or woken. There's no choice to make, and it's the same whoever writes. It reads web's `GET /-/read/reach` once per completed mention; the words are `lib/reach.ts`                                                                                                                                                                                                                                                                                                |
+| `Sidebar`                                          | one sticky sheet beside the conversation: diffstat, reviewers, who's in the conversation (users and agents side by side, with their kind), then assignees, labels and milestone with Edit at the heading's right                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 **StateLabel by kind.** The word defaults to the state (underscores become spaces); pass `label`
 to change it. A state a kind doesn't list falls back to the merge states (clean, fast-forward,
@@ -755,12 +757,18 @@ to its page list. Beyond what axe catches:
   a browser sends and shows the words on a page of their own, finding them by field name: a new text
   area's name goes in `PROSE`, or in `NOT_PROSE` if it doesn't hold someone's writing. That's the
   net, not the design: a page whose main job is one form redraws itself.
+- **Text typed and not sent stays in its box:** a comment, a line comment, a reply, an edit or a
+  review's note carries `data-keep="<its name on the page>"`, and the header's script
+  (`lib/box-keep.ts`) keeps it in the browser tab and fills it in again, after another line's number, a link or a
+  reload. Cancel carries `data-keep-cancel` and lets it go, and so do sending it and signing out.
 - **Two people may be editing it:** send what the form was based on in a hidden field, and have the
   write answer 409 if that has changed. Show both versions, with the new one as the form's base, so
   saving again replaces theirs on purpose. `lib/projects/project-settings.ts` (`RefusedSave`) does
   both, and so does `lib/edit-conflict.ts` for an issue's or pull request's title and description,
   comments, line comments and reviews: each field carries `<field>_was`, and the object that stores
-  the text compares it in its own transaction. The second read counts toward the page's ceiling in `tests/web/budget.ts`.
+  the text compares it in its own transaction. The page says who changed it and when, from the newest
+  kept version of what clashed, in the shared `OverlapNotice`. Those reads (the text, its version, the
+  person) count toward the page's ceiling in `tests/web/budget.ts`.
 - **Landmarks and names:** one `<main>`; each `<nav>` and `role="search"` has a unique
   `aria-label`; icon-only controls carry `aria-label` with the visible meaning; decorative icons
   are `aria-hidden`.
@@ -803,7 +811,8 @@ so and reaches the rest. What it does depends on what the list is to the page; t
   activity, Actions runs, notifications): `Pagination` under it, as GitHub's list pages, and a
   true count in its head (`Count`, or the tab's `Counter`). By number where the API pages by
   number (`page`, `last` from the Link header, the total from `x-total-count`); by cursor (Newer,
-  Older) where it pages by cursor or time. Two lists on one page page separately
+  Older) where it pages by cursor or time. The way back is at the left and the way on at the
+  right, even alone. Two lists on one page page separately
   (`members_page`, `teams_page`), and Change…, Remove… and posts keep where each was.
 - **A list inside a page** (a conversation's timeline, reviews and inline comments, a pull's
   commits, check runs, a run's jobs): the first page and the newest stay, and a `MoreRow` stands
