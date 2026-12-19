@@ -3552,6 +3552,7 @@ describe("push hooks on a push", () => {
       tree: GITHOST_TREE,
       bundle: REGISTER,
       hooks: [{ module: "register.ts", ...HOOK, work: false }],
+      permissions: null,
     });
     expect(stored.day.count).toBe(1);
   });
@@ -4127,6 +4128,7 @@ describe("a stopped agent's push", () => {
           registration: {
             tree: "f".repeat(40),
             bundle: "e".repeat(40),
+            permissions: null,
             hooks: [
               {
                 module: "register.ts",
