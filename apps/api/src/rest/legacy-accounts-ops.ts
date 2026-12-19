@@ -36,7 +36,8 @@
 //   grant}` rebuilds it no wider than it was, its creator by login and its grant to come empty until
 //   PUT /api/admin/accounts/:login/grant (B-22) sets it. Different from main: an agent is always
 //   `owner/name` (main also made the acceptance interface's unscoped ones, which POST
-//   /acceptance/agents makes now). Its first token is answered once, unless `token: false`.
+//   /acceptance/agents makes now). Its first token is answered once, unless `token: false` or
+//   the caller is the instance's restore (admin/instance-restore.ts), which never gets one.
 // - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
 //   accounts don't carry: made already retired, with no token, grant or budget, so the restored rows
 //   still say who acted (its Account's POST /agents/placeholders with S(api, admin)). 200 when it's
@@ -59,6 +60,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { adminAccess, siteAdmin } from "../admin/admin-ops.ts";
 import { ownSeal } from "../admin/instance-export.ts";
+import { isRestoreCaller } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { json } from "./rest-http.ts";
 import { WRITE_METER, callerOf, type RestCall } from "./rest-ops.ts";
@@ -434,7 +436,8 @@ async function postPrincipal(call: RestCall): Promise<Response> {
     displayName: fullName === "" ? null : fullName,
     creator: rebuild.creator,
     grant: rebuild.grant,
-    token: v["token"] !== false,
+    // Never a restore's, whatever it asks: a run makes accounts, and no credential.
+    token: v["token"] !== false && !isRestoreCaller(caller),
   };
   const made = await restoreOwnedAgent(
     {

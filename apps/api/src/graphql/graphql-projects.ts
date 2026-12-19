@@ -1708,12 +1708,6 @@ function listQuery(a: ProjectsArgs): ListArgs {
     throw unprocessable("Projects page forward here: use first and after.");
   const raw = given(a.after);
   const after = raw === undefined || raw === "" ? undefined : listAfter(raw);
-  if (after === "older")
-    throw unprocessable(
-      "`" +
-        String(raw) +
-        "` is a cursor from an older list of Projects: start again without `after`.",
-    );
   if (after === "invalid")
     throw unprocessable(
       "`" + String(raw) + "` does not appear to be a valid cursor.",

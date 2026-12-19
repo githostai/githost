@@ -228,6 +228,7 @@ export const WORKERS: readonly WorkerSpec[] = [
       "JobDomain",
       "ContainerDomain",
       "BackupDomain",
+      "RestoreDomain",
     ],
     // A scheduled backup names the commit it was taken on (backup-domain.ts).
     version: true,

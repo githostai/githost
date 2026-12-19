@@ -180,7 +180,11 @@ function host(stub: Stub, session: Session, logs: string[] = []): Host {
       sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),
     },
     env: { get: async () => undefined },
-    ui: { log: (t) => void logs.push(t), status: () => undefined },
+    ui: {
+      log: (t) => void logs.push(t),
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
+    },
   };
 }
 
@@ -1474,7 +1478,9 @@ void describe("the goal", () => {
       const session = new Session();
       const c = new Courier(port(host(s, session)));
       let looks = 0;
-      c.lookAgain = async () => void looks++;
+      c.lookAgain = async () => {
+        looks++;
+      };
       await c.begin();
       // The line alone: the goal is said, the delivery only acknowledged.
       s.setSession({
@@ -2654,7 +2660,11 @@ void describe("in Claude Code", () => {
         },
         env: { get: async () => "a-runner-started-this" },
         clock: { every: (_ms, fn) => void ticks.push(fn), sleep },
-        ui: { log: () => undefined, status: () => undefined },
+        ui: {
+          log: () => undefined,
+          invalidate: () => undefined,
+          resolve: () => ({ Text: "Text" }),
+        },
         store: memoryStore(),
       };
       /** Lets `ms` pass, a quarter second at a time, with the plugin's own loop running. */

@@ -1,11 +1,11 @@
 // The Inbox's timeline aspect's tables (migrations/timeline-out): the outbox of messages waiting to be
-// kept at their agents' homes, and of when the agent heard one, and timeline/send's mark.
+// kept at their agents' homes, and of when the agent heard one.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/timeline-out/0001-timeline-out.sql";
+import migration0002 from "../../../migrations/timeline-out/0002-one-key.sql";
 import type * as Timeline from "../../tenant/timeline/timeline.ts";
 import { isObject } from "../../tenant/tenant-parse.ts";
-import type { MarkSpec } from "../inbox-marks.ts";
 
 const timelineMigrations: readonly Migration[] = [
   {
@@ -14,10 +14,8 @@ const timelineMigrations: readonly Migration[] = [
     name: "timeline-out",
     sql: migration0001,
   },
+  { aspect: "timeline-out", version: 2, name: "one-key", sql: migration0002 },
 ];
-
-/** timeline/send's mark. */
-const SEND_MARK: MarkSpec = { table: "timeline_state", column: "send_at" };
 
 /** A row's body: a message to keep, or that the agent heard one. */
 type Out =
@@ -111,7 +109,7 @@ function recordedOf(v: unknown): Timeline.Recorded | undefined {
   };
 }
 
-/** The oldest waiting row's home, and up to `limit` of that home's rows, oldest first. */
+/** The oldest waiting row's home, and those of the `limit` oldest rows that are that home's, oldest first. */
 function selectBatch(
   sql: SqlStorage,
   limit: number,
@@ -122,22 +120,29 @@ function selectBatch(
     /** Undefined for a row that isn't one keep() or hear() wrote: deleted unsent. */
     readonly out: Out | undefined;
   }[];
+  /** Whether others may wait after these. */
+  readonly more: boolean;
 } | null {
-  const first = sql
-    .exec<{ readonly homeId: number }>(
-      "SELECT home_id AS homeId FROM timeline_out ORDER BY seq LIMIT 1",
-    )
-    .toArray()[0];
-  if (first === undefined) return null;
-  const rows = sql
-    .exec<{ readonly seq: number; readonly body: string }>(
-      "SELECT seq, body FROM timeline_out WHERE home_id = ? ORDER BY seq LIMIT ?",
-      first.homeId,
+  const oldest = sql
+    .exec<{
+      readonly seq: number;
+      readonly homeId: number;
+      readonly body: string;
+    }>(
+      "SELECT seq, home_id AS homeId, body FROM timeline_out WHERE seq > 0 ORDER BY seq LIMIT ?",
       limit,
     )
-    .toArray()
+    .toArray();
+  const first = oldest[0];
+  if (first === undefined) return null;
+  const rows = oldest
+    .filter((r) => r.homeId === first.homeId)
     .map((r) => ({ seq: r.seq, out: outOf(JSON.parse(r.body)) }));
-  return { homeId: first.homeId, rows };
+  return {
+    homeId: first.homeId,
+    rows,
+    more: oldest.length === limit || rows.length < oldest.length,
+  };
 }
 
 /** Rows the home has answered for. */
@@ -148,15 +153,5 @@ function deleteOut(sql: SqlStorage, seqs: readonly number[]): void {
   );
 }
 
-const anyOut = (sql: SqlStorage): boolean =>
-  sql.exec("SELECT 1 FROM timeline_out LIMIT 1").toArray().length > 0;
-
 export type { Out };
-export {
-  SEND_MARK,
-  anyOut,
-  deleteOut,
-  insertOut,
-  selectBatch,
-  timelineMigrations as migrations,
-};
+export { deleteOut, insertOut, selectBatch, timelineMigrations as migrations };

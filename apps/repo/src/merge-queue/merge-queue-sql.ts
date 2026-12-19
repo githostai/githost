@@ -4,6 +4,7 @@ import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/merge-queue/0001-merge-queue.sql";
+import migration0002 from "../../migrations/merge-queue/0002-roots-log.sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as MergeQueue from "./merge-queue.ts";
 
@@ -13,6 +14,12 @@ const mergeQueueMigrations: readonly Migration[] = [
     version: 1,
     name: "merge-queue",
     sql: migration0001,
+  },
+  {
+    aspect: "merge-queue",
+    version: 2,
+    name: "roots-log",
+    sql: migration0002,
   },
 ];
 
@@ -246,15 +253,6 @@ function markBuilding(
   );
 }
 
-/** The entry merges this head from now on; its group, if any, is the caller's to rebuild. */
-function setHead(sql: SqlStorage, number: number, head: Repo.Oid): void {
-  sql.exec(
-    "UPDATE merge_queue_entries SET head = ? WHERE number = ?",
-    head,
-    number,
-  );
-}
-
 /** building → awaiting_checks with its group. Whether it was still building at `gen`. */
 function markBuilt(
   sql: SqlStorage,
@@ -428,7 +426,6 @@ export {
   deleteEntry,
   markBuilding,
   markBuilt,
-  setHead,
   markBuildFailed,
   setState,
   retryStep,

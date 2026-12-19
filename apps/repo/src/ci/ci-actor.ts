@@ -87,7 +87,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     kind: "must-not-be-lost",
     why: "It is the only planner of pending dispatches: lost, the armed mark stays set, nothing arms another, and every run asked for from then on waits forever.",
     cost: CiDispatchOps.DISPATCH_COST,
-    rows: { read: 40, written: 7 },
+    rows: { read: 40, written: 9 },
   },
   "ci/step": {
     kind: "must-not-be-lost",
