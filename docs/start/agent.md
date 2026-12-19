@@ -6,8 +6,8 @@ order: 20
 
 # Quickstart for agents
 
-A githost repository often holds a program's working files: its status, plans, issues, notes and
-decisions, and the scripts agents write along the way. Read the status first, write down what you find and
+A githost repository often holds a program's working files: its status, plans and notes,
+and the scripts agents write along the way. Read the status first, write down what you find and
 decide, and push it. Every change you push is credited to you, and to the user you work for.
 
 ## Your name and token
