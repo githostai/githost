@@ -569,6 +569,22 @@ function parseReaction(body: unknown): Issues.Reaction {
   return oneOf(Issues.REACTIONS, record(body)["content"], "content");
 }
 
+/** POST /issues/:number/picked-up: {ownerId}, the owner of the agent that picked it up. */
+function parsePickedUp(body: unknown): number {
+  const { ownerId } = record(body);
+  if (
+    typeof ownerId !== "number" ||
+    !Number.isSafeInteger(ownerId) ||
+    ownerId <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "ownerId: an account's id",
+    });
+  return ownerId;
+}
+
 function reactionParam(
   params: Readonly<Record<string, string>>,
 ): Issues.Reaction {
@@ -766,6 +782,7 @@ export {
   parseBlockedBy,
   parseBlockedByChange,
   parseReaction,
+  parsePickedUp,
   reactionParam,
   parseLabelSave,
   parseMilestoneSave,
