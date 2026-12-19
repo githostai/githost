@@ -57,6 +57,8 @@ import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as PlaceDomain from "../place/place-domain.ts";
+import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
@@ -109,6 +111,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...NoticeSql.migrations,
   ...ClaudeSql.migrations,
   ...CapsSql.migrations,
+  ...PlaceSql.migrations,
 ];
 
 /**
@@ -127,6 +130,8 @@ const OWN_PRESS = {
     "Adding a computer takes you, signed in to githost: do it at Settings → Runners.",
   allow:
     "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
+  place:
+    "Choosing where an agent runs takes you, signed in to githost: do it on the agent's page.",
 } as const;
 
 const notFound = (): HttpError =>
@@ -441,6 +446,11 @@ class AccountDomain extends DurableObject<Env> {
           params["accountId"] ?? "",
           "removed",
         );
+      case "GET /places/:agentId":
+        return await PlaceDomain.get(access, params["agentId"] ?? "");
+      case "PUT /places/:agentId":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
+        return await PlaceDomain.put(access, params["agentId"] ?? "", request);
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":

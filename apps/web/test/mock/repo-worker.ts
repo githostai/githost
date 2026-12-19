@@ -80,6 +80,11 @@ export async function seedDirectory(mf: Miniflare): Promise<void> {
     db.prepare(
       "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc) VALUES (1099511627778, 1, 'scout', 'scout'), (1099511627790, 1, 'lookout', 'lookout'), (1099511627791, 1, 'courier', 'courier'), (1099511627792, 1, 'triage', 'triage')",
     ),
+    // grace made triage, and triage courier: revoking her stops both (agentsBelow).
+    db.prepare("UPDATE agents SET maker_id = 102 WHERE id = 1099511627792"),
+    db.prepare(
+      "UPDATE agents SET maker_id = 1099511627792 WHERE id = 1099511627791",
+    ),
     // hopper's private diary (9), which ada can't see: its Repo object refuses her; ada's notes (10).
     db.prepare(
       "INSERT OR IGNORE INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (7, 1, 'atlas', 'atlas', 1, 'ready', 1), (8, 1, 'empty-repo', 'empty-repo', 1, 'ready', 1), (9, 103, 'diary', 'diary', 1, 'ready', 1), (10, 101, 'notes', 'notes', 1, 'ready', 1), (13, 1, 'legacy', 'legacy', 1, 'ready', 1), (14, 102, 'notes', 'notes', 1, 'ready', 1)",

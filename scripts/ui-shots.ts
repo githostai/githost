@@ -461,10 +461,9 @@ const README_SHOTS: {
     thumb: true,
     clip: { x: 92, y: 200, w: 930, h: 556 },
   },
-  // The board's head and its columns' tops, at 1280: the page's full width, where every column
-  // (the states, the unlisted one, and done folded) shows whole.
+  // A Project's board: its head and its columns' tops, at 1280, the page's full width.
   {
-    id: "board",
+    id: "project-board",
     width: 1280,
     to: "board",
     thumb: true,
