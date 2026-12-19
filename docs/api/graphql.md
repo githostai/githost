@@ -18,14 +18,14 @@ GitHub's GraphQL API, the subset `gh` sends (pinned gh 2.107.0: repo view/clone/
 
 **Limits, checked from the query alone before any call.** An over-limit query gets only `errors` and makes no subrequest:
 
-| Limit                                                                                                                                       | Value                                                                  | Error `type`                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------- |
-| `first` or `last` on a connection whose `nodes` or `edges` are selected                                                                     | required, 1–100                                                        | `MISSING_PAGINATION_BOUNDARIES`, `EXCESSIVE_PAGINATION` |
-| Nodes: each connection's `first`/`last` times its parents' (`first: 0` asks a count alone, with no nodes below it)                          | ≤ 500,000, GitHub's own                                                | `MAX_NODE_LIMIT_EXCEEDED`                               |
-| Depth (introspection exempt)                                                                                                                | ≤ 14                                                                   | `MAX_DEPTH_EXCEEDED`                                    |
-| Repositories per request, counting every node id in the arguments however long the list                                                     | ≤ 3                                                                    | `RESOURCE_LIMITS_EXCEEDED`                              |
-| Worst-case subrequests: authorize (1 + 2 per repository) plus each route the query can reach, at that route's audited ceiling               | ≤ 10 (the program holds every route to 10 of the 16-subrequest budget) | `RESOURCE_LIMITS_EXCEEDED`                              |
-| A field that needs its own route call (comments, reviews, a pull request's merge state, status checks) under a list of more than one object | refused                                                                | `RESOURCE_LIMITS_EXCEEDED`                              |
+| Limit                                                                                                                                       | Value                   | Error `type`                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------- |
+| `first` or `last` on a connection whose `nodes` or `edges` are selected                                                                     | required, 1–100         | `MISSING_PAGINATION_BOUNDARIES`, `EXCESSIVE_PAGINATION` |
+| Nodes: each connection's `first`/`last` times its parents' (`first: 0` asks a count alone, with no nodes below it)                          | ≤ 500,000, GitHub's own | `MAX_NODE_LIMIT_EXCEEDED`                               |
+| Depth (introspection exempt)                                                                                                                | ≤ 14                    | `MAX_DEPTH_EXCEEDED`                                    |
+| Repositories per request, counting every node id in the arguments however long the list                                                     | ≤ 3                     | `RESOURCE_LIMITS_EXCEEDED`                              |
+| Worst-case subrequests: the caller's (3), opening the repositories (1, and 1 for each), and each read the query can reach                   | ≤ 20                    | `RESOURCE_LIMITS_EXCEEDED`                              |
+| A field that needs its own route call (comments, reviews, a pull request's merge state, status checks) under a list of more than one object | refused                 | `RESOURCE_LIMITS_EXCEEDED`                              |
 
 So a request's subrequests can't grow with the data. A list is one REST page, whatever the page holds. Per-item detail is asked about one object at a time, as gh does (`pr view`, `issue view`). Every answer carries `x-githost-graphql-plan`, the plan's worst case. githost's tests hold every operation gh sends to its ceiling. gh's heaviest operations, `pr view` and `pr checks`, plan 10: authorize 3 and the pull request's view 7 (below), which carries its comments, its head commit's checks and its base's required contexts.
 
@@ -52,8 +52,11 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 
 **Also served:** `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;
-`assignedActors` on issues and pull requests; `Issue.parent`, `subIssues` and `subIssuesSummary`,
-from one read of the issue's parent and sub-issues (their number, title and state; more of one loads it);
+`assignedActors` on issues and pull requests; `Issue.parent`, `subIssues`, `subIssuesSummary`, `blockedBy` and
+`blocking`, from one read of the issue's links (each issue's number, title and state; more of one loads it). Those in
+other repositories are read there as the caller, together for the whole request: at most 4 other repositories in
+at most 9 calls, which a query with any of these fields plans for. One the caller can't open, or past those, is left out of `nodes`;
+`blockedBy` and `blocking` still count it in `totalCount`, and `subIssues` doesn't;
 `Issue.issueType` with the issue, and `issueTypeId` on `createIssue` and `updateIssue`, and
 `updateIssueIssueType` (an `IssueType` id names its organization and the type there, so another
 owner's is NOT_FOUND); and `updateIssue`, `updateIssueComment`,

@@ -445,6 +445,41 @@ describe("REST v3 issues: the rest of GitHub's surface (A-417)", () => {
     ).toEqual([2]);
   });
 
+  it("leaves out every event of a page the caller can't see, with the next page after it", async () => {
+    const auth = (w: ReturnType<typeof fakeWorld>) =>
+      "Bearer " + w.accounts.person.token;
+    const hidden = {
+      eventId: 20,
+      actor: { accountId: 101, ownerId: null },
+      at: 1,
+      source: null,
+      data: { event: "sub_issue_added", issue: 5, repoId: 777 },
+    };
+    for (const of of ["events", "timeline"]) {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path.startsWith("/issues/1/" + of)
+            ? {
+                status: 200,
+                body: {
+                  items:
+                    of === "events"
+                      ? [hidden]
+                      : [{ kind: "event", event: hidden }],
+                  next: "1.20",
+                },
+              }
+            : undefined,
+      });
+      const r = await call(w, "GET", PIN + "/issues/1/" + of, {
+        auth: auth(w),
+      });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual([]);
+      expect(r.headers.get("link")).toContain('rel="next"');
+    }
+  });
+
   it("answers an issue's events and timeline as GitHub's: a comment is `commented` with its author as actor", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;

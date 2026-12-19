@@ -12,6 +12,7 @@ import type * as Ci from "@githost/repo/ci";
 import type * as Issues from "@githost/repo/issues";
 import type * as Projects from "@githost/repo/projects";
 import type * as Pulls from "@githost/repo/pulls";
+import type * as Reads from "@githost/repo/reads";
 import type * as Repo from "@githost/repo/repo";
 import catalog from "../../../tests/gh/catalog.json";
 import { COLLAB_FIXTURES } from "../../repo/test/fixtures/collab.ts";
@@ -2740,15 +2741,13 @@ describe("links to issues in other repositories", () => {
     expect(linkCalls(w).entries).toEqual([]);
   });
 
-  it("reads 100 sub-issues in one list, and three levels of links within the request's calls, in at most 4 other repositories", async () => {
+  it("reads 100 links into a repository in one list, and three levels of links within the request's calls, in at most 4 other repositories", async () => {
     const up = (repoId: number, number: number) => ({ repoId, number });
     const w = linkWorld(
       {
         "501#1": {
           parentElsewhere: up(601, 9),
-          subIssueOrder: Array.from({ length: 100 }, (_, i) =>
-            up(601, 100 + i),
-          ),
+          subIssueOrder: Array.from({ length: 99 }, (_, i) => up(601, 100 + i)),
           away: { blockedBy: [at(603, 1, 1)], blocking: [at(601, 2, 1)] },
         },
         "601#9": {
@@ -2768,7 +2767,7 @@ describe("links to issues in other repositories", () => {
         },
       },
       Object.fromEntries(
-        Array.from({ length: 100 }, (_, i) => [
+        Array.from({ length: 99 }, (_, i) => [
           "601#" + String(100 + i),
           up(PIN.id, 1),
         ]),
@@ -2789,7 +2788,7 @@ describe("links to issues in other repositories", () => {
     const { data, errors } = answerOf(r);
     expect(errors).toEqual([]);
     const issue = fieldOf(fieldOf(data, "repository"), "issue");
-    expect(fieldOf(fieldOf(issue, "subIssues"), "totalCount")).toBe(100);
+    expect(fieldOf(fieldOf(issue, "subIssues"), "totalCount")).toBe(99);
     const parent = fieldOf(issue, "parent");
     expect(fieldOf(parent, "title")).toBe("601#9");
     // A link back to the repository the request opened is read there, not counted as another.

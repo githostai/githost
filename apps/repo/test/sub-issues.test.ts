@@ -156,7 +156,9 @@ describe("sub-issues", () => {
         state: "open",
         stateReason: null,
       },
+      parentElsewhere: null,
       subIssues: [],
+      subIssueOrder: [],
       blockedBy: [],
       blocking: [],
       away: { blockedBy: [], blocking: [] },
@@ -367,7 +369,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
         T0 + 1,
       );
       const keys1 = IssuesSql.selectSubKeys(access.context.sql, p);
-      // GraphQL's subIssues and subIssuesSummary count the family read: this repository's own only.
+      // GraphQL's subIssuesSummary counts the family's own; its subIssues reads the rest by their keys.
       const family = IssuesSql.selectFamily(access.context.sql, me, p);
       IssuesSubs.moveSubIssue(
         access,
@@ -483,6 +485,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
     // a count that did would tell a public parent's readers a private issue exists, and whether it's closed.
     expect(out.again.subIssues).toEqual({ total: 1, completed: 0 });
     expect(out.family.subIssues.map((h) => h.number)).toEqual([out.a]);
+    expect(out.family.subIssueOrder).toEqual(out.keys1);
     expect(out.tooDeep).toMatch(/at most 8 levels/);
     expect(out.byReader).toBe(403);
     expect(out.took).toEqual({ below: 1 });

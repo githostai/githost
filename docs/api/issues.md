@@ -341,13 +341,14 @@ and GraphQL shapes: `GET …/issues/:n/sub_issues` (in their order), `POST …/s
 …/sub_issues/priority {sub_issue_id, after_id | before_id}` and `GET …/issues/:n/parent`, each
 write answering the parent; an issue carries `sub_issues_summary` (total, completed, percent) and
 `parent_issue_url`, and GraphQL's `Issue.parent`, `subIssues` and `subIssuesSummary` answer from
-one read; its `addSubIssue` (by id or URL), `removeSubIssue` and `reprioritizeSubIssue` mutations write
+one read, and one more each for other repositories; its `addSubIssue` (by id or URL), `removeSubIssue` and `reprioritizeSubIssue` mutations write
 them. GitHub names a sub-issue by its `id`, and so does
 githost ("Ids", below), so its number is refused there. GitHub's rules hold: at
 most 100 sub-issues under a parent, 8 levels deep, one parent each (`replace_parent` moves one), no
-loop, and never a pull request. Writing them takes triage. A sub-issue is in the same repository as
-its parent so far; GitHub also allows one in another repository of the same owner. An issue file's parent is its front
-matter's, as above, and it is no sub-issue.
+loop, and never a pull request. Writing them takes triage, on both ends. A sub-issue can be in another
+repository of its parent's owner, as on GitHub. Each repository keeps its own end, and the link is there while both agree.
+Whoever can't open the other repository isn't shown the link: the sub-issue is left out of the list, the parent is
+none, and `sub_issues_summary` counts only those in the parent's own repository.
 
 **Ids.** An issue's or pull request's `id` is one number across githost, as on GitHub, in REST, webhooks
 and a workflow's event: its repository's id times 4,194,304, plus its `number`. Treat it as opaque, and
@@ -365,8 +366,15 @@ blocked while `blocked_by` is above 0. Closing the blocker unblocks it and the l
 `removeBlockedBy` mutations. Writing them takes triage. An issue is blocked by at most 50 and blocks
 at most 50, never itself, and never in a loop: a link that would make one is refused with 422, saying
 which issues (it looks through up to 200 linked issues). A pull request and an issue file have none.
-`issue_id` is the issue's `id`,
-as for sub-issues. A dependency on another repository's issue, which GitHub has, is missing so far.
+`issue_id` is the issue's `id`, as for sub-issues, and it can be in another repository: of the same owner, or
+another owner's public one. The counts include it for everyone, since "blocked" is one fact; the lists show the issue itself only
+to whoever can open it.
+
+**Links in another repository, as read.** A list, a page of events or a GraphQL request reads at most 4 other
+repositories, as the caller. A sub-issue or blocker past those is left out of that answer. The issue's events and timeline
+leave out a link to an issue the caller can't open, so a page can be shorter than you asked for, even empty, with more
+after it: follow `Link: rel="next"`. A null `blocking_issue` or `blocked_issue` there means its repository wasn't
+looked up, being past the 4.
 
 **Issue types.** An organization's issue types are GitHub's: `GET /orgs/{org}/issue-types`
 (anyone it answers, since a public repository's issues show theirs), and for its owners `POST`,

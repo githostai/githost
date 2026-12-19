@@ -706,66 +706,77 @@ class GraphqlData {
   private async readLinks(
     links: readonly GraphqlLink[],
   ): Promise<readonly (GraphqlLinked | null)[]> {
-    const fresh: number[] = [];
-    for (const { to } of links) {
-      if (this.reached.has(to.repoId) || this.othersAsked.has(to.repoId))
-        continue;
-      // Its entry and its name (once for them all), and a read there.
-      if (this.othersAsked.size === MAX_OTHER_REPOS || this.linkCalls < 3)
-        break;
-      this.othersAsked.add(to.repoId);
-      fresh.push(to.repoId);
-    }
-    if (fresh.length > 0) this.linkCalls -= 2;
-    const may = (repoId: number): boolean =>
-      this.reached.has(repoId) || fresh.includes(repoId);
-    const calls: (() => Promise<void>)[] = [];
-    const call = (read: () => Promise<void>): void => {
-      if (this.linkCalls === 0) return;
-      this.linkCalls -= 1;
-      calls.push(read);
-    };
     const { collab } = this.deps;
     const keyOf = (l: Pick<GraphqlLink, "to" | "parentOf">): string =>
       JSON.stringify([l.to.repoId, l.to.number, l.parentOf]);
     const found = new Map<string, Issues.Val>();
+    // What to read, parents first: each is one issue, and the way up.
+    const reads: {
+      readonly repoId: number;
+      readonly read: () => Promise<void>;
+    }[] = [];
     const numbers = new Map<number, number[]>();
-    for (const { to, parentOf } of links) {
-      if (!may(to.repoId)) continue;
+    for (const { to, parentOf } of links)
       if (parentOf === null)
         numbers.set(to.repoId, [...(numbers.get(to.repoId) ?? []), to.number]);
       else
-        call(async () => {
-          const parent = await readable(
-            IssuesClient.subIssueOf(collab, to.repoId, to.number, parentOf),
-          );
-          if (parent !== undefined) found.set(keyOf({ to, parentOf }), parent);
+        reads.push({
+          repoId: to.repoId,
+          read: async () => {
+            const parent = await readable(
+              IssuesClient.subIssueOf(collab, to.repoId, to.number, parentOf),
+            );
+            if (parent !== undefined)
+              found.set(keyOf({ to, parentOf }), parent);
+          },
         });
-    }
     for (const [repoId, all] of numbers)
       for (let i = 0; i < all.length; i += 100) {
         const some = all.slice(i, i + 100);
-        call(async () => {
-          const list = await readable(
-            IssuesClient.list(collab, repoId, {
-              numbers: some,
-              state: "all",
-              limit: some.length,
-            }),
-          );
-          for (const issue of list?.items ?? [])
-            found.set(
-              keyOf({ to: { repoId, number: issue.number }, parentOf: null }),
-              issue,
+        reads.push({
+          repoId,
+          read: async () => {
+            const list = await readable(
+              IssuesClient.list(collab, repoId, {
+                numbers: some,
+                state: "all",
+                limit: some.length,
+              }),
             );
+            for (const issue of list?.items ?? [])
+              found.set(
+                keyOf({ to: { repoId, number: issue.number }, parentOf: null }),
+                issue,
+              );
+          },
         });
       }
+    // Those the request still has calls and repositories for. The first new repository brings two
+    // calls for all of this batch's: their entries and their names.
+    const fresh: number[] = [];
+    const within = reads.filter(({ repoId }) => {
+      const known = this.reached.has(repoId) || fresh.includes(repoId);
+      const cost = known || fresh.length > 0 ? 1 : 3;
+      if (cost > this.linkCalls) return false;
+      if (!known) {
+        // (One asked for before and not reached is one the caller can't open.)
+        if (
+          this.othersAsked.has(repoId) ||
+          this.othersAsked.size === MAX_OTHER_REPOS
+        )
+          return false;
+        this.othersAsked.add(repoId);
+        fresh.push(repoId);
+      }
+      this.linkCalls -= cost;
+      return true;
+    });
     const [entries, names] = await Promise.all([
       fresh.length === 0
         ? undefined
         : readReadable(this.deps.reads, { names: [], ids: fresh }),
       namesOf(this.deps, fresh, []),
-      ...calls.map((read) => read()),
+      ...within.map((r) => r.read()),
     ]);
     for (const { repo } of entries?.found ?? []) {
       const dir = names.repos.get(repo.repoId);
