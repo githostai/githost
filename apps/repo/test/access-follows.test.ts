@@ -309,6 +309,17 @@ describe("an organization's agent's grant, replaced", () => {
       expect(await role(MAKER, repoId)).toBe("write");
   });
 
+  it("raised where it has every one, gives no more than the agent above has on each", async () => {
+    await made(MAKER, grantOf("all"));
+    await give(MAKER, R1, "read");
+    await made(CHILD, grantOf("all", "read"));
+    expect(await role(CHILD, R1)).toBe("read");
+    await granted(CHILD, grantOf("all"));
+    await drain();
+    expect(await role(CHILD, R1)).toBe("read");
+    expect(await role(CHILD, R2)).toBe("write");
+  });
+
   it("narrowed while it's stopped, takes the rest away", async () => {
     await made(MAKER, grantOf([R1, R2]));
     const stop = { at: 1, by: "mona" };

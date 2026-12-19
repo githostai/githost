@@ -716,7 +716,7 @@ function regranted(
     const held =
       repoId === null
         ? ReachSql.heldAll(sql, maker)
-        : ReachSql.rankOn(sql, repoId, maker, { public: false, direct: true });
+        : ReachSql.rankOn(sql, repoId, maker, HELD);
     return roleAt(Math.min(most, held));
   };
   /** A row's role under the new grant: it moves with the grant while it has the role the old one gave. */
@@ -736,6 +736,13 @@ function regranted(
     const raised = given(repoId, cap);
     return ReachSql.rankOf(raised) > rank ? raised : held;
   };
+  /** Its maker's exceptions to "all of" at `role`, every one at once, before it has that itself. */
+  const exceptions = (role: Reach.Role): void => {
+    if (maker !== undefined && isAgentId(maker))
+      while (
+        keepExceptions(context, accountId, maker, role, path, now) === COPY_PAGE
+      );
+  };
   const names = namedBy(is);
   // One that came to no role at all (none, where the base role is none) had named nothing.
   const namedWas = !known ? null : capWas === 0 ? [] : namedBy(was);
@@ -746,11 +753,7 @@ function regranted(
       names === null || all === undefined
         ? []
         : names.flatMap((repoId) => {
-            const rank = ReachSql.rankOn(sql, repoId, accountId, {
-              public: false,
-              direct: true,
-            });
-            const held = roleAt(rank);
+            const held = roleAt(ReachSql.rankOn(sql, repoId, accountId, HELD));
             const role = held === null ? null : follows(held, repoId);
             return role === null ? [] : [{ repoId, role }];
           });
@@ -767,6 +770,7 @@ function regranted(
         AccessSetSql.deleteAgentAll(sql, accountId);
         withdrawBelow(context, 0, path, null, now);
       } else if (role !== null && role !== held) {
+        if (ReachSql.rankOf(role) > ReachSql.rankOf(held)) exceptions(role);
         AccessSetSql.putAgentAll(
           sql,
           accountId,
@@ -781,12 +785,7 @@ function regranted(
     } else if (known && namedWas !== null) {
       const role = given(null, cap);
       if (role !== null) {
-        // Its maker's exceptions come with "all of", every one at once.
-        if (maker !== undefined && isAgentId(maker))
-          while (
-            keepExceptions(context, accountId, maker, role, path, now) ===
-            COPY_PAGE
-          );
+        exceptions(role);
         AccessSetSql.putAgentAll(
           sql,
           accountId,
@@ -797,7 +796,15 @@ function regranted(
         );
       }
     }
-    const rows = ReachSql.heldRows(sql, accountId, 0, Number.MAX_SAFE_INTEGER);
+    const rows = ReachSql.heldRows(
+      sql,
+      accountId,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ).map((repoId) => ({
+      repoId,
+      rank: ReachSql.rankOn(sql, repoId, accountId, HELD),
+    }));
     for (const { repoId, rank } of rows) {
       const held = roleAt(rank);
       const allowed = names === null || names.includes(repoId);
