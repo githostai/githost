@@ -25,7 +25,7 @@ export interface HeaderFacts extends Pick<
   readonly retired: object | null;
   readonly sessions: Pick<
     ProfileSessions,
-    "sessions" | "compact" | "live" | "budget"
+    "sessions" | "compact" | "live" | "budget" | "yourLogin"
   > | null;
 }
 
