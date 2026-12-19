@@ -232,7 +232,8 @@ async function listRepos(
 ): Promise<Directory.ListReposAnswer> {
   const count =
     q.ownerId === null ? null : repoCount(context, reader, q.ownerId);
-  // A Tenant's repositories are all its own account's: an agent it made owns none.
+  // A Tenant's repositories are all its own account's: an agent it made owns none. If one ever could,
+  // this would list nothing for it, with no error: list by owner again then, with an index for it.
   if (q.ownerId !== null && q.ownerId !== context.entity.tenantId)
     return { repos: [], next: null, count };
   const direction = q.direction ?? DEFAULT_DIRECTION[q.sort];
