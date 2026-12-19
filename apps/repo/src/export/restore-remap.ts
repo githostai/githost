@@ -16,6 +16,13 @@ import type { IdKind } from "./export.ts";
 /** What no account's id is: who a login the target doesn't have becomes (rendered "ghost"). */
 const GHOST_ID = 0;
 
+/**
+ * Added to the id of a repository that isn't here: past every id the directory gives (its tables
+ * check it), so it names none, now or later. Always added, so two ids never become one, even for a
+ * backup of an instance that was itself restored.
+ */
+const ELSEWHERE = 2 ** 40;
+
 /** How a restore reads ids: the people map, and the exported repository's id and the target's. */
 interface Remap {
   readonly account: (id: number) => number;
@@ -224,4 +231,4 @@ function remapRow(
 }
 
 export type { Remap, Shape };
-export { GHOST_ID, JSON_SHAPES, remapRow };
+export { ELSEWHERE, GHOST_ID, JSON_SHAPES, remapRow };

@@ -26,6 +26,7 @@ import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
+import type * as StatusBackup from "./status/status-backup.ts";
 import type * as StatusLinks from "./status/status-links.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
@@ -1130,8 +1131,36 @@ async function removeTenantStatusFrom(
     "DELETE",
     "/statuses/" +
       seg(id) +
-      query({ repoId: from.repoId, by: from.by, at: from.at }),
+      query({
+        repoId: from.repoId,
+        by: from.by,
+        at: from.at,
+        agentId: from.said?.agentId ?? null,
+        saidAt: from.said?.at ?? null,
+      }),
   );
+}
+
+/** `GET /statuses/backup` (api `admin`): a page of every status at this home, whole. */
+async function backupTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  after: number,
+): Promise<StatusBackup.SavedPage> {
+  return (
+    await callTenant(access, ref, "GET", "/statuses/backup" + query({ after }))
+  ).json<StatusBackup.SavedPage>();
+}
+
+/** `POST /statuses/backup` (api `admin`): a page of a backup's put back here. */
+async function restoreTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: unknown,
+): Promise<{ readonly restored: number }> {
+  return (
+    await callTenant(access, ref, "POST", "/statuses/backup", body)
+  ).json<{ restored: number }>();
 }
 
 /** `POST /statuses/links` (repo `status`): a repository's issue files in these, as their issues. */
@@ -2023,6 +2052,8 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  backupTenantStatuses as backupStatuses,
+  restoreTenantStatuses as restoreStatuses,
   linkTenantStatuses as linkStatuses,
   removeTenantStatus as removeStatus,
   removeTenantStatusFrom as removeStatusFrom,

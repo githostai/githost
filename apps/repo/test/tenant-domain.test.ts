@@ -25,7 +25,7 @@ import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { addAccount, applyDirectory } from "./directory.ts";
+import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
 import * as SaidSql from "../src/said/said-sql.ts";
@@ -7638,6 +7638,168 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(refused.status, who + " " + path).toBe(404);
       await refused.text();
     }
+  });
+
+  it("gives a backup every status whole, and takes them back under their numbers, by name", async () => {
+    const scout = AGENT_IDS + 7 * BLOCK_SIZE + 3;
+    const home = tenantName("person");
+    await addRepo(env.directory, {
+      ownerId: A.person,
+      owner: "mona",
+      repoId: REPOS.personRepo,
+      name: "kiosk",
+    });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, ?, 'scout', 'scout', 1)",
+      )
+      .bind(scout, A.person)
+      .run();
+    await deliver(home, { kind: "account", id: scout }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: scout,
+        login: "mona/scout",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "scout",
+      },
+    ]);
+    const kiosk = { repoId: 9, name: "mona/kiosk" };
+    const gone = { repoId: 12, name: null };
+    const plain = {
+      by: "mona/scout",
+      creator: "mona",
+      session: null,
+      issue: null,
+      copies: [],
+      removed: null,
+      emoji: null,
+      expiresAt: null,
+      limited: false,
+      clearedAt: null,
+      scope: null,
+    };
+    const statuses = [
+      {
+        ...plain,
+        id: 3,
+        at: 30,
+        session: "s1",
+        text: "On the kiosk",
+        issue: { repository: kiosk, repo: "mona/old", number: 4, path: null },
+        copies: [gone],
+      },
+      {
+        ...plain,
+        id: 4,
+        at: 40,
+        text: "",
+        issue: { repository: gone, repo: "x/y", number: null, path: "a.md" },
+        copies: [kiosk],
+        removed: { by: "mona", at: 41 },
+      },
+      { ...plain, id: 8, at: 80, by: "acme/nobody", text: "Not here" },
+      {
+        ...plain,
+        id: 9,
+        at: 90,
+        by: "mona",
+        creator: null,
+        text: "Away",
+        emoji: ":palm_tree:",
+        expiresAt: 900,
+        limited: true,
+        clearedAt: 95,
+        scope: { kind: "org", org: "nowhere" },
+      },
+      { ...plain, id: 12, at: 120, text: "Testing the pump" },
+    ];
+    const put = (list: unknown) =>
+      call(home, "POST", "/statuses/backup", ADMIN, { statuses: list });
+    const restored = async (list: unknown): Promise<unknown> => {
+      const res = await put(list);
+      return [res.status, await res.json()];
+    };
+    expect(await restored(statuses.slice(0, 2))).toEqual([
+      200,
+      { restored: 2 },
+    ]);
+    // A page whose answer was lost, sent again with what follows: nothing twice.
+    expect(await restored(statuses)).toEqual([200, { restored: 3 }]);
+    expect(await restored(statuses)).toEqual([200, { restored: 0 }]);
+
+    const here = { repoId: REPOS.personRepo, name: "mona/kiosk" };
+    const elsewhere = { repoId: 2 ** 40 + 12, name: null };
+    expect(await ok(home, "GET", "/statuses/backup?after=0", ADMIN)).toEqual({
+      statuses: [
+        {
+          ...statuses[0],
+          issue: { ...statuses[0]?.issue, repository: here },
+          copies: [],
+        },
+        {
+          ...statuses[1],
+          issue: { ...statuses[1]?.issue, repository: elsewhere },
+          copies: [here],
+        },
+        { ...statuses[2], by: null },
+        { ...statuses[3], scope: { kind: "org", org: null } },
+        statuses[4],
+      ],
+      next: null,
+    });
+    expect(
+      await ok(home, "GET", "/statuses/backup?after=9", ADMIN),
+    ).toMatchObject({ statuses: [{ id: 12 }], next: null });
+
+    // Its owner's lists show where it stands now, and what's said next comes after.
+    expect(
+      JSON.stringify(
+        field(
+          await ok(home, "GET", "/agents/listing?sort=status", as("person")),
+          "agents",
+        ),
+      ),
+    ).toContain('"status":{"id":12,"text":"Testing the pump"');
+    expect(
+      await ok(home, "POST", "/statuses", as("agent"), {
+        text: "Here first",
+        issue: null,
+      }),
+    ).toMatchObject({ id: 13 });
+
+    // An owner with newer statuses of its own keeps them: the page is refused whole.
+    const late = await put([{ ...plain, id: 5, at: 50, text: "Late" }]);
+    expect(late.status).toBe(409);
+    await late.text();
+    // What a copy that came back with a restore names is found by who said it and when.
+    const removal = "?repoId=" + String(REPOS.personRepo) + "&by=102&at=99";
+    await ok(
+      home,
+      "DELETE",
+      "/statuses/" +
+        String(2 ** 40 + 1) +
+        removal +
+        "&agentId=" +
+        String(scout) +
+        "&saidAt=30",
+      repoSvc("status"),
+    );
+    expect(await ok(home, "GET", "/statuses/3", as("person"))).toMatchObject({
+      text: "",
+      removed: { by: 102, at: 99 },
+    });
+    for (const who of [as("person"), repoSvc("status")]) {
+      const refused = await call(home, "GET", "/statuses/backup", who);
+      expect(refused.status).toBe(401);
+      await refused.text();
+    }
+    const odd = await put([{ ...plain, id: 20, at: 1 }]);
+    expect(odd.status).toBe(422);
+    await odd.text();
   });
 
   it("names a repository's issues by number once its issue files are issues, in the statuses it has", async () => {

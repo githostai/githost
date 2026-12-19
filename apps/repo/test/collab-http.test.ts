@@ -185,7 +185,8 @@ function fakes(
         linkStatuses: async () => [],
         removeStatus: async (homeId, statusId, from) => {
           calls.push(
-            `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}`,
+            `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}` +
+              (from.said === undefined ? "" : ` at ${String(from.said.at)}`),
           );
         },
         audit: () => Promise.resolve(),
@@ -3180,7 +3181,7 @@ describe("what agents said, over HTTP", () => {
           sub: { kind: "service", purpose: "status", anonymous: true },
         })),
     };
-    const by = `?by=55&agentId=${String(AGENT)}`;
+    const by = `?by=55&agentId=${String(AGENT)}&saidAt=1`;
     expect(await remove(home, 3, by)).toBe(204);
     expect(await remove(home, 4, by)).toBe(204);
     expect(told()).toHaveLength(2);
@@ -3190,14 +3191,26 @@ describe("what agents said, over HTTP", () => {
     });
     // The copy that arrives after its removal isn't kept.
     await send(stub, mine, "POST", "/statuses", said(4, 7));
-    // One restored from another instance has no original at the home its agent has here.
+    // One a restore brought back has a number of its own: its home is told when it was said.
     const restored = 2 ** 40 + 1;
     await send(stub, mine, "POST", "/statuses", said(restored, 7));
     expect(await remove(mine, restored)).toBe(204);
-    expect(told()).toHaveLength(2);
+    expect(told().slice(2)).toEqual([
+      `removeStatus 55/${String(restored)} r${String(repoId)} by ${String(AGENT)} at ${String(restored * 10)}`,
+    ]);
+    // And one removed at its home goes by who said it and when.
+    const other = restored + 1;
+    await send(stub, mine, "POST", "/statuses", said(other, 7));
+    const when = `?by=55&agentId=${String(AGENT)}&saidAt=`;
+    expect(await remove(home, 12, when + "1")).toBe(204);
+    expect(
+      await call(stub, MEMBER, "GET", `/statuses/55/${String(other)}`),
+    ).toMatchObject({ body: { text: "On 7" } });
+    expect(await remove(home, 12, when + String(other * 10))).toBe(204);
     const all = await call(stub, MEMBER, "GET", "/statuses");
     expect(all.body).toMatchObject({
       statuses: [
+        { statusId: other, text: "", removed: { by: 55 } },
         { statusId: restored, text: "", removed: { by: AGENT } },
         // 4 was never here: nothing keeps its place.
         { statusId: 3, text: "", removed: { by: 55 } },

@@ -53,6 +53,13 @@ import {
   projectDir,
   restoreProject,
 } from "./backup-projects.ts";
+import {
+  backupStatuses,
+  restoreStatuses,
+  speakersOf,
+  statusOwners,
+  type StatusesBackedUp,
+} from "./backup-statuses.ts";
 import { env } from "./env.ts";
 
 /** What a request takes besides its method and path: a JSON body or a raw one, headers, the statuses that are fine. */
@@ -167,6 +174,8 @@ export interface Failure {
   repo?: string;
   /** A Project, as `owner/number`. */
   project?: string;
+  /** Whose statuses: an owner, or every one's. */
+  statuses?: string;
   account?: string;
   step?: string;
   grant?: string;
@@ -2052,6 +2061,8 @@ export async function backupAll(
   storeDamaged: { repo: string; packs: string[] }[];
   /** The Projects saved, by `owner/number`; null when it isn't an administrator's token. */
   projects: string[] | null;
+  /** The statuses saved, counted; null when it isn't an administrator's token, or they failed. */
+  statuses: StatusesBackedUp | null;
 }> {
   const done: string[] = [],
     failed: Failure[] = [],
@@ -2148,6 +2159,18 @@ export async function backupAll(
       failed.push({ project: "projects", error: (e as Error).message });
       log("projects: FAILED to list them");
     }
+  // Last, so a status said during the run is there with the issue it names.
+  let statuses: StatusesBackedUp | null = null;
+  if (admin.status === 200)
+    try {
+      statuses = await backupStatuses(c, dir);
+      log(
+        `statuses: ${String(statuses.statuses)}, of ${String(statuses.owners)} accounts`,
+      );
+    } catch (e) {
+      failed.push({ statuses: "every account's", error: (e as Error).message });
+      log("statuses: FAILED");
+    }
   writeFileSync(
     join(dir, "backup.json"),
     JSON.stringify(
@@ -2161,12 +2184,13 @@ export async function backupAll(
         gone,
         storeDamaged,
         projects,
+        statuses,
       },
       null,
       2,
     ) + "\n",
   );
-  return { accounts, done, failed, gone, storeDamaged, projects };
+  return { accounts, done, failed, gone, storeDamaged, projects, statuses };
 }
 
 /**
@@ -2187,6 +2211,7 @@ async function nameRetired(
   dir: string,
   repos: readonly string[],
   projects: readonly string[],
+  owners: readonly string[],
 ): Promise<{ named: number; unnamed: number }> {
   const accounts = readFileSync(join(dir, "accounts.jsonl"), "utf8")
     .split("\n")
@@ -2215,6 +2240,10 @@ async function nameRetired(
   }
   for (const p of projects)
     for (const login of peopleOf(projectDir(dir, p)))
+      if (!live.has(login.toLowerCase()))
+        missing.set(login.toLowerCase(), login);
+  for (const owner of owners)
+    for (const login of speakersOf(dir, owner))
       if (!live.has(login.toLowerCase()))
         missing.set(login.toLowerCase(), login);
   let named = 0;
@@ -2336,6 +2365,8 @@ export async function restoreAll(
   done: string[];
   /** The Projects brought back, by `owner/number`. */
   projects: string[];
+  /** How many statuses came back. */
+  statuses: number;
   failed: Failure[];
   wasPublic: string[];
   incomplete: string[];
@@ -2348,6 +2379,7 @@ export async function restoreAll(
     accounts: null,
     done: [],
     projects: [],
+    statuses: 0,
     failed: [],
     wasPublic: [],
     incomplete: [],
@@ -2382,9 +2414,12 @@ export async function restoreAll(
       only === undefined ||
       only.accounts.has(ownerAndName(p).owner.toLowerCase()),
   );
+  const owners = statusOwners(dir).filter(
+    (o) => only === undefined || only.accounts.has(o.toLowerCase()),
+  );
   // Before the rows that name them.
   if (out.accounts !== null) {
-    const retired = await nameRetired(c, dir, names, projects);
+    const retired = await nameRetired(c, dir, names, projects, owners);
     if (retired.named + retired.unnamed > 0)
       log(
         `${retired.named} retired agents named again for history; ${retired.unnamed} can't be, and show as the ghost`,
@@ -2432,6 +2467,15 @@ export async function restoreAll(
       out.failed.push({ project: name, error: (e as Error).message });
       log(`project ${name}: FAILED ${(e as Error).message}`);
     }
+  // What everyone said, some of it about those repositories' issues.
+  for (const owner of owners)
+    try {
+      out.statuses += await restoreStatuses(c, dir, owner, back);
+    } catch (e) {
+      out.failed.push({ statuses: owner, error: (e as Error).message });
+      log(`statuses of ${owner}: FAILED ${(e as Error).message}`);
+    }
+  if (owners.length > 0) log(`statuses: ${String(out.statuses)} restored`);
   // Agents' grants last: they name repositories, which are back now.
   for (const f of await regrantAgents(c, out.accounts?.grants ?? []))
     out.failed.push({ account: f.login, step: f.step, error: f.error });

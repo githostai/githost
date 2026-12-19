@@ -19,7 +19,7 @@ import type { Manifest } from "../src/projects/projects-backup.ts";
 import { CLASSES } from "../src/projects/projects-export.ts";
 import type { Page } from "../src/export/export.ts";
 import { PROJECT_TABLES } from "../src/export/owner-tables.ts";
-import { ELSEWHERE } from "../src/projects/projects-restore.ts";
+import { ELSEWHERE } from "../src/export/restore-remap.ts";
 import type * as Projects from "../src/projects/projects.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { handleRepoService } from "../src/service.ts";

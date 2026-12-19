@@ -12,7 +12,7 @@ import firstMigration0001 from "../../migrations/said-first/0001-first.sql";
 import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 import type { Names } from "./said-names-ops.ts";
-import type * as Said from "./said.ts";
+import * as Said from "./said.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "said", version: 1, name: "said", sql: migration0001 },
@@ -171,6 +171,31 @@ function remove(
   );
 }
 
+/**
+ * The same of a copy a restore brought back, which has a number of its own (Said.RESTORED): the one
+ * its agent said then. One range of said_agent.
+ */
+function removeRestored(
+  sql: SqlStorage,
+  said: {
+    readonly homeId: number;
+    readonly agentId: number;
+    readonly at: number;
+  },
+  removed: Removed,
+): void {
+  sql.exec(
+    "UPDATE said SET text = '', removed_by = ?, removed_at = ? WHERE agent_id = ? AND at = ? " +
+      "AND home_id = ? AND status_id >= ? AND removed_at IS NULL",
+    removed.by,
+    removed.at,
+    said.agentId,
+    said.at,
+    said.homeId,
+    Said.RESTORED,
+  );
+}
+
 /** The `limit` copies kept after `after`, oldest first. */
 function listAfter(
   sql: SqlStorage,
@@ -298,5 +323,6 @@ export {
   migrations,
   newestSince,
   remove,
+  removeRestored,
   select,
 };

@@ -53,11 +53,10 @@ const TENANT_TABLES: OwnerTables = {
     agent_keys:
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
+    status: "_statuses/tables/<owner>.jsonl: every status, whole",
   },
   missing: {
     // What people and agents said.
-    status:
-      "every status: what each agent said it was doing, in its own words. One about an issue also stands in that issue's repository (`said`), which is exported; one that names no issue is nowhere else",
     timeline_message:
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:

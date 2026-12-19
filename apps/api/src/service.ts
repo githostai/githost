@@ -21,6 +21,7 @@ import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminOrgs from "./admin/admin-orgs.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
+import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
 import { routeAdminProjects } from "./admin/admin-projects.ts";
@@ -283,6 +284,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
         ? await postRestoredRepo(call)
         : notAllowed();
   if (s[0] === "projects") return await routeAdminProjects(call, s.slice(1));
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "statuses"
+  )
+    return get
+      ? await AdminStatuses.getAdminStatuses(call, s[1])
+      : routing.request.method === "POST"
+        ? await AdminStatuses.postAdminStatuses(call, s[1])
+        : notAllowed();
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   if (s.length === 2 && s[0] === "accounts" && s[1] !== undefined)
     return get
