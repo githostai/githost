@@ -29,20 +29,9 @@ export interface Config {
    * say. Upstream's when absent (apps/web/src/lib/docs/sections.ts).
    */
   sourceRepo?: string;
-  /**
-   * A scratch repository on the instance, OWNER/NAME, that the deploying agent can push to: every
-   * deploy pushes there to know that agents can work (docs/selfhost/deploy.md, "Pushes, checked").
-   */
-  checkRepo?: string;
-  /**
-   * A repository on the instance, OWNER/NAME, whose deployments show each deploy
-   * (docs/selfhost/deploy.md, "The deploy on a repository"). Absent, none does.
-   */
-  deploysRepo?: string;
   rateLimitNamespace?: string | number;
   /**
-   * The gateway's optional settings, as Worker vars (docs/selfhost/deploy.md, "Optional
-   * settings"): PLANS, CI_MAX_INFLIGHT_DISPATCHES, ENGINE_IDLE_MS and the like. Never a secret.
+   * Optional settings, as Worker vars (docs/selfhost/deploy.md): PLANS, CI_MAX_INFLIGHT_DISPATCHES, ENGINE_IDLE_MS and the like. Never a secret.
    * With --keep-live, each one listed here wins over the value the Worker has live.
    */
   vars?: Record<string, string>;
@@ -91,27 +80,4 @@ export function validHost(h: unknown): boolean {
       h,
     )
   );
-}
-
-/** A repository's full name: OWNER/NAME, the owner possibly an agent's OWNER/AGENT. */
-export function validRepo(r: unknown): boolean {
-  return (
-    typeof r === "string" &&
-    /^[A-Za-z0-9][\w.-]*(\/[A-Za-z0-9][\w.-]*){1,2}$/.test(r)
-  );
-}
-
-/** VAPID's contact (RFC 8292 §2.1): a `mailto:` address or an `https:` URL; push services refuse anything else. */
-export function validPushSubject(s: string): boolean {
-  if (/^mailto:[^@\s]+@[^@\s]+$/.test(s)) return true;
-  try {
-    return new URL(s).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-/** A name prefix for Workers, D1, R2 and queues: what wrangler and R2 both accept. */
-export function validPrefix(p: unknown): boolean {
-  return typeof p === "string" && /^[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(p);
 }

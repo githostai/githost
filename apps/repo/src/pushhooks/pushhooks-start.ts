@@ -29,8 +29,6 @@ import {
 import type * as Events from "../events/events.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
-import * as RecordSql from "../record/record-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { againAt, messageOf, TRIES } from "./pushhooks-events.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
@@ -42,9 +40,7 @@ const HOUR_MS = 3_600_000;
 
 /** Someone the event's subject names, as its row keeps them: assigned, or asked to review. */
 interface Candidate {
-  /** By id (an issue's or a pull request's row), or by login (an issue file's front matter). */
-  readonly id: number | null;
-  readonly login: string | null;
+  readonly id: number;
   /** The act that chose them; Acts.NOBODY where githost doesn't know who did. */
   readonly act: Acts.Id;
 }
@@ -112,37 +108,6 @@ function runOf(repoId: number, key: string): number | undefined {
 }
 
 /**
- * Issue or pull request `number`'s assignees, with who assigned each. An issue file's are by login,
- * as its front matter names them, so only the agents the globs match are kept; a name its diff pass
- * didn't see assigned (a rebuild's) has no one.
- */
-function assignedTo(
-  sql: Repo.Context["sql"],
-  number: number,
-  globs: readonly string[],
-): Candidate[] {
-  const path = IssuesSql.selectFilePath(sql, number);
-  if (path === undefined)
-    return IssuesSql.selectAssigned(sql, number).map((a) => ({
-      id: a.accountId,
-      login: null,
-      act: a.act,
-    }));
-  const row = RecordSql.selectFileRow(sql, "record_files", path);
-  const front = row === undefined ? undefined : RecordOps.frontOf(row.front);
-  const kept = new Map(
-    RecordSql.selectAssignedWith(sql, path).map((r) => [r.assignee, r.act]),
-  );
-  return RecordOps.assigneesOf(front)
-    .filter((n) => n.includes("/") && globs.some((g) => startGlobMatches(g, n)))
-    .map((login) => ({
-      id: null,
-      login,
-      act: kept.get(login) ?? Acts.NOBODY,
-    }));
-}
-
-/**
  * A start's first checks, inside the transaction that records the run: refused on the run in words,
  * else counted and queued. A refusal is noted first on the run, which keeps its outcome, what it
  * logged and its other effects: the hook did what it should, and something it asked for wasn't done. Only a
@@ -196,10 +161,12 @@ function planStart(
         by === "reviewer"
           ? PullsSql.selectRequested(sql, number).map((r) => ({
               id: r.accountId,
-              login: null,
               act: r.act,
             }))
-          : assignedTo(sql, number, globs),
+          : IssuesSql.selectAssigned(sql, number).map((a) => ({
+              id: a.accountId,
+              act: a.act,
+            })),
     };
   }
   if (PushHooksSql.startsSince(sql, ask.hook, now - HOUR_MS) >= STARTS_PER_HOUR)
@@ -330,29 +297,21 @@ async function receiveStart(
     });
   try {
     const { pick } = m;
-    // The directory's two calls: logins to ids (the named agent, or an issue file's names), then ids
-    // to logins (the owner, whoever landed the file, and the candidates and who chose them).
-    const byLogin =
-      pick === undefined
-        ? [m.agent.toLowerCase()]
-        : pick.candidates.flatMap((c) =>
-            c.id === null && c.login !== null ? [c.login.toLowerCase()] : [],
-          );
+    // The directory's two calls: the named agent's login to its id, then ids to logins (the owner,
+    // whoever landed the file, and the candidates and who chose them).
     const ids =
-      byLogin.length === 0
-        ? new Map<string, number>()
-        : await context.ports.directory.ids(byLogin);
+      pick === undefined
+        ? await context.ports.directory.ids([m.agent.toLowerCase()])
+        : new Map<string, number>();
     const landerId = ActsSql.select(sql, m.landing).accountId;
     const acts = ActsSql.selectMany(
       sql,
       (pick?.candidates ?? []).map((c) => c.act),
     );
-    const candidates = (pick?.candidates ?? []).flatMap((c) => {
-      const id = c.id ?? ids.get(c.login?.toLowerCase() ?? "");
-      return id === undefined
-        ? []
-        : [{ id, by: acts.get(c.act) ?? Acts.nobody }];
-    });
+    const candidates = (pick?.candidates ?? []).map(({ id, act }) => ({
+      id,
+      by: acts.get(act) ?? Acts.nobody,
+    }));
     const logins = await context.ports.directory.logins([
       ...new Set([
         entity.ownerId,

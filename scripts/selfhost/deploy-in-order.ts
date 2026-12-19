@@ -24,19 +24,11 @@ export interface DeployPorts {
   uploaded?: ((worker: string) => Promise<void>) | undefined;
 }
 
-/** Where a deploy that didn't finish left the instance. */
-export interface Stopped {
-  /** What to tell the operator. */
-  message: string;
-  /** One sentence on why, for the instance's deploy record. */
-  why: string;
-}
-
-/** Deploy each in turn. Undefined when all are up; otherwise where things were left. */
+/** Deploy each in turn. Undefined when all are up; otherwise what to tell the operator, and where things were left. */
 export async function deployInOrder(
   deploys: readonly Deploy[],
   ports: DeployPorts,
-): Promise<Stopped | undefined> {
+): Promise<string | undefined> {
   const names = (from: number, to?: number): string => {
     const some = deploys.slice(from, to).map((x) => x.worker);
     return some.length > 0 ? some.join(", ") : "none";
@@ -53,7 +45,7 @@ export async function deployInOrder(
       log = ports.keep(d.worker, r);
     }
     if (r.code !== 0) {
-      const message = [
+      return [
         `cf deploy ${d.worker} failed; its log: ${log}`,
         said(r),
         "",
@@ -64,10 +56,6 @@ export async function deployInOrder(
           ? "Run the same command again to finish: every Worker is deployed again, and what is already up goes up again unchanged."
           : "Fix what's reported above first: the same upload would be refused again. Then run the same command, which deploys every Worker again.",
       ].join("\n");
-      return {
-        message,
-        why: `Stopped partway: ${d.worker}'s upload failed, so ${names(0, i)} ${i === 1 ? "is" : "are"} on the new version and ${names(i + 1)} on the old.`,
-      };
     }
     await ports.uploaded?.(d.worker);
   }
