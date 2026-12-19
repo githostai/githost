@@ -10,11 +10,13 @@ import type { WhereChoice } from "../../lib/where";
 interface Props {
   choices: readonly WhereChoice[];
   chosen: string | null;
+  /** The heading right above says it: the group's name is for a screen reader alone. */
+  headed?: boolean;
 }
-const { choices, chosen } = Astro.props;
+const { choices, chosen, headed = false } = Astro.props;
 ---
 <fieldset class="wf">
-  <legend>Where it runs</legend>
+  <legend class:list={{ "sr-only": headed }}>Where it runs</legend>
   {choices.map((c) => (
     <label class="wf-choice">
       <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} required />
@@ -30,5 +32,5 @@ const { choices, chosen } = Astro.props;
   .wf-choice:has(input:checked) { border-color: var(--border-current); }
   .wf-choice > input { margin-top: 0.2em; }
   .wf-choice > span { display: grid; gap: var(--space-1); min-width: 0; }
-  .wf-detail { color: var(--fg-muted); font-size: var(--text-sm); }
+  .wf-detail { color: var(--fg-muted); font-size: var(--text-sm); font-weight: 400; }
 </style>
