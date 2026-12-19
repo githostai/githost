@@ -339,6 +339,54 @@ describe("a reader's verdict", () => {
     });
   });
 
+  it("is refused in a locked conversation, as their comments are, sent whole or from a draft", async () => {
+    const out = await withCollab((access) => {
+      const n = pull(access);
+      const lock = (locked: 0 | 1) =>
+        access.context.sql.exec(
+          "UPDATE issues SET locked = ? WHERE number = ?",
+          locked,
+          n,
+        );
+      const draft = (role: Role) =>
+        PullsOps.submitReview(access, acting(PERSON, role), n, {}, clock);
+      const submit = (role: Role, event: Pulls.ReviewVerdict) =>
+        PullsOps.submitPending(
+          access,
+          acting(PERSON, role),
+          n,
+          event,
+          "Said.",
+          clock,
+        );
+      const events = ["APPROVE", "REQUEST_CHANGES", "COMMENT"] as const;
+      const said = (give: () => unknown) => {
+        const { status, message } = thrown(give);
+        return [status, message];
+      };
+      lock(1);
+      const whole = events.map((e) =>
+        said(() => review(access, n, PERSON, "read", e)),
+      );
+      const begun = said(() => draft("read"));
+      lock(0);
+      draft("read");
+      lock(1);
+      const drafted = events.map((e) => said(() => submit("read", e)));
+      return {
+        refused: [...whole, begun, ...drafted],
+        writer: [
+          submit("write", "APPROVE").state,
+          review(access, n, PERSON, "write", "COMMENT").state,
+        ],
+      };
+    });
+    expect(out.refused).toEqual(
+      Array.from({ length: 7 }, () => [403, "this conversation is locked"]),
+    );
+    expect(out.writer).toEqual(["APPROVED", "COMMENTED"]);
+  });
+
   it("takes no place among the reviewers the gate weighs", async () => {
     const out = await withCollab((access) => {
       const n = pull(access);

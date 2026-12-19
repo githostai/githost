@@ -1465,6 +1465,15 @@ function settleReview(
   refreshWaiting(access, row.number);
 }
 
+/** A locked conversation takes words from those who can write here. */
+function mustBeUnlocked(
+  issue: { readonly locked: number },
+  acting: Issues.Acting,
+): void {
+  if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
+    forbidden("this conversation is locked");
+}
+
 /**
  * POST /pulls/:n/reviews. With an event, the review is submitted with its comments; without, it
  * becomes the reviewer's pending review (one per person per pull). An author can't approve or
@@ -1493,6 +1502,7 @@ function submitReview(
     const { sql } = context;
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
+    mustBeUnlocked(issue, acting);
     if (row.mergedAt !== null || issue.state === "closed")
       if (create.event !== undefined && create.event !== "COMMENT")
         invalid("this pull request is closed");
@@ -1798,6 +1808,7 @@ function submitPending(
       notFound("you have no pending review on this pull request");
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
+    mustBeUnlocked(issue, acting);
     const state = stateOfVerdict(event);
     const text = IssuesOps.checkBody(body ?? p.body);
     const comments = PullsSql.selectPendingComments(sql, p.reviewId);
@@ -2015,8 +2026,7 @@ function commentOnLine(
     const now = turnAt(access, number, clock);
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
-    if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-      forbidden("this conversation is locked");
+    mustBeUnlocked(issue, acting);
     if (
       comment.inReplyTo === undefined &&
       comment.commitOid !== undefined &&
@@ -2074,8 +2084,7 @@ function reactOnLine(
 ): boolean {
   const comment = mustReviewComment(access, commentId);
   const issue = mustIssueRow(access, comment.number);
-  if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-    forbidden("this conversation is locked");
+  mustBeUnlocked(issue, acting);
   return IssuesOps.react(
     access,
     acting,
@@ -2283,8 +2292,7 @@ function resolveThread(
     )
       forbidden("only the pull request's author or someone with write access");
     // A locked conversation is settled by those who write here, its author no more (main: triage).
-    if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-      forbidden("this conversation is locked");
+    mustBeUnlocked(issue, acting);
     if ((thread.resolvedAt !== null) === resolved) return;
     keep(
       access,

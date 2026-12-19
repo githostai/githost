@@ -159,7 +159,8 @@ triage. Closing a pull request here closes it unmerged; a merged one can't be re
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/issues/:number/lock`
 
-`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments (403).
+`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments, and a locked pull
+request no new reviews either, except from those with write (403).
 
 #### `GET|POST /api/v3/repos/:owner/:repo/issues/:number/comments`
 
