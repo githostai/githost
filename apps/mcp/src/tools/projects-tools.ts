@@ -766,9 +766,20 @@ const projectSetItem: Tool = {
           ? " archived: it's out of the Project's views until project_set_item with archived false brings it back."
           : archived === false
             ? " is in the Project's views again."
-            : " set."),
+            : " set.") +
+        ("changed" in wrote ? AUTO_CLOSE[wrote.changed.autoClose ?? "none"] : ""),
     );
   },
+};
+
+/** What the Project's "Auto-close issue" workflow did with a Status. */
+const AUTO_CLOSE: Readonly<Record<Projects.AutoClose | "none", string>> = {
+  none: "",
+  closed: " That Status closed the issue.",
+  refused:
+    " The issue is still open: you can't close issues in its repository.",
+  failed:
+    " The issue is still open: its repository didn't answer, so close it there.",
 };
 
 // ---- project_add_field ----

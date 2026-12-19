@@ -561,6 +561,14 @@ const WORKFLOWS: readonly {
     enabled: true,
     status: "Done",
   },
+  // The one that runs the other way: its Status option is what sets it off, and it closes the issue.
+  {
+    kind: "issue_auto_close",
+    number: 5,
+    name: "Auto-close issue",
+    enabled: false,
+    status: "Done",
+  },
 ];
 
 /** A workflow as a Project runs it now: on or off, and the Status option it sets (null: none here). */
@@ -1452,8 +1460,23 @@ interface FieldUse {
 /** GET /fields/:id/use's answer, a writer's. */
 type FramedFieldUse = FramedField & FieldUse;
 type FramedItem = Framed & { readonly item: ItemVal };
-/** A write's answer: the item now, and what it changed as it was (ItemBefore). */
-type ChangedItem = FramedItem & { readonly before: ItemBefore };
+/**
+ * What "Auto-close issue" did with a Status write: closed the issue; left it open, as whoever set the
+ * Status may not close it in its repository; or couldn't tell, as the repository didn't answer.
+ */
+type AutoClose = "closed" | "refused" | "failed";
+/** The Repo's answer to an item's Status (PUT /project-items/:n/:projectId). */
+interface StatusTold {
+  readonly autoClose: AutoClose | null;
+}
+/**
+ * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
+ * null when it had nothing to do (off, another Status, a pull request, an issue closed already).
+ */
+type ChangedItem = FramedItem & {
+  readonly before: ItemBefore;
+  readonly autoClose: AutoClose | null;
+};
 type FramedItems = Framed & { readonly page: Page<ItemVal> };
 /**
  * GET /views/:n/items's answer: the page, with the view it's of and every view (≤ MAX_VIEWS), so
@@ -1514,6 +1537,8 @@ interface ProjectAccess {
 }
 
 export type {
+  AutoClose,
+  StatusTold,
   AutoAddPatch,
   AutoAddSave,
   AutoAddVal,

@@ -124,6 +124,7 @@ async function join(orgId: number, accountId: number): Promise<void> {
 let names = 0;
 async function makeRepo(
   ownerId: number,
+  visibility: "private" | "public" = "private",
 ): Promise<{ id: number; name: string }> {
   const name = "proj-" + String(names++);
   const token = await testSeal({
@@ -141,7 +142,7 @@ async function makeRepo(
       body: JSON.stringify({
         owner: { id: ownerId },
         name,
-        visibility: "private",
+        visibility,
       }),
     }),
     env,
@@ -2043,6 +2044,119 @@ describe("its items follow their issues", () => {
       ).status,
     ).toBe(422);
     expect((await members(repo.id)).some((m) => m.number === four)).toBe(false);
+  });
+
+  it("closes an issue when a person sets its Status to Done and the workflow is on, only as they may close it there", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Auto-close");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER, "public");
+    const R = repoOf(repo.id);
+    const issue = async () => {
+      const { number } = await ok(
+        call<{ number: number }>(R, owner, "POST", "/issues", {
+          title: "Ship it",
+          body: "",
+        }),
+      );
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/items", {
+          repoId: repo.id,
+          owner: "p4801",
+          repo: repo.name,
+          number,
+        }),
+      );
+      return { number, itemId: item.itemId };
+    };
+    const { fields, workflows } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id;
+    const set = (token: string, itemId: number, name: string) =>
+      ok(
+        call<Projects.ChangedItem>(
+          P,
+          token,
+          "PATCH",
+          "/items/" + String(itemId),
+          {
+            values: [
+              { fieldId: status?.fieldId, value: { optionId: option(name) } },
+            ],
+          },
+        ),
+      );
+    const read = (number: number) =>
+      ok(
+        call<{
+          state: string;
+          stateReason: string | null;
+          closedBy: { accountId: number } | null;
+        }>(R, owner, "GET", "/issues/" + String(number)),
+      );
+    const statusNow = async (itemId: number) => {
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "GET", "/items/" + String(itemId)),
+      );
+      const v = item.values.find((x) => x.fieldId === status?.fieldId);
+      return v?.kind === "option" ? v.optionId : null;
+    };
+
+    // Off until an admin turns it on.
+    const auto = workflows.find((w) => w.kind === "issue_auto_close");
+    expect(auto).toMatchObject({ enabled: false, optionId: option("Done") });
+    const a = await issue();
+    expect((await set(owner, a.itemId, "Done")).autoClose).toBeNull();
+    expect((await read(a.number)).state).toBe("open");
+
+    const turn = (number: number, patch: object) =>
+      ok(call(P, owner, "PATCH", "/workflows/" + String(number), patch));
+    await turn(auto?.number ?? 0, { enabled: true });
+    // Set again to what it was, nothing changed; another Status closes nothing.
+    expect((await set(owner, a.itemId, "Done")).autoClose).toBeNull();
+    expect((await set(owner, a.itemId, "Todo")).autoClose).toBeNull();
+    expect((await read(a.number)).state).toBe("open");
+    expect((await set(owner, a.itemId, "Done")).autoClose).toBe("closed");
+    expect(await read(a.number)).toMatchObject({
+      state: "closed",
+      stateReason: "completed",
+      closedBy: { accountId: OWNER },
+    });
+
+    // Someone who writes the Project, and only reads the repository.
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: STRANGER, login: "p4803", type: "User", role: "write" },
+        ],
+      }),
+    );
+    const b = await issue();
+    expect((await set(stranger, b.itemId, "Done")).autoClose).toBe("refused");
+    expect((await read(b.number)).state).toBe("open");
+    expect(await statusNow(b.itemId)).toBe(option("Done"));
+
+    // A workflow's own Status closes nothing: here, what adding an item sets.
+    const added = workflows.find((w) => w.kind === "item_added");
+    await turn(added?.number ?? 0, {
+      enabled: true,
+      optionId: option("Done"),
+    });
+    const c = await issue();
+    expect(await statusNow(c.itemId)).toBe(option("Done"));
+    expect((await read(c.number)).state).toBe("open");
+
+    // Closed at another Status, the issue's close doesn't move it on to Done.
+    await turn(auto?.number ?? 0, { optionId: option("In Progress") });
+    expect((await set(owner, c.itemId, "In Progress")).autoClose).toBe(
+      "closed",
+    );
+    await runDurableObjectAlarm(R);
+    expect(await statusNow(c.itemId)).toBe(option("In Progress"));
   });
 
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {
