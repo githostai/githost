@@ -86,9 +86,9 @@ Whoever may write can change a branch's files from its pages:
   A file with the same name as one there replaces it, and the page says so first.
 
 Each change is one commit by you, on the branch or on a new one for a pull request. A protected
-branch takes only the second. An edit in the editor is at most 1 MiB. An upload is at most 100 files
-of up to 25 MiB each, as on GitHub: each file is sent on its own when you commit, and the page says
-which one it's on. Without JavaScript, an upload is at most 1 MiB in all. A larger file goes in with
+branch takes only the second. An edit in the editor is at most 1 MB. An upload is at most 100 files
+of up to 25 MB each, as on GitHub: each file is sent on its own when you commit, and the page says
+which one it's on. Without JavaScript, an upload is at most 1 MB in all. A larger file goes in with
 git. If someone else changed the file while you were editing, changes
 to other lines are merged, and where you both changed the same lines, the editor shows both so you
 can settle them. Nobody's text is written over.
@@ -166,9 +166,9 @@ everyone who can read it, and makes the tag if it doesn't exist yet.
 - **Edit** and **Delete** are on the release's own page. Deleting asks first, and leaves the tag.
 - If someone else changed the same part of the release since you opened it, yours isn't saved over
   theirs: the page shows what they wrote beside what you typed.
-- **Files** go under **Assets**: drop or choose them, up to 2 GiB each, and they go up when you save,
-  each showing how much has gone. One with the name of a file already there replaces it, and
-  **Remove** takes one off. A release you publish with files stays a draft until they're all there.
+- **Files** go under **Assets**: drop or choose them, up to 2 GB each, and they go up when you save,
+  each showing how much has gone. One with the name of a file already there replaces it once it's
+  all there, so a download never finds it missing, and **Remove** takes one off. A release you publish with files stays a draft until they're all there.
   If one fails, the page says which, and the same button sends the rest. `gh release upload` works too.
 
 GitHub's release API works too (`gh release create`, Octokit). However a release makes its tag, that

@@ -7,5 +7,5 @@ docs:
   href: "/docs/using/repositories#change-files-in-the-browser"
 ---
 
-**Add file** now takes up to 100 files of up to 25 MiB each, where it used to take 1 MiB in all, and each
+**Add file** now takes up to 100 files of up to 25 MB each, where it used to take 1 MB in all, and each
 file's row shows how much has gone as it's sent.

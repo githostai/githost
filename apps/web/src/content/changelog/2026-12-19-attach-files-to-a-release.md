@@ -7,6 +7,6 @@ docs:
   href: "/docs/using/repositories#releases"
 ---
 
-Drop files on a release as you draft or edit it, up to 2 GiB each, and they go up when you save. A
+Drop files on a release as you draft or edit it, up to 2 GB each, and they go up when you save. A
 release you publish stays a draft until all its files are there. A file with the same name replaces
 the one that was there.

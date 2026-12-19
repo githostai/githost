@@ -1268,6 +1268,113 @@ describe("releases", () => {
     expect(new TextDecoder().decode(got.slice(first.length))).toBe("the end");
   });
 
+  it("keeps a replaced file on the release until the new one is whole, and for good if it never is", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    await as(stub, OWNER, "POST", "/releases", { tag: "v1" });
+    const begin = async (name: string, text: string) => {
+      const bytes = new TextEncoder().encode(text);
+      const begun = await as(
+        stub,
+        OWNER,
+        "POST",
+        "/releases/1/assets/uploads",
+        { name, contentType: "text/plain", bytes: bytes.length },
+      );
+      expect(begun.status).toBe(201);
+      const { assetId } = (begun.body as Releases.AssetBegun).asset;
+      const part = await service(
+        OWNER,
+        "PUT",
+        "/repos/" +
+          String(repoId) +
+          "/releases/assets/" +
+          String(assetId) +
+          "/parts/1",
+        { body: bytes, headers: { "Content-Length": String(bytes.length) } },
+      );
+      expect(part.status).toBe(200);
+      return { assetId, parts: [await part.json<Releases.AssetPart>()] };
+    };
+    const complete = (assetId: number, body: object) =>
+      as(
+        stub,
+        OWNER,
+        "POST",
+        "/releases/assets/" + String(assetId) + "/parts/complete",
+        body,
+      );
+    // What anyone who can read the release sees of it.
+    const seen = async (): Promise<(readonly [number, string])[]> =>
+      (
+        (await as(stub, STRANGER, "GET", "/releases/1/assets"))
+          .body as readonly Releases.AssetVal[]
+      ).map((a) => [a.assetId, a.name] as const);
+    const old = await begin("app.txt", "old");
+    expect((await complete(old.assetId, { parts: old.parts })).status).toBe(
+      200,
+    );
+
+    const left = await begin("app.txt (new 1)", "left");
+    const next = await begin("app.txt (new 2)", "newer");
+    expect(await seen()).toEqual([[old.assetId, "app.txt"]]);
+    // Parts R2 refuses, then a name it can't take: the old one is still there.
+    expect(
+      (
+        await complete(next.assetId, {
+          parts: [{ ...next.parts[0]!, etag: "nope" }],
+          as: "app.txt",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await complete(next.assetId, { parts: next.parts, as: "a/b" })).status,
+    ).toBe(422);
+    expect(await seen()).toEqual([[old.assetId, "app.txt"]]);
+
+    for (const _ of ["once", "its answer lost, asked again"]) {
+      const done = await complete(next.assetId, {
+        parts: next.parts,
+        as: "app.txt",
+      });
+      expect(done.status).toBe(200);
+      expect(done.body).toMatchObject({ name: "app.txt", state: "uploaded" });
+      expect(await seen()).toEqual([[next.assetId, "app.txt"]]);
+    }
+    // The old one's bytes are given back, once; and one given up goes by its expiry, the name kept.
+    await sqlOf(stub, (sql) => {
+      sql.exec(
+        "UPDATE release_assets SET updated_at = updated_at - ? WHERE asset_id = ?",
+        STALE_UPLOAD_MS + 1,
+        left.assetId,
+      );
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'releases/expire-upload' AND payload LIKE ?",
+        '%"assetId":' + String(left.assetId) + "%",
+      );
+    });
+    for (let i = 0; i < 4; i++) await runDurableObjectAlarm(stub);
+    expect(
+      f.calls.filter((c) =>
+        c.startsWith("settle assets-gone:" + String(old.assetId) + " -3"),
+      ),
+    ).toHaveLength(1);
+    expect(
+      await env.packs.head(
+        "releases/" + String(repoId) + "/" + String(old.assetId),
+      ),
+    ).toBeNull();
+    expect(
+      await sqlOf(stub, (sql) =>
+        sql
+          .exec<{ name: string }>("SELECT name FROM release_assets")
+          .toArray()
+          .map((r) => r.name),
+      ),
+    ).toEqual(["app.txt"]);
+  });
+
   it("removes an upload in parts whose size isn't the one reserved, and refuses one begun whole", async () => {
     const f = fakes();
     const repoId = nextRepo++;
