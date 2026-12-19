@@ -1514,7 +1514,7 @@ const FORKS: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/pulls/routes.ts:1161",
     check: "Opening a pull from a fork needs `pulls:write` on the base.",
-    system: "apps/repo/src/pulls/pulls-http.ts:270",
+    system: "apps/repo/src/pulls/pulls-http.ts:280",
     anchor: "const parsed = PullsParse.parsePullOpen(await readBody(request));",
     status: "same",
     how: "[G-fork-27] ",

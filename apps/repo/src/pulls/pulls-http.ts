@@ -35,6 +35,7 @@ import {
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
+import * as MergeReviewers from "../merge/merge-reviewers.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
 import * as MergeArranged from "../merge-queue/merge-arranged.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
@@ -169,6 +170,7 @@ async function pullView(
   const { sql, entity } = access.context;
   const repoId = entity.repoId;
   const number = stored.number;
+  const reviewers = await MergeReviewers.reviewersToShow(access, [number]);
   return {
     pull: MergeQueueOps.pullVal(access, stored),
     reviews: PullsSql.selectReviews(sql, repoId, number, 0, Pulls.VIEW_PAGE),
@@ -189,7 +191,7 @@ async function pullView(
         )
       : null,
     required: PullsChecks.requiredContexts(sql, stored.base.ref),
-    standing: MergeOps.standing(access, number),
+    standing: MergeOps.standing(access, number, reviewers),
   };
 }
 
@@ -241,7 +243,15 @@ async function routePulls(
         : null;
       const status =
         query.status === true
-          ? MergeOps.listedStatus(access, page.items, checks !== null)
+          ? MergeOps.listedStatus(
+              access,
+              page.items,
+              checks !== null,
+              await MergeReviewers.reviewersToShow(
+                access,
+                page.items.map((p) => p.number),
+              ),
+            )
           : null;
       const listed: Issues.List<Pulls.Listed> = {
         ...page,
