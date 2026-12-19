@@ -1,7 +1,6 @@
 // The gaps: what a ported page reads that no target client answers yet, so the page renders it as
 // absent. Each entry says what's missing, what the page shows meanwhile, and whose read closes it.
-// Beside PENDING_PAGES (pending-pages.ts), this list may only shrink, and both are empty before
-// the switch (platform-lead, 2026-12-14). test/gaps.test.ts holds it to the source: every gap
+// This list may only shrink. test/gaps.test.ts holds it to the source: every gap
 // named here is used through gap(), every gap() names one here, and none is added past the
 // ceiling the test keeps.
 //
