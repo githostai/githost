@@ -73,6 +73,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The owner's Tenant, when a role there changes: the answers held from it go, so a removal or a lowered role holds on the next read. 204.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "repo",
@@ -104,6 +105,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "auth's retire saga, for a retired agent ({agentId, ownerId, to: {accountId, ownerId, chain}}): its assignments, review requests and its open pull requests go to `to`, its creator, at most 25 of each, each event naming the agent (handedFrom), done with the role the Tenant gives `to` here (1). Where `to` may not be assigned here, the agent is only taken off. {handed, unreached, more}: visit again while more.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "repo",
@@ -123,6 +125,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
+    rows: { read: 28, written: 14 },
   },
   {
     aspect: "repo",
@@ -201,6 +204,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1).",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "refs",
@@ -210,6 +214,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Refs under `prefix`, by name, paged by `after` (contents:read); or, with `leads=<path>`, the branches and tags whose name the path starts with.",
+    rows: { read: 50, written: 0 },
   },
   {
     aspect: "refs",
@@ -228,6 +233,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) with the total, `?protected=true|false` only those.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "refs",
@@ -245,6 +251,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Kept tips, newest first: what deletions and force pushes replaced, for 90 days. `?ref=` one ref's, `?deleted=1` deleted refs only; paged by `before` (contents:write: it lists what was taken back).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "refs",
@@ -254,6 +261,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Removals of kept tips before they expired, newest first: who, when, and which ref's (null: every one's), never the ids. Paged by `before` (contents:write).",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "refs",
@@ -263,6 +271,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Remove a commit for good, by the repository's administrator (members:admin): `{commit}`, its full id. 202 the removal, looking: a look at what's in the way follows as the repository's pack job. 409 while another is under way.",
+    rows: { read: 10, written: 7 },
   },
   {
     aspect: "refs",
@@ -272,6 +281,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A removal's state (members:admin): looking, shown (what's in the way, named), counting, ready (what confirming lets go of, named), confirmed, stopped, removing, refused or failed. 404 for no such removal.",
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "refs",
@@ -281,6 +291,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Confirm a ready removal, by the repository's administrator (members:admin), recorded with who: rounds let go of every kept tip, closed or merged pull and made object that holds the commit, then it's removed with the kept tips removed for good. 202; 409 unless ready.",
+    rows: { read: 10, written: 7 },
   },
   {
     aspect: "refs",
@@ -290,6 +301,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every kept tip removed for good, by the repository's administrator (members:admin, 1): on the expiry pass, now, with reclaim due. 202 `{removed}`.",
+    rows: { read: 13, written: 10 },
   },
   {
     aspect: "refs",
@@ -299,6 +311,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One kept tip removed for good, by the repository's administrator (members:admin, 1), with reclaim due now: its commits are served by SHA until the packs are rewritten without them. `?name=` is its whole name; another for its seq is 404. 202 `{removed: 1}`.",
+    rows: { read: 13, written: 10 },
   },
   {
     aspect: "refs",
@@ -317,6 +330,7 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "Put a kept tip back at its ref (replacing what's there), or at a new `ref` (contents:write, checked as a push): can (1), a path-limited writer's only to a new ref and only a commit that has been a branch's or tag's tip here (403), then the push hooks as a push of that tip (pushhooks-write.ts judgeWrite: ≤ 1 engine call and ≤ 2 hooks calls, none when no hook covers the ref and it isn't the default branch). `name` is the kept tip's whole name; another for its seq is 404. 422 with the hooks' refusal.",
+    rows: { read: 38, written: 22 },
   },
 ];
 

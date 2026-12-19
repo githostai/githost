@@ -322,6 +322,31 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-subjects li + li { margin-top: 2px; }
   .tx-quote { margin: var(--space-1) 0 var(--space-2); padding-left: var(--space-3); border-left: 3px solid var(--border-default); color: var(--fg-default); }
   .tx-quote .tx-md { max-width: 68ch; }
+  /* A long message it was given shows its first lines, and the rest on asking; without scripts, all of it. */
+  .tx-fold { grid-column: 2; min-width: 0; display: grid; justify-items: start; }
+  .tx-fold > .tx-md { grid-column: 1; width: 100%; }
+  .tx-folded > .tx-md { max-height: 14em; overflow: hidden; position: relative; }
+  .tx-folded > .tx-md::after { content: ""; position: absolute; inset: auto 0 0; height: 3.5em; background: linear-gradient(transparent, var(--bg-page)); pointer-events: none; }
+  .tx-from .tx-folded > .tx-md::after { background: linear-gradient(transparent, var(--bg-canvas)); }
+  .tx-fold-btn { margin-top: var(--space-1); padding: var(--space-1) 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--fg-accent); cursor: pointer; }
+  .tx-fold-btn:hover { text-decoration: underline; }
+  @media (scripting: none) {
+    .tx-folded > .tx-md { max-height: none; }
+    .tx-folded > .tx-md::after, .tx-fold-btn { display: none; }
+  }
+  /* A run of what it heard: one line with who wrote, until it's opened. */
+  .tx-heard { min-width: 0; }
+  .tx-heard > details > summary { --line-top: calc((1.75rem - 1lh) / 2); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: start; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* The mark in the gutter, then the disclosure's chevron (components.css) beside the first line of words, as on a line of steps. */
+  .tx-heard > details > summary > .tx-disc { order: -1; margin-right: var(--space-3); }
+  .tx-heard > details > summary::before { margin-top: calc((1.75rem - var(--chevron)) / 2); }
+  .tx-heard > details > summary > :is(.tx-heard-words, .tx-when) { padding-top: var(--line-top); }
+  .tx-heard > details > summary > .tx-when { margin-left: var(--space-3); }
+  .tx-heard > details > summary:hover .tx-heard-words { color: var(--fg-default); text-decoration: underline; }
+  .tx-heard-words { min-width: 0; overflow-wrap: anywhere; }
+  /* A login is whole on one line, the line breaking between names; one wider than the line is cut at its edge. */
+  .tx-heard-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .tx-heard-list { margin-top: var(--space-4); padding-left: var(--space-4); border-left: 2px solid var(--border-muted); }
   /* What it did between its words: one quiet line, its steps under it when opened. */
   .tx-steps { padding-left: calc(1.75rem + var(--space-3)); font-size: var(--text-sm); color: var(--fg-muted); }
   .tx-steps > details > summary { cursor: pointer; width: fit-content; max-width: 100%; }
@@ -355,7 +380,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx .jump-latest .btn { pointer-events: auto; box-shadow: var(--shadow-overlay); }
   @media (max-width: 37.49rem) {
     /* On a phone the words take the width: the mark stays in the head, the body starts under it. */
-    .tx-md { grid-column: 1 / -1; }
+    .tx-md, .tx-fold { grid-column: 1 / -1; }
+    .tx-fold > .tx-md { grid-column: 1; }
     .tx-from .tx-md { padding: var(--space-3); }
     .tx-steps, .tx-note, .tx-bar { padding-left: 0; }
   }

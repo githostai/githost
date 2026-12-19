@@ -1908,6 +1908,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerId: 1,
       ownerLogin: "acceptance",
       visibility: "public",
+      archived: false,
       createdAt: 1,
       description: "The pin",
       defaultBranch: "main",
@@ -4456,9 +4457,7 @@ function fakeIssues(s: Sent): Answer | undefined {
       status: 201,
       body: {
         ...issue,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (/^\/issues\/\d+$/.test(s.path))
     return {
