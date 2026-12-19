@@ -7,6 +7,7 @@ import type { Env } from "./cloudflare";
 import {
   addressKey,
   chargeAddress,
+  FILE_TRANSFERS,
   identify,
   limitedLine,
   tokenOf,
@@ -321,6 +322,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
+            transfer: FILE_TRANSFERS.has(ctx.routePattern),
             rid,
             token: bearer !== null,
           },
@@ -365,6 +367,7 @@ const handle = async (
             cookie: credential,
             ip,
             method: ctx.request.method,
+            transfer: FILE_TRANSFERS.has(ctx.routePattern),
             rid,
             token: bearer !== null,
           },

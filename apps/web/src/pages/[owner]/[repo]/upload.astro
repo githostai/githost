@@ -171,7 +171,7 @@ const parts = dir === "" ? [] : dir.split("/");
 </Layout>
 <script>
   // The commit is sent from here, so a refusal keeps the chosen files.
-  import { chooser, Said, send } from "../../../lib/file-chooser";
+  import { chooser, notTooSoon, Said, send } from "../../../lib/file-chooser";
 
   const form = document.querySelector<HTMLFormElement>("[data-upload]");
   const root = form?.querySelector<HTMLElement>("[data-file-chooser]");
@@ -244,7 +244,7 @@ const parts = dir === "" ? [] : dir.split("/");
         const body = new FormData(form);
         body.delete("files");
         body.set("staged", JSON.stringify(all.map((f) => ({ name: f.name, size: f.size, id: sent.get(f)?.id }))));
-        const r = await fetch(form.action, { method: "POST", body });
+        const r = notTooSoon(await fetch(form.action, { method: "POST", body }));
         files.says(undefined);
         if (r.redirected && !new URL(r.url).pathname.startsWith("/signin")) {
           leaving = true;

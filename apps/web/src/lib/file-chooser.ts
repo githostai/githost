@@ -122,6 +122,17 @@ export function chooser(root: HTMLElement, o: ChooserOptions): Chooser {
 /** A refusal the page can say as it is. */
 export class Said extends Error {}
 
+const TOO_MUCH =
+  "you've sent a lot in a short time. Wait a minute, then try again.";
+/** A save's answer, unless it was refused for coming too soon: said so, and nothing on the page is lost. */
+export function notTooSoon(r: Response): Response {
+  if (r.status === 429)
+    throw new Said(
+      `You${TOO_MUCH.slice(3)} What you typed and chose is still here.`,
+    );
+  return r;
+}
+
 /**
  * `body` sent, saying how much has gone: XMLHttpRequest, since fetch says nothing of an upload's
  * progress, and a large file on a phone takes a while. Rejects when there's no answer.
@@ -150,7 +161,9 @@ export function send(
                   "you're signed out. Sign in in another tab, then try again.",
               },
             }
-          : { status: x.status, body: x.response as unknown },
+          : x.status === 429
+            ? { status: 429, body: { message: TOO_MUCH } }
+            : { status: x.status, body: x.response as unknown },
       );
     });
     x.addEventListener("error", () => {

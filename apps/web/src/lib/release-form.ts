@@ -4,7 +4,7 @@
 // Saving with files chosen goes in three steps, each of which can be tried again by pressing the
 // same button: the form is saved (a new release, or one about to be published, as a draft), each
 // file is sent in parts, and last the release is published, when that's what was asked.
-import { chooser, Said, send } from "./file-chooser";
+import { chooser, notTooSoon, Said, send } from "./file-chooser";
 
 /** GitHub's limit, and Repo's (releases.ts MAX_ASSET_BYTES). */
 const MAX_BYTES = 2 * 1024 ** 3;
@@ -176,7 +176,7 @@ export function releaseForm(form: HTMLFormElement): void {
     for (const { name, box } of have())
       if (files.files.has(name)) body.append("remove", box.value);
     for (const [k, v] of more) body.set(k, v);
-    return fetch(location.href, { method: "POST", body });
+    return fetch(location.href, { method: "POST", body }).then(notTooSoon);
   };
 
   /** Edit and Preview, in place: a page loaded anew would lose the chosen files. */
