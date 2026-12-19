@@ -663,6 +663,8 @@ const CALLS = {
     f: Fixture<Session.ModelBody, unknown>,
     sent: Sent[],
   ) => SessionClient.setSessionModel(account(f, sent), refOf(f), f.body),
+  "GET /session/model": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getSessionModel(account(f, sent), refOf(f)),
   "GET /session/runs-on": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getRunsOn(account(f, sent), refOf(f)),
   "PUT /session/role": (
@@ -871,6 +873,19 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return SessionClient.checkTranscript(access, ref, arg(f, 0), f.body);
+  },
+  "GET /transcripts/rescan": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return SessionClient.getTranscriptsRescan(access, ref);
+  },
+  "POST /transcripts/rescan": (
+    f: Fixture<Session.TranscriptRescanBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return SessionClient.rescanTranscripts(access, ref, f.body);
   },
   "POST /transcripts/:session": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
