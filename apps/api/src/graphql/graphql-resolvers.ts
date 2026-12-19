@@ -4,6 +4,7 @@
 // repositories opened before execution, and one Domain call per source on the caller's seal. What
 // each field may load is fixed in graphql-sources.ts, which graphql-plan.ts charges. Nothing here
 // decides access or changes state on its own: every Domain decides on the seal.
+import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
@@ -86,6 +87,7 @@ interface IssueFiltersArgs {
   readonly mentioned: string | null | undefined;
   readonly labels: readonly string[] | null | undefined;
   readonly milestone: string | null | undefined;
+  readonly states: readonly string[] | null | undefined;
   readonly since: string | null | undefined;
 }
 interface IssuesArgs extends PageArgs {
@@ -884,22 +886,12 @@ class RepositoryNode {
   }
   async issues(a: IssuesArgs): Promise<Connection<IssueNode>> {
     const r = this.opened();
-    const states = a.states ?? [];
-    const [one, ...others] = states;
     const f = a.filterBy;
-    const people = [f?.assignee, f?.createdBy, f?.mentioned].flatMap((l) => {
-      const g = given(l);
-      return g === undefined || g === "*" || g === "none" ? [] : [g];
-    });
-    const ids =
-      people.length === 0
-        ? new Map<string, number>()
-        : await this.ctx.data.accounts(people);
+    const [one, ...others] = a.states ?? f?.states ?? [];
     /** An account filter: undefined when not given, null for a login no account has. */
     const who = (l: string | null | undefined): number | undefined | null => {
       const g = given(l);
-      if (g === undefined) return undefined;
-      return ids.get(g.toLowerCase()) ?? null;
+      return g === undefined ? undefined : this.ctx.data.planned(g);
     };
     const assigneeArg = given(f?.assignee);
     const assignee =
@@ -1236,15 +1228,6 @@ function reactionGroups(r: Issues.ReactionCounts) {
     viewerHasReacted: false,
   }));
 }
-
-const ASSOCIATION = {
-  owner: "OWNER",
-  member: "MEMBER",
-  collaborator: "COLLABORATOR",
-  contributor: "CONTRIBUTOR",
-  "first-time": "FIRST_TIME_CONTRIBUTOR",
-  none: "NONE",
-} as const;
 
 function labelOf(r: GraphqlRepo, l: Issues.LabelVal) {
   return {
