@@ -9,7 +9,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
-  SqlStorage,
   DurableObjectState,
   DurableObjectStub,
   WebSocket,
@@ -1958,13 +1957,15 @@ describe("a Repo's stream of notifications", () => {
         const { sql } = state.storage;
         const exec = sql.exec.bind(sql);
         const cursors: { readonly rowsRead: number }[] = [];
-        const counted = {
-          exec: (query: string, ...bindings: unknown[]) => {
-            const cursor = exec(query, ...bindings);
-            cursors.push(cursor);
-            return cursor;
-          },
-        } as unknown as SqlStorage;
+        const counting = (query: string, ...bindings: unknown[]) => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        };
+        const counted = new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec" ? counting : Reflect.get(target, key),
+        });
         expect(WatchesSql.once(counted, at - 24 * HOUR, at, 5)).toHaveLength(1);
         return cursors.reduce((n, c) => n + c.rowsRead, 0);
       });
