@@ -28,7 +28,7 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
   },
   "budget/spend": {
     kind: "must-not-be-lost",
-    why: "What a call to Claude cost, when its budget couldn't be reached as it ended: lost, it was spent by nobody. Each entry counts once, by its id. The receiver never throws: a failure queues itself again for two days.",
+    why: "What a call to Claude cost, when the agent's budget wasn't set up as it ended: lost, it was spent by nobody. Each call counts once, by its id. The receiver never throws: a failure queues itself again for two days.",
     cost: BudgetSpendOps.MAX_PASSES,
   },
   "budget/low": {
@@ -53,8 +53,8 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
   },
   "budget/told": {
     kind: "must-not-be-lost",
-    why: "The only way the owner's listing hears what an agent at rest spent last, or that its budget ran out: lost, the mark that one is queued keeps the next from being. The receiver never throws: a budget that can't be read is asked again in five minutes.",
-    cost: BudgetSpendOps.MAX_USED_BUDGETS,
+    why: "The only way the owner's listing hears what an agent at rest spent last, or that its budget ran out, and what sends a budget above the spends it couldn't be told of: lost, the mark that one is queued keeps the next from being. The receiver never throws: a budget that can't be read is asked again in five minutes.",
+    cost: BudgetSpendOps.MAX_PASSES + BudgetSpendOps.MAX_USED_BUDGETS,
     rows: { read: 40, written: 14 },
   },
   "budget/close": {
