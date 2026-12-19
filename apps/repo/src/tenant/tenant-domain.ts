@@ -1739,6 +1739,13 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /views/public":
+        return json(
+          ViewsOps.publicWorked(
+            context,
+            requiredIntParam(new URL(request.url), "accountId"),
+          ),
+        );
       case "GET /views/activity": {
         const url = new URL(request.url);
         return json(

@@ -12585,13 +12585,17 @@ jobs:
           `/api/v3/repos/${kept.full_name}/issues`,
           { ...ada$, body: { title: "Count the lamps" } },
         );
-        await api("POST", "/api/v3/user/statuses", {
-          auth: `Bearer ${first.token}`,
-          body: {
-            text: `Counting the lamps in ${name}.`,
-            issue: `${kept.full_name}#${String(inIt.number)}`,
+        const said = await api<{ id: number }>(
+          "POST",
+          "/api/v3/user/statuses",
+          {
+            auth: `Bearer ${first.token}`,
+            body: {
+              text: `Counting the lamps in ${name}.`,
+              issue: `${kept.full_name}#${String(inIt.number)}`,
+            },
           },
-        });
+        );
         // Another address's copy of the page could be kept a moment, so this asks for one of its own.
         const after = await browser().get(
           `/agents/${first.login}?after=${hidden ? "1" : "2"}`,
@@ -12602,6 +12606,23 @@ jobs:
             !after.html.includes("lamps") &&
             !after.html.includes(name),
           `its page, signed out, after it spoke in ${name}`,
+        );
+        if (hidden) continue;
+        // It takes that back: its words go, and what it got done stays, as if nothing had happened.
+        await api(
+          "DELETE",
+          `/api/v3/users/${first.login}/statuses/${String(said.id)}`,
+          {
+            auth: `Bearer ${first.token}`,
+          },
+        );
+        const gone = await browser().get(`/agents/${first.login}?after=3`);
+        expect(
+          gone.status === 200 &&
+            gone.html.includes("Keep watch") &&
+            !gone.html.includes("hasn't said or finished") &&
+            !gone.html.includes(name),
+          "its page, signed out, after it took its newest status back",
         );
       }
       const peer = browser();
