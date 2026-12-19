@@ -1,5 +1,5 @@
 // "Closes #n" (issues-closing.ts) over real DO SQL, with an engine that answers `log` from a list of
-// commits: a move of the default branch arms one range per pusher (widened while it waits), each step
+// commits: each move of the default branch queues a range of its own, kept in a row only once there's more to do than one step; each step
 // reads one page of `new ^old` and closes the issues its commits (and a merged pull's body) name,
 // crediting the merger or the pusher, and nothing else: no other repository, no pull request, nothing
 // in code, no other branch.
@@ -320,32 +320,37 @@ describe("closes #n", () => {
     ]);
   });
 
-  it("widens a waiting range for the same pusher, and keeps another pusher's apart", async () => {
+  it("queues a range for each push, as its pusher's, and writes no row for one", async () => {
     const out = await withCollab((access) => {
       move(access, PERSON, "refs/heads/main", ZERO, A);
       move(access, PERSON, "refs/heads/main", A, B);
       move(access, PERSON, "refs/heads/main", B, C);
       move(access, OTHER, "refs/heads/main", C, A);
-      // Not past OTHER's: PERSON's range would take in OTHER's commits.
-      move(access, PERSON, "refs/heads/main", A, D);
+      const { sql } = access.context;
       return Promise.resolve({
-        ranges: access.context.sql
-          .exec<{ actor_id: number; old: string; new: string }>(
-            "SELECT actor_id, old, new FROM issue_closing ORDER BY id",
+        ranges: sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'issues/closes' ORDER BY messageId",
           )
-          .toArray(),
-        steps: queued(access).filter((m) => m.type === "issues/closes").length,
+          .toArray()
+          .map(({ payload }) => {
+            const m = JSON.parse(payload) as IssuesClosing.ClosesMessage;
+            return "id" in m
+              ? m
+              : [ActsSql.select(sql, m.act).accountId, m.old, m.new];
+          }),
+        rows: sql.exec("SELECT id FROM issue_closing").toArray(),
       });
     });
     expect(out.ranges).toEqual([
-      { actor_id: PERSON, old: A, new: C },
-      { actor_id: OTHER, old: C, new: A },
-      { actor_id: PERSON, old: A, new: D },
+      [PERSON, A, B],
+      [PERSON, B, C],
+      [OTHER, C, A],
     ]);
-    expect(out.steps).toBe(3);
+    expect(out.rows).toEqual([]);
   });
 
-  it("closes nothing by the words of an issue or a comment githost wrote, alone or between two pushes", async () => {
+  it("closes nothing by the words of an issue or a comment githost wrote, alone or brought back by a push", async () => {
     const calls: LogParams[] = [];
     const out = await withCollab(async (plain) => {
       const aimed = issue(plain, "Aimed at");
@@ -391,13 +396,11 @@ describe("closes #n", () => {
       ).length;
       await drain(access);
       const alone = states();
-      // Back to before both, then all three with nothing read between: one range over the issue's commit.
+      // Back to before both, then all three in one push, over the issue's commit.
       move(access, PERSON, "refs/heads/main", C, A);
       await drain(access);
       calls.length = 0;
-      move(access, PERSON, "refs/heads/main", A, B);
-      opened(B, C);
-      move(access, PERSON, "refs/heads/main", C, D);
+      move(access, PERSON, "refs/heads/main", A, D);
       await drain(access);
       return { armed, alone, after: states() };
     });
@@ -623,39 +626,39 @@ describe("closes #n", () => {
       }));
       move(access, PERSON, "refs/heads/main", ZERO, A);
       move(access, PERSON, "refs/heads/main", A, B);
-      const id = access.context.sql
-        .exec<{ id: number }>("SELECT id FROM issue_closing")
-        .one().id;
+      const waiting = () =>
+        access.context.sql
+          .exec<{ payload: string; scheduled: number }>(
+            "SELECT payload, scheduled FROM actor_queue WHERE type = 'issues/closes'",
+          )
+          .one();
+      const step = () =>
+        JSON.parse(waiting().payload) as IssuesClosing.ClosesMessage;
+      const ranges = () =>
+        access.context.sql.exec("SELECT id FROM issue_closing").toArray()
+          .length;
       const delays: number[] = [];
       let at = T0;
       for (let i = 0; i < 12; i += 1) {
+        const message = step();
         access.context.sql.exec(
           "DELETE FROM actor_queue WHERE type = 'issues/closes'",
         );
-        await IssuesClosing.closesStep(
-          access,
-          { type: "issues/closes", id },
-          at,
-        );
-        const next = access.context.sql
-          .exec<{ scheduled: number }>(
-            "SELECT scheduled FROM actor_queue WHERE type = 'issues/closes'",
-          )
-          .one().scheduled;
+        await IssuesClosing.closesStep(access, message, at);
+        const next = waiting().scheduled;
         delays.push(next - at);
         at = next;
       }
-      const kept =
-        IssuesSql.selectClosing(access.context.sql, id) !== undefined;
+      const kept = ranges() === 1;
       await IssuesClosing.closesStep(
         access,
-        { type: "issues/closes", id },
+        step(),
         T0 + IssuesClosing.CLOSING_GIVE_UP_MS,
       );
       return {
         delays,
         kept,
-        dropped: IssuesSql.selectClosing(access.context.sql, id) === undefined,
+        dropped: ranges() === 0,
       };
     });
     const minute = 60_000;
