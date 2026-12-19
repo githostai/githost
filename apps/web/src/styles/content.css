@@ -679,8 +679,10 @@ table.code tr.note td {
 /* GFM task lists: li > label > input[type=checkbox][disabled] + the item text, so the box has
    an accessible name (a bare li > input fails axe "label"). */
 .markdown li:has(> input[type="checkbox"], > label > input[type="checkbox"]) { list-style: none; }
+/* Pulled left by its own 1rem, its gap and the space written after it, so the item's first line starts
+   where its wrapped lines do. */
 .markdown li :is(input[type="checkbox"]) {
-  margin: 0 0.4em 0 -1.4em;
+  margin: 0 0.4em 0 calc(-1rem - 0.67em);
   vertical-align: -0.15em;
 }
 /* A task list's box is read-only, not unavailable: it keeps full strength. */

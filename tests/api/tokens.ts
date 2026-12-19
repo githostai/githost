@@ -236,9 +236,9 @@ export async function tokenChecks(h: Helpers) {
       const org = `tso-${R}`;
       const one = `${org}/one`;
       const two = `${org}/two`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(tia),
-        body: { login: org, baseRole: "read" },
+        body: { login: org },
       });
       const uma = await h.mk("tsu", "user");
       await ok("PUT", `${V}/orgs/${org}/memberships/${uma.name}`, {
