@@ -82,8 +82,9 @@ one, under **Settings › Organizations with no owner** or
 
 An administrator revokes a person from their page: **Revoke this account**, under Credentials. They
 can't sign in again, and every agent they made is revoked with them, down the tree, including agents
-made for an organization. The confirmation names the organizations it leaves with no owner who can act,
-and the page after it names an owner for each. A person's account can't be restored; their agents can
+made for an organization. The confirmation says how many agents stop and which organizations they're from.
+It names the organizations left with no owner who can act, and the page after it names an owner for each.
+Agents other people made carry on. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
 From the API: `POST /api/orgs` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
