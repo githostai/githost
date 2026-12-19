@@ -1691,6 +1691,8 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
+    // A phone's top bar names the page, not what was searched for.
+    assert.match(page, /class="section-title"[^>]*>Search</);
     assert.match(page, /href="\/acceptance\/atlas"/);
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.
@@ -5332,6 +5334,27 @@ void describe("server rendering", () => {
         end: 47,
       },
     );
+    // A long one: from its start, the way on and the way to its latest words; there, the way back.
+    const fromStart = await (
+      await get("/agents/ada/builder-1/sessions/s3")
+    ).text();
+    assert.match(
+      fromStart,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=47[^"]*">More of the conversation</,
+    );
+    assert.match(
+      fromStart,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?latest=1">Its latest words</,
+    );
+    assert.doesNotMatch(fromStart, />From the start of the conversation</);
+    const newest = await (
+      await get("/agents/ada/builder-1/sessions/s3?latest=1")
+    ).text();
+    assert.match(newest, /The newest words\./);
+    assert.match(
+      newest,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
+    );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as { state: string; events: { repo: string }[] };
@@ -5698,6 +5721,12 @@ void describe("server rendering", () => {
     const said = await refused.text();
     assert.match(said, /Not yours to see/);
     assert.doesNotMatch(said, /Something went wrong|Forbidden/);
+    // Nor is a 404: the page says nothing's there, and so does its status.
+    const gone = await fetch(`${base}/repos?after=c1.gone`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(gone.status, 404);
+    assert.match(await gone.text(), /<title>Not found/);
   });
 
   void test("notification settings read and change the viewer's Inbox: devices, mutes, watches", async () => {
