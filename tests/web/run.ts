@@ -7720,7 +7720,7 @@ jobs:
   );
 
   await check(
-    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with a link to how the API lists the rest",
+    "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with how the API lists the rest",
     async () => {
       const { url: wurl } = await api<{ url: string }>(
         "POST",
@@ -7755,8 +7755,8 @@ jobs:
         "the truncation note comes before the file list",
       );
       expect(
-        r.html.includes('href="/docs/api/code"'),
-        "a link to how the API lists the rest",
+        r.html.includes("the API's <code>git/trees</code>"),
+        "how the API lists the rest",
       );
       expect(
         r.html.includes("f0999.txt") && !r.html.includes("f1000.txt"),

@@ -96,8 +96,7 @@ const head = entryCommits === null ? null : Object.values(entryCommits.commits).
       {more > 0 && (
         <Flash variant="attention" title={`Showing the first ${n(tree.entries.length)} of ${n(tree.total!)} entries, by name.`}>
           The other {n(more)} aren't listed here: folders past the cut too, so the folders-first order
-          covers only these. List more with the API's <a href="/docs/api/code"><code>git/trees</code></a>
-          (up to 100,000), or a clone.
+          covers only these. List more with the API's <code>git/trees</code> (up to 100,000), or a clone.
         </Flash>
       )}
       <FileList repo={name} ref={ref} path={path} entries={tree.entries} latest={head} commits={entryCommits} />
