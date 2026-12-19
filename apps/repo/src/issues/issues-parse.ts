@@ -7,7 +7,6 @@ import type * as CrossRefsPort from "../repo/cross-refs-port.ts";
 import type * as Repo from "../repo/repo.ts";
 import { MAX_MENTION_TEAMS } from "../tenant/reach/reach.ts";
 import * as Issues from "./issues.ts";
-import * as IssuesImportLinksSql from "./issues-import-links-sql.ts";
 import type * as IssuesSql from "./issues-sql.ts";
 
 type Body = Readonly<Record<string, unknown>>;
@@ -388,18 +387,6 @@ function parseImport(body: unknown): { readonly path: string } {
   return { path };
 }
 
-/** POST /issues/import/links: the last answer's `next`, or nothing to begin. */
-function parseImportLinks(body: unknown): IssuesImportLinksSql.From {
-  if (body === null) return IssuesImportLinksSql.START;
-  const b = record(body);
-  if (Object.keys(b).length === 0) return IssuesImportLinksSql.START;
-  const part = IssuesImportLinksSql.PARTS.find((p) => p === b["part"]);
-  const after = b["after"];
-  if (part === undefined || typeof after !== "number" || !(after >= 0))
-    contract("{part, after}: the last answer's `next`, or nothing to begin");
-  return { part, after };
-}
-
 /** PUT /issues/:n/lock (an empty body locks without a reason). */
 function parseLock(body: unknown): Issues.Lock {
   const b = body === null ? {} : record(body);
@@ -727,7 +714,6 @@ function parseSubscribed(body: unknown): boolean {
 
 export {
   parseImport,
-  parseImportLinks,
   parseSubscribed,
   MAX_TEXT,
   MAX_PATH,

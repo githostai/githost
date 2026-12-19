@@ -96,7 +96,11 @@ void test("a one-line row has the words alone", () => {
     statusWords(
       "**Done:** `a.ts`\n\n1. one [x](https://x.test)\n2. two\n\n```\ncode\n```",
     ),
-    "Done: a.ts\none x\ntwo\ncode",
+    "Done: a.ts\none x\u00a0·\ntwo\u00a0·\ncode",
+  );
+  assert.equal(
+    statusWords("- a\n  - b\n\n| S | N |\n| - | - |\n| x | 1 |"),
+    "a\u00a0·\nb\u00a0·\nS N\u00a0·\nx 1",
   );
 });
 
