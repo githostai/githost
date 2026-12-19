@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   findLeaks,
+  findRedacted,
   LEAK_TAIL,
   MAX_LEAKS,
   MAX_TOKEN,
@@ -109,5 +110,20 @@ void describe("redact", () => {
     assert.equal(dec.decode(out), `a gha_${stars}.1.9 b ghp_${stars}.1.10`);
     // The input is left as it was.
     assert.equal(dec.decode(bytes), text);
+  });
+});
+
+void describe("findRedacted", () => {
+  void it("finds a redacted token's kind and account, and not a live one", () => {
+    const bytes = enc.encode(`x ${token("a", 9)} y ${token("u", 10)}`);
+    const out = redact(bytes, findLeaks(bytes).leaks);
+    assert.deepEqual(
+      findRedacted(out).map((r) => [r.kind, r.accountId, r.end]),
+      [
+        ["a", 9, 2 + token("a", 9).length],
+        ["u", 10, out.length],
+      ],
+    );
+    assert.deepEqual(findRedacted(bytes), []);
   });
 });
