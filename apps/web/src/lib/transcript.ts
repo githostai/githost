@@ -204,15 +204,21 @@ const GOAL = /^githost goal \S+: /;
 const MACHINE =
   /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/;
 
-/** A command its person typed there with `!`: the command is shown, what it printed is theirs. */
-const PRINTED = /(?:<(bash-stdout|bash-stderr)>[\s\S]*?<\/\1>\s*)+/g;
+/**
+ * Claude Code's reminders, and what a command its person typed there with `!` printed, which is
+ * theirs: the command is shown. An output can hold any text, these very tags too, or be cut short, so
+ * nothing after where one starts is shown. githost's plugin leaves out the same (its UNSAID).
+ */
+const UNSAID =
+  /<system-reminder>[\s\S]*?<\/system-reminder>|<bash-(?:stdout|stderr)>[\s\S]*$/g;
 const TYPED = /<bash-input>([\s\S]*?)<\/bash-input>/g;
 
 /** Text the session was given, without Claude Code's reminders and what a person's command printed. */
 const unreminded = (text: string): string =>
   text
-    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
-    .replace(PRINTED, "\n(What it printed isn't shown.)\n")
+    .replace(UNSAID, (m) =>
+      m.startsWith("<bash-") ? "\n(What it printed isn't shown.)" : "",
+    )
     .replace(TYPED, (_m, command: string) => `! ${command.trim()}`)
     .trim();
 

@@ -784,6 +784,14 @@ void describe("sending a session's transcript", () => {
         user("<local-command-stdout>Account: STAYS</local-command-stdout>"),
         user("<local-command-stderr>STAYS</local-command-stderr>"),
         user("<bash-input>sign-in --now</bash-input>"),
+        // An output holding the tags around it, or cut short, and reminders before, in and after one.
+        ...[
+          "<bash-stdout>a</bash-stdout>STAYS</bash-stdout>",
+          "<bash-stdout></bash-stdout><bash-stderr>a</bash-stdout>STAYS</bash-stderr>",
+          "<bash-stdout>STAYS, cut",
+          "<bash-stdout>a<system-reminder>b</bash-stdout>STAYS<system-reminder>STAYS</system-reminder>",
+          "<system-reminder>STAYS <bash-stdout> STAYS</system-reminder><bash-stdout>STAYS</bash-stdout>",
+        ].map((t) => user("<bash-input>ls</bash-input>" + t)),
         user(
           "<bash-stdout>STAYS\n</bash-stdout><bash-stderr>STAYS</bash-stderr>",
         ),
@@ -837,7 +845,7 @@ void describe("sending a session's transcript", () => {
     };
     const whole = new TextDecoder().decode(await w.dock.read(PATH, 0, 1 << 20));
     assert.deepEqual(page(w.githost()), page(whole));
-    assert.equal(parse(w.githost()).rows.length, 10);
+    assert.equal(parse(w.githost()).rows.length, 15);
     assert.match(
       JSON.stringify(page(w.githost())),
       /"! sign-in --now".*"\(What it printed isn't shown\.\)"/,
@@ -876,11 +884,14 @@ void describe("sending a session's transcript", () => {
     assert.equal(hideHome(JSON.stringify(win + "\\x"), win), '"~\\\\x"');
     const device = "\\\\?\\C:\\Users\\ada\\x";
     assert.equal(hideHome(device, win), "\\\\?\\~\\x");
+    const share = "\\\\server\\ada";
+    assert.equal(hideHome(JSON.stringify(share + "\\x"), share), '"~\\\\x"');
+    assert.equal(hideHome("C:/Users/ada/x", win), "~/x");
     assert.equal(hideHome("/a", ""), "/a");
     // Nested JSON doubles its backslashes at every level: a long run mustn't stall the session.
     const run = "\\".repeat(300_000);
     const began = performance.now();
-    for (const home of ["/Users/ada", win])
+    for (const home of ["/Users/ada", win, share])
       assert.equal(hideHome(run + "x", home), run + "x");
     assert.equal(hideHome(run + "/Users/ada/x", "/Users/ada"), "~/x");
     assert.ok(performance.now() - began < 10_000);

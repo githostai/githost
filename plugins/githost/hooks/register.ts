@@ -2480,7 +2480,6 @@ export interface Start {
   cleared?: boolean;
 }
 
-const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 /**
  * Claude Code's own wrappers, as the page knows them (its MACHINE): a slash command and what it
  * printed, which was for the person (/status has their account), and a background task's return.
@@ -2489,14 +2488,21 @@ const MACHINERY =
   /^\s*<(?:system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/;
 
 /**
- * What a command the person typed with `!` printed. The agent read it, but people sign in to things
- * that way: the command goes, its output stays, and the empty tags have the page say so.
+ * What the page leaves out of words the agent was given (its UNSAID): Claude Code's reminders, and what
+ * a command the person typed with `!` printed. The agent read that, but people sign in to things that
+ * way: the command goes, its output stays, and empty tags have the page say so. An output can hold
+ * any text, these very tags too, or be cut short, so nothing after where one starts is sent.
  */
-const PRINTED = /<(bash-stdout|bash-stderr)>[\s\S]*?<\/\1>/g;
+const UNSAID =
+  /<system-reminder>[\s\S]*?<\/system-reminder>|<bash-(?:stdout|stderr)>[\s\S]*$/g;
 
 /** Words the agent was given, without Claude Code's own; empty where they're all its own. */
 function toldIn(text: string): string {
-  const words = text.replace(REMINDER, "").replace(PRINTED, "<$1></$1>").trim();
+  const words = text
+    .replace(UNSAID, (m) =>
+      m.startsWith("<bash-") ? "<bash-stdout></bash-stdout>" : "",
+    )
+    .trim();
   return MACHINERY.test(words) ? "" : words;
 }
 
@@ -2681,14 +2687,15 @@ export function hideHome(text: string, home: string): string {
   const bare = home.replace(/[/\\]+$/, "");
   if (bare.length < 2) return text;
   const end = "(?![\\p{L}\\p{N}_])";
-  // A separator may be escaped, as JSON in a string has it, or percent-encoded.
-  // One that begins a path is looked for only from the start of a run of backslashes: from each of
-  // them, a long run would take a time that grows with its square.
+  // A separator may be doubled, escaped, as JSON in a string has it, or percent-encoded. One that begins
+  // the path is looked for only from the start of a run of backslashes: from each of them, a long run
+  // would take a time that grows with its square.
   const path = new RegExp(
-    (bare.startsWith("/") ? "(?<!\\\\)" : "") +
-      escapeRe(bare)
-        .replaceAll("\\\\", "(?:\\\\+|%5c)")
-        .replaceAll("/", "(?:\\\\*/|%2f)") +
+    (/^[/\\]/.test(bare) ? "(?<!\\\\)" : "") +
+      bare
+        .split(/[/\\]+/)
+        .map(escapeRe)
+        .join("(?:\\\\*/|\\\\+|%2f|%5c)") +
       end,
     "giu",
   );
