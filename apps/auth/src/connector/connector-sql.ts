@@ -89,6 +89,29 @@ function selectStanding(
     .toArray();
 }
 
+/** The grants that stand, issued before `before`, oldest first, at most `limit`. */
+function selectStandingBefore(
+  sql: SqlStorage,
+  now: number,
+  idleSince: number,
+  before: number,
+  limit: number,
+): GrantRow[] {
+  return sql
+    .exec<GrantRow>(
+      "SELECT " +
+        GRANT_COLUMNS +
+        " FROM ConnectorGrant WHERE createdAt < ? AND " +
+        STANDS +
+        " ORDER BY createdAt LIMIT ?",
+      before,
+      now,
+      idleSince,
+      limit,
+    )
+    .toArray();
+}
+
 function countStanding(
   sql: SqlStorage,
   now: number,
@@ -307,6 +330,7 @@ export {
   selectCode,
   selectGrant,
   selectStanding,
+  selectStandingBefore,
   selectToken,
   touchGrant,
   useCode,

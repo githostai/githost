@@ -630,11 +630,18 @@ type CredentialSessionTokenVal = {
 type CredentialBrowserVal = {
   readonly accountId: number;
   readonly hash: string;
-  /** The agent's session it signs in for; a person's code: the full personal token that made it. */
+  /**
+   * The agent's session it signs in for; a person's code: the full personal token that made it; an
+   * agent's own link: its token, as `token`.
+   */
   readonly session: string;
   readonly next: string | null;
   readonly createdAt: number;
   readonly expiresAt: number;
+  /** The agent's own token that made it, for a browser no session made; else null. */
+  readonly token: string | null;
+  /** With `token`: the agent's grant version when the code was made, which its browser keeps. */
+  readonly grantVersion: number | null;
 };
 
 /** POST /browser/code's body: the caller's own session, and where its browser goes once signed in. */
@@ -680,7 +687,25 @@ interface CredentialLeakedResult {
   readonly unknown: number;
 }
 
+/**
+ * POST /credentials/end-before's body: the kind letter of the credentials to end (`p`, `o`, `a`, `u`
+ * or `r`), those made before `before` (ms), and the words for where, for their holder's notice.
+ */
+interface CredentialEndBeforeBody {
+  readonly kind: string;
+  readonly before: number;
+  readonly where: string;
+}
+
+/** How many ended; `more` when others are left past the page, for the caller to ask again. */
+interface CredentialEndedBefore {
+  readonly ended: number;
+  readonly more?: true;
+}
+
 export type {
+  CredentialEndBeforeBody as EndBeforeBody,
+  CredentialEndedBefore as EndedBefore,
   CredentialBrowserVal as BrowserVal,
   CredentialBrowserCodeBody as BrowserCodeBody,
   CredentialBrowserCode as BrowserCode,
@@ -721,7 +746,13 @@ export type {
   CredentialEnded as Ended,
   CredentialTokenList as TokenList,
 };
+/** What a backup token started an export of: a repository or a Project by id, or (null) the accounts. */
+type ExportedByToken =
+  | { readonly repository: number | null }
+  | { readonly project: number };
+
 export type {
+  ExportedByToken,
   TokenKind as Kind,
   StoredTokenKind as StoredKind,
   VerifiedTokenKind as VerifiedKind,

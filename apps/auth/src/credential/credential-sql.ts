@@ -12,6 +12,7 @@ import migration0006 from "../../migrations/credential/0006-ending.sql";
 import migration0007 from "../../migrations/credential/0007-made-with.sql";
 import migration0008 from "../../migrations/credential/0008-audit.sql";
 import migration0009 from "../../migrations/credential/0009-browser.sql";
+import migration0010 from "../../migrations/credential/0010-browser-token.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
 import * as Credential from "./credential.ts";
@@ -43,6 +44,12 @@ const credentialMigrations: readonly Migration[] = [
   // After the audit log's own tables (the Domain's list has them first).
   { aspect: "credential", version: 8, name: "audit", sql: migration0008 },
   { aspect: "credential", version: 9, name: "browser", sql: migration0009 },
+  {
+    aspect: "credential",
+    version: 10,
+    name: "browser-token",
+    sql: migration0010,
+  },
 ];
 
 const TOKEN_COLUMNS =
@@ -340,6 +347,55 @@ function pageTokenRunners(
     .toArray();
 }
 
+/**
+ * The account's live personal tokens (`p`) or web sessions (`s`) made before `before`, oldest first,
+ * at most `limit`: within the account's Token rows, which MAX_LIVE_TOKENS and retention bound.
+ */
+function selectLiveBefore(
+  sql: SqlStorage,
+  accountId: number,
+  kind: Credential.StoredKind,
+  before: number,
+  now: number,
+  limit: number,
+): Credential.Val[] {
+  return sql
+    .exec<Credential.Row>(
+      "SELECT " +
+        TOKEN_COLUMNS +
+        " FROM Token WHERE accountId = ? AND kind = ? AND createdAt < ? AND revokedAt IS NULL " +
+        "AND (expiresAt IS NULL OR expiresAt > ?) ORDER BY createdAt LIMIT ?",
+      accountId,
+      kind,
+      before,
+      now,
+      limit,
+    )
+    .toArray()
+    .map(Credential.fromRow);
+}
+
+/** The account's live agent session tokens' hashes made before `before`, oldest first, at most `limit`. */
+function selectSessionTokensBefore(
+  sql: SqlStorage,
+  accountId: number,
+  before: number,
+  now: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ hash: string }>(
+      "SELECT hash FROM SessionToken WHERE accountId = ? AND expiresAt > ? AND createdAt < ? " +
+        "ORDER BY createdAt LIMIT ?",
+      accountId,
+      now,
+      before,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.hash);
+}
+
 /** Delete the web session with this hash, if there is one. */
 function deleteTokenSession(
   sql: SqlStorage,
@@ -516,7 +572,8 @@ function selectSessionToken(
     .toArray()[0];
 }
 
-const BROWSER_COLUMNS = "accountId, hash, session, next, createdAt, expiresAt";
+const BROWSER_COLUMNS =
+  "accountId, hash, session, next, createdAt, expiresAt, token, grantVersion";
 
 /** Expired browser codes or sessions one insert deletes, at most. */
 const PRUNE_BROWSER = 20;
@@ -549,13 +606,15 @@ function insertBrowser(
         table +
         " (" +
         BROWSER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?)",
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       row.accountId,
       row.hash,
       row.session,
       row.next,
       row.createdAt,
       row.expiresAt,
+      row.token,
+      row.grantVersion,
     )
     .toArray();
 }
@@ -670,6 +729,8 @@ export {
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,
+  selectLiveBefore,
+  selectSessionTokensBefore,
   deleteExpiredTokenSessions as deleteExpiredSessions,
   pruneEndedTokens as pruneEnded,
   selectRetention,

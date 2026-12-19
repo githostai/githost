@@ -124,6 +124,25 @@ async function postLeaked(
   return response.json<Credential.LeakedResult>();
 }
 
+/**
+ * `POST /credentials/end-before`: end the account's live credentials of a kind made before a time,
+ * a page a call (leaked-ops.ts); `more` when the caller should ask again.
+ */
+async function postEndBefore(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.EndBeforeBody,
+): Promise<Credential.EndedBefore> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/credentials/end-before",
+    { json: body },
+  );
+  return response.json<Credential.EndedBefore>();
+}
+
 /** `GET /tokens`: the account's live tokens. */
 async function listTokens(
   access: Client.AccountAccess,
@@ -198,14 +217,14 @@ async function recordTokenExport(
   access: Client.AccountAccess,
   ref: Account.Ref,
   tokenId: string,
-  repository: number | null,
+  what: Credential.ExportedByToken,
 ): Promise<void> {
   await Client.callAccount(
     access,
     ref,
     "POST",
     "/tokens/" + segment(tokenId) + "/exported",
-    { json: { repository } },
+    { json: what },
   );
 }
 
@@ -386,6 +405,7 @@ async function endCredentials(
 }
 
 export {
+  postEndBefore,
   postLeaked,
   verifyCredential,
   verifyForFront,
