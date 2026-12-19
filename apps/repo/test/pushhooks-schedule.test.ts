@@ -582,7 +582,7 @@ describe("a repository that registered its hooks before mods had permissions", (
       );
       applyAspectMigrations(storage, MIGRATIONS);
 
-      const reg = PushHooksSql.selectRegistration(sql)?.registration;
+      const reg = PushHooksSql.selectRegistration(sql);
       expect(reg).toMatchObject({
         hooks: [{ name: "daily" }],
         permissions: null,

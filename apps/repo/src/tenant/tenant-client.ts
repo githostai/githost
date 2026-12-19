@@ -26,6 +26,7 @@ import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
+import type * as StatusLinks from "./status/status-links.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
 import type * as Places from "./places/places.ts";
@@ -787,11 +788,11 @@ async function putTenantAccess(
   ).json<Reach.GrantPut>();
 }
 
-/** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked. */
+/** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked, and why. */
 async function restoreTenantBase(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  body: Reach.BasePut,
+  body: Reach.BaseRestore,
 ): Promise<void> {
   await callTenant(access, ref, "PUT", "/reach/restore/base", body);
 }
@@ -852,6 +853,28 @@ async function tenantPeople(
         }),
     )
   ).json<Reach.PeopleAnswer>();
+}
+
+/** `GET /reach/people/by-role` (a principal): Members' groups, highest role first, people before agents. */
+async function tenantPeopleByRole(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: Reach.PeopleByRoleQuery,
+): Promise<Reach.PeopleByRoleAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/people/by-role" +
+        query({
+          repoId: q.repoId,
+          role: q.role === undefined ? null : (q.role ?? "none"),
+          after: q.after,
+          limit: q.limit,
+        }),
+    )
+  ).json<Reach.PeopleByRoleAnswer>();
 }
 
 /**
@@ -1109,6 +1132,17 @@ async function removeTenantStatusFrom(
       seg(id) +
       query({ repoId: from.repoId, by: from.by, at: from.at }),
   );
+}
+
+/** `POST /statuses/links` (repo `status`): a repository's issue files in these, as their issues. */
+async function linkTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: StatusLinks.Linking,
+): Promise<readonly StatusLinks.Linked[]> {
+  return (await callTenant(access, ref, "POST", "/statuses/links", body))
+    .json<{ statuses: readonly StatusLinks.Linked[] }>()
+    .then((r) => r.statuses);
 }
 
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */
@@ -1975,6 +2009,7 @@ export {
   tenantAssignable as assignable,
   expandTenantTeams as expandTeams,
   tenantPeople as people,
+  tenantPeopleByRole as peopleByRole,
   tenantUsers as users,
   tenantAgentRepos as agentRepos,
   tenantStopLeft as stopLeft,
@@ -1988,6 +2023,7 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  linkTenantStatuses as linkStatuses,
   removeTenantStatus as removeStatus,
   removeTenantStatusFrom as removeStatusFrom,
   latestTenantStatuses as latestStatuses,

@@ -81,8 +81,7 @@ deleted. The battery's agents (and an administrator's) are the built-in `accepta
 
 They live at GitHub's paths, `/api/v3/repos/:owner/:name/{issues,pulls,labels,milestones,assignees}…`,
 where `:owner` is `acceptance` for the acceptance repositories (a GitHub client pointed at
-`<origin>/api/v3` works as is). `/api/repos/:repo/…` is an alias for the same handlers, and the
-URLs in a response (`url`, `Link`, …) follow the path the request used. Status codes are GitHub's:
+`<origin>/api/v3` works as is). Status codes are GitHub's:
 `201` on create, `204` on a delete/lock with no body, `401` without credentials, `404` for a
 repository you can't read (or that doesn't exist, or another owner), `403` for an action your
 role doesn't allow (`message` says which, from platform's can()), `405` for a method the path

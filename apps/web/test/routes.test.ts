@@ -1,14 +1,12 @@
 // Every top-level page of the UI is a reserved login, so `/<login>` and `/<owner>/<repo>` can
 // never be shadowed by one (or shadow one). Reads the sources as text: no build needed.
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { RESERVED as reserved } from "@githost/auth/names";
 import { PUBLIC_PATTERNS, PUBLIC_ROUTES } from "@githost/auth/routes";
-import { pendingPage } from "../src/lib/pending-pages.ts";
-import { routePattern } from "./gateway-pages.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pages = join(web, "src/pages");
@@ -72,6 +70,14 @@ void test("the built-in acceptance org isn't reserved away (its repositories liv
   assert.ok(!reserved.has("acceptance"));
 });
 
+/** A page file's route pattern, as Astro names it (src/pages/a/[b]/index.astro is /a/[b]). */
+function routePattern(file: string): string {
+  const r = relative(pages, file)
+    .replace(/\.(astro|ts|tsx|md|mdx)$/, "")
+    .replace(/(^|\/)index$/, "");
+  return "/" + r;
+}
+
 /** Every page's route pattern, from src/pages. */
 function pagePatterns(dir = pages): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -86,7 +92,7 @@ function pagePatterns(dir = pages): string[] {
 /** Pages auth sends a browser to that web doesn't have yet. May only shrink. */
 const NOT_YET = new Set<string>([]);
 
-void test("every page auth redirects a browser to is web's, and is served (but pending areas)", () => {
+void test("every page auth redirects a browser to is web's", () => {
   const have = new Set(pagePatterns());
   const targets = new Set(PUBLIC_ROUTES.flatMap((r) => r.redirects));
   for (const t of targets) {
@@ -102,7 +108,6 @@ void test("every page auth redirects a browser to is web's, and is served (but p
     }
     assert.ok(have.has(t), `auth redirects to ${t}, which web has no page for`);
   }
-  // The sign-in pages are served: a browser auth sends there must not land on a 404.
   for (const t of [
     "/signin",
     "/join",
@@ -111,6 +116,5 @@ void test("every page auth redirects a browser to is web's, and is served (but p
     "/join/link",
   ]) {
     assert.ok(targets.has(t), `auth no longer redirects to ${t}`);
-    assert.ok(!pendingPage(t), `${t} is pending`);
   }
 });

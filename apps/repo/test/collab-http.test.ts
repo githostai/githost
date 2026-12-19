@@ -182,6 +182,7 @@ function fakes(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
+        linkStatuses: async () => [],
         removeStatus: async (homeId, statusId, from) => {
           calls.push(
             `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}`,
@@ -1278,6 +1279,116 @@ describe("an API client's reads over HTTP", () => {
       (await call(stub, OWNER, "PATCH", "/", { visibility: "private" })).status,
     ).toBe(200);
     expect((await scoped()).rollup).toBeNull();
+  });
+});
+
+describe("assigning an agent over HTTP", () => {
+  it("starts it only for a credential that could start it by hand: never a person's fine-grained token, however wide", async () => {
+    const { stub } = await repo("private", fakes());
+    const agent = AGENT_IDS + 7;
+    const starts = (): Promise<number> =>
+      runInDurableObject(
+        stub,
+        (_instance: RepoDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT count(*) AS n FROM actor_queue WHERE type = 'issues/assign-start'",
+            )
+            .one().n,
+      );
+    const opened = async (): Promise<string> => {
+      const made = await call(stub, OWNER, "POST", "/issues", {
+        title: "Do it",
+      });
+      expect(made.status).toBe(201);
+      return String((made.body as { number: number }).number);
+    };
+    // The owner's own token, scoped to write contents and issues: it may assign, and starts nothing.
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...user(OWNER),
+        credential: { kind: "token", id: "t1", expiresAt: null },
+        token: {
+          id: "t1",
+          scopes: { contents: "write", issues: "write" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+    });
+    const byToken = await stub.fetch(
+      "https://repo/issues/" + (await opened()),
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ assignees: [agent] }),
+      },
+    );
+    expect(byToken.status).toBe(200);
+    expect(await starts()).toBe(0);
+    // Signed in, the same person's assignment starts it.
+    expect(
+      (
+        await call(stub, OWNER, "PATCH", "/issues/" + (await opened()), {
+          assignees: [agent],
+        })
+      ).status,
+    ).toBe(200);
+    expect(await starts()).toBe(1);
+  });
+});
+
+describe("an agent's start puts its 👀 on the issue", () => {
+  it("as the agent auth acts for, where that agent may react itself; nobody else can ask", async () => {
+    const AGENT = AGENT_IDS + 7;
+    const OUTSIDE = AGENT_IDS + 8;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [AGENT, "write"],
+          [OUTSIDE, null],
+        ]),
+      ),
+    );
+    const made = await call(stub, OWNER, "POST", "/issues", { title: "Do it" });
+    expect(made.status).toBe(201);
+    const path = "/issues/" + String((made.body as { number: number }).number);
+    const pickedUp = async (agent: number): Promise<number> =>
+      (
+        await stub.fetch("https://repo" + path + "/picked-up", {
+          method: "POST",
+          headers: {
+            Authorization:
+              "Bearer " +
+              (await testSeal({
+                iss: "auth",
+                key: TEST_KEYS.authPrivate,
+                sub: { kind: "service", purpose: "session", for: agent },
+              })),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ownerId: OWNER }),
+        })
+      ).status;
+    expect(await pickedUp(AGENT)).toBe(204);
+    expect(await pickedUp(OUTSIDE)).toBe(404);
+    expect(
+      (await call(stub, OWNER, "POST", path + "/picked-up", { ownerId: OWNER }))
+        .status,
+    ).toBeGreaterThanOrEqual(401);
+    const { body } = await call(stub, OWNER, "GET", path + "/reactions");
+    expect((body as { items: unknown[] }).items).toMatchObject([
+      { content: "eyes", account: AGENT },
+    ]);
   });
 });
 
