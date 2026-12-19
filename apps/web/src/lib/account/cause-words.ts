@@ -13,7 +13,6 @@ export const causeOfMany = (cause: string): string =>
 /** A stop's cause, lower case: "ran out of budget". */
 export function causeWords(cause: string): string {
   if (cause === "creator-left") return "the person it worked for left";
-  const key = cause === "budget-spent" ? "budget" : cause;
   const ending = Ending.endingOf({
     state: "ended",
     endedWhy: "",
@@ -21,7 +20,7 @@ export function causeWords(cause: string): string {
     waitsUntil: null,
     exhausted: false,
     by: null,
-    cause: Ending.isCause(key) ? key : "ended",
+    cause: Ending.isCause(cause) ? cause : "ended",
   });
   return ending?.why ?? "its session ended";
 }

@@ -108,8 +108,7 @@ export function projectOf(p: Record_.ProjectPage, who: People): RecordProject {
   return {
     path: p.path,
     name: p.name,
-    // A record stored before titles has none: it gets one at the next push.
-    title: p.title ?? null,
+    title: p.title,
     parent: p.parent,
     status_path: p.statusPath,
     status_line: p.statusLine,
