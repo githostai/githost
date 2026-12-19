@@ -1038,7 +1038,7 @@ async function sessionRoutes(
       return json(
         JSON.stringify({
           from: 5_000_000,
-          text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The newest words."}]}}\n',
+          text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
           final: false,
         }),

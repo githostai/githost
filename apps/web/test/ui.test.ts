@@ -5337,7 +5337,8 @@ void describe("server rendering", () => {
     const newest = await (
       await get("/agents/ada/builder-1/sessions/s3?latest=1")
     ).text();
-    assert.match(newest, /The newest words\./);
+    // Its words are drawn, with a goal in a repository or without one.
+    assert.match(newest, /<p>The <strong>newest<\/strong> words\.<\/p>/);
     assert.match(
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
