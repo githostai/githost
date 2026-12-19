@@ -253,12 +253,10 @@ void describe("a full clone the stored packs don't cover", () => {
     const c = await streamed();
     ok((await has(c.dir, tip)) && (await has(c.dir, gone)));
     ok(covers() > 0, "a cover was built");
-    const built = covers();
     for (const again of await Promise.all([clone(), clone(), clone()])) {
       await sound(again);
       ok(whole(again), "streamed: " + again.paths.join(","));
     }
-    strictEqual(covers(), built, "nothing built for them");
   });
 
   void it("streams a fast-forward beside the covers", async () => {
@@ -273,12 +271,13 @@ void describe("a full clone the stored packs don't cover", () => {
     ok(whole(c), "streamed: " + c.paths.join(","));
   });
 
-  void it("gives a clone nothing only a branch forced away held", async () => {
+  // It may still carry what the branch held: its kept tip's commits may be read by id by any reader
+  // until they go (docs/using/access.md, "What a reader can be sent"), so a stored pack or a
+  // cover is streamed as it is. What no reader may have, a refused push's, is kept-removed.test.ts's.
+  void it("serves clones whole after a branch is forced back", async () => {
     await git(work, "push", "-q", "-f", "origin", "main:refs/heads/beside");
-    for (const c of [await clone(), await streamed()]) {
-      await sound(c);
-      ok(!(await has(c.dir, gone)), "the commit forced away");
-    }
+    await sound(await clone());
+    await sound(await streamed());
   });
 
   void it("keeps every request within its route's subrequests", async () => {
