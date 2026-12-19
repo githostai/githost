@@ -2497,7 +2497,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:4232",
       check:
         "A session start/renew is refused (422) for a revoked or retired agent.",
-      system: "apps/auth/src/session/session-ops.ts:2553",
+      system: "apps/auth/src/session/session-ops.ts:2570",
       anchor: "function requireRunnable(",
       status: "same",
       how: "",
@@ -2520,7 +2520,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:4259",
       check:
         "Start refuses an agent that already has a live session (409 busy); renew needs its live, non-starting session and stays on its runner (account.ts:4261-4267).",
-      system: "apps/auth/src/session/session-ops.ts:1360",
+      system: "apps/auth/src/session/session-ops.ts:1377",
       anchor: "if (body.fresh) {",
       status: "same",
       how: "",
@@ -2581,7 +2581,7 @@ export const area: Area = {
       main: "apps/gateway/src/runners/sessions-routes.ts:294",
       check:
         "repos (repositories the runner clones) is at most 10 names, each owner/name matching REPO with no '..', else 422.",
-      system: "apps/auth/src/session/session-ops.ts:882",
+      system: "apps/auth/src/session/session-ops.ts:900",
       anchor: "function reposOf(",
       status: "different",
       how: "The same bound, at the fronts and again in auth (Session.parseRepos), and the job clones the repositories named, else the goal's. Different: two whose folders would be the same are refused 422, where main's runner skipped the second without a word. tests/system/session-start.test.ts.",
@@ -2593,7 +2593,7 @@ export const area: Area = {
       main: "apps/gateway/src/runners/guide.ts:127",
       check:
         "A role on start/renew/PATCH is read from its program repository as the caller: refused 422 unless the caller can contents:read that repository and roles/<role>.md exists on its default branch (sessions-routes.ts:171-198).",
-      system: "apps/auth/src/session/session-ops.ts:1123",
+      system: "apps/auth/src/session/session-ops.ts:1139",
       anchor: "async function readGuide(",
       status: "different",
       how: "The start, the renew and PATCH read the role from its program on the starter's own seal (the Repo's GET /record/guide: can() contents:read, then the role's file, githost's section and AGENTS.md with its imports), and refuse 422 when the caller can't read the repository or there's no such role, naming it. Different: a repository that doesn't answer refuses with 503, and a config that doesn't parse refuses with 422 and its line, since it may name another roles folder. tests/system/session-start.test.ts.",
@@ -2605,7 +2605,7 @@ export const area: Area = {
       main: "apps/gateway/src/runners/sessions-routes.ts:410",
       check:
         "A start with a goal reads the goal repository's .githost/config transcripts setting: keep:false means the session's transcript is closed (keepDays 0, appends refused) and the runner is told to upload none (account.ts:4292-4302).",
-      system: "apps/auth/src/session/session-ops.ts:904",
+      system: "apps/auth/src/session/session-ops.ts:922",
       anchor: "async function keptDays(",
       status: "different",
       how: "The start asks the goal's Repo (GET /record/transcripts, S(auth, session)) and keeps its days with the session: 0 closes the transcript, so every append is refused for as long as the row lasts, and the job says transcripts: false. The repository's own policy, promised by docs/api/runners.md, so it stays. Different: only a repository of the agent's owner decides it, where main took any goal repository's word; a config that doesn't parse refuses the start (422, its line), where main recorded; a repository that doesn't answer refuses it (503), where main's start failed on the RPC; transcripts_days counts, where main compared the parser's string with a number and never applied it; and a session resuming one that kept none keeps none, since its log holds that conversation, where main took the new goal's setting. tests/system/session-start.test.ts.",
@@ -2746,7 +2746,7 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/accounts/account.ts:4580",
       check: "Reach answers 404 for a revoked or retired agent or a non-agent.",
-      system: "apps/auth/src/session/session-ops.ts:4357",
+      system: "apps/auth/src/session/session-ops.ts:4372",
       anchor: "const viewer = AccountOps.principalOf(access);",
       status: "same",
       how: "",
@@ -3811,7 +3811,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:1028",
       check:
         "An invitee (and an invited agent's owner) holds at most MAX_HELD_INVITATIONS (100) pending invitations, repository (account.ts:1028) and org (account.ts:1255); a new one past it is withdrawn with 422.",
-      system: "apps/repo/src/tenant/views/views-sql.ts:260",
+      system: "apps/repo/src/tenant/views/views-sql.ts:277",
       anchor: "if (held >= MAX_HELD_INVITATIONS) return;",
       status: "different",
       how: "The invitee's home keeps at most 100 waiting invitations for one account. Past that, a new one isn't kept (the invitee sees it once some are answered or lapse) rather than being withdrawn with a 422 to the inviter, because the home learns of an invitation from the inviting Tenant's outbox after the invitation is made. With the 50-a-day limit per repository and org, no number of senders can pile invitations onto one person.",
@@ -4869,7 +4869,7 @@ export const area: Area = {
       check:
         "strList: assignees and labels lists in collab bodies (issues, PATCH /conversations/:subject, new issue files) are at most 100 entries of at most 100 characters each, checked before any lookup.",
       system: "apps/repo/src/issues/issues-ops.ts:309",
-      anchor: 'if (want.length > Issues.MAX_LABELS)',
+      anchor: "if (want.length > Issues.MAX_LABELS)",
       status: "different",
       how: "An issue takes at most 100 labels and 10 assignees (issues-ops.ts), checked before anything is written; a label's name is held to the label's own limit.",
       owner: "collab-port",
@@ -4880,7 +4880,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:981",
       check:
         "POST /labels and PATCH /labels/:name: name/new_name at most 100 characters, color at most 7, description at most 100.",
-      system: "apps/repo/src/issues/issues-parse.ts:598",
+      system: "apps/repo/src/issues/issues-parse.ts:584",
       anchor: 'name: within(name, "name", MAX_NAME),',
       status: "same",
       how: "",
@@ -4904,7 +4904,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:1078",
       check:
         "POST/PATCH /milestones: title at most 255 characters, description at most 65,536, due_on at most 40 characters and ISO 8601.",
-      system: "apps/repo/src/issues/issues-parse.ts:618",
+      system: "apps/repo/src/issues/issues-parse.ts:604",
       anchor: 'title: within(optStr(b["title"], "title"), "title", 255),',
       status: "same",
       how: "",
@@ -4927,7 +4927,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/issues/routes.ts:609",
       check: "PUT /issues/:n/lock: lock_reason at most 40 characters.",
-      system: "apps/repo/src/issues/issues-parse.ts:409",
+      system: "apps/repo/src/issues/issues-parse.ts:395",
       anchor: 'reason: optOneOf(LOCK_REASONS, b["reason"], "reason"),',
       status: "different",
       how: "System accepts only the four GitHub reasons (enum), stricter than a 40-character free string.",
@@ -5633,7 +5633,7 @@ export const area: Area = {
       check:
         "PUT /pulls/:n/merge with a sha other than the current head is refused 409 (the caller merges what they reviewed).",
       system: "apps/repo/src/merge/merge-path.ts:148",
-      anchor: 'if (req.sha !== undefined && req.sha !== pull.headOid)',
+      anchor: "if (req.sha !== undefined && req.sha !== pull.headOid)",
       status: "same",
       how: "",
       owner: "plat-actors",
@@ -7025,7 +7025,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:613",
       check:
         "Every JSON API request, collab routes included, runs under an enforced subrequest budget in every mode (production too): past it the request throws instead of fanning out.",
-      system: "apps/api/src/service.ts:2730",
+      system: "apps/api/src/service.ts:2726",
       anchor: "env = budgeted(env, new Budget(apiMaxSubrequests()));",
       status: "same",
       how: "Every api request, REST, GraphQL, collab and admin routes alike, runs on bindings that count each call leaving the Worker (@githost/lib/subrequest-budget): Durable Object and service calls, D1 statements and batches, and rate limiter calls. The call past the most any route declares (apiMaxSubrequests) throws instead of being made, in every mode, production included. mcp does the same (apps/mcp/src/service.ts:85, mcpMaxSubrequests), and web counts its own (apps/web/src/lib/budget.ts). Each route is also held to its own declared bound by routes.test.",
@@ -7062,9 +7062,9 @@ export const area: Area = {
       check:
         "GraphQL collab operations (IssueCreate, CommentCreate, IssueClose, PullRequestCreate/Merge/ReviewAdd/AutoMerge, ...) are bounded by per-operation subrequest ceilings and the planner's caps (plan.ts MAX_NODES/MAX_DEPTH/MAX_PAGE/MAX_REPOS), on top of the REST routes' checks.",
       system: "apps/api/src/routes.ts:38",
-      anchor: "const GRAPHQL_SUBREQUESTS = 11;",
+      anchor: "const GRAPHQL_SUBREQUESTS = 11 + 9;",
       status: "different",
-      how: "One bound for every operation in place of main's per-operation ceilings: the plan refuses any query past GRAPHQL_SUBREQUESTS 11 before a call, with main's MAX_NODES, MAX_DEPTH, MAX_PAGE and MAX_REPOS (graphql-plan.ts), and apps/api/test/graphql.test.ts holds every gh text in tests/gh/catalog.json to its plan and the bound by counting calls. Each mutation is the Domain write REST's route makes, with its checks.",
+      how: "One bound for every operation in place of main's per-operation ceilings: the plan refuses any query past GRAPHQL_SUBREQUESTS 20 (9 of them for issue links into other repositories) before a call, with main's MAX_NODES, MAX_DEPTH, MAX_PAGE and MAX_REPOS (graphql-plan.ts), and apps/api/test/graphql.test.ts holds every gh text in tests/gh/catalog.json to its plan and the bound by counting calls. Each mutation is the Domain write REST's route makes, with its checks.",
       owner: "plat-gql",
     },
     {
@@ -7435,7 +7435,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:661",
       check:
         "Every successful JSON answer under /api/ to a request with no (readable) credential is scrubbed by forStranger (auth/strangers.ts): agent_owner, on_behalf_of, delegated_by, a user's creator/chain removed, a repository's grants/teams nulled — one rule for every route, so a new route can't forget it.",
-      system: "apps/api/src/service.ts:2741",
+      system: "apps/api/src/service.ts:2737",
       anchor: "await answerStranger(",
       status: "same",
       how: "",
@@ -7484,7 +7484,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3.ts:666",
       check:
         "An /api/v3 request that matches no route (404/405) still authenticates and is charged to the caller's meter (or its IP), and is refused 429 when over.",
-      system: "apps/api/src/service.ts:2607",
+      system: "apps/api/src/service.ts:2603",
       anchor: "rateOf(routing.request) === undefined",
       status: "same",
       how: "",
@@ -7911,7 +7911,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:426",
       check:
         "GraphQL query depth is at most MAX_DEPTH 12 (MAX_DEPTH_EXCEEDED).",
-      system: "apps/api/src/graphql/graphql-plan.ts:828",
+      system: "apps/api/src/graphql/graphql-plan.ts:835",
       anchor: '"MAX_DEPTH_EXCEEDED"',
       status: "same",
       how: "",
@@ -7923,7 +7923,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:433",
       check:
         "GraphQL queries are refused past MAX_NODES 100,000 possible nodes (MAX_NODE_LIMIT_EXCEEDED).",
-      system: "apps/api/src/graphql/graphql-plan.ts:839",
+      system: "apps/api/src/graphql/graphql-plan.ts:846",
       anchor: '"MAX_NODE_LIMIT_EXCEEDED"',
       status: "same",
       how: "",
@@ -7935,7 +7935,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:356",
       check:
         "Every GraphQL connection needs first or last (MISSING_PAGINATION_BOUNDARIES), each 0..100 (EXCESSIVE_PAGINATION, plan.ts:368).",
-      system: "apps/api/src/graphql/graphql-plan.ts:716",
+      system: "apps/api/src/graphql/graphql-plan.ts:723",
       anchor: '"MISSING_PAGINATION_BOUNDARIES",',
       status: "same",
       how: "",
@@ -7947,7 +7947,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:440",
       check:
         "A GraphQL request may touch at most MAX_REPOS 3 repositories, counting every repository named anywhere in arguments, node ids included (scanIds, plan.ts:161-168).",
-      system: "apps/api/src/graphql/graphql-plan.ts:842",
+      system: "apps/api/src/graphql/graphql-plan.ts:849",
       anchor: "if (repos.length > MAX_REPOS)",
       status: "same",
       how: "",
@@ -7959,7 +7959,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:449",
       check:
         "A GraphQL plan whose worst-case subrequests exceed MAX_PLAN 10 is refused; an unbatched source under a list is refused (plan.ts:254), and every `contexts` must share one cursor (plan.ts:300).",
-      system: "apps/api/src/graphql/graphql-plan.ts:883",
+      system: "apps/api/src/graphql/graphql-plan.ts:890",
       anchor: "if (subrequests > MAX_PLAN)",
       status: "same",
       how: "",
@@ -7971,7 +7971,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/dispatch.ts:141",
       check:
         "Every GraphQL resolver reaches data only through the v3 route handlers, each checked with can(route.action) on the repository authorized up front (authorizeAll, index.ts:192), and only repositories the plan named (resolvers.ts:121-126: metadata:read or NOT_FOUND).",
-      system: "apps/api/src/graphql/graphql-data.ts:273",
+      system: "apps/api/src/graphql/graphql-data.ts:306",
       anchor: "async open(",
       status: "different",
       how: "api authorizes nothing itself: the repositories the plan named are opened on the caller's seal (each one's Repo GET /; one it refuses answers NOT_FOUND), a repository the plan didn't name is out of scope (NOT_FOUND), and every read and write is one Domain call on the seal, so each Domain decides as it does for REST.",
@@ -7983,7 +7983,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/dispatch.ts:152",
       check:
         "GraphQL's account-level writes (createRepository) apply the v3 router's fineGrainedWrite rule to the user route they call.",
-      system: "apps/api/src/graphql/graphql-data.ts:1349",
+      system: "apps/api/src/graphql/graphql-data.ts:1529",
       anchor: "async createRepository(",
       status: "different",
       how: "createRepository is REST's createUserRepo on the caller's seal with an S(create) claim, as POST /user/repos makes it: repo's service and the Tenant decide who may create, the token's limits included.",
@@ -8526,7 +8526,7 @@ export const area: Area = {
       check:
         "MCP `promote` acts as the caller through POST …/conversations/:subject/promote, so that route's authorization applies to the tool.",
       system: "apps/mcp/src/tools/promote-tools.ts:60",
-      anchor: 'IssuesClient.promote(collab(ctx, token), repoId, number, {',
+      anchor: "IssuesClient.promote(collab(ctx, token), repoId, number, {",
       status: "different",
       how: "promote takes the issue's number and calls the Repo's POST /issues/:n/promote as the caller (S(mcp, collab)), which asks can() for issues:write: the issue's author or triage, as editing it does. Main refused a numbered issue (422).",
       owner: "plat-record",

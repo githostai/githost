@@ -478,6 +478,14 @@ describe("a start's pick", () => {
       remoteControl: true,
       remoteControlBy: ACCOUNTS.person,
     });
+    // Its person is told the next start is given their login; nobody else is told it's anyone's, the agent included.
+    const yours = async (who: "person" | "agent") =>
+      field(
+        (await call("agent", await seal(who), "GET", "/session/list")).body,
+        "yourLogin",
+      );
+    expect(await yours("person")).toBe(true);
+    expect(await yours("agent")).toBe(false);
     // A renew that says nothing keeps it, whoever asks.
     const kept = await call("agent", await seal("admin"), "POST", "/session", {
       ...body,
@@ -519,7 +527,9 @@ describe("a start's pick", () => {
       (await call("agent", await seal("person"), "DELETE", path)).status;
     expect(await end("/session")).toBe(204);
     expect(await ends()).toMatchObject({ remoteControlBy: ACCOUNTS.person });
+    expect(await yours("person")).toBe(true);
     expect(await end("/session?remoteControl=off")).toBe(204);
+    expect(await yours("person")).toBe(false);
     expect(await ends()).toMatchObject({
       remoteControl: false,
       remoteControlBy: null,

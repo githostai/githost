@@ -13,7 +13,6 @@ import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
-import * as IssuesImportSql from "../issues/issues-import-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as Can from "../repo/can.ts";
@@ -106,7 +105,7 @@ function issueKey(
       IssuesSql.selectFilePath(sql, issue.number) !== undefined
       ? "#" + String(issue.number)
       : undefined;
-  const number = IssuesImportSql.selectPathNumber(sql, issue.path)?.number;
+  const number = IssuesSql.selectPathNumber(sql, issue.path);
   return number === undefined ? undefined : "#" + String(number);
 }
 

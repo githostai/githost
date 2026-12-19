@@ -2,6 +2,7 @@
 // transactionSync that also lists the pack (or writes the merge), so a ref never names an object the
 // repository doesn't hold. All-or-nothing, as git's atomic push: one stale `old` refuses every
 // command, and nothing moves.
+import { pastCounting } from "@githost/lib/page-skip";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -23,7 +24,7 @@ import migration0015 from "../../migrations/refs/0015-ref-log-new.sql";
 import migration0016 from "../../migrations/refs/0016-ref-oids.sql";
 import migration0017 from "../../migrations/refs/0017-kept-oids.sql";
 import migration0018 from "../../migrations/refs/0018-last-push-work.sql";
-import { pastCounting } from "@githost/lib/page-skip";
+import migration0019 from "../../migrations/refs/0019-roots-log.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -71,6 +72,7 @@ const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 16, name: "ref-oids", sql: migration0016 },
   { aspect: "refs", version: 17, name: "kept-oids", sql: migration0017 },
   { aspect: "refs", version: 18, name: "last-push-work", sql: migration0018 },
+  { aspect: "refs", version: 19, name: "roots-log", sql: migration0019 },
 ];
 
 /** The merge queue's own branches: rebuilt as the queue moves, never anyone's work to restore. */
@@ -849,11 +851,14 @@ function expireKept(
     .toArray()[0];
   const asked = mark?.asked ?? null;
   const cutoff = Math.max(now - RESTORE_WINDOW_MS, asked ?? 0);
-  const expired = sql.exec(
-    "DELETE FROM kept_tips WHERE seq IN (SELECT seq FROM kept_tips WHERE at <= ? ORDER BY at LIMIT ?)",
-    cutoff,
-    EXPIRE_PAGE,
-  ).rowsWritten;
+  // Counted by what it returns: rowsWritten has the rows its triggers write too (the roots log's).
+  const expired = sql
+    .exec(
+      "DELETE FROM kept_tips WHERE seq IN (SELECT seq FROM kept_tips WHERE at <= ? ORDER BY at LIMIT ?) RETURNING seq",
+      cutoff,
+      EXPIRE_PAGE,
+    )
+    .toArray().length;
   const oldest = sql
     .exec<{ at: number }>("SELECT at FROM kept_tips ORDER BY at LIMIT 1")
     .toArray()[0];
