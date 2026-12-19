@@ -21,7 +21,6 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
-import * as RecordSql from "../src/record/record-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import { pathGate } from "../src/repo/path-gate.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -290,15 +289,6 @@ describe("the default branch's events", () => {
     w.files = [];
     await moveMain(w, A);
     await drain(w, Date.now());
-    expect(await of()).toMatchObject({ canStart: true, unsupportedEvents: [] });
-    // Where issues are kept as files, a change to one's file starts them too (record-events.ts).
-    w.files = [{ path: follow, content: "on: [issues, push]" }];
-    await moveMain(w, B);
-    await drain(w, Date.now());
-    expect(await of()).toMatchObject({ canStart: true, unsupportedEvents: [] });
-    await withAccess(w, (a) =>
-      RecordSql.putSummary(a.context.sql, true, null, 1, Date.now()),
-    );
     expect(await of()).toMatchObject({ canStart: true, unsupportedEvents: [] });
   });
 

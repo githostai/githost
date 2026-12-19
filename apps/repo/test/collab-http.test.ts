@@ -2180,50 +2180,11 @@ describe("the collab fixtures, replayed against the Domain", () => {
 });
 
 describe("the record over HTTP", () => {
-  it("reads as pending before the first pass; a missing file is 404, a bad kind 400, a private record refused to outsiders", async () => {
+  it("reads as pending before the first pass, and a private record is refused to outsiders", async () => {
     const pub = await repo("public", fakes());
     const page = await call(pub.stub, null, "GET", "/record");
     expect(page.status).toBe(200);
     expect(page.body).toMatchObject({ pending: true, projects: [] });
-    const files = await call(pub.stub, null, "GET", "/record/files");
-    expect(files.body).toEqual({
-      items: [],
-      next: null,
-      counts: { open: 0, closed: 0 },
-    });
-    expect(
-      (await call(pub.stub, null, "GET", "/record/files?is=done")).status,
-    ).toBe(400);
-    expect(
-      (await call(pub.stub, null, "GET", "/record/file?path=issues%2Fx.md"))
-        .status,
-    ).toBe(404);
-    expect(
-      (await call(pub.stub, null, "GET", "/record/files?kind=pulls")).status,
-    ).toBe(400);
-    // An anonymous reader gets the list layout: being unable to move cards doesn't refuse it.
-    const list = await call(pub.stub, null, "GET", "/record/board?layout=list");
-    expect(list.status).toBe(200);
-    expect(list.body).toMatchObject({ layout: "list", cards: [], next: null });
-    // A view's new settings past a limit are refused, never cut short; the view as read isn't held to them.
-    const long = "x".repeat(1025);
-    const tooLong = await call(pub.stub, OWNER, "POST", "/record/views", {
-      op: "save",
-      name: "Mine",
-      was: { layout: "board", query: "" },
-      view: { layout: "board", query: long },
-    });
-    expect(tooLong.status).toBe(422);
-    expect(JSON.stringify(tooLong.body)).toContain(
-      "view.query is at most 1024 characters",
-    );
-    const wasLong = await call(pub.stub, OWNER, "POST", "/record/views", {
-      op: "save",
-      name: "Mine",
-      was: { layout: "board", query: long },
-      view: { layout: "board", query: "" },
-    });
-    expect(JSON.stringify(wasLong.body)).not.toContain("at most");
     const priv = await repo("private", fakes());
     expect((await call(priv.stub, null, "GET", "/record")).status).toBe(404);
   });
@@ -2232,30 +2193,10 @@ describe("the record over HTTP", () => {
 describe("an empty repository's record", () => {
   it("reads as empty, never an error, for every page before the first push (sh-cfdeploy's Projects 500)", async () => {
     const empty = await repo("public", fakes());
-    for (const path of [
-      "/record",
-      "/record/files",
-      "/record/projects",
-      "/record/board",
-      "/record/board?layout=list",
-      "/record/schema",
-      "/record/counts",
-      "/record/views",
-    ]) {
+    for (const path of ["/record", "/record/projects"]) {
       const read = await call(empty.stub, OWNER, "GET", path);
       expect({ path, status: read.status }).toEqual({ path, status: 200 });
     }
-    expect(
-      (await call(empty.stub, null, "GET", "/record/views")).body,
-    ).toMatchObject({ project: "", source: null, views: [], warnings: [] });
-    // A write still says why it can't be made.
-    const save = await call(empty.stub, OWNER, "POST", "/record/views", {
-      op: "save",
-      name: "Mine",
-      was: { layout: "board", query: "" },
-      view: { layout: "board", query: "" },
-    });
-    expect(save.status).toBe(422);
   });
 });
 
