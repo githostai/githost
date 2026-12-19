@@ -11,6 +11,7 @@ import type {
   Registration,
   Run,
   RunCause,
+  Schedule,
 } from "@githost/hooks/types";
 import migration0001 from "../../migrations/pushhooks/0001-pushhooks.sql";
 import migration0002 from "../../migrations/pushhooks/0002-pushed.sql";
@@ -488,8 +489,82 @@ function addSpent(
   sql.exec("DELETE FROM push_hook_spent WHERE day < ?", dayOf(now) - 1);
 }
 
+/** One schedule hook's row: when it's next due, and its last run. */
+interface PushHooksPlanned {
+  readonly hook: string;
+  readonly every: Schedule["every"];
+  readonly at: string;
+  readonly due: number;
+  readonly last_due: number | null;
+  readonly last_run: number | null;
+  readonly last_at: number | null;
+  readonly last_outcome: string | null;
+}
+
+/** Every schedule hook, earliest due first: a whole table of at most MAX_MATCHERS rows. */
+function selectSchedules(sql: SqlStorage): PushHooksPlanned[] {
+  return sql
+    .exec<PushHooksPlanned & Record<string, string | number | null>>(
+      "SELECT hook, every, at, due, last_due, last_run, last_at, last_outcome FROM push_hook_schedules",
+    )
+    .toArray()
+    .toSorted((a, b) =>
+      a.due === b.due ? (a.hook < b.hook ? -1 : 1) : a.due - b.due,
+    );
+}
+
+function insertSchedule(
+  sql: SqlStorage,
+  hook: string,
+  schedule: Schedule,
+  due: number,
+): void {
+  sql.exec(
+    "INSERT INTO push_hook_schedules (hook, every, at, due) VALUES (?, ?, ?, ?)",
+    hook,
+    schedule.every,
+    schedule.at,
+    due,
+  );
+}
+
+function deleteSchedule(sql: SqlStorage, hook: string): void {
+  sql.exec("DELETE FROM push_hook_schedules WHERE hook = ?", hook);
+}
+
+function setScheduleDue(sql: SqlStorage, hook: string, due: number): void {
+  sql.exec("UPDATE push_hook_schedules SET due = ? WHERE hook = ?", due, hook);
+}
+
+/** A schedule hook's last run: the time it was due, and how it went. */
+function setScheduleRun(
+  sql: SqlStorage,
+  hook: string,
+  last: {
+    readonly due: number;
+    readonly run: number;
+    readonly at: number;
+    readonly outcome: Run["outcome"];
+  },
+): void {
+  sql.exec(
+    `UPDATE push_hook_schedules SET last_due = ?, last_run = ?, last_at = ?, last_outcome = ?
+     WHERE hook = ?`,
+    last.due,
+    last.run,
+    last.at,
+    last.outcome,
+    hook,
+  );
+}
+
 export type { PushHooksSpent as Spent };
 export {
+  selectSchedules,
+  insertSchedule,
+  deleteSchedule,
+  setScheduleDue,
+  setScheduleRun,
   answerStart,
   insertStart,
   insertWakes,
