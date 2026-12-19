@@ -75,6 +75,10 @@ isn't saved over theirs. githost says **Not saved.**, keeps what you typed, and 
 beside it: **Save my version** replaces theirs, and **Cancel** leaves it. An edit through the API that
 doesn't say what it began from replaces what's there, as on GitHub.
 
+What you've typed in a comment and not sent stays in that browser tab: follow a link, open another
+line of a diff or reload, and it's in its box when you come back. Sending it, **Cancel**, signing out
+or closing the tab lets it go.
+
 A title is different. Renaming an issue or a pull request shows the old title on its timeline, to
 everyone who can read it, as on GitHub, so never put a secret in a title. If a secret was readable
 for even a moment, replace the secret itself: someone may have copied it, and a webhook or a
