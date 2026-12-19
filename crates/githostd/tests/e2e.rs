@@ -120,7 +120,12 @@ fn start_program(
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let child = Command::new(exe)
+    let mut run = Command::new(exe);
+    // `"person"` among the knobs is the person's own home folder, with a Claude Code of theirs.
+    if let Some(person) = knobs["person"].as_str() {
+        run.env("HOME", person);
+    }
+    let child = run
         .args(["run", "--home"])
         .arg(&home)
         .env("PATH", path)
@@ -372,7 +377,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         if pids.iter().all(|p| !alive(*p)) {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
     }
     assert!(
         pids.iter().all(|p| !alive(*p)),
@@ -819,7 +824,7 @@ fn a_woken_session_isnt_put_back_to_sleep_for_how_long_it_slept() {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
         while slept(&fake) < n {
             assert!(std::time::Instant::now() < deadline, "it didn't sleep");
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(100));
         }
     };
     wait_slept(1);
@@ -926,7 +931,7 @@ fn a_session_stopped_from_outside_has_what_its_plugin_noted_counted() {
                 std::time::Instant::now() < until,
                 "the plugin never noted anything"
             );
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(100));
         }
         // Mid-turn, nothing reported yet: stopped from outside.
         fake.push_job(job(&format!("{session}-stop"), "stop", session));
@@ -1023,7 +1028,7 @@ fn a_stop_is_done_only_once_the_session_is_gone() {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while idle() != Some(true) {
         assert!(std::time::Instant::now() < until, "its turn never ended");
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
     }
     knobs(json!({ "failStop": true }));
     fake.push_job(job("s7", "stop", "s-3"));
@@ -2053,7 +2058,7 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
             if told >= n {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(100));
         }
         panic!("never asleep {n} times");
     };
@@ -2313,6 +2318,78 @@ fn a_session_under_remote_control_says_so_at_each_launch_and_needs_the_plugin() 
         "{}",
         roster(&r)
     );
+}
+
+/// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote
+/// Control, githostd stops a daemon that has ambient capabilities, since no sandbox starts under one:
+/// its own Claude Code's, never the person's, whose sessions would all end with it.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_claude_codes_daemon_is_left_alone() {
+    let person = home();
+    std::fs::create_dir_all(person.join(".claude")).unwrap();
+    let said = person.join("pid");
+    // A process with an ambient capability, as a container's all have. Only root can make one.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let mut other = Command::new("sudo")
+        .args(["-n", "setpriv", "--clear-groups"])
+        .args([format!("--reuid={uid}"), format!("--regid={gid}")])
+        .args(["--inh-caps=+net_raw", "--ambient-caps=+net_raw"])
+        .args(["sh", "-c", "echo $$ > \"$1\"; exec sleep 600", "sh"])
+        .arg(&said)
+        .stdin(Stdio::null())
+        .spawn()
+        .ok();
+    let pid = (0..100).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::read_to_string(&said).ok()?.trim().parse::<i32>().ok()
+    });
+    let Some(pid) = pid else {
+        if let Some(c) = other.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        let _ = std::fs::remove_dir_all(&person);
+        assert!(std::env::var_os("CI").is_none(), "CI can sudo, and no daemon was made");
+        eprintln!("not run: a process with ambient capabilities takes sudo and setpriv");
+        return;
+    };
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let caps = status.lines().find_map(|l| l.strip_prefix("CapAmb:")).unwrap();
+    assert!(caps.trim().contains(|c| c != '0'), "it has none: {caps}");
+    let lock = json!({ "pid": pid }).to_string();
+    std::fs::write(person.join(".claude/daemon.lock"), &lock).unwrap();
+
+    let fake = Fake::start();
+    fake.agent("rhea", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "wake_check_secs": 15 }),
+        json!({ "person": person }),
+    );
+    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
+    std::fs::write(
+        r.home.join("agents/rhea/.fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" });
+    fake.push_job(job("d1", "start"));
+    let a = ack_of(&fake, "d1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(alive(pid), "githostd stopped the person's own daemon");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-rhea-1/state" && c.2["state"] == "asleep"
+    });
+
+    // The same process as its own Claude Code's daemon: stopped, so the lock is what tells them apart.
+    std::fs::write(r.home.join("claude/daemon.lock"), &lock).unwrap();
+    fake.push_job(job("d2", "wake"));
+    let a = ack_of(&fake, "d2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(!alive(pid), "its own daemon kept its capabilities");
+    let _ = other.unwrap().wait();
+    let _ = std::fs::remove_dir_all(&person);
 }
 
 /// An agent's container: the real binary as the container runs it, its whole home a folder the test
