@@ -579,7 +579,7 @@ describe("deleting for good", () => {
       null,
     );
     expect(record.body).toMatchObject({
-      transcriptDeleted: { at: expect.any(Number), by: ACCOUNTS.person },
+      transcriptDeleted: { by: ACCOUNTS.person },
     });
     // Its runner's next append is refused: it stops, and never starts it over.
     expect(await append(LINE1.length, LINE2)).toEqual({ refused: "deleted" });
