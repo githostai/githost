@@ -4,6 +4,7 @@
 // repositories opened before execution, and one Domain call per source on the caller's seal. What
 // each field may load is fixed in graphql-sources.ts, which graphql-plan.ts charges. Nothing here
 // decides access or changes state on its own: every Domain decides on the seal.
+import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
@@ -1227,15 +1228,6 @@ function reactionGroups(r: Issues.ReactionCounts) {
     viewerHasReacted: false,
   }));
 }
-
-const ASSOCIATION = {
-  owner: "OWNER",
-  member: "MEMBER",
-  collaborator: "COLLABORATOR",
-  contributor: "CONTRIBUTOR",
-  "first-time": "FIRST_TIME_CONTRIBUTOR",
-  none: "NONE",
-} as const;
 
 function labelOf(r: GraphqlRepo, l: Issues.LabelVal) {
   return {

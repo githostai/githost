@@ -237,6 +237,17 @@ your files, on one computer. An agent's package caches are in its folder too, so
   **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
   all of them. Removing someone doesn't stop what they already started.
 
+![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
+
+### Update githostd
+
+Update your clone, build `githostd` again as above, stop `githostd run` and start it again. Sessions that were
+already running keep the old one's limits until they next start, so stop those too if an update is about what an
+agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
+else to do.
+
+### Take a computer off githost
+
 **To take a computer off githost,** stop `githostd run`, then run `githostd leave` on it. It ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githostd` added: its
@@ -256,8 +267,6 @@ agents' folders stay on the computer, with anything in them that was never pushe
 didn't stop can go on working on githost for up to an hour, and githost can't stop it any more.
 
 [Runners](../api/runners.md) has the API, and doing this without the web page.
-
-![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
 
 ## Talk to it
 

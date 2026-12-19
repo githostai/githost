@@ -11,12 +11,14 @@
 //
 // Bounds, in subrequests: orgsWithoutOwner and ownsAlone 2 (auth, the directory), and while some haven't
 // told, 2 + ASKED more (which they are, those few, the list again); nameOwner 3 (auth, the directory, the
-// Tenant); revokePerson 3 (the directory, the caller's seal, the person's Account).
+// Tenant); agentsStopped 1 (the directory), beside ownsAlone, which asks auth; revokePerson 3 (the directory, the caller's seal, the person's Account).
 import * as ServiceClient from "@githost/auth/service-client";
 import {
+  agentsBelow,
   orgsUntold,
   orgsWithoutOwner as listed,
   ownedAlone,
+  type AgentsOf,
   type OrgsWithoutOwner,
 } from "@githost/directory/org-owners";
 import * as AgentsClient from "@githost/auth/agents-client";
@@ -93,6 +95,18 @@ export async function ownsAlone(
     s.budget.spend("directory organizations owned alone");
     return ownedAlone(directory, personId);
   });
+}
+
+/**
+ * The agents revoking the person `personId` would stop, counted by whose they are. For a page that
+ * has asked ownsAlone, whose word from auth says the viewer is a site administrator.
+ */
+export async function agentsStopped(
+  s: Services,
+  personId: number,
+): Promise<readonly AgentsOf[]> {
+  s.budget.spend("directory agents below a person");
+  return agentsBelow(await s.directory(), personId);
 }
 
 /**
