@@ -2585,9 +2585,9 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              porter.transcript[0]!.includes(
-                // ada sends through her token, so the message names it (githost#112).
-                "Message from ada via first administrator (a program, for your person):\n  > Open the gates.",
+              // ada sends through her token, so the message names it (githost#112), and when she did.
+              /Message from ada via first administrator \(a program, for your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+                porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
           );
@@ -3046,11 +3046,14 @@ jobs:
         `status ${r.status}`,
       );
       // A queued run hasn't started: it says how long it's been in line, and nothing of running.
+      const facts = [...queuedRunPage.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map(
+        (m) => m[1],
+      );
       expect(
-        queuedRunPage.includes("<dt>Queued for</dt>") &&
-          !queuedRunPage.includes("<dt>Started</dt>") &&
-          !queuedRunPage.includes("Running for"),
-        "a queued run says it has started",
+        facts.includes("Queued for") &&
+          !facts.includes("Started") &&
+          !facts.includes("Running for"),
+        `a queued run's page has: ${facts.join(", ")}`,
       );
       expect(!r.html.includes("Re-run"), "re-run offered to a reader");
       // It's over, so the open page doesn't ask for itself: the attribute is gone, not "false".
@@ -3508,6 +3511,123 @@ jobs:
       expect(
         fork.html.includes(`forked from <a href="/${parent.full_name}"`),
         "the fork says what it was forked from",
+      );
+    },
+  );
+
+  await check(
+    "compare across forks: a fork's card opens its commits in the parent, which proposes them",
+    async () => {
+      // Its own pair, so the check runs alone too.
+      const parent = "/ada/crossed";
+      await api("POST", "/api/v3/user/repos", {
+        auth: `Bearer ${ada.token}`,
+        body: { name: "crossed", private: false, auto_init: true },
+      });
+      const made = await b.post(`${parent}/fork`, {
+        owner: "ada",
+        name: "crossed-copy",
+        default_branch_only: "on",
+      });
+      expect(made.status === 303, `the fork: ${made.status}`);
+      await api("PUT", "/api/v3/repos/ada/crossed-copy/contents/OFFER.md", {
+        auth: `Bearer ${ada.token}`,
+        body: {
+          message: "Offer a change",
+          content: btoa("offered\n"),
+          branch: "main",
+        },
+      });
+      const at = `${parent}/compare?base=main&head=${encodeURIComponent("ada:crossed-copy:main")}`;
+      const card = await b.get("/ada/crossed-copy");
+      expect(
+        card.html.includes(at.replace("&", "&amp;")) ||
+          card.html.includes(at.replace("&", "&#38;")) ||
+          card.html.includes(at),
+        "the card's count opens the parent's comparison",
+      );
+      // A branch just pushed to the fork is offered to the repository it was forked from.
+      const main = await api<{ object: { sha: string } }>(
+        "GET",
+        "/api/v3/repos/ada/crossed-copy/git/ref/heads/main",
+        { auth: `Bearer ${ada.token}` },
+      );
+      await api("POST", "/api/v3/repos/ada/crossed-copy/git/refs", {
+        auth: `Bearer ${ada.token}`,
+        body: { ref: "refs/heads/offer-two", sha: main.object.sha },
+      });
+      await api("PUT", "/api/v3/repos/ada/crossed-copy/contents/TWO.md", {
+        auth: `Bearer ${ada.token}`,
+        body: {
+          message: "Offer another",
+          content: btoa("two\n"),
+          branch: "offer-two",
+        },
+      });
+      const prompted = await b.get("/ada/crossed-copy");
+      expect(
+        prompted.html.includes(
+          `${parent}/compare?head=${encodeURIComponent("ada:crossed-copy:offer-two")}`,
+        ),
+        "a branch pushed to the fork is compared in the parent",
+      );
+      const page = await b.get(at);
+      expect(
+        page.status === 200 &&
+          page.html.includes("1 commit ahead of") &&
+          page.html.includes("OFFER.md") &&
+          page.html.includes("Create pull request"),
+        `the comparison: ${page.status}`,
+      );
+      expect(
+        page.html.includes('href="/ada/crossed-copy/commit/'),
+        "its commits open in the fork",
+      );
+      const v = await audit(at, page.html);
+      expect(v.length === 0, v.join("\n    "));
+      // The form's own address becomes the one to share; the parent offers the choice.
+      const picked = await b.get(
+        `${parent}/compare?base=main&head_repo=ada%2Fcrossed-copy&head=main`,
+      );
+      expect(
+        picked.status === 302 && picked.location === at,
+        `the picked repository: ${picked.status} ${picked.location ?? ""}`,
+      );
+      const plain = await b.get(`${parent}/compare`);
+      expect(
+        plain.html.includes("Compare across forks"),
+        "a repository with forks offers them",
+      );
+      const choose = await b.get(`${parent}/compare?forks=1`);
+      expect(
+        choose.html.includes('<option value="ada/crossed-copy"'),
+        "the fork is one to choose",
+      );
+      // A repository that isn't there, and one outside the network, read alike.
+      for (const other of ["ada:nowhere:main", "acceptance:atlas:main"]) {
+        const none = await b.get(
+          `${parent}/compare?base=main&head=${encodeURIComponent(other)}`,
+        );
+        expect(
+          none.status === 200 && none.html.includes("that you can read"),
+          `${other}: ${none.status}`,
+        );
+      }
+      const opened = await b.post(at, {
+        title: "Offer a change",
+        body: "",
+        base: "main",
+        head: "ada:crossed-copy:main",
+      });
+      expect(
+        opened.status === 303 &&
+          (opened.location ?? "").startsWith(`${parent}/pull/1`),
+        `opened: ${opened.status} ${opened.location ?? ""}`,
+      );
+      const again = await b.get(at);
+      expect(
+        again.html.includes("Already open for this branch"),
+        "it says the pull request is open",
       );
     },
   );
@@ -6880,7 +7000,7 @@ jobs:
         "a writer gets no form for ada-scout/second",
       );
       expect(
-        rc.html.includes("Opening a pull request takes write access") &&
+        rc.html.includes("from a branch here takes write access") &&
           !rc.html.includes('id="propose-h"'),
         "a reader gets the form",
       );
@@ -12992,7 +13112,7 @@ jobs:
       r = await b.get(page);
       expect(
         r.status === 200 &&
-          r.html.includes("Running") &&
+          r.html.includes("Working") &&
           r.html.includes("Reading the index.") &&
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,

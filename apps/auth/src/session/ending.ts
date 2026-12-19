@@ -65,6 +65,7 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/every container is in use|no containers run here/i, "no-machine"],
   [/has used [\d,]+ minutes|minutes are used/i, "machine-minutes"],
   [/never started: no runner took it/i, "never-taken"],
+  [/machine stopped in the middle of its turn/i, "machine-stopped"],
   [
     /^lost: |stopped reporting|container (was ended|stopped)|stopped \d+ times in a row|ended on the runner|runner didn't answer|didn't finish stopping/i,
     "machine-lost",
@@ -122,6 +123,10 @@ function sentence(
       return waking
         ? "lost contact with " + its + "; starting it again"
         : "lost contact with " + its;
+    case "machine-stopped":
+      return waking
+        ? its + " stopped in the middle of its turn; starting it again"
+        : its + " kept stopping in the middle of its turn";
     case "fetch-failed":
       return "couldn't fetch its repository";
     case "role-unread":
@@ -133,7 +138,7 @@ function sentence(
     case "machine-minutes":
       return "its owner's machine minutes are used up";
     case "never-taken":
-      return "no machine picked it up";
+      return "couldn't start: its computer was off";
     case "credential":
       return its + " isn't signed in to Claude";
     case "key-refused":
@@ -159,8 +164,8 @@ function sentence(
   }
 }
 
-/** The one act a failure told to a person asks: start it again, sign in, fund it, or look at billing. */
-type Act = "start" | "login" | "fund" | "billing";
+/** The one act a failure told to a person asks: start it again, sign in, fund it, look at billing, or at its sessions. */
+type Act = "start" | "login" | "fund" | "billing" | "look";
 
 /** A failure as a person is told it (a notice to whoever answers for the agent): its words and its act. */
 interface Told {
@@ -176,12 +181,15 @@ interface Told {
 /**
  * What a person is told of each cause, in words
  * without lease, container or machine in them. A Claude login and a spent budget are theirs to put
- * right; what githost failed at (no runner took it, contact lost) is githost's, said once in the
+ * right, and so is a computer that's off; what githost failed at (contact lost) is githost's, said once in the
  * line's own words. Which cause a moment is stays momentEnding's, read from the same table.
  */
 const TOLD: Readonly<Record<Cause, Told>> = {
   stopped: { words: null, act: "start" },
-  "stop-unconfirmed": { words: null, act: "start" },
+  "stop-unconfirmed": {
+    words: "was stopped, but may still be running: nothing confirmed it ended",
+    act: "look",
+  },
   retired: { words: null, act: "start" },
   revoked: { words: "its access was revoked", act: "start" },
   renewed: { words: null, act: "start" },
@@ -192,6 +200,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     act: "start",
   },
   "machine-lost": { words: null, act: "start" },
+  "machine-stopped": {
+    words: "kept stopping with its machine in the middle of its turn",
+    act: "start",
+  },
   "fetch-failed": {
     words: "couldn't fetch its repository",
     act: "start",
@@ -205,7 +217,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "has used up its owner's runner minutes",
     act: "billing",
   },
-  "never-taken": { words: null, act: "start" },
+  "never-taken": {
+    words: "couldn't start: its computer was off",
+    act: "start",
+  },
   credential: {
     words: "can't use your Claude login",
     act: "login",
