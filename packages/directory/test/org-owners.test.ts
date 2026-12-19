@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { createAccount, setRetired, setRevoked } from "../src/accounts.ts";
+import {
+  createAccount,
+  putAgent,
+  setRetired,
+  setRevoked,
+} from "../src/accounts.ts";
 import { reads, type Writer } from "../src/d1.ts";
 import {
+  agentsBelow,
+  agentsBelowQuery,
   orgsUntold,
   orgsWithoutOwner,
   ownedAlone,
@@ -11,6 +18,7 @@ import {
   setOrgOwners,
 } from "../src/org-owners.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
+import { AGENT_IDS } from "../src/read.ts";
 import { SqliteD1 } from "./sqlite-d1.ts";
 
 const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "directory");
@@ -115,5 +123,58 @@ void describe("organizations' owners in the directory", () => {
     ]);
     assert.deepEqual([...acting], [live]);
     assert.equal((await ownersWhoAct(w.reads, [])).size, 0);
+  });
+
+  void it("counts the agents a revoke of a person stops, by whose they are", async () => {
+    const d1 = new SqliteD1();
+    d1.migrate(MIGRATIONS);
+    const w: Writer = {
+      reads: reads(d1),
+      expected: DIRECTORY_MIGRATIONS.length,
+    };
+    const [ann, ben] = [await person(w, "ann"), await person(w, "ben")];
+    const acme = await org(w, "acme");
+    let id = AGENT_IDS;
+    const agent = async (
+      ownerId: number,
+      makerId: number | undefined,
+    ): Promise<number> =>
+      (
+        await putAgent(w, {
+          id: ++id,
+          ownerId,
+          name: `a${String(id)}`,
+          makerId,
+        })
+      ).id;
+    assert.deepEqual(await agentsBelow(w.reads, ann), []);
+    const own = await agent(ann, ann);
+    await agent(ann, undefined); // from before makers were kept
+    const lead = await agent(acme, ann);
+    const below = await agent(acme, lead);
+    await agent(acme, below);
+    await agent(acme, own); // ann's own agent made it for acme
+    await agent(acme, ben); // ben's, in the same organization
+    assert.deepEqual(await agentsBelow(w.reads, ann), [
+      { owner: "ann", type: "User", n: 2 },
+      { owner: "acme", type: "Organization", n: 4 },
+    ]);
+    // One already stopped isn't counted; what it made still is.
+    d1.db.prepare("UPDATE agents SET revoked = 1 WHERE id = ?").run(lead);
+    assert.deepEqual(await agentsBelow(w.reads, ann), [
+      { owner: "ann", type: "User", n: 2 },
+      { owner: "acme", type: "Organization", n: 3 },
+    ]);
+    assert.deepEqual(await agentsBelow(w.reads, ben), [
+      { owner: "acme", type: "Organization", n: 1 },
+    ]);
+    const q = agentsBelowQuery(ann);
+    const plan = d1.db
+      .prepare("EXPLAIN QUERY PLAN " + q.sql)
+      .all(...(q.params as (string | number)[]))
+      .map((row) => String(row["detail"]))
+      .join("; ");
+    assert.match(plan, /agents_maker/);
+    assert.doesNotMatch(plan, /SCAN g\b|SCAN agents/);
   });
 });

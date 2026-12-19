@@ -68,10 +68,12 @@ interface Props {
   mayRevoke: boolean;
   /** Revoked: where it's restored (its owner's Settings › Agents), for those who may. */
   restore?: string | null | undefined;
+  /** Revoked with its person, whose account an administrator revoked: said to those who may revoke it. */
+  personRevoked?: boolean | undefined;
   /** Its name's heading level: the page's title (1), or lower in a picture of this header on another page. */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, startsOn = null, owner = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, startsOn = null, owner = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, personRevoked = false, level = 1 } = Astro.props;
 const here = agentPath(login);
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -152,7 +154,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
       {startsLine !== null && !gone && <p class="ah-uses">{startsLine}</p>}
       {revoked && !retired && (
-        <p class="ah-uses ink-links">It's revoked, so it can't start a session. {restore !== null ? <>Restore it in <a href={restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</p>
+        <p class="ah-uses ink-links">{personRevoked && person !== null ? <>{person}'s account was revoked, and the agents they made with it, so it can't start a session. Only a site administrator can restore it.</> : <>It's revoked, so it can't start a session. {restore !== null ? <>Restore it in <a href={restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</>}</p>
       )}
     </div>
     <div class="ah-side">

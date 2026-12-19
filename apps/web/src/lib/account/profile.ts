@@ -44,7 +44,7 @@ import {
   shownEvents,
 } from "../events/read";
 import { exactly, type Paged } from "../paging";
-import { people } from "../repo/collab";
+import { peopleAndNames } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
@@ -457,6 +457,8 @@ export interface AgentProfile {
   readonly creator: string | null;
   /** Creator first, up to its person: an agent can do no more than any of them. */
   readonly chain: readonly string[];
+  /** The person it acts for had their account revoked, and it was revoked with them. */
+  readonly personRevoked: boolean;
   /**
    * What the viewer may do to it, by each act's own check (auth's page read): who they are to it, not
    * what it's doing, which the page weighs as well.
@@ -1087,8 +1089,8 @@ export async function agentProfile(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
   ];
-  const [who, repo] = await Promise.all([
-    people(s, ids),
+  const [{ who, personRevoked }, repo] = await Promise.all([
+    peopleAndNames(s, ids, [], ""),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
@@ -1240,6 +1242,7 @@ export async function agentProfile(
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
     chain: chain.map(loginOf),
+    personRevoked: chain.some(personRevoked),
     may: page.may,
     goal:
       goal === null
