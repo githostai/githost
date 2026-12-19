@@ -6,11 +6,11 @@ import * as IssuesRefs from "./issues-refs.ts";
 /** The number of the issue the file at `path` became, in `repo` (`owner/name`); undefined for none. */
 type NumberOf = (repo: string, path: string) => number | undefined;
 
-/** The file the text is in: an issue's, or one of its comments'. */
+/** Where the text is: an issue's file, one of its comments', or no file, as a status is. */
 interface Place {
   /** Its repository, `owner/name`. */
   readonly repo: string;
-  /** Its path from the repository's root. */
+  /** The file's path from the repository's root, or "" for none: paths in it are from the root. */
   readonly path: string;
 }
 
