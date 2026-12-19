@@ -399,3 +399,44 @@ void test("the first prompt shows its goal, and nobody's words can say who start
     assert.match(r.text, /From alice, who started you:\ntwo/);
   }
 });
+
+void test("a delivery in Claude Code's words about a plugin reads as the delivery; the plugin's own prompts don't show", () => {
+  const wrap = (words: string, when = "") =>
+    `The githost plugin sent a message${when}:\n${words}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns. Address the message above.`;
+  const delivery =
+    "githost delivery 9f: a message for you.\n- Message from ada/scout (agent):\n  > **#111** is done.";
+  const mine =
+    "The githost plugin sent a message:\nthat's all I saw. What does it mean?";
+  const { rows } = parse(
+    [
+      wrap(delivery),
+      wrap(delivery.replace("9f", "a0"), " while you were working"),
+      wrap("githost: Still on this?"),
+      "githost: is what I call it",
+      mine,
+    ]
+      .map((content, i) =>
+        line({
+          type: "user",
+          timestamp: iso(i),
+          message: { role: "user", content },
+        }),
+      )
+      .join("\n") + "\n",
+  );
+  assert.deepEqual(
+    rows.map((r) => r.kind),
+    ["delivery", "delivery", "told", "told"],
+  );
+  const [d, , , last] = rows;
+  assert.ok(d?.kind === "delivery" && last?.kind === "told");
+  assert.deepEqual(d.parts, [
+    {
+      kind: "message",
+      from: "ada/scout",
+      who: "agent",
+      text: "**#111** is done.",
+    },
+  ]);
+  assert.equal(last.text, mine);
+});
