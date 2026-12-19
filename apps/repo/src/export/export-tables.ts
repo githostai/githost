@@ -40,7 +40,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // Issues: one number sequence for issues, pulls and issue files, the issues and their labels,
+  // Issues: one number sequence for issues and pulls, the issues and their labels,
   // milestones, assignees, mentions, comments, reactions, timeline and prior versions.
   issue_numbers: {},
   issues: {

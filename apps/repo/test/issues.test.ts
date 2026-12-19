@@ -148,8 +148,6 @@ describe("issues: promoting a checklist item", () => {
     // An author may promote their issue's item; a sub-issue takes triage, so this one isn't.
     expect(out.made).toEqual({
       number: 2,
-      path: null,
-      commit: null,
       parentRefused: "sub-issues need triage access",
     });
     expect(out.child).toMatchObject({

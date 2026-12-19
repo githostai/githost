@@ -55,9 +55,6 @@ type IssueRow = {
   readonly mergedAt: number | null;
   readonly version: number;
   readonly comments: number;
-  /** Its column on the repository's board, where it was moved (migration 11); null for none. */
-  readonly boardState: string | null;
-  readonly boardRank: string | null;
   /** Its parent's number (migration 13); null for none. */
   readonly parent: number | null;
   /** Its parent in another repository, `[repoId, number]` as JSON (migrations/issue-links); null for none. */
@@ -488,6 +485,16 @@ function selectFilePath(sql: SqlStorage, number: number): string | undefined {
   );
 }
 
+/** The number `path` holds: the issue its file became. */
+function selectPathNumber(sql: SqlStorage, path: string): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issue_numbers WHERE path = ?",
+      path,
+    )
+    .toArray()[0]?.number;
+}
+
 /** The issue files holding any of `numbers`, on whichever branch each is. One read. */
 function selectFilePaths(
   sql: SqlStorage,
@@ -556,10 +563,6 @@ type IssueUpdate = IssueRowKey & {
   readonly closedAt?: Repo.Millis | null | undefined;
   readonly closedBy?: Repo.Actor | null | undefined;
   readonly mergedAt?: Repo.Millis | null | undefined;
-  /** Its column on the repository's board (null: none, where its state puts it); a close or reopen without one clears it. */
-  readonly boardState?: string | null | undefined;
-  /** Its order in that column. */
-  readonly boardRank?: string | null | undefined;
   /** Comments added (1) or taken away (-1, a delete) by the write this update ends: the row's count moves with it. */
   readonly commentsDelta?: 1 | -1 | undefined;
   readonly updatedAt: Repo.Millis;
@@ -602,19 +605,6 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
   if (update.authorRelation !== undefined) {
     columns.push("author_relation = ?");
     values.push(update.authorRelation);
-  }
-  if (update.boardState !== undefined) {
-    columns.push("board_state = ?");
-    values.push(update.boardState);
-  } else if (update.state !== undefined) {
-    // A close or reopen takes the card out of the column it was moved to: it stands where its state
-    // puts it (an UPDATE reads the row as it was, so `state` here is the old one).
-    columns.push("board_state = CASE WHEN state = ? THEN board_state END");
-    values.push(update.state);
-  }
-  if (update.boardRank !== undefined) {
-    columns.push("board_rank = ?");
-    values.push(update.boardRank);
   }
   if (update.state !== undefined) {
     columns.push("state = ?");
@@ -914,38 +904,54 @@ function setType(sql: SqlStorage, number: number, typeId: number | null): void {
 
 // ---- sub-issues ----
 
-/** `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them. */
+/**
+ * `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them; those
+ * in other repositories by their keys alone.
+ */
 function selectFamily(
   sql: SqlStorage,
   repoId: number,
   number: number,
 ): Issues.Family {
-  const rows = sql
+  const parents = sql
     .exec<{
       readonly number: number;
       readonly title: string;
       readonly state: string;
       readonly stateReason: string | null;
-      readonly isParent: number;
     }>(
-      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason, 1 AS isParent " +
-        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ? UNION ALL " +
-        "SELECT * FROM (SELECT number, title, state, state_reason AS stateReason, 0 AS isParent " +
-        "FROM issues WHERE parent = ? ORDER BY sub_position, number)",
-      number,
+      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason " +
+        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ?",
       number,
     )
     .toArray();
-  const head = (r: (typeof rows)[number]): Issues.Head => ({
+  const subs = sql
+    .exec<{
+      readonly repoId: number | null;
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly stateReason: string | null;
+    }>(
+      "SELECT NULL AS repoId, number, title, state, state_reason AS stateReason, sub_position AS position " +
+        "FROM issues WHERE parent = ?1 UNION ALL " +
+        "SELECT repo_id, number, '', '', NULL, position FROM sub_issues_elsewhere WHERE parent = ?1 " +
+        "ORDER BY position, repoId NULLS FIRST, number",
+      number,
+    )
+    .toArray();
+  const head = (r: (typeof parents)[number]): Issues.Head => ({
     number: r.number,
     title: r.title,
     state: oneOf(STATES, r.state, "open"),
     stateReason: orNull(STATE_REASONS, r.stateReason),
   });
-  const parent = rows.find((r) => r.isParent === 1);
+  const [parent] = parents;
   return {
     parent: parent === undefined ? null : head(parent),
-    subIssues: rows.filter((r) => r.isParent === 0).map(head),
+    parentElsewhere: selectParentElsewhere(sql, number) ?? null,
+    subIssues: subs.filter((r) => r.repoId === null).map(head),
+    subIssueOrder: subs.map((r) => ({ repoId: r.repoId, number: r.number })),
     ...selectDependencies(sql, repoId, number),
   };
 }
@@ -1371,10 +1377,11 @@ function selectDependencies(
         createdAt: r.createdAt,
         addedAt: r.addedAt,
       }));
-  const away = (s: "blocked_by" | "blocking"): Issues.Elsewhere[] =>
+  const away = (s: "blocked_by" | "blocking"): Issues.DependencyElsewhere[] =>
     selectDependenciesAway(sql, number, s).map((d) => ({
       repoId: d.repoId,
       number: d.other,
+      addedAt: d.addedAt,
     }));
   return {
     blockedBy: side("blocked", "blocking"),
@@ -2674,7 +2681,7 @@ function selectKeptComment(
 
 /**
  * One page of an issue's live comments, oldest first, after comment `after`. Oldest by when each was
- * written, then by id: the two differ only for an imported comment (issues-import.ts), written at
+ * written, then by id: the two differ only for an imported comment, written at
  * its commit's time after the file's other comments had their ids. The page key is still a comment
  * id: the page starts after that comment's place, or, when it has been purged, after the newest
  * written up to it.
@@ -3761,7 +3768,7 @@ function setSweepDue(sql: SqlStorage, due: number | null): void {
     .toArray();
 }
 
-/** A version's `kept_until` that never comes: an imported body's (issues-import.ts), kept for good. */
+/** A version's `kept_until` that never comes: an imported body's, kept for good. */
 const KEPT_FOR_GOOD = Number.MAX_SAFE_INTEGER;
 
 /**
@@ -3946,8 +3953,7 @@ function insertMentioned(
 
 /**
  * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing; one push's file_changed may tell of several
- * comments. Returns how many were kept.
+ * told the account of no mention keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
@@ -4050,6 +4056,7 @@ export type { LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
   selectFilePaths,
+  selectPathNumber,
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,

@@ -66,6 +66,7 @@ const RECORD_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The projects (contents:read) at and below ?under=<path> (the root: every one, itself first), by path after ?after=<path>, ≤100, each with how many are below it; `next` the cursor, `truncated` when the pass stopped at its cap. 404 for an unknown `under`. Record.ProjectList.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "record",

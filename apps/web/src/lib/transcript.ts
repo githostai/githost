@@ -361,10 +361,22 @@ function goalOf(text: string): string | null {
     .trim();
 }
 
+/**
+ * What a plugin's prompt said, out of the words Claude Code puts around it. That's how a delivery that wakes
+ * an idle session, or reaches one between its steps, arrives. Null for anything else, the same words partly
+ * there included: somebody may have written them.
+ */
+const PLUGIN =
+  /^The [\w.-]+ plugin sent a message[^\n]*:\s*\n([\s\S]*?)\n\s*This is how Claude Code surfaces [\s\S]*$/;
+
 /** A row for words the session was given at line `n`, or null for machinery. */
 function toldRow(text: string, n: number, at: number | null): Row | null {
-  const words = unreminded(text);
+  const given = unreminded(text);
+  const plugin = PLUGIN.exec(given)?.[1]?.trim();
+  const words = plugin ?? given;
   if (words === "" || MACHINE.test(words)) return null;
+  // The plugin asking what it's on, or saying its role: between the two of them, and its answer shows.
+  if (plugin?.startsWith("githost: ") === true) return null;
   // What it printed is its person's: the command is shown.
   if (TYPED.test(words))
     return {

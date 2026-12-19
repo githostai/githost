@@ -82,7 +82,6 @@ async function listIssues(
       sort: q.sort ?? null,
       direction: q.direction ?? null,
       pulls: q.pulls ?? false,
-      files: q.files === true ? true : null,
       cursor: q.cursor ?? null,
       limit: q.limit ?? null,
       skip: skipOf(q),
@@ -108,10 +107,10 @@ async function openIssue(
   access: CollabAccess,
   repoId: number,
   create: Issues.Create & Mentions,
-): Promise<Issues.Opened> {
+): Promise<Issues.Val> {
   return (
     await callRepo(access, repoId, "POST", "/issues", create)
-  ).json<Issues.Opened>();
+  ).json<Issues.Val>();
 }
 
 /** `GET /issues/:n`. */
@@ -175,29 +174,6 @@ async function promoteItem(
       promotion,
     )
   ).json<Issues.Promoted>();
-}
-
-/** `POST /issues/import {path}`: the issue file made an issue (a repository admin); whether it was new. */
-async function importIssue(
-  access: CollabAccess,
-  repoId: number,
-  path: string,
-): Promise<{
-  readonly issue: Issues.Val;
-  readonly conflicts: readonly Issues.ImportConflict[];
-  readonly status: 200 | 201 | 202;
-}> {
-  const r = await callRepo(access, repoId, "POST", "/issues/import", {
-    path,
-  });
-  const status = r.status === 201 ? 201 : r.status === 202 ? 202 : 200;
-  return {
-    ...(await r.json<{
-      issue: Issues.Val;
-      conflicts: readonly Issues.ImportConflict[];
-    }>()),
-    status,
-  };
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
@@ -746,8 +722,7 @@ async function listTimeline(
 }
 
 /**
- * `GET /issues/comments`: a page of the repository's comments, numbered issues' then issue files',
- * each oldest first; with `since` (epoch ms), only those changed at or after it.
+ * `GET /issues/comments`: a page of the repository's comments, oldest first; with `since` (epoch ms), only those changed at or after it.
  */
 async function listRepoComments(
   access: CollabAccess,
@@ -1155,7 +1130,6 @@ export {
   readIssuePage as page,
   editIssue as edit,
   promoteItem as promote,
-  importIssue,
   lockIssue as lock,
   labelIssue as label,
   unlabelIssue as unlabel,
