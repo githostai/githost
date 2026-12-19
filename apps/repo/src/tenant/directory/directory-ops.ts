@@ -232,6 +232,9 @@ async function listRepos(
 ): Promise<Directory.ListReposAnswer> {
   const count =
     q.ownerId === null ? null : repoCount(context, reader, q.ownerId);
+  // A Tenant's repositories are all its own account's: an agent it made owns none.
+  if (q.ownerId !== null && q.ownerId !== context.entity.tenantId)
+    return { repos: [], next: null, count };
   const direction = q.direction ?? DEFAULT_DIRECTION[q.sort];
   const binding = bindingOf(context, reader, q, direction);
   const keys = context.env.DATA_KEYS;
@@ -254,7 +257,6 @@ async function listRepos(
   let passed = 0;
   while (repos.length < q.limit && scanned < MAX_SCAN) {
     const rows = DirectorySql.repoPage(context.sql, {
-      ownerId: q.ownerId,
       sort: q.sort,
       direction,
       after,
