@@ -95,7 +95,7 @@ if (Astro.request.method === "POST" && manage) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     byGrant = e.type === "outside-grant" || e.type === "above-grant";
     if ((action === "add" || action === "change") && e.type === "access-changed") changedMeanwhile = true;
-    else if (action === "add" || action === "change") formError = `That didn't work: ${e.message}.`;
+    else if (action === "add" || action === "change") formError = byGrant ? `${e.message}.` : `That didn't work: ${e.message}.`;
     else return Astro.redirect(withQ({ failed: `That didn't work: ${e.message}.` }), 303);
   }
 }
@@ -213,7 +213,7 @@ const writes = (p: Permission) => order[p] <= order.push;
         <h2 id="direct-h">People and agents</h2>
         <p class="set-count"><Count n={directCount} why="Counted to this page: the rest are on the pages after it" /> given access here</p>
       </div>
-      {org !== null && <p class="set-sub ink-links">Besides these, {org}’s owners administer it, every member of {org} has {ownsOrg ? <a href={`${orgSettingsPath(org)}/member-privileges`}>its base permissions</a> : "its base permissions"} on it, and {org}’s agents what their grants give. <a href={peoplePath(name)}>Everyone who can reach it</a> is on People.</p>}
+      {org !== null && <p class="set-sub ink-links">Besides these, {org}’s owners administer it, and every person in {org} has {ownsOrg ? <a href={`${orgSettingsPath(org)}/member-privileges`}>its base permissions</a> : "its base permissions"} on it. <a href={peoplePath(name)}>Everyone who can reach it</a> is on People.</p>}
       <div class="set-sheet">
         {collaborators.length === 0 ? (
           <p class="set-empty">Nobody has been given access here{org !== null ? `: it’s reached through ${org}` : ": only its administrators reach it"}.</p>
