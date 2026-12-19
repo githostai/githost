@@ -254,12 +254,12 @@ function plain(tokens: readonly Token[]): string {
     .flatMap((t): string[] => {
       if (isToken(t, "space") || isToken(t, "def") || isToken(t, "hr"))
         return [];
-      if (isToken(t, "list")) return t.items.map((i) => plain(i.tokens));
+      if (isToken(t, "list")) return t.items.map((i) => `· ${plain(i.tokens)}`);
       if (isToken(t, "blockquote")) return [plain(inner(t))];
       if (isToken(t, "table")) {
         const { header, rows } = t;
-        return [header, ...rows].map((r) =>
-          r.map((c) => seen(c.tokens)).join(" "),
+        return [header, ...rows].map(
+          (r) => `· ${r.map((c) => seen(c.tokens)).join(" ")}`,
         );
       }
       return [seen([t])];
@@ -269,8 +269,9 @@ function plain(tokens: readonly Token[]): string {
 }
 
 /**
- * A status's words alone, for a row that's one line or a quote: no marks, each block and list item
- * on a line of its own, which a row that doesn't keep line breaks runs together.
+ * A status's words alone, for a row that's one line or a quote: no marks, each block on a line of its
+ * own, which a row that doesn't keep line breaks runs together, and a dot before each list item and
+ * table row, so they still read apart there.
  */
 export const statusWords = (text: string): string =>
   orElse(

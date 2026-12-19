@@ -71,7 +71,7 @@ void test("its point and the rest, cut without losing a word or a mark", () => {
   assert.deepEqual(statusInTwo("**Done: the page. It's** live.\n\n- next"), {
     lead: "<strong>Done: the page.</strong>",
     rest: "<p><strong> It&#39;s</strong> live.</p>\n<ul><li>next</li></ul>",
-    restWords: " It's live.\nnext",
+    restWords: " It's live.\n· next",
   });
   // A stop inside code doesn't end the sentence.
   assert.equal(
@@ -96,7 +96,11 @@ void test("a one-line row has the words alone", () => {
     statusWords(
       "**Done:** `a.ts`\n\n1. one [x](https://x.test)\n2. two\n\n```\ncode\n```",
     ),
-    "Done: a.ts\none x\ntwo\ncode",
+    "Done: a.ts\n· one x\n· two\ncode",
+  );
+  assert.equal(
+    statusWords("- a\n  - b\n\n| S | N |\n| - | - |\n| x | 1 |"),
+    "· a\n· b\n· S N\n· x 1",
   );
 });
 
