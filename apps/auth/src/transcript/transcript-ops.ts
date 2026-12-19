@@ -179,12 +179,10 @@ async function machinesSession(
     session,
   );
   if (on === undefined) return "not-chosen";
-  const answer = await MachineOps.askPerson(
-    access,
-    agent,
-    on.askedId ?? agent.ownerId,
-    { id: on.machineId, name: on.name },
-  );
+  const answer = await MachineOps.askPerson(access, agent, on.askedId, {
+    id: on.machineId,
+    name: on.name,
+  });
   if (answer !== "githost") return "not-chosen";
   // After the await: the session as it stands now.
   return SessionSql.select(context.sql, ref) ?? "no-session";
@@ -217,6 +215,19 @@ function transcriptOf(
 ): Transcript.Val {
   const ref = { accountId: context.entity.accountId, session };
   return TranscriptSql.select(context.sql, ref) ?? Transcript.emptyOf(ref);
+}
+
+/** Who deleted a session's transcript for good, and when; null where nobody did. */
+function deletionOf(
+  context: Account.Context,
+  session: string,
+): { readonly at: number; readonly by: number } | null {
+  return (
+    TranscriptSql.selectDeletion(context.sql, {
+      accountId: context.entity.accountId,
+      session,
+    }) ?? null
+  );
 }
 
 /**
@@ -383,10 +394,11 @@ async function requireReader(
 }
 
 /**
- * DELETE /transcripts/:session: deleted for good, by a person who reads it (requireReader: the
- * agent's person owner, the person asked about this session's computer, or a person of its chain whose
- * standing covers the session, while a member), so a person deletes only what they can read. Not the
- * agent itself, nor another agent of its chain. Its reads are 410 from now, what comes later is
+ * DELETE /transcripts/:session: deleted for good, by a person who answers for the session (requirements
+ * §7): the one the agent answers to, for sessions since they took it on, and the one whose computer this
+ * session ran on; in an organization, only while a member. Not the agent itself, nor another agent of
+ * its chain, nor an organization's owners. Those are the people requireReader lets read it, so it's
+ * asked; should reading ever open to more people, deleting doesn't, and needs a check of its own. Its reads are 410 from now, what comes later is
  * refused `deleted`, and its bytes (parts and whole) go from R2 at the next retention pass, a grace
  * after. Anyone else: 404, as for a session they can't see.
  */
@@ -986,6 +998,7 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 
 export {
   appendTranscript,
+  deletionOf,
   deleteTranscript,
   askWhole,
   stepWholes,

@@ -107,7 +107,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
   [
     "failed: never started: no runner took it, and studio has never been in touch with githost",
     "never-taken",
-    "no machine picked it up",
+    "couldn't start: its computer was off",
     "restart",
   ],
   [
@@ -338,7 +338,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "is out of Claude usage",
     );
     assert.deepEqual(failed("never started: no runner took it"), {
-      words: null,
+      words: "couldn't start: its computer was off",
       act: "start",
     });
     assert.equal(failed("The queue is down").words, null);
@@ -352,6 +352,26 @@ void describe("ending: a failure in a notice, in plain words", () => {
       }).act,
       "fund",
     );
+  });
+  void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
+    const stopped = (detail: string | null) =>
+      toldOf({
+        moment: "ended",
+        why: "stopped",
+        until: null,
+        detail,
+        by: null,
+      });
+    for (const detail of [
+      "stopped, not confirmed: its runner didn't answer within 25 minutes",
+      "stopped; its runner didn't finish stopping within the hour",
+    ])
+      assert.deepEqual(stopped(detail), {
+        words:
+          "was stopped, but may still be running: nothing confirmed it ended",
+        act: "look",
+      });
+    assert.equal(stopped(null).words, null);
   });
   void it("never says lease, container or machine", () => {
     for (const text of [

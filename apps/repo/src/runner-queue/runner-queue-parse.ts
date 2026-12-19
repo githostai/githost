@@ -419,6 +419,10 @@ function parseState(body: Json): StateBody {
           body.until > 0
             ? body.until
             : undefined,
+        machineStopped:
+          body.state === "asleep" && body.machineStopped === true
+            ? true
+            : undefined,
       }
     : contract("state must be running or asleep");
 }
