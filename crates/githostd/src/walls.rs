@@ -319,6 +319,23 @@ pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
         })
 }
 
+/// This program, by a path that goes on leading to it when it's upgraded (`util::run_as`), unless an
+/// agent could point that path elsewhere: what's there guards the agents.
+pub fn this_program(home: &Path, root: &Path) -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("githost-runner"));
+    let named = crate::util::run_as(
+        exe.clone(),
+        &std::env::args_os().next().unwrap_or_default(),
+        &std::env::current_dir().unwrap_or_default(),
+        &std::env::var_os("PATH").unwrap_or_default(),
+    );
+    if agents_can_write(&named, home, root) {
+        exe
+    } else {
+        named
+    }
+}
+
 /// Claude Code's shared scratch folders, kept out of every session's shell. On Linux its sandbox
 /// mounts them into each session the same, whatever `denyRead`/`allowRead` and `CLAUDE_CODE_TMPDIR`
 /// say, and its shell doesn't need them: each session has its own temporary folder. On a Mac its

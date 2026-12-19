@@ -234,6 +234,16 @@ jobs:
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           cd crates/githostd && "$RUNNER_TEMP/trials/walls" --ignored --nocapture
+      - name: In the background, as launchd and systemd run it
+        if: "!cancelled()"
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+            # GitHub's machine has nobody signed in, whose sign-in would start this.
+            sudo loginctl enable-linger "$USER"; sleep 2
+            export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          fi
+          node tests/runner/service.ts
 
   release:
     name: sums and formula

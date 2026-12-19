@@ -131,7 +131,7 @@ impl Config {
     pub fn load(home: &Path) -> Result<Config, String> {
         let p = home.join("config.json");
         let raw = std::fs::read(&p)
-            .map_err(|e| format!("{}: {e} (run `githost-runner register` first)", p.display()))?;
+            .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
         let c: Config =
             serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
         if c.host.is_empty() {
@@ -252,7 +252,7 @@ pub fn runner_token(home: &Path) -> Result<String, String> {
     }
     let p = home.join("runner-token");
     let t = std::fs::read_to_string(&p)
-        .map_err(|e| format!("{}: {e} (run `githost-runner register` first)", p.display()))?;
+        .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
     Ok(t.trim().to_string())
 }
 
