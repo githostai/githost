@@ -5617,6 +5617,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/signin": 4,
       "POST /api/admin/signin/invites": 5,
       "GET /api/instance": 2,
+      "GET /api/instance/backup": 2,
       "GET /api/v3": 3,
       "GET /api/me": 3 + Me.BOUNDS.viewerMe,
       "GET /api/signin": 2,
