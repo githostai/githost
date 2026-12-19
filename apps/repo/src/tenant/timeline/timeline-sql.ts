@@ -8,6 +8,7 @@ import migration0002 from "../../../migrations/timeline/0002-sessions.sql";
 import migration0003 from "../../../migrations/timeline/0003-steering.sql";
 import migration0004 from "../../../migrations/timeline/0004-session-by.sql";
 import migration0005 from "../../../migrations/timeline/0005-session-remote-control.sql";
+import migration0006 from "../../../migrations/timeline/0006-way.sql";
 import via0001 from "../../../migrations/message-via/0001-via.sql";
 import causes0001 from "../../../migrations/timeline-causes/0001-failed-causes.sql";
 import type * as Ingest from "../ingest/ingest.ts";
@@ -25,6 +26,7 @@ const timelineMigrations: readonly Migration[] = [
     name: "session-remote-control",
     sql: migration0005,
   },
+  { aspect: "timeline", version: 6, name: "way", sql: migration0006 },
   // A column of timeline_message: an aspect of its own, after the table it adds to.
   { aspect: "message-via", version: 1, name: "via", sql: via0001 },
 ];
@@ -276,6 +278,56 @@ function selectSessions(
     .toArray();
 }
 
+type WithRow = {
+  readonly at: number;
+  readonly text: string;
+  readonly cut: number;
+  readonly heardAt: number | null;
+};
+
+const WITH_COLUMNS =
+  "SELECT at, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+  "FROM timeline_message INDEXED BY timeline_message_way " +
+  "WHERE account_id = ? AND other_id = ? AND direction = ";
+
+/** The newest message `other` sent agent `accountId`, its text cut to `max`: one index seek. */
+function selectLastFrom(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'received' ORDER BY at DESC, seq DESC LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+    )
+    .toArray()[0];
+}
+
+/** The first message agent `accountId` sent `other` from `since` on, cut the same: one index seek. */
+function selectFirstTo(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  since: number,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'sent' AND at >= ? ORDER BY at, seq LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+      since,
+    )
+    .toArray()[0];
+}
+
 /** Whether `accountId` has a message with `other`, either way: one index seek. */
 function spokeWith(sql: SqlStorage, accountId: number, other: number): boolean {
   return (
@@ -297,6 +349,8 @@ export {
   insertSession,
   spokeBefore,
   selectAgentNow,
+  selectFirstTo,
+  selectLastFrom,
   selectSessions,
   selectActsOf,
   selectMessages,

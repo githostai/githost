@@ -444,7 +444,11 @@ function spendShape(
  * the person's organizations (1), each owner's GET /agents/listing (≤ MAX_OWNERS, at once), then the
  * names of the owners and of who made the agents shown (1).
  */
-export async function homeStatuses(deps: Deps, q: PageQuery) {
+export async function homeStatuses(
+  deps: Deps,
+  q: PageQuery,
+  { withMe = false }: { readonly withMe?: boolean | undefined } = {},
+) {
   const limit = limitOf(q);
   const after = keyOf(q, "agents") ?? null;
   if (after !== null && !/^\d+\.\d+$/.test(after))
@@ -462,6 +466,7 @@ export async function homeStatuses(deps: Deps, q: PageQuery) {
           ready: false,
           creator: null,
           repo: null,
+          withMe,
           after,
           limit,
         },

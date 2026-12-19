@@ -14,12 +14,15 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeWords } from "../../lib/account/cause-words";
-import { actOf, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import type { Writing } from "../../lib/account/steer-row";
 import { statusInTwo } from "../../lib/status-html";
 import { accountPath, agentShown, sessionsPath } from "../../lib/format";
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalBeside from "./GoalBeside.astro";
+import Steer from "./Steer.astro";
+import WriteBox from "./WriteBox.astro";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import StatusLinks from "../statuses/StatusLinks.astro";
@@ -41,8 +44,16 @@ interface Props {
   mayAct?: boolean;
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
   goals?: { readonly viewer: string; readonly action: string; readonly acted: GoalActed | null } | undefined;
+  /**
+   * Writing to it from here, where the list offers that: never on a repository's page, which is the
+   * same for everyone. `open` is this row's box; `anyone`, whether a comment on what it names would be
+   * public; `sent`, that the viewer just wrote to it.
+   */
+  steer?:
+    | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
+    | undefined;
 }
-const { agent: a, links, within, whose = null, mention, mentionHref, mayAct = false, goals } = Astro.props;
+const { agent: a, links, within, whose = null, mention, mentionHref, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -51,6 +62,9 @@ const { lead, rest, restWords } = statusInTwo(said?.text ?? "", { home, links, a
 /** Past this much, or this many lines, the rest folds. */
 const long = restWords.length > 330 || restWords.split("\n").length > 5;
 const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : "wait";
+const issue = said?.issue ?? null;
+const writable = steer !== undefined && !a.retired;
+const box = writable ? steer.open : null;
 const by = trouble?.kind === "chosen" ? trouble : null;
 ---
 <li class="said-row" id={`a-${shown}`} data-agent={a.login} data-at={said?.at}>
@@ -68,7 +82,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
       )}
     </div>
   </div>
-  <div class="sr-said">
+  <div class:list={["sr-said", { "sr-writes": writable }]}>
+    {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
     {a.withheld ? (
       <p class="sr-none">You can't see this agent's statuses.</p>
     ) : said === null ? (
@@ -99,6 +114,13 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
+    {steer !== undefined && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}
+    {steer !== undefined && box !== null && (
+      <div class="sr-box" data-row-box={a.login}>
+        <WriteBox to={issue !== null && "number" in issue ? { kind: "thread", repo: issue.repo, number: issue.number, public: steer.anyone } : null} title={null} login={a.login} short={shown} action={steer.action} tab={box.tab} draft={box.typed} chain={box.readers ?? a.withMe?.readers ?? null} viewer={steer.viewer} writerAgent={steer.writerAgent} waits={whenRead(a)} failed={box.failed} inRow />
+        {by !== null && mayAct && <p class="sr-start">Sending doesn't start it. <a href={sessionsPath(a.login, { start: "1" })}>Start it…</a></p>}
+      </div>
+    )}
   </div>
   {said !== null && statusLinks(said, links).length > 0 && <div class="sr-links"><StatusLinks said={said} links={links} within={within} /></div>}
 </li>
@@ -113,7 +135,14 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--fg-muted); }
   .sr-on { color: var(--fg-success); white-space: nowrap; }
   .sr-on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
-  .sr-said { min-width: 0; }
+  .sr-said { position: relative; min-width: 0; }
+  /* The way to write sits beside the words, always there: shown on hover, a phone wouldn't have it. */
+  .sr-writes { padding-right: 44px; }
+  .sr-write { position: absolute; top: -6px; right: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-control); color: var(--fg-muted); }
+  .sr-write:is(:hover, [aria-expanded="true"]) { background: var(--bg-hover); color: var(--fg-default); }
+  .sr-writes > :is(.sr-steer, .sr-box) { margin-right: -44px; }
+  .sr-box { max-width: 40rem; margin-top: var(--space-3); }
+  .sr-start { margin-top: var(--space-2) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-words { max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
   .sr-lead { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); letter-spacing: -0.005em; }
   .sr-rest { font-size: var(--text-body); line-height: 1.55; }
@@ -143,6 +172,12 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   @container status (max-width: 42rem) {
     .said-row { grid-template-columns: minmax(0, 1fr); gap: 0.625rem; padding: var(--space-4); }
     .sr-links { grid-column: 1; }
+    .said-row { position: relative; }
+    .said-row:has(.sr-write) .sr-who { padding-right: 44px; }
+    .sr-said { position: static; }
+    .sr-writes { padding-right: 0; }
+    .sr-writes > :is(.sr-steer, .sr-box) { margin-right: 0; }
+    .sr-write { top: 6px; right: 6px; width: 44px; height: 44px; }
     .sr-who { align-items: center; }
     .sr-id { flex-flow: row wrap; align-items: baseline; gap: 0 var(--space-2); }
     .sr-name { margin-top: 0; }

@@ -1491,6 +1491,7 @@ async function tenantListing(
   if (q.ready) params.set("ready", "1");
   if (q.creator !== null) params.set("creator", String(q.creator));
   if (q.repo !== null) params.set("repo", String(q.repo));
+  if (q.withMe) params.set("with_me", "1");
   if (q.incident !== null) {
     params.set("cause", q.incident.cause);
     params.set("about", q.incident.about);
