@@ -65,6 +65,22 @@ describe("a path standing alone", () => {
     );
   });
 
+  it("after its repository's name is that repository's reference", () => {
+    expect(
+      link("On acme/tools:issues/release.md, acme/atlas:issues/launch.md"),
+    ).toBe("On acme/tools#7, acme/atlas#3");
+  });
+
+  it("names its repository in text that's read outside it", () => {
+    expect(
+      IssueLinks.linkIssues(
+        "On issues/launch.md",
+        { repo: "acme/atlas", path: "", named: true },
+        (repo, file) => NUMBERS[repo + "/" + file],
+      ),
+    ).toBe("On acme/atlas#3");
+  });
+
   it("in another repository is its owner/name#n", () => {
     expect(link("Needs acme/tools/issues/release.md first")).toBe(
       "Needs acme/tools#7 first",
@@ -109,7 +125,7 @@ describe("what stays as written", () => {
     ["inline code", "`parent: /issues/launch.md`"],
     ["a fenced block", "```sh\ncat issues/launch.md\n```"],
     ["a URL", "https://example.com/issues/launch.md"],
-    ["git's commit:path", "main:issues/launch.md"],
+    ["git's commit:path", "main:issues/launch.md, fix/it:issues/launch.md"],
     ["a longer name", "issues/launch.mdx, issues/launch.md/one"],
     ["a reference", "#3 and acme/tools#7"],
   ])("%s", (_, text) => {
