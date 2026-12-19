@@ -93,7 +93,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     accepts: callers,
     subrequests: 2,
     summary:
-      "Release.Patch → Release.Val (contents:write). Publishing a draft sets publishedAt and creates its tag if it must; a new tag too. 422 as for POST.",
+      "Release.Patch → Release.Val (contents:write). Publishing a draft sets publishedAt and creates its tag if it must; a new tag too. `removeAssets` deletes up to 100 of its assets in the same write. 422 as for POST.",
   },
   {
     aspect: "releases",

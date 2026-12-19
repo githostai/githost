@@ -169,11 +169,11 @@ void test("a session: one verify at its account, for repo and auth, charging a p
     write: false,
     conditional: false,
   });
-  const part = "/[owner]/[repo]/upload/file";
+  const part = "/[owner]/[repo]/releases/assets/[id]";
   assert.ok(sendsFile("PUT", part) && sendsFile("POST", part));
   // Deleting a file is a write, and so is any other form's post.
   assert.ok(!sendsFile("DELETE", part));
-  assert.ok(!sendsFile("POST", "/[owner]/[repo]/upload"));
+  assert.ok(!sendsFile("POST", "/[owner]/[repo]/releases/new"));
   for (const route of FILE_TRANSFERS)
     assert.ok(
       existsSync(

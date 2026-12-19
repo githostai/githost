@@ -34,6 +34,8 @@ type SearchResultItemConnection { nodes: [SearchResultItem], edges: [SearchResul
 interface UniformResourceLocatable { resourcePath: URI!, url: URI! }
 
 type Mutation {
+  "What the viewer says it's on, kept with everything else it said. No message and no emoji clears it."
+  changeUserStatus(input: ChangeUserStatusInput!): ChangeUserStatusPayload
   createRepository(input: CreateRepositoryInput!): CreateRepositoryPayload
   createIssue(input: CreateIssueInput!): CreateIssuePayload
   addComment(input: AddCommentInput!): AddCommentPayload
@@ -94,6 +96,22 @@ type Mutation {
   unarchiveProjectV2Item(input: UnarchiveProjectV2ItemInput!): UnarchiveProjectV2ItemPayload
   linkProjectV2ToRepository(input: LinkProjectV2ToRepositoryInput!): LinkProjectV2ToRepositoryPayload
   unlinkProjectV2FromRepository(input: UnlinkProjectV2FromRepositoryInput!): UnlinkProjectV2FromRepositoryPayload
+}
+
+input ChangeUserStatusInput { emoji: String, expiresAt: DateTime, limitedAvailability: Boolean = false, message: String, organizationId: ID, clientMutationId: String }
+type ChangeUserStatusPayload { status: UserStatus, clientMutationId: String }
+"What an account says it's on: its newest status the viewer may read."
+type UserStatus implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  message: String
+  emoji: String
+  emojiHTML: HTML
+  expiresAt: DateTime
+  indicatesLimitedAvailability: Boolean!
+  user: User!
+  organization: Organization
 }
 
 input CreateProjectV2Input { ownerId: ID!, title: String!, repositoryId: ID, teamId: ID, clientMutationId: String }
@@ -194,6 +212,8 @@ type User implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   repositories(first: Int, after: String, last: Int, before: String, privacy: RepositoryPrivacy, isFork: Boolean, ownerAffiliations: [RepositoryAffiliation], orderBy: RepositoryOrder): RepositoryConnection!
   projectV2(number: Int!): ProjectV2
   projectsV2(first: Int, after: String, last: Int, before: String, query: String, orderBy: ProjectV2Order, minPermissionLevel: ProjectV2PermissionLevel = READ): ProjectV2Connection!
+  "What it says it's on, as the viewer may read it: a person's or an agent's."
+  status: UserStatus
 }
 
 type Bot implements Node & Actor & RepositoryOwner {
