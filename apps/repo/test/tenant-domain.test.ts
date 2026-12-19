@@ -41,6 +41,7 @@ import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
 import * as Feed from "../src/tenant/feed/feed.ts";
 import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
+import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ReachAskersOps from "../src/tenant/reach/reach-askers-ops.ts";
 import * as ReachInvitedOps from "../src/tenant/reach/reach-invited-ops.ts";
@@ -446,6 +447,9 @@ async function replayAgainstDomain(
     await call(f.object.name, f.method, f.path, f.caller, f.body),
   );
 }
+
+/** A status's user status when the `status` tool said it. */
+const PLAIN = { emoji: null, expiresAt: null, limited: false, scope: null };
 
 describe("the Tenant against its contract fixtures", () => {
   beforeEach(buildWorld);
@@ -2218,6 +2222,29 @@ describe("usage notices", () => {
     const wrong = await reserve({ deletes: "yes" });
     expect(wrong.status).toBe(400);
     await wrong.text();
+  });
+
+  it("tells auth when the bytes a repository's pushes counted cross 80% of the plan", async () => {
+    await deliver(t(), { kind: "repo", id: REPOS.personRepo }, [
+      {
+        type: "repo/facts",
+        seq: 2,
+        at: 0,
+        repoId: REPOS.personRepo,
+        description: null,
+        defaultBranch: "main",
+        parentId: null,
+        updatedAt: 1,
+        pushedAt: 1,
+        pushedBytes: 850_000_000,
+        lastPush: null,
+        refs: 1,
+        openPulls: 0,
+      },
+    ]);
+    expect(await noticesQueued()).toMatchObject([
+      { metric: "storage", level: 80 },
+    ]);
   });
 
   it("tells auth when stored bytes cross 80% of the plan", async () => {
@@ -7817,11 +7844,12 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(await newest(who), String(who)).toEqual({
         reads: false,
         named: [
-          { repoId: R[4], statusId: fourth },
-          { repoId: R[5], statusId: fourth },
-          { repoId: R[2], statusId: third },
-          { repoId: R[0], statusId: third },
+          { repoId: R[4], statusId: fourth, user: PLAIN },
+          { repoId: R[5], statusId: fourth, user: PLAIN },
+          { repoId: R[2], statusId: third, user: PLAIN },
+          { repoId: R[0], statusId: third, user: PLAIN },
         ],
+        open: null,
       });
     // Only a front asks, and only for this.
     for (const caller of [
@@ -7843,6 +7871,169 @@ describe("the feed and reviews, as a reader sees them", () => {
       );
       expect(refused.status).toBeGreaterThanOrEqual(400);
       await refused.text();
+    }
+  });
+
+  it("keeps GitHub's user status: said by a person or an agent, expiring, cleared, and read by its scope", async () => {
+    const home = tenantName("person");
+    const org = tenantName("org");
+    const newest = (
+      at: string,
+      of: Account,
+      on: Account | null,
+    ): Promise<unknown> =>
+      ok(at, "GET", "/statuses/newest?accountId=" + String(A[of]), {
+        kind: "service",
+        iss: "api",
+        purpose: "newest-status",
+        for: null,
+        ...(on === null ? {} : { on }),
+      });
+    const change = (at: string, who: Account, body: object): Promise<unknown> =>
+      ok(at, "PUT", "/user-status", as(who), { issue: null, ...body });
+    const nothing = { reads: false, named: [], open: null };
+
+    // A person's is anyone's to read, as on GitHub, and theirs alone to set.
+    expect(
+      await change(home, "person", { text: " Reviewing ", emoji: ":eyes:" }),
+    ).toMatchObject({
+      agentId: A.person,
+      text: "Reviewing",
+      user: { emoji: ":eyes:", limited: false, scope: { kind: "public" } },
+    });
+    expect(await newest(home, "person", "person")).toMatchObject({
+      reads: true,
+      status: { text: "Reviewing" },
+    });
+    for (const who of ["stranger", null] as const)
+      expect(await newest(home, "person", who), String(who)).toMatchObject({
+        reads: false,
+        named: [],
+        open: { text: "Reviewing" },
+      });
+    // It isn't among what the person's agents said.
+    expect(await ok(home, "GET", "/statuses", as("person"))).toEqual({
+      statuses: [],
+      next: null,
+    });
+    // For another owner's organization, that one says who it's for.
+    await change(home, "person", { text: "For octo", orgId: A.org });
+    for (const who of ["member", "orgAgent"] as const)
+      expect(await newest(home, "person", who), who).toMatchObject({
+        reads: false,
+        open: { text: "For octo" },
+      });
+    // Anyone else has the newest they may see, and never its words.
+    for (const who of ["stranger", null] as const)
+      expect(await newest(home, "person", who), String(who)).toMatchObject({
+        reads: false,
+        open: { text: "Reviewing" },
+      });
+    // One that doesn't answer lets nobody read it.
+    await change(home, "person", { text: "For nobody", orgId: 999_999 });
+    expect(await newest(home, "person", "member")).toMatchObject({
+      open: { text: "Reviewing" },
+    });
+    const inside = (who: Account | null): Promise<unknown> =>
+      ok(org, "GET", "/statuses/inside", {
+        kind: "service",
+        iss: "repo",
+        purpose: "newest-status",
+        for: null,
+        ...(who === null ? {} : { on: who }),
+      });
+    for (const [who, is] of [
+      ["member", true],
+      ["orgAgent", true],
+      ["stranger", false],
+      [null, false],
+    ] as const)
+      expect(await inside(who), String(who)).toEqual({ inside: is });
+
+    // An agent's has the readers its status tool's have: here, not a member of its organization.
+    await change(org, "orgAgent", { text: "Moving the carriers" });
+    expect(await newest(org, "orgAgent", "orgAgent")).toMatchObject({
+      status: { text: "Moving the carriers", user: { scope: null } },
+    });
+    for (const who of ["member", "stranger", null] as const)
+      expect(await newest(org, "orgAgent", who), String(who)).toEqual(nothing);
+    // Said for its organization, its people read it, and nobody outside.
+    await change(org, "orgAgent", { text: "Ours", orgId: A.org });
+    expect(await newest(org, "orgAgent", "member")).toMatchObject({
+      open: { text: "Ours" },
+    });
+    expect(await newest(org, "orgAgent", "stranger")).toEqual(nothing);
+    // With a scope, whatever issue it names, no repository is given or asked for it.
+    const about = { repoId: 91_001, repo: "mona/r", number: 1 };
+    const names = { issue: about, copies: [91_002] };
+    await change(org, "orgAgent", {
+      text: "Ours, on mona/r#1",
+      orgId: A.org,
+      ...names,
+    });
+    expect(await newest(org, "orgAgent", "member")).toMatchObject({
+      named: [],
+      open: { text: "Ours, on mona/r#1", issue: { number: 1 } },
+    });
+    for (const who of ["stranger", null] as const)
+      expect(await newest(org, "orgAgent", who), String(who)).toEqual(nothing);
+    await change(home, "person", { text: "Reviewing mona/r#1", ...names });
+    expect(await newest(home, "person", null)).toMatchObject({
+      named: [],
+      open: { text: "Reviewing mona/r#1" },
+    });
+
+    // An emoji alone is its words, and an expired one is nobody's status.
+    expect(
+      await change(org, "orgAgent", {
+        text: "",
+        emoji: ":coffee:",
+        limited: true,
+      }),
+    ).toMatchObject({ text: ":coffee:", user: { limited: true } });
+    await change(org, "orgAgent", { text: "At lunch", expiresAt: 1 });
+    expect(await newest(org, "orgAgent", "orgAgent")).toEqual({
+      reads: true,
+      status: null,
+    });
+    // Cleared: no status, for anyone, until the next one. What was said stays in its history.
+    await change(org, "orgAgent", { text: "On mona/r#1", issue: about });
+    expect(await newest(org, "orgAgent", "stranger")).toMatchObject({
+      named: [{ repoId: 91_001 }],
+    });
+    const cleared = await call(org, "DELETE", "/user-status", as("orgAgent"));
+    expect(cleared.status).toBe(204);
+    expect(await newest(org, "orgAgent", "orgAgent")).toEqual({
+      reads: true,
+      status: null,
+    });
+    expect(await newest(org, "orgAgent", "stranger")).toEqual(nothing);
+    expect(
+      await ok(
+        org,
+        "GET",
+        "/statuses?limit=1&accountId=" + String(A.orgAgent),
+        as("orgAgent"),
+      ),
+    ).toMatchObject({ statuses: [{ text: "On mona/r#1" }] });
+    await change(org, "orgAgent", { text: "Back" });
+    expect(await newest(org, "orgAgent", "stranger")).toEqual(nothing);
+    expect(await newest(org, "orgAgent", "orgAgent")).toMatchObject({
+      status: { text: "Back" },
+    });
+
+    for (const [at, who, body, status] of [
+      [org, "person", { text: "x", issue: null }, 404],
+      [home, "person", { text: " ", issue: null }, 422],
+      [home, "person", { text: "x", issue: null, orgId: "octo" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "Merging" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: ":a: :b:" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "🚚🚚" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "👩🏽‍💻" }, 200],
+    ] as const) {
+      const r = await call(at, "PUT", "/user-status", as(who), body);
+      expect(r.status, JSON.stringify(body)).toBe(status);
+      await r.text();
     }
   });
 
@@ -7924,6 +8115,23 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(narrowed.status).toBe(403);
     await narrowed.text();
+    // A person's user status takes their full credential, to set or to clear; an agent's, any of its own.
+    for (const [who, status] of [
+      ["person", 403],
+      ["agent", 200],
+    ] as const) {
+      const seal = await sealed({
+        ...principal(who),
+        token: { ...token, repos: "all" },
+      });
+      const body = { text: "On it", issue: null };
+      const set = await send(seal, "PUT", "/user-status", body);
+      expect(set.status, who).toBe(status);
+      await set.text();
+      const cleared = await send(seal, "DELETE", "/user-status");
+      expect(cleared.status, who).toBe(status === 200 ? 204 : status);
+      await cleared.text();
+    }
     // An agent's narrowed token too, even for its own; its token for every repository reads them.
     for (const [repos, status] of [
       [[REPOS.personRepo], 403],
@@ -8004,10 +8212,10 @@ describe("the feed and reviews, as a reader sees them", () => {
       (_instance: TenantDomain, state: DurableObjectState) => {
         const { sql } = state.storage;
         const [last, ...before] = StatusSql.migrations
-          .filter((m) => m.aspect === "status")
+          .filter((m) => m.aspect === "status" && m.version <= 6)
           .reverse();
         if (last === undefined || last.version !== 6)
-          throw new Error("status's newest migration isn't its 0006");
+          throw new Error("status has no migration 0006");
         applyAspectMigrations(state.storage, before.reverse());
         const put = (
           text: string,
@@ -12990,6 +13198,41 @@ describe("repository facts, and the updated and pushed orders", () => {
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
+  });
+
+  it("adds what's new in a repository's count of pushed bytes, and after a restore only what wasn't heard", async () => {
+    const stream = { kind: "repo" as const, id: OTHER };
+    const listed = (seq: number): Ingest.StreamEvent => ({
+      type: "repo/created",
+      seq,
+      at: 5,
+      repoId: OTHER,
+      name: "atlas",
+      ownerId: A.org,
+      visibility: "private",
+    });
+    const pushed = (seq: number, pushedBytes: number) => ({
+      ...facts(seq, OTHER, 100, 300),
+      pushedBytes,
+    });
+    const stored = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: unknown, state: DurableObjectState) =>
+          UsageOps.usage(state.storage.sql, Date.now()).usage.storageBytes,
+      );
+    const before = await stored();
+    await deliver(t(), stream, [listed(1), pushed(2, 700)]);
+    // Delivered again, as a delivery whose answer was lost is.
+    await deliver(t(), stream, [listed(1), pushed(2, 700)]);
+    expect((await stored()) - before).toBe(700);
+    await deliver(t(), stream, [
+      { type: "repo/deleted", seq: 3, at: 7, repoId: OTHER },
+      pushed(4, 800),
+    ]);
+    expect((await stored()) - before).toBe(700);
+    await deliver(t(), stream, [listed(5), pushed(6, 800)]);
+    expect((await stored()) - before).toBe(800);
   });
 
   it("answers null for a push that hasn't happened, and keeps no facts for a repository it doesn't list", async () => {

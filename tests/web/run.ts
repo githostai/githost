@@ -418,10 +418,14 @@ function browser(session = "", also = "") {
       };
     },
     /** A raw body posted as a page's script sends one, such as a file the upload page streams ahead of its commit. */
-    async send(path: string, body: Uint8Array): Promise<Page> {
+    async send(
+      path: string,
+      body?: Uint8Array,
+      method = "POST",
+    ): Promise<Page> {
       const res = await fetch(BASE + path, {
-        method: "POST",
-        body: new Uint8Array(body).buffer,
+        method,
+        ...(body === undefined ? {} : { body: new Uint8Array(body).buffer }),
         headers: {
           origin: BASE,
           "cf-connecting-ip": address,
@@ -430,7 +434,7 @@ function browser(session = "", also = "") {
         },
         redirect: "manual",
       });
-      budget.record("POST", path, res, cookie);
+      budget.record(method, path, res, cookie);
       store(res);
       return {
         status: res.status,
@@ -1541,7 +1545,14 @@ jobs:
       "/acceptance/atlas/releases/tag/nightly/2026-12-10",
       ["nightly/2026-12-10", "No release notes."],
     ],
-    ["/acceptance/atlas/releases/tag/v2.0.0", ["Atlas 2 (draft)", "Draft"]],
+    [
+      "/acceptance/atlas/releases/tag/v2.0.0",
+      [
+        "Atlas 2 (draft)",
+        "Draft",
+        "The source code archives come with the tag, made when you publish.",
+      ],
+    ],
     [
       "/acceptance/atlas/deployments",
       [
@@ -2831,6 +2842,7 @@ jobs:
   const liveJob = { job: undefined as FakeJob | undefined };
   // The runs the Actions checks and the subrequests check read. A check that needs them awaits
   // this, so it can run alone (WEB_ONLY, WEB_FOR); in a whole run they're played once.
+  let queuedRunPage = "";
   const seedCi = once(async () => {
     // main as it is now, which the dispatched runs check out: an earlier check (an issue's or a pull's,
     // when a filtered run puts it first) may have moved it since the seed read `commits`.
@@ -2899,6 +2911,17 @@ jobs:
     );
     await says(test, "", step("Run the tests", [49, 40], "failure"));
     const second = await jobHere("build", await byHand("ci.yml"));
+    // As it reads before a runner takes it up: checked below, once it's running.
+    const watcher = browser();
+    await watcher.post("/signin", {
+      name: AGENT_LOGIN("critic"),
+      token: critic.token,
+    });
+    queuedRunPage = (
+      await watcher.get(
+        `/acceptance/atlas/actions/runs/${second.github.run_id}`,
+      )
+    ).html;
     await says(second, "", {
       status: "in_progress",
       startedAt: t(5),
@@ -3021,6 +3044,13 @@ jobs:
       expect(
         r.status === 200 && r.html.includes("CI #1"),
         `status ${r.status}`,
+      );
+      // A queued run hasn't started: it says how long it's been in line, and nothing of running.
+      expect(
+        queuedRunPage.includes("<dt>Queued for</dt>") &&
+          !queuedRunPage.includes("<dt>Started</dt>") &&
+          !queuedRunPage.includes("Running for"),
+        "a queued run says it has started",
       );
       expect(!r.html.includes("Re-run"), "re-run offered to a reader");
       // It's over, so the open page doesn't ask for itself: the attribute is gone, not "false".
@@ -4364,7 +4394,7 @@ jobs:
             repositories: ["acceptance/atlas"],
           },
           says: [
-            "Can read contents, and not change them.",
+            "Can read contents, but can't change them.",
             "Works only in acceptance/atlas.",
             "Can't make repositories.",
             "Can't make or start agents.",
@@ -6434,6 +6464,132 @@ jobs:
           r.html.includes("Late notes."),
         `gone: ${r.status} ${r.location}`,
       );
+    },
+  );
+
+  await check(
+    "Release files: attached from the form in parts, replaced and removed as it's saved, and downloaded as they were sent",
+    async () => {
+      const R = "/acceptance/atlas/releases";
+      const typed = {
+        tag: "v9.1.0",
+        target: "main",
+        name: "With files",
+        body: "",
+        latest: "on",
+      };
+      const held = (html: string) =>
+        Object.fromEntries(
+          [...html.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map(
+            ([, k, v]) => [k ?? "", v ?? ""],
+          ),
+        ) as Record<string, string>;
+      // As the script saves it: a draft, its editor opened again.
+      let r = await b.post(`${R}/new`, { ...typed, do: "draft", then: "edit" });
+      expect(
+        r.status === 303 &&
+          (r.location ?? "").includes("/releases/edit/v9.1.0"),
+        `saved ahead: ${r.status} ${r.location}`,
+      );
+      const edit = `${R}/edit/v9.1.0`;
+      const { id = "" } = held((await b.get(edit)).html);
+      expect(id !== "", "the editor names no release");
+      const begin = (name: string, bytes: number) =>
+        b.send(
+          `${R}/assets?${new URLSearchParams({ release: id, name, type: "application/zip", bytes: String(bytes) }).toString()}`,
+        );
+      const attach = async (name: string, data: Uint8Array) => {
+        const begun = await begin(name, data.length);
+        expect(begun.status === 200, `begin: ${begun.status} ${begun.html}`);
+        const asset = JSON.parse(begun.html) as {
+          id: number;
+          partSize: number;
+        };
+        expect(asset.partSize >= data.length, `parts of ${asset.partSize}`);
+        const at = `${R}/assets/${asset.id}`;
+        const part = await b.send(`${at}?part=1`, data, "PUT");
+        expect(part.status === 200, `part: ${part.status} ${part.html}`);
+        const end = await b.send(
+          at,
+          new TextEncoder().encode(
+            JSON.stringify({ parts: [JSON.parse(part.html) as unknown] }),
+          ),
+        );
+        expect(end.status === 200, `complete: ${end.status} ${end.html}`);
+        return asset.id;
+      };
+      const data = new Uint8Array(300_000).map((_, i) => i % 251);
+      const first = await attach("atlas.zip", data);
+      const taken = await begin("atlas.zip", 5);
+      expect(
+        taken.status === 422 && taken.html.includes("already on the release"),
+        `taken: ${taken.status} ${taken.html}`,
+      );
+      // Given up partway, its name is free again.
+      const dropped = JSON.parse((await begin("half.zip", 5)).html) as {
+        id: number;
+      };
+      const off = await b.send(
+        `${R}/assets/${dropped.id}`,
+        undefined,
+        "DELETE",
+      );
+      expect(off.status === 200, `delete: ${off.status} ${off.html}`);
+      const stranger = await browser().send(
+        `${R}/assets?release=${id}&name=x&bytes=1`,
+      );
+      expect(
+        stranger.status === 303 &&
+          (stranger.location ?? "").startsWith("/signin"),
+        `signed out: ${stranger.status} ${stranger.location}`,
+      );
+
+      let page = await b.get(edit);
+      expect(
+        page.html.includes('data-name="atlas.zip"') &&
+          !page.html.includes('data-name="half.zip"'),
+        "the editor doesn't list what's there",
+      );
+      // Refused, the form keeps the box ticked, and the file.
+      r = await b.post(edit, {
+        ...held(page.html),
+        ...typed,
+        tag: "v 9",
+        remove: String(first),
+        do: "draft",
+      });
+      expect(
+        r.status === 200 &&
+          new RegExp(`value="${first}"[^>]* checked`).test(r.html),
+        `refused: ${r.status} ${r.location}`,
+      );
+      // Replaced: the old one goes with the save, and its name is free for the new.
+      r = await b.post(edit, {
+        ...held(page.html),
+        ...typed,
+        remove: String(first),
+        do: "draft",
+        then: "edit",
+      });
+      expect(r.status === 303, `removed: ${r.status}`);
+      const second = data.slice(1);
+      await attach("atlas.zip", second);
+      page = await b.get(edit);
+      r = await b.post(edit, { ...held(page.html), ...typed, do: "publish" });
+      expect(
+        said(r, "done") === "v9.1.0 is published.",
+        `publish: ${r.status} ${r.location}`,
+      );
+      const got = await fetch(`${BASE}${R}/download/v9.1.0/atlas.zip`, {
+        headers: { authorization: asBuilder },
+      });
+      const back = new Uint8Array(await got.arrayBuffer());
+      expect(
+        got.status === 200 && Buffer.compare(back, second) === 0,
+        `the download: ${got.status}, ${back.length} bytes`,
+      );
+      r = await b.post(`${R}/tag/v9.1.0`, { action: "delete", id });
+      expect(r.status === 303, `delete the release: ${r.status}`);
     },
   );
 
@@ -12237,7 +12393,7 @@ jobs:
         await api("POST", "/api/v3/user/statuses", {
           auth: `Bearer ${agent.token}`,
           body: {
-            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says.`,
+            text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
             issue: `${repo.full_name}#${String(issue.number)}`,
           },
         });
@@ -12260,6 +12416,28 @@ jobs:
         stranger.html.includes(`data-agent="${third.login}"`) &&
           stranger.html.includes("Agents can work in your repository too"),
         "a stranger doesn't read the same page",
+      );
+      // A name opens the agent's own page, for anyone; one githost doesn't have stays words.
+      for (const html of [member.html, stranger.html]) {
+        for (const agent of agents)
+          expect(
+            html.includes(`href="/agents/${agent.login}"`),
+            `${agent.login}'s name doesn't open its page`,
+          );
+        expect(
+          html.includes("@ada/lookout-nobody") &&
+            !html.includes('href="/agents/ada/lookout-nobody"'),
+          "a name githost doesn't have is a link",
+        );
+      }
+      const theirs = await browser().get(`/agents/${first.login}`);
+      expect(theirs.status === 200, `its page, signed out: ${theirs.status}`);
+      const peer = browser();
+      await peer.post("/signin", { name: second.login, token: second.token });
+      const seen = await peer.get(`/agents/${first.login}`);
+      expect(
+        seen.status === 200,
+        `its page, signed in as one it doesn't answer to: ${seen.status}`,
       );
     },
   );
@@ -12837,7 +13015,7 @@ jobs:
       // The runner's answer ends the session from the runner's queue, after its ack answers.
       r = await until(
         () => b.get(tab),
-        (page) => page.html.includes("Stopped by ada"),
+        (page) => page.html.includes("Ended by ada"),
         `${tab}: who stopped the session`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
@@ -14685,9 +14863,30 @@ jobs:
         "auto-add wasn't deleted",
       );
 
-      // Insights: the default chart by Status; grouped and filtered from the query; saved, renamed, deleted.
+      // Insights: it opens on the burn-up; the chart by Status; grouped and filtered from the query;
+      // saved, renamed, deleted.
       const charts = `${base}/insights`;
-      const ip = await b.get(charts);
+      const bu = await b.get(charts);
+      expect(
+        bu.status === 200 &&
+          shows(bu.html, "Burn up") &&
+          shows(bu.html, "Not planned") &&
+          shows(bu.html, "Show the data as a table"),
+        `${charts}: ${bu.status}`,
+      );
+      inBudget(charts, bu);
+      v = await audit(charts, bu.html);
+      expect(v.length === 0, v.join("\n    "));
+      for (const range of ["1m", "3m", "max"]) {
+        const at = `${charts}?range=${range}&filter=${encodeURIComponent("is:issue")}`;
+        const drawn = await b.get(at);
+        expect(
+          drawn.status === 200 && shows(drawn.html, "Burn up"),
+          `${at}: ${drawn.status}`,
+        );
+        inBudget(at, drawn);
+      }
+      const ip = await b.get(`${charts}?chart=status`);
       expect(
         ip.status === 200 &&
           shows(ip.html, "Items by Status") &&
@@ -15550,8 +15749,18 @@ jobs:
       inBudget(`${list}/${zebra}/views/1`, first1);
       v = await audit(`${list}/${zebra}/views/1`, first1.html);
       expect(v.length === 0, v.join("\n    "));
-      // Its Insights too, as GitHub's: the chart, with nothing to change.
-      const charts = await visitor.get(`${list}/${zebra}/insights`);
+      // Its Insights too, as GitHub's: the burn-up and the chart by Status, with nothing to change.
+      const burnup = await visitor.get(`${list}/${zebra}/insights`);
+      expect(
+        burnup.status === 200 &&
+          shows(burnup.html, "Burn up") &&
+          !shows(burnup.html, "New chart"),
+        `a public Project's burn-up for a visitor: ${burnup.status}`,
+      );
+      inBudget(`${list}/${zebra}/insights`, burnup);
+      const charts = await visitor.get(
+        `${list}/${zebra}/insights?chart=status`,
+      );
       expect(
         charts.status === 200 &&
           shows(charts.html, "Items by Status") &&
@@ -16401,6 +16610,105 @@ jobs:
         read.includes("Choose the index") && !read.includes("Mark as blocked"),
         "a reader sees it and can't change it",
       );
+      // Blocked by an issue in another repository: named and linked on the timeline for whoever reads
+      // that one. A reader who can't gets no line: not its title, its number or its repository.
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-elsewhere", writers: ["builder"], readers: [] },
+      });
+      const byBuilder = { auth: `Bearer ${builder.token}` };
+      const away = await api<Issue & { id: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-elsewhere/issues",
+        { ...byBuilder, body: { title: "Settle the archive's license" } },
+      );
+      const deps = `/api/v3/repos/acceptance/atlas/issues/${then}/dependencies/blocked_by`;
+      await api("POST", deps, { ...byBuilder, body: { issue_id: away.id } });
+      const named = `acceptance/deps-elsewhere#${String(away.number)}`;
+      const seen = await b.get(at(then));
+      const line = seen.html.split("marked this as blocked by").at(-1) ?? "";
+      expect(
+        new RegExp(
+          `^ ?<a href="/acceptance/deps-elsewhere/issues/${String(away.number)}"[^>]*>${named}</a>`,
+        ).test(line),
+        `a blocker in another repository is named and linked: ${line.slice(0, 200)}`,
+      );
+      const beside = await side(then);
+      expect(
+        beside.includes(`>${named}</a>`) &&
+          !/An issue you can(?:'|&#39;)t see/.test(beside),
+        `the sidebar names it: ${beside.slice(0, 600)}`,
+      );
+      // And one this repository's issue blocks there.
+      const { id: thirdId } = await api<{ id: number }>(
+        "GET",
+        `/api/v3/repos/acceptance/atlas/issues/${third}`,
+        byBuilder,
+      );
+      const awayDeps = `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}/dependencies/blocked_by`;
+      await api("POST", awayDeps, {
+        ...byBuilder,
+        body: { issue_id: thirdId },
+      });
+      expect(
+        (await side(third)).includes(`>${named}</a>`),
+        "the sidebar names one it blocks in another repository",
+      );
+      const besideReader = await side(then, reader);
+      expect(
+        /An issue you can(?:'|&#39;)t see/.test(besideReader),
+        `a reader is told it's waiting on something: ${besideReader.slice(0, 600)}`,
+      );
+      const blocks = await side(third, reader);
+      expect(
+        !blocks.includes("Blocking") && !/t see/.test(blocks),
+        `a reader is told of one it blocks that they can't open: ${blocks.slice(0, 600)}`,
+      );
+      // It blocks two elsewhere: an open one the reader can open, and a closed one they can't. What
+      // they're shown is the same once the second is gone, so its icon says nothing of it.
+      await api("POST", "/acceptance/repos", {
+        body: { name: "deps-open", writers: ["builder"], readers: ["critic"] },
+      });
+      const opened = await api<Issue>(
+        "POST",
+        "/api/v3/repos/acceptance/deps-open/issues",
+        { ...byBuilder, body: { title: "List the archive" } },
+      );
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/deps-open/issues/${String(opened.number)}/dependencies/blocked_by`,
+        { ...byBuilder, body: { issue_id: thirdId } },
+      );
+      await api(
+        "PATCH",
+        `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}`,
+        { ...byBuilder, body: { state: "closed" } },
+      );
+      const blocking = async () =>
+        (await side(third, reader)).split("Blocking")[1]?.split("</ul>")[0] ??
+        "";
+      const withHidden = await blocking();
+      await api("DELETE", `${awayDeps}/${String(thirdId)}`, byBuilder);
+      const without = await blocking();
+      expect(
+        withHidden.includes(
+          `>acceptance/deps-open#${String(opened.number)}</a>`,
+        ) && withHidden === without,
+        `what it blocks gives away one the reader can't open: ${withHidden} / ${without}`,
+      );
+      const unseen = await reader.get(at(then));
+      const told = [
+        "deps-elsewhere",
+        "archive's license",
+        "archive&#39;s license",
+        "another repository",
+      ].filter((words) => unseen.html.includes(words));
+      expect(
+        unseen.status === 200 &&
+          unseen.html.includes("marked this as blocked by") &&
+          told.length === 0,
+        `a reader who can't open the other repository is told of it: ${unseen.status} ${told.join(", ")}`,
+      );
+      await api("DELETE", `${deps}/${String(away.id)}`, byBuilder);
       // The blocker closes: still linked, and no longer Blocked.
       await b.post(at(first), { action: "close" });
       expect(!(await row()).includes(">Blocked<"), "closed: still Blocked");
