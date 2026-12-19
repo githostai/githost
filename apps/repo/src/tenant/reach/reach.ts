@@ -493,6 +493,14 @@ interface BasePut {
   readonly base: Role | null;
 }
 
+/**
+ * `PUT /reach/restore/base`: the base role set with no owner asked, and why, as the audit log says
+ * it: `restored` from a backup, or `organization-made` on one a site administrator made with no owner.
+ */
+interface BaseRestore extends BasePut {
+  readonly why: "restored" | "organization-made";
+}
+
 interface TeamPut {
   readonly slug: string;
   readonly name: string;
@@ -711,6 +719,39 @@ interface PeopleQuery {
   readonly skip?: number | undefined;
 }
 
+/**
+ * `GET /reach/people/by-role`: Members' groups, highest role first, people before agents. Without
+ * `role`, each group's first rows; with it, that group alone, a page after `after`.
+ */
+interface PeopleByRoleQuery {
+  readonly repoId: number;
+  /** One group (null: those an agent's owner or chain caps to nothing); absent: every group. */
+  readonly role?: Role | null | undefined;
+  /** A group's `next`; null from the start. */
+  readonly after: string | null;
+  /** 1–100: a group's page, when `role` is given. */
+  readonly limit: number;
+}
+
+/** One of Members' groups: a role, its people as they act here, and the cursor for more of them. */
+interface PeopleGroup {
+  readonly role: Role | null;
+  readonly people: readonly Person[];
+  /** For more of this group, as `after` with its `role`; null when there are no more. */
+  readonly next: string | null;
+}
+
+interface PeopleByRoleAnswer {
+  /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
+  readonly groups: readonly PeopleGroup[];
+  /** As PeopleAnswer's, for the people this read looked at. */
+  readonly shutOut: readonly {
+    readonly accountId: number;
+    readonly maker: number;
+  }[];
+  readonly trimmed: boolean;
+}
+
 /** `GET /reach/users`: the Users list, a page at a time by login. */
 interface UsersQuery {
   /** The last page's `next`; null from the start. */
@@ -927,6 +968,8 @@ export type {
   MembersAnswer,
   TeamsAnswer,
   PeopleQuery,
+  PeopleByRoleQuery,
+  PeopleGroup,
   UsersQuery,
   Standing,
   User,
@@ -959,6 +1002,7 @@ export type {
   MemberPut,
   Member,
   BasePut,
+  BaseRestore,
   TeamPut,
   Team,
   GrantPut,
@@ -975,6 +1019,7 @@ export type {
   LimitedBy,
   Person,
   PeopleAnswer,
+  PeopleByRoleAnswer,
   ApproversAnswer,
   AssignableAnswer,
   Refusal,
