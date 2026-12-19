@@ -2616,7 +2616,7 @@ export const area: Area = {
       main: "apps/gateway/src/runners/sessions-routes.ts:677",
       check:
         "Transcript read: offset is 0..MAX_BYTES (512 MiB) and limit >=1, at most PAGE_BYTES returned per page (422 otherwise).",
-      system: "apps/auth/src/transcript/transcript-ops.ts:370",
+      system: "apps/auth/src/transcript/transcript-ops.ts:377",
       anchor: "const limit = Math.min(",
       status: "different",
       how: "GET /api/v3/users/:agent/sessions/:id/transcript (apps/api/src/rest/sessions-ops.ts) refuses an offset that isn't up to 15 digits or a limit that isn't 1 to 8 digits (422) before any call, then this op: offset/limit parsed as up to 15 digits and the returned slice is min(limit, PAGE_BYTES) from one part; an out-of-range offset reads empty. Bytes returned stay bounded by PAGE_BYTES, as strong. The page answers Link and x-githost-transcript-complete as main did, not main's -bytes and -start headers, which the op doesn't carry.",
