@@ -1065,6 +1065,30 @@ pub(crate) fn odb_at(dir: &Path) -> Res<gix::odb::Handle> {
     Ok(h)
 }
 
+/// Open every pack index under `objects` now, through `odb`. gix opens them as lookups need them, and
+/// when one can't be opened (no file handles or memory left, say) it only traces the error and
+/// answers as if the pack held nothing: a commit stored here reads as one never pushed, a 404
+/// (githost/program#485). Opened here, the failure is the read's, and its cause is logged.
+pub(crate) fn open_indexes(odb: &gix::odb::Handle, objects: &Path) -> Res<()> {
+    let pack = objects.join("pack");
+    let mut indexes = Vec::new();
+    for e in std::fs::read_dir(&pack).at(&pack)? {
+        let p = e.at(&pack)?.path();
+        if p.extension().is_some_and(|x| x == "idx") {
+            indexes.push(p);
+        }
+    }
+    odb.packed_object_count()?;
+    let open = odb.store_ref().metrics().open_reachable_indices;
+    if open >= indexes.len() {
+        return Ok(());
+    }
+    let why = indexes.iter().find_map(|p| gix_pack::index::File::at(p, gix::hash::Kind::Sha1).err().map(|e| format!("{}: {e}", p.display())));
+    let why = why.unwrap_or_else(|| "each opens now".into());
+    eprintln!("packs {}: only {open} of {} indexes opened ({why})", objects.display(), indexes.len());
+    Err(format!("only {open} of {} pack indexes could be opened; try again", indexes.len()).into())
+}
+
 /// What one read may see: the packs its request lists, and nothing else this engine has on disk.
 ///
 /// The cache holds packs no list names any more: a repack's inputs, fetched again by a request that
@@ -1121,7 +1145,9 @@ impl View {
     }
 
     pub(crate) fn odb(&self) -> Res<gix::odb::Handle> {
-        odb_at(&self.objects())
+        let odb = odb_at(&self.objects())?;
+        open_indexes(&odb, &self.objects())?;
+        Ok(odb)
     }
 }
 
@@ -5547,6 +5573,28 @@ mod drop_merged_tests {
         let dirs = [before.dir().to_owned(), after.dir().to_owned()];
         drop((late, before, after, g));
         assert!(dirs.iter().all(|d| !d.exists()), "a view goes with its read");
+        std::fs::remove_dir_all(data).ok();
+    }
+
+    /// gix answers as if a pack whose index it couldn't open held nothing: the read fails instead, so
+    /// nobody is told a commit stored here was never pushed.
+    #[test]
+    fn a_read_whose_pack_index_wont_open_fails_rather_than_miss_its_objects() {
+        let data = std::env::temp_dir().join(format!("unopened-{}", std::process::id()));
+        let cfg = Cfg { data: data.clone(), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
+        put_real(&cfg, "r", "r/one.pack", "one\n");
+        let two = put_real(&cfg, "r", "r/two.pack", "two\n");
+        let view = View::of(&cfg, "r", &["r/one.pack".into(), "r/two.pack".into()]).unwrap();
+        assert!(view.odb().is_ok() && api::open(view.dir()).is_ok());
+        // Its link in the view alone: the cache's own index is left whole.
+        let idx = view.objects().join("pack").join(format!("pack-{two}.idx"));
+        std::fs::remove_file(&idx).unwrap();
+        std::fs::write(&idx, b"not an index").unwrap();
+        let said = |e: Box<dyn std::error::Error + Send + Sync>| e.to_string();
+        let want = "only 1 of 2 pack indexes could be opened; try again";
+        assert_eq!(view.odb().map(|_| ()).map_err(said), Err(want.to_owned()));
+        assert_eq!(api::open(view.dir()).map(|_| ()).map_err(said), Err(want.to_owned()));
+        drop(view);
         std::fs::remove_dir_all(data).ok();
     }
 

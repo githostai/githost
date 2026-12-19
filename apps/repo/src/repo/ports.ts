@@ -411,18 +411,6 @@ function directoryPort(env: Env): Directory.Port {
         .all<{ name_lc: string }>();
       return new Set(rows.results.map((r) => r.name_lc));
     },
-    async ended(ids) {
-      const named = await DirectoryRead.namedByIds(
-        DirectoryRead.reads(env.directory),
-        ids,
-      );
-      const out = new Set<number>();
-      for (const [id, a] of named.accounts)
-        if (a.revoked || a.retiredAt !== undefined) out.add(id);
-      for (const [id, g] of named.agents)
-        if (g.revoked || g.retiredAt !== undefined) out.add(id);
-      return out;
-    },
     placeholders(ownerId, names) {
       return DirectoryRead.placeholdersByNames(
         DirectoryRead.reads(env.directory),
@@ -632,8 +620,8 @@ function enginePort(env: Env): Engine.Port {
 }
 
 /**
- * The engine's JSON as an answer: a 2xx is the value; a 4xx its refusal, `{error}` (the gateway's
- * codeJson, which read a missing error as "not found"); anything else a throw, which a queue retries.
+ * The engine's JSON as an answer: a 2xx is the value; a 4xx its refusal, in its words (the
+ * Container's `error`, EngineDomain's own `message`); anything else a throw, which a queue retries.
  */
 function engineAnswer<T>(
   action: CodeAction,
@@ -646,18 +634,24 @@ function engineAnswer<T>(
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? { ...value }
       : {};
-  const error = "error" in detail ? detail.error : undefined;
+  const said: unknown =
+    "error" in detail
+      ? detail.error
+      : "message" in detail
+        ? detail.message
+        : undefined;
+  const error = typeof said === "string" ? said : undefined;
   if (status >= 400 && status < 500)
     return {
       ok: false,
       status,
-      message: typeof error === "string" ? error : "not found",
+      message: error ?? `engine: ${action}: ${String(status)}`,
       detail,
     };
   throw new HttpError({
     status: 502,
     type: "engine",
-    message: `engine: ${action}: ${typeof error === "string" ? error : String(status)}`,
+    message: `engine: ${action}: ${error ?? String(status)}`,
   });
 }
 

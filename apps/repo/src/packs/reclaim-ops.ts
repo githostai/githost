@@ -30,7 +30,6 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ObjectsSql from "../objects/objects-sql.ts";
-import * as DecisionsSql from "../decisions/decisions-sql.ts";
 import { grantFor, storageKey } from "../git/git-fetch.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -85,7 +84,7 @@ const ROOTS_PAGE = 4_096;
 /**
  * What everything live is reachable from, each a SELECT of `oid` from the aspect that owns it: the
  * refs and kept tips (with peeled targets), the pull requests' heads, bases and merge commits, the
- * merge queue's heads and groups, open decisions' heads, draft releases' commit targets, and objects
+ * merge queue's heads and groups, draft releases' commit targets, and objects
  * made through the API that no ref has reached yet. Run inside packs' SQL
  * (PacksSql.copyRootsPage, selectRootMoved), so no list of them is held, however many.
  */
@@ -93,7 +92,6 @@ const STAYING_QUERIES: readonly string[] = [
   ...RefsSql.ROOTS,
   ...PullsSql.ROOTS,
   ...MergeQueueSql.ROOTS,
-  ...DecisionsSql.ROOTS,
   ...ReleasesSql.ROOTS,
   ...ObjectsSql.ROOTS,
 ];
@@ -756,7 +754,7 @@ function adoptReach(
  * A rewrite's swap. Its pack left the list (a repack merged it): what it stored goes. A root moved
  * while it ran: collected again, at once. Else the output replaces the pack in place, the extras
  * are listed after the rest (holding only what the old pack alone held, so none overlaps), and the
- * old pack is garbage, forgotten by every engine from the next grant on. → whether it swapped, for
+ * old pack is garbage, which engines are told to forget (PacksSql.selectForgetNow). → whether it swapped, for
  * the caller's repack check.
  */
 function swapRewrite(

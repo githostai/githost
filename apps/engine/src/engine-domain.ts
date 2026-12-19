@@ -928,6 +928,14 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     try {
       return await this.route(req);
     } catch (e) {
+      // A grant only githost signs: refusing one is githost's fault, whoever was reading.
+      if (
+        e instanceof HttpError &&
+        (e.status === 401 || e.type?.startsWith("grant-") === true)
+      )
+        console.warn(
+          `engine: refused a grant at ${new URL(req.url).pathname}: ${e.type ?? ""} ${e.message}`,
+        );
       return toHttpErrorResponse(e);
     }
   }

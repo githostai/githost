@@ -1113,11 +1113,26 @@ describe("reclaim", () => {
         expect(row?.at).toBeGreaterThan(Date.now() + JOB_DEADLINE_MS / 2);
       }
     });
-    // The next grant names the old pack in `forget`, so no engine serves it again.
+    // A grant made just after doesn't name the old pack in `forget`: a read whose packs were listed
+    // before the swap may still be on its way to the engine, and is answered from it (#485).
     await step(9201);
     const next = started[2];
-    expect(next?.scope.forget).toEqual([p1]);
+    expect(next?.scope.forget).toEqual([]);
     expect(next?.job.kind).toBe("scan");
+    // Once no such read can be left, every grant names it, so no engine serves it again; nor, ever,
+    // one the repository lists.
+    await inRepo(9201, (c) => {
+      const at = Date.now() + PacksSql.FORGET_AFTER_MS;
+      const none = new Set<string>();
+      expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(c.sql, new Set([p1]), at + 1)).toEqual(
+        [],
+      );
+      // Its garbage row gone, deleted from R2 long since: named still, until the engine says so.
+      c.sql.exec("DELETE FROM pack_garbage WHERE key = ?", p1);
+      expect(PacksSql.selectForgetNow(c.sql, none, Date.now())).toEqual([p1]);
+    });
   });
 
   it("collects a rewrite again under the same key when any aspect's root moved", async () => {
@@ -1155,15 +1170,6 @@ describe("reclaim", () => {
           oid(9),
           oid(10),
           oid(11),
-        );
-        c.sql.exec(
-          "INSERT INTO decisions (kind, subject, state, asked_by_id, asked_of_id, holder_id, head, created_at, updated_at) VALUES ('merge', 1, 'open', 11, 11, 11, ?, 1, 1)",
-          oid(12),
-        );
-        // Decided: no longer a root.
-        c.sql.exec(
-          "INSERT INTO decisions (kind, subject, state, asked_by_id, asked_of_id, holder_id, head, created_at, updated_at) VALUES ('merge', 2, 'approved', 11, 11, 11, ?, 1, 1)",
-          oid(99),
         );
         // A draft release at a commit pins it; a published one (its tag is a ref) and a draft at a
         // branch name (the branch is) don't.
@@ -1249,8 +1255,11 @@ describe("reclaim", () => {
     await step(9202);
     const first = rewriteOf(started[0]);
     expect(first.pack).toBe(pick);
+    // Every root put here (oid(12) is none).
     expect(rootsOf(first)).toEqual(
-      Array.from({ length: 14 }, (_, i) => oid(i + 1)),
+      Array.from({ length: 14 }, (_, i) => oid(i + 1)).filter(
+        (o) => o !== oid(12),
+      ),
     );
 
     // Each aspect's root moves in turn while a rewrite runs: no swap, the same key started again
@@ -1272,7 +1281,6 @@ describe("reclaim", () => {
         "UPDATE merge_queue_entries SET group_head = ? WHERE number = 1",
         oid(30),
       ],
-      ["UPDATE decisions SET head = ? WHERE subject = 1", oid(31)],
       ["UPDATE releases SET target = ? WHERE tag = 'v2'", oid(32)],
     ];
     for (const [i, [update, moved]] of moves.entries()) {
