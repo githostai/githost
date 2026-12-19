@@ -44,7 +44,7 @@
 // its Account's PUT /grant (1).
 //
 //   POST /api/admin/accounts/:login/transcripts/rescan {again?} → 200 {startedAt, doneAt, session, at, redacted, ended}
-//   GET  /api/admin/accounts/:login/transcripts/rescan → 200 the same, or null for none; starts nothing
+//   GET  /api/admin/accounts/:login/transcripts/rescan → 200 the same and {holders: [{id, kind}], holders_more}, or null for none; starts nothing
 //
 // A rescan of an agent's stored transcripts for githost credentials (scripts/rescan-transcripts.ts
 // asks it of every agent). The agent (`owner%2Fname`, a retired one too, whose transcripts are kept
@@ -53,6 +53,17 @@
 // and `again` asks), and answers where it stands. Session ids in the answer are an administrator's
 // to see. Administrators only, never on a fine-grained token (adminCaller). Subrequests: the
 // caller's (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
+//   POST /api/admin/accounts/:login/credentials/end-before {kind, before, where} → 200 {ended, more?}
+//
+// A site administrator ends an account's live credentials of one kind made before a time, each with
+// githost's notice to its holder (scripts/end-credentials-before.ts). The account is a person's login
+// or an agent's `owner%2Fname`, live, from the directory's primary; then its Account's POST
+// /credentials/end-before with S(api, end-before) for the caller, which ends a page and says `more`
+// when others are left. The body is checked here first (400, 422 for another kind letter), so a
+// malformed one costs auth nothing. Administrators only, never on a fine-grained token (adminCaller).
+// Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
+import type * as Credential from "@githost/auth/credential";
+import { postEndBefore } from "@githost/auth/credential-client";
 import { getTree, revokeAccount, setGrant } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import type * as Session from "@githost/auth/session";
@@ -543,6 +554,55 @@ async function getTranscriptsRescanOf(
   return Response.json(await getTranscriptsRescan(access, { accountId }));
 }
 
+/** The kind letters auth ends by time. */
+const END_KINDS: ReadonlySet<string> = new Set(["p", "o", "a", "u", "r"]);
+
+/** `{kind, before, where}`: 400 for another shape, 422 for another kind letter. */
+async function endBeforeBodyOf(
+  request: Request,
+): Promise<Credential.EndBeforeBody> {
+  let v: unknown;
+  try {
+    v = await request.json();
+  } catch {
+    return badRequest("body must be a JSON object");
+  }
+  if (!isRecord(v)) return badRequest("body must be a JSON object");
+  const { kind, before, where } = v;
+  if (typeof kind !== "string") return badRequest("kind must be a letter");
+  if (!END_KINDS.has(kind))
+    return unprocessable("kind must be one of p, o, a, u, r");
+  if (typeof before !== "number" || !Number.isSafeInteger(before) || before < 0)
+    return badRequest("before must be milliseconds since 1970");
+  return { kind, before, where: text(where, "where", 400) };
+}
+
+/**
+ * @route POST /api/admin/accounts/:login/credentials/end-before
+ */
+async function postCredentialsEndBefore(
+  call: AdminCall,
+  login: string,
+): Promise<Response> {
+  const who = await siteAdmin(call);
+  const body = await endBeforeBodyOf(call.request);
+  const accountId = await liveAccountId(call, login);
+  const access = {
+    AccountDomain: call.env.AccountDomain,
+    token: await serviceClaim(
+      call.env.SERVICE_KEYS,
+      {
+        callee: "auth",
+        purpose: "end-before",
+        acting: { kind: "for", id: who.caller.principal.id },
+        rid: who.req.rid,
+      },
+      who.req.now,
+    ),
+  };
+  return Response.json(await postEndBefore(access, { accountId }, body));
+}
+
 const notFoundAs = (message: string): never => {
   throw new HttpError({ status: 404, type: "not-found", message });
 };
@@ -551,6 +611,7 @@ export {
   deletePrincipalToken,
   getTranscriptsRescanOf,
   postAccountIdentity,
+  postCredentialsEndBefore,
   postTranscriptsRescan,
   putAccountGrant,
 };
