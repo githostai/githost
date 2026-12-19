@@ -255,11 +255,27 @@ export interface IssueDependency {
   state: "open" | "closed";
   state_reason: string | null;
 }
+/** One end of a dependency in another repository the viewer reads, which this one keeps by its number alone. */
+export interface IssueDependencyElsewhere {
+  /** Its `owner/name`. */
+  repo: string;
+  number: number;
+  /** Null where this repository's counts don't say which of several are open. */
+  state: "open" | "closed" | null;
+}
 /** What an issue is blocked by and what it blocks, as far as the viewer may know. */
 export interface IssueDependencies {
   blocked_by: IssueDependency[];
   blocking: IssueDependency[];
-  /** It's blocked by an open issue the viewer can't see: said, with nothing of what it is. */
+  /** Those in other repositories the viewer reads. */
+  elsewhere: {
+    blocked_by: IssueDependencyElsewhere[];
+    blocking: IssueDependencyElsewhere[];
+  };
+  /**
+   * It's blocked by an issue the viewer can't see: said, with nothing of what it is, so nobody starts
+   * on it unaware. One it blocks that they can't see isn't said: it gives them nothing to act on.
+   */
   hidden: boolean;
 }
 export interface IssueComment {

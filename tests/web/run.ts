@@ -16246,6 +16246,38 @@ jobs:
         ).test(line),
         `a blocker in another repository is named and linked: ${line.slice(0, 200)}`,
       );
+      const beside = await side(then);
+      expect(
+        beside.includes(`>${named}</a>`) &&
+          !/An issue you can(?:'|&#39;)t see/.test(beside),
+        `the sidebar names it: ${beside.slice(0, 600)}`,
+      );
+      // And one this repository's issue blocks there.
+      const { id: thirdId } = await api<{ id: number }>(
+        "GET",
+        `/api/v3/repos/acceptance/atlas/issues/${third}`,
+        byBuilder,
+      );
+      const awayDeps = `/api/v3/repos/acceptance/deps-elsewhere/issues/${String(away.number)}/dependencies/blocked_by`;
+      await api("POST", awayDeps, {
+        ...byBuilder,
+        body: { issue_id: thirdId },
+      });
+      expect(
+        (await side(third)).includes(`>${named}</a>`),
+        "the sidebar names one it blocks in another repository",
+      );
+      const besideReader = await side(then, reader);
+      expect(
+        /An issue you can(?:'|&#39;)t see/.test(besideReader),
+        `a reader is told it's waiting on something: ${besideReader.slice(0, 600)}`,
+      );
+      const blocks = await side(third, reader);
+      expect(
+        !blocks.includes("Blocking") && !/t see/.test(blocks),
+        `a reader is told of one it blocks that they can't open: ${blocks.slice(0, 600)}`,
+      );
+      await api("DELETE", `${awayDeps}/${String(thirdId)}`, byBuilder);
       const unseen = await reader.get(at(then));
       const told = [
         "deps-elsewhere",

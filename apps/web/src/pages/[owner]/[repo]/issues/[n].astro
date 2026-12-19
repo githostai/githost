@@ -31,7 +31,7 @@ import { abilities, kindOf, ms, names, ownersOf, type IssueEvent, heardBy } from
 import { after, failure, issueAction, refusedRelationship, type RefusedRelationship } from "../../../../lib/collab-forms";
 import { assignable } from "../../../../lib/repo/assignable";
 import type { User } from "../../../../lib/collab";
-import { bodies, dependenciesOf, issueIds, issueOf, labelOf, milestoneOf, onRepo, people as named, readableNames, sourceRepoIds, timelineIds, windowOf } from "../../../../lib/repo/collab";
+import { bodies, dependenciesOf, dependencyRepoIds, issueIds, issueOf, labelOf, milestoneOf, onRepo, people as named, readableNames, sourceRepoIds, timelineIds, windowOf } from "../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
@@ -88,8 +88,8 @@ const timelineAfter = timelineCursor(Astro.url.searchParams.get(TIMELINE_AFTER))
 // The repository (2); the conversation in one read, with the first 100 labels and milestones
 // (…/issues/:n/page, 1); each menu narrowed by what was typed in its filter (…/issues/:n/lists, 1
 // each, only then); then, in parallel, the people it names (1), its bodies as HTML (at most 3), and
-// which other repositories its cross-references come from the viewer reads (1, only when there
-// are any). Beside the conversation, what agents said they were on that named this issue (1), so
+// which other repositories its dependencies, cross-references and links are in the viewer reads (1,
+// only when there are any). Beside the conversation, what agents said they were on that named this issue (1), so
 // the reader meets who is on it in their own words, one step from a status to its issue. At most 11.
 // Who can be assigned (1, lib/repo/assignable.ts) is asked beside the conversation, for someone whose
 // role here may assign: waiting for its bodies to render would add that read's time to the page.
@@ -113,7 +113,7 @@ const data = await load(Astro, async () => {
   const [who, html, readable] = await Promise.all([
     named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
     bodies(s, place, [page.issue.body, ...comments.map((c) => c.body)]),
-    readableNames(s, sourceRepoIds(page.timeline, found.repoId)),
+    readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...sourceRepoIds(page.timeline, found.repoId)])]),
   ]);
   return {
     page,
@@ -137,7 +137,7 @@ if ("file" in data) {
   return Astro.rewrite(issueFilePath(name, data.file) + Astro.url.search);
 }
 const issue = issueOf(data.page.issue, data.who, data.page.viewer, data.issueHtml);
-const dependencies = dependenciesOf(data.page.issue, data.page.dependencies, found.repoId);
+const dependencies = dependenciesOf(data.page.issue, data.page.dependencies, data.readable);
 const win = windowOf(data.page.timeline, data.who, { origin: Astro.url.origin, here: place, readable: data.readable }, data.html, data.page.viewer);
 // The menus as the Sidebar reads them: one page each, with repo's totals.
 const menuList = <T,>(items: T[], total: number) => ({ items, page: 1, next: total > items.length ? 2 : null, last: 1, total });
