@@ -39,7 +39,7 @@ interface Props {
   whose: string;
   /** Show each row's owner (a repository's tab, whose Projects may be another owner's). */
   owners?: boolean;
-  /** A row's extra line in its meta (a repository's folder board), or undefined. */
+  /** A row's extra line in its meta (the folder it's tied to), or undefined. */
   extra?: ((p: DirectoryProject) => { label: string; text: string; href: string } | undefined) | undefined;
 }
 const { path, search: q, page, at, whose, owners = false, extra } = Astro.props;
