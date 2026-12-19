@@ -617,7 +617,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (MECHANISMS.md §2).",
-    rows: { read: 150, written: 220 },
+    // About 28 read and 13 written a repository, and the last page reads each row its maker has.
+    rows: { read: 800, written: 400 },
   },
   {
     aspect: "reach",
@@ -627,7 +628,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "From an agent's home, as it answers to someone else now: its rows here take its new {path}, so a withdrawal from its new maker reaches them. What's already withdrawn or limited above it here is done to them first. Told twice, it changes nothing. 204.",
-    rows: { read: 200, written: 420 },
+    // 3 read and 2 written a repository it has a row on, all at once, so it escapes nothing.
+    rows: { read: 600, written: 420 },
   },
   {
     aspect: "reach",
@@ -648,7 +650,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An agent's \"all of <owner>'s repositories\" row here: {role, givenAt}, or null. Anyone inside the Tenant.",
-    rows: { read: 4, written: 0 },
+    rows: { read: 8, written: 0 },
   },
   {
     aspect: "reach",

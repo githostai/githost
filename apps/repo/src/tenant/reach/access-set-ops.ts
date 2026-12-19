@@ -750,7 +750,7 @@ function limitRow(
   ViewsOps.standingChanged(context, accountId, now);
 }
 
-/** Rows one copy step writes at most: about 4 W each (the row, two indexes, its audit entry). */
+/** Repositories one copy step gives at most: about 13 W each (the row, its path, their indexes, its audit entry). */
 const COPY_PAGE = 25;
 /** Steps a copy waits for its agent's chain and grant to arrive here before it gives up. */
 const COPY_WAITS = 30;
