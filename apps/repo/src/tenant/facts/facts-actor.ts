@@ -15,7 +15,16 @@ const factsPolicies: Queue.Policies<FactsMessage> = {
     kind: "must-not-be-lost",
     why: "The only way a repository's search facts reach its fact store: a lost one leaves the marks waiting for the next change. A failed write throws, and the drain tries it again; the marks stay until a write clears them.",
     cost: 2,
-    rows: { read: 40, written: 6 },
+    // Its items are the repositories it sends, and those a backfill's step marks.
+    rows: {
+      read: 12,
+      written: 4,
+      each: {
+        read: 10,
+        written: 2,
+        most: FactsOps.FACTS_PAGE + FactsOps.BACKFILL_PAGE,
+      },
+    },
   },
 };
 

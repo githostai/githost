@@ -131,6 +131,33 @@ export async function projectsByIds(
   return new Map(rows.map((row) => [row.id, project(row)]));
 }
 
+/**
+ * The open Project tied to folder `path` of repository `repoId` and linked to it, where the caller
+ * may see it; the oldest, when there are several. Reads the repository's links (few). One subrequest.
+ */
+export async function folderProject(
+  r: Reads,
+  repoId: number,
+  path: string,
+  seen: ProjectsSeen,
+): Promise<DirectoryProject | undefined> {
+  const [row] = await query<ProjectRow>(r, {
+    sql:
+      "SELECT " +
+      COLUMNS +
+      " FROM project_links l JOIN projects p ON p.id = l.project_id JOIN accounts a ON a.id = p.owner_id" +
+      " WHERE l.repo_id = ? AND p.folder = ? AND p.closed = 0 AND (p.public = 1 OR p.owner_id = ? OR p.owner_id = ?)" +
+      " ORDER BY p.id LIMIT 1",
+    params: [
+      repoId,
+      String(repoId) + ":" + path,
+      seen.viewerId ?? null,
+      seen.insideOf ?? null,
+    ],
+  });
+  return row === undefined ? undefined : project(row);
+}
+
 /** The repositories a Project is linked to, by id (linkProjectV2ToRepository). One subrequest. */
 export async function linkedRepos(
   r: Reads,
@@ -411,20 +438,14 @@ export const listCursor = (id: number): string =>
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
-/**
- * The `after` a list's cursor names; "older" for a cursor from before the lists took an order (a
- * Project's number, bare or GraphQL's `P` and a number), which named a place in number order alone and
- * so is refused rather than read as some other page; "invalid" for anything else.
- */
-export function listAfter(cursor: string): number | "older" | "invalid" {
-  if (/^\d{1,15}$/.test(cursor)) return "older";
+/** The `after` a list's cursor names; "invalid" for anything that isn't one. */
+export function listAfter(cursor: string): number | "invalid" {
   let text: string;
   try {
     text = atob(cursor.replace(/-/g, "+").replace(/_/g, "/"));
   } catch {
     return "invalid";
   }
-  if (/^P\d{1,12}$/.test(text)) return "older";
   const id = Number(/^I(\d{1,15})$/.exec(text)?.[1]);
   return Number.isSafeInteger(id) && id > 0 ? id : "invalid";
 }

@@ -660,17 +660,8 @@ async function commitFiles(
             },
           };
         }
-        const under =
-          req.noCode === true && tip !== null
-            ? (ProvenanceSql.standsFor(sql, tip) ?? { oid: tip, since: 0 })
-            : undefined;
         const write: Refs.Write = {
-          // githost commits an issue's file for someone who can't push here, as what they are here.
-          act: {
-            ...answer.act,
-            login,
-            ...(req.role === undefined ? {} : { role: req.role }),
-          },
+          act: { ...answer.act, login },
           reason: "push",
           session: null,
           choosesDefault: RefsOps.mayChoose(answer),
@@ -680,10 +671,6 @@ async function commitFiles(
           ...(parent === null || visibleAmong(context, [parent]).has(parent)
             ? { visibleOnly: true }
             : {}),
-          ...(req.as === undefined ? {} : { as: req.as }),
-          ...(under === undefined
-            ? {}
-            : { standsFor: { oid: under.oid, since: under.since + 1 } }),
         };
         const command: Refs.Command = {
           name: ref,
@@ -761,7 +748,6 @@ async function commitFiles(
               session: write.session,
               kind: Acts.kindOf(write.act),
               chain: [...write.act.chain],
-              ...(req.as === undefined ? {} : { as: req.as }),
             },
           },
           at,

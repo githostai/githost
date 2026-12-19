@@ -804,6 +804,14 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.pickNotOwned,
     call: (sent) => CALLS["POST /runners/pick"](RunnerF.pickNotOwned, sent),
   },
+  placeSet: {
+    f: RunnerF.placeSet,
+    call: (sent) => CALLS["PUT /places/:agentId"](RunnerF.placeSet, sent),
+  },
+  placeNotOwned: {
+    f: RunnerF.placeNotOwned,
+    call: (sent) => CALLS["GET /places/:agentId"](RunnerF.placeNotOwned, sent),
+  },
 };
 
 const CODESPACES_CASES: Readonly<Record<keyof typeof CodespacesF, Case>> = {

@@ -5,9 +5,10 @@
 // folded, and what came of it on githost, placed where it happened (program#393, journey 3). The
 // machine's side (its computer, folder, role and the sessions it follows) is under Details. Under a
 // live session is the agent's note box (program#379): what's written there reaches this session.
-// Calls: sessionPage's 13 at most (14 when the transcript isn't the viewer's to read, which then
-// isn't rendered), then its goal's repository 1 and its title 1, plus the shell's two: 17, or 18
-// without the transcript. Words to it are 3 calls, then a redirect.
+// Above it all is the agent's own header and tabs (AgentHeader), as on the rest of its pages: how it
+// stands now, its spend and its acts are there, and not said again for its current session.
+// Calls: sessionPage's 15 at most, then its goal's repository 1 and its title 1, plus the shell's
+// two: 19. Words to it are 3 calls, then a redirect.
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import { modelLabel } from "@githost/lib/agent-model";
 import Button from "../../../../components/Button.astro";
@@ -24,8 +25,11 @@ import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib
 import { overflowWords } from "../../../../lib/where";
 import { agentPath, blobPath, commitPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
-import { closedThere, endedWords, endedDetail, budgetWords, goalHref, goalWords, keptWords, ranOn, usageWords, usd, shownState } from "../../../../lib/sessions";
+import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, usageWords, shownState } from "../../../../lib/sessions";
 import { sessionActs } from "../../../../lib/acts";
+import AgentHeader from "../../../../components/agents/AgentHeader.astro";
+import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
+import { headerOf } from "../../../../lib/account/agent-header";
 import WriteBox from "../../../../components/agents/WriteBox.astro";
 import { writeToAgent, type WriteTo } from "../../../../lib/account/write-to";
 
@@ -47,7 +51,7 @@ if (Astro.request.method === "POST") {
     const back = new URLSearchParams();
     try {
       await deleteTranscript(services, name, id);
-      back.set("done", "Its transcript is deleted for good. What githost keeps of the session is above.");
+      back.set("done", "Its transcript is deleted for good.");
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       back.set("failed", "Only a person who answers for this agent can delete its transcripts.");
@@ -82,7 +86,9 @@ const woken = wokenWhen({ state, since: s.since, wokenAt: s.wokenAt });
 const canAct = me?.name !== name && isLive && isCurrent && read.agent.retiredAt === undefined;
 // The box shows to a signed-in person or agent other than this one, on the session that hears it.
 const canWrite = me !== null && canAct;
-const limited = budget !== null && budget.budget !== null;
+const head = headerOf(read.about, { id: services.viewerId, login: me?.name ?? "" }, { fundedAt: null, now: Date.now() });
+// The agent's header says how this session stands: it's the one the agent is in.
+const inHeader = head.state.session === s.id;
 const newer = read.renewedBy ?? undefined;
 const older = read.older;
 const resumedFrom = read.resumedFrom;
@@ -125,53 +131,38 @@ const canDelete = me !== null && me.kind !== "agent" && deleted === null && read
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
-<ProfileLayout sub login={name} kind="Bot" owner={owner !== "acceptance" ? owner : null} title={`${title} · ${name}'s session`} tabs={tabs} labels={read.agent.retiredAt !== undefined ? [{ text: "Retired" }] : []}>
-  {read.agent.createdAt !== undefined && <Fragment slot="facts"><dt>Since</dt><dd><Time at={read.agent.createdAt} /></dd></Fragment>}
+<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs}>
+  <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <header class="ss-head">
       <p class="ss-up"><a href={sessionsPath(name)}>Sessions</a></p>
-      <div class="ss-title-row">
-        <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
-        {canAct && (
-          <div class="ss-actions">
-            {state === "exhausted" && <Button variant="primary" size="sm" href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
-            {s.state === "asleep" && woken !== "waking" && state !== "exhausted" && !closedThere(s) && (
-              <form method="post" action={sessionsPath(name)} class="ss-inline"><input type="hidden" name="session" value={s.id} /><Button type="submit" size="sm" name="action" value="wake">Wake</Button></form>
-            )}
-            {s.state !== "stopping" && <Button size="sm" href={sessionsPath(name, { confirm: "renew" })}>Renew…</Button>}
-            {s.state !== "stopping" && <form method="post" action={agentPath(name)} class="ss-inline"><Button type="submit" size="sm" variant="outline-danger" name="action" value="stop">End session</Button></form>}
-          </div>
-        )}
-      </div>
+      <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
       <p class="ss-facts ink-links">
-        <StateLabel id="ss-state" kind="session" state={woken === "waking" ? "starting" : state} label={woken === "waking" ? "Waking" : undefined} size="sm" />
-        <span class="ss-fact">
-          {isLive
-            ? state === "exhausted"
-              ? <>Waiting for budget since <Time at={budget !== null && budget.exhaustedAt !== null ? budget.exhaustedAt : s.since} /></>
-              : <>since <Time at={woken === "waking" && s.wokenAt !== null ? s.wokenAt : s.since} />{state === "running" && s.usage !== null && s.usage.activity !== null && <>, {s.usage.activity === "working" ? "working" : "idle"}</>}</>
-            : <>{ended}{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</>}
-        </span>
-        
+        {!inHeader && (
+          <>
+            <StateLabel id="ss-state" kind="session" state={woken === "waking" ? "starting" : state} label={woken === "waking" ? "Waking" : undefined} size="sm" />
+            <span class="ss-fact">
+              {isLive
+                ? <>since <Time at={woken === "waking" && s.wokenAt !== null ? s.wokenAt : s.since} /></>
+                : <>{ended}{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</>}
+            </span>
+          </>
+        )}
         <span class="ss-fact">Started <Time at={s.startedAt} /> by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{s.startedBy}</a>{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {s.goalSetBy} <Time at={s.goalSetAt} /></>}</span>
         {s.wokenBy !== null && s.wokenAt !== null && (
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{s.wokenBy}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from a {s.wokenFrom.what} on <a href={s.wokenFrom.href}><TitleText text={s.wokenFrom.title} /></a></>}</span></>
         )}
-        {limited && budget.budget !== null ? (
-          <><span class="ss-fact"><a href={`${agentPath(name)}#budget`}>{budgetWords(budget).spent}</a>{budget.allotted > 0 && `\u00a0· ${usd(budget.allotted)} given to the agents it started`}<span class:list={{ "ss-out": budgetWords(budget).over }}>&nbsp;· {budgetWords(budget).rest}</span></span></>
-        ) : s.usage !== null && (
-          <><span class="ss-fact">{usageWords(s.usage.models)}</span></>
-        )}
+        {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
       </p>
       {(asleep || latest !== undefined) && (
         <p class="ss-latest ink-links">
           {asleep && (s.asleepWhy === null && closedThere(s)
-            ? <span>Asleep: Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
+            ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
-            ? <span>Asleep: nothing for it to do now. A comment, a message or an assignment wakes it.</span>
-            : <span>Asleep: {s.asleepWhy.why}. {s.asleepWhy.until !== null
+            ? <span>Nothing for it to do now. A comment, a message or an assignment wakes it.</span>
+            : <span>{s.asleepWhy.why.charAt(0).toUpperCase() + s.asleepWhy.why.slice(1)}. {s.asleepWhy.until !== null
               ? <>It starts again by itself <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
               : "A comment, a message or an assignment starts it again."}</span>)}
@@ -179,6 +170,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         </p>
       )}
     </header>
+    {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}
     {state === "unheard" && (
       <Flash variant="danger" title="Not getting messages.">
         It's running, but nothing has taken its messages{s.unheardSince !== null ? <> since <Time at={s.unheardSince} /></> : null}, so it doesn't hear its goal or anyone writing to it. Its githost plugin is usually missing or has stopped. Renewing starts a fresh session with it.
@@ -263,12 +255,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-up { margin: 0; font-size: var(--text-sm); }
   .ss-up a { color: var(--fg-muted); }
   .ss-up a::before { content: "‹ "; }
-  .ss-title-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); }
   .ss-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
   .ss-title a { color: var(--fg-default); }
   .ss-ref { font-weight: var(--fw-normal); color: var(--fg-muted); }
-  .ss-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .ss-inline { display: contents; }
   .ss-goal { margin: 0; max-inline-size: var(--measure); font-size: var(--text-body); line-height: var(--lh-body); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-facts { margin: var(--space-1) 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-facts a { color: var(--fg-default); }
@@ -333,6 +322,31 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-subjects li + li { margin-top: 2px; }
   .tx-quote { margin: var(--space-1) 0 var(--space-2); padding-left: var(--space-3); border-left: 3px solid var(--border-default); color: var(--fg-default); }
   .tx-quote .tx-md { max-width: 68ch; }
+  /* A long message it was given shows its first lines, and the rest on asking; without scripts, all of it. */
+  .tx-fold { grid-column: 2; min-width: 0; display: grid; justify-items: start; }
+  .tx-fold > .tx-md { grid-column: 1; width: 100%; }
+  .tx-folded > .tx-md { max-height: 14em; overflow: hidden; position: relative; }
+  .tx-folded > .tx-md::after { content: ""; position: absolute; inset: auto 0 0; height: 3.5em; background: linear-gradient(transparent, var(--bg-page)); pointer-events: none; }
+  .tx-from .tx-folded > .tx-md::after { background: linear-gradient(transparent, var(--bg-canvas)); }
+  .tx-fold-btn { margin-top: var(--space-1); padding: var(--space-1) 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--fg-accent); cursor: pointer; }
+  .tx-fold-btn:hover { text-decoration: underline; }
+  @media (scripting: none) {
+    .tx-folded > .tx-md { max-height: none; }
+    .tx-folded > .tx-md::after, .tx-fold-btn { display: none; }
+  }
+  /* A run of what it heard: one line with who wrote, until it's opened. */
+  .tx-heard { min-width: 0; }
+  .tx-heard > details > summary { --line-top: calc((1.75rem - 1lh) / 2); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: start; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* The mark in the gutter, then the disclosure's chevron (components.css) beside the first line of words, as on a line of steps. */
+  .tx-heard > details > summary > .tx-disc { order: -1; margin-right: var(--space-3); }
+  .tx-heard > details > summary::before { margin-top: calc((1.75rem - var(--chevron)) / 2); }
+  .tx-heard > details > summary > :is(.tx-heard-words, .tx-when) { padding-top: var(--line-top); }
+  .tx-heard > details > summary > .tx-when { margin-left: var(--space-3); }
+  .tx-heard > details > summary:hover .tx-heard-words { color: var(--fg-default); text-decoration: underline; }
+  .tx-heard-words { min-width: 0; overflow-wrap: anywhere; }
+  /* A login is whole on one line, the line breaking between names; one wider than the line is cut at its edge. */
+  .tx-heard-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .tx-heard-list { margin-top: var(--space-4); padding-left: var(--space-4); border-left: 2px solid var(--border-muted); }
   /* What it did between its words: one quiet line, its steps under it when opened. */
   .tx-steps { padding-left: calc(1.75rem + var(--space-3)); font-size: var(--text-sm); color: var(--fg-muted); }
   .tx-steps > details > summary { cursor: pointer; width: fit-content; max-width: 100%; }
@@ -366,7 +380,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx .jump-latest .btn { pointer-events: auto; box-shadow: var(--shadow-overlay); }
   @media (max-width: 37.49rem) {
     /* On a phone the words take the width: the mark stays in the head, the body starts under it. */
-    .tx-md { grid-column: 1 / -1; }
+    .tx-md, .tx-fold { grid-column: 1 / -1; }
+    .tx-fold > .tx-md { grid-column: 1; }
     .tx-from .tx-md { padding: var(--space-3); }
     .tx-steps, .tx-note, .tx-bar { padding-left: 0; }
   }

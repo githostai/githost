@@ -1,8 +1,7 @@
 ---
-// A repository's issues, issue files and database issues together, as one list (repo's GET /issues
-// with `files`, which the API and MCP read too: an imported file is the issue it became, once, and
-// every row is reached by its number): open or closed, filtered by label, assignee, milestone and opener (each a link, so every view has a URL),
-// 50 to a page, newest activity first. Pull requests have their own tab.
+// A repository's issues (repo's GET /issues, which the API and MCP read too): open or closed, filtered
+// by label, assignee, milestone and opener (each a link, so every view has a URL), 50 to a page,
+// newest activity first. Pull requests have their own tab.
 import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
@@ -23,7 +22,6 @@ import Layout from "../../../../layouts/Layout.astro";
 import { kindOf, ms } from "../../../../lib/collab";
 import { viewerCan } from "../../../../lib/can";
 import { issuePath, newIssuePath, repoIssuesPath, type ListFilter, repoParam } from "../../../../lib/format";
-import { titleOf } from "../../../../lib/board-order";
 import { flash, load } from "../../../../lib/page";
 import { menuQuery, menusOf } from "../../../../lib/paging";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
@@ -50,20 +48,17 @@ const cursor = pageAt.cursor;
 const PER = 50;
 
 // The repository (2); the logins the filters name, as ids (1, only when filtered by someone); a
-// page of issues, issue files among them where the repository keeps a record, with both states'
-// counts, the labels and the milestones, each its first 100 or those matching what was typed in its
-// filter (`labels_q`, …) (3, in parallel); the people the rows name (1). At most 7, whatever the
-// repository's size.
+// page of issues, with both states' counts, the labels and the milestones, each its first 100 or those
+// matching what was typed in its filter (`labels_q`, …) (3, in parallel); the people the rows name (1).
+// At most 7, whatever the repository's size.
 const menuQ = menuQuery(Astro.url);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const someone = (x: string | undefined) => (x !== undefined && x !== "none" && x !== "*" ? [x] : []);
 const data = await load(Astro, async () => {
-  // A name written bare (`builder`, as issue files name agents) is also asked as the owner's agent.
-  const owned = (x: string) => (x.includes("/") ? [x] : [x, `${name.split("/")[0]}/${x}`]);
-  const ids = await accountIds(s, [...someone(f.author), ...someone(f.assignee)].flatMap(owned));
-  const idOf = (login: string) => owned(login).map((l) => ids.get(l.toLowerCase())).find((id) => id !== undefined);
+  const ids = await accountIds(s, [...someone(f.author), ...someone(f.assignee)]);
+  const idOf = (login: string) => ids.get(login.toLowerCase());
   // A filter naming no one matches nothing: no list call.
   const author = f.author === undefined ? undefined : idOf(f.author);
   const assignee = f.assignee === undefined ? undefined : f.assignee === "none" ? ("none" as const) : f.assignee === "*" ? ("any" as const) : idOf(f.assignee);
@@ -73,7 +68,7 @@ const data = await load(Astro, async () => {
     nobody || (milestone !== undefined && !Number.isInteger(milestone))
       ? { items: [], next: null, counts: { open: 0, closed: 0 } }
       : onRepo(s, "repo issues", (a) =>
-          IssuesClient.list(a, found.repoId, { state, labels: f.label === undefined ? undefined : [f.label], assignee, author, milestone, files: repo.record === true ? true : undefined, sort: "updated", direction: "desc", cursor, limit: PER }),
+          IssuesClient.list(a, found.repoId, { state, labels: f.label === undefined ? undefined : [f.label], assignee, author, milestone, sort: "updated", direction: "desc", cursor, limit: PER }),
         ),
     onRepo(s, "repo labels", (a) =>
       menuQ.labels !== ""
@@ -112,7 +107,7 @@ const sa = searched("assignees", people.items.length);
 const sm = searched("milestones", milestones.items.length);
 const nOpen = list.counts.open;
 const nClosed = list.counts.closed;
-// A row's labels carry their colors when the repository defines them; an issue file's may not.
+// A row's labels carry their colors when the repository defines them.
 const rowLabels = data.list.items.flatMap((i) => i.labels.map(labelOf));
 const labelNamed = (n: string) => [...rowLabels, ...labels.items].find((l) => l.name.toLowerCase() === n.toLowerCase()) ?? { name: n };
 // The rows' people, as the directory named them.
@@ -134,6 +129,9 @@ const desc = [
   f.milestone && `in ${milestoneTitle(f.milestone)}`,
   f.author && `opened by ${f.author}`,
 ].filter(Boolean).join(", ");
+// People filtered by a name with no owner: an agent's needs one, so an empty list says so rather than
+// reading as no work. The same whether or not an account has the name, which isn't the reader's to learn.
+const bare = [...new Set([...someone(f.assignee), ...someone(f.author)])].filter((l) => !l.includes("/"));
 const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Closed"} issues${desc ? ` ${desc}` : ""}, recently updated first`;
 ---
 <Layout title={`Issues · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
@@ -180,7 +178,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
         </Menu>
       </div>
       <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
-        {filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+        {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
         {!filtered && Astro.locals.me !== null && viewerCan(repo, "issues:write") && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
       </Blankslate>
       {list.subjects.map((i) => (
@@ -188,7 +186,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
           <Fragment slot="labels">{i.labels.map((l) => <IssueLabel label={labelNamed(l)} href={at({ label: l })} />)}</Fragment>
           <Fragment slot="meta">
             {/* One phrase, so on a phone it wraps between words and the number never sits on a line alone. */}
-            <span>#{i.number ?? 0}{/* An open issue file's board column, as its page and its parent's children say it. */}{i.state === "open" && i.column !== null && <> · {titleOf(i.column)}</>}{i.blocked === true && <> · <Blocked /></>}{i.author !== null && (i.created !== null || i.author.login !== null) && <> · {i.author.claimed !== undefined && i.author.login !== null ? "pushed" : "opened"}{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind ?? undefined} size={16} /> : i.author.name}{i.author.claimed !== undefined && <>, its commit naming {i.author.claimed}</>}</>}</span>
+            <span>#{i.number ?? 0}{i.blocked === true && <> · <Blocked /></>}{i.author !== null && (i.created !== null || i.author.login !== null) && <> · opened{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind ?? undefined} size={16} /> : i.author.name}</>}</span>
           </Fragment>
           {i.assignees.length > 0 || i.comments > 0 ? (
             <Fragment slot="side">

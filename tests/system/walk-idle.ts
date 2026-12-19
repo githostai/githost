@@ -22,6 +22,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import { keepModelSecret } from "./model-secret.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "rhea";
@@ -256,9 +257,7 @@ const sessionOf = async (login: string): Promise<string> => {
 
 try {
   ({ token } = await claimFirstAdminSession(BASE, code, PERSON));
-  await rest("PUT", "/user/claude-key", {
-    key: "sk-ant-stand-in-" + "w".repeat(40),
-  });
+  await keepModelSecret(rest);
   await rest("POST", "/user/repos", { name: "shop", auto_init: true });
   // A made-up Claude login: nothing here reaches Anthropic.
   const key = await rest("GET", "/user/codespaces/secrets/public-key");
@@ -298,7 +297,7 @@ try {
     `${went === null ? "still up" : "gone"} after ${String(went ?? WATCH_SECS)} s, where the control's went in ${String(slept)} s; its session: ${await sessionOf(stopped)}`,
   );
   if (went === null) {
-    await rest("POST", `/users/${encodeURIComponent(stopped)}/stop`, {});
+    await rest("PUT", `/users/${encodeURIComponent(stopped)}/suspended`, {});
     const gone = await until(GONE_SECS, () => containers(false).length === 0);
     check(
       "and goes once its agent is stopped",

@@ -493,9 +493,9 @@ interface ReviewUpsertEvent extends StreamEventBase {
   readonly added: Reviews.PeopleAdded;
   /**
    * What search finds words in besides the title: the body, then the comments, oldest first, at
-   * most SEARCH_TEXT characters. Absent from an older sender: the title alone is indexed.
+   * most SEARCH_TEXT characters.
    */
-  readonly text?: string;
+  readonly text: string;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */

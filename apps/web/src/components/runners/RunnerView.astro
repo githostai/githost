@@ -53,7 +53,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
   </dl>
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
-      <p><strong>githostd on this computer says:</strong></p>
+      <p><strong>githost-runner on this computer says:</strong></p>
       <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}
