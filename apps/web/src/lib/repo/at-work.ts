@@ -9,14 +9,9 @@
 // the words point to has only the titles that viewer may see, so two readers' pages can differ.
 // Never share a copy of those.
 //
-// Bounds, in subrequests: 5. Side by side the statuses (1) and the closed pull requests changed last
-// (1), then side by side the names (1) and which agents the words mention (1), then what the words
-// point to (1).
-import {
-  agentsByLogins,
-  MAX_LOOKUP,
-  namedByIds,
-} from "@githost/directory/read";
+// Bounds, in subrequests: 4. Side by side the statuses (1) and the closed pull requests changed last
+// (1), then the names and which agents the words mention (1), then what the words point to (1).
+import { MAX_LOOKUP, namedByIdsAndMentions } from "@githost/directory/read";
 import * as PullsClient from "@githost/repo/pulls-client";
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as SaidClient from "@githost/repo/said-client";
@@ -105,7 +100,6 @@ export async function readAtWork(
     ...said.statuses.map((x) => x.agentId),
     ...merged.done.map((x) => x.authorId),
   ];
-  if (ids.length > 0) s.budget.spend("directory names by id");
   const mentions = [
     ...new Set(
       said.statuses.flatMap((x) =>
@@ -113,12 +107,12 @@ export async function readAtWork(
       ),
     ),
   ].slice(0, MAX_LOOKUP);
-  if (mentions.length > 0) s.budget.spend("directory agents by login");
-  const directory = await s.directory();
-  const [{ agents }, mentioned] = await Promise.all([
-    namedByIds(directory, ids),
-    agentsByLogins(directory, mentions, "retired-too"),
-  ]);
+  if (ids.length > 0) s.budget.spend("directory names by id");
+  const { agents, mentioned } = await namedByIdsAndMentions(
+    await s.directory(),
+    ids,
+    mentions,
+  );
   const repo = found.detail.name;
   const rows = stillHere(said.statuses, agents).map(
     ({ said: x, login }): Spoke => ({
@@ -146,7 +140,7 @@ export async function readAtWork(
       rows.flatMap((r) => (r.said === null ? [] : [r.said])),
       { as: forAnyone(found) ? "anyone" : "viewer" },
     ),
-    mentioned: new Set(mentioned.keys()),
+    mentioned,
     done: merged.done.flatMap(({ authorId, ...p }) => {
       const by = agents.get(authorId)?.login;
       return by === undefined ? [] : [{ ...p, by }];
