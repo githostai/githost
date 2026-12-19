@@ -123,7 +123,24 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
       }
   };
   let scheduled = false;
+  const plain = new URL(await w.makeRepo("no-mods")).pathname
+    .replace(/^\//, "")
+    .replace(/\.git$/, "");
+  const bare = `/api/v3/repos/${plain}`;
+  const issue = String(
+    field(
+      await rest("POST", `${bare}/issues`, writer.token, { title: "A topic" }),
+      "number",
+    ),
+  );
   return [
+    {
+      name: "mods: a comment where there are none",
+      act: () =>
+        rest("POST", `${bare}/issues/${issue}/comments`, writer.token, {
+          body: "Noted.",
+        }),
+    },
     {
       name: "mods: a comment no hook hears",
       act: () =>
