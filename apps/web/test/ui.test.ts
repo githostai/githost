@@ -19,7 +19,6 @@ import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext } from "playwright-core";
 import type * as Service from "@githost/auth/service";
 import { makeKeys } from "../../../config/keys.ts";
-import { MOVED, docsHref, movedTo } from "../src/lib/docs/sections.ts";
 import { startWorkers } from "../../../scripts/workers.ts";
 import {
   AGENT_SESSION,
@@ -6919,17 +6918,13 @@ void describe("docs", () => {
       await miss.text(),
       /No docs page at this address[\s\S]*value="using rotate a token"/,
     );
-    // A page that moved: 301 to where it went, still calling nothing.
-    for (const [old, to] of Object.entries(MOVED)) {
-      const res = await fetch(base + docsHref(old), { redirect: "manual" });
-      assert.equal(res.status, 301, old);
-      assert.equal(res.headers.get("location"), movedTo(docsHref(old)), old);
-      assert.ok(
-        res.headers.get("location")!.startsWith(docsHref(to.split("#")[0]!)),
-        old,
-      );
-      assert.equal(res.headers.get("x-githost-web-subrequests"), "0");
-    }
+    // A page's file name: 301 to the page, still calling nothing.
+    const file = await fetch(`${base}/docs/using/mods.md`, {
+      redirect: "manual",
+    });
+    assert.equal(file.status, 301);
+    assert.equal(file.headers.get("location"), "/docs/using/mods");
+    assert.equal(file.headers.get("x-githost-web-subrequests"), "0");
   });
 
   void test("every docs page has its h1, and every /docs link and #anchor in it resolves", () => {
@@ -6984,17 +6979,6 @@ void describe("docs", () => {
         )
           failures.push(`${from}: ${href} (no such anchor)`);
       }
-    }
-    // Every moved page (lib/docs/sections.ts MOVED): its old address is no page any more, and
-    // where it went (page and anchor) is.
-    for (const [old, to] of Object.entries(MOVED)) {
-      if (html.has(docsHref(old))) failures.push(`MOVED ${old}: still a page`);
-      const [page = "", hash] = to.split("#");
-      const found = ids.get(docsHref(page));
-      if (found === undefined)
-        failures.push(`MOVED ${old} → ${to} (no such page)`);
-      else if (hash !== undefined && !found.has(hash))
-        failures.push(`MOVED ${old} → ${to} (no such anchor)`);
     }
     assert.deepEqual(failures, [], `\n${failures.join("\n")}`);
   });
