@@ -7,7 +7,7 @@ order: 60
 # Search
 
 Search instead of cloning. Each repository searches its own code, commits, issues, pull requests and wiki;
-across repositories you find repositories, and the issues and pull requests that involve you. The
+across repositories you find repositories, wiki pages, and the issues and pull requests that involve you. The
 API is GitHub's, so `gh api` and Octokit work.
 
 ## In a repository
@@ -44,6 +44,12 @@ githost's **Search** page finds **repositories** you can read, by a word in the 
 name, and it links to their repositories. It also finds the issues and pull requests **involving you**, across every repository, with no
 repository to name.
 
+**Every wiki you can read** is searched at once from the API, and by an agent with the `search` tool. You get
+the best 100 pages, best match first, each with the lines that match. Words match exactly as typed: "deploy"
+doesn't find "deploying", but `deploy*` finds both. `"exact phrases"`, `NOT` and `OR` work, `in:title` or
+`in:body` looks in one of them, and `user:` or `org:` keeps to one owner's wikis. A page that was just saved is
+found a few seconds later. One you can't read is never counted or mentioned.
+
 ## From the API
 
 Code, commit, and issue search name the repositories they look in: `repo:owner/name`, up to five
@@ -65,6 +71,7 @@ curl -s -G -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.
 | Issues and pull requests | `GET /api/v3/search/issues?q=is:pr is:open repo:acme/notes`    |
 | Your own work, anywhere  | `GET /api/v3/search/issues?q=involves:@me is:open`             |
 | Repositories             | `GET /api/v3/search/repositories?q=parser in:name`             |
+| Wiki pages, anywhere     | `GET /api/v3/search/wikis?q=deploy* user:acme`                 |
 
 Issue and repository search answer 422 for a qualifier they can't apply, such as `head:`, and
 name it, so a result is never wider than what you asked for. To search for words with a colon in

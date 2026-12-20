@@ -1949,6 +1949,11 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
         total: { count: 0, capped: false },
       } satisfies Reads.SearchAnswer,
     };
+  if (s.method === "GET" && s.path.startsWith("/reads/wikis?"))
+    return {
+      status: 200,
+      body: { pages: [], more: false } satisfies Reads.WikisAnswer,
+    };
   if (s.method === "GET" && s.path.startsWith("/reads/reviews?"))
     return {
       status: 200,
@@ -2022,6 +2027,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerLogin: "acceptance",
       visibility: "public",
       archived: false,
+      hasWiki: true,
       createdAt: 1,
       description: "The pin",
       topics: [],

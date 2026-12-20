@@ -10,13 +10,14 @@ Read this before you change what a search finds, or how it ranks. [Search](../us
 
 **There's no index of all of githost.** Each search asks the place that already owns what it searches, as the reader. One search object was tried: every push and every search waited on it. Asking the owner also means that who may read is decided where it always is.
 
-| Search                   | Where it reads                                                          | Code                                  |
-| ------------------------ | ----------------------------------------------------------------------- | ------------------------------------- |
-| Code                     | The repository's own index, in R2, through the engine                   | `apps/repo/src/search/search-ops.ts`  |
-| Commits                  | A table in the repository's object                                      | `apps/repo/src/search/commits-ops.ts` |
-| Issues and pull requests | The entries the owner's Tenant keeps                                    | `apps/repo/src/tenant/reviews/`       |
-| Repositories             | The fact stores (D1) for public ones, the reader's Tenants for the rest | `packages/directory/src/rank.ts`      |
-| A wiki's pages           | The wiki's own object                                                   | [How wikis work](wikis.md#search)     |
+| Search                   | Where it reads                                                          | Code                                            |
+| ------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------- |
+| Code                     | The repository's own index, in R2, through the engine                   | `apps/repo/src/search/search-ops.ts`            |
+| Commits                  | A table in the repository's object                                      | `apps/repo/src/search/commits-ops.ts`           |
+| Issues and pull requests | The entries the owner's Tenant keeps                                    | `apps/repo/src/tenant/reviews/`                 |
+| Repositories             | The fact stores (D1) for public ones, the reader's Tenants for the rest | `packages/directory/src/rank.ts`                |
+| A wiki's pages           | The wiki's own object                                                   | [How wikis work](wikis.md#search)               |
+| Every wiki's pages       | The fact stores (D1) for public ones, the reader's Tenants for the rest | [How wikis work](wikis.md#searching-every-wiki) |
 
 Each makes a fixed number of calls however much there is to search, so a query names at most a few repositories. `apps/api/src/routes.ts` declares the number for each route.
 

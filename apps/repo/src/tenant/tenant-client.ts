@@ -23,6 +23,7 @@ import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
 import type * as WaitingBackup from "./reach/waiting-backup.ts";
+import * as WikiTextQuery from "./wiki-text/wiki-text-query.ts";
 import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
@@ -1556,7 +1557,7 @@ async function getTenantUsage(
 
 // feed
 
-/** `GET /feed/pull` (a principal): one source's page for the merge. */
+/** `GET /feed/pull`, or `/feed/wikis` for kind wikis (a principal): one source's page for the merge. */
 async function pullTenantFeed(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1567,7 +1568,7 @@ async function pullTenantFeed(
       access,
       ref,
       "GET",
-      "/feed/pull" +
+      (q.kind === "wikis" ? "/feed/wikis" : "/feed/pull") +
         query({
           kind: q.kind,
           cursor: q.cursor,
@@ -1585,6 +1586,7 @@ async function pullTenantFeed(
           ...(q.search === undefined
             ? {}
             : DirectoryNarrow.searchParams(q.search)),
+          ...(q.wikis === undefined ? {} : WikiTextQuery.narrowParams(q.wikis)),
         }),
     )
   ).json<Feed.PullAnswer>();

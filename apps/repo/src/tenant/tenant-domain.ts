@@ -93,6 +93,7 @@ import { normalizePattern, validPattern } from "../repo/patterns.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import * as ReviewsOps from "./reviews/reviews-ops.ts";
 import * as ReviewsSql from "./reviews/reviews-sql.ts";
+import * as WikiTextQuery from "./wiki-text/wiki-text-query.ts";
 import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
 import * as StatusBackupOps from "./status/status-backup-ops.ts";
@@ -2267,14 +2268,19 @@ class TenantDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const context = access.context;
     switch (key) {
-      case "GET /feed/pull": {
-        const kind = oneOf(url, "kind", [
-          "events",
-          "repos",
-          "reviews",
-          "waiting",
-          "search",
-        ]);
+      case "GET /feed/pull":
+      case "GET /feed/wikis": {
+        // A search across wikis is a route of its own, held to its own rows (tenant-routes.ts).
+        const kind =
+          key === "GET /feed/wikis"
+            ? "wikis"
+            : oneOf(url, "kind", [
+                "events",
+                "repos",
+                "reviews",
+                "waiting",
+                "search",
+              ]);
         const reviews = kind === "reviews" || kind === "waiting";
         const filter = oneOf(url, "filter", ["all", "involved", "authored"]);
         const state = oneOf(url, "state", ["open", "closed", "all"]);
@@ -2298,7 +2304,7 @@ class TenantDomain extends DurableObject<Env> {
               state: reviews ? state : null,
               after: kind === "events" ? optionalSeq(url, "after") : null,
               q:
-                kind === "search"
+                kind === "search" || kind === "wikis"
                   ? (optionalQuery(url) ?? "")
                   : reviews
                     ? optionalQuery(url)
@@ -2310,6 +2316,9 @@ class TenantDomain extends DurableObject<Env> {
               narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
               ...(kind === "search"
                 ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }
+                : {}),
+              ...(kind === "wikis"
+                ? { wikis: WikiTextQuery.narrowOf(url.searchParams) }
                 : {}),
             },
             Date.now(),

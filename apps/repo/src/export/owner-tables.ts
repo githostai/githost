@@ -140,6 +140,9 @@ const TENANT_TABLES: OwnerTables = {
     owners_told:
       "whether the directory has this organization's owners: the target's starts untold and tells it",
     facts_state: "how far those are sent",
+    wiki_store:
+      "which of its repositories' wikis the fact store holds, and how far each is sent",
+    wiki_out: "wiki pages in flight to the fact store",
     agent_listing: "derived: what each agent's account and its statuses say",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
