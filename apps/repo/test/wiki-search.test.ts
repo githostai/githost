@@ -614,6 +614,7 @@ describe("a page's lines", () => {
     expect(matchOf('a"b OR title:c')).toEqual({
       ok: true,
       match: '(("a b")) OR (("title:c"))',
+      words: ['"a b"', '"title:c"'],
     });
   });
 });

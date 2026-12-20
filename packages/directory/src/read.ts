@@ -1180,14 +1180,9 @@ export async function namedByIdsAndMentions(
  */
 const MAX_CLIMB = 64;
 
-/** Who made the agent `g`, an agent or a person; null when the directory doesn't say. */
-const MAKER =
-  // Before the directory kept makers, a person's agent was its owner's; an organization made none.
-  "COALESCE(g.maker_id, (SELECT o.id FROM accounts o WHERE o.id = g.owner_id AND o.type = 'User'))";
-
 /**
  * Of `pairs` ([agent, root]), those whose root is the agent itself or an agent above it, by who made
- * each (MAKER), up to MAX_CLIMB: where a role an agent of `root`'s tree gave is its own tree's, so the
+ * each (maker_id), up to MAX_CLIMB: where a role an agent of `root`'s tree gave is its own tree's, so the
  * agent counts as its maker in a required review (access.giver_root). A restored grant's giver is
  * taken only so: any other would make the agent count as someone it isn't. One query.
  */
@@ -1198,9 +1193,7 @@ export function inOwnTreeQuery(
     sql:
       "WITH RECURSIVE p (agent, root) AS (SELECT value ->> 0, value ->> 1 FROM json_each(?1)), " +
       "up (agent, root, at, depth) AS (SELECT agent, root, agent, 0 FROM p " +
-      "UNION ALL SELECT up.agent, up.root, " +
-      MAKER +
-      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < " +
+      "UNION ALL SELECT up.agent, up.root, g.maker_id, up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < " +
       String(MAX_CLIMB) +
       ") SELECT DISTINCT agent, root FROM up WHERE at = root",
     params: [JSON.stringify(pairs)],
@@ -1230,12 +1223,8 @@ export async function standIns(
     statement<{ id: number; heir: number; login: string }[]>({
       sql:
         "WITH RECURSIVE up (id, at, depth) AS (" +
-        "SELECT g.id, " +
-        MAKER +
-        ", 1 FROM agents g WHERE g.id IN (SELECT value FROM json_each(?1)) AND g.retired_at IS NOT NULL " +
-        "UNION ALL SELECT up.id, " +
-        MAKER +
-        ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at " +
+        "SELECT g.id, g.maker_id, 1 FROM agents g WHERE g.id IN (SELECT value FROM json_each(?1)) AND g.retired_at IS NOT NULL " +
+        "UNION ALL SELECT up.id, g.maker_id, up.depth + 1 FROM up JOIN agents g ON g.id = up.at " +
         "WHERE (g.retired_at IS NOT NULL OR g.revoked = 1) AND up.depth < ?2) " +
         "SELECT up.id, up.at AS heir, COALESCE((SELECT a.login FROM accounts a WHERE a.id = up.at), " +
         "(SELECT o.login || '/' || g.name FROM agents g JOIN accounts o ON o.id = g.owner_id WHERE g.id = up.at)) AS login " +
@@ -1281,11 +1270,7 @@ export async function messageSender(
   const [[row]] = await primary(r, [
     statement<{ login: string; owner: number; top: number | null }[]>({
       sql:
-        "WITH RECURSIVE up (at, depth) AS (SELECT " +
-        MAKER +
-        ", 1 FROM agents g WHERE g.id = ?1 UNION ALL SELECT " +
-        MAKER +
-        ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?2) " +
+        "WITH RECURSIVE up (at, depth) AS (SELECT g.maker_id, 1 FROM agents g WHERE g.id = ?1 UNION ALL SELECT g.maker_id, up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?2) " +
         "SELECT o.login || '/' || g.name AS login, g.owner_id AS owner, " +
         "(SELECT up.at FROM up JOIN accounts a ON a.id = up.at AND a.type = 'User') AS top " +
         "FROM agents g JOIN accounts o ON o.id = g.owner_id WHERE g.id = ?1",
@@ -1320,13 +1305,9 @@ export async function answersFor(
   const [[row]] = await primary(r, [
     statement<{ above: number }[]>({
       sql:
-        "WITH RECURSIVE up (at, depth) AS (SELECT " +
-        MAKER +
-        ", 1 FROM agents g WHERE " +
+        "WITH RECURSIVE up (at, depth) AS (SELECT g.maker_id, 1 FROM agents g WHERE " +
         live +
-        " UNION ALL SELECT " +
-        MAKER +
-        ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3) " +
+        " UNION ALL SELECT g.maker_id, up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3) " +
         "SELECT (EXISTS (SELECT 1 FROM agents g WHERE " +
         live +
         " AND g.owner_id = ?2) OR EXISTS (SELECT 1 FROM up WHERE up.at = ?2)) AS above",
@@ -1355,13 +1336,9 @@ export function answeringToQuery(
     "g.id IN (SELECT value FROM json_each(?1)) AND g.retired_at IS NULL AND g.revoked = 0";
   return {
     sql:
-      "WITH RECURSIVE up (start, at, depth) AS (SELECT g.id, " +
-      MAKER +
-      ", 1 FROM agents g WHERE " +
+      "WITH RECURSIVE up (start, at, depth) AS (SELECT g.id, g.maker_id, 1 FROM agents g WHERE " +
       live +
-      " UNION ALL SELECT up.start, " +
-      MAKER +
-      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3) " +
+      " UNION ALL SELECT up.start, g.maker_id, up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3) " +
       "SELECT g.id FROM agents g WHERE " +
       live +
       " AND g.owner_id = ?2 UNION SELECT up.start AS id FROM up WHERE up.at = ?2",
@@ -1388,13 +1365,9 @@ export function peopleAboveQuery(
   const live = "g.id = ?1 AND g.retired_at IS NULL AND g.revoked = 0";
   return {
     sql:
-      "WITH RECURSIVE up (at, depth) AS (SELECT " +
-      MAKER +
-      ", 1 FROM agents g WHERE " +
+      "WITH RECURSIVE up (at, depth) AS (SELECT g.maker_id, 1 FROM agents g WHERE " +
       live +
-      " UNION ALL SELECT " +
-      MAKER +
-      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3), " +
+      " UNION ALL SELECT g.maker_id, up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3), " +
       "near (at, depth) AS (SELECT at, depth FROM up UNION ALL " +
       "SELECT g.owner_id, ?3 + 1 FROM agents g WHERE " +
       live +
@@ -1753,7 +1726,7 @@ export async function exportAccounts(
  * An owned agent's owner and makers, creator first (as auth's tree has its chain), from the display
  * index's `maker_id` (derived, never authority): for its creator path where nothing better is to hand
  * (@githost/lib/creator-path). Undefined when the agent isn't here, or when a maker above it isn't
- * known (copied before `maker_id`, or deeper than `depth` agents). One query.
+ * here, or is deeper than `depth` agents. One query.
  */
 export async function agentLineage(
   r: Reads,

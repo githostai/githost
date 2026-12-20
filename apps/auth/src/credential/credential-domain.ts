@@ -609,22 +609,92 @@ function logUndelivered(error: unknown): void {
   console.error("token rotated; its grant change is queued", error);
 }
 
-/** POST /tokens/:tokenId/rotate: a new token in a live one's place; a person's, only signed in. */
+/** Whether the credential asking is the token `tokenId` of this account itself. */
+function isItself(access: Account.ContextAccess, tokenId: string): boolean {
+  const credential = AccountOps.principalOf(access)?.credential;
+  return (
+    AccountOps.isSelf(access) &&
+    credential?.kind === "token" &&
+    credential.id === tokenId
+  );
+}
+
+/**
+ * PATCH /tokens/:tokenId (githost#548): a live personal token's name, limits or an earlier end. Asked
+ * as making one is (the account itself, its person owner, an owner of its organization or an
+ * administrator, on a full credential; a person signed in), or by the token itself, which may only
+ * narrow, rename itself or end sooner (403 for more). An agent's: its grant version goes up and
+ * reaches its home Tenant before this answers.
+ */
+async function patchToken(
+  access: Account.ContextAccess,
+  tokenId: string,
+  request: Request,
+): Promise<Response> {
+  AccountOps.requireNotSession(access);
+  const itself = isItself(access, tokenId);
+  if (!itself) {
+    AccountOps.requireFullCredential(access);
+    AccountOps.refuseOpenedMaking(access);
+    if (access.context.entity.type === "User")
+      AccountOps.requireSignedIn(access);
+    await AccountOps.requireSelfOwnerOrAdmin(access);
+  }
+  const now = Date.now();
+  const body = CredentialOps.parseTokenChange(
+    access.context.entity.type,
+    await AccountOps.readJson(request),
+    now,
+  );
+  const { view, bumped } = CredentialOps.changeToken(
+    access.context,
+    tokenId,
+    body,
+    now,
+    AuditActs.actorOf(access),
+    itself,
+  );
+  if (bumped)
+    await AgentsOps.deliverGrantChange(access, "The token is changed");
+  return AccountOps.json(view);
+}
+
+/**
+ * POST /tokens/:tokenId/rotate: a new token in a live one's place; a person's, only signed in. With
+ * `{expires}`, it ends then (Renew…), judged as making one is, and never asked by the token itself:
+ * a copy that could renew itself would have no end.
+ */
 async function postTokenRotate(
   access: Account.ContextAccess,
   tokenId: string,
+  request: Request,
 ): Promise<Response> {
   AccountOps.requireNotSession(access);
   if (access.context.entity.type === "User") AccountOps.requireSignedIn(access);
   else AccountOps.requireFullCredential(access);
   AccountOps.refuseOpenedMaking(access);
   await AccountOps.requireSelfOwnerOrAdmin(access);
+  const now = Date.now();
+  const { expires } = CredentialOps.parseRotateBody(
+    request.headers.get("content-length") === "0" || request.body === null
+      ? null
+      : await AccountOps.readJson(request),
+    now,
+  );
+  if (expires !== null && isItself(access, tokenId))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "A token can't renew itself to a new end: renew it from a full credential, signed in",
+    });
   const { rotated, bumped } = await CredentialOps.rotateToken(
     access.context,
     tokenId,
-    Date.now(),
+    now,
     CredentialOps.giverOf(access),
     AccountOps.isSelf(access) || (await AccountOps.isSiteAdmin(access)),
+    expires,
   );
   // The new token is shown either way: a 503 here would lose it, and the old one is already over.
   if (bumped)
@@ -651,6 +721,7 @@ export {
   postTokenAgent,
   postTokenExported,
   postTokenRotate,
+  patchToken,
   postTokens,
   postTokensEnding,
   postTokensFull,

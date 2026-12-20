@@ -1685,6 +1685,52 @@ describe("starting", () => {
     expect(old).toMatchObject({ state: "stopping" });
   });
 
+  it("its person's wake, for an agent asleep on a computer that's gone, starts it on another; with nowhere else, it's woken there (githost#237)", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    const before = (await jobs()).length;
+    const calls = await counted(await seal("person"), (a) =>
+      SessionOps.wakeSession(a, Date.now()),
+    );
+    // The gone computer's queue asked, and the owner's pick (with the starter's login from the
+    // directory, not counted here); no wake. A starter in an organization, or an agent, adds their
+    // standing (1 or 2), and one that may run on githost its container (1): within the route's ceiling.
+    expect(calls).toEqual(["rr1", "a" + String(ACCOUNTS.person)]);
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      overflowed: "offline",
+      startedBy: ACCOUNTS.person,
+      wokenBy: ACCOUNTS.person,
+    });
+    const old = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(old).toMatchObject({ state: "stopping" });
+    // No wake of the old one on the gone computer: only its stop.
+    expect(
+      (await jobs())
+        .slice(before)
+        .filter((j) => JSON.stringify(j).includes('"kind":"wake"')),
+    ).toEqual([]);
+  });
+
+  it("its person's wake, for an agent asleep on a computer that's gone with nowhere else, wakes it there", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(false);
+    const woke = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session/wake",
+      null,
+    );
+    expect(woke.status, JSON.stringify(woke.body)).toBeLessThan(300);
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+    expect(JSON.stringify((await jobs()).at(-1))).toContain(lost);
+  });
+
   it("a message to an agent asleep on a computer that's gone, with nowhere else, wakes it there", async () => {
     await world();
     const lost = await lostOnLaptop();
@@ -6576,6 +6622,88 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("is told a running agent is between turns once that has lasted, and at once that it's in a turn again", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    let n = 0;
+    const report = async (state: "working" | "idle"): Promise<void> => {
+      n += 1;
+      const answer = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [{ turn: "t" + String(n), state, at: Date.now(), usage: [] }],
+        },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    /** The rest checks queued, by the turn's end each is for, and when each falls due. */
+    const checks = (): Promise<{ since: number; due: number }[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ payload: string; scheduled: number }>(
+            "SELECT payload, scheduled FROM actor_queue WHERE type = 'session/resting' ORDER BY scheduled",
+          )
+          .toArray()
+          .map((r) => ({
+            since: Number(field(JSON.parse(r.payload), "since")),
+            due: r.scheduled,
+          })),
+      );
+    const check = (since: number): Promise<void> =>
+      inAccount(AGENT, (c) => {
+        SessionOps.tellResting(c, { session: id, since });
+      });
+    const told = async (): Promise<number> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (await runsTold()).length;
+    };
+
+    // In a turn: nothing to check.
+    await report("working");
+    expect(await checks()).toEqual([]);
+    // Its turn ends: a check is queued for most of a minute later, and nobody is told yet.
+    await report("idle");
+    const [first] = await checks();
+    expect(first?.due).toBe((first?.since ?? 0) + Session.RESTING_TOLD_MS);
+    const before = await told();
+    // Still between turns when it falls due: its home is told, since the turn's end, once.
+    await check(first?.since ?? 0);
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      session: id,
+      resting: first?.since,
+    });
+    await check(first?.since ?? 0);
+    expect(await told()).toBe(before + 1);
+    // The next turn starts: its home is told at once.
+    await report("working");
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    expect(await told()).toBe(before + 2);
+    // A turn that ends and another that starts before the check falls due: the check tells nothing.
+    await report("idle");
+    const second = (await checks()).at(-1);
+    await report("working");
+    await check(second?.since ?? 0);
+    expect(await told()).toBe(before + 2);
+    // A turn's end told, then its session goes to sleep: the home hears asleep, and between turns no more.
+    await report("idle");
+    const third = (await checks()).at(-1);
+    await check(third?.since ?? 0);
+    expect(await lastRun()).toMatchObject({ resting: third?.since });
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
+    // Woken, its old turn's end isn't this session's rest.
+    await move(moveOf(id, 3, "running"));
+    await check(third?.since ?? 0);
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+  });
+
   it("says what stopped the agent that nobody chose, and what would put it right, as that changes", async () => {
     await world();
     const id = await started();
@@ -7609,7 +7737,10 @@ describe("each route's calls, within its row", () => {
       const d1 =
         {
           "POST /session": 2 + 7 + 2,
-          "POST /session/wake": 7,
+          // A move in the wake's place, for one asleep on a computer that's gone (githost#237): the
+          // starter's login (the directory 1), their standing (2), the owner's pick, the gone
+          // computer's queue and githost's container (1 each), less the wake: 5 more.
+          "POST /session/wake": 7 + 5,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;
       expect(calls.length + d1, key).toBe(ceiling(key));

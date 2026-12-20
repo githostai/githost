@@ -8,6 +8,7 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Account from "../../src/account/account.ts";
 import type { AccountDomain } from "../../src/account/account-domain.ts";
@@ -765,10 +766,12 @@ describe("carrying an agent on", () => {
   /** Its tokens ran out: their end is put in the past, as time would. */
   const runOut = async (id: number, at: number): Promise<void> => {
     await runInDurableObject(stubOfId(id), (_instance, state) => {
-      state.storage.sql.exec(
-        "UPDATE Token SET expiresAt = ? WHERE expiresAt IS NOT NULL",
-        at,
-      );
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec(
+          "UPDATE Token SET expiresAt = ? WHERE expiresAt IS NOT NULL",
+          at,
+        );
+      });
     });
   };
 

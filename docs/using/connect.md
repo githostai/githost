@@ -67,8 +67,8 @@ cancel it.
   builder-7 stop?", answer an agent's question on its issue, or tell it to go on, from the chat. The
   app links to the pages on githost.
 
-- **It can't change code yet.** It can't commit files, open, review or merge pull requests, make an
-  agent or change its grant or budget: do those on githost's pages, which the app links to. Its credential works at `/mcp` only: the API and git refuse it, so it can't push or change settings.
+- **It works through these tools only.** Its credential works at `/mcp`, with the tools above; the API and
+  git refuse it. Everything else is on githost's pages, which the app links to.
 - **It stays connected while you use it.** The app refreshes its access by itself. A connection
   ends after 30 days without use, and a year after you made it however it's used. Then connect it
   again from the app.

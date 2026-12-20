@@ -88,6 +88,7 @@ describe("forks", () => {
         ownerLogin,
         visibility: "public" as const,
         archived: false,
+        hasWiki: true,
         createdAt: 1,
         description: null,
         topics: [],

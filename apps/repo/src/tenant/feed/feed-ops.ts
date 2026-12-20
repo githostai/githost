@@ -14,6 +14,7 @@ import type * as Directory from "../directory/directory.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
+import * as WikiTextOps from "../wiki-text/wiki-text-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
@@ -424,6 +425,19 @@ async function pull(
         ...ranked,
       };
     }
+    case "wikis":
+      return {
+        ...WikiTextOps.found(
+          context,
+          reader,
+          q.q ?? "",
+          q.wikis ?? {},
+          q.limit,
+          now,
+        ),
+        cursor: null,
+        ...ranked,
+      };
     case "reviews":
     case "waiting": {
       const filter = q.filter ?? "all";

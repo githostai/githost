@@ -3,11 +3,15 @@
  * New project: GitHub's button, opening a form for the Project's name, posted to `action` with
  * `op=create`. Where the owner has templates, it starts empty or from one of them: a copy of its
  * fields, views, workflows and drafts. Refused, it comes back open with what was filled in and why.
- * An empty Project opens with one table view; its layout and views are set on the Project itself.
+ * An empty Project starts with one view in the layout chosen (GitHub's table, board or roadmap); a
+ * template's views come with it. Its items can come from a repository, as GitHub's "Import items
+ * from repository": the new Project opens on that view's Add from a repository with it chosen, to
+ * add them there. On a repository's own tab that's a box for this repository; elsewhere, a name.
  *
  * @example <NewProject action="/orgs/geo/projects" note="Owned by geo." templates={l.templates} refused={l.refused} />
  */
-import Popover from "../Popover.astro";
+import Icon from "../Icon.astro";
+import type { IconName } from "../icons";
 import type { DirectoryProject } from "@githost/directory/project-reads";
 import { TITLE_MAX, type RefusedNew } from "../../lib/projects/project-lists";
 
@@ -17,15 +21,22 @@ interface Props {
   note: string;
   templates?: readonly DirectoryProject[];
   refused?: RefusedNew | undefined;
+  /** On a repository's tab, its owner/name: a box adds its items. Undefined elsewhere, a name to type. */
+  here?: string | undefined;
 }
-const { action, note, templates = [], refused } = Astro.props;
+const { action, note, templates = [], refused, here } = Astro.props;
+const LAYOUTS: readonly { readonly layout: string; readonly name: string; readonly icon: IconName }[] = [
+  { layout: "table", name: "Table", icon: "table" },
+  { layout: "board", name: "Board", icon: "project" },
+  { layout: "roadmap", name: "Roadmap", icon: "milestone" },
+];
 ---
-<Popover class="np" buttonClass="btn btn-primary" align="end" open={refused !== undefined}>
-  <Fragment slot="button">New project</Fragment>
-  <form method="post" action={action} class="np-form stack-sm">
+<details class="np new-project" open={refused !== undefined}>
+  <summary class="btn btn-primary np-btn">New project</summary>
+  <form method="post" action={action} class="np-form stack-sm" data-awaits>
     <input type="hidden" name="op" value="create" />
     <label for="np-title">Project name</label>
-    <input class="input" type="text" id="np-title" name="title" value={refused?.title ?? ""} required maxlength={TITLE_MAX} autocomplete="off" aria-describedby="np-note" {...(refused !== undefined ? { "aria-invalid": "true", "aria-errormessage": "np-err", "data-focus-on-load": "" } : {})} />
+    <input class="input" type="text" id="np-title" name="title" value={refused?.title ?? ""} required maxlength={TITLE_MAX} autocomplete="off" aria-describedby={refused !== undefined ? "np-err np-note" : "np-note"} {...(refused !== undefined ? { "aria-invalid": "true", "aria-errormessage": "np-err", "data-focus-on-load": "" } : {})} />
     {refused !== undefined && <p class="np-err small" id="np-err">{refused.text}</p>}
     {templates.length > 0 && (
       <>
@@ -36,19 +47,74 @@ const { action, note, templates = [], refused } = Astro.props;
             {templates.map((t) => <option value={t.id} selected={t.id === refused?.template}>{t.title}</option>)}
           </optgroup>
         </select>
+        <p class="small muted np-hint np-own-views">It brings its own views.</p>
+      </>
+    )}
+    <fieldset class="np-layouts">
+      <legend>First view</legend>
+      {LAYOUTS.map((l, i) => (
+        <label class="np-layout">
+          <input type="radio" name="layout" value={l.layout} checked={i === 0} />
+          <Icon name={l.icon} />
+          <span>{l.name}</span>
+        </label>
+      ))}
+    </fieldset>
+    {here !== undefined ? (
+      <label class="np-check"><input type="checkbox" name="import" value="here" /> <span>Add items from this repository</span></label>
+    ) : (
+      <>
+        <label for="np-import">Import items from a repository <span class="muted np-opt">(optional)</span></label>
+        <input class="input" type="text" id="np-import" name="import" placeholder="owner/name" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*/[A-Za-z0-9][A-Za-z0-9._\-]*" aria-describedby="np-import-d" />
+        <p class="small muted np-hint" id="np-import-d">You choose which of its issues and pull requests to add, next.</p>
       </>
     )}
     <p class="small muted" id="np-note">{note}</p>
     <p class="np-acts"><button type="submit" class="btn btn-sm btn-primary">Create project</button></p>
   </form>
-</Popover>
+</details>
+<script>
+  // Escape closes the form and gives focus back to its button, as a popover's would.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const open = document.querySelector<HTMLDetailsElement>("details.new-project[open]");
+    if (open === null) return;
+    open.open = false;
+    open.querySelector("summary")?.focus();
+  });
+</script>
 <style>
-  .np-form { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-parts); }
+  .np { position: relative; }
+  .np-btn { list-style: none; }
+  .np-btn::-webkit-details-marker { display: none; }
+  .np-form { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: var(--z-overlay); width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-parts); color: var(--fg-default); background: var(--bg-overlay); border: 1px solid var(--border-default); border-radius: var(--radius-container); box-shadow: var(--shadow-overlay); font-size: var(--text-sm); }
+  /* On a phone the form opens in the page's flow, under its button, and the page scrolls as ever. */
+  @media (max-width: 47.99rem) {
+    .np[open] { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-end; }
+    :global(*:has(> .new-project[open])) { flex-basis: 100%; }
+    .np-form { position: static; width: 100%; margin-top: var(--space-inline); box-shadow: none; }
+  }
   .np-form p { margin-bottom: 0; }
-  .np-form label { font-weight: var(--fw-semibold); font-size: var(--text-sm); }
+  .np-form > label:not(.np-check) { display: block; font-weight: var(--fw-semibold); font-size: var(--text-sm); }
   /* A field's label stands apart from the field before it, and close to its own. */
-  .np-form :is(.input, .np-err) + label { display: block; margin-top: var(--space-parts); }
+  .np-form :is(.input, .np-err) + label { margin-top: var(--space-parts); }
   .np-form :is(.input, select) { width: 100%; }
   .np-err { color: var(--fg-danger); }
+  .np-form :is(.np-own-views, .input) + .np-layouts { margin-top: var(--space-parts); }
+  .np-layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-inline); margin: 0; padding: 0; border: 0; min-width: 0; }
+  .np-layouts legend { padding: 0; margin-bottom: var(--space-pair); font-weight: var(--fw-semibold); font-size: var(--text-sm); }
+  .np-layout { position: relative; display: grid; justify-items: center; gap: var(--space-pair); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); cursor: pointer; }
+  .np-layout input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .np-layout:has(input:checked) { border-color: var(--fg-accent); box-shadow: inset 0 0 0 1px var(--fg-accent); }
+  .np-layout:has(input:focus-visible) { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+  .np-layout :global(.octicon) { color: var(--fg-muted); }
+  .np-layout:has(input:checked) :global(.octicon) { color: var(--fg-accent); }
+  .np-hint { margin-top: var(--space-pair); }
+  .np-check { display: flex; align-items: center; gap: var(--space-inline); margin-top: var(--space-parts); font-size: var(--text-sm); }
+  .np-opt { font-weight: var(--fw-normal); }
+  .np-form .np-layouts + .np-hint + label, .np-form .np-layouts + label, .np-form .np-layouts + .np-check { margin-top: var(--space-parts); }
+  .np-own-views { display: none; }
+  .np-form:has(#np-template option:checked:not([value=""])) .np-own-views { display: block; }
+  .np-form:has(#np-template option:checked:not([value=""])) .np-layouts { display: none; }
   .np-acts { display: flex; justify-content: flex-end; }
 </style>
