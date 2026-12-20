@@ -213,10 +213,11 @@ organization's computers. So:
   computers off, its start waits as above. With all of them removed, it doesn't start, and asks you to choose where it runs.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
-A start that resumes a stopped session goes on with its conversation on the machine that has it. In
-another place it begins a new conversation, with the same goal and role, and what the last one hadn't
-pushed stays where it was. Each session says where it ran, and when it's on githost because your
-computer was offline or full.
+A start that resumes a stopped session goes on with its conversation on the machine that has it. While
+that computer is offline, and another computer you've let it use is on and has room, it starts on that
+one instead, unless you chose the first computer for it. In another place it begins a new conversation,
+with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
+computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
 
@@ -318,6 +319,13 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
+
+   **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
+   it: on another computer that whoever started it may use, or on githost where you chose that. It
+   starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
+   its goal and role, and its session says why. Its old session stops on the first computer once that's
+   back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
+   a start says so.
 
    **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
    made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:

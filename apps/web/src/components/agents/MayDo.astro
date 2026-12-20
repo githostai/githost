@@ -7,7 +7,7 @@
  * Whether it starts agents is changed in place, by whoever chooses what it may do (`change`): a link to the same page
  * with the form open, then a post with the version of its grant that was read.
  *
- * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories="/agents/ines/builder-7?tab=repositories" hasBelow change={{ page: "/agents/ines/builder-7", open: false }} />
+ * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories="/agents/ines/builder-7?tab=repositories" hasBelow change={{ page: "/agents/ines/builder-7", open: false, running: true }} />
  */
 import type { MayDo, MaySentence } from "../../lib/account/may-do";
 import type { Narrowed } from "../../lib/account/profile";
@@ -26,8 +26,11 @@ interface Props {
   repositories: string | null;
   /** Whether it made any agents, which its grant holds too when a person changes it. */
   hasBelow: boolean;
-  /** Its page, and whether the form is open; null for who only reads it. */
-  change: { readonly page: string; readonly open: boolean } | null;
+  /**
+   * Its page, whether the form is open, and whether it's running now, which a save that hasn't reached it yet pauses;
+   * null for who only reads it.
+   */
+  change: { readonly page: string; readonly open: boolean; readonly running: boolean } | null;
 }
 const { short, may, narrowed, labelledby, repositories, hasBelow, change } = Astro.props;
 const starts = may?.starts ?? null;
@@ -57,6 +60,7 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
     <li>
       <form id="starts" method="post" action={change.page} aria-labelledby="starts-h">
         <input type="hidden" name="version" value={String(may?.version)} />
+        {change.running && <input type="hidden" name="running" value="1" />}
         <div class="set-body">
           <fieldset class="may-choices">
             <legend id="starts-h">Whether {short} starts agents</legend>

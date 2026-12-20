@@ -496,6 +496,18 @@ function idOf(raw: string): number {
 }
 
 /**
+ * Where an artifacts page goes on: the artifact below which, and the first page's total, which the
+ * cursor carries so every page gives the same total_count without counting again.
+ */
+function afterOf(q: PageQuery): Ci.ArtifactsAfter | undefined {
+  const key = keyOf(q, "id");
+  if (key === undefined) return undefined;
+  const m = /^([1-9]\d{0,15})\.(0|[1-9]\d{0,8})$/.exec(key);
+  if (m === null) throw invalid("cursor isn't one this list gave");
+  return { before: Number(m[1]), total: Number(m[2]) };
+}
+
+/**
  * `GET /repos/:owner/:repo/actions/artifacts` and `…/actions/runs/:run_id/artifacts`
  * (`?name=&per_page=&page=&after=`): ready and expired artifacts, newest first, `{total_count,
  * artifacts}`, and the cursor of the next page. A page's number reaches the newest 10,000; the
@@ -513,14 +525,14 @@ export async function listArtifacts(
 ) {
   const run = runId === undefined ? undefined : idOf(runId);
   const { limit, skip } = spanOf(q);
-  const cursor = q.cursor === undefined ? undefined : idKeyOf(q);
+  const after = afterOf(q);
   const d = await repoNamed(deps, owner, name);
   const page = await repoArtifacts(deps.collab, d.id, {
     runId: run,
     name: named,
     perPage: limit,
     page: skip / limit + 1,
-    cursor,
+    after,
   });
   const naming = { origin: deps.origin, repo: d };
   return {
@@ -528,7 +540,13 @@ export async function listArtifacts(
       total_count: page.total,
       artifacts: page.artifacts.map((a) => artifactShape(naming, a)),
     },
-    next: page.next === null ? null : cursorOf("id", page.next),
+    next:
+      page.next === null
+        ? null
+        : cursorOf(
+            "id",
+            String(page.next.before) + "." + String(page.next.total),
+          ),
   };
 }
 

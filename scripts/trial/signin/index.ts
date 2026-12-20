@@ -7,13 +7,15 @@ import type { webcrypto } from "node:crypto";
 export interface Env {
   readonly ISSUER: string;
   readonly CLIENT_ID: string;
-  readonly REDIRECT: string;
+  /** The callbacks it may send people back to, with spaces between. */
+  readonly REDIRECTS: string;
   readonly CLIENT_SECRET: string;
   readonly PASSPHRASE: string;
   /** The ID tokens' signing key, an ES256 private JWK. */
   readonly SIGNING_JWK: string;
 }
 interface Grant {
+  readonly redirect: string;
   readonly login: string;
   readonly challenge: string;
   readonly nonce: string;
@@ -110,9 +112,10 @@ async function authorize(
   posted: boolean,
 ): Promise<Response> {
   const challenge = q.get("code_challenge") ?? "";
+  const redirect = q.get("redirect_uri") ?? "";
   if (
     q.get("client_id") !== env.CLIENT_ID ||
-    q.get("redirect_uri") !== env.REDIRECT ||
+    !env.REDIRECTS.split(" ").includes(redirect) ||
     q.get("response_type") !== "code" ||
     q.get("code_challenge_method") !== "S256" ||
     challenge === ""
@@ -124,10 +127,11 @@ async function authorize(
     return page(q, "That isn't the passphrase.", 403);
   if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(login))
     return page(q, "A name is lowercase letters, digits and dashes.", 400);
-  const back = new URL(env.REDIRECT);
+  const back = new URL(redirect);
   back.searchParams.set(
     "code",
     await seal(env, {
+      redirect,
       login,
       challenge,
       nonce: q.get("nonce") ?? "",
@@ -155,7 +159,7 @@ async function token(env: Env, request: Request): Promise<Response> {
   const grant = await open(env, f.get("code") ?? "");
   if (
     grant === undefined ||
-    f.get("redirect_uri") !== env.REDIRECT ||
+    f.get("redirect_uri") !== grant.redirect ||
     b64u(await sha256(f.get("code_verifier") ?? "")) !== grant.challenge
   )
     return json({ error: "invalid_grant" }, 400);

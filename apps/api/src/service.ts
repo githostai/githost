@@ -26,6 +26,7 @@ import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSettings from "./admin/admin-settings.ts";
+import * as AdminAudit from "./admin/admin-audit.ts";
 import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
@@ -45,7 +46,6 @@ import * as CodeOps from "./rest/code-ops.ts";
 import * as GitObjectsOps from "./rest/git-objects-ops.ts";
 import * as ContentsOps from "./rest/contents-ops.ts";
 import * as ProvenanceOps from "./rest/provenance-ops.ts";
-import * as RecordOps from "./rest/record-ops.ts";
 import * as RepoKeysOps from "./rest/repo-keys-ops.ts";
 import * as RepoMirrorOps from "./rest/repo-mirror-ops.ts";
 import { exportRoute, restoreRoute } from "./rest/export-ops.ts";
@@ -309,6 +309,18 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminStatuses.postAdminStatuses(call, s[1])
         : notAllowed();
+  if (s[0] === "accounts" && s[1] !== undefined && s[2] === "audit") {
+    if (s.length === 3)
+      return get
+        ? await AdminAudit.getAdminAudit(call, s[1])
+        : routing.request.method === "POST"
+          ? await AdminAudit.postAdminAudit(call, s[1])
+          : notAllowed();
+    if (s.length === 4 && s[3] === "names")
+      return get
+        ? await AdminAudit.getAdminAuditNames(call, s[1])
+        : notAllowed();
+  }
   if (
     s.length === 3 &&
     s[0] === "accounts" &&
@@ -2458,19 +2470,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
     return await exportRoute(call, owner, name, s.slice(3));
   if (owner !== undefined && name !== undefined && area === "restore")
     return await restoreRoute(call, owner, name, s.slice(3));
-  if (
-    s.length === 3 &&
-    owner !== undefined &&
-    name !== undefined &&
-    (area === "record" || area === "projects")
-  ) {
-    if (area === "projects" && routing.request.method === "POST")
-      return await RecordOps.postProject(call, owner, name);
-    if (routing.request.method !== "GET") return notAllowed();
-    return area === "record"
-      ? await RecordOps.getRecord(call, owner, name)
-      : await RecordOps.getProjects(call, owner, name);
-  }
   return notFound();
 }
 

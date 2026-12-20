@@ -503,18 +503,18 @@ function shown(
  * GET /ci/artifacts[?run=&name=&per_page=&page=&cursor=]: ready and expired artifacts, newest
  * first, the repository's or one run's (404 for a run it doesn't have), how many there are, and the
  * cursor of the next page. The total is of the repository's newest MAX_SKIP, as far as a page's
- * number reaches; a cursor goes on past them.
+ * number reaches; a cursor goes on past them, and carries the first page's total.
  */
 function listArtifacts(
   access: Repo.ContextAccess,
   f: { readonly runId: number | undefined; readonly name: string | undefined },
   perPage: number,
   page: number,
-  before: number | undefined,
+  after: Ci.ArtifactsAfter | undefined,
 ): {
   readonly total: number;
   readonly artifacts: Ci.ArtifactVal[];
-  readonly next: number | null;
+  readonly next: Ci.ArtifactsAfter | null;
 } {
   const { context } = access;
   if (
@@ -529,7 +529,7 @@ function listArtifacts(
     perPage,
     (page - 1) * perPage,
     MAX_SKIP,
-    before,
+    after,
   );
   countItems(looked);
   return { total, artifacts: rows.map((r) => ArtifactsSql.valOf(r, r)), next };

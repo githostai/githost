@@ -23,7 +23,7 @@ const ISSUES = [
       {ISSUES.map((i) => (
         <ListRow kind="issue" class="issue-row" state="open" href="#" title={i.title}>
           <Fragment slot="labels">{i.label && <IssueLabel label={i.label} />}</Fragment>
-          <Fragment slot="meta"><span>#{i.n}</span><span class="sep" aria-hidden="true">·</span><span>opened <Time at={ago(i.at)} /> by <Who name={i.by} kind="agent" size={16} /></span></Fragment>
+          <Fragment slot="meta"><span>#{i.n}</span><span>opened <Time at={ago(i.at)} /> by <Who name={i.by} kind="agent" size={16} /></span></Fragment>
           <Fragment slot="side"><span class="people"><IdentityMark name={i.to} kind="agent" size={20} /> {i.to}</span><span class="comments"><Icon name="comment" />{i.talk}</span></Fragment>
         </ListRow>
       ))}
