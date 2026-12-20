@@ -1,7 +1,7 @@
 // The ci aspect's routes within the repository's object `r<repoId>`: checks, statuses, and the reads
-// of workflows, runs and jobs, run control (re-run, cancel), and the runner's side (design/repo.md's
-// ci table; logs, artifacts and caches join with their tables).
-// Each: can() once (1), then the aspect's own rows in one transaction.
+// of workflows, runs and jobs, run control (re-run, cancel), and the runner's side (logs, artifacts
+// and caches join with their tables). Each: can() once (1), then the aspect's own rows in one
+// transaction.
 import {
   anonymous,
   FRONTS,

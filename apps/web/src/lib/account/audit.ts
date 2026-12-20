@@ -96,6 +96,7 @@ const WHY: Readonly<Record<string, string>> = {
   "with-repository": "with the repository it belongs to",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
+  "adopted-above": "as an agent above it was adopted",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",
   "agent-ended": "as the agent was revoked or retired",

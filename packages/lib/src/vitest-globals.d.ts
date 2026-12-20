@@ -1,6 +1,5 @@
 // The names @cloudflare/vitest-plugin's `cloudflare:test` declarations use as globals
-// (types/cloudflare-test.d.ts has no imports: it assumes @cloudflare/workers-types is ambient; the
-// upstream write-up is in the program's notebooks/upstream/vitest-plugin-ambient-types.md).
+// (types/cloudflare-test.d.ts has no imports: it assumes @cloudflare/workers-types is ambient).
 // githost's Workers types aren't ambient (the owner, 2026-12-14), so these, and only these, are made
 // global for that file, from the package's module exports. Test code itself imports what it uses.
 // The runtime's own globals (Request, Response, Headers, BodyInit) come from runtime.d.ts, which a

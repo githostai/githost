@@ -1,5 +1,5 @@
 // The ci aspect's types: workflows, runs, jobs, check runs and suites, commit statuses, artifacts
-// and caches. Its tables are listed in design/repo.md. Repo's own shapes: GitHub's `*_url`,
+// and caches. Repo's own shapes: GitHub's `*_url`,
 // `node_id` and REST fields are built from these by @githost/github-shapes.
 import type { GrantScope, LogsZipJob } from "@githost/engine/contract";
 import type * as Repo from "../repo/repo.ts";
@@ -24,9 +24,10 @@ type CiConclusion =
   | "startup_failure";
 
 /**
- * Why a job ended when its steps didn't decide it: rows of the one causes table (MECHANISMS.md §7),
- * named with agent runs' (projects/platform/plans/agent-life.md). Here until packages/lib/src/causes.ts
- * holds the table (ci-jobs-ops.ts CAUSES lists them). Each implies `failure`, except stop-unconfirmed, `cancelled`.
+ * Why a job ended when its steps didn't decide it (ci-jobs-ops.ts CAUSES lists them). All but
+ * machine-stuck are also rows of the one causes table, packages/lib/src/causes.ts, which names them
+ * with agent runs' (githost's wiki, Why-an-agent-stopped-and-who-hears, "One table of causes").
+ * Each implies `failure`, except stop-unconfirmed, `cancelled`.
  */
 type CiCause =
   | "machine-stuck"

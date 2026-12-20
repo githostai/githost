@@ -374,7 +374,7 @@ beforeAll(async () => {
     [["refs/heads/main", MAIN, null]],
     [pack(922, 1, { bottom: [], heads: [MAIN] })],
   );
-  // Old history set apart in a hidden pack, reached only by a kept tip (clone-carries.md, step 2).
+  // Old history set apart in a hidden pack, reached only by a kept tip.
   await repository(
     924,
     "rewritten",
@@ -657,8 +657,8 @@ describe("RepoService POST /git/fetch", () => {
     ]);
     expect(calls.uploadPack[0]?.head.follow).toBe(true);
     expect(follows).toEqual([0]);
-    // The follow opens under its own grant, past the call's 10 minutes (cover-flight.md, "A follow
-    // past ten minutes"), not the upload-pack's.
+    // The follow opens under its own grant, past the call's 10 minutes, not the
+    // upload-pack's.
     const [followGrant] = followGrants;
     expect(followGrant).toBeDefined();
     expect(followGrant).not.toBe(calls.uploadPack[0]?.head.grant);
@@ -1207,8 +1207,11 @@ describe("whether a followed clone's reader may still read", () => {
         plan: { hash: "d".repeat(64), part0: 8, size: 16, count: 2 },
         head: {
           grant: "unused",
-          scope: { packs: [] },
-        } as unknown as UploadPackHead,
+          scope: { read: [], keys: [], forget: [] },
+          tags: [],
+          deepenNot: [],
+          protocol: 2,
+        },
       });
       const ended = await new Response(out).arrayBuffer().then(
         () => "whole",

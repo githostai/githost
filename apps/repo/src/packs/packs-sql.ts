@@ -148,7 +148,7 @@ interface ReceiveVal {
   readonly reserved?: number | null;
   /** The packs listed when it opened (a push's, an import's): what its count was made against (Overlap). */
   readonly listed?: readonly string[] | undefined;
-  /** The multipart upload of its pack that it owns (push-via-r2.md); absent or null: none. */
+  /** The multipart upload of its pack that it owns; absent or null: none. */
   readonly uploadId?: string | null | undefined;
   /** A file staged from a page: the account whose commit may name it. */
   readonly stagedBy?: number | null | undefined;
@@ -373,6 +373,22 @@ function insertGarbage(
     { type: "packs/collect" },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
   );
+}
+
+/** The one garbage row of a flight's parts, `<prefix>/0` to `<prefix>/<parts - 1>` (garbageKeys). */
+const garbageParts = (prefix: string, parts: number): string =>
+  `${prefix}/*${String(parts)}`;
+
+/** What a garbage row stands for in R2: its own key, or each part of a flight's (garbageParts). */
+function garbageKeys(row: string): string[] {
+  const flight = /^(.+)\/\*(\d+)$/.exec(row);
+  const prefix = flight?.[1];
+  return prefix === undefined
+    ? [row]
+    : Array.from(
+        { length: Number(flight?.[2]) },
+        (_, n) => `${prefix}/${String(n)}`,
+      );
 }
 
 /**
@@ -645,7 +661,7 @@ function selectExpiredReceives(
 }
 
 /**
- * Record `uploadId` as receive `id`'s upload (push-via-r2.md), so its expiry aborts it: false when
+ * Record `uploadId` as receive `id`'s upload, so its expiry aborts it: false when
  * the receive is gone or past `now`, or already has one, and the caller aborts it instead.
  */
 function setReceiveUpload(
@@ -1270,10 +1286,18 @@ function replaceLive(
   now: number,
   clear = true,
 ): void {
-  sql.exec("DELETE FROM pack_live");
+  // Only what changed is written: most packs a scan counts are as the last one found them. `at` is
+  // then when a pack's row was last changed.
+  sql.exec(
+    "DELETE FROM pack_live WHERE key NOT IN (SELECT value FROM json_each(?))",
+    JSON.stringify(scanned.map((p) => p.key)),
+  );
   for (const p of scanned) {
     sql.exec(
-      "INSERT INTO pack_live (key, bytes, live, hidden, unreachable, duplicates, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO pack_live (key, bytes, live, hidden, unreachable, duplicates, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (key) DO UPDATE SET bytes = excluded.bytes, live = excluded.live, hidden = excluded.hidden, " +
+        "unreachable = excluded.unreachable, duplicates = excluded.duplicates, at = excluded.at " +
+        "WHERE (bytes, live, hidden, unreachable, duplicates) IS NOT (excluded.bytes, excluded.live, excluded.hidden, excluded.unreachable, excluded.duplicates)",
       p.key,
       p.bytes,
       p.live,
@@ -1287,12 +1311,11 @@ function replaceLive(
     // no mark was set after the scan's roots were copied (`clear`): a scan from older roots can't
     // vouch for a pack a deletion or a move since marked.
     sql.exec(
-      "UPDATE packs SET duplicates = ?, stray = CASE WHEN ? AND ? = 0 AND (CASE WHEN hidden = 1 THEN ? - ? ELSE ? END) = 0 THEN NULL ELSE stray END WHERE key = ?",
+      "UPDATE packs SET duplicates = ?1, stray = CASE WHEN ?2 AND (CASE WHEN hidden = 1 THEN ?3 ELSE ?4 END) = 0 THEN NULL ELSE stray END " +
+        "WHERE key = ?5 AND (duplicates IS NOT ?1 OR (stray IS NOT NULL AND ?2 AND (CASE WHEN hidden = 1 THEN ?3 ELSE ?4 END) = 0))",
       p.duplicates,
-      clear ? 1 : 0,
-      p.unreachable,
-      p.live,
-      p.hidden ?? 0,
+      clear && p.unreachable === 0 ? 1 : 0,
+      p.live - (p.hidden ?? 0),
       p.hidden ?? 0,
       p.key,
     );
@@ -2103,6 +2126,7 @@ function selectNamed(sql: SqlStorage, keys: readonly string[]): Set<string> {
       .exec<{ key: string }>(
         `SELECT value AS key FROM json_each(?) WHERE value IN (SELECT key FROM packs)
            OR value IN (SELECT key FROM pack_garbage)
+           OR EXISTS (SELECT 1 FROM pack_garbage WHERE key > value || '/*' AND key < value || '/+')
            OR value IN (SELECT pack_key FROM receives)
            OR value IN (SELECT output_key FROM pack_jobs WHERE state IN ('running', 'reported') AND output_key IS NOT NULL)
            OR value IN (SELECT key FROM pack_covers WHERE state IN ('running', 'reported', 'ready'))`,
@@ -2374,6 +2398,8 @@ export {
   selectRepacked,
   selectRewritten,
   addRewritten,
+  garbageKeys,
+  garbageParts,
   selectCollectable,
   selectCollectAt,
   keepNoRewritten,

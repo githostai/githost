@@ -1,5 +1,5 @@
-// REST v3's HTTP (program design/api.md, "GitHub's shapes, pagination and headers live only in
-// api"): a page request read from `?cursor=&per_page=`, a page answered with GitHub's Link header,
+// REST v3's HTTP (GitHub's shapes, pagination and headers live only in
+// api): a page request read from `?cursor=&per_page=`, a page answered with GitHub's Link header,
 // a repository's ETag and If-None-Match, a renamed repository's 301. @githost/rest answers values
 // and opaque cursors; only this module turns them into URLs and headers.
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";

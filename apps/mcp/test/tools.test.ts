@@ -1,4 +1,4 @@
-// The tool table (design/mcp.md, "Tools"): every tool declares a purpose and a bound of at most MAX_TOOL_BOUND,
+// The tool table: every tool declares a purpose and a bound of at most MAX_TOOL_BOUND,
 // a call makes at most its bound in client calls (counted by the fakes), tools/list lists only the
 // registered tools a caller's kind sees, and each registered tool against fakes of its clients:
 // what it sends, with which claims, and what it answers.
@@ -6982,6 +6982,44 @@ describe("archived refs", () => {
         ["DELETE", "/refs/kept/7?name=" + encodeURIComponent(name)],
       ]);
       expect(at(r.body, "result", "isError") === true).toBe(refused);
+    }
+  });
+
+  it("takes a wiki, owner/name.wiki, as it takes a repository: the wiki's own object is asked", async () => {
+    const name = "refs/archive/heads/scratch/20261216T200000Z-7";
+    const calls = [
+      ["archived_refs", {}, "GET /refs/kept?limit=30"],
+      [
+        "remove_archived",
+        { archive: name },
+        "DELETE /refs/kept/7?name=" + encodeURIComponent(name),
+      ],
+    ] as const;
+    for (const [tool, args, asked] of calls) {
+      const w = fakeWorld({
+        repos: [{ id: 503, owner_id: 101, name: "kiosk.wiki" }],
+        repo: (s) =>
+          s.method === "DELETE"
+            ? {
+                status: 202,
+                body: { removed: 1 } satisfies Refs.KeptRemoved,
+              }
+            : {
+                status: 200,
+                body: {
+                  items: [kept(7)],
+                  next: null,
+                } satisfies Repo.Page<Refs.KeptVal>,
+              },
+      });
+      const r = await callTool(w, w.accounts.agent.token, tool, {
+        repo: "mona/kiosk.wiki",
+        ...args,
+      });
+      expect(at(r.body, "result", "isError") === true).toBe(false);
+      expect(repoWork(w).map((s) => [s.name, s.method + " " + s.path])).toEqual(
+        [["r503", asked]],
+      );
     }
   });
 

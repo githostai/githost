@@ -74,6 +74,9 @@ type ClaudeSpend =
  */
 interface ClaudeCall {
   readonly call: string;
+  /** The model and effort the message asks for, as the engine read its body; null: it named none. */
+  readonly model?: string | null | undefined;
+  readonly effort?: string | null | undefined;
 }
 
 export type {

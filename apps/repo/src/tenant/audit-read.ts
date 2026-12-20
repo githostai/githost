@@ -2,7 +2,7 @@
 // the copies the objects it owns sent it (a repository's making, rules and bypasses, an account's
 // tokens and agents; audit-copies.ts). Who reads it: the person whose Tenant it is, an org's owners,
 // and a site administrator (api's S(api, admin)); nobody else, since it names everyone's access
-// (program projects/platform/notebooks/audit-seen.md).
+// (githost's wiki, How-the-audit-log-works).
 //
 // Each entry comes with the names it needs, so no reader shows a number where GitHub shows a name:
 // the names audit_names kept as they were then, and for what it never heard a name for (an agent,

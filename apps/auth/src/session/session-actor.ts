@@ -131,7 +131,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/stop": {
     kind: "must-not-be-lost",
-    why: "Queued with the revoke or retire: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
+    why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
     cost: 1,
   },
   "session/waited": {

@@ -1,4 +1,4 @@
-//! Path grants (program project/platform issues/path-grants.md): for a writer whose grant names the
+//! Path grants: for a writer whose grant names the
 //! folders and files it may change, the paths each pushed branch or tag *introduces* that lie outside
 //! them, computed inside the receive-pack call the gateway makes anyway, so a push gains no request.
 //! The gateway sends the scopes (`x-githost-paths`) only for a path-limited writer; everyone else's
