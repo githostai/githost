@@ -11273,6 +11273,20 @@ jobs:
             text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
           },
         });
+      // One the second closes, saying how.
+      const lamp = await api<{ number: number }>("POST", `${A}/issues`, {
+        ...ada$,
+        body: { title: "The lamp goes out" },
+      });
+      const asSecond = { auth: `Bearer ${second.token}` };
+      await api("POST", `${A}/issues/${String(lamp.number)}/comments`, {
+        ...asSecond,
+        body: { body: "It stays lit **all night** now." },
+      });
+      await api("PATCH", `${A}/issues/${String(lamp.number)}`, {
+        ...asSecond,
+        body: { state: "closed" },
+      });
       const page = `${R}/agents`;
       const member = await b.get(page);
       expect(member.status === 200, `member: ${member.status}`);
@@ -11285,6 +11299,11 @@ jobs:
         member.html.includes("Done today") &&
           member.html.includes("Keep watch"),
         "what an agent got merged isn't on it",
+      );
+      expect(
+        member.html.includes("The lamp goes out") &&
+          member.html.includes("It stays lit all night now."),
+        "what an agent closed isn't on it in its own words",
       );
       const stranger = await browser().get(page);
       expect(stranger.status === 200, `stranger: ${stranger.status}`);
