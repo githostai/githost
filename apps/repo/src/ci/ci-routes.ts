@@ -37,6 +37,12 @@ const RUNS_PAGE_ROWS = {
   each: { read: 4, written: 0, most: MAX_SKIP + 100 },
 };
 
+/**
+ * The most check runs one commit has: what the largest push makes, 100 workflow files of 256 jobs,
+ * and the 1,000 that can be made by hand (ci-ops.ts).
+ */
+const COMMIT_CHECKS = 100 * 256 + 1000;
+
 /** Every job of the attempt is looked at (at most 256), and the mark is taken. */
 const LOGS_CLAIM_ROWS = {
   read: 10,
@@ -462,9 +468,14 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's annotations (checks:read), those of its newest check run per name, only one file's with `path`: Ci.CommitAnnotations, at most 500, by path and line, each with its check run's name, kind, run and conclusion; `total` what those check runs store (every path) and `dropped` what they counted past their cap.",
-    // Each annotation (at most 500, or with `path` every one the commit has), and each of the commit's
-    // newest check runs, for the totals. They are one commit's, never its history's.
-    rows: { read: 10, written: 0, each: { read: 4, written: 0, most: 5500 } },
+    // Each annotation (at most 500, or with `path` every one the commit has, at most 1,000 a check
+    // run), and each of the commit's newest check runs, for the totals. They are one commit's, never
+    // its history's.
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 4, written: 0, most: COMMIT_CHECKS * 1001 },
+    },
   },
   {
     aspect: "ci",
@@ -535,7 +546,11 @@ const CI_ROUTES: readonly Route[] = [
       "A commit's checks rolled up (checks:read, Ci.Rollup): counts by status and conclusion over its newest check run per name, and by state over its newest status per context, with a page of `limit` (at most 100) from `cursor`: check runs by name, then statuses by context. `next` is c:<name> or s:<context>; 400 for a cursor that isn't one.",
     // Each of the commit's newest check runs and statuses: all counted by how they stand, those shown
     // with their runs.
-    rows: { read: 10, written: 0, each: { read: 6, written: 0, most: 5000 } },
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 6, written: 0, most: COMMIT_CHECKS + 1000 },
+    },
   },
   {
     aspect: "ci",

@@ -4393,14 +4393,16 @@ void describe("server rendering", () => {
       /Expires<\/dt>[\s\S]{0,300}?<time[^>]*>in\u00a06\u00a0days<\/time>/,
     );
     assert.match(mine, /generate its replacement first/);
+    // An agent's say who made each, since whoever did may hold it still; her own don't.
     assert.match(
       await (await get("/settings/tokens?for=ada/builder-1")).text(),
-      /deploy/,
+      /deploy[\s\S]*?Made by<\/dt><dd[^>]*>ada<\/dd>/,
     );
+    assert.doesNotMatch(mine, /Made by/);
     // The org's agent: ada owns the org, so auth lets her manage its tokens.
     assert.match(
       await (await get("/settings/tokens?for=acceptance/scout")).text(),
-      /scout-ci/,
+      /scout-ci[\s\S]*?Made by<\/dt><dd[^>]*>an account that(?:'|&#39;)s gone<\/dd>/,
     );
     // An agent nobody has: the page isn't found.
     assert.equal(
@@ -5165,8 +5167,13 @@ void describe("server rendering", () => {
     );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
-    ).json()) as { state: string; events: { repo: string }[] };
+    ).json()) as {
+      state: string;
+      resting: boolean;
+      events: { repo: string }[];
+    };
     assert.equal(tick.state, "running");
+    assert.equal(tick.resting, false);
     // Its acts from its home, kept where the viewer still reads them: atlas's.
     assert.ok(tick.events.length > 0);
     assert.ok(tick.events.every((e) => e.repo === "acceptance/atlas"));

@@ -78,7 +78,7 @@ jobs:
           echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
       - name: Walls
         if: "!cancelled()"
-        run: cargo test --locked -p githostd --test walls -- --ignored --nocapture
+        run: cargo test --locked -p githostd --test walls -- --ignored --nocapture --test-threads=1
       - name: Tests
         if: "!cancelled()"
         run: cargo test --locked -p githostd

@@ -6,7 +6,6 @@
 import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
-import Label from "../../../../components/Label.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { viewerCan } from "../../../../lib/can";
@@ -45,7 +44,7 @@ const note = flash(Astro.url);
       <h2 id="scanning-h">Secret scanning</h2>
       <div class="set-sheet">
         <dl class="facts set-body">
-          <dt>Status</dt><dd><Label>Enabled</Label> <span class="muted">always: a githost token found in anything written here is revoked</span></dd>
+          <dt>Status</dt><dd>Always on. A githost token found in anything written here is revoked.</dd>
         </dl>
       </div>
     </section>
