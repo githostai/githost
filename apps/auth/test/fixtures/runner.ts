@@ -374,8 +374,9 @@ const placeSet = {
   answer: {
     chosen: { place: "computer", runner: "r1" },
     holds: { place: "computer", runner: "r1" },
+    next: { place: "computer", runner: "r1" },
   },
-  match: ["chosen", "holds"],
+  match: ["chosen", "holds", "next"],
 } satisfies Fixture<Place.Choice, Place.View>;
 
 const placeNotOwned = {

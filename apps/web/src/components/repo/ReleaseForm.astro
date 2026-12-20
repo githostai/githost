@@ -12,7 +12,7 @@
  */
 import Flash from "../Flash.astro";
 import type { OpenedRelease, ReleaseFields, ReleaseFile } from "../../lib/repo/release-writes";
-import { size } from "../../lib/file-chooser";
+import { bytes } from "../../lib/format";
 import Icon from "../Icon.astro";
 import FileChooser from "./FileChooser.astro";
 import PreviewedText from "./PreviewedText.astro";
@@ -98,14 +98,14 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
             <li data-name={f.name}>
               <Icon name={f.uploading ? "clock" : "file"} />
               <span class="rel-file">{f.name}</span>
-              <span class="rel-size">{f.uploading ? `Uploading · ${size(f.bytes)}` : size(f.bytes)}</span>
+              <span class="rel-size">{f.uploading ? `Uploading · ${bytes(f.bytes)}` : bytes(f.bytes)}</span>
               <label class="rel-off"><input type="checkbox" name="remove" value={f.id} checked={removing.includes(f.id)} /> Remove<span class="sr-only"> {f.name}</span></label>
             </li>
           ))}
         </ul>
       )}
     </div>
-    <div class="rel-choose"><FileChooser id="rel-add" drag="Drag files here to attach them">Up to 2 GiB a file. They go up when you save.</FileChooser></div>
+    <div class="rel-choose"><FileChooser id="rel-add" drag="Drag files here to attach them">Up to 2 GB a file. They go up when you save.</FileChooser></div>
     <p class="hint rel-noscript">Attaching files takes JavaScript. Without it, use <code>gh release upload</code>.</p>
   </section>
   <fieldset class="rel-kind">

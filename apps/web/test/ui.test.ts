@@ -100,8 +100,8 @@ function findChrome() {
   return candidates.find((p) => p !== undefined && existsSync(p));
 }
 
-/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3). */
-const SUBREQUESTS_NOTIFICATIONS = "13";
+/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3), and which of the asks' repositories are archived. */
+const SUBREQUESTS_NOTIFICATIONS = "14";
 
 // Pages as ada sees them, signed in; "signed out" pages as a stranger does (/signin's form is
 // only shown signed out: signed in, it says who you are); "joining" ones as someone new does,
@@ -311,6 +311,7 @@ const SIGN_IN: Service.SignInInfo = {
   join: "invite",
   providers: [],
   claimOpen: false,
+  machines: false,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -751,7 +752,7 @@ void describe("server rendering", () => {
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses or what it spends\.[\s\S]*?>Stopped</,
     );
     // The confirm names the agents revoking it revokes too, and the way back.
     const confirm = await (
@@ -1233,32 +1234,27 @@ void describe("server rendering", () => {
       assert.match(page, /No public repositories/, path);
       assert.doesNotMatch(page, /diary/, path);
     }
-    // An agent: its public face, as GET /api/v3/users/acceptance/scout answers anyone (who it is),
-    // with nothing of whose it is, its work, sessions or budget.
+    // An agent: who it is, who answers for it by its login, and its words and work in a repository that
+    // answers anyone. Nothing else it has is there or hinted at, nor the repositories that refused.
     const agent = await get("/agents/acceptance/scout");
     assert.equal(agent.status, 200, "/agents/acceptance/scout");
     const agentPage = await agent.text();
+    const main = /<main[\s\S]*<\/main>/.exec(agentPage)?.[0] ?? "";
+    assert.match(main, /<h1[^>]*>[^<]*scout</i);
     assert.match(
-      agentPage,
-      /<h1 class="profile-login"[^>]*>[^<]*scout</,
-      "/agents/acceptance/scout",
+      main,
+      /The people at <a href="\/acceptance"[^>]*>acceptance<\/a> answer for what it does/,
     );
-    assert.match(agentPage, />Agent</, "/agents/acceptance/scout");
+    assert.match(main, /Reading the header row <strong>twice<\/strong>/);
     assert.match(
-      agentPage,
-      /Sign in<\/a> to see its activity/,
-      "/agents/acceptance/scout",
+      main,
+      /href="\/acceptance\/atlas\/pull\/8"[^>]*>Time the header row</,
     );
+    assert.doesNotMatch(main, /Initial parser/);
+    assert.match(main, />acceptance\/atlas<\/a>/);
     assert.doesNotMatch(
-      agentPage,
-      /Sessions|Budget/,
-      "/agents/acceptance/scout",
-    );
-    // Whose it is stays behind sign-in, as the API leaves agent_owner out for a stranger.
-    assert.doesNotMatch(
-      agentPage,
-      /class="profile-owner"/,
-      "/agents/acceptance/scout",
+      main,
+      /diary|legacy|\bada\b|Sessions|Budget|Goal|Spent|Sign in|private/i,
     );
     // No such login, and no such agent: the not-found page.
     for (const path of [
@@ -1575,12 +1571,27 @@ void describe("server rendering", () => {
     );
     assert.match(page, /Quoted fields with commas split in two\./);
     assert.match(page, /href="\/notifications\/44"/);
+    // A run waiting for approval says who has it, and its button opens the pull request.
+    assert.match(
+      page,
+      /has a run waiting for your approval on <a class="n-title"[^>]*href="\/notifications\/46"[^>]*>Stream large files/,
+    );
+    assert.match(
+      page,
+      /aria-label="Open #4: Stream large files"[^>]*>[\s\S]*?Open #4/,
+    );
+    // A review asked for in a repository since archived waits on no one: information, with no button.
+    assert.match(
+      page,
+      /<h2 id="g-info"[\s\S]*?Tidy the old notes[\s\S]*?Repository archived/,
+    );
+    assert.doesNotMatch(page, /aria-label="Review: Tidy the old notes"/);
     // An offer, not a backlog: no count beside Ready for you.
     assert.doesNotMatch(
       page,
       /<h2 id="g-ready"[^>]*>Ready for you<\/h2>\s*<span/,
     );
-    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), and what waits on them to merge (3).
+    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), what waits on them to merge (3), and which repositories asking something are archived.
     assert.equal(
       res.headers.get("x-githost-web-subrequests"),
       SUBREQUESTS_NOTIFICATIONS,
@@ -2908,24 +2919,6 @@ void describe("server rendering", () => {
     assert.doesNotMatch(one, /<td class="num muted"[^>]*>66<\/td>/);
   });
 
-  void test("Activity's old address goes on to the same page, its query kept", async () => {
-    for (const [from, to] of [
-      [
-        "log?ref=refs%2Fheads%2Fmain&before=9",
-        "activity?ref=refs%2Fheads%2Fmain&before=9",
-      ],
-      ["log", "activity"],
-      ["log/removals/3", "activity/removals/3"],
-    ] as const) {
-      const res = await fetch(`${base}/acceptance/atlas/${from}`, {
-        redirect: "manual",
-        headers: { cookie: `githost_session=${SESSION}` },
-      });
-      assert.equal(res.status, 301);
-      assert.equal(res.headers.get("location"), `/acceptance/atlas/${to}`);
-    }
-  });
-
   void test("an administrator removes a kept tip for good from the ref log, once asked", async () => {
     const at = `${base}/acceptance/atlas/activity`;
     const cookie = `githost_session=${SESSION}`;
@@ -3158,7 +3151,11 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(page, /href="\/acceptance\/atlas\/pull\/3"[^>]*>#3/);
+    // The pull's state and number are one link.
+    assert.match(
+      page,
+      /href="\/acceptance\/atlas\/pull\/3"[^>]*>(?:(?!<\/a>)[\s\S])*#3/,
+    );
     // Deleted branches, from repo's kept tips: ada's old-idea, with its restore.
     const deleted = page.slice(page.indexOf("old-idea"));
     assert.ok(page.includes("old-idea"));

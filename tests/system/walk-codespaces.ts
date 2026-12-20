@@ -16,6 +16,7 @@ import { createInterface } from "node:readline";
 import { ghPath } from "../gh/fetch-gh.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import { keepModelSecret } from "./model-secret.ts";
 
 const PERSON = "rhea";
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
@@ -191,9 +192,9 @@ const fail = (why: string): void => {
 };
 try {
   const { token, session } = await claimFirstAdminSession(BASE, code, PERSON);
-  await rest("PUT", "/api/v3/user/claude-key", token, {
-    key: "sk-ant-stand-in-" + "w".repeat(40),
-  });
+  await keepModelSecret((method, path, body) =>
+    rest(method, "/api/v3" + path, token, body),
+  );
   const shop = `${PERSON}/shop`;
   const repo = await rest("POST", "/api/v3/user/repos", token, {
     name: "shop",

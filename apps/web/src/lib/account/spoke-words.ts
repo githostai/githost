@@ -138,7 +138,7 @@ export function mentionOf(
     best = {
       login: r.login,
       at: r.said.at,
-      words: sentenceAt(words, m.index),
+      words: sentenceAt(words, m.index).replace(/\u00a0·$/, ""),
     };
   }
   return best;

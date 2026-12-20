@@ -46,6 +46,7 @@ const storedPolicies: Queue.Policies<StoredMessage> = {
     kind: "must-not-be-lost",
     why: "The payer's storage total is a sum of these settles: a lost one under- or over-counts the payer until the repository changes again. Queued so writes coalesce into one call, and ordered after the transaction that counted them.",
     cost: 1,
+    rows: { read: 20, written: 7 },
   },
 };
 

@@ -149,6 +149,11 @@ function getRunsOn(access: Account.ContextAccess): Response {
   return AccountOps.json(SessionOps.runsOn(access));
 }
 
+/** GET /session/ran. */
+function getRan(access: Account.ContextAccess): Response {
+  return AccountOps.json(SessionOps.lastRan(access));
+}
+
 /** PUT /session/role. */
 async function putRole(
   access: Account.ContextAccess,
@@ -224,6 +229,27 @@ async function getToken(
 /** GET /session/ends. */
 async function getEnds(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await SessionOps.endsOf(access));
+}
+
+/** POST /session/limited, {endsAt}. */
+async function postLimited(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const endsAt: unknown = Reflect.get(Object(body), "endsAt");
+  if (
+    typeof endsAt !== "number" ||
+    !Number.isSafeInteger(endsAt) ||
+    endsAt <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "endsAt: when the container stops, in ms",
+    });
+  await SessionOps.machineLimited(access, endsAt, Date.now());
+  return new Response(null, { status: 204 });
 }
 
 /** GET /session/start-of. */
@@ -392,8 +418,10 @@ export {
   getReach,
   getSession,
   getEnds,
+  postLimited,
   getModel,
   getRunsOn,
+  getRan,
   getStartOf,
   putModel,
   getToken,

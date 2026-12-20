@@ -72,6 +72,7 @@ export const noSignInInfo: Service.SignInInfo = {
   join: "invite",
   providers: [],
   claimOpen: false,
+  machines: false,
   plans: null,
   billing: false,
 };

@@ -14,7 +14,6 @@ export interface ListedRow {
   readonly public: number;
   readonly closed: number;
   readonly template: number;
-  readonly folder: string | null;
   readonly short_description: string | null;
   readonly readme: string | null;
   readonly items: number;

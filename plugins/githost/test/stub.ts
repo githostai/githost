@@ -99,10 +99,16 @@ export async function startStub(
     const pairs = lines
       .map((s): [string, string] => [s.line.thread, s.now])
       .sort((a, b) => (a[0] < b[0] ? -1 : 1));
-    const id = createHash("sha256")
-      .update(JSON.stringify(pairs))
-      .digest("hex")
-      .slice(0, 16);
+    // Like githost's: the id names its lines, 12 hex digits each, sorted.
+    const id = pairs
+      .map(([thread, now]) =>
+        createHash("sha256")
+          .update(`${thread}\t${now}`)
+          .digest("hex")
+          .slice(0, 12),
+      )
+      .sort()
+      .join("");
     for (const s of lines) {
       s.leaseUntil = t + leaseMs;
     }
@@ -467,7 +473,11 @@ export function bareHost(): Host {
     session: { ...NO_TRANSCRIPT, messages: async () => [] },
     env: { get: async () => undefined },
     clock: { every: () => undefined, sleep: async () => undefined },
-    ui: { log: () => undefined, status: () => undefined },
+    ui: {
+      log: () => undefined,
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
+    },
     store: {
       get: async () => undefined,
       set: async () => undefined,

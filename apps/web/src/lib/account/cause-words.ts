@@ -30,15 +30,16 @@ export function causeWords(cause: string): string {
  * null where it's working, waiting for its usage limit, or stopped, renewed or retired by someone.
  */
 export function momentWords(
-  now: Pick<Tenant.Status.AgentNow, "moment" | "why"> | null,
+  now: Pick<
+    Tenant.Status.AgentNow,
+    "moment" | "why" | "until" | "detail"
+  > | null,
 ): string | null {
+  // Read from its own words, as its page reads them: no Claude secret isn't Claude refusing it.
   if (now?.moment === "failed")
-    return causeWords(
-      now.why === "start"
-        ? "start-failed"
-        : now.why === "wake-refused"
-          ? "wake-refused"
-          : "turn-refused",
+    return (
+      Ending.momentEnding({ ...now, by: null })?.why ??
+      causeWords("turn-refused")
     );
   if (now?.moment === "ended" && now.why === "runner-lost")
     return causeWords("machine-lost");

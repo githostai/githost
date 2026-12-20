@@ -72,7 +72,7 @@ const description = belowShort !== null ? `The agents ${belowShort} started, and
     {page === null ? (
       <p class="tr-note">Only those who answer for {owner.login}'s agents see how they started one another.</p>
     ) : page.agents.length === 0 && at.after === null ? (
-      <Blankslate icon="cpu" title={under !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
+      <Blankslate icon="cpu" title={belowShort !== null ? `${belowShort} hasn't started any agents` : under !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
         When an agent starts another for part of its work, it shows here under the one that started it.
       </Blankslate>
     ) : page.agents.length === 0 ? (

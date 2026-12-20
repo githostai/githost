@@ -26,7 +26,7 @@ import { readRows, summarize, table, traceNow } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const FAKE = join(ROOT, "crates/githostd/tests/fake-claude.ts");
-const GITHOSTD = join(ROOT, "target/debug/githostd");
+const GITHOSTD = join(ROOT, "target/debug/githost-runner");
 const PERSON = "rhea";
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const idp = await claimIdp(BASE, [PERSON]);

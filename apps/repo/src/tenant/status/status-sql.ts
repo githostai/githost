@@ -2,35 +2,11 @@
 // removed, which empties their words.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/status/0001-status.sql";
-import migration0002 from "../../../migrations/status/0002-removed.sql";
-import migration0003 from "../../../migrations/status/0003-assuming.sql";
-import migration0004 from "../../../migrations/status/0004-answered.sql";
-import migration0005 from "../../../migrations/status/0005-no-answered.sql";
-import migration0006 from "../../../migrations/status/0006-assuming-in-words.sql";
-import migration0007 from "../../../migrations/status/0007-user-status.sql";
-import copiesMigration0001 from "../../../migrations/status-copies/0001-copies.sql";
+import migration0007 from "../../../migrations/status/0007-tables.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
-  { aspect: "status", version: 1, name: "status", sql: migration0001 },
-  { aspect: "status", version: 2, name: "removed", sql: migration0002 },
-  { aspect: "status", version: 3, name: "assuming", sql: migration0003 },
-  { aspect: "status", version: 4, name: "answered", sql: migration0004 },
-  { aspect: "status", version: 5, name: "no-answered", sql: migration0005 },
-  {
-    aspect: "status",
-    version: 6,
-    name: "assuming-in-words",
-    sql: migration0006,
-  },
-  { aspect: "status", version: 7, name: "user-status", sql: migration0007 },
-  {
-    aspect: "status-copies",
-    version: 1,
-    name: "copies",
-    sql: copiesMigration0001,
-  },
+  { aspect: "status", version: 7, name: "tables", sql: migration0007 },
 ];
 
 type StatusRow = {
@@ -265,19 +241,6 @@ function removeStatus(
   );
 }
 
-/** One's words and the issue they name first, as links in them now read; a removed one's stay empty. */
-function linkStatus(sql: SqlStorage, id: number, def: Status.Def): void {
-  const { text, issue } = def;
-  sql.exec(
-    "UPDATE status SET text = CASE WHEN removed_at IS NULL THEN ? ELSE text END, " +
-      "issue_number = ?, issue_path = ? WHERE seq = ?",
-    text,
-    issue !== null && "number" in issue ? issue.number : null,
-    issue !== null && "path" in issue ? issue.path : null,
-    id,
-  );
-}
-
 /** Statuses newest first, older than `before`: each `of` reads one index range. */
 function listStatuses(
   sql: SqlStorage,
@@ -419,7 +382,6 @@ export {
   insertStatus as insert,
   listStatuses as list,
   listStatusesOf as listOf,
-  linkStatus as link,
   removeStatus as remove,
   selectCopies,
   selectLatest,

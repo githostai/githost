@@ -3,51 +3,30 @@
 // (migrations/fork-pull-heads). Every read is one row, or one keyset page of
 // forks_created.
 import { pastCounting } from "@githost/lib/page-skip";
-import type {
-  DurableObjectStorage,
-  SqlStorage,
-} from "@cloudflare/workers-types";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/forks/0001-forks.sql";
-import migration0002 from "../../migrations/forks/0002-outgoing.sql";
-import migration0003 from "../../migrations/forks/0003-held.sql";
-import migration0004 from "../../migrations/forks/0004-made-by.sql";
-import migration0005 from "../../migrations/forks/0005-reserved.sql";
-import migration0006 from "../../migrations/forks/0006-head-told.sql";
-import migration0008 from "../../migrations/forks/0008-count.sql";
+import migration0008 from "../../migrations/forks/0008-tables.sql";
 import migration0009 from "../../migrations/forks/0009-recount.sql";
 import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
+import pullHeads0002 from "../../migrations/fork-pull-heads/0002-roots-log.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Forks from "./forks.ts";
 
-/**
- * forks.made_by (4), added where a Repo's forks table doesn't have it, so every Repo's table has the same
- * shape. ALTER TABLE has no IF NOT EXISTS: the table's columns are read first.
- */
-function madeByColumn(storage: DurableObjectStorage): void {
-  const has =
-    storage.sql
-      .exec("SELECT 1 FROM pragma_table_info('forks') WHERE name = 'made_by'")
-      .toArray().length > 0;
-  if (!has) storage.sql.exec("ALTER TABLE forks ADD COLUMN made_by INTEGER");
-}
-
 const forksMigrations: readonly Migration[] = [
-  { aspect: "forks", version: 1, name: "forks", sql: migration0001 },
-  { aspect: "forks", version: 2, name: "outgoing", sql: migration0002 },
-  { aspect: "forks", version: 3, name: "held", sql: migration0003 },
-  { aspect: "forks", version: 4, name: "made-by", sql: migration0004 },
-  { aspect: "forks", version: 5, name: "reserved", sql: migration0005 },
-  { aspect: "forks", version: 6, name: "head-told", sql: migration0006 },
-  { aspect: "forks", version: 7, name: "made-by-column", run: madeByColumn },
-  { aspect: "forks", version: 8, name: "count", sql: migration0008 },
+  { aspect: "forks", version: 8, name: "tables", sql: migration0008 },
   { aspect: "forks", version: 9, name: "recount", sql: migration0009 },
   {
     aspect: "fork-pull-heads",
     version: 1,
     name: "fork-pull-heads",
     sql: pullHeads0001,
+  },
+  {
+    aspect: "fork-pull-heads",
+    version: 2,
+    name: "roots-log",
+    sql: pullHeads0002,
   },
 ];
 

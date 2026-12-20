@@ -64,5 +64,9 @@ void test("what stopped several agents is said of them all", () => {
     causeOfMany("credential"),
     "their machine isn't signed in to Claude",
   );
+  assert.equal(
+    causeOfMany("no-key"),
+    "there's no Claude secret for them to use",
+  );
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
 });

@@ -41,7 +41,6 @@ import * as ProtectionSql from "../../src/protection/protection-sql.ts";
 import * as RefsSql from "../../src/refs/refs-sql.ts";
 import * as ReplicationSql from "../../src/replication/replication-sql.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
-import * as WikiSql from "../../src/wiki/wiki-sql.ts";
 import * as DefaultChecksSql from "../../src/default-checks/default-checks-sql.ts";
 import * as OverlapsSql from "../../src/overlaps/overlaps-sql.ts";
 import * as SubscriptionsSql from "../../src/subscriptions/subscriptions-sql.ts";
@@ -135,7 +134,6 @@ const ports: Repo.Ports = {
     owns: async () => false,
     issueTypes: async () => [],
     deliver: () => Promise.reject(new Error("collab ops never deliver")),
-    linkStatuses: async () => [],
     removeStatus: () => Promise.resolve(),
     audit: () => Promise.resolve(),
     unlist: () => Promise.reject(new Error("collab ops never unlist")),
@@ -178,6 +176,7 @@ async function withCollab<T>(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
       applyAspectMigrations(state.storage, [
+        ...PacksSql.rootsLogMigrations,
         ...QueueSql.migrations,
         ...AuditSql.migrations,
         // As RepoDomain orders them: later aspects' migrations read it.
@@ -190,7 +189,6 @@ async function withCollab<T>(
         ...StoredSql.migrations,
         ...RefsSql.migrations,
         ...RepoSql.migrations,
-        ...WikiSql.migrations,
         ...ReplicationSql.migrations,
         ...CiSql.migrations,
         ...MergeSql.migrations,

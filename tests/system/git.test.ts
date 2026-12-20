@@ -18,6 +18,7 @@ import {
   describeCount,
   summarizeCount,
 } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const TOKEN = "t";
@@ -371,6 +372,13 @@ void describe("git on serve:system", () => {
     strictEqual((await git(dir, "rev-parse", "origin/from-older")).trim(), tip);
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("kept every invocation within its route's subrequest bound", async (t) => {
     const count = await countSubrequests(base);
     for (const line of summarizeCount(count)) t.diagnostic(line);

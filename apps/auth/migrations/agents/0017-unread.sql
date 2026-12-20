@@ -1,9 +1,0 @@
--- Columns nothing reads or writes.
-ALTER TABLE OwnedAgent DROP COLUMN stoppedRank;
-ALTER TABLE OwnedAgent DROP COLUMN usageOutput;
-ALTER TABLE OwnedAgent DROP COLUMN usageUncached;
-ALTER TABLE OwnedAgent DROP COLUMN usageCached;
-ALTER TABLE OwnedAgent DROP COLUMN budgetAllotted;
-ALTER TABLE OwnedAgent DROP COLUMN budgetUnpriced;
-ALTER TABLE OwnedAgent DROP COLUMN budgetExhaustedAt;
-ALTER TABLE OwnedAgent DROP COLUMN retoldAt;
