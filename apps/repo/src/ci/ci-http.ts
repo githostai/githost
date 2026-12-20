@@ -896,6 +896,7 @@ async function routeCi(
         limit,
         skipParam(url),
       );
+      countItems(limit);
       const page: Ci.CheckAnnotations = {
         ...pageOf(items, limit, (a) => String(a.annotationId)),
         headOid: check.headOid,
@@ -941,6 +942,8 @@ async function routeCi(
           cursor === null ? null : stateCursor(cursor),
           limit,
         );
+        const total = CiSql.countChecksAt(sql, oid);
+        countItems(total);
         return json({
           ...pageOf(
             items,
@@ -948,7 +951,7 @@ async function routeCi(
             (c) =>
               String(CiSql.checkRank(c.status, c.conclusion)) + ":" + c.name,
           ),
-          total: CiSql.countChecksAt(sql, oid),
+          total,
         });
       }
       const items = CiSql.selectChecksAt(
@@ -960,9 +963,11 @@ async function routeCi(
         skipParam(url),
       );
       // The commit's count with the page, as GitHub's `total_count` answers it.
+      const total = CiSql.countChecksAt(sql, oid);
+      countItems(total);
       return json({
         ...pageOf(items, limit, (c) => c.name),
-        total: CiSql.countChecksAt(sql, oid),
+        total,
       });
     }
     case "GET /ci/states": {
@@ -1002,15 +1007,15 @@ async function routeCi(
       await allows(access, "checks:read");
       const oid = CiOps.oidOf(Parse.param(params, "oid"), "sha");
       const limit = Parse.queryLimit(url, MAX_PAGE);
-      return json(
-        CiSql.selectRollup(
-          sql,
-          repoId,
-          oid,
-          rollupCursorOf(url.searchParams.get("cursor")),
-          limit,
-        ),
+      const rollup = CiSql.selectRollup(
+        sql,
+        repoId,
+        oid,
+        rollupCursorOf(url.searchParams.get("cursor")),
+        limit,
       );
+      countItems(rollup.checkRunsTotal + rollup.statusesTotal);
+      return json(rollup);
     }
     case "GET /ci/commits/:oid/status": {
       await allows(access, "checks:read");

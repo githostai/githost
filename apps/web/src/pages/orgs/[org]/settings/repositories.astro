@@ -42,12 +42,12 @@ const settling = Astro.url.searchParams.get("settling") === "1";
     {purged !== null && <Flash variant="success" title="Deleted for good." focus>{purged} is gone. Its storage no longer counts, and its name is free within moments.</Flash>}
     {settling && <Flash variant="attention" focus>It's still being deleted. Try again in a minute.</Flash>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <DeletedRepos owner={o.login} rows={rows} here={here} confirming={confirming} />
+    <DeletedRepos titled owner={o.login} rows={rows} here={here} confirming={confirming} />
     <Pagination label="Pages of deleted repositories" previous={links.previous} following={links.next} />
   </div>
 </SettingsLayout>
 <style>
-  .dr-head { display: flex; flex-direction: column; gap: var(--space-1); padding-inline: var(--head-inset); }
+  .dr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
   .dr-back a { color: var(--fg-muted); text-decoration: none; }
   .dr-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   .dr-h { margin: 0; font-size: var(--text-lg); }

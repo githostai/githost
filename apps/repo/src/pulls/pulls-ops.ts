@@ -273,7 +273,8 @@ function turnAt(
  * waiting-on: so a change sends the entry again, as it stands now (a comment that hands the turn
  * to the author moves the review out of the front page's Open questions). Everyone asked to review
  * hears whether it's the author's move when that changes, and one just `asked` while it is, so what's
- * ready for them follows (NotifyRecord.recordTurn).
+ * ready for them follows (NotifyRecord.recordTurn). So do those whose review the author's answer hands
+ * back to them (selectAnswerable), though not when it passes to whoever merges it.
  */
 function refreshWaiting(
   access: Repo.ContextAccess,
@@ -290,14 +291,30 @@ function refreshWaiting(
   const onAuthor = next.kind === "author";
   const turned =
     onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
-  const told = turned
-    ? PullsSql.selectReviewers(context.sql, number).accounts
-    : onAuthor
-      ? asked
-      : [];
-  if (told.length > 0)
+  const told = new Set(
+    turned
+      ? PullsSql.selectReviewers(context.sql, number).accounts
+      : onAuthor
+        ? asked
+        : [],
+  );
+  if (turned && (onAuthor || next.kind === "reviewers"))
+    for (const id of PullsSql.selectAnswerable(
+      context.sql,
+      number,
+      mustIssueRow(access, number).authorId,
+    ))
+      told.add(id);
+  if (told.size > 0)
     ReplicationOps.batched(context, now, (outbox) => {
-      NotifyRecord.recordTurn(context, number, told, onAuthor, outbox, now);
+      NotifyRecord.recordTurn(
+        context,
+        number,
+        [...told],
+        onAuthor,
+        outbox,
+        now,
+      );
     });
   if (JSON.stringify(next) === row.waitingOn) return false;
   PullsSql.update(context.sql, { number, waitingOn: next });

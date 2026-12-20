@@ -4,9 +4,11 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
+import { countItems } from "@githost/lib/row-meter-part";
 import migration0029 from "../../migrations/ci/0029-tables.sql";
 import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
-import migration0031 from "../../migrations/ci/0031-statuses-by-commit.sql";
+import migration0031 from "../../migrations/ci/0031-org-variables.sql";
+import migration0032 from "../../migrations/ci/0032-statuses-by-commit.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -15,7 +17,8 @@ import type * as Plans from "./ci-plans.ts";
 const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
   { aspect: "ci", version: 30, name: "delete-runs", sql: migration0030 },
-  { aspect: "ci", version: 31, name: "statuses-by-commit", sql: migration0031 },
+  { aspect: "ci", version: 31, name: "org-variables", sql: migration0031 },
+  { aspect: "ci", version: 32, name: "statuses-by-commit", sql: migration0032 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -1481,15 +1484,18 @@ function selectCommitAnnotations(
       MAX_FOR_SHA,
     )
     .toArray();
-  const { total, dropped } = sql
-    .exec<{ total: number; dropped: number }>(
-      "SELECT COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
+  const { total, dropped, checks } = sql
+    .exec<{ total: number; dropped: number; checks: number }>(
+      "SELECT COUNT(*) AS checks, COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
         "FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id WHERE l.head_oid = ? AND " +
         ANNOTATIONS_KEPT,
       oid,
       kept,
     )
     .one();
+  // One file's are found among all the commit has: no index leads by path, which every annotation
+  // written would pay for.
+  countItems((path === undefined ? rows.length : total) + checks);
   const items = rows
     .map(
       ({ checkName, kind, runId, conclusion, ...a }): Ci.CommitAnnotation => ({

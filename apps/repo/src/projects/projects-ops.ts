@@ -1053,14 +1053,15 @@ function iterationOf(
   const iterations =
     given.iterations.length > 0
       ? given.iterations.map((it) => {
-          if (!Number.isSafeInteger(it.duration) || it.duration < 1)
-            invalid("an iteration's duration must be a number of days");
-          const kept = it.id !== null && had(it.id) ? it.id : undefined;
           // As the field's own: an iteration active today then started within the last 98 days,
           // which is how the kept window finds every active one (projects-sql.ts keptIterationsOf).
-          // One stored before the cap keeps its length, so a field holding one can still be saved.
-          if (it.duration > 98 && kept === undefined)
-            invalid("an iteration's duration must be at most 98 days");
+          if (
+            !Number.isSafeInteger(it.duration) ||
+            it.duration < 1 ||
+            it.duration > 98
+          )
+            invalid("an iteration's duration must be 1 to 98 days");
+          const kept = it.id !== null && had(it.id) ? it.id : undefined;
           return {
             id: kept ?? newId(),
             title: checkName(it.title),
@@ -2686,9 +2687,9 @@ async function assigned(
         was,
         issue,
         {
-          parentTitle: was.parentTitle ?? null,
-          draft: was.draft ?? false,
-          linkedPulls: was.linkedPulls ?? [],
+          parentTitle: was.parentTitle,
+          draft: was.draft,
+          linkedPulls: was.linkedPulls,
           reviewers: [],
         },
         named,
@@ -4049,25 +4050,23 @@ async function burnup(
     since,
     Projects.MAX_STATE_ROWS,
   );
+  const full = states.length >= Projects.MAX_STATE_ROWS;
   // Days before the first item have nothing to draw, so a range that reads every change starts there.
+  // With more changes than it reads, that day is known only if each item's add was among them.
   const begins =
-    since > 0
+    since > 0 || (full && !ProjectsBurnup.addsRead(items, states))
       ? asked
       : Math.min(
           Math.max(asked, ProjectsBurnup.firstAdd(items, states, ctx.now)),
           to,
         );
   // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
-  const oldest =
-    states.length >= Projects.MAX_STATE_ROWS
-      ? (states[states.length - 1]?.at ?? null)
-      : null;
+  const oldest = full ? (states[states.length - 1]?.at ?? null) : null;
   const cut = oldest !== null && oldest > begins ? oldest : null;
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
   const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
-  const reading = ProjectsSql.itemStatesPending(ctx.sql);
   return {
     project,
     fields,
@@ -4077,8 +4076,7 @@ async function burnup(
       resolveChart(named, c),
     ),
     step: drawn.step,
-    points: reading || unknown ? [] : drawn.points,
-    reading,
+    points: unknown ? [] : drawn.points,
     from,
     to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),

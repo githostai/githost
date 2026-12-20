@@ -237,7 +237,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem) auto;
     align-items: center;
-    gap: var(--space-2) var(--space-3);
+    gap: var(--space-inline) var(--space-parts);
   }
   .rq-name {
     font-weight: var(--fw-medium);
@@ -246,17 +246,17 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   .rq-foot {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .rq-help { margin: 0; }
   .mq-toggle {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   .mq-on {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     align-items: baseline;
   }
   .mq-fields {
@@ -265,14 +265,14 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   .mq-fields input { max-width: 8rem; }
   /* Off, the settings would only be kept for later: they show once the queue is turned on. */
   .mq-form:has(#mq-on:not(:checked)) .mq-fields { display: none; }
   .rq-strict {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     align-items: baseline;
     font-size: var(--text-sm);
   }
@@ -281,7 +281,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   .rq-addline {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .rq-addline input { flex: 1 1 auto; min-width: 0; }
   @media (max-width: 40rem) {
