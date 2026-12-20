@@ -11,14 +11,15 @@
 import "./collab/Body.astro";
 import { repoParam, repoPath } from "../lib/format";
 interface Props {
-  /** On a line's comment, the lines a suggestion would replace. */
+  /** On a line's comment, the lines a suggestion would replace: encoded in the page, since they're
+   *  code, and code is only ever text there (an attribute keeps a `<` as it is). */
   original?: string | undefined;
 }
 const { original } = Astro.props;
 // The repository its page is of, which says what #12 means; on a page of none, it's the box alone.
 const at = Astro.params.repo === undefined ? undefined : `${repoPath(repoParam(Astro.params))}/preview`;
 ---
-<div class="md-box" data-md-box={at} data-original={original}>
+<div class="md-box" data-md-box={at} data-original={original === undefined ? undefined : encodeURIComponent(original)}>
   <div class="view-tabs md-tabs" role="group" aria-label="View" hidden>
     <button type="button" class="view-tab" data-md-view="write" aria-pressed="true">Write</button>
     <button type="button" class="view-tab" data-md-view="preview" aria-pressed="false">Preview</button>

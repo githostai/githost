@@ -70,8 +70,13 @@ const label = `${f.name} of “${r.title}”`;
   .pjm-one { display: inline-flex; align-items: center; gap: var(--space-pair); }
   /* Empty, it says nothing until it's reached, as the table's other empty cells do. */
   .pjm-none { color: transparent; }
-  :global(.pj-row:hover) .pjm-b, .pjm-b:is(:hover, :focus-visible) { border-color: var(--border-control); background: var(--bg-canvas); }
-  :global(.pj-row:hover) .pjm-none, .pjm-b:is(:hover, :focus-visible) .pjm-none { color: var(--fg-muted); }
+  .pjm-b:is(:hover, :focus-visible) { border-color: var(--border-control); background: var(--bg-canvas); }
+  .pjm-b:is(:hover, :focus-visible) .pjm-none { color: var(--fg-muted); }
+  /* Its row shows it only where a pointer really hovers (TableLayout says why). */
+  @media (hover: hover) {
+    :global(.pj-row:hover) .pjm-b { border-color: var(--border-control); background: var(--bg-canvas); }
+    :global(.pj-row:hover) .pjm-none { color: var(--fg-muted); }
+  }
   .pjm-list { min-width: 12rem; max-height: min(24rem, 70vh); overflow-y: auto; }
   .pjm-o { display: flex; align-items: center; gap: var(--space-inline); min-height: 32px; padding: var(--space-pair) var(--space-parts); font-weight: var(--fw-normal); cursor: pointer; }
   .pjm-o:is(:hover, :focus-within) { background: var(--bg-hover); }

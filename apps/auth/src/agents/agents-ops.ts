@@ -7,6 +7,7 @@ import {
   MAX_CLAIMS_CHAIN,
   MAX_GRANT_PATHS,
   checkGrantVersion,
+  type Principal,
   type Token as ClaimsToken,
 } from "@githost/lib/claims";
 import {
@@ -518,6 +519,31 @@ const grantChanged = (message: string): HttpError =>
   new HttpError({ status: 409, type: "grant-changed", message });
 
 /**
+ * The person who may choose this agent's grant: its person owner, or an owner of its organization (its
+ * Tenant says, 1), with the token that manages the organization's agents where that's how they came.
+ * Anyone else is refused, an agent included: one sets a grant within a person's choice (setGrantAsAgent).
+ */
+async function requireGrantChooser(access: Account.ContextAccess): Promise<{
+  readonly principal: Principal;
+  readonly within: ClaimsToken | undefined;
+}> {
+  const { entity } = access.context;
+  if (entity.type !== "Bot") throw notAnAgent();
+  const principal = AccountOps.principalOf(access);
+  AccountOps.requireNotSession(access);
+  const within = AccountOps.agentsTokenOf(access, entity.ownerId);
+  if (
+    principal === undefined ||
+    principal.kind !== "user" ||
+    // The token manages an organization's agents, never its person's own.
+    ((within !== undefined || !AccountOps.isPersonOwner(access)) &&
+      !(await AccountOps.isOrgOwner(access)))
+  )
+    throw forbidden("Only an agent's owner sets its grant");
+  return { principal, within };
+}
+
+/**
  * PUT /grant: an agent's owner sets its grant, wider or narrower. Its person owner, or an owner of
  * its organization (its Tenant says, 1), on a full credential or the token that manages the
  * organization's agents: then the grant it has and the one it's given both fit inside the token, so
@@ -548,23 +574,10 @@ async function setGrant(
   // A person's choice is made by setting the grant, never written as such: a restore puts one back.
   if (body.chosen !== undefined && body.chosen !== null)
     throw invalid("chosen: only a restore puts back a person's choice");
-  const principal = AccountOps.principalOf(access);
-  if (principal?.kind === "agent")
-    return await setGrantAsAgent(access, principal.id, body, now);
-  AccountOps.requireNotSession(access);
-  const within = AccountOps.agentsTokenOf(access, entity.ownerId);
-  if (
-    principal === undefined ||
-    principal.kind !== "user" ||
-    // The token manages an organization's agents, never its person's own.
-    ((within !== undefined || !AccountOps.isPersonOwner(access)) &&
-      !(await AccountOps.isOrgOwner(access)))
-  )
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "Only an agent's owner sets its grant",
-    });
+  const caller = AccountOps.principalOf(access);
+  if (caller?.kind === "agent")
+    return await setGrantAsAgent(access, caller.id, body, now);
+  const { principal, within } = await requireGrantChooser(access);
   const { version } = body;
   if (version === null) throw invalid("version: the grant's version you read");
   if (within !== undefined) requireWithinToken(within, body.grant);
@@ -2651,6 +2664,7 @@ export {
   requireInReach,
   requireStartsAgents,
   requireChoiceWithin,
+  requireGrantChooser,
   recordChoice,
   selfKey,
   tokenUsed,
