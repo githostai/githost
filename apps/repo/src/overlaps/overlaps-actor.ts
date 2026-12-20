@@ -1,7 +1,6 @@
 // The overlaps aspect's actor messages (queue.ts's conventions; overlaps-ops.ts):
-// - overlaps/check: one step of a pull request's `overlaps` check run, a page of the open branches'
-//   rows. Queued for the pages past the first, and for a pull request another one's check gained or
-//   lost. Local SQL only.
+// - overlaps/check: a pull request's `overlaps` check run again, when another one's check gained or
+//   lost it. Local SQL only.
 // - overlaps/sweep: the default branch moved; a page of branches measured again against it, one
 //   engine call, and the branches whose work it now holds lose their rows.
 // - overlaps/measure: one branch measured whole (a force-push), one engine call.
@@ -53,7 +52,7 @@ async function receiveOverlapsMessage(
 const overlapsPolicies: Queue.Policies<OverlapsMessage> = {
   "overlaps/check": {
     kind: "may-be-dropped",
-    why: "Local SQL only: a page of at most PAGE + 1 rows, then the check run at the end. A lost step leaves a pull request's overlaps check as it was until its next merge/compute (a push, a base move, the merge gate), which writes it again.",
+    why: "Local SQL only: at most PAGE + 1 rows, once a wake, and the check run. A lost one leaves a pull request's overlaps check as it was until its next merge/compute (a push, a base move, the merge gate), which writes it again.",
     cost: 0,
     rows: { read: 250, written: 60 },
   },
