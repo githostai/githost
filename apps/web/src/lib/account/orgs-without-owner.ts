@@ -12,14 +12,16 @@
 //
 // Bounds, in subrequests: orgsWithoutOwner and ownsAlone 2 (auth, the directory), and while some haven't
 // told, 2 + ASKED more (which they are, those few, the list again); nameOwner 3 (auth, the directory, the
-// Tenant); agentsStopped 1 (the directory), beside ownsAlone, which asks auth; revokePerson 4 (the directory twice, the caller's seal, the person's Account).
+// Tenant); agentsStopped 1 (the directory), beside ownsAlone, which asks auth; agentsMadeBy 3 (auth, the directory twice); revokePerson 4 (the directory twice, the caller's seal, the person's Account).
 import * as ServiceClient from "@githost/auth/service-client";
 import {
   agentsBelow,
+  madeBelow,
   orgsUntold,
   orgsWithoutOwner as listed,
   ownedAlone,
   type AgentsOf,
+  type MadeBelow,
   type OrgsWithoutOwner,
 } from "@githost/directory/org-owners";
 import * as AgentsClient from "@githost/auth/agents-client";
@@ -108,6 +110,46 @@ export async function agentsStopped(
 ): Promise<readonly AgentsOf[]> {
   s.budget.spend("directory agents below a person");
   return agentsBelow(await s.directory(), personId);
+}
+
+/** A page of the agents one person made, with theirs: whose, and the next page's key (madeKey). */
+export interface AgentsMade {
+  readonly login: string;
+  readonly agents: readonly MadeBelow[];
+  readonly next: string | null;
+}
+
+/** A key of agentsMadeBy's pages: when its last agent was made, and its id. */
+export const madeKey = (k: string): boolean => /^\d{1,16}\.\d{1,16}$/.test(k);
+
+/**
+ * The agents the person `login` made, and those their agents made, whoever owns them, newest first
+ * after `after` (a madeKey): where an administrator looks when someone else may have been in that
+ * person's account. Null when nobody has the login.
+ */
+export async function agentsMadeBy(
+  s: Services,
+  login: string,
+  after: string | null,
+): Promise<AgentsMade | null> {
+  await requireAdmin(s);
+  const directory = await s.directory();
+  s.budget.spend("directory account by login");
+  const person = await accountByLogin(directory, login);
+  if (person === undefined || person.type !== "User") return null;
+  const [at, id] = (after ?? "").split(".").map(Number);
+  s.budget.spend("directory agents below a person");
+  const page = await madeBelow(
+    directory,
+    person.id,
+    after === null || at === undefined || id === undefined ? null : { at, id },
+    PAGE,
+  );
+  return {
+    login: person.login,
+    agents: page.agents,
+    next: page.next === null ? null : `${page.next.at}.${page.next.id}`,
+  };
 }
 
 /**
