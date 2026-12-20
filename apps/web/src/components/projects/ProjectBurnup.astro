@@ -57,6 +57,18 @@ const starts = (empty ? momentOn(page.from, "12:00:00.000") : undefined) ?? read
 const cutTo = read.cut === null ? undefined : points[0]?.at;
 const span = cutTo !== undefined ? (chart.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : chart.range === "max" ? "since the first was added" : chart.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
 const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by state, ${span}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
+// Why days are cut short, in words: a filter or a sum reads the changes, where counting every item
+// reads the totals kept since countedFrom (#483); before that, every chart reads the changes.
+const narrowed = filter !== "" && sumName !== undefined ? "a filter and a sum" : filter !== "" ? "a filter" : sumName !== undefined ? "a sum" : undefined;
+const counted = read.countedFrom;
+const cutNote =
+  cutTo === undefined
+    ? undefined
+    : narrowed !== undefined
+      ? `Days before ${momentDay(cutTo)} can't be shown with ${narrowed}: they're more changes back than one chart reads.${counted !== null && counted < cutTo && read.unread === 0 ? ` Without ${narrowed === "a filter and a sum" ? "them" : "it"}, the chart reaches further back.` : ""}`
+      : counted !== null && read.unread === 0
+        ? `Days before ${momentDay(cutTo)} can't be shown: this Project began counting each day on ${momentDay(counted)}, and before then it changed more often than one chart reads.`
+        : `Days before ${momentDay(cutTo)} can't be shown: they're more changes back than one chart reads.`;
 // Where the kept history starts inside the range: before it, a reopen and close isn't seen.
 const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
 ---
@@ -143,7 +155,7 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
           ) : (
             <BurnupChart points={points} labelledby="bu-title" since={beganInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
-          {cutTo !== undefined && <p class="small muted pjb-note">Days before {momentDay(cutTo)} can't be shown yet.</p>}
+          {cutNote !== undefined && <p class="small muted pjb-note">{cutNote}</p>}
           {beganInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
           {sumName !== undefined && !empty && <p class="small muted pjb-note">Each item counts for its {sumName} as it is now, on every day.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}

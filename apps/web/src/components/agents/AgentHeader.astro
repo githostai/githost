@@ -273,7 +273,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
      fact is pulled left over its dot, and the line clips what's pulled past its edge, so the first
      fact of every line shows no dot. */
   /* Its facts take the shared line's gap, which its dots are measured by (styles/components/meta-line.css). */
-  .ah-line.facts-line { gap: 0 var(--dot-gap); }
+  .ah-line.facts-line { gap: 0 var(--dot-gap); } /* spacing: the facts-line separator's own measure (meta-line.css) */
   .ah-line a, .ah-uses a { color: var(--fg-default); }
   .ah-uses { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its money, then its acts, on the right: More never takes a row of its own. */

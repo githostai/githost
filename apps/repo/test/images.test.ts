@@ -13,7 +13,11 @@ import { describe, expect, it } from "vitest";
 import type { Principal, Sub } from "@githost/lib/claims";
 import * as ImagesSql from "../src/images/images-sql.ts";
 import type * as Images from "../src/images/images.ts";
-import { MAX_IMAGE_BYTES, MAX_UPLOADS_A_DAY } from "../src/images/images.ts";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_UPLOADS_A_DAY,
+  OUTSIDE_IMAGES_BYTES,
+} from "../src/images/images.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -433,9 +437,11 @@ describe("images", () => {
     expect(
       await env.packs.get("images/" + String(repoId) + "/" + first.imageId),
     ).toBeNull();
-    expect(f.calls).toContain(
-      "settle image-gone:" + first.imageId + " -" + String(PNG.length) + " -",
+    // A stranger's images counted to the allowance: their room is made again, with no settle.
+    expect(f.calls.filter((c) => c.startsWith("settle image-gone:"))).toEqual(
+      [],
     );
+    expect(await sqlOf(stub, (sql) => ImagesSql.selectAllowance(sql))).toBe(0);
   });
 
   it("caps each uploader's images in a repository a day", async () => {
@@ -451,6 +457,7 @@ describe("images", () => {
           type: "image/png",
           bytes: 1,
           uploader: { accountId: STRANGER, ownerId: null },
+          charged: "allowance",
           now: now - 1000,
         });
     });
@@ -476,6 +483,7 @@ describe("images", () => {
           type: "image/png",
           bytes: 1,
           uploader: { accountId: STRANGER, ownerId: null },
+          charged: "allowance",
           now: now - 1000,
         });
     });
@@ -583,6 +591,55 @@ describe("images", () => {
     const notIds = await ask(await sealOf(STRANGER), { ids: ["x"] });
     expect(notIds.status).toBe(400);
     await notIds.text();
+  });
+
+  it("counts an outsider's images to the repository's allowance, never to the owner's plan", async () => {
+    const f = fakes(new Map([[TRIAGER, "triage"]]));
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const allowance = (): Promise<number> =>
+      sqlOf(stub, (sql) => ImagesSql.selectAllowance(sql));
+    const outside = await (
+      await upload(STRANGER, repoId, PNG)
+    ).json<Images.Val>();
+    expect(outside.charged).toBe("allowance");
+    expect(f.calls.filter((c) => c.startsWith("reserve"))).toEqual([]);
+    expect(await allowance()).toBe(PNG.length);
+    // The owner's upload is the owner's to pay for, as before.
+    const own = await (await upload(OWNER, repoId, PNG)).json<Images.Val>();
+    expect(own.charged).toBe("owner");
+    expect(f.calls).toContain("reserve image " + String(PNG.length));
+    expect(await allowance()).toBe(PNG.length);
+
+    // Full, an outsider is refused, and the owner isn't.
+    await sqlOf(stub, (sql) => {
+      ImagesSql.addAllowance(sql, OUTSIDE_IMAGES_BYTES - PNG.length * 2 + 1);
+    });
+    const refused = await upload(OTHER, repoId, PNG);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("without write access");
+    const owned = await upload(OWNER, repoId, PNG);
+    expect(owned.status).toBe(201);
+    await owned.text();
+
+    // Deleting an outside image makes its room again, with no settle at the owner's plan.
+    expect(await remove(stub, TRIAGER, outside.imageId)).toBe(204);
+    expect(await allowance()).toBe(OUTSIDE_IMAGES_BYTES - PNG.length * 2 + 1);
+    const again = await upload(OTHER, repoId, PNG);
+    expect(again.status).toBe(201);
+    await again.text();
+    for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
+    expect(
+      f.calls.filter((c) =>
+        c.startsWith("settle image-gone:" + outside.imageId),
+      ),
+    ).toEqual([]);
+    // The owner's own image uncounted from the plan when it goes.
+    expect(await remove(stub, OWNER, own.imageId)).toBe(204);
+    for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
+    expect(f.calls).toContain(
+      "settle image-gone:" + own.imageId + " -" + String(PNG.length) + " -",
+    );
   });
 
   it("takes the reserve and the complete from RepoService's own claim only", async () => {
