@@ -415,7 +415,7 @@ async function* follow(
         `the pack's build said nothing new for ${String(FOLLOW_STALL_MS / 1000)} s`,
       );
     // A cover's flight the engine never knew: a cover job that was busy, lost or failed before its
-    // build began. Its waiters plan again rather than wait out every reopen (rev-eng).
+    // build began. Its waiters plan again rather than wait out every reopen.
     if (f.once === true && !known && (events === "cut" || events === "unknown"))
       throw new NotFollowed("the engine never knew this cover's flight");
     if (events === "cut") {

@@ -5,6 +5,7 @@ import type * as Ledger from "../../src/budget/ledger.ts";
 import type * as Plan from "../../src/plan/plan.ts";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as Session from "../../src/session/session.ts";
+import type * as Stop from "../../src/stop/stop.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
 const start = {
@@ -467,6 +468,19 @@ const ends = {
     "remoteControlBy",
   ],
 } satisfies Fixture<null, Session.Ends>;
+
+const keyStanding = {
+  name: "the engine asks whether the agent may use its saved keys now",
+  method: "GET",
+  route: "/stop/standing",
+  path: "/stop/standing",
+  account: "agent",
+  caller: { kind: "service", iss: "engine", purpose: "key", for: "agent" },
+  body: null,
+  status: 200,
+  answer: { may: true },
+  match: ["may"],
+} satisfies Fixture<null, Stop.KeyStanding>;
 
 const limited = {
   name: "its owner's runner says when the month's limit stops its container",
@@ -1057,6 +1071,7 @@ const SESSION_FIXTURES = {
   retell,
   sessionToken,
   ends,
+  keyStanding,
   limited,
   usage,
   claudeUsed,

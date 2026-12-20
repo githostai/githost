@@ -8,7 +8,7 @@
 //
 //   POST   /api/admin/projects/restore {manifest}                    → 201 {id, restore}
 //   POST   /api/admin/projects/:id/restore/:restore/tables/:table {columns, rows} → {staged}
-//   POST   /api/admin/projects/:id/restore/:restore/commit           → {rows, repositories}
+//   POST   /api/admin/projects/:id/restore/:restore/commit           → {done, rows, repositories}
 //   POST   /api/admin/projects/:id/restore/:restore/repositories/:repo → 204
 //   DELETE /api/admin/projects/:id/restore/:restore                  → 204
 //

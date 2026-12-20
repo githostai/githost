@@ -199,7 +199,7 @@ export type CodespaceShape = ReturnType<typeof codespaceShape>;
 /**
  * The repositories of some codespaces that the caller reads, by id: the directory's batch and repo's
  * readable read, side by side (2), none for none. One someone else started in a repository the caller
- * can't read shows no repository (rev-auth on #394): its name, owner and clone URL are not theirs to
+ * can't read shows no repository (#394): its name, owner and clone URL are not theirs to
  * learn here.
  */
 async function reposWith(

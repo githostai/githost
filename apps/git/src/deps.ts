@@ -21,7 +21,12 @@ import {
   serviceCacheKey,
 } from "@githost/lib/claims-cache";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
-import { lifetimeOf, sealExpiry } from "@githost/lib/claims";
+import {
+  importIssuerKeys,
+  lifetimeOf,
+  openClaims,
+  sealExpiry,
+} from "@githost/lib/claims";
 import type * as Rate from "@githost/lib/ratelimit";
 import type { GitEnv } from "./env.ts";
 import type { GitDeps, Verified } from "./serve.ts";
@@ -94,7 +99,7 @@ export function gitDeps(env: GitEnv, packs: PacksClient): GitDeps {
         const v = await ServiceClient.verifyCredential(
           { AuthService: env.AuthService, token },
           // Addressed to auth as well as repo: a request on the cached seal is charged through
-          // auth's POST /service/rate/charge, which opens it (A-615), as api's VERIFY_AUD does.
+          // auth's POST /service/rate/charge, which opens it, as api's VERIFY_AUD does.
           { credential, aud: ["repo", "auth"], rid, meter: METER },
         );
         if (v.seal === null)
@@ -121,6 +126,25 @@ export function gitDeps(env: GitEnv, packs: PacksClient): GitDeps {
       }
     },
     claim: (purpose, seal, rid) => serviceClaim("repo", purpose, seal, rid),
+    async isJobSeal(seal) {
+      const keys = await importIssuerKeys(
+        env.PRINCIPAL_PUBLIC_KEYS,
+        env.SERVICE_PUBLIC_KEYS,
+      );
+      try {
+        const { iss, claims: opened } = await openClaims(seal, {
+          keys,
+          // As repo opens it inside git's claim: it's addressed there, not to git (mint.ts).
+          self: "repo",
+          now: Date.now(),
+        });
+        return iss === "repo" && opened.kind === "job";
+      } catch (e) {
+        // A changeover's 503 goes on as it is: the same seal opens shortly.
+        if (e instanceof HttpError && e.status === 401) return false;
+        throw e;
+      }
+    },
     async admitAnonymous(ip, start) {
       return start
         ? await chargeGitStart(env.GitStartLimiter, ip)

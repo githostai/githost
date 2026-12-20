@@ -1,11 +1,10 @@
-// An agent administering its owner's other agents (product-head's decision, 2026-12-16, on
-// rev-authority's rule, widened by #105): agents: write in an owner means all of its agents, not only
-// those one made, and grants don't nest, so what the deputy's own grant holds doesn't bound what it
-// does to them. It narrows, widens, stops, funds, starts, wakes, steers and retires any agent not
-// above it; only a person's choice of an agent's grant (Agents.Chosen) holds against its writes, and
-// the choice made for the deputy holds what it widens. Nothing on itself or on any agent above it.
-// An agent in the other's chain acts by the chain rules it always had (isChainMember); this is for
-// one outside it.
+// An agent administering its owner's other agents (#105): agents: write in an owner means all of
+// its agents, not only those one made, and grants don't nest, so what the deputy's own grant holds
+// doesn't bound what it does to them. It narrows, widens, stops, funds, starts, wakes, steers and
+// retires any agent not above it; only a person's choice of an agent's grant (Agents.Chosen) holds
+// against its writes, and the choice made for the deputy holds what it widens. Nothing on itself or
+// on any agent above it. An agent in the other's chain acts by the chain rules it always had
+// (isChainMember); this is for one outside it.
 import { isAgentId } from "@githost/directory/read";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
