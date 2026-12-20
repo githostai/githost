@@ -21,9 +21,11 @@ import * as AdminRefused from "./admin/admin-refused.ts";
 import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
 import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminOrgs from "./admin/admin-orgs.ts";
+import * as AdminWaiting from "./admin/admin-waiting.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
+import * as AdminSettings from "./admin/admin-settings.ts";
 import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
@@ -249,6 +251,12 @@ async function routeAdminOrgs(
     return method === "PUT"
       ? await AdminOrgs.putRestoredMember(call, org, name)
       : notAllowed();
+  if (s.length === 2 && area === "invitations")
+    return get
+      ? await AdminWaiting.getOrgInvitations(call, org)
+      : method === "POST"
+        ? await AdminWaiting.postInvitations(call, { org })
+        : notAllowed();
   if (s.length === 2 && area === "teams")
     return get
       ? await AdminOrgs.getTeams(call, org)
@@ -300,6 +308,15 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminStatuses.postAdminStatuses(call, s[1])
         : notAllowed();
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "settings"
+  )
+    return routing.request.method === "POST"
+      ? await AdminSettings.postAdminSettings(call, s[1])
+      : notAllowed();
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   // One account as a backup carries it, and put back from one (an agent's `owner/name` as one
   // segment, `owner%2Fname`).
@@ -507,6 +524,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "PUT"
       ? await AdminGrants.putRestoredGrant(call, full, login)
       : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "repos" &&
+    full !== undefined &&
+    (grants === "invitations" || grants === "makers")
+  )
+    return routing.request.method !== "POST"
+      ? notAllowed()
+      : grants === "makers"
+        ? await AdminWaiting.postMakers(call, full)
+        : await AdminWaiting.postInvitations(call, { repo: full });
   return notFound();
 }
 

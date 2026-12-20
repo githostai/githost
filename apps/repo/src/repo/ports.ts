@@ -301,12 +301,12 @@ function directoryPort(env: Env): Directory.Port {
     },
     // packages/directory's markDeleted and restoreRepo, statement for statement: its wiki's row goes
     // and comes back with it.
-    async markDeleted(repoId, deletedBy) {
+    async markDeleted(repoId, deletedBy, at) {
       await env.directory
         .prepare(
           "UPDATE repos SET state = 'deleted', at = ?, deleted_by = ? WHERE (id = ? OR wiki_of = ?) AND state = 'ready'",
         )
-        .bind(Date.now(), deletedBy, repoId, repoId)
+        .bind(at, deletedBy, repoId, repoId)
         .run();
     },
     async restore(repoId) {

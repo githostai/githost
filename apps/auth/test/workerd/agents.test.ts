@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as CapsSql from "../../src/caps/caps-sql.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
@@ -654,6 +655,25 @@ describe("a site administrator's restore of an agent from a backup", () => {
         })
       ).status,
     ).toBe(422);
+  });
+
+  it("makes every agent the owner had, past a cap set below them since, and no new one (#197)", async () => {
+    await makeWorld(AGENTS_FIXTURES.rebuild);
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      CapsSql.insertChange(state.storage.sql, ACCOUNTS.person, {
+        name: "agents",
+        cap: 2,
+        byId: ACCOUNTS.admin,
+        byLogin: "ada",
+        reason: null,
+        at: 1_000,
+      });
+    });
+    for (const name of ["one", "two", "three"])
+      expect((await rebuild("person", { name })).status, name).toBe(201);
+    const fourth = await create("four");
+    expect(fourth.status).toBe(422);
+    expect(field(fourth.body, "type")).toBe("too_many_agents");
   });
 
   it("makes its token when asked, and refuses any caller but api's administrator claim", async () => {

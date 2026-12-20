@@ -32,7 +32,12 @@ import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { onlyFields } from "@githost/rest/body";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { optText, takenAs409, text } from "./admin-restored-accounts.ts";
+import {
+  createdAtOf,
+  optText,
+  takenAs409,
+  text,
+} from "./admin-restored-accounts.ts";
 import { adminTenant, orgAnd } from "../rest/org-people-ops.ts";
 import { bodyOf, type RestCall } from "../rest/rest-ops.ts";
 import { siteAdmin } from "./admin-ops.ts";
@@ -194,10 +199,11 @@ function roleOf(v: unknown): Role {
 async function postOrg(call: RestCall): Promise<Response> {
   const { caller, req, tenant } = await adminOf(call);
   const body = await bodyOf(call.request);
-  onlyFields(body, ["login", "fullName", "bio", "baseRole"]);
+  onlyFields(body, ["login", "fullName", "bio", "baseRole", "createdAt"]);
   const login = text(body["login"], "login", MAX_NAME);
   const fullName = optText(body["fullName"], "fullName", MAX_FULL_NAME) ?? "";
   const bio = optText(body["bio"], "bio", MAX_BIO);
+  const createdAt = createdAtOf(body, caller, req.now);
   if (!validLogin(login))
     return fail(400, "contract", invalidLogin("invalid login", login));
   const base =
@@ -218,7 +224,14 @@ async function postOrg(call: RestCall): Promise<Response> {
         req.now,
       ),
     },
-    { login, type: "Organization", name: fullName, bio, ownerless: true },
+    {
+      login,
+      type: "Organization",
+      name: fullName,
+      bio,
+      ownerless: true,
+      createdAt,
+    },
   ).catch(takenAs409);
   // Made with no owner, it has no base role until it's given one.
   await TenantClient.restoreBase(
