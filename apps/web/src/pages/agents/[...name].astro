@@ -50,7 +50,7 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -68,7 +68,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -128,8 +128,8 @@ if (Astro.request.method === "POST") {
     }
     if (act !== "cut-off") return Astro.redirect(here, 303);
     try {
-      const n = await personCutOff(s, name);
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is signed out everywhere: ${n === 1 ? "1 credential" : `${n} credentials`} ended. ${name}'s agents keep working.` })}`, 303);
+      await personCutOff(s, name);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is signed out everywhere: every token, web session and connected app of ${name}'s ends within a minute. ${name}'s agents keep working.`, then: "agents" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
@@ -159,6 +159,22 @@ if (Astro.request.method === "POST") {
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
+  }
+  // Whether it makes and starts agents (components/agents/MayDo.astro), on the version its reader saw.
+  if (action === "starts") {
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
+    const choice = field("starts");
+    const version = Number(field("version"));
+    if ((choice !== "yes" && choice !== "no") || !Number.isSafeInteger(version)) return backTo({ starts: "1", failed: "Choose whether it starts agents." });
+    const saidStarts = choice === "yes" ? "It can make agents now, and start and steer them." : "It can't make or start agents now.";
+    try {
+      if (!(await setStartsAgents(s, name, choice === "yes", version))) return backTo({ failed: "What it may do changed since you opened this, so nothing was saved. It says what it is now." });
+      return backTo({ done: saidStarts });
+    } catch (e) {
+      if (e instanceof HttpError && e.type === "grant-undelivered") return backTo({ done: `${saidStarts} ${name.slice(name.indexOf("/") + 1)} is paused for a moment while githost passes the change on to where it runs. It goes on by itself once that's done: there's nothing for you to do.` });
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ failed: `That didn't work: ${e.message}.` });
     }
   }
   if (action === "fund") {
@@ -359,7 +375,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, grant: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -604,7 +620,7 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {retired === null && halt === null && canAct && confirm === "stop" && (
     <div class="profile-flash">
-      <Confirm id="stop" level={2} title={`Stop ${short}`} action={here} value="suspend" confirm={`Stop ${short}`} cancel={here}>
+      <Confirm id="stop" level={2} neutral title={`Stop ${short}?`} action={here} value="suspend" confirm={`Stop ${short}`} cancel={here}>
         <Fragment slot="fields">
           <div class="field">
             <label for="stop-why">Why?</label>
@@ -618,7 +634,7 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {retired === null && canAct && !revoked && confirm === "release" && (a?.uses.claudeLogin?.holds === true || sess?.yourLogin === true) && (
     <div class="profile-flash">
-      <Confirm id="release" level={2} title={a?.uses.claudeLogin?.holds === true ? `Take your Claude login back from ${short}?` : `Turn Remote Control off for ${short}?`} action={here} value="release" confirm={a?.uses.claudeLogin?.holds === true ? "Take it back" : "Turn it off"} cancel={here}>
+      <Confirm id="release" level={2} title={a?.uses.claudeLogin?.holds === true ? `Take your Claude login back from ${short}?` : `Turn Remote Control off for ${short}?`} action={here} value="release" confirm={a?.uses.claudeLogin?.holds === true ? "Take your Claude login back" : "Turn Remote Control off"} cancel={here}>
         {a?.uses.claudeLogin?.holds === true ? "This ends its session, its work pushed first, and turns Remote Control off for it." : live !== undefined ? "It won't run on your Claude login when it next starts. This also ends the session it has, its work pushed first." : "It won't run on your Claude login when it next starts."}{" "}{halt !== null ? `${short} stays stopped. Started again, it runs on the Claude credential saved for it, without your login.` : `${short} isn't stopped: it can start again on the Claude credential saved for it, without your login.`}
       </Confirm>
     </div>
@@ -640,12 +656,12 @@ const haltRunner = live === undefined ? null : (() => {
       {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
     </Flash>
   )}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
   {tab === "overview" && a !== null && (
     <div class="pf">
       {confirm === "revoke" && !isSelf && !gone && (
-        <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
+        <Confirm id="revoke" level={2} neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
           {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
         </Confirm>
       )}
@@ -721,7 +737,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null } : null} />
         </section>
       )}
       {a.started.length > 0 && (
@@ -771,11 +787,11 @@ const haltRunner = live === undefined ? null : (() => {
               <p>A person's account can't be restored. Their agents can be, one at a time, each with a new token, by a site administrator.</p>
             </Confirm>
           ) : confirm === "cut-off" && canCutOff ? (
-            <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Yes, sign ${login} out`} cancel={creds}>
-              This signs {login} out everywhere. {login}'s agents keep working; revoke them separately.
+            <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Sign ${login} out everywhere`} cancel={creds}>
+              Every token, web session and connected app of {login}'s ends within a minute, and {login} can sign in again. {login}'s agents keep working: <a href={agentsMadeByPath(login)}>check the agents {login} made</a>, and revoke any that shouldn't be there.
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
-            <Confirm id="revoke" title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
+            <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
               {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
@@ -874,7 +890,7 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
 
       {canAct && confirm === "renew" && live && (
-        <Confirm id="renew" level={3} neutral title={`Renew ${name}?`} action={sessionsPath(name)} value="renew" confirm="Renew" cancel={sessionsPath(name)}>
+        <Confirm id="renew" level={3} neutral title={`Renew ${name}?`} action={sessionsPath(name)} value="renew" confirm={`Renew ${name}`} cancel={sessionsPath(name)}>
           <Fragment slot="fields">
             <input type="hidden" name="session" value={live.id} />
             <div class="field">

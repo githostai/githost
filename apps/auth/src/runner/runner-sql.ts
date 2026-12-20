@@ -5,12 +5,23 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
+import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
 
 /** The runner aspect's migrations, spread into the Domain's list. Append only. */
 const runnerMigrations: readonly Migration[] = [
   { aspect: "runner", version: 4, name: "tables", sql: migration0004 },
+  // Where a computer's credential was found leaked: a table, and an aspect, of its own.
+  {
+    aspect: "runner-key-found",
+    version: 1,
+    name: "initial",
+    sql: keyFound0001,
+  },
 ];
+
+/** The same finding of a runner's credential is recorded again after this long. */
+const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
 
 const RUNNER_COLUMNS =
   "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt";
@@ -216,6 +227,65 @@ function linkRunner(
   return cursor.rowsWritten > 0;
 }
 
+/**
+ * Record where a live runner's credential was found, and whether that told anything new. One that may
+ * still be there to read (`kept`) replaces one that was only seen, never the other way; one like the
+ * last, only from another place or a day later, so an agent printing it every turn writes nothing.
+ */
+function setKeyFound(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+  found: Runner.KeyFound,
+): boolean {
+  const written = sql
+    .exec(
+      "INSERT INTO RunnerKeyFound (accountId, runnerId, at, place, kept) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (accountId, runnerId) DO UPDATE SET at = excluded.at, place = excluded.place, kept = excluded.kept " +
+        "WHERE excluded.kept > kept OR (excluded.kept = kept AND (excluded.place <> place OR excluded.at >= at + ?)) " +
+        "RETURNING runnerId",
+      ref.accountId,
+      ref.id,
+      found.at,
+      found.where,
+      found.kept ? 1 : 0,
+      KEY_FOUND_AGAIN_MS,
+    )
+    .toArray();
+  return written.length > 0;
+}
+
+/** Where a runner's credential was last found; null: never. */
+function selectKeyFound(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+): Runner.KeyFound | null {
+  const row = sql
+    .exec<{
+      readonly at: number;
+      readonly place: string;
+      readonly kept: number;
+    }>(
+      "SELECT at, place, kept FROM RunnerKeyFound WHERE accountId = ? AND runnerId = ?",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? null
+    : { at: row.at, where: row.place, kept: row.kept === 1 };
+}
+
+/** A removed runner's credential is nothing to end any more. */
+function dropKeyFound(sql: SqlStorage, ref: Runner.Ref): void {
+  sql
+    .exec(
+      "DELETE FROM RunnerKeyFound WHERE accountId = ? AND runnerId = ? RETURNING runnerId",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+}
+
 /** Record a use of the runner at `now`. */
 function touchRunner(
   sql: SqlStorage,
@@ -419,6 +489,9 @@ export {
   setRunnerCapacity as setCapacity,
   revokeRunner as revoke,
   linkRunner as link,
+  setKeyFound,
+  selectKeyFound,
+  dropKeyFound,
   touchRunner as touch,
   selectRunnerLoads as selectLoads,
   placeSession as place,

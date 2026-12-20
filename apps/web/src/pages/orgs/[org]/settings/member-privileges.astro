@@ -2,6 +2,7 @@
 // An organization's Member privileges (GitHub's /organizations/<org>/settings/member_privileges),
 // for its owners: the base permissions every member gets on every org repository. Teams and direct
 // access add to them. Subrequests: the org (with its base role), and saving it.
+import PageHeader from "../../../../components/PageHeader.astro";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
@@ -38,10 +39,8 @@ if (Astro.request.method === "POST") {
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Member privileges" current="member-privileges">
+  <PageHeader title="Member privileges" />
   <div class="stack-lg">
-    <div class="mp-head">
-      <h1 class="mp-h">Member privileges</h1>
-    </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <section class="set-sec" aria-labelledby="base-h">
       <h2 id="base-h">Base permissions</h2>
@@ -60,7 +59,3 @@ const note = flash(Astro.url);
     </section>
   </div>
 </SettingsLayout>
-<style>
-  .mp-head { padding-inline: var(--head-inset); }
-  .mp-h { margin: 0; font-size: var(--text-lg); }
-</style>

@@ -76,7 +76,7 @@ const facts = Astro.slots.has("facts") ? (await Astro.slots.render("facts")).tri
         </div>
       </div>
       <p class="profile-labels">
-        <Label class={kindWord === "User" ? "kind-user" : kindWord === "Agent" ? "kind-agent" : undefined}>{kindWord}</Label>
+        <Label>{kindWord}</Label>
         {labels.map((l) => <Label variant={l.variant ?? "default"}>{l.text}</Label>)}
       </p>
       {facts !== "" && <dl class="facts profile-facts" set:html={facts} />}

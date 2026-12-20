@@ -632,6 +632,11 @@ interface PageQuery {
   readonly skip?: number | undefined;
 }
 
+/** A page of who has access to a repository: of one the directory says is deleted, for a backup. */
+interface AccessPageQuery extends PageQuery {
+  readonly deleted?: boolean | undefined;
+}
+
 /** `GET /reach/members`: a page after an account id; with `role`, only owners or only members. */
 interface MembersQuery extends PageQuery {
   readonly role: MemberRole | null;
@@ -936,6 +941,7 @@ export type {
   TeamRole,
   RepoTeamsAnswer,
   PageQuery,
+  AccessPageQuery,
   MembersAnswer,
   TeamsAnswer,
   PeopleQuery,

@@ -198,7 +198,7 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
                   </form>
                 )}
                 {confirming === d && (
-                  <Confirm id="remove" title={`Remove “${d.name}”?`} action={here} value="remove" confirm="Yes, remove it" cancel={here}>
+                  <Confirm id="remove" title={`Remove “${d.name}”?`} action={here} value="remove" confirm={`Remove “${d.name}”`} cancel={here}>
                     It gets no more notifications. To have them there again, turn them on from that device.
                     <Fragment slot="fields">
                       <input type="hidden" name="id" value={d.id} />

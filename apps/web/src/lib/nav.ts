@@ -586,7 +586,7 @@ export function repoSettingsNav(
     {
       key: "actions",
       label: "Actions",
-      icon: "lock",
+      icon: "play",
       href: repoSettingsPath(repo, "actions"),
       enabled: detail === undefined || viewerCan(detail, "secrets:write"),
     },
