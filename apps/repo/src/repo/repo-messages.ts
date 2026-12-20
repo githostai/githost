@@ -458,7 +458,6 @@ function parseTransfer(body: unknown): Repo.Transfer {
     from: int(body["from"], "from"),
     to: int(body["to"], "to"),
     toTenant: int(body["toTenant"], "toTenant"),
-    generation: int(body["generation"], "generation"),
     reason,
   };
 }

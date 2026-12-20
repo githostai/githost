@@ -85,7 +85,10 @@ workflow that uses the key. A fork's pull request can't use it, except through t
 **Take away…** beside an agent, or beside the workflows, ends that use at once: the next request
 with the key fails, in a job or a session that's already running too. You can give it again later.
 **Remove it…**, under **The key itself**, deletes the key, and every use of it fails from then on.
-If the repository moves to another owner, as an agent's own does when the agent retires, every use ends.
+If the repository moves to another owner, every use ends: whoever has it now gives the key again to
+whom they choose. When a person moves it to another account or organization, the saved keys
+themselves are deleted, since they were saved for the last owner's use. An agent's repository that
+goes back to its person when the agent retires keeps them.
 
 ## Who used it
 

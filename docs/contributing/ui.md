@@ -75,7 +75,9 @@ A view has one `primary` button, for what the view is for. Merge is the only gre
 `outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
-what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it".
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
+thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
+and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
 Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
 agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
@@ -322,7 +324,11 @@ A page reads one API page of a list, so a longer one says so and offers the rest
 - **A list inside a page** (a timeline, a pull request's commits): the first page and the newest stay, and a `MoreRow` stands
   for the middle. It's a link, so it works without JavaScript. Never keep only the oldest, which hides what just happened.
 - **A list whose few rows matter** (checks): the server puts those first.
-- **A menu:** past its first page, `MenuFilter` narrows it on the server.
+- **A picker** (people, labels, milestones): one design everywhere. It lists its first hundred; past eight a field narrows
+  them as you type, and past a hundred, or while a search is in force, the same field searches the server and says how much
+  is shown ("100 of 130 labels. Type to find the rest."). On a page, `MenuFilter` does it with a link-like GET. In a form
+  being filled in (New issue), `SideChoice`'s `search` does it with the form's own Find, so the draft is kept, and what's
+  ticked stays listed even when the search leaves it out. There's no second way, such as a field to type names into.
 - **A count** is the API's total, or a lower bound that says so ("100+"), never the length of one page. Where there's nothing,
   leave the number out.
 

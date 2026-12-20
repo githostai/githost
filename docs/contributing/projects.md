@@ -20,6 +20,7 @@ table, a board or a roadmap. What GitHub's does, ours does too, in GitHub's word
 | Reading and writing for the pages                                                                  | `apps/web/src/lib/projects/`                                                                                    |
 | What's drawn                                                                                       | `apps/web/src/components/projects/`                                                                             |
 | GraphQL, REST and the agents' tools                                                                | `graphql-projects.ts` and `rest/projects-ops.ts` in `apps/api/src`, `projects-tools.ts` in `apps/mcp/src/tools` |
+| Adding to a Project from a repository's lists: the ticks, and which Project                        | `components/collab/PickBar.astro`, `lib/projects/add-to-project.ts` and `picked.ts` in `apps/web/src`           |
 
 Every write is a plain form posting to the view, or to the item's own address from its panel, so all of it works
 without JavaScript. Scripts add drag, folding and keyboard moves. The web, the API and the tools all go through the

@@ -44,6 +44,7 @@ import { storedTexts } from "../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../lib/already-found";
 import { flash, load } from "../../../../lib/page";
 import { linkedPulls } from "../../../../lib/linked";
+import { ICONS } from "../../../../components/icons";
 const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 
 const name = repoParam(Astro.params);
@@ -163,11 +164,12 @@ const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE
 );
 const editing = Astro.url.searchParams.get("edit") === "1" && can.can_edit.ok;
 // Each unticked checklist line in the description offers to become an issue of its own, to whoever may
-// edit it (promote's rule). A sub-issue takes triage: its author without it gets an issue the line names.
+// edit it (promote's rule): its words on hover with a mouse, a quiet icon at the line's end elsewhere
+// (styles/components/convert.css), so four tasks don't carry four rows of it. A sub-issue takes triage: its author without it gets an issue the line names.
 const convert = can.can_label.ok ? "Convert to sub-issue" : "Convert to issue";
 const bodyHtml =
   can.can_edit.ok && issue.body_html !== undefined
-    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}">${convert}</button></form>`)
+    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}" title="${convert}"><svg class="octicon convert-i" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS["issue-opened"]}</svg><span class="convert-t">${convert}</span></button></form>`)
     : issue.body_html;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);

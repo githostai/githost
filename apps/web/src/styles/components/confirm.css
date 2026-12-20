@@ -22,7 +22,9 @@
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
+  margin-block-start: calc(
+    1cap - 16px
+  ); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
 .confirm-title {
@@ -42,7 +44,25 @@
   margin: 0;
   font-size: var(--text-body);
   line-height: var(--lh-body);
+}
+/* The body and its facts read as one column, at one measure. */
+.confirm-text,
+.confirm-facts {
   max-width: 44rem;
+}
+/* What happens to each kind of thing, a line each: scanned, so each leads with its outcome. */
+.confirm-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-pair);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+}
+.confirm-facts strong {
+  font-weight: var(--fw-semibold);
 }
 .confirm-form {
   display: flex;

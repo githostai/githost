@@ -234,13 +234,14 @@ function selectPushedBytes(sql: SqlStorage): number {
 function updateRepoOwner(
   sql: SqlStorage,
   t: Repo.Transfer,
+  generation: number,
   now: number,
 ): Repo.Val {
   sql.exec(
     "UPDATE repo SET owner_id = ?, tenant_id = ?, generation = ?, version = version + 1, updated_at = ?",
     t.to,
     t.toTenant,
-    t.generation,
+    generation,
     now,
   );
   const after = selectRepo(sql);
