@@ -7,7 +7,7 @@
 //
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-unreached.ts              (Linux, away.ts)
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
@@ -192,6 +192,42 @@ async function watch(
   }
   return null;
 }
+/**
+ * On a failure, what the agent's container says of githost's server: Claude Code's MCP log for it, and
+ * the plugin's lines in the transcript. Tokens are cut out before anything is printed.
+ */
+function inside(): void {
+  const script = [
+    'for f in $(find /home /root -path "*mcp-logs-githost*" -type f 2>/dev/null); do echo "== $f"; tail -c 8000 "$f"; echo; done',
+    `for f in $(find /home /root -path "*/projects/*" -name "*.jsonl" 2>/dev/null); do echo "== $f"; grep -oE 'githost[^"]{0,60}(unreachable|answers again|said what|read the session)[^"]{0,200}' "$f" | head -20; done`,
+  ].join("; ");
+  try {
+    const names = execFileSync(
+      "docker",
+      ["ps", "-a", "--filter", "name=githost-ac-", "--format", "{{.Names}}"],
+      { encoding: "utf8" },
+    )
+      .split("\n")
+      .filter((n) => n !== "");
+    for (const name of names) {
+      const out = execFileSync(
+        "docker",
+        ["exec", "-u", "0", name, "sh", "-c", script],
+        { encoding: "utf8", maxBuffer: 1 << 24 },
+      );
+      console.log(`---- inside ${name}`);
+      console.log(
+        out.replace(
+          /(bearer|token|authorization)(["':= ]+)[A-Za-z0-9._~+/=-]{12,}/gi,
+          "$1$2[redacted]",
+        ),
+      );
+    }
+  } catch (e) {
+    console.log(`couldn't look inside the container: ${String(e)}`);
+  }
+}
+
 const unheard = (s: unknown): boolean =>
   typeof field(s, "unheard_since") === "string";
 
@@ -253,6 +289,7 @@ try {
   console.error(e);
   console.error(said.slice(-40).join("\n"));
 } finally {
+  if (failed) inside();
   serve.kill("SIGTERM");
   claudeApi.close();
   relay.close();
