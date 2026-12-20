@@ -1,5 +1,5 @@
-// The Remote Control login's standing at the owner's object (program projects/keys/notebooks/codespace-secrets.md,
-// "The login"): whether the agent the engine's claim names may hold its person's login now, and whose.
+// The Remote Control login's standing at the owner's object (the wiki's Secrets-variables-and-the-instance):
+// whether the agent the engine's claim names may hold its person's login now, and whose.
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";

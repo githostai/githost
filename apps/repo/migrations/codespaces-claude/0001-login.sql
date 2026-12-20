@@ -1,6 +1,6 @@
 -- The codespaces-claude aspect, version 1: the lease on a login secret its holder refreshes
 -- (REMOTE_CONTROL_CREDENTIALS_JSON, a person's user secret), beside the secret's own row in codespaces_secrets.
--- Program projects/keys/notebooks/codespace-secrets.md, "The login", and claude-login.md for the rules.
+-- Why it's kept this way: the wiki's Secrets-variables-and-the-instance.
 --
 -- The secret's value and its version (the generation a holder is given) are the codespaces aspect's. This keeps
 -- only who holds it and until when: one container start (its boot) of one agent, so two containers never rotate

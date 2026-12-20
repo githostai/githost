@@ -1,5 +1,5 @@
-// The Remote Control login's standing, at the owner's object (program projects/keys/notebooks/codespace-secrets.md,
-// "The login"). The login itself is the person's user secret REMOTE_CONTROL_CREDENTIALS_JSON, kept with its lease in
+// The Remote Control login's standing, at the owner's object (the wiki's Secrets-variables-and-the-instance).
+// The login itself is the person's user secret REMOTE_CONTROL_CREDENTIALS_JSON, kept with its lease in
 // the person's keys object (repo's codespaces-claude aspect). What only auth can say is whether the agent the
 // engine's claim names may hold it now, and whose it would be: only the engine's claim for a container (`container`,
 // for one agent), and only while that agent is the account's own, live, has a container runner, isn't stopped or

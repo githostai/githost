@@ -1,5 +1,5 @@
 // What a container's HTTPS calls to one host pass through, when its caller has a key that goes there
-// (program projects/keys/PLAN.md). The program sent a stand-in; here it becomes the key, if githost says
+// (the wiki's How-an-agent-uses-a-key-it-never-sees). The program sent a stand-in; here it becomes the key, if githost says
 // so now, and goes out by the door. A call with no stand-in in it goes on as it was, and githost isn't
 // asked anything.
 //

@@ -1,4 +1,4 @@
-// The codespace secrets an agent's container starts with (program projects/keys/notebooks/codespace-secrets.md):
+// The codespace secrets an agent's container starts with (the wiki's Secrets-variables-and-the-instance):
 // asked of api's POST /api/runner/secrets as the container's runner (agent-githost.ts callAs: the engine's
 // claim for this container alone), opened here with KEYS_PRIVATE_KEYS, and put in the start's environment.
 //

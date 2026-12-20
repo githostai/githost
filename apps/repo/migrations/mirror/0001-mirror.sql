@@ -1,5 +1,5 @@
--- The mirror aspect, version 1: where this repository is mirrored, one row (program
--- projects/keys/notebooks/mirror.md). githost's own push of the default branch and v* tags to
+-- The mirror aspect, version 1: where this repository is mirrored, one row (the wiki's
+-- How-an-agent-uses-a-key-it-never-sees). githost's own push of the default branch and v* tags to
 -- `https://<host>/<path>.git` with the saved key named `key_name`, given to the mirror.
 --
 -- `set_by`: the person who set it up. `due_at`: a push wanted by then (null: none); the pack job that

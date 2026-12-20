@@ -2,8 +2,8 @@
 // owner's runtime credential, and the lease on a person's login secret (codespaces-claude.ts). api calls these
 // only on its own `codespaces-claude` claim, with the agent auth has just vouched for: may hold the login (live,
 // not stopped or retired, Remote Control turned on by this very person) or may spend (its owner's). So nothing
-// here asks again who the agent is; what's here is the lease's own rules (program
-// projects/keys/notebooks/claude-login.md, as login-seed-1 settled them):
+// here asks again who the agent is; what's here is the lease's own rules (the wiki's
+// Secrets-variables-and-the-instance):
 //
 // - One holder, a container start (its boot), so two containers never rotate each other's refresh token out. It
 //   lasts LEASE_MS, renewed each minute; another start asking meanwhile hears only until when.

@@ -3,7 +3,7 @@
 // outboundService), so what the runtime does to an answer on its way back is the runtime's own.
 //
 // What Cloudflare's edge does between the two isn't here: there it unpacks an answer the door asked for
-// plain, and drops content-length as it does (program projects/keys/notebooks/door.md, measured).
+// plain, and drops content-length as it does (the wiki's How-an-agent-uses-a-key-it-never-sees).
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";

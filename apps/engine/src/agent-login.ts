@@ -1,5 +1,5 @@
 // A person's claude.ai login, at the door's second host (login.internal), for an agent's container under Remote
-// Control (program projects/keys/notebooks/codespace-secrets.md, "The login"). Remote Control won't go through the
+// Control (the wiki's Secrets-variables-and-the-instance). Remote Control won't go through the
 // door, so the session's Claude Code holds a real OAuth pair; githostd, outside the agent's sandbox, takes it from
 // here before any agent process starts, puts refreshed pairs back, renews the lease each minute and lets it go at
 // the end. The sandbox denies this host to the agent's tools (runner-box); gateway.internal never answers these.
