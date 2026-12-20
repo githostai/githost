@@ -438,7 +438,7 @@ void describe("continue or rest", () => {
       const words = (await check.stopping(still, false)) ?? "";
       assert.match(
         words,
-        /This also waits on you:\n- a review: Mend 6 .*\n[^]*Otherwise, keep going\.$/,
+        /`goal_done`[^]*then stop\.[^]*\nThis also waits on you:\n- a review: Mend 6 .*\nOtherwise, keep going\.$/,
       );
       assert.equal(await check.stopping(still, true), undefined);
     });
