@@ -351,6 +351,17 @@ async function carryLoopback(
   ).catch((e: unknown) => {
     log(`carrying loopback port ${port} in ${dockerName(name)}: ${String(e)}`);
   });
+  // `exec -d` answers before node listens: the start waits until the port takes a connection there, so
+  // a slow machine doesn't bring back the refused first connect this is here to end.
+  const listening = `require("node:net").connect(${port},"127.0.0.1").on("connect",()=>process.exit(0)).on("error",()=>process.exit(1));`;
+  for (let i = 0; i < 50; i++) {
+    const up = await docker("exec", dockerName(name), "node", "-e", listening)
+      .then(() => true)
+      .catch(() => false);
+    if (up) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  log(`loopback port ${port} in ${dockerName(name)} isn't listening`);
 }
 
 /** Answers when the container exits, with its code, and removes it and its volumes. */
