@@ -7,6 +7,7 @@
 import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
+import { accountLogin } from "@githost/rest/search-query";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import {
   accountNodeId,
@@ -895,7 +896,9 @@ class RepositoryNode {
     /** An account filter: undefined when not given, null for a login no account has. */
     const who = (l: string | null | undefined): number | undefined | null => {
       const g = given(l);
-      return g === undefined ? undefined : this.ctx.data.planned(g);
+      return g === undefined
+        ? undefined
+        : this.ctx.data.planned(accountLogin(g));
     };
     const assigneeArg = given(f?.assignee);
     const assignee =

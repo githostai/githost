@@ -46,7 +46,8 @@ Project's **⋯** menu, which an admin of the Project can change.
 To have it work the other way too, turn on **Auto-close issue** there: setting an issue's Status to Done, or to
 another status you choose, then closes it. It's off to start with. The issue closes in the name of whoever set the
 Status, and only if they could close it in its repository themselves. If they couldn't, the Status still changes, the
-issue stays open, and the Project tells them so. It never closes a pull request.
+issue stays open, and the Project tells them so. It never closes a pull request. **Undo**, beside the message that
+says it closed the issue, puts the card back and reopens the issue, unless someone has changed the issue since.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.

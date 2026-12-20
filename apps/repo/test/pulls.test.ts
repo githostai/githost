@@ -129,6 +129,33 @@ describe("pulls: opening", () => {
     expect(out.types).toEqual(["issues.opened", "pulls.opened"]);
   });
 
+  it("keeps the open issues the repository's header counts, and never a pull", async () => {
+    const counts = await withCollab((access) => {
+      const { sql } = access.context;
+      const now = (): number => IssuesSql.selectStateCounts(sql, false).open;
+      const seen: number[] = [now()];
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "An issue" }, mentions: [] },
+        T0,
+      );
+      seen.push(now());
+      open(access, "one");
+      seen.push(now());
+      IssuesOps.editIssue(
+        access,
+        owner,
+        { number: 1, patch: { state: "closed" }, mentions: [] },
+        T0 + 1,
+      );
+      seen.push(now());
+      return seen;
+    });
+    // None; the issue; the pull isn't one; the issue closes.
+    expect(counts).toEqual([0, 1, 1, 0]);
+  });
+
   it("counts open pulls as they open, close, reopen and merge, and never an issue", async () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
@@ -2385,9 +2412,9 @@ describe("pulls: the page read", () => {
       "You can't approve your own pull request.",
     );
     expect(out.author.viewer.pull.resolve.allowed).toBe(true);
-    // A verdict is pulls:review's, which asks write: a reader may comment, not approve.
+    // Whoever may comment may approve; a reader's doesn't count toward a merge, and dismisses nobody's.
     expect(out.reader.review.allowed).toBe(true);
-    expect(out.reader.approve.allowed).toBe(false);
+    expect(out.reader.approve.allowed).toBe(true);
     expect(out.reader.dismiss.allowed).toBe(false);
     expect(out.anonymous.review.hint).toBe("Sign in to review.");
   });
@@ -2435,6 +2462,7 @@ describe("pulls: linked pull requests on an issue page", () => {
         number: 2,
         title: "Wrap the header",
         isPull: true,
+        author: AGENT,
         state: "open",
         draft: true,
         mergedAt: null,
@@ -2446,6 +2474,7 @@ describe("pulls: linked pull requests on an issue page", () => {
         number: 7,
         title: null,
         isPull: null,
+        author: null,
         state: null,
         draft: null,
         mergedAt: null,

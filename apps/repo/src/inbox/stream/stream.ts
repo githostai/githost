@@ -4,6 +4,7 @@
 // increasing seq order (with gaps: the Repo numbers items by its log) is applied in one transaction
 // and acked; what's at or below the ack is acked again.
 import type * as Inbox from "../inbox.ts";
+import { MAX_EVENTS as MAX_STREAM_EVENTS } from "../inbox-routes.ts";
 
 /**
  * Whose stream: a repository's, at an epoch (its transfer generation; absent on the wire means 0).
@@ -56,9 +57,6 @@ type StreamEvent =
   | WatchPutEvent
   | WatchDeleteEvent
   | SubscriptionEvent;
-
-/** The most events one batch carries (the sender's cap; more is refused 413). */
-const MAX_STREAM_EVENTS = 100;
 
 interface StreamBody {
   readonly stream: StreamRef;

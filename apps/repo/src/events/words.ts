@@ -203,24 +203,12 @@ function withoutWords(payload: unknown): unknown {
   };
 }
 
-/**
- * A feed event's payload as a Tenant or an agent's home takes it in, without the sentence a
- * cross-reference sent by a Repo from before it stopped (a deploy's overlap, a queue that waited).
- */
-function withoutSentence(
-  payload: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> {
-  const { sentence: _, ...rest } = payload;
-  return rest;
-}
-
 export type { Written };
 export {
   currentBody,
   priorBody,
   replacedBody,
   teamsIn,
-  withoutSentence,
   withoutWords,
   written,
   wrote,

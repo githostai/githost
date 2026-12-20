@@ -185,7 +185,7 @@ const ROW_TARGETS = [
   {
     id: "lately",
     title: "Overview, Agent activity",
-    shot: "needs-you",
+    shot: "home",
     rows: 'section[aria-labelledby="since-h"] li.event',
   },
   {
@@ -203,7 +203,7 @@ const ROW_TARGETS = [
   {
     id: "counts",
     title: "Overview, section headings with a count",
-    shot: "needs-you",
+    shot: "home",
     rows: "h2:has(.count)",
   },
   {
@@ -605,7 +605,7 @@ try {
       : shots(seed).filter((s) => ONLY === undefined || ONLY.includes(s.id));
   if (list.some((s) => s.id.startsWith("search")))
     await waitForIndex(seed.token);
-  if (list.some((s) => s.id === "needs-you")) await waitForSpend(seed.token);
+  if (list.some((s) => s.id === "home")) await waitForSpend(seed.token);
   let bad = 0;
   for (const s of list) {
     const res = await fetch(BASE + s.path, {
@@ -721,7 +721,11 @@ try {
             "html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; } * { caret-color: transparent !important; }",
         });
         if (docsPage !== undefined) {
-          await docsPage.settle(page, readAt);
+          // Home is read after waitForSpend, and says when it added up the spend: that's its moment.
+          await docsPage.settle(
+            page,
+            s.id === "home" ? Date.now() : readAt,
+          );
           // The story ends with the seed: a moment after it is a seeding fault, not news.
           for (const t of await docsPage.futureTimes(page))
             console.error(

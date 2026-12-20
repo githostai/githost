@@ -438,20 +438,14 @@ export const listCursor = (id: number): string =>
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
-/**
- * The `after` a list's cursor names; "older" for a cursor from before the lists took an order (a
- * Project's number, bare or GraphQL's `P` and a number), which named a place in number order alone and
- * so is refused rather than read as some other page; "invalid" for anything else.
- */
-export function listAfter(cursor: string): number | "older" | "invalid" {
-  if (/^\d{1,15}$/.test(cursor)) return "older";
+/** The `after` a list's cursor names; "invalid" for anything that isn't one. */
+export function listAfter(cursor: string): number | "invalid" {
   let text: string;
   try {
     text = atob(cursor.replace(/-/g, "+").replace(/_/g, "/"));
   } catch {
     return "invalid";
   }
-  if (/^P\d{1,12}$/.test(text)) return "older";
   const id = Number(/^I(\d{1,15})$/.exec(text)?.[1]);
   return Number.isSafeInteger(id) && id > 0 ? id : "invalid";
 }
