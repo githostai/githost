@@ -273,7 +273,6 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/issues/csv/quoting.md", "Page not found"],
   // The Projects tab lists the repository's linked Projects, then its project folders.
   ["/acceptance/atlas/projects", "Projects"],
-  ["/acceptance/atlas/projects/csv", "csv"],
   ["/acceptance/atlas/projects/nope", "Page not found"],
   ["/acceptance/atlas/issues/5", "Empty input crashes parse()"],
   ["/acceptance/empty-repo/issues", "Issues"],
@@ -2368,7 +2367,7 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
-    // The README rendered, under the description, with no record roll-up.
+    // The README rendered, under the description.
     assert.match(page, /id="readme"/);
     assert.match(
       page,
@@ -2383,19 +2382,19 @@ void describe("server rendering", () => {
     );
     // Its log is empty: no pushes listed.
     assert.match(page, /No pushes yet\./);
-    // identify, the unread count, the repository (2), refs (2), log, pulls, README, record, who is
-    // added directly: no one to name, so no directory batch.
-    assert.equal(res.headers.get("x-githost-web-subrequests"), "11");
+    // identify, the unread count, the repository (2), refs (2), log, pulls, README, who is added
+    // directly: no one to name, so no directory batch.
+    assert.equal(res.headers.get("x-githost-web-subrequests"), "10");
   });
 
-  void test("the Overview of a repository holding projects rolls them up beside the README, its pushes and pulls", async () => {
+  void test("the Overview of a repository leads with its README, beside its pushes and pulls", async () => {
     const res = await fetch(`${base}/acceptance/atlas`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
     const page = await res.text();
-    // The record's project, and the README after it.
-    assert.match(page, /href="\/acceptance\/atlas\/projects\/csv[^"]*"/);
+    // Its README leads; its projects folder is an ordinary folder, never a Status section.
+    assert.doesNotMatch(page, /href="\/acceptance\/atlas\/projects\/csv[^"]*"/);
     assert.match(page, /<h1 aria-level="2">atlas<\/h1>/);
     // Recent activity from repo's ref log, newest first, its agent named for its owner.
     const activity = page.slice(page.indexOf('id="activity-h"'));
@@ -2421,9 +2420,8 @@ void describe("server rendering", () => {
       /title="ada\/builder-1"[^>]*>builder-1<\/span>(<span[^>]*> \(agent\)<\/span>)?<\/span> into/,
     );
     // identify, the unread count, the repository (2), refs (2) and their counts, log, pulls, README,
-    // record, people, who is added directly, the read marker and the watches (the root has no
-    // status file).
-    assert.equal(res.headers.get("x-githost-web-subrequests"), "15");
+    // who is added directly, the read marker and the watches: 15 with the status read from files.
+    assert.equal(res.headers.get("x-githost-web-subrequests"), "12");
   });
 
   void test("Releases lists atlas's releases newest first, and a release's page links its asset and source", async () => {
