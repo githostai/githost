@@ -1,7 +1,7 @@
 # The gate as githost's required check, on a githost instance that lands githost through its own
 # merge queue (docs/contributing/checks.md).
 #
-#   pull_request: what the change bears on (scripts/check.ts): the format and lint of its files, the
+#   pull_request: what the change bears on (scripts/check.ts): the format of its files, lint over the whole tree, the
 #                 types of the packages it touches and of those that import what it changed, and the
 #                 nearest tests. One machine, a couple of minutes. A landing runs the same.
 #   merge_group:  typecheck, lint and format on the merged result: what two changes that each passed

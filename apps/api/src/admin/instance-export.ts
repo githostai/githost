@@ -18,7 +18,7 @@
 //
 // What's recorded: downstream, each call acts `for` that administrator: S(api, admin) to repo for the
 // export, and to auth S(api, instance-export) for the four Account reads (a purpose of its own, which
-// no other api call mints: rev-auth) or S(api, tree), so auth's and repo's records show the backup as that administrator's reads
+// no other api call mints) or S(api, tree), so auth's and repo's records show the backup as that administrator's reads
 // (docs/selfhost/backup.md, "Scheduled backups").
 //
 // githost/program#375's `instance_export: read` token, for an operator's backup run outside a

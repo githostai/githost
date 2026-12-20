@@ -149,7 +149,7 @@ export async function run(t: Helpers) {
         0,
         "the parent's writer sees no private fork",
       );
-      // The 202 carries `parent` (docs/api/releases.md; rev-wire, #20).
+      // The 202 carries `parent` (docs/api/releases.md, #20).
       eq(r.json.parent?.full_name, `acceptance/${repo}`, "the 202's parent");
       eq(
         fp.forkee.default_branch,

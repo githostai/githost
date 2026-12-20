@@ -662,6 +662,13 @@ void describe("server rendering", () => {
       page,
       /<a [^>]*href="[^"]*goal=1[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*Change goal/,
     );
+    // Where its goal stands, in words: who said not yet to it, when, and why (its reason's first line).
+    const ledger = await (await get("/agents/ada/ledger-bot")).text();
+    assert.match(
+      ledger.replace(/<[^>]+>/g, ""),
+      /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
+    );
+    assert.doesNotMatch(ledger, /See the March sheet/);
     // Who else reads a message: everyone above it, by name, the viewer left out.
     // Each name its own span, so a hyphen never breaks it: read as text.
     assert.match(
