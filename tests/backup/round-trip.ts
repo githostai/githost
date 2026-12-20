@@ -1577,7 +1577,8 @@ export async function exportRestoreCheck({
     problems.push(
       ...(await comparedWhole(o, all, work, [
         `${named}: not there`,
-        // Whoever claimed each instance: there already, with that instance's sign-in.
+        // Whoever claimed each instance: there already, made when it was, with that instance's sign-in.
+        `${me.login}: createdAt differs`,
         `${me.login}: identities differs`,
       ])),
     );
