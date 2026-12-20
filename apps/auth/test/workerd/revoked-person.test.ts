@@ -16,6 +16,11 @@
 // An owner of the organization is made a member (docs/api/accounts.md, "When an owner becomes a
 // member"): the tokens they made for agents they don't head end, and every agent goes on running.
 //
+// A computer the person added to an organization ends there once they may no longer add one: they
+// left it, were made a member, or an administrator revoked them (docs/using/agents.md, "Take a
+// computer off githost"). It's removed as an owner removes one, so its queue is revoked, which closes its socket
+// and ends the sessions on it. Another owner's computers there go on.
+//
 // The person's own credentials end, one token or all of them at once: their agents work on, by design,
 // since an agent holds tokens of its own (docs/using/access.md, "If a token leaks").
 import { reads } from "@githost/directory/d1";
@@ -38,6 +43,7 @@ import {
 } from "../fixtures/fixture.ts";
 import {
   construct,
+  joinComputer,
   keeps,
   makeWorld,
   principalSeal,
@@ -1487,5 +1493,81 @@ describe("an organization", () => {
     // What it says to do works: the agent is revoked on its own.
     expect((await revoke(agent, "admin")).status).toBe(200);
     expect(await verifies(agent, token)).toBe(false);
+  });
+});
+
+describe("a computer someone added to an organization", () => {
+  /** The person and the stranger own the organization, and each adds it a computer. */
+  async function twoComputers(): Promise<{
+    theirs: { id: string; token: string };
+    other: { id: string; token: string };
+  }> {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const theirs = await joinComputer("org", "person", "office");
+    const other = await joinComputer("org", "stranger", "rack");
+    return { theirs, other };
+  }
+
+  /** Whether a computer's credential still verifies at the organization. */
+  const works = async (token: string): Promise<boolean> =>
+    (await call(ACCOUNTS.org, token, "POST", "/runner/verify")).status === 200;
+
+  /** What the organization sent computer `id`'s queue, as `method path`. */
+  const sentToQueue = async (id: string): Promise<string[]> =>
+    (await sentTo(env.RunnerQueueDomain, "r" + id)).map(
+      (s) => s.method + " " + s.path,
+    );
+
+  for (const lost of ["left", "demoted"] as const)
+    it(`ends, with the sessions on it, once the person who added it ${lost === "left" ? "leaves the organization" : "is made a member of it"}`, async () => {
+      const { theirs, other } = await twoComputers();
+      await hear(lost, Date.now());
+      await settle(ACCOUNTS.org);
+      expect(await works(theirs.token)).toBe(false);
+      expect(await sentToQueue(theirs.id)).toEqual(["POST /", "POST /revoke"]);
+      expect(await works(other.token)).toBe(true);
+      expect(await sentToQueue(other.id)).toEqual(["POST /"]);
+      // Heard again, nothing more changes.
+      await hear(lost, Date.now());
+      await settle(ACCOUNTS.org);
+      expect(await sentToQueue(theirs.id)).toEqual(["POST /", "POST /revoke"]);
+      expect(await works(other.token)).toBe(true);
+    });
+
+  it("ends, with the sessions on it, once an administrator revokes the person who added it", async () => {
+    const { theirs, other } = await twoComputers();
+    // The directory's copy of who owns it, as the organization's Tenant writes it.
+    for (const owner of [ACCOUNTS.person, ACCOUNTS.stranger])
+      await env.directory
+        .prepare("INSERT INTO org_owners (account_id, org_id) VALUES (?, ?)")
+        .bind(owner, ACCOUNTS.org)
+        .run();
+    await revokePerson([]);
+    await settle(ACCOUNTS.org);
+    expect(await works(theirs.token)).toBe(false);
+    expect(await sentToQueue(theirs.id)).toEqual(["POST /", "POST /revoke"]);
+    expect(await works(other.token)).toBe(true);
+    expect(await sentToQueue(other.id)).toEqual(["POST /"]);
+  });
+
+  it("is ended only on auth's word for the person it acts for", async () => {
+    const { theirs } = await twoComputers();
+    for (const bearer of [
+      await seal("person"),
+      await serviceSeal("api", "runners-adder-gone", { for: ACCOUNTS.person }),
+      await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
+    ]) {
+      const answer = await call(
+        ACCOUNTS.org,
+        bearer,
+        "POST",
+        "/runners/adder-gone",
+        { at: Date.now() },
+      );
+      expect(answer.status).toBe(403);
+    }
+    await settle(ACCOUNTS.org);
+    expect(await works(theirs.token)).toBe(true);
   });
 });

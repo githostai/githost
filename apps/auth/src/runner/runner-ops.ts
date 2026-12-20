@@ -23,6 +23,7 @@ import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { isAgentId } from "@githost/directory/read";
+import { ownedOrgs } from "@githost/directory/org-owners";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as TenantClient from "@githost/repo/tenant";
@@ -40,6 +41,7 @@ import * as Claude from "../claude/claude.ts";
 import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
+import * as RunnerClient from "./runner-client.ts";
 import * as Place from "../place/place.ts";
 import * as JoinClient from "../join/join-client.ts";
 import * as PlaceSql from "../place/place-sql.ts";
@@ -520,6 +522,149 @@ async function closeQueue(
       Date.now() + Runner.removedRetryMs(attempt),
     ),
   );
+}
+
+/**
+ * The clocks that say when someone stopped owning an organization (its Tenant's, or their own Account's)
+ * and this one's may be this far apart: a computer added this soon after is taken as added before.
+ */
+const ADDED_CLOCKS_APART_MS = 10_000;
+
+/**
+ * runner/added-by, at an organization: `memberId` may no longer add a computer here as of `at` (they
+ * left it, were made a member, or their account was revoked), so each computer they added by then is
+ * removed, as DELETE /runners/:id removes one: its credential stops and its queue's revoke, which
+ * closes its socket and ends the sessions on it, is queued with it. Only an owner adds a computer, so
+ * none they add after owning it again is touched. At most Runner.MAX_RUNNERS rows, and no call.
+ */
+function endAddedBy(
+  context: Account.Context,
+  { memberId, at }: RunnerActor.AddedByMessage,
+  now: number,
+): void {
+  const { entity } = context;
+  if (entity.type !== "Organization") return;
+  const by = at + ADDED_CLOCKS_APART_MS;
+  for (const runner of RunnerSql.listLive(context.sql, entity.accountId))
+    if (runner.createdBy === memberId && runner.createdAt <= by)
+      revokeRow(
+        context,
+        { accountId: entity.accountId, id: runner.id },
+        now,
+        "owner",
+      );
+}
+
+/** Queue runner/added-by for `memberId` as of `at`, in the caller's transaction. */
+function endAddedByLater(
+  context: Account.Context,
+  memberId: number,
+  at: number,
+): void {
+  const message: RunnerActor.AddedByMessage = {
+    type: "runner/added-by",
+    memberId,
+    at,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+  });
+}
+
+/** POST /runners/adder-gone: `memberId`, whom auth acts for, may no longer add a computer here. */
+function adderGone(
+  context: Account.Context,
+  memberId: number,
+  body: Runner.AdderGoneBody,
+): void {
+  if (context.entity.type !== "Organization")
+    throw new HttpError({
+      status: 422,
+      type: "not-organization",
+      message: "Only an organization's computers end with whoever added them",
+    });
+  context.storage.transactionSync(() =>
+    endAddedByLater(context, memberId, body.at),
+  );
+}
+
+/** Organizations runner/adder-gone tells a step: each one call, after the directory's page (1). */
+const ADDER_GONE_PAGE = 8;
+
+/** runner/adder-gone's subrequests at most. */
+const ADDER_GONE_COST = 1 + ADDER_GONE_PAGE;
+
+/** After a failed step, it's tried again this much later: 30 s. */
+const ADDER_GONE_RETRY_MS = 30_000;
+
+/**
+ * A person's account was revoked at `at`: each organization they own (the directory's copy of its
+ * owners) is told, a page at a time, so the computers they added there end (POST /runners/adder-gone).
+ * Queued in the revoke's transaction. Restoring them brings none back: they add them again.
+ */
+function adderGoneLater(
+  context: Account.Context,
+  at: number,
+  after = 0,
+  scheduled?: number,
+): void {
+  const message: RunnerActor.AdderGoneMessage = {
+    type: "runner/adder-gone",
+    at,
+    after,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    scheduled,
+  });
+}
+
+/**
+ * The runner/adder-gone message: the directory's next page of the organizations this person owns (1),
+ * and each told (1 each), on a service seal from auth (`runners-adder-gone`) acting for them. One with
+ * no such object (404) has nothing to end. Never throws: on any other failure the rest of the page is
+ * tried again later, from the last organization told.
+ */
+async function adderGoneStep(
+  context: Account.Context,
+  { at, after }: RunnerActor.AdderGoneMessage,
+): Promise<void> {
+  const personId = context.entity.accountId;
+  let told = after;
+  try {
+    const page = await ownedOrgs(
+      context.directory,
+      personId,
+      after,
+      ADDER_GONE_PAGE,
+    );
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "runners-adder-gone",
+      aud: ["auth"],
+      acting: { for: personId },
+      rid: crypto.randomUUID(),
+    });
+    for (const orgId of page.ids) {
+      try {
+        await RunnerClient.adderGone(
+          { AccountDomain: context.env.AccountDomain, token },
+          { accountId: orgId },
+          { at },
+        );
+      } catch (error) {
+        if (!(error instanceof HttpError && error.status === 404)) throw error;
+      }
+      told = orgId;
+    }
+    if (page.more)
+      context.storage.transactionSync(() => adderGoneLater(context, at, told));
+  } catch (error) {
+    console.error("runner/adder-gone: failed", personId, error);
+    context.storage.transactionSync(() =>
+      adderGoneLater(context, at, told, Date.now() + ADDER_GONE_RETRY_MS),
+    );
+  }
 }
 
 /**
@@ -1098,6 +1243,12 @@ async function changeAllowed(
 }
 
 export {
+  ADDER_GONE_COST,
+  adderGone,
+  adderGoneLater,
+  adderGoneStep,
+  endAddedBy,
+  endAddedByLater,
   changeAllowed,
   closeQueue,
   settleLost,

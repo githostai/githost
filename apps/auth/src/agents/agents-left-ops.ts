@@ -9,6 +9,8 @@
 // tokens they made for agents they don't head end, since a member couldn't make them. Nothing stops
 // and nobody is told: the agents they head are still theirs to run. The two walks never take each
 // other's place, so someone demoted and then removed has both, each whole.
+//
+// Either way, the computers they added here end too (RunnerOps.endAddedBy): only an owner adds one.
 import { accountsByIds } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -17,6 +19,7 @@ import type * as Account from "../account/account.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import type * as Agents from "./agents.ts";
 import * as AgentsSql from "./agents-sql.ts";
@@ -73,8 +76,10 @@ function memberLeft(
       message: "Only an organization's members leave it",
     });
   context.storage.transactionSync(() => {
-    if (AgentsSql.putMemberLeft(context.sql, lost, memberId, at))
-      queueStep(context, lost, memberId, now);
+    if (!AgentsSql.putMemberLeft(context.sql, lost, memberId, at)) return;
+    queueStep(context, lost, memberId, now);
+    // Either way they may no longer add a computer here, so those they added by then end.
+    RunnerOps.endAddedByLater(context, memberId, at);
   });
 }
 

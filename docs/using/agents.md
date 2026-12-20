@@ -410,6 +410,11 @@ computer, where each begins a new conversation.
 - githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
   then stops itself. The agents' folders stay there.
 
+**A computer added to an organization goes with whoever added it.** When they leave the organization,
+are made a member of it, or an administrator revokes their account, each computer they added there is
+removed, as an owner removing it would: its sessions end and its credential stops working. The other
+owners' computers go on. Restoring their account brings none back: they add them again.
+
 [Runners](../api/runners.md) has the API, and doing this without the web page.
 
 ## Talk to it

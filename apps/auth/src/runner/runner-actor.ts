@@ -7,6 +7,10 @@
 // - runner/back: a computer that was offline connected again, so the line that said it went offline,
 //   with agents on it, now says it's back and leaves its people's lists (githost#229). Queued in the
 //   transaction that records the connection, an organization's owners a page at a time.
+// - runner/added-by: at an organization, whoever added computers here may no longer add one (they left
+//   it, were made a member, or their account was revoked), so those they added end.
+// - runner/adder-gone: at a person, their account was revoked, so each organization they own is told
+//   (POST /runners/adder-gone, which queues its runner/added-by), a page at a time.
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
@@ -29,7 +33,25 @@ interface RunnerBackMessage {
   readonly after: number;
 }
 
-type RunnerMessage = RunnerRemovedMessage | RunnerBackMessage;
+/** End the computers `memberId` added here by `at`. */
+interface RunnerAddedByMessage {
+  readonly type: "runner/added-by";
+  readonly memberId: number;
+  readonly at: number;
+}
+
+/** Tell the organizations this person owns, with ids past `after`, that they were revoked at `at`. */
+interface RunnerAdderGoneMessage {
+  readonly type: "runner/adder-gone";
+  readonly at: number;
+  readonly after: number;
+}
+
+type RunnerMessage =
+  | RunnerRemovedMessage
+  | RunnerBackMessage
+  | RunnerAddedByMessage
+  | RunnerAdderGoneMessage;
 
 const runnerPolicies: Queue.Policies<RunnerMessage> = {
   "runner/removed": {
@@ -46,20 +68,43 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
     // The account and the runner's row read; the next page queued, for an organization.
     rows: { read: 10, written: 3 },
   },
+  "runner/added-by": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that hears someone may no longer add a computer to this organization: they left it, were made a member, or their account was revoked. Lost, the computers they added go on taking the organization's work on a machine that's theirs. It ends each one through revokeRow, which queues that computer's runner/removed, and makes no call itself, so it can't fail part way; a repeat finds those already removed and changes nothing.",
+    cost: 0,
+    // The account and the organization's live computers read, at most Runner.MAX_RUNNERS; each ended one rewritten, its key dropped and its runner/removed queued.
+    rows: { read: 1010, written: 4000 },
+  },
+  "runner/adder-gone": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. A failed step queues its successor from the last organization told; telling one twice is harmless, since its runner/added-by finds nothing left.",
+    cost: RunnerOps.ADDER_GONE_COST,
+    // The account read; the next page queued.
+    rows: { read: 4, written: 3 },
+  },
 };
 
 async function receiveRunnerMessage(
   access: Queue.ReceiveAccess<Account.Context>,
   message: RunnerMessage,
 ): Promise<void> {
-  if (message.type === "runner/back")
-    await RunnerOps.settleLost(access.context, message);
-  else await RunnerOps.closeQueue(access.context, message);
+  switch (message.type) {
+    case "runner/back":
+      return await RunnerOps.settleLost(access.context, message);
+    case "runner/removed":
+      return await RunnerOps.closeQueue(access.context, message);
+    case "runner/added-by":
+      return RunnerOps.endAddedBy(access.context, message, Date.now());
+    case "runner/adder-gone":
+      return await RunnerOps.adderGoneStep(access.context, message);
+  }
 }
 
 export type {
   RunnerMessage as Message,
   RunnerBackMessage as BackMessage,
+  RunnerAddedByMessage as AddedByMessage,
+  RunnerAdderGoneMessage as AdderGoneMessage,
   RunnerRemovedMessage as RemovedMessage,
 };
 export { runnerPolicies as policies, receiveRunnerMessage as receive };
