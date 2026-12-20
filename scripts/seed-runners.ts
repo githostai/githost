@@ -433,9 +433,9 @@ export async function seedRunners(a: SeedRunnersArgs): Promise<SeedRunnersIds> {
           env: {
             ...env,
             GIT_AUTHOR_NAME: B,
-            GIT_AUTHOR_EMAIL: `${B.replace("/", ".")}@noreply.${new URL(BASE).hostname}`,
+            GIT_AUTHOR_EMAIL: `${B.replace("/", ".")}@noreply.${new URL(a.base).hostname}`,
             GIT_COMMITTER_NAME: B,
-            GIT_COMMITTER_EMAIL: `${B.replace("/", ".")}@noreply.${new URL(BASE).hostname}`,
+            GIT_COMMITTER_EMAIL: `${B.replace("/", ".")}@noreply.${new URL(a.base).hostname}`,
             GIT_AUTHOR_DATE: when,
             GIT_COMMITTER_DATE: when,
           },
