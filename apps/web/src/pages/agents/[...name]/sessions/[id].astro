@@ -21,7 +21,7 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
-import { restingSince } from "../../../../lib/account/agent-state";
+import { restingSince, WAITS_FOR_PLACE } from "../../../../lib/account/agent-state";
 import { overflowWords } from "../../../../lib/where";
 import { agentPath, blobPath, commitPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
@@ -142,7 +142,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
         {(!inHeader || !isLive) && (
           <>
-            {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" ? "starting" : state} label={woken === "waking" ? "Waking" : undefined} size="sm" />}
+            {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" || (s.queued && state !== "exhausted") ? "starting" : state} label={woken === "waking" ? "Waking" : s.queued && state !== "exhausted" ? "Waiting" : undefined} size="sm" />}
             <span class="ss-fact">
               {isLive
                 ? <>since <Time at={woken === "waking" && s.wokenAt !== null ? s.wokenAt : s.since} /></>
@@ -156,9 +156,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         )}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
       </p>
-      {(asleep || latest !== undefined) && (
+      {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
-          {asleep && (s.asleepWhy === null && closedThere(s)
+          {s.queued && <span>{WAITS_FOR_PLACE}.</span>}
+          {asleep && !s.queued && (s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
