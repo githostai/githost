@@ -74,7 +74,11 @@ const DRAIN_POLL_MS = 5_000;
 
 /** How long a waiting purge goes before it looks again: a tenth of how long it has waited, at most an hour. */
 const purgePoll = (since: number, now: number): number =>
-  Math.min(SAGA_MAX_MS, Math.max(DRAIN_POLL_MS, (now - since) / 10));
+  // Whole milliseconds: the queue's times are integers, and it refuses any other.
+  Math.min(
+    SAGA_MAX_MS,
+    Math.max(DRAIN_POLL_MS, Math.floor((now - since) / 10)),
+  );
 
 const DAY_MS = 24 * 3600_000;
 /** Site administrators hear that a purge is waiting once it has for this long, and then each TELL_AGAIN_MS. */

@@ -38,6 +38,12 @@ import { scopeDigest } from "../src/grants.ts";
 const DIR = resolve(import.meta.dirname, "..");
 const ROOT = resolve(DIR, "../..");
 const REPO = "r1";
+/** What a Repo sends with every scan: the visible roots, the hidden packs, and where to store the reachable set. */
+const SPLIT = {
+  visible: 1,
+  hidden: [],
+  reach: `${REPO}/1700000000003-scan.reach`,
+};
 
 const keys = makeKeys();
 let mf: Miniflare;
@@ -762,7 +768,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-1",
-      job: { kind: "scan", rootsKey },
+      job: { kind: "scan", ...SPLIT, rootsKey },
     });
     assert.equal(scan.status, 200, await scan.clone().text());
     assert.deepEqual(record(await scan.json()), {
@@ -793,7 +799,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-2",
-      job: { kind: "scan", roots: sent },
+      job: { kind: "scan", ...SPLIT, roots: sent },
     });
     assert.equal(counted.status, 200, await counted.clone().text());
     const scanned2 = await report("scan-2");
@@ -810,7 +816,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-3",
-      job: { kind: "scan", roots: { key: rootsKey, count: 2 } },
+      job: { kind: "scan", ...SPLIT, roots: { key: rootsKey, count: 2 } },
     });
     assert.equal(miscounted.status, 200, await miscounted.clone().text());
     const short = record((await report("scan-3")).result);
@@ -823,7 +829,12 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-4",
-      job: { kind: "scan", rootsKey, roots: { key: rootsKey, count: 1 } },
+      job: {
+        kind: "scan",
+        ...SPLIT,
+        rootsKey,
+        roots: { key: rootsKey, count: 1 },
+      },
     });
     assert.equal(twice.status, 400);
 
@@ -1109,7 +1120,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "nope",
-      job: { kind: "scan", rootsKey },
+      job: { kind: "scan", ...SPLIT, rootsKey },
     });
     await assertGrantRefused(refused);
     const elsewhere = await client("startJob", {
@@ -1118,13 +1129,17 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "elsewhere",
-      job: { kind: "scan", rootsKey: "r999/1700000000003-scan.roots" },
+      job: {
+        kind: "scan",
+        ...SPLIT,
+        rootsKey: "r999/1700000000003-scan.roots",
+      },
     });
     assert.ok(
       elsewhere.status >= 400 && elsewhere.status < 500,
       String(elsewhere.status),
     );
-    await bucket.delete(`packs/${rootsKey}`);
+    await bucket.delete([`packs/${rootsKey}`, `packs/${SPLIT.reach}`]);
 
     // A job the engine fails is collected by a poll like any (jobs.rs), and reported as failed.
     const badRoots = `${REPO}/1700000000005-bad.roots`;
@@ -1135,7 +1150,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-bad",
-      job: { kind: "scan", rootsKey: badRoots },
+      job: { kind: "scan", ...SPLIT, rootsKey: badRoots },
     });
     assert.equal(bad.status, 200, await bad.clone().text());
     const failed = record((await report("scan-bad")).result);

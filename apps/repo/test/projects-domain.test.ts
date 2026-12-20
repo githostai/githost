@@ -18,6 +18,7 @@ import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
+import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -1231,6 +1232,110 @@ describe("a Project", () => {
         })
       ).status,
     ).toBe(403);
+  });
+});
+
+describe("a private Project", () => {
+  it("is a 404 to whoever can't read it, whatever they ask", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "POST", "/drafts", { title: "One" }));
+    const answer = (at: typeof P, token: string | undefined, path: string) =>
+      call<{ message: string }>(at, token, "GET", path);
+    const none = projectOf(p.id + 1_000_000);
+    const asked = async (path: string, why: string) => {
+      const read = await answer(P, owner, path);
+      expect([path, read.status]).toEqual([path, 422]);
+      expect(read.body.message).toContain(why);
+      for (const token of [stranger, undefined]) {
+        const missing = await answer(none, token, path);
+        expect(missing.status).toBe(404);
+        expect([path, await answer(P, token, path)]).toEqual([path, missing]);
+      }
+    };
+    const cell = "group=all&column=all&after=nope";
+    for (const path of [
+      "/items?after=nope",
+      "/views/1/items?after=nope",
+      "/archive?after=nope",
+      "/archive?query=one&after=nope",
+      "/views/1/grid?" + cell,
+    ])
+      await asked(path, "isn't a cursor");
+    // Past the most items its copy holds, as its row counts them.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE project SET items_open = ?",
+        Projects.MAX_COPIED_ITEMS + 1,
+      );
+    });
+    for (const path of [
+      "/views/1/grid?filter=one",
+      "/views/1/grid?layout=board",
+      "/views/1/export",
+      "/views/1/roadmap",
+      "/insights",
+      "/insights/burnup",
+    ])
+      await asked(path, "open items");
+    const title = (
+      await ok(call<Projects.Framed>(P, owner, "GET", "/fields"))
+    ).fields.find((x) => x.name === "Title");
+    await ok(
+      call(P, owner, "PATCH", "/views/1", {
+        sortBy: [{ fieldId: title?.fieldId, direction: "asc" }],
+      }),
+    );
+    await asked("/views/1/items", "open items");
+  });
+
+  it("is a 404 to whoever can't read it, however the request is made", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    const none = projectOf(p.id + 1_000_000);
+    const query =
+      "?" +
+      "first after archived items repoId numbers query sortBy perCell group column layout sliceBy fieldSums slice groupBy groups from to markers chart xField filter range texts drafts"
+        .split(" ")
+        .map((k) => k + "=%00")
+        .join("&");
+    // Every route a person calls, its ids real, its query and body nothing it takes.
+    const open = PROJECTS_ROUTES.filter(
+      (r) => r.accepts.includes(principal) && r.path !== "/",
+    );
+    expect(open.length).toBeGreaterThan(50);
+    const refused: string[] = [];
+    for (const r of open) {
+      const path = r.path.replace(/:\w+\(\\d\+\)/g, "1") + query;
+      const body = r.method === "GET" ? undefined : { nothing: ["like it"] };
+      const ask = (at: typeof P, token: string | undefined) =>
+        call(at, token, r.method, path, body);
+      const key = r.method + " " + r.path;
+      for (const token of r.accepts.includes(anonymous)
+        ? [stranger, undefined]
+        : [stranger])
+        expect([key, await ask(P, token)]).toEqual([
+          key,
+          await ask(none, token),
+        ]);
+      const { status } = await ask(P, owner);
+      if (status === 400 || status === 422) refused.push(key);
+    }
+    // Its owner hears what was wrong with those that parse anything.
+    expect(refused.length).toBeGreaterThan(30);
+    // So too its own path, and a delete.
+    for (const [method, body] of [
+      ["PATCH", { title: 5 }],
+      ["DELETE", undefined],
+    ] as const)
+      expect(await call(P, stranger, method, "/", body)).toEqual(
+        await call(none, stranger, method, "/", body),
+      );
+    expect((await call(P, owner, "PATCH", "/", { title: 5 })).status).toBe(400);
   });
 });
 

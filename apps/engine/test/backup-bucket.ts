@@ -2,9 +2,10 @@
 // for the egress's tests and for the upload's end to end (tests/backup/upload.test.ts). Like R2, a write
 // in parts wants every part but the last the same size, and like githost-backups' bucket locks, what's
 // under backups/ and packs/ can't be overwritten. Like R2, a whole write is stored only if it hashes to
-// the sha256 it was given, and kept with it; a write in parts keeps none. `changeNext` stands for a hop
+// the sha256 it was given, and kept with it; a write in parts keeps none, and a part that differs from its own is refused. `changeNext` stands for a hop
 // that changes bytes on the way (2026-12-17): the next bodies to arrive have a 4 KiB block moved.
 import { createHash } from "node:crypto";
+import { BodyChanged } from "@githost/lib/body-changed";
 import type { BackupBucket, BucketPart } from "../src/backup-egress.ts";
 
 export interface MemoryBucket extends BackupBucket {
@@ -129,16 +130,14 @@ export function memoryBucket(): MemoryBucket {
       uploads.set(id, { key, parts: new Map() });
       return Promise.resolve(id);
     },
-    async part(key, uploadId, partNumber, body, size) {
+    async part(key, uploadId, partNumber, body, size, sum) {
       seen.push(`part ${key} ${String(partNumber)}`);
       bodies.push(body);
       const got = arrive(await read(body, size));
+      if (sha256(got) !== sum)
+        throw new BodyChanged(size, { arrived: sha256(got), sent: sum });
       upload(key, uploadId).parts.set(partNumber, got);
-      return {
-        partNumber,
-        etag: `e${String(partNumber)}`,
-        sha256: sha256(got),
-      };
+      return { partNumber, etag: `e${String(partNumber)}` };
     },
     complete(key, uploadId, parts: readonly BucketPart[]) {
       seen.push(`complete ${key}`);
