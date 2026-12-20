@@ -54,6 +54,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Construct (RepoService's create, after the Tenant reserved and D1 claimed the name). 201, or 409 once constructed. The body must name this object. Its facts reach the owner's Tenant before the 201 (1), so the repository reads at once.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "repo",
@@ -126,6 +128,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Delete (admin): 204 at once, its wiki told first (503 with Retry-After if it couldn't be). Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 60, written: 40 },
   },
   {
     aspect: "repo",
@@ -135,6 +139,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Restore a deleted repository within its window (admin: its owner, or an organization's admin): the payer reserves its slot, then it's live again. 409 while the delete is still settling; 404 once purged.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 70, written: 35 },
   },
   {
     aspect: "repo",
@@ -144,6 +150,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Purge a deleted repository before its window ends (its owner or its organization's, signed in: 403 `sign-in-required` for an agent or a token). `{name}`, when given, is what its caller confirmed: 409 when it names another. 202, recorded as repo.purged; its name is freed when the purge's parts finish.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 60, written: 30 },
   },
   {
     aspect: "repo",
@@ -153,6 +161,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served whatever the repository's state.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "repo",
@@ -162,6 +172,9 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "End this session after /pitr, so the next request opens the recovered one. The call always fails.",
+    // Declared from reading, not measured: it ends its own object, so no test can count what comes
+    // back. It reads only what its guard does (the repository's row) and writes nothing.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "repo",
@@ -176,6 +189,8 @@ const REPO_ROUTES: readonly Route[] = [
     summary:
       "Transfer to a new owner: a person who administers it, to an account they may create repositories in (judged here, with the new payer's reserve), or auth's retire hand-back. Reserves at the new payer when it changes, then moves the directory row: 409 when the new owner has a repository by this name or isn't a live account, or while workflow runs are unfinished. " +
       "A retire hand-back that collides is renamed `<name>-<agent>` (then -2 to -10) first: 4 more directory calls. A move from an owner it no longer has is a no-op.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 90, written: 50 },
   },
   {
     aspect: "repo",
@@ -197,6 +212,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's events after `after`, oldest first, as recorded (contents:write).",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 10, written: 0 },
   },
   // refs
   {
@@ -234,6 +251,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Delete `?ref=`, a branch or tag (contents:write, checked as a push of its deletion: protection's allow_deletions; a protected one asks the role first, then the rule: 2), then the push hooks as git's deletion (judgeWrite: ≤ 1 engine call and ≤ 2 hooks calls, none when no hook covers the ref). 422 for the default branch, for a ref that doesn't exist, and \"Cannot delete this protected branch\" for one a rule keeps; 409 when it moved meanwhile. The tip is kept, so POST /refs/kept/:seq/restore undoes it. 200 `{ref, oid, kept}`.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 70, written: 40 },
   },
   {
     aspect: "refs",
@@ -253,6 +272,8 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 1,
     summary: "How many branches and tags (contents:read).",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "refs",
@@ -332,6 +353,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "`{before?}` (ms, at most now): an administrator's expiry, through api's `kept-expire` seal once auth says they're a site administrator. Every kept tip kept at or before it goes on the next pass, at once, and reclaim's scan is due now, so packs only they reached are released. 202 `{before, kept}`, kept counting the kept tips now.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 20, written: 15 },
   },
   {
     aspect: "refs",

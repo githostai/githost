@@ -395,6 +395,9 @@ fn both_yeses_and_it_has_joined() {
         serde_json::from_slice(&std::fs::read(c.home().join("config.json")).unwrap()).unwrap();
     assert_eq!((&cfg["host"], &cfg["capacity"]), (&json!(g.url), &json!(4)));
     assert_eq!(cfg["organization"], true, "{cfg}");
+    // Its sandbox runs, so nothing was said of working without it.
+    assert!(cfg.get("without_sandbox").is_none(), "{cfg}");
+    assert!(!said.contains("without Claude Code's sandbox"), "{said}");
     // The stand-in says nothing of a sign-in, which isn't a no.
     assert!(!said.contains("signed in to Claude Code"), "{said}");
 
@@ -405,4 +408,51 @@ fn both_yeses_and_it_has_joined() {
     assert!(said.contains("for ada"), "{said}");
     assert!(said.contains("githost-runner leave"), "{said}");
     assert_eq!(g.calls.lock().unwrap().len(), before);
+}
+
+/// Where Claude Code's sandbox is installed and can't start, the one question says what working without it
+/// means, and its yes is kept, so agents there run without it. A no leaves the computer as it was. Where
+/// it isn't installed, installing it is the answer, and nothing is asked.
+#[cfg(target_os = "linux")]
+#[test]
+fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("no-sandbox"));
+    std::fs::write(
+        c.0.join("bin/bwrap"),
+        "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
+    )
+    .unwrap();
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "n");
+    assert!(!ok, "{said}");
+    let plain = unwrapped(&said);
+    for told in [
+        "uid map",
+        "You can still let agents work here, without the sandbox",
+        "they could change any file you can, and reach any host",
+        "Once the sandbox can start here, agents use it again",
+        "start agents on this computer (",
+        "), without Claude Code's sandbox? [y/N]",
+    ] {
+        assert!(plain.contains(told), "{told}: {said}");
+    }
+    nothing_changed(&c);
+
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(ok, "{said}");
+    let cfg: Value =
+        serde_json::from_slice(&std::fs::read(c.home().join("config.json")).unwrap()).unwrap();
+    assert_eq!(cfg["without_sandbox"], true, "{cfg}");
+
+    let other = Computer::new("no-bwrap");
+    std::fs::remove_file(other.0.join("bin/bwrap")).unwrap();
+    let (ok, said) = at_a_terminal(other.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(!ok && !said.contains("[y/N]"), "{said}");
+    assert!(
+        unwrapped(&said).contains("install the packages `bubblewrap` and `socat`"),
+        "{said}"
+    );
+    nothing_changed(&other);
 }
