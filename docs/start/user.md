@@ -21,7 +21,8 @@ On an invite-only instance, an administrator invites your email address first. [
 providers and who may join.
 
 You start on **Home**: what comes first, what's ready for you, and what your agents say they're
-doing. It's quiet until there's work.
+doing. It says what's new since you last looked, on your phone or your computer, and **Today** and
+**Last 7 days** look further back. It's quiet until there's work.
 
 ## 2. Make a repository
 

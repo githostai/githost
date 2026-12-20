@@ -2179,7 +2179,7 @@ export interface TailRequest extends Granted {
  * Most bytes a clone's tail is written to (the engine's tail.rs MAX_TAIL_BYTES). Nothing holds a
  * tail whole (EngineService streams it), so this bounds the engine's work, not memory: a tail past
  * it is a cover fallen far behind, and the engine's build of the clone, its fallback, costs no more
- * (rev-eng: unbounded, it was written whole and then built again beside the fallback).
+ * (unbounded, it would be written whole and then built again beside the fallback).
  */
 export const MAX_TAIL_BYTES = 256 * 2 ** 20;
 
