@@ -484,8 +484,9 @@ function insertCheck(
     checkId,
     checkRank(c.status, c.conclusion),
   );
+  // A run's jobs are made together: the suite is written for the first of them, if at all.
   sql.exec(
-    "UPDATE ci_suites SET updated_at = ? WHERE suite_id = ?",
+    "UPDATE ci_suites SET updated_at = ?1 WHERE suite_id = ?2 AND updated_at != ?1",
     now,
     suiteId,
   );
@@ -1236,11 +1237,30 @@ function headsOf(sql: SqlStorage, ids: readonly number[]): Repo.Oid[] {
 }
 
 /**
+ * Whether a dispatch at `head` has registered some of its workflows and not the rest. Looked up by the
+ * commit, so it reads that commit's few dispatches however many wait.
+ */
+function partlyRegistered(sql: SqlStorage, head: Repo.Oid): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_dispatches d INDEXED BY ci_dispatches_sha WHERE json_extract(d.body, '$.sha') = ? " +
+          "AND d.state = 'pending' " +
+          "AND EXISTS (SELECT 1 FROM ci_registrations g WHERE g.dispatch_id = d.dispatch_id) LIMIT 1",
+        head,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
  * The states the merge gate reads at `head`: each of `required` (as main's gate read it: passing
  * when its check run or its status passes, else pending while either runs or neither reported,
  * else failing; a context in `runner` reads runnerState), then up to MAX_FAILING other failing
  * contexts. One primary-key probe per required context (two for the runner's) and two index
- * walks: bounded by the rule's contexts, never by how many reported.
+ * walks: bounded by the rule's contexts, never by how many reported. While some of the commit's
+ * workflows are registered and others not yet (a dispatch in several steps), every required one is
+ * pending: a job still to be registered may have the name of one that's passed.
  */
 function checkStates(
   sql: SqlStorage,
@@ -1251,9 +1271,14 @@ function checkStates(
   const out: Merge.CheckState[] = [];
   const seen = new Set<string>();
   const byRunner = new Set(runner);
+  const partly = required.length > 0 && partlyRegistered(sql, head);
   for (const context of required) {
     if (seen.has(context)) continue;
     seen.add(context);
+    if (partly) {
+      out.push({ context, state: "pending" });
+      continue;
+    }
     if (byRunner.has(context)) {
       const state = runnerState(sql, head, context);
       out.push(

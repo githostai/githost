@@ -22,6 +22,7 @@ import * as ThreadsOps from "../threads/threads-ops.ts";
 const isAddressed = (d: Inbox.Delivery): boolean =>
   // Words edited or deleted follow the lines that went to the heir.
   d.rewrite === true ||
+  d.quiet === true ||
   (!d.look &&
     d.reason !== null &&
     (addressed(d.reason) || d.reason === "ci_activity"));
@@ -49,7 +50,12 @@ async function forward(
   if (heir === null) return;
   const meant = addressed
     // Its own doing: it knows, but what it holds still changes.
-    .filter((d) => d.rewrite === true || d.actor?.accountId !== heir.id)
+    .filter(
+      (d) =>
+        d.rewrite === true ||
+        d.quiet === true ||
+        d.actor?.accountId !== heir.id,
+    )
     .map((d): Inbox.Delivery => ({
       ...d,
       involved: null,

@@ -33,6 +33,7 @@ import {
   FAILURES_MAX,
   NO_COUNTS,
   type RestoreFailure,
+  type JoinWas,
   type RestoreLater,
   type RestoreProgressBody,
   type RestoreRepoState,
@@ -70,6 +71,7 @@ const MADE = "made";
 const LATER = "later";
 const FAILED = "failed";
 const WAS_PUBLIC = "was-public";
+const JOIN_WAS = "join-was";
 const REPO = "repo:";
 
 const isFetcher = (v: unknown): v is Fetcher =>
@@ -134,6 +136,7 @@ export class RestoreDomain extends DurableObject<EngineEnv> {
       last: this.run(),
       failed: kv.get<RestoreFailure[]>(FAILED) ?? [],
       wasPublic: kv.get<string[]>(WAS_PUBLIC) ?? [],
+      joinWas: kv.get<JoinWas>(JOIN_WAS) ?? null,
     };
   }
 
@@ -172,6 +175,7 @@ export class RestoreDomain extends DurableObject<EngineEnv> {
         ),
       );
     if (body.wasPublic !== undefined) kv.put(WAS_PUBLIC, body.wasPublic);
+    if (body.joinWas !== undefined) kv.put(JOIN_WAS, body.joinWas);
     const next: RestoreRun = {
       ...run,
       ...(body.step !== undefined ? { step: body.step } : {}),
@@ -254,7 +258,8 @@ export class RestoreDomain extends DurableObject<EngineEnv> {
     if (this.going() !== null)
       return { started: false, why: "a restore is running" };
     for (const [key] of kv.list({ prefix: REPO })) kv.delete(key);
-    for (const key of [MADE, LATER, FAILED, WAS_PUBLIC]) kv.delete(key);
+    for (const key of [MADE, LATER, FAILED, WAS_PUBLIC, JOIN_WAS])
+      kv.delete(key);
     kv.put(RUN, run);
     await this.ctx.storage.setAlarm(run.startedAt + RUN_LIMIT_MS);
     if (container === undefined) {

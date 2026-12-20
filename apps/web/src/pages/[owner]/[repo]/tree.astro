@@ -89,7 +89,7 @@ const head = entryCommits === null ? null : Object.values(entryCommits.commits).
     <div class="stack">
       {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
       <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={ref} branches={branches} tags={tags} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={refsRead?.capped} path={path}>
-        {canWatch && <WatchButton repo={name} glob={glob} ref={on} base={base} watching={watching} what={path !== "" ? path : "everything here"} />}
+        {canWatch && <WatchButton repo={name} glob={glob} ref={on} base={base} watching={watching} what={path !== "" ? path : "any file here"} />}
         {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir={path} />}
         <CloneMenu url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
       </RefBar>

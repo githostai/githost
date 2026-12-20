@@ -3,12 +3,11 @@
 // history of tips) and the branches page (its deleted branches) offer the restore; this is what
 // they share: the window, the post, and each refusal as a sentence with the next step.
 import { formText } from "./form.ts";
+import { RESTORE_WINDOW_DAYS } from "@githost/lib/versions";
 import type * as Refs from "@githost/repo/refs";
 import { longDate, refName, short } from "./format.ts";
 
-/** How long a replaced tip is kept: the gateway's RESTORE_WINDOW_DAYS (apps/gateway/src/repo.ts),
- *  until @githost/lib carries the one constant both read. */
-export const RESTORE_WINDOW_DAYS = 90;
+export { RESTORE_WINDOW_DAYS };
 const DAY_MS = 86_400_000;
 
 /** A kept tip's name: refs/archive/<ref without refs/>/<yyyymmddThhmmssZ>[-n]. */

@@ -218,7 +218,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The instance's restore from a backup: after the caller and auth's site-admin (1), the engine's GET /restore on S(api, restore) for them (1). 200 {running, last: {id, by, source: {host, dir}, startedAt, step, counts, starts, ended?} | null, failed: [{what, error}], wasPublic}; failures name repositories and accounts.",
+      "The instance's restore from a backup: after the caller and auth's site-admin (1), the engine's GET /restore on S(api, restore) for them (1). 200 {running, last: {id, by, source: {host, dir}, startedAt, step, counts, starts, ended?} | null, failed: [{what, error}], wasPublic, joinWas}; failures name repositories and accounts.",
   },
   {
     aspect: "admin",
@@ -346,6 +346,15 @@ const ADMIN_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/repos/:repo/statuses/names",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{seqs, repositories: [{was, name}]}, at most 100 of each: which repository here each one that restored statuses name is, by its id and name in the backup. Only the instance's own restore (403 `restore-only` for anyone else). After the caller and auth's site-admin (1): the repositories from the directory's primary (1), the repository's POST /statuses/names on S(api, instance-restore) (1). 200 {named}; 400 a malformed body; 404 no such repository.",
   },
   // An organization as a backup reads it and a restore puts it back (admin/admin-orgs.ts).
   {
