@@ -46,6 +46,8 @@ import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReceivesOps from "../packs/receives-ops.ts";
 import { visibleAmong } from "../packs/readable-ops.ts";
 import { reachOf } from "../objects/objects-own.ts";
+import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
+import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Refs from "../refs/refs.ts";
@@ -420,6 +422,7 @@ async function commitFiles(
   const leaked = await Leaked.inFiles(req.message, req.edits);
   if (leaked !== null) throw await Leaked.refusal(access, leaked, "a commit");
   const ref = onto === null ? branchRef : onto.ref;
+  const before = PushHooksSql.selectRegistration(sql);
   const tipNow = (): Repo.Oid | null =>
     onto === null ? (RefsSql.select(sql, ref)?.oid ?? null) : onto.head(sql);
   if (onto === null)
@@ -775,7 +778,19 @@ async function commitFiles(
         fail(409, "conflict", "this commit took too long; try it again");
       if (done.end === "staged") throw stagedGone();
       if (done.end === "refused") fail(409, "conflict", done.reason);
-      return done.committed;
+      // Where it put a register.ts in place, a line for each named start it would refuse now.
+      const starts = await PushHooksStartable.landingLines(
+        access,
+        before,
+        () => ({
+          registration: PushHooksSql.selectRegistration(sql),
+          landing: PushHooksSql.selectLanding(sql)?.act ?? null,
+        }),
+        PushHooksStartable.readerOf(access),
+      );
+      return starts.length === 0
+        ? done.committed
+        : { ...done.committed, starts };
     }
     return fail(
       409,
