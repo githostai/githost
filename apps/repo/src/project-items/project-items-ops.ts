@@ -392,7 +392,7 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
   },
   "project-items/offer": {
     kind: "must-not-be-lost",
-    why: "An issue offered to one Project that adds from here by itself (one call, idempotent: the Project answers the item it already has). Queued so the write makes no call. At most MAX_AUTO_ADD_PROJECTS an event. Lost, the issue would be missing from the Project until its next change.",
+    why: "An issue offered to one Project (one call, idempotent: the Project answers the item it already has): one that adds from here by itself, at most MAX_AUTO_ADD_PROJECTS an event; or, a new sub-issue, each Project holding its parent, as project-items/facts queues one per Project holding an issue. Queued so the write makes no call, one message per Project, so each alarm step makes what its budget allows whatever the number. Lost, the issue would be missing from the Project until its next change.",
     cost: 1,
     // What a facts message reads, and the membership recorded when it's added. A Project that's gone
     // also clears the issues waiting for it, once, however many: the offers after it read nothing more.
