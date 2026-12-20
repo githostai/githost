@@ -68,7 +68,9 @@ async function main(): Promise<void> {
   );
   const { token } = await signInByLink(a.base, url, "hal", "hal");
   const hal = client(a.base, token);
-  await hal.json("POST", "/api/v3/user/orgs", { body: { login: "plainorg" } });
+  await hal.json("POST", "/api/v3/admin/organizations", {
+    body: { login: "plainorg" },
+  });
   await hal.json("POST", "/api/v3/orgs/plainorg/repos", {
     body: { name: "notes", private: true },
   });
