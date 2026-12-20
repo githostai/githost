@@ -558,23 +558,11 @@ function selectPushesOf(
     .toArray();
 }
 
-/**
- * An agent's activity at its home, wherever it acted: its events counted to at most `cap` (so
- * `cap` reads as "at least"), its latest event's time and its latest push's, each over its own
- * index range.
- */
-function actedSummary(
+/** An agent's latest event's time at its home, wherever it acted, and its latest push's: a row each. */
+function latestActed(
   sql: SqlStorage,
   accountId: number,
-  cap: number,
-): { events: number; lastAt: number | null; lastPushAt: number | null } {
-  const events = sql
-    .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM actor_feed WHERE account_id = ? LIMIT ?)",
-      accountId,
-      cap,
-    )
-    .one().n;
+): { lastAt: number | null; lastPushAt: number | null } {
   const latest = (kind: string | null): number | null =>
     sql
       .exec<{ readonly at: number }>(
@@ -585,7 +573,7 @@ function actedSummary(
         ...(kind === null ? [] : [kind]),
       )
       .toArray()[0]?.at ?? null;
-  return { events, lastAt: latest(null), lastPushAt: latest("refs.pushed") };
+  return { lastAt: latest(null), lastPushAt: latest("refs.pushed") };
 }
 
 /** How many grants another Tenant told this home of, counted to at most `cap`. */
@@ -731,7 +719,7 @@ function selectPublicWorkedIn(
 
 export {
   REWORD_ACTED,
-  actedSummary,
+  latestActed,
   rewordActed,
   countGrants,
   putActed,

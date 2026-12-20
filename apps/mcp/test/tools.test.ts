@@ -1382,12 +1382,9 @@ const SINCE: Tenant.Status.Since = {
 /** Scout's newest session, failed at its start clone, as its owner's Tenant has it. */
 const SCOUT_FAILED: Tenant.Feed.AgentStats = {
   agentId: 2 ** 40 + 1,
-  events: 0,
   lastAt: null,
   lastPushAt: null,
   repos: 0,
-  shared: [],
-  sharedMore: false,
   now: {
     session: "0123456789abcdef0123",
     moment: "failed",
