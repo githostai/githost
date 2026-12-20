@@ -235,7 +235,7 @@ try {
       check(
         "frozen/1: refused, saying the rule stops it",
         said.startsWith(
-          "A branch rule stops it: new branches named frozen/\* aren't allowed here.",
+          "A branch rule stops it: new branches named frozen/* aren't allowed here.",
         ),
         said,
       );
