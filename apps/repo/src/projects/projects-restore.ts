@@ -412,7 +412,8 @@ const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
  * administrator's; the client asks until it's done. The first builds the object at the export's
  * migrations, empty. Each after puts in at most CALL's rows, a table after the tables it references
  * and item_values after the fields, options and iterations they name: a value whose field, option or
- * iteration the export doesn't have is left out, as it was going when the export was taken. The last
+ * iteration the export doesn't have is left out, as it was going when the export was taken, and a
+ * multi-select's keeps the options the export has. The last
  * counts the items, drops the staging, brings the object up to this githost's migrations and writes
  * the directory's row (3). Until then the object's schema is held (lib's Schema `held`), so nothing else
  * reads or migrates it. Answers the repositories still to be told (repository()), by id here, once done. Safe
@@ -474,7 +475,7 @@ async function commit(
       },
       () => {
         const out = RestoreSql.moveSome(sql, order, CALL, (t, cols, vals) =>
-          t === VALUES && !valueNamesHere(sql, cols, vals) ? undefined : vals,
+          t === VALUES ? valueHere(sql, cols, vals) : vals,
         );
         if (out.dangling !== undefined)
           return invalid(
@@ -507,38 +508,49 @@ async function commit(
 const VALUES = "item_values";
 
 /**
- * Whether an item's value names a field, and an option or iteration of it, that the Project has:
- * an export may have been taken while they were going a page at a time. Its keys' rows, by index.
+ * An item's value as this Project takes it: undefined when its field, option or iteration isn't here,
+ * as an export may have been taken while they were going a page at a time. A multi-select's keeps the
+ * options that are here, and goes when none is. Its keys' rows, by index.
  */
-function valueNamesHere(
+function valueHere(
   sql: SqlStorage,
   cols: readonly string[],
   vals: readonly SqlStorageValue[],
-): boolean {
-  const get = (c: string): SqlStorageValue | undefined => vals[cols.indexOf(c)];
-  const field = get("field_id");
-  const kind = get("kind");
-  const text = get("text");
+): readonly SqlStorageValue[] | undefined {
+  const at = cols.indexOf("text");
+  const field = vals[cols.indexOf("field_id")];
+  const kind = vals[cols.indexOf("kind")];
+  const text = vals[at];
   const has = (query: string, ...args: SqlStorageValue[]): boolean =>
     sql.exec(query, ...args).toArray().length > 0;
   if (
     field === undefined ||
     !has("SELECT 1 FROM fields WHERE field_id = ?", field)
   )
-    return false;
-  if (kind === "option")
-    return has(
+    return undefined;
+  const option = (id: SqlStorageValue): boolean =>
+    has(
       "SELECT 1 FROM field_options WHERE field_id = ? AND option_id = ?",
       field,
-      text ?? null,
+      id,
     );
+  if (kind === "option") return option(text ?? null) ? vals : undefined;
+  if (kind === "options") {
+    if (typeof text !== "string") return undefined;
+    const held = (JSON.parse(text) as string[]).filter(option);
+    return held.length === 0
+      ? undefined
+      : vals.map((v, i) => (i === at ? JSON.stringify(held) : v));
+  }
   if (kind === "iteration")
     return has(
       "SELECT 1 FROM field_iterations WHERE field_id = ? AND iteration_id = ?",
       field,
       text ?? null,
-    );
-  return true;
+    )
+      ? vals
+      : undefined;
+  return vals;
 }
 
 /**

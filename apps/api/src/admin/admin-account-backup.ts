@@ -3,9 +3,9 @@
 // - `GET /api/admin/accounts/:name` → the account as a backup carries it: its profile, a person's
 //   rate caps and sign-in identities, an agent's owner, creator, grant, the ceiling a person
 //   chose for it and the stop that stands on it (repositories by owner/name, so a restore resolves them on another instance);
-// - `GET /api/v3/admin/accounts/:login/plan` → its plan and usage as it sees them, and `assignment`, the plan set for it;
-// - `PUT /api/v3/admin/accounts/:login/plan {plan, reason?, changed_at?}` → {account, plan};
-// - `PATCH /api/v3/admin/users/:login/rate_limit {rate_limit}` → {login, rate_limit}, the caps by
+// - `GET /api/admin/accounts/:login/plan` → its plan and usage as it sees them, and `assignment`, the plan set for it;
+// - `PUT /api/admin/accounts/:login/plan {plan, reason?, changed_at?}` → {account, plan};
+// - `PATCH /api/admin/users/:login/rate_limit {rate_limit}` → {login, rate_limit}, the caps by
 //   main's names (writes_per_minute…); the backup's camelCase is taken too.
 // Each is a site administrator's (admin-ops.ts siteAdmin: the caller, then auth's word, 403), then
 // the account's Account object on the caller's own seal (whole to an administrator), by its id from
@@ -252,7 +252,7 @@ async function getAdminAccount(
   });
 }
 
-/** @route GET /api/v3/admin/accounts/:login/plan */
+/** @route GET /api/admin/accounts/:login/plan */
 async function getAdminPlan(call: AdminCall, login: string): Promise<Response> {
   const who = await siteAdminOr404(call);
   const accountId = await idOf(call, login);
@@ -263,7 +263,7 @@ async function getAdminPlan(call: AdminCall, login: string): Promise<Response> {
 }
 
 /**
- * @route PUT /api/v3/admin/accounts/:login/plan
+ * @route PUT /api/admin/accounts/:login/plan
  * A restore gives the assignment as it was (backup.ts): its reason and changed_at are kept. It's
  * set as an administrator's, whatever its source was: a plan bought through Stripe there isn't a
  * subscription here.
@@ -314,7 +314,7 @@ function capOf(v: unknown, name: string): number | null {
   return invalid(`rate_limit.${name} must be a positive whole number`);
 }
 
-/** @route PATCH /api/v3/admin/users/:login/rate_limit */
+/** @route PATCH /api/admin/users/:login/rate_limit */
 async function patchRateLimit(
   call: AdminCall,
   login: string,

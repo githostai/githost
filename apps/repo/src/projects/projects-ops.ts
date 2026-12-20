@@ -590,7 +590,7 @@ function fromTemplate(
         {
           name,
           dataType: f.dataType,
-          options: f.dataType === "SINGLE_SELECT" ? keptOptions(f.options) : [],
+          options: hasOptions(f.dataType) ? keptOptions(f.options) : [],
           iteration:
             f.dataType === "ITERATION" && f.iteration !== null
               ? iterationOf(f.iteration, givenIds(f.iteration))
@@ -686,6 +686,10 @@ function fromTemplate(
   return project;
 }
 
+/** Whether a kind of field has options to choose from. */
+const hasOptions = (t: Projects.FieldType): boolean =>
+  t === "SINGLE_SELECT" || t === "MULTI_SELECT";
+
 /** A copy's options, their ids kept: GitHub's checks, with the given ids as the ones it had. */
 const keptOptions = (
   given: readonly Projects.OptionSave[],
@@ -764,6 +768,7 @@ function templateOf(
         f.dataType === "NUMBER" ||
         f.dataType === "DATE" ||
         f.dataType === "SINGLE_SELECT" ||
+        f.dataType === "MULTI_SELECT" ||
         f.dataType === "ITERATION"
           ? f.dataType
           : "TEXT",
@@ -812,16 +817,7 @@ function templateOf(
               : [
                   {
                     fieldId: v.fieldId,
-                    value:
-                      v.kind === "text"
-                        ? { text: v.text }
-                        : v.kind === "number"
-                          ? { number: v.number }
-                          : v.kind === "date"
-                            ? { date: v.date }
-                            : v.kind === "option"
-                              ? { optionId: v.optionId }
-                              : { iterationId: v.iterationId },
+                    value: valueSetOf(v),
                   },
                 ],
           ),
@@ -1011,12 +1007,12 @@ function checkName(name: string): string {
   return n;
 }
 
-/** A single select's options as given: ids kept where named and known, new ones made; names unique. */
+/** A select field's options as given: ids kept where named and known, new ones made; names unique. */
 function optionsOf(
   given: readonly Projects.OptionSave[],
   had: readonly Projects.FieldOption[],
 ): Projects.FieldOption[] {
-  if (given.length === 0) invalid("a single select field needs an option");
+  if (given.length === 0) invalid("a select field needs an option");
   if (given.length > Projects.MAX_OPTIONS)
     invalid(`a field has at most ${String(Projects.MAX_OPTIONS)} options`);
   const seen = new Set<string>();
@@ -1120,7 +1116,7 @@ async function createField(
     {
       name,
       dataType: f.dataType,
-      options: f.dataType === "SINGLE_SELECT" ? optionsOf(f.options, []) : [],
+      options: hasOptions(f.dataType) ? optionsOf(f.options, []) : [],
       iteration:
         f.dataType === "ITERATION" && f.iteration !== null
           ? iterationOf(f.iteration, () => false)
@@ -1177,8 +1173,7 @@ async function patchField(
     ProjectsSql.renameField(ctx.sql, fieldId, name, ctx.now);
   }
   if (p.options !== null) {
-    if (had.dataType !== "SINGLE_SELECT")
-      invalid(`${had.name} isn't a single select`);
+    if (!hasOptions(had.dataType)) invalid(`${had.name} has no options`);
     const options = optionsOf(p.options, had.options);
     if (had.name === "Status") keepWorkflows(ctx, options);
     ProjectsSql.setOptions(ctx.sql, fieldId, options);
@@ -1213,8 +1208,7 @@ async function patchOption(
 ): Promise<WithField> {
   await allowed(ctx, "write");
   const had = ProjectsSql.selectField(ctx.sql, fieldId) ?? notFound();
-  if (had.dataType !== "SINGLE_SELECT")
-    invalid(`${had.name} isn't a single select`);
+  if (!hasOptions(had.dataType)) invalid(`${had.name} has no options`);
   if (!had.options.some((h) => h.id === o.id)) notFound();
   ProjectsSql.setOptions(
     ctx.sql,
@@ -1430,13 +1424,19 @@ async function setArchived(
   return { ...framed(ctx, items), items };
 }
 
-/** Two values as the same: by key, a text's line ends whichever way a form or a page spells them. */
+/**
+ * Two values as the same: by key, a text's line ends whichever way a form or a page spells them, and
+ * a multi-select's options in any order, a form's as one string (`{raw}`, its ids with commas between).
+ */
 function sameValue(
   a: Projects.ValueSet["value"],
   b: Projects.ValueSet["value"],
 ): boolean {
-  const key = (v: Projects.ValueSet["value"]) =>
-    heldKey(v)?.replace(/\r\n?/g, "\n");
+  const several = [a, b].some((v) => v !== null && "optionIds" in v);
+  const key = (v: Projects.ValueSet["value"]) => {
+    const k = heldKey(v);
+    return several ? k?.split(",").sort().join() : k?.replace(/\r\n?/g, "\n");
+  };
   return key(a) === key(b);
 }
 
@@ -2380,16 +2380,16 @@ async function convertDraft(
 type Stored =
   | { readonly kind: "number"; readonly number: number }
   | {
-      readonly kind: "text" | "date" | "option" | "iteration";
+      readonly kind: "text" | "date" | "option" | "options" | "iteration";
       readonly text: string;
     };
 
-/** A value as `field` holds it, or 422 for one it can't. */
+/** A value as `field` holds it, undefined for a multi-select's none, or 422 for one it can't. */
 function storedOf(
   sql: SqlStorage,
   field: Projects.FieldVal,
   value: Exclude<Projects.ValueSet["value"], null>,
-): Stored {
+): Stored | undefined {
   const raw = "raw" in value ? value.raw : undefined;
   switch (field.dataType) {
     case "TEXT": {
@@ -2435,6 +2435,26 @@ function storedOf(
       if (id === undefined || !field.options.some((o) => o.id === id))
         return invalid(`${field.name} has no option ${String(id)}`);
       return { kind: "option", text: id };
+    }
+    case "MULTI_SELECT": {
+      // As one string, for a form or REST: the ids, a comma between.
+      const ids =
+        "optionIds" in value
+          ? value.optionIds
+          : typeof raw === "string"
+            ? raw.split(",").filter((id) => id !== "")
+            : undefined;
+      if (ids === undefined)
+        return invalid(
+          `${field.name} is a multi-select, which takes a list of options`,
+        );
+      const chosen = new Set(ids);
+      for (const id of chosen)
+        if (!field.options.some((o) => o.id === id))
+          invalid(`${field.name} has no option ${id}`);
+      return chosen.size === 0
+        ? undefined
+        : { kind: "options", text: JSON.stringify([...chosen]) };
     }
     case "ITERATION": {
       const id =
@@ -2489,6 +2509,17 @@ function namedSetOf(
         )
       : { fieldId: field.fieldId, value: { optionId: o.id } };
   }
+  if (field.dataType === "MULTI_SELECT") {
+    const ids = (typeof v === "object" ? v : [v]).map(
+      (name) =>
+        field.options.find((x) => lc(x.name) === lc(String(name)))?.id ??
+        invalid(
+          `${field.name} takes any of ${field.options.map((x) => x.name).join(", ")}`,
+        ),
+    );
+    return { fieldId: field.fieldId, value: { optionIds: ids } };
+  }
+  if (typeof v === "object") return invalid(`${field.name} takes one value`);
   if (field.dataType === "ITERATION") {
     const its = field.iteration?.iterations ?? [];
     const i =
@@ -2558,10 +2589,10 @@ function itemHolds(
   holds: readonly Projects.ValueSet[],
   readable: Readable,
 ): void {
-  // By key, as a form sends it: an option or an iteration comes as its id, `{raw}`.
+  // As a form sends it: an option or an iteration comes as its id, `{raw}`.
   const held = (h: Projects.ValueSet): boolean => {
     const v = had.values.find((x) => x.fieldId === h.fieldId);
-    return heldKey(v === undefined ? null : valueSetOf(v)) === heldKey(h.value);
+    return sameValue(v === undefined ? null : valueSetOf(v), h.value);
   };
   if (holds.every(held)) return;
   const item = seen(readable, had);
@@ -2596,6 +2627,8 @@ function heldKey(v: Projects.ValueSet["value"]): string | null {
   if (v === null) return null;
   if ("raw" in v) return String(v.raw);
   if ("optionId" in v) return v.optionId;
+  if ("optionIds" in v)
+    return v.optionIds.length === 0 ? null : v.optionIds.join();
   if ("iterationId" in v) return v.iterationId;
   if ("text" in v) return v.text;
   if ("date" in v) return v.date;
@@ -2612,6 +2645,8 @@ function valueSetOf(v: Projects.ItemValue): Projects.ValueSet["value"] {
       return { date: v.date };
     case "option":
       return { optionId: v.optionId };
+    case "options":
+      return { optionIds: v.optionIds };
     case "iteration":
       return { iterationId: v.iterationId };
   }

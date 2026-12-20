@@ -748,6 +748,7 @@ class DraftNode {
 
 const FIELD_TYPE = {
   SINGLE_SELECT: "ProjectV2SingleSelectField",
+  MULTI_SELECT: "ProjectV2MultiSelectField",
   ITERATION: "ProjectV2IterationField",
 } as const;
 
@@ -756,8 +757,21 @@ const fieldNodeType = (
 ):
   | "ProjectV2Field"
   | "ProjectV2SingleSelectField"
+  | "ProjectV2MultiSelectField"
   | "ProjectV2IterationField" =>
-  t === "SINGLE_SELECT" || t === "ITERATION" ? FIELD_TYPE[t] : "ProjectV2Field";
+  t === "SINGLE_SELECT" || t === "MULTI_SELECT" || t === "ITERATION"
+    ? FIELD_TYPE[t]
+    : "ProjectV2Field";
+
+/** An option as GitHub gives it, a single select's and a multi-select's alike. */
+const optionOf = (o: Projects.FieldOption) => ({
+  id: o.id,
+  name: o.name,
+  nameHTML: o.name,
+  color: o.color,
+  description: o.description,
+  descriptionHTML: o.description,
+});
 
 const DAY = 86_400_000;
 
@@ -777,6 +791,7 @@ class FieldNode {
   readonly __typename:
     | "ProjectV2Field"
     | "ProjectV2SingleSelectField"
+    | "ProjectV2MultiSelectField"
     | "ProjectV2IterationField";
   private readonly of: ProjectNode;
   private readonly f: Projects.FieldVal;
@@ -811,14 +826,18 @@ class FieldNode {
     const names = given(a.names);
     return this.f.options
       .filter((o) => names === undefined || names.includes(o.name))
-      .map((o) => ({
-        id: o.id,
-        name: o.name,
-        nameHTML: o.name,
-        color: o.color,
-        description: o.description,
-        descriptionHTML: o.description,
-      }));
+      .map(optionOf);
+  }
+  /** A multi-select's, those named without regard to case, as GitHub says of these. */
+  multiSelectOptions(a: {
+    readonly names: readonly string[] | null | undefined;
+  }) {
+    const names = given(a.names)?.map((n) => n.toLowerCase());
+    return this.f.options
+      .filter(
+        (o) => names === undefined || names.includes(o.name.toLowerCase()),
+      )
+      .map(optionOf);
   }
   configuration() {
     const c = this.f.iteration;
@@ -1676,6 +1695,17 @@ class ItemNode {
           descriptionHTML: o.description,
         };
       }
+      case "options": {
+        const held = f.options.filter((o) => v.optionIds.includes(o.id));
+        return held.length === 0
+          ? null
+          : {
+              __typename: "ProjectV2ItemFieldMultiSelectValue",
+              ...common,
+              value: held.map((o) => o.name).join(", "),
+              options: held.map(optionOf),
+            };
+      }
       case "iteration": {
         const it = f.iteration?.iterations.find((x) => x.id === v.iterationId);
         if (it === undefined) return null;
@@ -1946,6 +1976,7 @@ function idOf(
 const FIELD_TYPES: readonly ProjectNodeType[] = [
   "ProjectV2Field",
   "ProjectV2SingleSelectField",
+  "ProjectV2MultiSelectField",
   "ProjectV2IterationField",
 ];
 
@@ -2504,6 +2535,7 @@ const projectMutations = {
       readonly name: string;
       readonly dataType: string;
       readonly singleSelectOptions: readonly OptionInput[] | null | undefined;
+      readonly multiSelectOptions: readonly OptionInput[] | null | undefined;
       readonly iterationConfiguration: IterationInput | null | undefined;
     }>,
     ctx: ProjectsContext,
@@ -2519,7 +2551,13 @@ const projectMutations = {
       ProjectsClient.createField(ctx.projects.access, projectId, {
         name: i.name,
         dataType,
-        options: optionsOf(given(i.singleSelectOptions) ?? []),
+        options: optionsOf(
+          given(
+            dataType === "MULTI_SELECT"
+              ? i.multiSelectOptions
+              : i.singleSelectOptions,
+          ) ?? [],
+        ),
         iteration: c === undefined ? null : iterationSaveOf(c),
       }),
     );
@@ -2536,12 +2574,16 @@ const projectMutations = {
       readonly fieldId: string;
       readonly name: string | null | undefined;
       readonly singleSelectOptions: readonly OptionInput[] | null | undefined;
+      readonly multiSelectOptions: readonly OptionInput[] | null | undefined;
       readonly iterationConfiguration: IterationInput | null | undefined;
     }>,
     ctx: ProjectsContext,
   ) {
     const n = idOf(i.fieldId, FIELD_TYPES);
-    const os = given(i.singleSelectOptions);
+    const os =
+      n.type === "ProjectV2MultiSelectField"
+        ? given(i.multiSelectOptions)
+        : given(i.singleSelectOptions);
     const c = given(i.iterationConfiguration);
     const got = await failing(
       ProjectsClient.patchField(ctx.projects.access, n.projectId, n.key ?? 0, {
@@ -2967,6 +3009,7 @@ const projectMutations = {
         readonly number: number | null | undefined;
         readonly date: string | null | undefined;
         readonly singleSelectOptionId: string | null | undefined;
+        readonly multiSelectOptionIds: readonly string[] | null | undefined;
         readonly iterationId: string | null | undefined;
       };
     }>,
@@ -2978,12 +3021,14 @@ const projectMutations = {
     const number = given(v.number);
     const date = given(v.date);
     const optionId = given(v.singleSelectOptionId);
+    const optionIds = given(v.multiSelectOptionIds);
     const iterationId = given(v.iterationId);
     const set: Projects.ValueSet["value"][] = [
       ...(text === undefined ? [] : [{ text }]),
       ...(number === undefined ? [] : [{ number }]),
       ...(date === undefined ? [] : [{ date }]),
       ...(optionId === undefined ? [] : [{ optionId }]),
+      ...(optionIds === undefined ? [] : [{ optionIds }]),
       ...(iterationId === undefined ? [] : [{ iterationId }]),
     ];
     const [value] = set;

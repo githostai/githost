@@ -91,8 +91,8 @@ function answer(
       return json({ login: "acme", type: "Organization" });
     case "/api/admin/accounts/mona%2Fscout":
       return json({ login: "mona/scout", type: "Bot" });
-    case "/api/v3/admin/accounts/mona/plan":
-    case "/api/v3/admin/accounts/acme/plan":
+    case "/api/admin/accounts/mona/plan":
+    case "/api/admin/accounts/acme/plan":
       return json({ assignment: { plan: "free" } });
     // scout holds all of mona's repositories, given by itself (its own tree's first agent).
     case "/api/admin/accounts/mona/agents-all":
