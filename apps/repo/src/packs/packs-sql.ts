@@ -896,7 +896,9 @@ const FORGET_AFTER_MS = 2 * 60_000;
  * The keys a grant made now names in `forget`: the forget list's, less `live` ones (the engine
  * retires what it's told to) and those replaced in the last FORGET_AFTER_MS (selectRecentForget).
  * Two rows, however long the list: every push and fetch makes a grant, and the list holds every
- * replaced pack until the engine echoes it.
+ * replaced pack until the engine echoes it. A list with no 'forget-recent' beside it (one kept from
+ * before it, or restored without it) is judged by its keys' garbage rows instead, two rows a key,
+ * until the engine echoes those keys or the next rewrite writes the row.
  */
 function selectForgetNow(
   sql: SqlStorage,
@@ -905,10 +907,18 @@ function selectForgetNow(
 ): string[] {
   const keys = selectForget(sql).filter((k) => !live.has(k));
   if (keys.length === 0) return keys;
+  const kept = selectRecentForget(sql);
   const recent = new Set(
-    selectRecentForget(sql)
-      .filter(([, at]) => at > now - FORGET_AFTER_MS)
-      .map(([key]) => key),
+    kept === undefined
+      ? sql
+          .exec<{ key: string }>(
+            "SELECT key FROM pack_garbage WHERE key IN (SELECT value FROM json_each(?)) AND at > ?",
+            JSON.stringify(keys),
+            now - FORGET_AFTER_MS,
+          )
+          .toArray()
+          .map((r) => r.key)
+      : kept.filter(([, at]) => at > now - FORGET_AFTER_MS).map(([key]) => key),
   );
   return keys.filter((k) => !recent.has(k));
 }
@@ -918,13 +928,14 @@ function selectForgetNow(
  * what a grant holds back from `forget`, without reading each key's garbage row. addForget keeps it
  * to that window, so it holds the few a rewrite or two made.
  */
-function selectRecentForget(sql: SqlStorage): [string, number][] {
+function selectRecentForget(sql: SqlStorage): [string, number][] | undefined {
   const [row] = sql
     .exec<{ cursor: string | null }>(
       "SELECT cursor FROM pack_work WHERE name = 'forget-recent'",
     )
     .toArray();
-  if (row?.cursor === null || row?.cursor === undefined) return [];
+  if (row === undefined) return undefined;
+  if (row.cursor === null) return [];
   const pairs: unknown = JSON.parse(row.cursor);
   if (!Array.isArray(pairs)) return [];
   return pairs.flatMap((p: unknown): [string, number][] =>
@@ -2158,7 +2169,7 @@ function addForget(sql: SqlStorage, key: string, now: number): void {
     "INSERT INTO pack_work (name, due_at, cursor) VALUES ('forget', NULL, ?) ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor",
     JSON.stringify([...keys, key]),
   );
-  const recent = selectRecentForget(sql).filter(
+  const recent = (selectRecentForget(sql) ?? []).filter(
     ([, at]) => at > now - FORGET_AFTER_MS,
   );
   sql.exec(
