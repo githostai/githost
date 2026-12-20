@@ -3280,10 +3280,15 @@ try {
       names,
     );
     await four("sidefields", asked.pathname + asked.search);
-    await page.getByLabel("Estimate", { exact: true }).fill("5");
-    await page
-      .getByLabel("Priority", { exact: true })
-      .selectOption({ label: "High" });
+    // Values other than those it has, whatever earlier sections set.
+    const estimate = page.getByLabel("Estimate", { exact: true });
+    const was = Number((await estimate.inputValue()) || "0");
+    const want = String(was + 3);
+    const priority = page.getByLabel("Priority", { exact: true });
+    const had = await priority.locator("option:checked").innerText();
+    const pick = had === "High" ? "Low" : "High";
+    await estimate.fill(want);
+    await priority.selectOption({ label: pick });
     await page.getByRole("button", { name: "Save" }).click();
     await page.waitForURL((u) => u.pathname === issue);
     await page.waitForLoadState("load");
@@ -3299,8 +3304,8 @@ try {
     ];
     check(
       "Save sets both there and comes back to the issue saying which",
-      now[0] === "5" &&
-        now[1] === "High" &&
+      now[0] === want &&
+        now[1] === pick &&
         said.some((t) => t.includes("Priority, Estimate set in Harbor 1.0.")),
       [said, now],
     );
