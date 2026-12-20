@@ -11,6 +11,7 @@ const statement = <T>(q: Query<T>): Query<T> => q;
 
 // What a front needs to call the reads, so it imports this module only (d1 is the writers').
 export {
+  FOUND_RETRIES,
   batch,
   found,
   primary,

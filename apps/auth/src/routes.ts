@@ -20,6 +20,7 @@ import {
   type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/d1";
 
 /** The Account Domain's routes. */
 const ACCOUNT_ROUTES: readonly Route[] = [
@@ -2388,13 +2389,20 @@ const SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-/** The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. */
+/**
+ * The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. Past
+ * its route's own, a unit may make found()'s one primary retry for the directory, the one database
+ * auth reads through it (d1.ts FOUND_RETRIES).
+ */
 function maxSubrequests(): number {
-  return Math.max(
-    ...ACCOUNT_ROUTES.map((r) => r.subrequests),
-    ...PUBLIC_ROUTES.map((r) => r.subrequests),
-    ...SERVICE_ROUTES.map((r) => r.subrequests),
-    ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+  return (
+    FOUND_RETRIES +
+    Math.max(
+      ...ACCOUNT_ROUTES.map((r) => r.subrequests),
+      ...PUBLIC_ROUTES.map((r) => r.subrequests),
+      ...SERVICE_ROUTES.map((r) => r.subrequests),
+      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+    )
   );
 }
 

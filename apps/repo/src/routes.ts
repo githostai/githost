@@ -5,6 +5,7 @@
 // the production limit.
 
 import type { Consumer, ObjectRows, Route } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/d1";
 import { CI_ROUTES, CI_SERVICE_ROUTES } from "./ci/ci-routes.ts";
 import { CODE_OBJECT_ROUTES, CODE_SERVICE_ROUTES } from "./code/code-table.ts";
 import {
@@ -180,14 +181,24 @@ const CONSUMERS: readonly Consumer[] = [
  */
 const SUBREQUEST_CEILING = 100;
 
+/**
+ * The most subrequests any one repo invocation makes: what `limits.subrequests` is set from. Past
+ * its route's own, a unit may make found()'s one primary retry for the directory, the one database
+ * repo reads through it (d1.ts FOUND_RETRIES).
+ */
 function maxSubrequests(): number {
-  return Math.max(
-    0,
-    ...Object.values(OBJECT_ROUTES).flatMap((t) => t.map((r) => r.subrequests)),
-    ...SERVICE_ROUTES.map((r) => r.subrequests),
-    ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
-    ...Object.values(ALARM_BUDGETS),
-    BEACON_SUBREQUESTS,
+  return (
+    FOUND_RETRIES +
+    Math.max(
+      0,
+      ...Object.values(OBJECT_ROUTES).flatMap((t) =>
+        t.map((r) => r.subrequests),
+      ),
+      ...SERVICE_ROUTES.map((r) => r.subrequests),
+      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+      ...Object.values(ALARM_BUDGETS),
+      BEACON_SUBREQUESTS,
+    )
   );
 }
 
