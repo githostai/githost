@@ -99,6 +99,7 @@ const RUNNER_QUEUE_FIXTURES = {
       folders: [],
       jobs: [],
       openJobs: 0,
+      limitedAt: null,
       jobsPrunedBefore: null,
       askedAt: null,
       online: false,

@@ -499,7 +499,7 @@ describe("a wiki's search", () => {
     console.log(
       "wiki index rows, 100 pages of 16 KiB: " + JSON.stringify({ changed }),
     );
-    // About 10 rows a page at FTS5's page size of 64,000 (0002-page-size.sql); about 60 at its default.
+    // About 10 rows a page at FTS5's page size of 64,000; about 60 at its default.
     expect(changed).toBeLessThan(100 * 20);
   });
 

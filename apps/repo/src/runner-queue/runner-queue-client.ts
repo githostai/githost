@@ -82,6 +82,14 @@ async function revokeRunnerQueue(
   await callRunnerQueue(access, ref, "POST", "/revoke");
 }
 
+/** `POST /limit/lifted` (repo `places`): the month's limit on cloud machines holds it back no more. */
+async function tellLimitLifted(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+): Promise<void> {
+  await callRunnerQueue(access, ref, "POST", "/limit/lifted", {});
+}
+
 /** `PUT /capacity` (the owner). */
 async function setRunnerQueueCapacity(
   access: RunnerQueue.DomainAccess,
@@ -251,6 +259,7 @@ async function machineCall(
 export {
   machineCall as machine,
   runnerRan as ran,
+  tellLimitLifted as limitLifted,
   ackRunnerJob as ack,
   createRunnerQueue as create,
   placementOf as placement,

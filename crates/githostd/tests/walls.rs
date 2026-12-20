@@ -481,7 +481,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     );
     write(&home.join("runner-token"), &fake.runner_token);
     let built =
-        std::env::var("WALLS_GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githostd").into());
+        std::env::var("WALLS_GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     // As Homebrew installs it: a folder for each version, and a link to the one in use.
     let version = |v: &str| {
         let at = base.join("cellar").join(v).join("githostd");

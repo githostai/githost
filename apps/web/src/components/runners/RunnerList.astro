@@ -40,7 +40,7 @@ const { runners, here, showForm, formError, created, host, whose, removed = [] }
       <p>Copy its credential now: it's shown only this once. It can only take {whose === "you" ? "your" : `${whose}'s`} agents' work, nothing else.</p>
       <CloneUrl id="runner-token" url={created.token} label="Runner credential" labelHidden copyLabel="Copy the credential" />
       <p>On the machine, join it to githost (it asks for the credential), then start it:</p>
-      <pre class="rl-cmd"><code>githostd join --host {host}{"\n"}githostd run</code></pre>
+      <pre class="rl-cmd"><code>githost-runner join --host {host}{"\n"}githost-runner run</code></pre>
     </div>
   </Flash>
 )}

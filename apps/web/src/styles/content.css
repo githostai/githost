@@ -649,7 +649,7 @@ table.code tr.note td {
   overflow-wrap: break-word;
   min-width: 0;
 }
-/* Talk: what someone said in a conversation (Body, an issue file's opening body). */
+/* Talk: what someone said in a conversation (Body). */
 .markdown.talk {
   font-size: var(--text-talk);
   line-height: var(--lh-talk);
