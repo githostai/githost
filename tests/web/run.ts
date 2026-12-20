@@ -15739,6 +15739,14 @@ jobs:
       await at("/agents/everyone", [], async () => {
         await b.get("/agents/everyone?everyone=1");
       });
+      // The agents one person made, the same way.
+      await at("/agents/made-by", [], async () => {
+        const made = await b.get("/agents/made-by?everyone=1&by=ada");
+        expect(
+          made.status === 200 && made.html.includes("/agents/ada/ada-bot"),
+          `the agents ada made: ${made.status}`,
+        );
+      });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {
         await b.get("/agents/stopped?after=stale");

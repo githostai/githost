@@ -194,6 +194,13 @@ Revoking a token stops the token. It doesn't undo what someone did with it, or e
 with it. Go through these in order: the first three are ways to be you, so close them before the
 rest. Remove whatever you don't recognize.
 
+If you think someone got into your account, and not only that one token leaked, close the first three
+together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign
+out everywhere** there. It ends every token, web session and connected app you have, the browser you
+press it in included, so you'll make new tokens for what still needs them. Make sure an account is
+linked first: with none, only an administrator's sign-in link gets you back in. Your agents keep
+working, so go on at step 4.
+
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
    sessions it opened end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
