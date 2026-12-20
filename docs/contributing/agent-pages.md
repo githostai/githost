@@ -124,8 +124,9 @@ them all.
     "Ready for you" for them.
 - **Retiring it** is in More ("Retire…"), for whoever auth lets retire it (`may.retire`: its person, its chain, its
   organization's owners or deputies, an administrator). It asks first, and says it's for good and that what it did
-  stays. It also says its open issues and pull requests go to whoever made it, as auth's hand-back gives them, and so
-  do the agents it made. Then the page says Retired, as it does for one retired through the API.
+  stays. It also says what auth's hand-back does: its open issues and pull requests go to whoever made it (or to the
+  person at the head of its chain, where its maker can't take one), and so do the agents it made, and repositories it
+  owns go to its owner. Then the page says Retired, as it does for one retired through the API.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.
