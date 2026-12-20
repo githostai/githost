@@ -1,7 +1,7 @@
 ---
 title: How a workflow runs
 description: "For contributors: how an event becomes a run, why each job gets a container of its own, what a job may reach, and every way one can end without finishing."
-order: 4
+order: 13
 ---
 
 # How a workflow runs
@@ -39,7 +39,7 @@ Two rules come from what workflows can do to each other. **An action comes from 
 
 ## A fork's pull request
 
-Its run waits until someone who can write approves it. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.
+When its author can't write here, its run waits until someone who can approves it: never the author, nor an agent of theirs. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.
 
 A fork's commit isn't in the base repository, so each read of it for the run borrows the fork's packs for that one read. A `pull_request_target` run borrows nothing for its checkout, so it can't reach the fork's code (`ci-checkout.ts`).
 
@@ -53,7 +53,7 @@ Each says why on the check run.
 | The container ended first                          | Its object reports it at once, with the exit code. On 137 it suggests a larger machine | `machine-lost`  |
 | Nothing is heard at all                            | The repository has had no report for 15 minutes (`SILENT_MS`)                          | `machine-lost`  |
 
-**The pulse beats as bytes move, not only as steps end.** Before that, a long checkout or a slow cache download counted as stuck, since neither reports while it works. If you add work the runner does itself, have it beat the pulse. `tests/system/stuck-job.test.ts` stalls a checkout to check this.
+**The pulse beats as bytes move, not only as steps end.** Otherwise a long checkout or a slow cache download would count as stuck, since neither reports while it works. If you add work the runner does itself, have it beat the pulse. `tests/system/stuck-job.test.ts` stalls a checkout to check this.
 
 **A deploy doesn't stop a job.** Cloudflare's rollouts replace instances only under its default scheduling policy, and githost's Containers use `durable-object` (`config/worker-config.ts`).
 
