@@ -4249,7 +4249,7 @@ function fakeCi(s: Sent): Answer | undefined {
     if (s.path === "/ci/artifacts/12") return { status: 200, body: one };
     return {
       status: 200,
-      body: { total: 1, artifacts: [one] } satisfies Awaited<
+      body: { total: 1, artifacts: [one], next: null } satisfies Awaited<
         ReturnType<typeof listArtifacts>
       >,
     };
