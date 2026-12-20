@@ -171,9 +171,11 @@ export class AccountDomain {
       request.method === "PUT" &&
       path === "/machine-choices/laptop-0001"
     ) {
-      const answer = record(await request.json())["answer"];
+      const body = record(await request.json());
+      const answer = body["answer"];
       builderChoice =
         answer === "githost" || answer === "machine" ? answer : null;
+      builderEarlier = answer === "githost" && body["earlier"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
@@ -445,11 +447,13 @@ function planRoutes(
 
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
+let builderEarlier = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
   transcripts: builderChoice ?? "githost",
   choice: builderChoice,
+  earlier: builderEarlier,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -470,6 +474,7 @@ async function runnerRoutes(
     machineId: "laptop-0001",
     name: "Ada's laptop",
     answer: "unasked",
+    earlier: false,
     askedAt: 1,
     answeredAt: null,
   };

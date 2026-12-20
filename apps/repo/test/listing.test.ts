@@ -222,6 +222,7 @@ describe("the owner's listing row", () => {
         state: "running",
         since: 12,
         session: "s1",
+        resting: null,
         goal: "mona/kiosk#3",
         stopped: null,
       },
@@ -463,7 +464,7 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         run.sql,
         id,
-        { state: "running", since: 6, session: "s9" },
+        { state: "running", since: 6, session: "s9", resting: null },
         null,
         null,
         6,
@@ -504,6 +505,7 @@ describe("the owner's listing row", () => {
       state: stopped === null ? "running" : "asleep",
       since: seq,
       session: "s" + String(accountId),
+      resting: null,
       goal: null,
       stopped,
     });
@@ -978,7 +980,7 @@ describe("the owner's listing row", () => {
           ListingSql.setRun(
             on,
             id,
-            { state: "asleep", since: 5, session: "s" },
+            { state: "asleep", since: 5, session: "s", resting: null },
             null,
             s,
             5,
@@ -1473,7 +1475,7 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         sql,
         made(1),
-        { state: "running", since: 90, session: "s" },
+        { state: "running", since: 90, session: "s", resting: null },
         null,
         null,
         90,
@@ -1969,6 +1971,58 @@ describe("the owner's listing row", () => {
         effortMax: null,
       },
       changedAt: 10,
+    });
+  });
+
+  it("keeps since when a running agent has been between turns without moving the order, and none for another state", async () => {
+    const run = (
+      seq: number,
+      state: "running" | "asleep",
+      resting: number | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "running", null),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect(await row()).toMatchObject({
+      run: { state: "running", since: 20, session: "s1", resting: null },
+      changedAt: 20,
+    });
+    // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
+    await deliver(AGENT, [run(3, "running", 25)]);
+    expect(await row()).toMatchObject({
+      run: { state: "running", resting: 25 },
+      changedAt: 20,
+    });
+    // The next turn starts: in one again.
+    await deliver(AGENT, [run(4, "running", null)]);
+    expect((await row())?.run.resting).toBeNull();
+    // Said of any other state, it's none.
+    await deliver(AGENT, [run(5, "asleep", 45)]);
+    expect((await row())?.run).toMatchObject({
+      state: "asleep",
+      resting: null,
     });
   });
 

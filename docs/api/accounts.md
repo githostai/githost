@@ -117,7 +117,10 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   failed, a turn, a wake or a start, and `detail` has the runner's or Claude Code's words), or `ended`.
   It's `null` when githost hasn't heard of one. `GET /api/v3/orgs/{org}/agents` answers the same, so
   who is asleep, stuck or gone is one call for a whole organization.
-  With `?sort=tree|changed|status`, each row also has `held_goal`, the goal it was set, or `null`:
+  With `?sort=tree|changed|status`, each row also has `run`, its newest live session as a workflow run
+  (`{"id", "status", "since"}`, `null` when none is live). `status` is `in_progress` while it works,
+  `queued` while it starts, and `waiting` while it's asleep or has been between turns for 45 seconds.
+  Each such row also has `held_goal`, the goal it was set, or `null`:
   `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version"}`.
   - `set_by` and `last_call.by` are logins.
   - `claim` is `{"at", "evidence"}`, the agent's word that it's done.

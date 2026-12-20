@@ -1434,7 +1434,7 @@ const started = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null },
+  run: { state: "none", since: null, session: null, resting: null },
   goal: null,
   held: null,
   stop: null,
@@ -1628,7 +1628,7 @@ function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
   return [
     started(BUILDER + 4, "ledger-bot", at, {
-      run: { state: "running", since: at, session: "s9" },
+      run: { state: "running", since: at, session: "s9", resting: null },
       spend: {
         spent: 4_500_000,
         budget: 20_000_000,
@@ -3786,7 +3786,7 @@ const teamRow = (
   budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
-  run: { state: "none", since: null, session: null },
+  run: { state: "none", since: null, session: null, resting: null },
   goal: null,
   held: null,
   stop: null,
@@ -3810,7 +3810,7 @@ const teamRow = (
 const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
-    run: { state: "running", since: now - 3 * H, session: "s1" },
+    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
     status: {
       id: 41,
       text: "Large files stream now.",
@@ -3877,7 +3877,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       lastCall: null,
       version: 3,
     },
-    run: { state: "running", since: now - 3 * H, session: "s1" },
+    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",

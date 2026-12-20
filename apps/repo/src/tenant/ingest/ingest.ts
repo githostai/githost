@@ -230,6 +230,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
+  /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
+  readonly resting: number | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */

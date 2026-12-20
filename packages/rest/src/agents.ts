@@ -509,7 +509,8 @@ function runOf(r: Tenant.Listing.Run) {
   if (r.state === "none" || r.session === null) return null;
   return {
     id: r.session,
-    status: RUN_STATUS[r.state],
+    // Between turns, a running session waits for what comes next, as an asleep one does.
+    status: r.resting === null ? RUN_STATUS[r.state] : "waiting",
     conclusion: null,
     cause: null,
     until: null,

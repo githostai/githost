@@ -4445,15 +4445,19 @@ void describe("server rendering", () => {
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ");
+    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\? Unverified/);
     assert.match(
       joining,
-      /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook Unverified wants to run your agents/,
+      /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook wants to run your agents/,
     );
     assert.match(joining, /Lisbon, PT, 192\.0\.2\.1/);
-    assert.match(joining, /apple river stone/);
     assert.match(
       joining,
-      /Your agents will run on it while it's on, with the Claude Code signed in there\./,
+      /githost-runner on Sam(?:'|&#39;)s MacBook shows these words: apple river stone/,
+    );
+    assert.match(
+      joining,
+      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, with the Claude Code signed in there\. When it stops, they stop\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4472,10 +4476,13 @@ void describe("server rendering", () => {
     });
     assert.equal(added.status, 200);
     const addedHtml = await added.text();
-    assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook<\/strong> is added/);
-    assert.match(addedHtml, /href="\/agents"[^>]*>Start an agent on it</);
+    assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook is added</);
+    assert.match(
+      addedHtml,
+      /href="\/agents"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+    );
     const refused = await post(joinPath, { action: "refuse" });
-    assert.match(await refused.text(), /Not added\. The code is used up/);
+    assert.match(await refused.text(), /wasn(?:'|&#39;)t added/);
     // A new capacity is the queue's too, so lowering it bites.
     const sized = await post("/settings/runners/r1", {
       action: "capacity",
@@ -7204,12 +7211,30 @@ void describe("server rendering", () => {
       html,
       /<strong[^>]*>Another kind of secret, or your name in a file, can still get through\.<\/strong>/,
     );
-    // A yes reaches back, and that's said above the buttons, as a no's meaning is.
+    // A yes sends from then on, and that's said above the buttons, as a no's meaning is; earlier
+    // conversations are a choice of their own beside it, off at first (githost/githost#479).
     const facts = html.slice(0, html.indexOf('value="githost"'));
-    assert.match(facts, /including any from while your answer was no/);
+    assert.match(facts, /What.s said from your yes on/);
+    assert.match(facts, /its page says the rest stayed on the computer/);
     assert.match(
       facts,
       /Nothing more is sent\. What was sent already stays until it.s deleted/,
+    );
+    assert.match(
+      facts,
+      /What.s said while your answer is no stays on the computer, unless a later yes also sends earlier conversations\./,
+    );
+    assert.match(
+      facts,
+      /<input type="checkbox" id="tr-earlier" name="earlier" value="1"(?! checked)[^>]*>/,
+    );
+    assert.match(
+      facts,
+      /<label for="tr-earlier"[^>]*>Also send earlier conversations still on this computer<\/label>/,
+    );
+    assert.match(
+      facts,
+      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\./,
     );
     assert.match(
       facts,
@@ -7240,7 +7265,24 @@ void describe("server rendering", () => {
         "+",
         " ",
       ),
-      /done=Transcripts from Ada.s laptop go to githost, including the earlier ones kept on it/,
+      /done=What your agents say on Ada.s laptop from now on goes to githost\. Earlier conversations stay on it\./,
+    );
+    const all = await fetch(page, {
+      method: "POST",
+      body: new URLSearchParams({ answer: "githost", earlier: "1" }),
+      headers: {
+        cookie,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(all.headers.get("location") ?? "").replaceAll(
+        "+",
+        " ",
+      ),
+      /done=Transcripts from Ada.s laptop go to githost, including the earlier ones still on it/,
     );
     const nobody = await fetch(
       `${base}/settings/runners/computers/someone-elses`,
@@ -7305,6 +7347,25 @@ void describe("server rendering", () => {
     assert.match(
       after,
       /Your other agents there follow what you chose for the computer\./,
+    );
+    // A yes for builder-1 alone, its earlier conversations too: said, and shown as chosen.
+    assert.match(
+      open,
+      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no<\/span>/,
+    );
+    const yes = await post({
+      action: "transcripts",
+      machine: "laptop-0001",
+      transcripts: "githost",
+      earlier: "1",
+    });
+    assert.match(
+      said(yes),
+      /done=What builder-1 says on Ada.s laptop from now on goes to githost, with its earlier conversations still there, whatever you choose for that computer\./,
+    );
+    assert.match(
+      await (await fetch(page, { headers: { cookie } })).text(),
+      /kept on githost, earlier ones included, for builder-1 alone\./,
     );
     // And back to the computer's answer.
     const back = await post({

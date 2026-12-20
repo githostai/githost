@@ -2695,6 +2695,68 @@ describe("usage notices", () => {
     expect(await state()).toEqual({ waits: [], queued: [] });
   });
 
+  it("admits a container and records engine time within their rows, beside few machines running and many (#220)", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const limit = async (limitMicros: number | null) => {
+      const res = await call(
+        t(),
+        "PUT",
+        "/usage/machines",
+        { kind: "service", iss: "api", purpose: "places", for: null },
+        { limitMicros },
+      );
+      await res.text();
+    };
+    const running = (n: number) =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => {
+        for (let i = 0; i < n; i++)
+          s.storage.sql.exec(
+            "INSERT OR REPLACE INTO places (kind, holder, name, until) VALUES ('session', ?, ?, ?)",
+            "runner-" + String(i),
+            "p" + String(i),
+            Date.now() + 3_600_000,
+          );
+      });
+    const admit = declared(TENANT_ROUTES, "POST", "/usage/minutes/admit");
+    const engine = declared(TENANT_ROUTES, "POST", "/usage/engine");
+    let pushes = 0;
+    for (const machines of [1, 20]) {
+      await running(machines);
+      // Refused at a limit, which reads what each machine running has cost and keeps the wait; and
+      // admitted with none.
+      for (const limitMicros of [0, null]) {
+        await limit(limitMicros);
+        const used = await rowsOf(tenant, async () => {
+          const res = await call(
+            t(),
+            "POST",
+            "/usage/minutes/admit",
+            repoSvc("admit"),
+            { runnerId: "admitted-" + String(machines) },
+          );
+          expect(res.status).toBe(limitMicros === null ? 200 : 403);
+          await res.text();
+        });
+        expect(used.read, "admit " + String(machines)).toBeLessThanOrEqual(
+          admit.read + 10,
+        );
+        expect(used.written, "admit " + String(machines)).toBeLessThanOrEqual(
+          admit.written + 1,
+        );
+      }
+      const used = await rowsOf(tenant, async () => {
+        const res = await call(t(), "POST", "/usage/engine", repoSvc("usage"), {
+          id: "push-" + String((pushes += 1)),
+          seconds: 3,
+        });
+        expect(res.status).toBe(204);
+        await res.text();
+      });
+      expect(used.read).toBeLessThanOrEqual(engine.read + 10);
+      expect(used.written).toBeLessThanOrEqual(engine.written + 1);
+    }
+  });
+
   it("answers what cloud machines cost only to the person, or an organization's owners", async () => {
     const asked = async (tenant: Account, who: Caller) => {
       const res = await call(tenantName(tenant), "GET", "/usage/machines", who);
