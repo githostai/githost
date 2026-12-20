@@ -26,13 +26,13 @@ const creates = Astro.locals.me?.kind === "user";
   {invited.length > 0 && (
     <section class="oi-invited" aria-labelledby="oi-invited-h">
       <h2 id="oi-invited-h">Invitations</h2>
-      <ul class="oi-sheet">
+      <ul class="sheet">
         {invited.map((i) => (
-          <li class="oi-row oi-row-act">
+          <li class="item-row roomy oi-row-act">
             <IdentityMark name={i.org} kind="Organization" size={32} />
-            <span class="oi-body">
+            <span class="item-main">
               <a class="oi-name" href={orgPath(i.org)}>{i.org}</a>
-              <span class="oi-meta">{i.inviter ? <><a href={accountPath(i.inviter, "User")}>{i.inviter}</a> invited you</> : "You’re invited"} as {i.owner ? "an owner" : "a member"}, <Time at={i.createdAt} /></span>
+              <span class="oi-meta oi-said">{i.inviter ? <><a href={accountPath(i.inviter, "User")}>{i.inviter}</a> invited you</> : "You’re invited"} as {i.owner ? "an owner" : "a member"}, <Time at={i.createdAt} /></span>
             </span>
             <Button size="sm" href={`${orgPeoplePath(i.org).replace(/\/people$/, "/invitation")}`}>Answer<span class="sr-only"> {i.org}’s invitation</span></Button>
           </li>
@@ -46,13 +46,13 @@ const creates = Astro.locals.me?.kind === "user";
       {creates && <Button slot="action" variant="primary" href={newOrgPath()} icon="organization">New organization</Button>}
     </Blankslate>
   ) : (
-    <ul class="oi-sheet">
+    <ul class="sheet">
       {orgs.map((o) => (
-        <li class="oi-row">
+        <li class="item-row roomy">
           <IdentityMark name={o.org} kind="Organization" size={32} />
-          <span class="oi-body">
+          <span class="item-main">
             <a class="oi-name" href={orgPath(o.org)}>{o.org}</a>
-            <span class="oi-meta">{o.role === "owner" ? "Owner" : "Member"} · <a href={orgPeoplePath(o.org)}>Members</a></span>
+            <span class="meta-line facts-line oi-meta"><span>{o.role === "owner" ? "Owner" : "Member"}</span><a href={orgPeoplePath(o.org)}>Members</a></span>
           </span>
         </li>
       ))}
@@ -60,16 +60,12 @@ const creates = Astro.locals.me?.kind === "user";
   )}
 </Layout>
 <style>
-  .oi-sheet { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .oi-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--gap-rows); align-items: start; padding: var(--pad-sheet); }
-  .oi-row-act { grid-template-columns: 2rem minmax(0, 1fr) auto; align-items: center; }
+  .oi-row-act { align-items: center; }
   .oi-invited { display: flex; flex-direction: column; gap: var(--space-parts); margin-bottom: var(--gap-section); }
   .oi-invited h2 { margin: 0; font-size: var(--text-body); }
-  .oi-row + .oi-row { border-top: 1px solid var(--border-muted); }
-  .oi-body { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .oi-name { font-size: var(--text-body); font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; }
   .oi-name:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-  .oi-meta { font-size: var(--text-meta); color: var(--fg-muted); line-height: 24px; }
+  .oi-said { font-size: var(--text-meta); color: var(--fg-muted); line-height: 24px; }
   .oi-meta a { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--border-default); }
   .oi-meta a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
 </style>
