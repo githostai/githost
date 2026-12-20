@@ -139,7 +139,11 @@ describe("adding a computer with a code", () => {
     const typed = code.toLowerCase().replace(/-/g, " ").replace(/0/g, "o");
     const answered = await answer("person", typed);
     expect(answered.status).toBe(200);
-    expect(answered.body).toMatchObject({ join, account: "mona" });
+    expect(answered.body).toMatchObject({
+      join,
+      account: "mona",
+      accountType: "User",
+    });
     expect(field(answered.body, "words")).toHaveLength(3);
     expect(Number(field(answered.body, "expiresIn"))).toBeGreaterThan(14 * 60);
 

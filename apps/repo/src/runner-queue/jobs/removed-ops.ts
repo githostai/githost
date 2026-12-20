@@ -22,7 +22,8 @@ const REMOVED_WHY = "its computer was removed";
 function endAll(context: Ctx.Context, now: number): void {
   const { sql, entity } = context;
   if (entity.revokedAt === null || entity.kind === "container") return;
-  for (const job of JobsSql.selectOpen(sql))
+  const open = JobsSql.selectOpen(sql);
+  for (const job of open)
     if (job.kind === "stop" || job.kind === "retire")
       // Someone asked for that end: it stays theirs, not confirmed, its folder kept.
       JobsOps.failUntaken(context, job, REMOVED_WHY, now);
@@ -40,7 +41,8 @@ function endAll(context: Ctx.Context, now: number): void {
       why: REMOVED_WHY,
       incident: "computer-removed:" + entity.runnerId,
     });
-  JobsSql.pruneDone(sql);
+  const last = open.at(-1);
+  if (last !== undefined) JobsSql.pruneDone(sql, last.seq);
 }
 
 export { REMOVED_WHY, endAll };
