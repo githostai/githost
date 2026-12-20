@@ -40,6 +40,15 @@
     const c = el.closest<HTMLTableCellElement>("td, th");
     return c !== null && c.parentElement?.matches(ROW) === true && boardOf()?.contains(c) === true ? c : null;
   };
+  /**
+   * Whether the keys are the table's: on the cell itself, or on its select with the list closed. The
+   * Escape that closes a list leaves focus on the select, where an arrow would change its value.
+   */
+  const open = (s: HTMLSelectElement): boolean => {
+    try { return s.matches(":open"); } catch { return false; }
+  };
+  const isOn = (el: Element, cell: HTMLTableCellElement): boolean =>
+    el === targetOf(cell) || (el instanceof HTMLSelectElement && !open(el));
   const atOf = (cell: HTMLTableCellElement): At | null => {
     const board = boardOf();
     const row = cell.parentElement;
@@ -244,10 +253,9 @@
     arm();
     const p = atOf(cell);
     if (p === null) return;
-    const onCell = e.target === targetOf(cell);
-    if (!onCell) {
-      // In a control: Escape gives the cell back, an input as it was.
-      if (e.key === "Escape") {
+    if (!isOn(e.target, cell)) {
+      // In an input: Escape gives the cell back, as it was. An open list takes its own keys.
+      if (e.key === "Escape" && !(e.target instanceof HTMLSelectElement)) {
         if (e.target instanceof HTMLInputElement) e.target.value = e.target.defaultValue;
         e.preventDefault();
         go(p, false);
@@ -275,6 +283,7 @@
       case "PageUp": return to(p.row - 10, p.col, e.shiftKey);
       case "PageDown": return to(p.row + 10, p.col, e.shiftKey);
       case "Escape":
+        if (e.target !== targetOf(cell)) { e.preventDefault(); go(p, false); return; }
         if (anchor !== null && (anchor.row !== p.row || anchor.col !== p.col)) { e.preventDefault(); anchor = p; paint(); }
         return;
       case "Delete":
@@ -322,7 +331,7 @@
   const onCells = (): boolean => {
     const a = document.activeElement;
     const cell = a === null ? null : cellOf(a);
-    return cell !== null && a === targetOf(cell) && (getSelection()?.isCollapsed ?? true);
+    return a !== null && cell !== null && isOn(a, cell) && (getSelection()?.isCollapsed ?? true);
   };
   document.addEventListener("copy", (e) => {
     if (!onCells() || e.clipboardData === null) return;

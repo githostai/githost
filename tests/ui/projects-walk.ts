@@ -576,8 +576,10 @@ try {
     // Enter edits it, Escape gives the cell back.
     await page.keyboard.press("Enter");
     const editing = await active();
+    // The first Escape closes the list, the browser's own; the arrows are the table's again either way.
     await page.keyboard.press("Escape");
-    check("Enter goes into the cell's control and Escape comes back out", editing.tag === "SELECT" && (await active()).tag === "TD", [editing, await active()]);
+    await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowUp");
+    check("Enter goes into the cell's control, and after Escape the arrows move between cells and change nothing", editing.tag === "SELECT" && (await active()).tag === "TD" && (await active()).label === onCell.label && same(await priorities(), before), [editing, await active(), await priorities()]);
 
     // Copy, then Shift and the arrows choose down the column; a paste sets all of them in one write.
     const copied = await page.evaluate(() => {

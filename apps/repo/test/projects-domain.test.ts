@@ -2112,7 +2112,7 @@ describe("its fields and items", () => {
         dataType: "NUMBER",
       }),
     );
-    const paste = (fieldId: number, sets: object[], token = owner) =>
+    const paste = (fieldId: number, sets: readonly object[], token = owner) =>
       call<Projects.FramedValuesSet>(P, token, "POST", "/items/values", {
         fieldId,
         sets,
