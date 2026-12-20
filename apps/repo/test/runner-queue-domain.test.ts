@@ -45,6 +45,7 @@ import { ACCOUNTS, type Caller } from "./fixtures/fixture.ts";
 import { RUNNER_QUEUE_FIXTURES } from "./fixtures/runner-queue.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { rowsOf } from "./rows-of.ts";
+import { RUNNER_QUEUE_ROUTES } from "../src/runner-queue/runner-queue-routes.ts";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
@@ -1324,10 +1325,13 @@ describe("jobs", () => {
     );
     expect(rows).toEqual({
       found: "next",
-      asked: 4,
+      // Its row, jobs_open, jobs_session, and jobs_open_agent, which finds an agent's earlier job in a
+      // row.
+      asked: 6,
       looked: true,
-      // Its lease is found by jobs_leased too: one row more there.
-      taken: 3,
+      // Its lease is found by jobs_leased too: one row more there, and jobs_open_agent's, whose
+      // condition reads its state.
+      taken: 4,
       answered: 1,
       kept: 200,
     });
@@ -5638,5 +5642,151 @@ describe("the queue's other messages, within their declared rows", () => {
     // Each of the five was taken and answered, and nothing is open.
     expect(turn).toBe(5);
     await agree("all done");
+  });
+});
+
+describe("a computer's routes, within their declared rows, beside little and at the caps", () => {
+  /**
+   * A computer with `live` sessions running (one an agent), `folders` folders and `open` jobs open,
+   * `leased` of them handed out. At the caps it holds all a runner keeps: MAX_LIVE_SESSIONS (200),
+   * REPORT_MAX_FOLDERS (500), MAX_OPEN_JOBS (1,000), MAX_CAPACITY (64) of them leased.
+   */
+  async function computer(size: {
+    live: number;
+    folders: number;
+    open: number;
+    leased: number;
+  }): Promise<void> {
+    await fresh(RN1);
+    await register(RN1, Math.max(2, size.leased));
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(RN1),
+      (_i: RunnerQueueDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        for (let i = 0; i < size.live; i++)
+          SessionsSql.insertSession(sql, {
+            id: "s-" + String(i),
+            agentId: 5000 + i,
+            agentLogin: "agent-" + String(i),
+            state: "running",
+            since: 0,
+            why: null,
+          });
+        SessionsSql.replaceFolders(
+          sql,
+          Array.from({ length: size.folders }, (_, i) => ({
+            agent: "agent-" + String(i),
+            bytes: 1000,
+          })),
+          0,
+        );
+        for (let i = 0; i < size.open; i++)
+          JobsSql.insertJob(
+            sql,
+            {
+              id: "j-" + String(i),
+              agentId: 5000 + i,
+              spec: {
+                kind: i % 2 === 0 ? "wake" : "stop",
+                agent,
+                session: "s-" + String(i % Math.max(1, size.live)),
+              },
+            },
+            0,
+          );
+        sql.exec(
+          "UPDATE jobs SET state = 'leased', lease_until = ?, tries = 1 WHERE seq IN (SELECT seq FROM jobs ORDER BY seq LIMIT ?)",
+          Date.now() + JobsSql.LEASE_MS,
+          size.leased,
+        );
+      },
+    );
+  }
+  const declared = (method: string, path: string) =>
+    RUNNER_QUEUE_ROUTES.find((r) => r.method === method && r.path === path)
+      ?.rows;
+  const stub = () => env.RunnerQueueDomain.getByName(RN1);
+  const upgrade = { Upgrade: "websocket" };
+  /** What each of the computer's own routes costs, at this size. */
+  async function measure(size: string): Promise<void> {
+    const rows: Record<string, { read: number; written: number }> = {};
+    rows["GET /"] = await rowsOf(stub(), () => ok(RN1, "GET", "/", person));
+    rows["GET /channel"] = await rowsOf(stub(), async () => {
+      const r = await call(RN1, "GET", "/channel", runnerSeal, null, upgrade);
+      expect(r.status).toBe(101);
+      r.webSocket?.accept();
+      r.webSocket?.close();
+    });
+    rows["GET /socket"] = await rowsOf(stub(), async () => {
+      const r = await call(RN1, "GET", "/socket", runnerSeal, null, upgrade);
+      expect(r.status).toBe(101);
+      r.webSocket?.accept();
+      await new Promise((done) => setTimeout(done, 50));
+      r.webSocket?.close();
+    });
+    rows["POST /jobs/take"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/jobs/take", runnerSeal),
+    );
+    rows["POST /jobs/:jobId/ack"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/jobs/j-0/ack", runnerSeal, { ok: true }),
+    );
+    rows["PUT /capacity"] = await rowsOf(stub(), () =>
+      ok(RN1, "PUT", "/capacity", person, { capacity: 64 }),
+    );
+    // With its socket open: each of these offers it what's ready, up to PUSH_BURST jobs.
+    const open = await call(RN1, "GET", "/socket", runnerSeal, null, upgrade);
+    open.webSocket?.accept();
+    await new Promise((done) => setTimeout(done, 50));
+    rows["POST /jobs"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/jobs", session("session"), {
+        spec: { kind: "stop", agent, session: "s-0" },
+        agentId: 5000,
+        ownerId: A.person,
+      }),
+    );
+    rows["PUT /sessions/:sessionId/state"] = await rowsOf(stub(), () =>
+      ok(RN1, "PUT", "/sessions/s-0/state", runnerSeal, { state: "asleep" }),
+    );
+    rows["POST /report"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+      }),
+    );
+    rows["POST /jobs/:jobId/ack (socket open)"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true }),
+    );
+    open.webSocket?.close();
+    rows["GET /placement"] = await rowsOf(stub(), () =>
+      ok(RN1, "GET", "/placement", session("session")),
+    );
+    rows["POST /sessions/stop"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/sessions/stop", person),
+    );
+    rows["POST /revoke"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/revoke", person),
+    );
+    for (const [key, used] of Object.entries(rows)) {
+      const [method = "", path = ""] = key.split(" ");
+      console.log("rows", size, key, used, "declared", declared(method, path));
+    }
+    for (const [key, used] of Object.entries(rows)) {
+      const [method = "", path = ""] = key.split(" ");
+      const most = declared(method, path);
+      if (most === undefined) throw new Error(key + " declares no rows");
+      expect(used.read, size + " " + key).toBeLessThanOrEqual(most.read);
+      expect(used.written, size + " " + key).toBeLessThanOrEqual(most.written);
+    }
+  }
+
+  it("beside little: a session, its folder and two jobs", async () => {
+    await computer({ live: 1, folders: 1, open: 2, leased: 0 });
+    await measure("little");
+  });
+
+  it("at the caps: 200 sessions running, 500 folders, 1,000 jobs open and 64 leased", async () => {
+    await computer({ live: 200, folders: 500, open: 1000, leased: 64 });
+    await measure("caps");
   });
 });
