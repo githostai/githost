@@ -23,8 +23,6 @@ parts:
 A plan is a document. Keep it wherever it's read: an issue, a wiki page or a file. Say where in the
 repository's `AGENTS.md`, so its agents find it.
 
-The examples come from the program that builds githost.
-
 ## Any repository can hold a program
 
 There's no switch, and no file githost needs to find. Notebooks, scripts, briefs and templates are
