@@ -7,8 +7,11 @@
  * the thing, the body says what ends and what carries on, and the button repeats the act.
  *
  * @example
- * <Confirm title="Revoke builder-7's access?" action={here} name="action" value="revoke" confirm="Revoke builder-7's access" cancel={here}>
- *   Its token stops working at once, for git and the API. Its history stays.
+ * <Confirm title="Delete geo/orbit?" action={here} value="delete" confirm="Delete geo/orbit" cancel={here}>
+ *   It's gone for everyone at once: its branches, issues and runs. Clones elsewhere keep their copies.
+ * </Confirm>
+ * <Confirm neutral title="Stop builder-7?" action={here} value="suspend" confirm="Stop builder-7" cancel={here}>
+ *   Until it's started again, it does nothing on githost.
  * </Confirm>
  *
  * Slot `fields` goes inside the form, above the buttons: GitHub's "type the name to confirm"
@@ -25,7 +28,7 @@ interface Props {
   /** The confirming button's words: the title's act again, and what it's done to ("Delete geo/orbit"), never a bare "Yes". */
   confirm: string;
   cancel: string;
-  /** Not destructive: neutral colors and a primary button. */
+  /** What the person can undo themselves in one step (Stop, Revoke one agent, Restore): a neutral head and the default button. */
   neutral?: boolean;
   id?: string;
   /** Focus it on load (default): the page exists to ask this. */
@@ -46,7 +49,7 @@ const H = `h${level}` as "h2" | "h3" | "h4";
     <form method="post" action={action} class="confirm-form">
       {Astro.slots.has("fields") && <slot name="fields" />}
       <div class="confirm-acts">
-        <button class:list={["btn", neutral ? "btn-primary" : "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
+        <button class:list={["btn", !neutral && "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
         <a class="btn" href={cancel}>Cancel</a>
       </div>
     </form>
