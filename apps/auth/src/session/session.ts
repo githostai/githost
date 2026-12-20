@@ -590,7 +590,7 @@ type SessionToken =
 
 /**
  * GET /session/start-of, at the agent, for its owner's POST /runner/start-secrets: what decides which
- * codespace secrets its container's start gets (program projects/keys/notebooks/codespace-secrets.md).
+ * codespace secrets its container's start gets (the wiki's Secrets-variables-and-the-instance).
  */
 interface SessionStartOf {
   /** The person it answers to: the top of its chain, else its owner (ending-ops' personOf). */

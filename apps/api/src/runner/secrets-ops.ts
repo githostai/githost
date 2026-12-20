@@ -1,5 +1,5 @@
-// POST /api/runner/secrets: the codespace secrets an agent's container start gets (program
-// projects/keys/notebooks/codespace-secrets.md, "Which apply to an agent's start"), on the engine's claim for
+// POST /api/runner/secrets: the codespace secrets an agent's container start gets (the wiki's
+// Secrets-variables-and-the-instance), on the engine's claim for
 // that container alone, as the engine asks it in ContainerDomain's options().
 //
 // The agent, the person it answers to (P), its goal's repository (R) and Remote Control come only from auth,

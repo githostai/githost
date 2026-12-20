@@ -84,6 +84,9 @@ const REPO_ROUTES: readonly Route[] = [
     path: "/agent-work/:agentId(\\d+)",
     accepts: [service(["repo"], "agent-work")],
     subrequests: 0,
+    // 20 read beside a few (rows-from-units, comment 1374 on #220). It reads every pull request the agent
+    // armed and every queue entry it made, which tests/system/rows.json's `grows` says.
+    rows: { read: 40, written: 0 },
     summary:
       "For an agent's home, whose page says what a stopped agent had going: {merging, pulls, running, runs}: the pull requests it has set to merge by themselves (auto-merge, or a place in a merge queue) and the CI runs it started that haven't finished, at most 20 of each named.",
   },

@@ -2,8 +2,8 @@
 // owner's runtime credential, and the lease on a person's login secret (codespaces-claude.ts). api calls these
 // only on its own `codespaces-claude` claim, with the agent auth has just vouched for: may hold the login (live,
 // not stopped or retired, Remote Control turned on by this very person) or may spend (its owner's). So nothing
-// here asks again who the agent is; what's here is the lease's own rules (program
-// projects/keys/notebooks/claude-login.md, as login-seed-1 settled them):
+// here asks again who the agent is; what's here is the lease's own rules (the wiki's
+// Secrets-variables-and-the-instance):
 //
 // - One holder, a container start (its boot), so two containers never rotate each other's refresh token out. It
 //   lasts LEASE_MS, renewed each minute; another start asking meanwhile hears only until when.
@@ -153,6 +153,42 @@ function ask(
 }
 
 /**
+ * Keep what the engine learned of the pair it gave this start, beside it in the box: only while this start holds the
+ * lease of the login's current version and nothing has been written back since. Otherwise it changes nothing, so a
+ * login set anew meanwhile is still given to its holder at its own next call.
+ */
+function note(
+  context: Context,
+  body: CodespacesClaude.LoginHold,
+  now: number,
+): CodespacesClaude.LoginHeld {
+  const { sql, storage } = context;
+  return storage.transactionSync(() => {
+    const login = loginOf(sql);
+    const lease = CodespacesClaudeSql.selectLease(sql, NAME);
+    if (
+      login === undefined ||
+      lease === undefined ||
+      lease.holder !== body.boot ||
+      lease.holder_agent !== body.agentId ||
+      lease.lease_until === null
+    )
+      return { kind: "lost" };
+    const { put } = body;
+    if (
+      put === null ||
+      body.generation !== login.version ||
+      lease.version !== login.version ||
+      lease.expires_at !== null ||
+      !CodespacesSql.writeBack(sql, NAME, login.version, put.box, now)
+    )
+      return { kind: "held", until: lease.lease_until, kept: false };
+    CodespacesClaudeSql.putLease(sql, { ...lease, expires_at: put.expiresAt });
+    return { kind: "held", until: lease.lease_until, kept: true };
+  });
+}
+
+/**
  * The start `boot`, holding `generation`'s lease, still there: its lease renewed, and a refreshed pair written back
  * into the secret if it's later than the one kept (or the kept one's expiry isn't known).
  */
@@ -161,6 +197,7 @@ function hold(
   body: CodespacesClaude.LoginHold,
   now: number,
 ): CodespacesClaude.LoginHeld & { readonly again?: true } {
+  if (body.noting) return note(context, body, now);
   const { sql, storage } = context;
   return storage.transactionSync(() => {
     CodespacesClaudeSql.touchBoot(sql, body.boot, now);
@@ -213,7 +250,12 @@ function hold(
       lease_until: until,
       updated_at: now,
     });
-    return { kind: "held", until, kept };
+    return {
+      kind: "held",
+      until,
+      kept,
+      ...(body.read ? { box: kept ? fresher.box : login.box } : {}),
+    };
   });
 }
 

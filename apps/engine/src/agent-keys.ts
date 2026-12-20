@@ -1,4 +1,4 @@
-// The saved keys an agent's container uses (program projects/keys/notebooks/door.md): which it holds as
+// The saved keys an agent's container uses (the wiki's How-an-agent-uses-a-key-it-never-sees): which it holds as
 // the container starts, the stand-in for each, the hosts whose HTTPS calls go through the key door
 // (key-egress.ts), and each use's question, all asked of api's /api/runner/keys as the engine, for the
 // agent, on a claim made here for a minute. Never a key's value: that comes only in a box, per use.

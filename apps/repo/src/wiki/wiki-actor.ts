@@ -31,6 +31,9 @@ const wikiPolicies: Queue.Policies<WikiMessage> = {
     kind: "may-be-dropped",
     why: "A wiki asks its repository what it is before it answers anything (wiki-ops.ts follow), so one that missed this is right again at its next request. It's told so that one nobody asks does its own queued work for the payer it has now. Queued because it follows a commit, and a failed call is tried again. One call to the wiki, with the row as it is when it runs, so a later change's carries every earlier one.",
     cost: 1,
+    // The repository's row, and the message's own: 2 read and 1 written past the floor
+    // (rows-from-units, comment 1374 on #220).
+    rows: { read: 20, written: 4 },
   },
   "wiki/index": {
     kind: "may-be-dropped",

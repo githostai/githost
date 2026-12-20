@@ -1,4 +1,4 @@
-// The mirror (program projects/keys/notebooks/mirror.md): githost's own push of a public repository's
+// The mirror (the wiki's How-an-agent-uses-a-key-it-never-sees): githost's own push of a public repository's
 // default branch and v* tags to a remote, from the engine's Container, with a saved key given to the
 // mirror that only the key door ever holds.
 //

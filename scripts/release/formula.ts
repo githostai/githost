@@ -34,7 +34,7 @@ export function formula(
   if (!/^[a-z][a-z0-9-]*$/.test(program))
     throw new Error(`not a program's name: ${program}`);
   if (!/^\d+\.\d+\.\d+$/.test(version))
-    throw new Error(`not a version, such as 0.1.0: ${version}`);
+    throw new Error(`not a version, such as 1.2.3: ${version}`);
   const name = program
     .split("-")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -75,9 +75,11 @@ ${on("linux")}
 
   def caveats
     <<~EOS
-      It runs agents with Claude Code 2.1.348 or later, signed in on this computer.
-      Next, get a code at https://githost.ai/settings/runners, and at a terminal: ${program} join <code>
-      Before brew uninstall, run ${program} leave, which saves the agents' unpushed work.
+      ${program} runs githost's agents on this computer, in Claude Code. Claude Code 2.1.348 or later
+      has to be installed here, and signed in to your Claude account.
+      Next, make a code at https://githost.ai/settings/runners, then in a terminal: ${program} join <code>
+      Before brew uninstall, run ${program} leave: it takes this computer off githost and saves the
+      agents' unpushed work.
     EOS
   end
 

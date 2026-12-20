@@ -1,4 +1,4 @@
-// GitHub's Codespaces secrets over REST (program projects/keys/notebooks/codespace-secrets.md): a person's at
+// GitHub's Codespaces secrets over REST (the wiki's Secrets-variables-and-the-instance): a person's at
 // `/api/v3/user/codespaces/secrets`, an organization's at `/api/v3/orgs/:org/codespaces/secrets`, a
 // repository's at `/api/v3/repos/:owner/:repo/codespaces/secrets`. `gh secret set --app codespaces` works
 // unchanged: a value comes sealed to the level's public-key, and is never answered.

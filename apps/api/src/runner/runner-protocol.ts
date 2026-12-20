@@ -274,8 +274,8 @@ function expiresAtIn(body: Record<string, unknown>): number {
 }
 
 /**
- * The Remote Control login for a container's agent, on the engine's claim for that container alone (program
- * projects/keys/notebooks/codespace-secrets.md, "The login"). Each is auth's standing at the owner (1: the agent may
+ * The Remote Control login for a container's agent, on the engine's claim for that container alone (the wiki's
+ * Secrets-variables-and-the-instance). Each is auth's standing at the owner (1: the agent may
  * hold its person's login, and who that person is) then one call to that person's keys object (1), where the login
  * is their REMOTE_CONTROL_CREDENTIALS_JSON and its lease is kept. An agent that may not hold it loses any lease it
  * had there instead. Every box is sealed to the engine; nothing here opens one.
@@ -322,6 +322,8 @@ async function claudeLogin(
             action === "put"
               ? { box: boxIn(body), expiresAt: expiresAtIn(body) }
               : null,
+          read: body["read"] === true,
+          noting: body["noting"] === true,
         });
         if (held.again === true)
           console.log(

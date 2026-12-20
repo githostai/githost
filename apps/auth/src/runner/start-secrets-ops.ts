@@ -1,5 +1,5 @@
 // POST /runner/start-secrets, at an agent's owner: what decides the codespace secrets an agent's container
-// start gets (program projects/keys/notebooks/codespace-secrets.md, "Which apply to an agent's start").
+// start gets (the wiki's Secrets-variables-and-the-instance).
 // Only the engine's claim for that container (`container`, for one agent) asks, and only while the agent is
 // this account's own, live, with a container runner. The rest is read at the agent (GET /session/start-of,
 // 1): who it answers to, its goal's repository and Remote Control, as they are now, so a chain re-rooted

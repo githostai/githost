@@ -22,6 +22,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import * as SaidClient from "../src/said/said-client.ts";
+import { SAID_ROUTES } from "../src/said/said-routes.ts";
 import type * as Status from "../src/tenant/status/status.ts";
 import { applyDirectory } from "./directory.ts";
 import { expectFixtureAnswer } from "./domain-replay.ts";
@@ -45,7 +46,7 @@ import { OVERLAPS_FIXTURES } from "./fixtures/overlaps.ts";
 import { ACCOUNTS, REPOS, type Caller } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
-import { declared, rowsOf } from "./rows-of.ts";
+import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { NO_JOBS } from "./fixtures/jobs-fake.ts";
@@ -3015,6 +3016,35 @@ describe("what agents said, over HTTP", () => {
     );
   });
 
+  it("reads a few rows for each issue named, at most 100, within what it declares", async () => {
+    const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
+    const numbers: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      const opened = await call(stub, OWNER, "POST", "/issues", {
+        title: "Issue " + String(i),
+      });
+      numbers.push(Number(Reflect.get(Object(opened.body), "number")));
+    }
+    const asked = (of: readonly number[]): string =>
+      "/statuses/issues?" + of.map((n) => "number=" + String(n)).join("&");
+    const most = declared(SAID_ROUTES, "GET", "/statuses/issues");
+    const spent = [];
+    for (const of of [numbers.slice(0, 1), numbers]) {
+      let status = 0;
+      const rows = await ownRowsOf(stub, async () => {
+        status = (await call(stub, MEMBER, "GET", asked(of))).status;
+      });
+      expect(status).toBe(200);
+      spent.push(rows);
+    }
+    // A few for one, and no more than about 3 an issue at the most a call names.
+    expect(spent[0]?.read).toBeLessThanOrEqual(10);
+    for (const rows of spent) {
+      expect(rows.read).toBeLessThanOrEqual(most.read);
+      expect(rows.written).toBeLessThanOrEqual(most.written);
+    }
+  });
+
   it("is read only by those who read the repository, as they stand", async () => {
     const roles = new Map<number, Reach.RoleAnswer["role"]>([
       [AGENT, "write"],
@@ -3850,6 +3880,108 @@ describe("what watches and watching cost, at two sizes", () => {
         problems.push(
           `${key}: ${String(s.read)}/${String(s.written)} beside a few, ${String(l.read)}/${String(l.written)} beside many`,
         );
+    }
+    console.info(figures.join("\n"));
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("labels and milestones in rows, beside few issues and many", () => {
+  /**
+   * A repository whose `size` issues all carry the label "bug" and milestone 1: an edit or a delete
+   * of either bumps each one's version (issues-sql.ts touchIssuesWith), so those four grow with it,
+   * which tests/system/rows.json's `grows` says.
+   */
+  async function measured(size: number) {
+    const { stub } = await repo("public", fakes());
+    expect(
+      (await call(stub, OWNER, "POST", "/milestones", { title: "Spring" }))
+        .status,
+    ).toBe(201);
+    for (let i = 0; i < size; i++)
+      expect(
+        (
+          await call(stub, OWNER, "POST", "/issues", {
+            title: "Issue " + String(i),
+            body: "",
+            labels: ["bug"],
+            milestone: 1,
+          })
+        ).status,
+      ).toBe(201);
+    await drained(stub);
+    const out = new Map<
+      string,
+      { read: number; written: number; status: number }
+    >();
+    const at = async (
+      key: string,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = (await call(stub, OWNER, method, path, body)).status;
+      });
+      out.set(key, { ...used, status });
+      await drained(stub);
+    };
+    await at("PUT /labels/:name", "PUT", "/labels/bug", {
+      newName: "defect",
+      color: "d73a4a",
+    });
+    await at("PUT /labels/:name made", "PUT", "/labels/new", {
+      color: "ededed",
+    });
+    await at("POST /milestones", "POST", "/milestones", { title: "Summer" });
+    await at("PATCH /milestones/:number(\\d+)", "PATCH", "/milestones/1", {
+      title: "Spring 27",
+    });
+    await at("DELETE /milestones/:number(\\d+)", "DELETE", "/milestones/1");
+    await at("DELETE /labels/:name", "DELETE", "/labels/defect");
+    return out;
+  }
+
+  /** Those that bump every issue carrying what they change, listed in tests/system/rows.json's `grows`. */
+  const GROWS = new Set([
+    "PUT /labels/:name",
+    "DELETE /labels/:name",
+    "PATCH /milestones/:number(\\d+)",
+    "DELETE /milestones/:number(\\d+)",
+  ]);
+  const ZERO = { read: 0, written: 0 };
+
+  it("holds each to its rows at 3 issues and at 60, and grows only where rows.json says", async () => {
+    const small = await measured(3);
+    const large = await measured(60);
+    const routes = OBJECT_ROUTES.RepoDomain ?? [];
+    const problems: string[] = [];
+    const figures: string[] = [];
+    for (const [key, s] of small) {
+      const l = large.get(key);
+      const route = key.replace(/ made$/, "");
+      const [method = "", path = ""] = route.split(" ");
+      const rows = declared(routes, method, path);
+      // Past what it declares, each issue carrying the label or milestone it edits or deletes.
+      const each = GROWS.has(key) ? { read: 12, written: 3 } : ZERO;
+      figures.push(
+        `${key}: ${String(s.read)}/${String(s.written)} → ${String(l?.read)}/${String(l?.written)}`,
+      );
+      for (const [n, u] of [
+        [3, s],
+        [60, l],
+      ] as const) {
+        if (u === undefined || u.status >= 300)
+          problems.push(`${key} at ${String(n)}: ${String(u?.status)}`);
+        else if (
+          u.read > rows.read + each.read * n ||
+          u.written > rows.written + each.written * n
+        )
+          problems.push(
+            `${key} at ${String(n)}: ${String(u.read)}/${String(u.written)} past ${String(rows.read)}/${String(rows.written)}`,
+          );
+      }
     }
     console.info(figures.join("\n"));
     expect(problems).toEqual([]);

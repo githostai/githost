@@ -1,4 +1,4 @@
-// The codespaces aspect, at an account (program projects/keys/notebooks/codespace-secrets.md): auth decides
+// The codespaces aspect, at an account (the wiki's Secrets-variables-and-the-instance): auth decides
 // who may read or change an account's Codespaces secrets, and signs the one claim the account's keys object
 // (repo's `a<id>`) takes for them, for this account only. The secrets themselves are kept there, sealed to the
 // engine; nothing here sees a value.

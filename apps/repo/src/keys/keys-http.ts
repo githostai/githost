@@ -9,7 +9,7 @@
 //   somewhere else.
 // - Or an agent on its own credential (its token or its session; never a CI job's token, nor a service
 //   acting for it), whose grant has secrets:write here: a value it holds it may save, and give only below
-//   itself (program projects/keys/notebooks/deploy-keys.md). Which key it may give or change is the keys
+//   itself (the wiki's Secrets-variables-and-the-instance). Which key it may give or change is the keys
 //   object's to say, by who saved it: a person's key stays a person's (keys-ops.ts).
 // - Giving a key to the repository's workflows or its mirror, and answering an ask, take a person who chose to.
 // - Removing a key, and taking a use away, take whatever may manage secrets, since they only make things safer.

@@ -170,13 +170,16 @@ const MADE_UP = /^(?:sk-ant-(?:oat01-)?)?stand-in-/;
  */
 const SUBSCRIPTION_TOKEN = /^sk-ant-o[ar]t/;
 
+/** Whether this key or token may go to CLAUDE_API: to Anthropic any, and to a stand-in only a made-up one. */
+const maySend = (githost: AgentGithost, key: string): boolean =>
+  githost.claudeApi === ANTHROPIC || MADE_UP.test(key);
+
 /**
  * `spend`, unless it would send a real key somewhere that isn't Anthropic: a test instance's CLAUDE_API
  * names a stand-in, and one left there would be handed every key.
  */
 function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
-  if (!spend.may || githost.claudeApi === ANTHROPIC || MADE_UP.test(spend.key))
-    return spend;
+  if (!spend.may || maySend(githost, spend.key)) return spend;
   console.error(
     JSON.stringify({
       event: "claude-api",
@@ -239,7 +242,7 @@ async function spendOf(
     spend.may && typeof budgetId === "number" ? { ...spend, budgetId } : spend;
   const box = part("box");
   const name = part("name");
-  // The owner's own Codespaces secret (program projects/keys/notebooks/codespace-secrets.md), opened in memory for this
+  // The owner's own Codespaces secret (the wiki's Secrets-variables-and-the-instance), opened in memory for this
   // call only. A value pasted with a trailing newline is the same token.
   if (name !== "CLAUDE_CODE_OAUTH_TOKEN" && name !== "ANTHROPIC_API_KEY")
     throw new Error("githost answered a Claude credential with no name");
@@ -315,4 +318,4 @@ export type {
   AgentSpend as Spend,
   AgentUsed as Used,
 };
-export { callAs, claimOf, keyRefused, secretContext, spendOf, used };
+export { callAs, claimOf, keyRefused, maySend, secretContext, spendOf, used };

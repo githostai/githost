@@ -1,4 +1,4 @@
-// An agent's ask for a key, told (program projects/keys/notebooks/key-asks.md): to the people who may give it here,
+// An agent's ask for a key, told (the wiki's Secrets-variables-and-the-instance): to the people who may give it here,
 // as an ask in their Notifications, and, once it's given or declined, to the agent, with the others' lines settled.
 //
 // Who hears an ask: a person who saved a key of that name here, then the people who answer for the agent as the

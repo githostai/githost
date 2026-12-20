@@ -1,5 +1,5 @@
 // The codespaces-claude aspect's wire types: the two places githost's own agent runtime reads a person's
-// Claude credentials from codespace secrets (program projects/keys/notebooks/codespace-secrets.md).
+// Claude credentials from codespace secrets (the wiki's Secrets-variables-and-the-instance).
 //
 // - The runtime credential: the agent owner's own CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, at the
 //   owner's account level, read by api on every spend so a rotation reaches running agents at their next call.
@@ -57,6 +57,13 @@ interface LoginHold {
   readonly generation: number;
   /** A refreshed pair, sealed by the engine to this secret's context, and when it expires. */
   readonly put: { readonly box: string; readonly expiresAt: number } | null;
+  /** Answer the box kept now too: the engine compares a refreshed pair with it before it's put. */
+  readonly read: boolean;
+  /**
+   * The put is `generation`'s own pair, with what the engine learned of it since it was given. Kept only while that's
+   * the login's version and nothing was written back; otherwise nothing changes, the lease included.
+   */
+  readonly noting: boolean;
 }
 
 /** POST /codespaces/claude/login/release: the start `boot` lets go, if it holds it. */
@@ -87,7 +94,13 @@ type LoginGiven =
  * longer holds it; `gone`: no login is kept.
  */
 type LoginHeld =
-  | { readonly kind: "held"; readonly until: number; readonly kept: boolean }
+  | {
+      readonly kind: "held";
+      readonly until: number;
+      readonly kept: boolean;
+      /** The box kept now, when it was asked for (LoginHold's `read`). */
+      readonly box?: string;
+    }
   | {
       readonly kind: "reseeded";
       readonly box: string;

@@ -1,6 +1,6 @@
 -- GitHub's Codespaces secrets at one level, in the keys object of that level (`r<repoId>` for a
 -- repository's, `a<accountId>` for a user's or an organization's). Program
--- projects/keys/notebooks/codespace-secrets.md, "The design".
+-- the wiki's Secrets-variables-and-the-instance.
 --
 -- A value is kept only as a box sealed to the engine's keys ring (KEYS_PUBLIC_KEYS), bound to
 -- `codespace-secret <scope> <NAME>`: nothing in this Worker opens it. `place` is githost's one addition,
@@ -18,8 +18,8 @@ CREATE TABLE codespaces_secrets (
   updated_at INTEGER NOT NULL,
   updated_by INTEGER NOT NULL,
   -- Which of a person's agents use their secret, and a held-back secret's stand-in shape
-  -- (the wiki's How-an-agent-uses-a-key-it-never-sees; product's access.md §5, "Which secrets it may use"; program
-  -- projects/keys/notebooks/secrets-held.md).
+  -- (the wiki's How-an-agent-uses-a-key-it-never-sees; product's access.md §5, "Which secrets it may use";
+  -- the wiki's Secrets-variables-and-the-instance).
   --
   -- `agents` is a person's own secret's only (at a user's account): 'all' of the agents they answer for, or
   -- 'selected', those in codespaces_selected_agents. An organization's and a repository's are always 'all':

@@ -5,7 +5,7 @@
 // agent may do is asked of the repository's payer's Tenant at every use and kept by nobody, so a use
 // taken away, a grant narrowed or an agent cut off holds from the next request.
 //
-// A key an agent saved (Def's saverHome; program projects/keys/notebooks/deploy-keys.md) stays that agent's, and
+// A key an agent saved (Def's saverHome; the wiki's Secrets-variables-and-the-instance) stays that agent's, and
 // the repository's: only its saver gives it, to agents whose chain includes it (requireGiver, admit), never to
 // workflows or the mirror (agentsKeyRefused). Below it is asked as the key is given; a use given stands until it's
 // taken away, though the user is moved from under the saver, or the saver retires. Its value is given again only by

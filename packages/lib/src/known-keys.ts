@@ -1,6 +1,6 @@
 // The services githost knows, for a person saving a key to one: the requests a key for it may go with, so
 // they needn't look them up, and how such a key begins, so that its stand-in looks right to programs that
-// check (program projects/keys/notebooks/where-a-key-lives.md). It's a start that a person may change, and
+// check (the wiki's Secrets-variables-and-the-instance). It's a start that a person may change, and
 // nothing is judged by it later: a saved key keeps its own place (key-place.ts).
 //
 // What's in a list: what the service's usual program sends to do the one job named in `allows`, and
