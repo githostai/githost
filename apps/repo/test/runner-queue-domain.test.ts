@@ -2045,7 +2045,7 @@ describe("the channel", () => {
   });
 });
 
-describe("a computer's socket (MECHANISMS.md §8)", () => {
+describe("a computer's socket (docs/contributing/runners.md)", () => {
   /** A socket opened as the runner, with each frame it's sent, parsed. */
   async function connect(): Promise<{
     readonly ws: WebSocket;
@@ -2318,7 +2318,7 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     expect(f.sent.at(-1)).toMatchObject({
       session: "s-1",
       state: "asleep",
-      why: LinkActor.LOST_WHY,
+      why: LinkActor.lostWhy("studio"),
     });
     const told = f.sent.length;
     const stopped = async (): Promise<void> => {

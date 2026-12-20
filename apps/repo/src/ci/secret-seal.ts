@@ -1,8 +1,8 @@
 // GitHub's sealed box for secrets (libsodium's crypto_box_seal: X25519 and XSalsa20-Poly1305, its nonce
 // BLAKE2b's), as `gh secret set` seals a value to a level's public key. Every store that takes GitHub's
 // `{encrypted_value, key_id}` opens with sealOpen; a caller of githost's own that holds a value in clear (the
-// pages' server) seals with sealTo first, so a PUT is always GitHub's (MECHANISMS.md §9, "GitHub's sealed
-// PUT only").
+// pages' server) seals with sealTo first, so a PUT is always GitHub's (the wiki's How-an-agent-uses-a-key-it-never-sees: GitHub's sealed
+// PUT only).
 import { blake2b } from "@noble/hashes/blake2.js";
 import nacl from "tweetnacl";
 

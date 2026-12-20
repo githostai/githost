@@ -22,8 +22,6 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { CodeActions } from "@githost/engine/contract";
 import {
-  EFFORT_SAID,
-  MODEL_SAID,
   isEffortName,
   isModelName,
   type ModelChoice,
@@ -51,6 +49,9 @@ const ROLES = "roles";
 
 /** A role's name: a file name in the roles folder, without `.md`. */
 const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** Most roles roles() lists, each file read (the engine's blobs take 100), and entries it looks through for them. */
+const MAX_ROLES = 50;
+const ROLES_LOOKED = 500;
 /** The kit's files. */
 const SETTINGS = ".githost/settings.json";
 const MCP = ".githost/mcp.json";
@@ -242,23 +243,29 @@ function roleOf(
   const named = (
     key: "model" | "effort",
     is: (v: unknown) => v is string,
-    said: string,
+    said: (v: string) => string,
   ): string | null => {
     const v = front[key];
     if (v === undefined || v === "") return null;
     if (!is(v))
-      throw fail(
-        422,
-        "no-role",
-        path + ": " + JSON.stringify(v) + " isn't one: " + said,
-      );
+      throw fail(422, "no-role", `${path} asks for ${said(JSON.stringify(v))}`);
     return v;
   };
   return {
     text: body,
     runsOn: {
-      model: named("model", isModelName, MODEL_SAID),
-      effort: named("effort", isEffortName, EFFORT_SAID),
+      model: named(
+        "model",
+        isModelName,
+        (v) =>
+          `the model ${v}, which isn't a model's name. Change it in the file to one such as "claude-opus-5-5"`,
+      ),
+      effort: named(
+        "effort",
+        isEffortName,
+        (v) =>
+          `${v} effort, which isn't a level. Change it in the file to one such as "medium" or "high"`,
+      ),
     },
   };
 }
@@ -398,6 +405,68 @@ async function guide(
   return { role, commit, files, cut, text, kit, runsOn };
 }
 
+/** The folder's role files by name, in order: what a start could name, and not its README. Pure. */
+function roleNames(files: readonly string[]): readonly string[] {
+  return files
+    .flatMap((f) => (f.endsWith(".md") ? [f.slice(0, -".md".length)] : []))
+    .filter((name) => ROLE.test(name) && name.toLowerCase() !== "readme")
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * GET /record/roles: the roles a start could name here, at the default branch's tip, each with the
+ * model and effort its file names, read as guide() reads them, so what a form says and what a start
+ * gets can't differ. `wrong` says why a start in it would be refused. None where there's no folder.
+ */
+async function roles(
+  access: Repo.ContextAccess,
+  answer: CanAnswer,
+): Promise<Record_.Roles> {
+  const { context } = access;
+  const folder = rolesFolder(context.sql);
+  const commit = RefsSql.select(
+    context.sql,
+    "refs/heads/" + context.entity.defaultBranch,
+  )?.oid;
+  const none = { folder, commit: commit ?? null, roles: [], more: false };
+  if (commit === undefined) return none;
+  const r = await context.ports.engine.code<
+    Omit<CodeActions["tree"]["answer"], "ref">
+  >(await codeGrant(context, answer.subject.accountId), "tree", {
+    commit,
+    path: folder,
+    limit: ROLES_LOOKED,
+  });
+  if (!r.ok) {
+    if (r.status === 404) return none;
+    throw fail(503, "unavailable", "engine: " + r.message);
+  }
+  const names = roleNames(
+    r.value.entries.flatMap((e) => (e.type === "blob" ? [e.name] : [])),
+  );
+  const listed = names.slice(0, MAX_ROLES);
+  const paths = listed.map((name) => folder + "/" + name + ".md");
+  const texts = await textsAt(access, answer, commit, paths);
+  return {
+    folder,
+    commit,
+    roles: listed.map((role, i) => {
+      const path = paths[i] ?? "";
+      const text = texts[i] ?? null;
+      const no = { role, path, model: null, effort: null };
+      if (text === null)
+        return { ...no, wrong: path + " isn't text githost can read" };
+      try {
+        return { role, path, ...roleOf(path, text).runsOn, wrong: null };
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+        return { ...no, wrong: error.message };
+      }
+    }),
+    more: r.value.truncated || names.length > listed.length,
+  };
+}
+
 export {
   agentFiles,
   capped,
@@ -407,7 +476,9 @@ export {
   importsOf,
   kitOf,
   programOf,
+  roleNames,
   roleOf,
+  roles,
   GUIDE_MAX,
   MAX_IMPORTS,
 };

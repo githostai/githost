@@ -236,10 +236,10 @@ async function seedRestoreCases(
     { ok: [200] },
   );
   await revoked.arrayBuffer();
-  await admin.json("PATCH", "/api/v3/admin/users/hal/rate_limit", {
+  await admin.json("PATCH", "/api/admin/users/hal/rate_limit", {
     body: { rate_limit: { core: 4321, writes_per_minute: 77 } },
   });
-  await admin.json("PUT", "/api/v3/admin/accounts/hal/plan", {
+  await admin.json("PUT", "/api/admin/accounts/hal/plan", {
     body: { plan: "team", reason: "the round trip's" },
   });
   await hal.json("POST", "/api/v3/user/repos", {

@@ -391,7 +391,8 @@ function recordReview(context: Recording, number: number, now: number): void {
 
 /**
  * In the caller's transaction: tell the payer's Tenant every label, milestone, issue and pull as they stand, from
- * the queue. For a restored repository, whose log says them but never sends them. It tells only the
+ * the queue: for a restored repository, whose log says them but never sends them, and for a
+ * transferred one, whose new owner has none of them. It tells only the
  * lists and search that the Tenant keeps: no event is recorded, so nobody is notified, and no hook,
  * webhook or run hears of it. A wiki's Tenant keeps none of them.
  */

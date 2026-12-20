@@ -70,6 +70,9 @@ get no board.
 
 - **An empty "No Status" group isn't drawn,** unless there'd be no group at all. An option with no items stays, as a
   place to add or drop one.
+- **An item with several options of a multi-select is under each of them** when the view is grouped by it, so a group's
+  counts can add up to more than its items. A drop between those groups sets nothing, since it can't say whether to add
+  the option or swap it.
 - **A card's Move menu lists every value of its field,** because a group on a later page isn't there to drop on.
 - **Dropping a card in another person's lane assigns it to them,** in place of the person whose lane it left. Moving it between columns leaves its assignees alone.
 - **A column's menu leaves the other columns as they are.** Its limit, hiding and details write only that column or
