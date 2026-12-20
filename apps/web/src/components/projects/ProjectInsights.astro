@@ -166,22 +166,22 @@ const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by ${
   </div>
 </Layout>
 <style>
-  :global(.pji-flash) { margin-bottom: var(--space-4); }
-  .pji-grid { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: var(--space-6); align-items: start; }
-  .pji-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
-  .pji-config { display: grid; gap: var(--space-3); margin: 0; }
-  .pji-filter { display: grid; gap: var(--space-1); }
-  .pji-sets { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
-  .pji-set { display: grid; gap: var(--space-1); flex: 1 1 9rem; min-width: 0; }
+  :global(.pji-flash) { margin-bottom: var(--gap-rows); }
+  .pji-grid { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: var(--gap-section); align-items: start; }
+  .pji-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); min-width: 0; }
+  .pji-config { display: grid; gap: var(--space-parts); margin: 0; }
+  .pji-filter { display: grid; gap: var(--space-pair); }
+  .pji-sets { display: flex; flex-wrap: wrap; gap: var(--space-parts); align-items: flex-end; }
+  .pji-set { display: grid; gap: var(--space-pair); flex: 1 1 9rem; min-width: 0; }
   .pji-set select { width: 100%; }
   .pji-label { font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .pji-note { margin: 0; }
-  .pji-sheet { padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .pji-sheet { padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); }
   .pji-table summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-accent); }
-  .pji-scroll { margin-top: var(--space-2); }
+  .pji-scroll { margin-top: var(--space-inline); }
   .pji-table .num { text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 47.99rem) {
-    .pji-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-    .pji-sheet { padding: var(--space-3); }
+    .pji-grid { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); }
+    .pji-sheet { padding: var(--space-parts); }
   }
 </style>
