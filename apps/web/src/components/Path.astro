@@ -7,6 +7,8 @@
  * shows (a file's path, a login) goes through this, never through spans written by hand; its look
  * is styles/components/path.css.
  *
+ * A name with no "/" has nothing to break at and reads as plain text.
+ *
  * `lead` styles every part but the last, `last` the last: a diff's file head mutes the folders and
  * keeps the file's name in ink.
  *
@@ -23,4 +25,4 @@ const { path, lead, last } = Astro.props;
 const parts = path.split("/");
 const end = parts.length - 1;
 ---
-{parts.map((part, i) => <>{i > 0 && <wbr />}<span class:list={["path-part", i < end ? lead : last]}>{i < end ? `${part}/` : part}</span></>)}
+{end === 0 && last === undefined ? path : parts.map((part, i) => <>{i > 0 && <wbr />}<span class:list={["path-part", i < end ? lead : last]}>{i < end ? `${part}/` : part}</span></>)}
