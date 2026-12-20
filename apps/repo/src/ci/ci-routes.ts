@@ -259,6 +259,10 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A running job's report of itself: {status, conclusion?, startedAt?, completedAt?, steps?}. Settles the job's run. A job an agent set going ends here, cancelled, once the agent was stopped (its home asked, 1). {cancel, token?}: stop when cancel; while the job runs, token is its own claims (its GITHUB_TOKEN).",
+    // The job's end: its run's jobs, at most MAX_JOBS (256), settled once, its outputs summed
+    // against their cap, and the merges at its head looked at again. 1,424 R / 203 W measured on a
+    // 256-job run.
+    rows: { read: 1800, written: 260 },
   },
   {
     aspect: "ci",
@@ -431,6 +435,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Report a check run at a commit (checks:write): {name, headOid, status?, conclusion?, detailsUrl?, externalId?, startedAt?, completedAt?, output?}. 201 with Ci.CheckVal. A conclusion completes it. output.annotations: at most 50 (else 422), each checked (422), stored up to 1000 per check run and counted past it.",
+    // As PATCH /ci/checks/:id: its annotations, and the merges at its head looked at again. 76 R /
+    // 23 W measured.
+    rows: { read: 1500, written: 260 },
   },
   {
     aspect: "ci",
@@ -513,6 +520,11 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Update a check run (its creator, checks:write): status, conclusion, links, output. Its name and commit stay. output.annotations (at most 50) are appended to those it has, in the same transaction.",
+    // Its annotations, at most MAX_ANNOTATIONS_PER_WRITE (50) a write, four rows each, and the
+    // expired ones dropped, at most MAX_PER_CHECK (1,000); and when its rank moves, the merges at
+    // its head looked at again, at most 20 auto-merges and 100 waiting pulls. 658 R / 203 W and
+    // 1,024 R / 15 W measured.
+    rows: { read: 1500, written: 260 },
   },
   {
     aspect: "ci",
@@ -533,6 +545,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit, every context together.",
+    // The commit's statuses counted against MAX_STATUSES_PER_COMMIT (1,000), and the merges at its
+    // head looked at again, at most 20 auto-merges and 100 waiting pulls. 991 R / 9 W measured.
+    rows: { read: 1300, written: 20 },
   },
   {
     aspect: "ci",
@@ -1132,6 +1147,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Cancel a run (actions:write): its runner stops at its next job report ({cancel: true}), and a re-run still waiting to start is dropped. 202 Ci.RunVal with cancelRequested; 409 for a finished run.",
+    // Each of the run's jobs (at most MAX_JOBS, 256) stopped, with its check and events, and the
+    // run settled once. 5,351 R / 684 W measured on a 256-job run.
+    rows: { read: 100 + 25 * 256, written: 20 + 3 * 256 },
   },
   {
     aspect: "ci",
