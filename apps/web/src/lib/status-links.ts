@@ -24,7 +24,9 @@ export async function readStatusLinks(
   { as = "viewer" }: { readonly as?: "viewer" | "anyone" } = {},
 ): Promise<RefsNow> {
   const refs = [
-    ...new Map(said.flatMap(statusRefs).map((r) => [refKey(r), r])).values(),
+    ...new Map(
+      said.flatMap((s) => statusRefs(s)).map((r) => [refKey(r), r]),
+    ).values(),
   ].slice(0, ReadsClient.MAX_NAMED);
   if (refs.length === 0) return new Map();
   const answer = await s
@@ -55,6 +57,9 @@ export async function readStatusLinks(
 
 function asked(r: StatusRef) {
   const slash = r.repo.indexOf("/");
-  const at = { owner: r.repo.slice(0, slash), name: r.repo.slice(slash + 1) };
-  return "number" in r ? { ...at, number: r.number } : { ...at, path: r.path };
+  return {
+    owner: r.repo.slice(0, slash),
+    name: r.repo.slice(slash + 1),
+    number: r.number,
+  };
 }

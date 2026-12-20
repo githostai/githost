@@ -40,9 +40,6 @@ interface Props {
   row?: boolean;
   /** The base's required checks (…/pulls/:n/page): those get a Required label. */
   required?: RequiredCheck[];
-  /** Whom each agent acts for (lib/collab.ts ownersOf): "reported by builder-7 for ines". A check's
-   *  own `creator.agent_owner` comes first; this map covers rows from before CI kept it. */
-  owners?: Map<string, string>;
   /** Link each check to its job or target. Off for fixed example data (the front page). Default true. */
   link?: boolean | undefined;
   /** A commit with more check runs than one read (100): the slice Load more opened (`chunk`, its
@@ -57,8 +54,11 @@ interface Props {
    *  checks arrive failing first (…/check-runs?sort=state), so none that isn't passing is cut
    *  unless more than a page of them are, and then a row says how many more. */
   fold?: { href: string } | null;
+  /** Inside a card that frames it (a closed pull request's station): each run's state as its icon and
+   *  word with no pill, at the meta size, and no state beside the roll-up, which the card's edge says. */
+  plain?: boolean;
 }
-const { repo, checks, statuses, level = 2, canApprove = false, row = false, required = [], owners = new Map(), link = true, chunk = [], more = null, rollup = null, fold = null } = Astro.props;
+const { repo, checks, statuses, level = 2, canApprove = false, row = false, required = [], link = true, chunk = [], more = null, rollup = null, fold = null, plain = false } = Astro.props;
 const requiredNames = new Set(required.map((x) => x.context));
 // Required checks githost must run (app_id 15368): a report of one is shown, and never counts.
 const runnerOnly = new Set(required.filter((x) => x.app_id === RUNNER_APP_ID).map((x) => x.context));
@@ -98,24 +98,27 @@ const rows: Row[] = [
   })),
 ];
 for (const r of rows) if (!r.run && runnerOnly.has(r.name)) r.void = true;
-const BAD = new Set(["failure", "error", "timed_out", "action_required"]);
-// Canceled isn't failing: it's counted (and the head says so) on its own.
+const BAD = new Set(["failure", "error", "timed_out"]);
+// Canceled isn't failing: it's counted (and the head says so) on its own. Nor is a run waiting for
+// approval (a fork's, action_required): it hasn't run, so it waits, as GitHub says.
+const HELD = "action_required";
 const CANCELED = "cancelled";
 const WAIT = new Set(["queued", "in_progress", "waiting", "pending"]);
 const counted = rows.filter((r) => !r.void);
 const voided = rows.length - counted.length;
 const bad = counted.filter((r) => BAD.has(r.state)).length;
 const canceled = counted.filter((r) => r.state === CANCELED).length;
+const held = counted.filter((r) => r.state === HELD).length;
 const waiting = counted.filter((r) => WAIT.has(r.state)).length;
 const ok = counted.filter((r) => r.state === "success").length;
-const other = counted.length - bad - canceled - waiting - ok;
+const other = counted.length - bad - canceled - held - waiting - ok;
 // A report that doesn't count leaves its check waiting for githost's run: never "passing". While
 // any check still runs the head says so; canceled is the head only once nothing runs.
-const shownOverall = bad ? "failure" : waiting || voided ? "in_progress" : canceled ? CANCELED : ok ? "success" : "neutral";
+const shownOverall = bad ? "failure" : held || waiting || voided ? "in_progress" : canceled ? CANCELED : ok ? "success" : "neutral";
 // Cut (more than one read): the host's roll-up of every check says the state and the line.
 const cut = more !== null || chunk.length > 0;
 const overall = cut && rollup !== null ? (rollup.state === "failure" ? "failure" : rollup.state === "pending" ? "in_progress" : rollup.state) : shownOverall;
-const parts = [bad && `${bad} failing`, canceled && `${canceled} canceled`, waiting && `${waiting} in progress`, voided && `${voided} not counted`, ok && `${ok} successful`, other && `${other} skipped or neutral`].filter(Boolean);
+const parts = [bad && `${bad} failing`, canceled && `${canceled} canceled`, held && `${held} waiting for approval`, waiting && `${waiting} in progress`, voided && `${voided} not counted`, ok && `${ok} successful`, other && `${other} skipped or neutral`].filter(Boolean);
 const ran = rows.filter((r) => r.run).length;
 const reported = rows.length - ran;
 // Where they came from, after the states, said once: "· run by githost" when githost ran them all,
@@ -162,7 +165,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
           <li class="check-row" data-more-chunk={ch ? "" : undefined} id={ch === "first" ? "checks-chunk" : undefined} tabindex={ch === "first" ? -1 : undefined}>
             <StateLabel kind="run" state={r.void ? "waiting" : r.state} label={r.void ? `${ciWord(r.state)} · not counted` : ciWord(r.state)} size="sm" />
             <span class="check-name">{href ? <a href={href}>{r.name}</a> : r.name}{requiredNames.has(r.name) && <> <Label size="sm">Required</Label></>}{r.void && <span class="check-void small"> · githost must run it</span>}{r.detail && <span class="muted small"> · {r.run ? r.detail : <q class="check-said">{r.detail}</q>}</span>}</span>
-            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login ?? owners.get(r.by.login)} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
+            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
             {canApprove && r.approve && (
               <form method="post" action={runPath(repo, r.approve)}><input type="hidden" name="action" value="approve" /><Button type="submit" size="sm" icon="check">Approve and run</Button></form>
             )}
@@ -178,16 +181,16 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
 )}
 {rows.length > 0 && !row && (
 
-  <Box title="Checks" level={level} flush class="checks" id="checks">
-    <p class="checks-roll"><StateLabel kind="run" state={overall} label={overall === "failure" ? "failing" : overall === CANCELED ? "canceled" : overall === "in_progress" ? (waiting ? "running" : "waiting") : overall === "success" ? "passing" : "neutral"} size="sm" /> <span>{roll}</span></p>
+  <Box title="Checks" level={level} flush class:list={["checks", plain && "checks-plain"]} id="checks">
+    <p class="checks-roll">{!plain && <StateLabel kind="run" state={overall} label={overall === "failure" ? "failing" : overall === CANCELED ? "canceled" : overall === "in_progress" ? (waiting ? "running" : "waiting") : overall === "success" ? "passing" : "neutral"} size="sm" />} <span>{roll}</span></p>
     <ul class="box-rows" data-more-list="checks">
       {[...shown.map((r) => ({ r, ch: false as false | "first" | "rest" })), ...chunkRows.map((r, i) => ({ r, ch: (i === 0 ? "first" : "rest") as false | "first" | "rest" }))].map(({ r, ch }) => {
         const href = link ? safe(r.href) : null;
         return (
           <li class:list={["box-row", "check-row", { "check-ok": !r.void && order(r.state) >= 2 }]} data-more-chunk={ch ? "" : undefined} id={ch === "first" ? "checks-chunk" : undefined} tabindex={ch === "first" ? -1 : undefined}>
-            <StateLabel kind="run" state={r.void ? "waiting" : r.state} label={r.void ? `${ciWord(r.state)} · not counted` : ciWord(r.state)} size="sm" />
+            <StateLabel kind="run" state={r.void ? "waiting" : r.state} label={r.void ? `${ciWord(r.state)} · not counted` : ciWord(r.state)} size="sm" pill={!plain} />
             <span class="check-name">{href ? <a href={href}>{r.name}</a> : r.name}{requiredNames.has(r.name) && <> <Label size="sm">Required</Label></>}{r.void && <span class="check-void small"> · githost must run it</span>}{r.detail && <span class="muted small"> · {r.run ? r.detail : <q class="check-said">{r.detail}</q>}</span>}</span>
-            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login ?? owners.get(r.by.login)} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
+            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
             {canApprove && r.approve && (
               <form method="post" action={runPath(repo, r.approve)}><input type="hidden" name="action" value="approve" /><Button type="submit" size="sm" icon="check">Approve and run</Button></form>
             )}
@@ -212,6 +215,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
   .checks-req-d { margin: 0; color: var(--fg-muted); font-size: var(--text-meta); }
   .checks-req-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-meta); }
   .checks-req-list :global(.state-sm) { background: none; border: 0; padding: 0; min-height: 0; }
+  .checks-plain :global(.state-bare) { font-size: var(--text-meta); }
   :global(.checks .box-header) { background: transparent; border-bottom: 0; padding: var(--space-4) var(--card-pad) 0; }
   :global(.checks .box-title) { font-size: var(--text-sm); font-weight: var(--fw-semibold); }
   .checks-roll { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; padding: var(--space-1) var(--card-pad) var(--space-3); color: var(--fg-muted); font-size: var(--text-meta); }

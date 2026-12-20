@@ -1,6 +1,6 @@
 // EngineDomain: one per repository storage key (getByName(repo)), which starts and fronts its
-// Container (apps/gateway/src/container.ts's Engine, copied; program design/repo-packs.md,
-// "EngineDomain"). Every call carries a pack grant from repo, verified before anything else
+// Container (apps/gateway/src/container.ts's Engine, copied).
+// Every call carries a pack grant from repo, verified before anything else
 // (grants.ts); then the Domain mints the Container's egress token for that call (egress-auth.ts),
 // sizes and starts the Container (engine-size.ts), and forwards the call in the native engine's
 // terms. Answers pass back as the engine gives them; engine-client.ts reads them into the contract's
@@ -24,7 +24,6 @@ import type { EgressProps } from "./egress.ts";
 import {
   type EngineSecrets,
   engineInbound,
-  engineProxyKey,
   containerKey,
   type ContainerKey,
   kidOf,
@@ -1785,7 +1784,10 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       await this.env.PackJobQueue.send(pointer);
     }
     this.ctx.storage.kv.delete(jobKey(record.jobId));
-    this.ctx.storage.kv.delete(jobFaultKey(record.jobId));
+    // Few jobs have one, and deleting a key that isn't there is billed as a write. Read again: the
+    // roots' check may have failed while the report was sent.
+    if (this.ctx.storage.kv.get(jobFaultKey(record.jobId)) !== undefined)
+      this.ctx.storage.kv.delete(jobFaultKey(record.jobId));
     // The last job ended: a restart held for it goes now.
     if (this.jobRecords().length === 0 && this.restartHeld !== null) {
       clearTimeout(this.restartHeld);
@@ -2365,10 +2367,13 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       if (next === "now") this.stop(c);
       else if (next === "drain") this.restart(c);
     }
-    // Past half its memory in push bytes (what earlier pushes streamed in, written now, at this
-    // call's start, since no stream touches storage): the memory restart, which this call waits for.
-    if (c.running && this.ingested.settle() >= restartAfter(this.running()))
-      this.restart(c);
+    // Past half its memory in push bytes (what earlier pushes streamed in, counted now, at this
+    // call's start, since no stream touches storage; written each sixteenth, not each push): the
+    // memory restart, which this call waits for.
+    if (c.running) {
+      const limit = restartAfter(this.running());
+      if (this.ingested.settle(limit / 16) >= limit) this.restart(c);
+    }
     // A stop in progress (a restart): wait for it, and start the next container after it.
     while (this.stopping !== null) await this.stopping;
     // One start, however many calls arrive while the engine comes up (container-start.ts); a start
@@ -2512,7 +2517,6 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           // packs (egress-auth.ts). Its calls out carry each call's egress token instead.
           env: {
             GITHOST_ENGINE_SECRET: await engineInbound(secrets),
-            GITHOST_PROXY_KEY: await engineProxyKey(secrets),
             ...this.containerEnv(),
           },
         };

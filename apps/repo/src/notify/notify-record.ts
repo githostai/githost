@@ -1,4 +1,4 @@
-// The notify recorder (program notebooks/notify-at-ingest.md): run by collab's one Record.event in
+// The notify recorder: run by collab's one Record.event in
 // the transaction that appended the event. It reads the item, its assignees and its requested
 // reviewers from DO SQL, computes the recipients, and puts one notification per recipient on the
 // outbox, with the actor's own look beside them. It makes no call. Its writes are bounded by the
@@ -738,9 +738,13 @@ function deliver(
       event,
       base.event,
       change,
-      accountId === named
-        ? NotifyState.namedChange(event.type)
-        : (over.get(accountId) ?? NotifyState.UNCHANGED),
+      // A review given answers the request for it: their ask ends (inbox slots/asks.ts).
+      event.type === "pulls.review_submitted" &&
+        accountId === event.actor?.accountId
+        ? NotifyState.facet("review", "1", "0")
+        : accountId === named
+          ? NotifyState.namedChange(event.type)
+          : (over.get(accountId) ?? NotifyState.UNCHANGED),
       reason,
     );
   for (const [accountId, reason] of recipients) {

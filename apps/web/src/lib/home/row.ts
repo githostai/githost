@@ -1,6 +1,7 @@
 // A pull request on Home: the Tenant's review entry, with the names the reads found, as Home's
 // sections draw it. Nothing here asks for more.
-import type { Kind, Mergeable, Review, ReviewState } from "../api";
+import type { Kind, Mergeable, ReviewState } from "../api";
+import type { WaitingOn } from "../collab";
 import type { ReviewRow } from "../reviews/read";
 import { webUrl } from "../web-url.ts";
 
@@ -27,8 +28,17 @@ export interface HomeRow {
   readonly myVerdict: "approve" | "reject" | undefined;
   /** Null until the engine has counted it. */
   readonly size: { files: number; adds: number; dels: number } | null;
-  readonly checks: Review["checks"];
-  readonly waitingOn: Review["waitingOn"];
+  /** Its head's checks: overall, and the required ones failing; null where none reported. */
+  readonly checks: {
+    readonly state: "failing" | "pending" | "passing" | null;
+    readonly failing: readonly {
+      readonly name: string;
+      readonly required: boolean;
+      readonly url?: string | null;
+    }[];
+  } | null;
+  /** Who must act next, by login. */
+  readonly waitingOn: WaitingOn;
   /**
    * Its place in its base's merge queue (1 at the head) and how it stands there; null when it isn't
    * queued, as once it leaves without merging. Queued, it's landing: no one's move.

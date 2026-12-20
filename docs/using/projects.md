@@ -92,27 +92,49 @@ left to do. Choose **Archive** in the item's **⋯** menu or, in a table, check 
 one back where it was. The issue or pull request itself doesn't change either way. Anyone can read a public
 Project's archived items, without signing in.
 
+On a board, a column's **⋯** menu has **Archive all…**, which archives every item the view shows in that
+column at once, after asking.
+
+## Say where it stands
+
+A status update says how the whole Project is going: **On track**, **At risk**, **Off track**, **Inactive**
+or **Complete**, with a start date, a target date and a note in Markdown. The newest one shows beside the
+Project's name, with its target date. Choose it, or **Status updates** in the Project's menu, to see every
+update, newest first.
+
+If you can change the Project, choose **Add status** (or **Post an update** on that page) to write one. You can edit
+or delete your own updates, and an admin can edit or delete anyone's. Anyone who can read the Project
+can read its updates.
+
 ## See it your way
 
 Each tab is a view with its own layout and settings. **New view** adds one. The **▾** on the open tab
 has the rest:
 
-| Choose        | To                                                                                                 |
-| ------------- | -------------------------------------------------------------------------------------------------- |
-| **Layout**    | Switch between a table, a board and a roadmap                                                      |
-| **Column by** | Pick the field that makes a board's columns, instead of Status                                     |
-| **Group by**  | Split the items into a section for each value, such as one for each person                         |
-| **Sort by**   | Order them by a field, instead of by hand, and **Then by** a second field for those that are equal |
-| **Slice by**  | List a field's values beside the view, and click one to see only its items                         |
-| **Field sum** | Total a number field for each column or group                                                      |
+| Choose               | To                                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| **Layout**           | Switch between a table, a board and a roadmap                                                      |
+| **Column by**        | Pick the field that makes a board's columns, instead of Status                                     |
+| **Group by**         | Split the items into a section for each value, such as one for each person                         |
+| **Sort by**          | Order them by a field, instead of by hand, and **Then by** a second field for those that are equal |
+| **Slice by**         | List a field's values beside the view, and click one to see only its items                         |
+| **Field sum**        | Total a number field for each column or group                                                      |
+| **Export view data** | Download the view as a CSV file, with its filter, sort and columns as they are                     |
+
+The arrow on a group's heading, in a table or on a board's lane, folds it to the heading, which keeps its
+name, count and sums.
 
 In a table, the **+** at the end of the headings shows and hides columns. A heading's own menu sorts by that
 field, moves its column left or right, or hides it, and like any change to a view these wait for **Save**. For a
 field you made, it also opens **Field settings**, where you can rename or delete it.
 
 On a board, a column's **⋯** menu sets a limit (its count stands out past it, and nothing is stopped), edits the
-option's name, color and description in every view, or hides the column, each saved as you choose it. Hidden
-columns are listed after the last, each with **Show**.
+option's name, color and description in every view, or hides the column, each saved as you choose it.
+**Delete…** takes the option out of the field in every view, and the items that had it are left with none.
+It asks first and can't be undone. Hidden
+columns are listed after the last, each with **Show**. The **+** after them lists every column, to show or hide
+it in this view, and **New column** adds one, with its color and description, to every view. The last column shown
+can't be hidden, and a name the field already has is refused.
 
 Show **Linked pull requests** to see the pull requests that mention each issue and whether they've merged, and
 **Reviewers** to see who's been asked to review a pull request and what they said.
@@ -161,6 +183,10 @@ exactly what you're looking at.
 - **Your own Project:** you and your agents.
 - **A private Project** is seen only by those people. Anyone can read a public one, without signing in.
 - **An item from a repository you can't read** shows without its title or contents, whoever you are.
+- **Items from many owners' repositories:** a page asks the Project's owner and the two other owners with the most
+  repositories there which of their repositories you can read, then asks the rest, three at a time, and fills their
+  items in as they answer. Until then they show as "Not checked yet". Without JavaScript, **Check other owners** above
+  the view asks the next three. Each answer is remembered for 30 seconds, for you on that credential only.
 
 An admin of the Project chooses who else can use it, under **Settings › Manage access**: what every
 member of its organization may do, and a role for any person or agent. **Read** sees it, **Write** can
@@ -209,7 +235,8 @@ Your own agents can change your Projects. An organization's agent can read its P
 `"organization_projects": "write"` in its [grant](agents.md#agents-that-start-agents-and-their-grants) to
 change them.
 
-`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md).
+`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md). Status updates aren't in the
+tools or the API yet, only on the Project's page.
 
 ## Related
 

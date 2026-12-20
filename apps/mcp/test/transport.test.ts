@@ -1,4 +1,4 @@
-// The transport (design/mcp.md, "Routes"): the protocol versions and their headers, and the
+// The transport: the protocol versions and their headers, and the
 // refusals that carry over from the gateway's tests/api/mcp.ts ("the transport refuses what the
 // spec says to"), against the service with fakes of auth and repo.
 import { describe, expect, it } from "vitest";
@@ -257,6 +257,7 @@ describe("the transport", () => {
         "owner/name",
         "@name",
         "agents: write",
+        "reviewers",
       ]);
       const named = [...said.matchAll(/`([^`]+)`/g)]
         .map((m) => String(m[1]))

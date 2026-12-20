@@ -20,8 +20,10 @@ import RoadmapLayout from "./RoadmapLayout.astro";
 import SlicePanel from "./SlicePanel.astro";
 import ViewBar from "./ViewBar.astro";
 import ProjectFlash from "./ProjectFlash.astro";
+import ProjectOwners from "./ProjectOwners.astro";
 import ProjectDrag from "./ProjectDrag.astro";
 import ItemPane from "./ItemPane.astro";
+import StatusChip from "./StatusChip.astro";
 import { itemAction, reposOf, type Pane, type PaneRefused } from "../../lib/projects/item-pane";
 import { flash } from "../../lib/page";
 import { readmeHtml } from "../../lib/projects/readme";
@@ -52,6 +54,10 @@ const columnField = p.grid === undefined || p.grid.columns.some((c) => c.key ===
 const filtered = (frame.applied.filter ?? "") !== "";
 // A roadmap with no items still draws: its date fields, markers and today are worth seeing.
 // A slice's value with no items keeps the view too, its panel beside it.
+// Items from owners the page didn't ask (Projects.MAX_OWNERS_ASKED): a check asks the next ones.
+const unasked =
+  (p.grid?.groups.some((g) => g.cells.some((c) => c.rows.some((r) => r.unasked === true))) ?? false) ||
+  (p.roadmap?.groups.some((g) => g.rows.some((r) => r.unasked === true)) ?? false);
 const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.layout !== "roadmap";
 ---
 <Layout title={`${view.name} · ${project.title}`} barTitle={project.title} crumbs={[{ label: owner, href: project.ownerType === "Organization" ? orgPath(owner) : profilePath(owner) }, { label: "Projects", href: base.slice(0, base.lastIndexOf("/")) }, { label: project.title }]}>
@@ -61,15 +67,19 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
       <h1 class="pj-title">{project.title}{project.closedAt !== null && <Label>Closed</Label>}{!project.public && <Label>Private</Label>}</h1>
       {/* The Project's own pages, GitHub's "⋯"; a view's options are in its tab's ▾. A visitor reads its
           Insights and archived items (middleware.ts projectRead); making a copy needs an account. */}
+      <div class="pj-head-acts">
+      <StatusChip status={project.status} href={`${base}/updates`} canWrite={p.can.write} />
       <Menu label="Project options" icon="kebab-horizontal" align="end">
         <ul class="menu-list">
           <li><a href={`${base}/insights`}><Icon name="pulse" />Insights</a></li>
           {p.can.write && <li><a href={`${base}/workflows`}><Icon name="sync" />Workflows</a></li>}
           {p.can.write && <li><a href={`${base}/settings`}><Icon name="gear" />Settings</a></li>}
           <li><a href={`${base}/archive`}><Icon name="archive" />Archived items</a></li>
+          <li><a href={`${base}/updates`}><Icon name="target" />Status updates</a></li>
           {Astro.locals.me !== null && <li><a href={`${base}/copy`}><Icon name="copy" />Make a copy</a></li>}
         </ul>
       </Menu>
+      </div>
       </div>
       {project.shortDescription !== null && project.shortDescription !== "" && <p class="pj-desc muted">{project.shortDescription}</p>}
       {readme !== undefined && (
@@ -81,6 +91,7 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
     </header>
     <ViewBar views={p.views} view={view} canWrite={p.can.write} fields={frame.fields} applied={frame.applied} tabHref={(n) => `${base}/views/${n}`} href={p.href} filter={frame.applied.filter} errors={frame.filterErrors} shown={frame.total} />
     <ProjectFlash outcome={p.outcome} action={p.href.with({})} field={columnField} />
+    {unasked && <ProjectOwners action={p.href.with({})} />}
     <div class:list={{ "pj-sliced": frame.slice !== null }}>
     {frame.slice !== null && <SlicePanel slice={frame.slice} fields={frame.fields} href={p.href} saved={view.sliceBy} />}
     <div class="pj-view">
@@ -118,14 +129,21 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
     if (/auto|scroll/.test(css.overflowY) && box.scrollHeight > box.clientHeight && (at.top < frame.top || at.bottom > frame.bottom))
       box.scrollTop += at.top - frame.top - (box.clientHeight - at.height) / 2;
   }
+  // A phone shows a board's columns one at a time. With nothing just moved, it opens on the first
+  // column holding a card, so a filter that empties the first ones doesn't leave an empty screen.
+  const cols = document.querySelector<HTMLElement>(".pj-cols");
+  const filled = cols?.querySelector<HTMLElement>(":scope > .pj-slot[data-filled]");
+  if (landed === null && cols != null && filled != null && cols.scrollWidth > cols.clientWidth && matchMedia("(max-width: 719.98px)").matches)
+    cols.scrollLeft = filled.offsetLeft - parseFloat(getComputedStyle(cols).paddingInlineStart);
 </script>
 <style>
   .pj-view { min-width: 0; }
   .pj-sliced { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; gap: var(--space-4); }
   @media (max-width: 719.98px) { .pj-sliced { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); } }
   .pj-head { display: grid; gap: var(--space-1); }
+  .pj-head-acts { display: flex; flex: none; align-items: center; gap: var(--space-2); }
   .pj-head-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-  .pj-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+  .pj-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
   .pj-desc { margin: 0; }
   .pj-readme { font-size: var(--text-sm); }
   .pj-readme summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-weight: var(--fw-medium); }

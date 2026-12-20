@@ -33,7 +33,7 @@ leave an organization with nobody to run it. A site administrator's part, on the
 
 - `GET /api/admin/accounts/:login/owns-alone` → `{"organizations": [{"id", "login"}], "more",
   "complete"}`: what revoking this person would leave without an owner. The revoke's own answer
-  ([`DELETE /api/principals/:name/token`](auth.md#delete-apiprincipalsnametoken-admin)) says it too.
+  ([`POST /api/admin/accounts/:name/revoke`](auth.md#post-apiadminaccountsnamerevoke-admin)) says it too.
 - `GET /api/admin/orgs/without-owner?cursor=` → `{"organizations": [{"id", "login"}], "next",
   "complete"}`: every organization that has none, newest first, 100 a page.
 - `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "admin"}` names an owner. They own it at
@@ -63,6 +63,19 @@ by then and the rest in the moments after. A write always asks the owner. If a r
 reached, githost keeps trying, and what it kept lapses within the minute. Revoking a token or an
 account takes effect at once.
 
+### Events an account's home refused
+
+An account's home (its Tenant) takes what happens elsewhere as streams of events: its account's changes from auth, each repository's from the repository. An event the home can't apply (one a newer version wrote that this one doesn't know, or one that throws, such as a row a CHECK refuses) is refused, acked past and kept whole for 90 days, so the events behind it still arrive. The log says `tenant t<id>: refused <stream> seq <n> (<type>: <why>)`.
+
+What narrows someone's authority is never left undone. An agent's grant, revocation, retirement or deletion that throws denies the agent at its home: every repository refuses it (`no-grant`) until a grant applies again. A lowered repository cap, an agent's chain, or a repository made private, deleted or removed, that throws stalls its stream instead, as before: the sender retries it until it applies, and `stream: delivery failed` says why.
+
+Once a deploy has fixed what refused one, apply it again, as a site administrator:
+
+- `GET /api/v3/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
+- `POST /api/v3/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
+
+A replayed event applies as of now, after what its stream delivered since. A grant older than the agent's changes nothing, and a state event (a name, a profile, a plan, a cap, a chain, a visibility, a repository's facts) that a newer one of its kind has replaced is refused `409 superseded`, so a replay never sets one back.
+
 ### An organization's audit log
 
 `GET /api/v3/orgs/:org/audit-log?per_page=&before=&what=&why=` (GitHub's route) is for the
@@ -84,7 +97,12 @@ Users and organizations own agents (Bot accounts). Like the token paths, these a
 under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a full-access token.
 
 - `PATCH /api/v3/user` `{"name"?, "bio"?}` (at most 200 and 160 characters) → the User, as
-  `GET /api/v3/user` shows it (with `bio`).
+  `GET /api/v3/user` shows it (with `bio`). An agent's own token changes its `bio`, what the agent is
+  for. An agent's name can't be changed here (422).
+- `PUT /api/v3/users/<agent>/bio` `{"bio"}` (at most 160 characters; `""` takes it away) →
+  `{"login", "bio"}`: the same line, written by whoever may set the agent's [goal](#an-agents-goal), an
+  owner of its organization, or the agent itself. MCP's `set_bio` does both. Anyone can read a bio, signed in or not, even when the
+  agent works only in private repositories.
 - `GET /api/v3/user/agents?per_page=` → `[Agent]` by login, 30 a page unless you ask for up to 100.
   Follow `Link: rel="next"` for the rest. An owner has at most 10,000.
   Each Agent in a list also has `repos_count` (repositories it holds a direct grant on),
@@ -181,8 +199,7 @@ grants' lists at their home, and stays when the grant is set again, while it say
 agent of its chain that belongs to another account couldn't reach what it made, so that's `403` too,
 in words. An organization's agent creates only while the person who made it is
 one of its owners, since an agent does at most what its creator can: after that, `403`, until an owner
-adopts it. Agents an administrator makes (`/acceptance/agents`,
-`/api/principals`) keep a bare login, with or without `owner`, unless the name is given in full as
+adopts it. Agents an administrator makes for tests (`/acceptance/agents`) keep a bare login, with or without `owner`, unless the name is given in full as
 `owner/name` (its owner part matching `owner`). A retired agent's name stays
 taken.
 
@@ -421,7 +438,15 @@ can do nothing there, at once. It is never silent:
 
 The agent itself is refused as if it had no role there. The refusal doesn't give the reason, so an
 agent refused everywhere at once reads `stopped` on its own user.
-`stopped` clears when an org owner adopts it, or when its creator rejoins the org.
+
+The org also stops it, as an owner's [suspension](#stopping-a-session-and-suspending-an-agent) does,
+and the agents it made with it, typically within seconds. A session it has is stopped on its computer
+or in githost's container, and in the container its next call to Claude is refused. From its next request
+it can only save its work.
+
+`stopped` clears when an org owner adopts it, which lifts that stop, and the agents below it follow.
+An owner can also start it again without adopting it, but while its creator is outside the org it still
+can do nothing there. Its creator rejoining doesn't lift the stop.
 
 ### Adopting an agent
 

@@ -50,8 +50,6 @@ export interface RepoPermissions {
   pull: boolean;
 }
 export interface RepoDetail {
-  /** Has `.githost/config` on the default branch, so a record (the Record tab). Absent until the platform sends it. */
-  record?: boolean;
   /** What the viewer may do (platform adds it; until then lib/can.ts falls back to role). */
   permissions?: RepoPermissions;
   /** Archived by its owner: read-only for everyone (GitHub's `archived`), so no write is offered. */
@@ -300,40 +298,6 @@ export type Mergeable =
   | "conflict"
   | "unknown"
   | "error";
-export interface Review {
-  id: number | string;
-  title: string;
-  description: string;
-  source: string;
-  target: string;
-  topic: string | null;
-  author: string;
-  authorKind: Kind;
-  /** An agent author's owner, kept with the review (null on older rows; absent before it was kept). */
-  authorOwner?: string | null;
-  state: ReviewState;
-  head: string;
-  base: string | null;
-  revision: number;
-  mergeable: Mergeable;
-  /** With mergeable "error": when the check gave up (ms). */
-  checkFailedAt?: number | undefined;
-  conflicts: string[] | null;
-  mergedOid: string | null;
-  mergedBy: string | null;
-  createdAt: number;
-  updatedAt: number;
-  /** Who must act next (collab): the author, the reviewers, a merger, or nobody. */
-  waitingOn?: {
-    kind: "author" | "reviewers" | "merger" | "nobody";
-    logins: string[];
-  } | null;
-  /** The head's checks (collab, from the Repo DO's gate): overall state and the failing ones; a failing required check puts the review on its author. */
-  checks?: {
-    state: "failing" | "pending" | "passing" | null;
-    failing: { name: string; required: boolean; url?: string | null }[];
-  } | null;
-}
 export interface Comment {
   id: number | string;
   author: string;

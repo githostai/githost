@@ -1,4 +1,4 @@
-// The views aspect's ops (org-views-design.md, fed views piece 2). As a sender: when an account's
+// The views aspect's ops. As a sender: when an account's
 // standing here changes (a member's role, a direct grant, neither), tell its home in order, through
 // this Tenant's outbox. As a home: apply a sender's items once each, in order, and keep each
 // account's sources with what they signed last.
@@ -985,6 +985,26 @@ function agentRepos(
   };
 }
 
+/**
+ * `GET /views/public`: where an agent's public work is, the repository it acted in last first. Chosen among
+ * the public ones alone, so what it does in private, or takes back, changes nothing here. No calls.
+ */
+function publicWorked(
+  context: Tenant.Context,
+  accountId: number,
+): Views.PublicWorked {
+  return {
+    repoIds: ViewsSql.selectPublicWorkedIn(
+      context.sql,
+      accountId,
+      // Elsewhere, an agent an agent made works on the grants of the one above it that a person made.
+      MadeOps.of(context, accountId)?.anchorId ?? accountId,
+      Views.PUBLIC_LOOKED,
+      Views.PUBLIC_WORKED,
+    ),
+  };
+}
+
 export {
   MAX_SOURCES,
   acted,
@@ -997,6 +1017,7 @@ export {
   grantChanged,
   invited,
   parseItem,
+  publicWorked,
   receive,
   received,
   repoGone,

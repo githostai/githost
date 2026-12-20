@@ -186,7 +186,13 @@ void describe("getUser", () => {
     const { deps } = world(mona, {
       nearTree: {
         ...AGENTS_FIXTURES.treeNear.answer,
-        stopped: { reason: "stopped", at, by: "mona", why: "looping" },
+        stopped: {
+          reason: "stopped",
+          at,
+          by: "mona",
+          rank: "person",
+          why: "looping",
+        },
       },
     });
     const u = await getUser(deps, "mona/helper");
@@ -250,6 +256,21 @@ void describe("userRepos", () => {
     );
     assert.equal(second.next, null);
     within(again.counts, BOUNDS.userRepos, 2);
+  });
+  void it("asks its Tenant for the order GitHub's sort and direction name", async () => {
+    const { deps, counts } = world();
+    const oldest = await userRepos(
+      deps,
+      "hubber",
+      {},
+      { sort: "created", direction: "asc" },
+    );
+    // By name it's secret, then web; web was made first.
+    assert.deepEqual(
+      oldest.items.map((r) => r.id),
+      [WEB, SECRET],
+    );
+    within(counts, BOUNDS.userRepos, 2);
   });
   void it("answers an org's repositories too, as GitHub does", async () => {
     const { deps, counts } = world();

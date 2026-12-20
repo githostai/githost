@@ -1,5 +1,5 @@
-// A goal as a person types it in a form, and as the pages show it: an issue, an issue file, words,
-// or an issue or file with words after it (product-head, 2026-12-16: goals can be plain text).
+// A goal as a person types it in a form, and as the pages show it: an issue, words, or an issue
+// with words after it (product-head, 2026-12-16: goals can be plain text). A file is never a goal.
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
 import {
@@ -55,16 +55,13 @@ void describe("a goal shown", () => {
     assert.equal(goalWords({ text: "y".repeat(100) }).length, 80);
   });
 
-  void test("reads auth's keys: an issue's, a file's, and words in quotes", () => {
+  void test("reads auth's keys: an issue's, and words in quotes", () => {
     assert.deepEqual(goalOfKey("mona/site#12"), {
       repo: "mona/site",
       number: 12,
     });
-    assert.deepEqual(goalOfKey("mona/site:issues/next.md"), {
-      repo: "mona/site",
-      path: "issues/next.md",
-    });
     assert.deepEqual(goalOfKey('"Ship it"'), { text: "Ship it" });
+    assert.equal(goalOfKey("mona/site:issues/next.md"), undefined);
     assert.equal(goalOfKey("nonsense"), undefined);
   });
 });

@@ -4,6 +4,10 @@
  * assistive tech: the text beside it says the thing); give `label` when the icon stands alone,
  * though a standalone icon control should rather carry its name on the control itself.
  *
+ * `inline`: an icon among words in a flex line (a link's or a count's icon): it sits on their
+ * baseline, dropped so its middle is their cap height's, and its margin keeps it from making the line
+ * taller (styles/components/icon.css).
+ *
  * @example <Icon name="git-pull-request" /> Pull requests
  */
 import { ICONS, type IconName } from "./icons";
@@ -14,7 +18,9 @@ interface Props {
   /** Accessible name; omit for decorative icons. */
   label?: string;
   class?: string | undefined;
+  /** An icon among words: on their baseline, its middle on their cap height's. */
+  inline?: boolean;
 }
-const { name, size = 16, label, class: cls } = Astro.props;
+const { name, size = 16, label, class: cls, inline = false } = Astro.props;
 ---
-<svg class:list={["octicon", cls]} width={size} height={size} viewBox="0 0 16 16" fill="currentColor" {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": "true", focusable: "false" })} set:html={ICONS[name]} />
+<svg class:list={["octicon", cls, inline && "octicon-inline"]} style={inline && size !== 16 ? `--icon-size: ${size}px` : undefined} width={size} height={size} viewBox="0 0 16 16" fill="currentColor" {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": "true", focusable: "false" })} set:html={ICONS[name]} />

@@ -1,4 +1,4 @@
-// Repository search ranked across the fact stores (program notebooks/search-ranking.md): the
+// Repository search ranked across the fact stores: the
 // tree's wire. The scoring itself is @githost/directory/rank; the stores, ../fact-stores.ts.
 
 import type { DomainStub } from "@githost/lib/domain-fetch";

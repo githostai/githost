@@ -8,6 +8,7 @@
 // route's sum in routes.ts.
 import { HttpError } from "@githost/lib/http-error";
 import * as Notifications from "@githost/rest/notifications";
+import * as Ready from "@githost/rest/ready";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 import {
   READ_METER,
@@ -96,6 +97,23 @@ async function getNotices(call: RestCall): Promise<Response> {
     call.url,
     await Notifications.listNotices(deps, q),
   );
+}
+
+/**
+ * @route GET /api/v3/user/ready
+ * githost's own: what's ready for the caller, `?limit=&kinds=a,b&since=` (ISO 8601).
+ */
+async function getReady(call: RestCall): Promise<Response> {
+  const p = call.url.searchParams;
+  const limit = p.get("limit");
+  const kinds = p.get("kinds");
+  const since = p.get("since");
+  const q: Ready.ReadyQuery = {
+    limit: limit === null ? undefined : Number(limit),
+    kinds: kinds === null || kinds === "" ? undefined : kinds.split(","),
+    since: since === null ? undefined : timeOf(since, "since"),
+  };
+  return json(await Ready.listReady(await depsOf(call, READ_METER), q));
 }
 
 /** @route PUT /api/v3/notifications */
@@ -187,35 +205,26 @@ async function postAck(call: RestCall, id: string): Promise<Response> {
 
 /**
  * @route POST /api/v3/notifications/read
- * `{repo: "owner/name", type: "Issue" | "PullRequest", number}` or `{repo, type: "File", path}`.
+ * `{repo: "owner/name", type: "Issue" | "PullRequest", number}`.
  */
 async function postRead(call: RestCall): Promise<Response> {
   const b = await bodyOf(call.request);
-  const { repo, type, number, path } = b;
-  const numbered =
-    (type === "Issue" || type === "PullRequest") &&
-    typeof number === "number" &&
-    Number.isSafeInteger(number) &&
-    number >= 1;
-  const filed = type === "File" && typeof path === "string" && path !== "";
+  const { repo, type, number } = b;
   if (
     typeof repo !== "string" ||
     !/^[^/\s]+\/[^/\s]+$/.test(repo) ||
-    !(numbered || filed)
+    (type !== "Issue" && type !== "PullRequest") ||
+    typeof number !== "number" ||
+    !Number.isSafeInteger(number) ||
+    number < 1
   )
     throw invalid(
-      'body must be {"repo": "owner/name", "type": "Issue" | "PullRequest", "number"} or {"repo", "type": "File", "path"}',
+      'body must be {"repo": "owner/name", "type": "Issue" | "PullRequest", "number"}',
     );
   await Notifications.readSubject(await depsOf(call, WRITE_METER), {
     repo,
-    type:
-      type === "Issue"
-        ? "Issue"
-        : type === "PullRequest"
-          ? "PullRequest"
-          : "File",
-    number: numbered ? number : null,
-    path: filed ? path : null,
+    type,
+    number,
   });
   return new Response(null, { status: 204 });
 }
@@ -256,6 +265,7 @@ export {
   deleteThreadSubscription,
   getCount,
   getNotices,
+  getReady,
   getNotifications,
   getRepoNotifications,
   getThread,

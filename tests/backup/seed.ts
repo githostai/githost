@@ -311,9 +311,7 @@ export async function seed({
     name: string,
     isAdmin: boolean,
   ): Promise<SeedPrincipal> => {
-    await api("POST", "/api/principals", {
-      name,
-      kind: "user",
+    await api("PUT", `/api/admin/accounts/${encodeURIComponent(name)}`, {
       admin: isAdmin,
       token: false,
     });
@@ -351,11 +349,39 @@ export async function seed({
     owner: "hal",
   };
   const BOTB = botB.name;
+  // hal's agent held, which hal stopped, saying why (#197): a restore makes it stopped, by hal, then,
+  // as a person, for that reason, so only a person who may run it starts it again. The accounts
+  // compare holds it whole; this says the export carries it, so that compare isn't of two nulls.
+  await api("POST", "/api/v3/user/agents", { name: "held" }, hal.token);
+  await api(
+    "PUT",
+    `/api/v3/users/${encodeURIComponent("hal/held")}/suspended`,
+    { reason: "spending too fast" },
+    hal.token,
+  );
+  const held = await api<{ stopped?: unknown }>(
+    "GET",
+    `/api/admin/accounts/${encodeURIComponent("hal/held")}`,
+  );
+  const stopped = held.stopped;
+  if (
+    typeof stopped !== "object" ||
+    stopped === null ||
+    Reflect.get(stopped, "by") !== "hal" ||
+    Reflect.get(stopped, "rank") !== "person" ||
+    Reflect.get(stopped, "why") !== "spending too fast"
+  )
+    throw new Error(
+      `seed: hal/held's export doesn't say hal stopped it: ${JSON.stringify(stopped)}`,
+    );
   // rot was rotated by an administrator on main; the system has no route for an administrator to
   // rotate an agent's token, so rot keeps its first one.
   const rot = await accAgent("rot");
   const gone = await accAgent("gone");
-  await api("DELETE", `/api/principals/${encodeURIComponent(gone.name)}/token`); // revoked
+  await api(
+    "POST",
+    `/api/admin/accounts/${encodeURIComponent(gone.name)}/revoke`,
+  ); // revoked
   gone.revoked = true;
   Object.assign(m.principals, {
     ada,
@@ -933,7 +959,7 @@ export async function seed({
         ada.token,
       );
       if (listed.status === 404) {
-        // The system doesn't list runs yet (program notebooks/route-audit.md): run.ts waits for CI
+        // The system doesn't list runs yet: run.ts waits for CI
         // to settle in storage instead, and the snapshot leaves runs out.
         m.notes.push("GET actions/runs: 404 on this code");
         unlisted = true;

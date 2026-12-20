@@ -613,7 +613,7 @@ describe("an administrator's connectivity check (GET /api/admin/repos/:repo/chec
 
 describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:login)", () => {
   const PIN = "/api/admin/repos/" + encodeURIComponent("acceptance/pin");
-  const grant = { role: "writer", refs: ["main"], paths: ["docs"] };
+  const grant = { role: "write", refs: ["main"], paths: ["docs"] };
 
   it("restores a person's and an agent's grant with no invitation, on the Tenant's restore route", async () => {
     const w = fakeWorld();
@@ -625,8 +625,7 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
     expect(person.status).toBe(200);
     expect(person.body).toEqual({
       name: "acceptance-agents",
-      role: "writer",
-      permission: "write",
+      role: "write",
       refs: ["refs/heads/main"],
       paths: ["docs"],
       restore: true,
@@ -661,8 +660,7 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
     );
     expect(agent.body).toEqual({
       name: "acceptance-agents/w",
-      role: "writer",
-      permission: "maintain",
+      role: "maintain",
       refs: null,
       paths: null,
       restore: true,
@@ -755,6 +753,18 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
         .status,
     ).toBe(400);
     expect(w.sent.filter((s) => s.to === "tenant")).toHaveLength(sent);
+  });
+
+  it("refuses the old role names, which no backup made since the fold holds", async () => {
+    const w = fakeWorld();
+    for (const role of ["reader", "writer"]) {
+      const r = await call(w, "PUT", PIN + "/grants/mona", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: { role },
+      });
+      expect([role, r.status]).toEqual([role, 400]);
+    }
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(false);
   });
 
   it("refuses a field it would ignore, and grants nothing", async () => {
@@ -1240,11 +1250,11 @@ describe("organizations with no owner who can act", () => {
   });
 });
 
-describe("an administrator's revoke of an account (DELETE /api/principals/:name/token)", () => {
+describe("an administrator's revoke of an account (POST /api/admin/accounts/:name/revoke)", () => {
   it("asks auth whether the caller administers, finds the account, then its Account's POST /revoke on the caller's seal, and answers what it leaves without an owner", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
-    const person = await call(w, "DELETE", "/api/principals/Mona/token", {
+    const person = await call(w, "POST", "/api/admin/accounts/Mona/revoke", {
       auth,
     });
     expect(person.status).toBe(200);
@@ -1265,8 +1275,10 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
     // An agent by `owner%2Fname`.
     const agent = await call(
       w,
-      "DELETE",
-      "/api/principals/" + encodeURIComponent("acceptance-agents/w") + "/token",
+      "POST",
+      "/api/admin/accounts/" +
+        encodeURIComponent("acceptance-agents/w") +
+        "/revoke",
       { auth },
     );
     expect(agent.status).toBe(200);
@@ -1277,9 +1289,12 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     for (const name of ["nobody", "acceptance-agents%2Fgone", "a%2Fb%2Fc"]) {
-      const r = await call(w, "DELETE", "/api/principals/" + name + "/token", {
-        auth,
-      });
+      const r = await call(
+        w,
+        "POST",
+        "/api/admin/accounts/" + name + "/revoke",
+        { auth },
+      );
       expect(r.status, name).toBe(404);
     }
     expect(w.sent.some((s) => s.path === "/revoke")).toBe(false);
@@ -1288,25 +1303,27 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
   it("is for site administrators only: 403 for a person, an agent or a connector, 401 for none, never reaching the Account", async () => {
     const w = fakeWorld();
     for (const who of ["person", "agent", "connector"] as const) {
-      const r = await call(w, "DELETE", "/api/principals/mona/token", {
+      const r = await call(w, "POST", "/api/admin/accounts/mona/revoke", {
         auth: "Bearer " + w.accounts[who].token,
       });
       expect(r.status, who).toBe(403);
     }
-    const none = await call(w, "DELETE", "/api/principals/mona/token", {});
+    const none = await call(w, "POST", "/api/admin/accounts/mona/revoke", {});
     expect(none.status).toBe(401);
     expect(w.sent.some((s) => s.path === "/revoke")).toBe(false);
   });
 
-  it("answers 405 for another method, 404 for another path", async () => {
+  it("answers 405 for another method, and the old DELETE /api/principals/:name/token is gone", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     expect(
-      (await call(w, "GET", "/api/principals/mona/token", { auth })).status,
+      (await call(w, "GET", "/api/admin/accounts/mona/revoke", { auth }))
+        .status,
     ).toBe(405);
     expect(
-      (await call(w, "DELETE", "/api/principals/mona", { auth })).status,
+      (await call(w, "DELETE", "/api/principals/mona/token", { auth })).status,
     ).toBe(404);
+    expect(w.sent.some((s) => s.path === "/revoke")).toBe(false);
   });
 });
 
@@ -1388,12 +1405,15 @@ describe("an administrator's restored agent grant (PUT /api/admin/accounts/:logi
       },
     );
     const set = w.sent.find((s) => s.to === "account" && s.method === "PUT");
+    const tree = w.sent.find((s) => s.path === "/tree");
     return {
       status: r.status,
       answered: field(r.body, "chosen"),
       sent: set === undefined ? undefined : field(set.body, "chosen"),
       directory: w.sent.filter((s) => s.to === "directory").length,
       trees: w.sent.filter((s) => s.path === "/tree").length,
+      // The seal its GET /tree went with: auth's takes a front's `tree`, never S(api, admin).
+      treeSeal: tree === undefined ? undefined : await claimAt(tree, "auth"),
     };
   };
   const KEPT = {
@@ -1426,6 +1446,7 @@ describe("an administrator's restored agent grant (PUT /api/admin/accounts/:logi
       // The chooser with the agent, the repositories in one batch, and its chain once.
       directory: 2,
       trees: 1,
+      treeSeal: { iss: "api", purpose: "tree", acting: "for" },
     });
   });
 
@@ -1818,6 +1839,49 @@ describe("an account as a backup carries it (B-17..B-20)", () => {
       expect((await call(w, "GET", PLACES, { auth: other })).status).toBe(404);
     }
     expect(asked()).toHaveLength(3);
+  });
+
+  it("reads and sets the most an account's cloud machines may cost a month", async () => {
+    const w = fakeWorld();
+    const MACHINES = "/api/v3/admin/accounts/mona/machines";
+    const auth = "Bearer " + w.accounts.admin.token;
+    const asked = () => w.sent.filter((s) => s.path === "/usage/machines");
+    expect((await call(w, "GET", MACHINES, { auth })).body).toEqual({
+      account: "mona",
+      month: "2026-12",
+      month_ends_at: "2027-01-01T00:00:00.000Z",
+      limit_usd: 50,
+      used_usd: 12.34,
+      running: 2,
+      usd_per_hour: {
+        "standard-1": 0.1,
+        "standard-2": 0.2,
+        "standard-3": 0.3,
+        "standard-4": 0.4,
+      },
+    });
+    for (const limit_usd of [12.5, 0, null])
+      expect(
+        (await call(w, "PUT", MACHINES, { auth, body: { limit_usd } })).status,
+      ).toBe(200);
+    expect(asked().map((s) => [s.method, s.body])).toEqual([
+      ["GET", null],
+      ["PUT", { limitMicros: 12_500_000 }],
+      ["PUT", { limitMicros: 0 }],
+      ["PUT", { limitMicros: null }],
+    ]);
+    for (const body of [{}, { limit_usd: -1 }, { limit_usd: "5" }])
+      expect([
+        body,
+        (await call(w, "PUT", MACHINES, { auth, body })).status,
+      ]).toEqual([body, 422]);
+    for (const who of ["person", "agent"] as const) {
+      const other = "Bearer " + w.accounts[who].token;
+      expect((await call(w, "GET", MACHINES, { auth: other })).status).toBe(
+        404,
+      );
+    }
+    expect(asked()).toHaveLength(4);
   });
 
   it("sets rate caps, and refuses a malformed one before asking", async () => {

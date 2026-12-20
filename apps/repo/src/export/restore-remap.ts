@@ -1,4 +1,4 @@
-// A restore's id remap (design/export-restore.md, point 4): an export's rows name accounts and
+// A restore's id remap: an export's rows name accounts and
 // repositories by the source instance's ids, which mean someone else, or nothing, here. Each staged
 // row is rewritten before it's kept, so the commit only moves rows:
 // - an account id goes through the restore's people map (its login, resolved here), and to the
@@ -15,6 +15,13 @@ import type { IdKind } from "./export.ts";
 
 /** What no account's id is: who a login the target doesn't have becomes (rendered "ghost"). */
 const GHOST_ID = 0;
+
+/**
+ * Added to the id of a repository that isn't here: past every id the directory gives (its tables
+ * check it), so it names none, now or later. Always added, so two ids never become one, even for a
+ * backup of an instance that was itself restored.
+ */
+const ELSEWHERE = 2 ** 40;
 
 /** How a restore reads ids: the people map, and the exported repository's id and the target's. */
 interface Remap {
@@ -192,6 +199,11 @@ function remapRow(
     // Another repository's issue, by the old instance's id for it.
     if (at("first") >= 0) out[at("first")] = null;
   }
+  // A collaborator's change is about an account, by its id there.
+  if (table === "repo_events" && out[at("subject_kind")] === "member") {
+    const id = Number(row[at("subject_id")]);
+    out[at("subject_id")] = Number.isSafeInteger(id) ? r.account(id) : GHOST_ID;
+  }
   // What an event sent was the source's to send, under its payer: never this repository's.
   if (table === "repo_events") {
     for (const [column, none] of [
@@ -224,4 +236,4 @@ function remapRow(
 }
 
 export type { Remap, Shape };
-export { GHOST_ID, JSON_SHAPES, remapRow };
+export { ELSEWHERE, GHOST_ID, JSON_SHAPES, remapRow };

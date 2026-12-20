@@ -72,6 +72,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       values: [],
       assign: undefined,
       reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -99,6 +100,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       ],
       assign: undefined,
       reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -307,6 +309,7 @@ void test("an outcome survives its redirect's address, Undo and all", () => {
       values: [{ fieldId: 2, key: "t:a=b&c" }],
       assign: { add: [7], remove: [8, 9] },
       reopen: 1690,
+      holds: [{ fieldId: 2, key: "o:done" }],
     },
   };
   const q = new URLSearchParams({ done: outcomeParam(o) });
@@ -614,4 +617,96 @@ void test("a set names only what changed (was:<fieldId>), and a date reads as pe
   const now = new Date("2026-12-17T12:00:00Z");
   assert.equal(dayName("2026-12-17", now), "Dec 17");
   assert.equal(dayName("2027-01-04", now), "Jan 4, 2027");
+});
+
+void test("New column names the field, and its option's name, color and description", () => {
+  const made = (pairs: [string, string][]) =>
+    writeFormOf(form([["op", "view-column-new"], ...pairs]));
+  assert.deepEqual(
+    made([
+      ["field", "3"],
+      ["name", "  Blocked "],
+      ["color", "RED"],
+      ["description", "Waiting on someone else"],
+    ]),
+    {
+      op: "view-column-new",
+      fieldId: 3,
+      name: "Blocked",
+      color: "RED",
+      description: "Waiting on someone else",
+    },
+  );
+  assert.deepEqual(
+    made([
+      ["field", "3"],
+      ["name", " "],
+      ["color", "RED"],
+    ]),
+    {
+      bad: "a column needs a name",
+    },
+  );
+  assert.deepEqual(
+    made([
+      ["field", "3"],
+      ["name", "Blocked"],
+      ["color", "TEAL"],
+    ]),
+    {
+      bad: "choose one of the colors",
+    },
+  );
+  assert.deepEqual(
+    made([
+      ["name", "Blocked"],
+      ["color", "RED"],
+    ]),
+    {
+      bad: "the form names no column",
+    },
+  );
+});
+
+void test("A column's Archive all and Delete name the field and the column", () => {
+  const made = (op: string, pairs: [string, string][]) =>
+    writeFormOf(form([["op", op], ...pairs]));
+  for (const op of ["view-column-archive", "view-column-delete"] as const)
+    assert.deepEqual(
+      made(op, [
+        ["field", "3"],
+        ["key", "47fc9ee4"],
+        ["name", " Todo "],
+      ]),
+      { op, fieldId: 3, key: "47fc9ee4", name: "Todo" },
+    );
+  assert.deepEqual(made("view-column-delete", [["field", "3"]]), {
+    bad: "the form names no column",
+  });
+  assert.deepEqual(made("view-column-archive", [["key", "none"]]), {
+    bad: "the form names no column",
+  });
+});
+
+void test("Check other owners posts only its op, and its outcome rides the redirect", () => {
+  // Nothing posted picks whom to ask: the Project chooses the owners.
+  assert.deepEqual(
+    writeFormOf(
+      form([
+        ["op", "check-owners"],
+        ["owner", "7"],
+      ]),
+    ),
+    { op: "check-owners" },
+  );
+  const checked: Outcome = {
+    kind: "checked",
+    item: undefined,
+    said: "Checked three more owners. 2 more to check: check again to see their items.",
+    undo: undefined,
+  };
+  assert.deepEqual(
+    outcomeOf(new URLSearchParams({ done: outcomeParam(checked) })),
+    checked,
+  );
 });

@@ -54,9 +54,11 @@ function parseFund(body: unknown): Budget.FundBody & Budget.AllotBody {
 /** PUT /budget's body. */
 function parseSet(body: unknown): Budget.SetBody {
   const { budget, was } = record(body);
-  if (!isMicros(budget) || budget > Budget.MAX_AMOUNT)
+  if (budget !== null && (!isMicros(budget) || budget > Budget.MAX_AMOUNT))
     throw invalid(
-      "budget: whole micro-dollars, at most " + Budget.usd(Budget.MAX_AMOUNT),
+      "budget: whole micro-dollars, at most " +
+        Budget.usd(Budget.MAX_AMOUNT) +
+        ", or null for none",
     );
   if (was !== null && !isMicros(was))
     throw invalid(
@@ -77,7 +79,7 @@ function parseChildId(text: string): number {
   return id;
 }
 
-/** The longest name an entry carries: a goal's, a repository's full name and an issue file's path. */
+/** The longest name an entry carries: a goal's, in words or a repository's full name and an issue's number. */
 const MAX_NAME = 1024;
 
 /** One ledger entry. */
@@ -137,6 +139,26 @@ const parseChain = (value: unknown): readonly number[] => {
     throw invalid("chain: account ids");
   return ids;
 };
+
+/** The longest model or effort name a call may give: Claude's own are far shorter. */
+const MAX_ASKED = 200;
+
+const askedName = (value: unknown, name: string): string | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || value === "" || value.length > MAX_ASKED)
+    throw invalid(name + ": a name, or null");
+  return value;
+};
+
+/** POST /budget/ask's body: none (a container's start, a token count) asks for nothing. */
+function parseAsk(body: unknown): Budget.AskBody {
+  if (body === null) return { model: null, effort: null };
+  const b = record(body);
+  return {
+    model: askedName(b["model"], "model"),
+    effort: askedName(b["effort"], "effort"),
+  };
+}
 
 /** POST /budget/below/ask's body. */
 function parseBelow(body: unknown): Budget.BelowBody {
@@ -245,6 +267,7 @@ function parseAbove(body: unknown): Budget.AboveBody {
 
 export {
   parseAbove,
+  parseAsk,
   parseBelow,
   parseBelowSpend,
   parseChildId,

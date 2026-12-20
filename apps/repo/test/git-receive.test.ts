@@ -25,7 +25,6 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
 import { PLACEHOLDER_MS } from "../src/secret-scanning/secret-scanning.ts";
-import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type {
   CodeAction,
@@ -60,6 +59,7 @@ import type { EnginePort } from "../src/packs/engine-port.ts";
 import { frame } from "../src/packs/packs-client.ts";
 import type { ReceiveHead } from "../src/packs/packs.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as ReceivesOps from "../src/packs/receives-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -67,6 +67,7 @@ import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type { Role } from "../src/repo/actions.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
+import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as GitSql from "../src/git/git-sql.ts";
@@ -544,7 +545,7 @@ const OWNER = user(OWNER_ID, "acme");
 const OTHER = user(OTHER_ID, "other");
 
 describe("RepoService POST /git/receive", () => {
-  // push-via-r2.md: a pack past MAX_DIRECT (256 KiB) is written to R2 at the receive's key before
+  // A pack past MAX_DIRECT (256 KiB) is written to R2 at the receive's key before
   // the engine sees it, and every call of the engine after that can be made again.
   const LARGE = "P".repeat(300 * 1024);
   // Past a 5 MiB part, and every 8 bytes its own (its offset in base 36): a byte lost, doubled or
@@ -1088,7 +1089,7 @@ describe("RepoService POST /git/receive", () => {
     ]);
   });
 
-  it("aborts the upload of a push its client left mid-pack when the receive expires", async () => {
+  it("aborts the upload of a push its client left mid-pack, swept at the next start", async () => {
     // RepoService's own abort goes with an invocation its client cancelled: the receive owns the
     // upload, and its expiry ends it.
     const r = await repository("private");
@@ -1100,17 +1101,13 @@ describe("RepoService POST /git/receive", () => {
         id: "abandoned",
         packKey: key,
         reservation: "r-abandoned",
-        exp: Date.now(),
+        exp: Date.now() - 1,
         sealHash: null,
-        startedAt: Date.now(),
+        startedAt: Date.now() - 60_000,
         reserved: 0,
         uploadId: upload.uploadId,
       });
-      QueueSql.enqueue(
-        s,
-        { type: "packs/receive-expire", id: "abandoned" },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
-      );
+      ReceivesOps.sweepReceives(s, Date.now());
     });
     await drain(r.repoId);
     // An aborted upload takes no more parts.
@@ -1124,6 +1121,50 @@ describe("RepoService POST /git/receive", () => {
         s.exec("SELECT key FROM pack_garbage").toArray(),
       ),
     ).toEqual([{ key }]);
+  });
+
+  it("queues nothing ahead for a receive, and sweeps a page of expired ones at a start", async () => {
+    const r = await repository("private");
+    const receive = (id: string, exp: number) => ({
+      id,
+      packKey: `${String(r.repoId)}/${id}.pack`,
+      reservation: "",
+      exp,
+      sealHash: null,
+      startedAt: exp - 60_000,
+    });
+    const now = Date.now();
+    const queued = await sql(r.repoId, (s) => {
+      s.exec("DELETE FROM actor_queue");
+      PacksSql.insertReceive(s, receive("live", now + 60_000));
+      ReceivesOps.sweepReceives(s, now);
+      const none = waitingIn(s);
+      for (let i = 0; i < ReceivesOps.RECEIVES_SWEPT + 2; i++)
+        PacksSql.insertReceive(
+          s,
+          receive(`lapsed-${String(i)}`, now - 1_000 + i),
+        );
+      ReceivesOps.sweepReceives(s, now);
+      // Swept again before any ran: each joins the one queued already.
+      ReceivesOps.sweepReceives(s, now);
+      return { none, page: waitingIn(s) };
+    });
+    expect(queued.none).toEqual([]);
+    expect(queued.page).toEqual(
+      Array.from({ length: ReceivesOps.RECEIVES_SWEPT }, (_, i) => ({
+        type: "packs/receive-expire",
+        id: `lapsed-${String(i)}`,
+      })),
+    );
+    await drain(r.repoId);
+    expect(
+      await sql(r.repoId, (s) =>
+        s
+          .exec<{ id: string }>("SELECT id FROM receives ORDER BY exp")
+          .toArray()
+          .map((x) => x.id),
+      ),
+    ).toEqual(["lapsed-10", "lapsed-11", "live"]);
   });
 
   it("calls the engine again after a cut, a large pack from R2 and a small one from what it holds", async () => {
@@ -1471,7 +1512,7 @@ describe("RepoService POST /git/receive", () => {
     const pushed = await push(
       claim,
       r.name,
-      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }, ...tags],
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: B }, ...tags],
       engine,
     );
     expect(pushed).toMatchObject({
@@ -1543,6 +1584,44 @@ describe("RepoService POST /git/receive", () => {
         "refs/heads/main",
       ).quiet.size,
     ).toBe(0);
+  });
+
+  it("says nothing of kept commits when a branch deleted is still another branch's tip, or a merged pull request's head", async () => {
+    const r = await repository("private");
+    const { engine } = fakeEngine((h) => stored(h));
+    const claim = await pushClaim(OWNER);
+    const make = (name: string, at: string) => ({
+      ref: "refs/heads/" + name,
+      old: ZERO_OID,
+      new: at,
+    });
+    const drop = async (name: string, at: string) =>
+      (
+        (await push(
+          claim,
+          r.name,
+          [{ ref: "refs/heads/" + name, old: at, new: ZERO_OID }],
+          engine,
+        )) as { report: { links?: readonly { text: string }[] } }
+      ).report.links?.length ?? 0;
+    await push(
+      claim,
+      r.name,
+      [make("main", A), make("same", A), make("merged", B), make("alone", C)],
+      engine,
+    );
+    await sql(r.repoId, (s) => {
+      s.exec(
+        "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, act) VALUES (7, 'merged', ?, ?, 'main', ?, ?, 1, 0)",
+        B,
+        r.repoId,
+        A,
+        "d".repeat(40),
+      );
+    });
+    expect(await drop("same", A)).toBe(0);
+    expect(await drop("merged", B)).toBe(0);
+    expect(await drop("alone", C)).toBe(2);
   });
 
   it("takes a push as a CI job's own seal while its job runs, by its permissions, and not once a re-run replaces it", async () => {
@@ -2217,6 +2296,8 @@ describe("RepoService POST /git/receive", () => {
               "ci/learn",
               "merge/base",
               "overlaps/sweep",
+              "overlaps/moved",
+              "overlaps/touched",
             ].includes(type),
           )
           .sort(),
@@ -2616,6 +2697,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2713,6 +2795,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2779,6 +2862,7 @@ describe("RepoService POST /git/receive", () => {
       ...names.map((n): [string, string] => [`refs/heads/${n}`, C]),
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       names.forEach((n, i) =>
         s.exec(
           "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES (?, 'main', '', 'src/map.ts', ?, ?)",
@@ -3817,12 +3901,16 @@ describe("RepoService POST /git/receive", () => {
   it("releases a receive no commit took when it expires, and a late commit is told its window passed", async () => {
     const r = await repository("private");
     const { engine } = fakeEngine((h) => stored(h));
-    // The engine answers only after the receive expired: the expiry runs first.
+    // The engine answers only after the receive expired and a start swept it: the expiry runs first.
     const slow: EnginePort = {
       ...engine,
       domain: {
         ...engine.domain,
         receivePack: async (access, head, pack) => {
+          await sql(r.repoId, (s) => {
+            s.exec("UPDATE receives SET exp = ?", Date.now() - 1);
+            ReceivesOps.sweepReceives(s, Date.now());
+          });
           await drain(r.repoId);
           return engine.domain.receivePack(access, head, pack);
         },
@@ -4473,7 +4561,7 @@ describe("a push's hooks", () => {
     expect(
       delivered.map((d) => [
         d.delivery.subject.type,
-        d.delivery.subject.path,
+        d.delivery.subject.id,
         d.delivery.reason,
       ]),
     ).toEqual([["Hook", "tell|k", "hook"]]);
@@ -5076,6 +5164,56 @@ describe("RepoService /imports", () => {
     expect(
       await sql(r.repoId, (s) => RefsSql.select(s, "refs/heads/main")?.oid),
     ).toBe(A);
+  });
+
+  it("holds a protected branch's rule on an import: a review nobody gave, an update the engine didn't check, and one it allows", async () => {
+    const r = await repository("private", [["refs/heads/main", A]]);
+    const claim = await importClaim(OWNER);
+    const main = "refs/heads/main";
+    const complete = async (
+      rule: Protection.Rule,
+      checked: ImportResult["protected"],
+    ): Promise<Response> => {
+      await sql(r.repoId, (s) => Rules.put(s, "main", rule, null, 1));
+      const { engine } = importEngine((req) =>
+        bundled(req, [{ ref: main, oid: B }], { protected: checked }),
+      );
+      const started = await imports(claim, `acme/${r.name}`, sized(4), engine);
+      const { id } = await started.json<{ id: string }>();
+      const bytes = encoder.encode("PACK");
+      const put = await imports(
+        claim,
+        `acme/${r.name}/${id}/parts/1`,
+        { method: "PUT", body: bytes, length: bytes.byteLength },
+        engine,
+      );
+      const part = await put.json<{ partNumber: number; etag: string }>();
+      return imports(
+        claim,
+        `acme/${r.name}/${id}/complete`,
+        { method: "POST", body: JSON.stringify({ parts: [part] }) },
+        engine,
+      );
+    };
+    const tip = () => sql(r.repoId, (s) => RefsSql.select(s, main)?.oid);
+    const open = { ...Protection.MIGRATED, reviews: null };
+    const forward = [{ ref: main, forced: false, merges: false }];
+    const unreviewed = await complete(
+      { ...Protection.MIGRATED, enforceAdmins: true },
+      forward,
+    );
+    expect(unreviewed.status).toBe(409);
+    expect(await unreviewed.text()).toContain("pull request");
+    expect(await tip()).toBe(A);
+    const unchecked = await complete(open, []);
+    expect(unchecked.status).toBe(409);
+    expect(await unchecked.text()).toContain(
+      "more updates than this host checks",
+    );
+    expect(await tip()).toBe(A);
+    const allowed = await complete(open, forward);
+    expect(allowed.status, await allowed.clone().text()).toBe(200);
+    expect(await tip()).toBe(B);
   });
 
   it("commits an import whose claim expired while the engine imported it, and only on that claim", async () => {

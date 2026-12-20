@@ -1,7 +1,7 @@
-// The budget aspect's ops (program projects/runner/notebooks/server.md, "Spend (V9)"): who may read and
-// fund an agent's budget, what its page says, and what its Inbox hears of it. What a budget is and how
-// it adds up is ledger.ts's; asking it before a call and writing what the call cost, budget-spend-ops.ts;
-// moving money, budget-money-ops.ts; saying it's running low or spent, budget-low-ops.ts.
+// The budget aspect's ops (the wiki's How-budgets-and-spend-work): who may read and fund an agent's
+// budget, what its page says, and what its Inbox hears of it. What a budget is and how it adds up is
+// ledger.ts's; asking it before a call and writing what the call cost, budget-spend-ops.ts; moving money,
+// budget-money-ops.ts; saying it's running low or spent, budget-low-ops.ts.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -568,7 +568,10 @@ async function requireAgentFunder(
 /** What was left when the agent retired, given back then; null when it had no budget, or hasn't. */
 function returnedOf(context: Account.Context): number | null {
   const close = LedgerSql.booksOf(context).money.findLast(
-    (e) => e.kind === "close" && e.agentId === context.entity.accountId,
+    (e) =>
+      e.kind === "close" &&
+      e.agentId === context.entity.accountId &&
+      !e.id.startsWith(Ledger.REMOVED),
   );
   return close === undefined ? null : -close.microUsd;
 }

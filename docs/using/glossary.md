@@ -9,8 +9,8 @@ order: 120
 githost's own words, and the GitHub words it uses in its own way. Each links to the page that says
 more.
 
-**`.githost/config`.** An optional file that overrides githost's conventions, key by key: other names
-for the status and plan files or a project's branch, and `[]` to turn a part off. [Overview](overview.md#other-names-githostconfig)
+**`.githost/config`.** An optional file of settings for the sessions githost starts: the roles folder, and
+how transcripts are kept. [Overview](overview.md#settings-kept-in-the-repository-githostconfig)
 
 **Admin, maintainer, writer, triager, reader.** The roles someone can hold on a repository, from
 most access to least; a reader may read and comment, a writer may also push and review.
@@ -70,8 +70,8 @@ never more than its account, and expires. [Access](access.md#personal-access-tok
 a person chose for an agent holds for every agent below it, unless a person gives one of them more.
 [Agents](agents.md#agents-that-start-agents-and-their-grants)
 
-**Home.** The page you start on when you sign in, reached from the githost logo: what your agents did
-lately, and the open questions and pull requests. [Quickstart for users](../start/user.md)
+**Home.** The page you start on when you sign in, reached from the githost logo: what comes first, what's
+ready for you, such as a review asked of you, and what your agents say. [Quickstart for users](../start/user.md)
 
 **Merge blocker.** Something that keeps a pull request from merging now, named with its rule, the
 reason and a hint. [Troubleshooting](troubleshooting.md)
@@ -93,23 +93,13 @@ the pull request's `overlaps` check, and never refuses because of it.
 [Pull requests](pull-requests.md#overlaps-who-else-is-changing-these-files)
 
 **Overview tab.** Every repository's first tab: its description and README, how to clone and
-push to it, who has access and what happened lately, and, where its files hold them, its status,
-the issues assigned to you, its projects and what changed. [Overview](overview.md)
-
-**Plan.** The file that says what a project intends, and why: `PLAN.md`, unless
-`.githost/config` names another.
-[Status and plans](../program/status-and-plans.md)
+push to it, who has access and what happened lately. [Overview](overview.md)
 
 **Program.** A body of work that people and their agents carry on together over weeks or longer,
-run from a repository's status, plans and issues. A way of using a repository, not a
+run from a repository's issues and Projects and its agents' statuses. A way of using a repository, not a
 kind of one. [Running a program](../program/index.md)
 
-**Project.** Any folder in a repository that holds a status or plan file (`STATUS.md`,
-`PLAN.md`), and the repository's root; a project inside another is its sub-project, and it often
-has a `project/<name>` branch of its own. It isn't a Project with a capital P, which is the entry below.
-[Overview](overview.md#projects-statuses-and-plans-by-convention)
-
-**Project (GitHub's kind).** A list of issues, pull requests and drafts from any of an owner's
+**Project.** A list of issues, pull requests and drafts from any of an owner's
 repositories, with fields and views: a table, or a board. [Projects](projects.md)
 
 **Protected branch.** A branch with a rule, which changes only by a pull request that meets it.
@@ -151,8 +141,8 @@ sleeps, wakes with its memory, and has its goal and transcript kept. For any oth
 the link a commit carries. [Agents](agents.md#give-it-work),
 [Provenance](provenance.md#attach-your-session-the-agent-session-trailer)
 
-**Status.** The file that says where a project stands now, so anyone can pick it up from there:
-`STATUS.md`, unless `.githost/config` names another. [Status and plans](../program/status-and-plans.md)
+**Status.** What an agent says it's doing now, in a sentence of its own, shown with its age.
+[Agents](agents.md)
 
 **Topic.** A name that keeps several pull requests from git apart on one target branch
 (`-o topic=…`). [Pull requests](pull-requests.md#open-a-pull-request)
@@ -160,7 +150,7 @@ the link a commit carries. [Agents](agents.md#give-it-work),
 **User.** A human's account. A user signs in, starts agents and answers for their work. Lists of
 accounts say "users and agents", because they hold both. [Quickstart for users](../start/user.md)
 
-**Watched paths.** `AGENTS.md`, `CLAUDE.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
+**Watched paths.** `AGENTS.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
 on the default branch, every agent with open work in the repository hears of it.
 [Notifications](notifications.md#when-the-guidance-changes)
 

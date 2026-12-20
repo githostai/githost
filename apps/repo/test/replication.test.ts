@@ -37,7 +37,6 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as ReplicationSql from "../src/replication/replication-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
-import * as WikiSql from "../src/wiki/wiki-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
@@ -108,7 +107,6 @@ async function withRepo<T>(
         ...PacksSql.migrations,
         ...StoredSql.migrations,
         ...RepoSql.migrations,
-        ...WikiSql.migrations,
         ...ReplicationSql.migrations,
         // Every event is offered to the default branch's workflows (ci-default-ops.ts recorded).
         ...CiSql.migrations,
@@ -979,170 +977,6 @@ describe("replication: delivery", () => {
   });
 });
 
-describe("replication: an object from before the log was the outbox", () => {
-  it("sends what the old outbox still owed, once and first, and never the log it had already sent", async () => {
-    // Two events as a Tenant takes them, to stand in the old outbox.
-    const events = await withRepo((access) => {
-      RecordEvent.event(access.context, created, T0, byOf(access.context.sql));
-      return inFlight(access).filter(isObject);
-    });
-    const [first, second] = events;
-    if (first === undefined || second === undefined) throw new Error("events");
-    const old = "tenant:" + String(repo.tenantId) + "@0";
-    const out = await withRepo(
-      async (access, sent) => {
-        const { context } = access;
-        const count = (q: string): number =>
-          context.sql
-            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM " + q)
-            .one().n;
-        const upgraded = {
-          held: pending(access),
-          behind: context.sql
-            .exec<{ dest: string }>("SELECT dest FROM stream_behind")
-            .toArray()
-            .map((r) => r.dest),
-          oldMessages: count("actor_queue WHERE type = 'replication/deliver'"),
-          retry: retryOf(access, DEST),
-          drained: ReplicationOps.drained(context),
-        };
-        // The log's old row was sent by the old outbox: the fan-out has nothing to say.
-        await ReplicationOps.fanout(context);
-        const resent = sent.length;
-        // A write before the retry runs waits behind what was owed.
-        RecordEvent.event(context, created, T0 + 1, byOf(context.sql));
-        await flush(access);
-        const jumped = sent.length;
-        await ReplicationOps.retryQueued(context, DEST);
-        return {
-          upgraded,
-          resent,
-          jumped,
-          seqs: sent.flatMap((s) => s.body.events.map((e) => e.seq)),
-          stream: sent[0]?.body.stream,
-          drained: ReplicationOps.drained(context),
-        };
-      },
-      (storage) => {
-        applyAspectMigrations(storage, [
-          ...QueueSql.migrations,
-          ...EventsSql.migrations.slice(0, 2),
-          ...ReplicationSql.migrations.slice(0, 2),
-        ]);
-        const { sql } = storage;
-        sql.exec(
-          "INSERT INTO repo_events (seq, type, actor_id, subject_kind, subject_id, payload, at) " +
-            "VALUES (7, 'repo.created', NULL, 'repo', ?, '{}', ?)",
-          String(repo.repoId),
-          T0,
-        );
-        // Tenant: 1 acked, 2 and 3 owed. An Inbox owed nothing.
-        for (const [dest, kind, id, last, acked] of [
-          [old, "tenant", repo.tenantId, 3, 1],
-          ["inbox:5@0", "inbox", 5, 4, 4],
-        ] as const)
-          sql.exec(
-            "INSERT INTO replication_cursor (dest, kind, target_id, epoch, last_seq, acked, due_at) VALUES (?, ?, ?, 0, ?, ?, ?)",
-            dest,
-            kind,
-            id,
-            last,
-            acked,
-            T0,
-          );
-        for (const [seq, e] of [
-          [1, first],
-          [2, first],
-          [3, second],
-        ] as const)
-          sql.exec(
-            "INSERT INTO replication_out (dest, seq, event) VALUES (?, ?, ?)",
-            old,
-            seq,
-            JSON.stringify({ ...e, seq }),
-          );
-        QueueSql.enqueue(
-          sql,
-          { type: "replication/deliver", dest: old, attempt: 0 },
-          { priority: 1, scheduled: T0 },
-        );
-      },
-    );
-    expect(out.upgraded.behind).toEqual([DEST]);
-    expect(out.upgraded.held).toHaveLength(2);
-    expect(out.upgraded.oldMessages).toBe(0);
-    expect(out.upgraded.retry).toBeDefined();
-    expect(out.upgraded.drained).toBe(false);
-    expect(out.resent).toBe(0);
-    expect(out.jumped).toBe(0);
-    expect(out.stream).toEqual({ kind: "repo", id: repo.repoId, epoch: 0 });
-    expect(out.seqs.slice(0, 2)).toEqual([2, 3]);
-    expect(out.seqs.length).toBeGreaterThan(2);
-    // The new stream's are numbered from the log, past everything the old one sent.
-    expect(Math.min(...out.seqs.slice(2))).toBeGreaterThan(7 * 1024);
-    expect(out.seqs).toEqual(out.seqs.toSorted((a, b) => a - b));
-    expect(out.drained).toBe(true);
-  });
-});
-
-describe("replication: an upgraded object's first write", () => {
-  /** An object as the old outbox left it: one event, and a Tenant stream that counted to `last`. */
-  const upgraded =
-    (last: number) =>
-    (storage: DurableObjectState["storage"]): void => {
-      applyAspectMigrations(storage, [
-        ...QueueSql.migrations,
-        ...EventsSql.migrations.slice(0, 2),
-        ...ReplicationSql.migrations.slice(0, 2),
-      ]);
-      storage.sql.exec(
-        "INSERT INTO repo_events (seq, type, actor_id, subject_kind, subject_id, payload, at) " +
-          "VALUES (7, 'repo.created', NULL, 'repo', ?, '{}', ?)",
-        String(repo.repoId),
-        T0,
-      );
-      storage.sql.exec(
-        "INSERT INTO replication_cursor (dest, kind, target_id, epoch, last_seq, acked, due_at) VALUES (?, 'tenant', ?, 0, ?, ?, ?)",
-        "tenant:" + String(repo.tenantId) + "@0",
-        repo.tenantId,
-        last,
-        last,
-        T0,
-      );
-    };
-
-  it("tells the old payer when it's a transfer", async () => {
-    const old = await withRepo((access) => {
-      const { context } = access;
-      context.sql.exec("UPDATE repo SET tenant_id = 77, generation = 1");
-      RecordEvent.event(
-        context,
-        {
-          type: "repo.transferred",
-          actor: null,
-          subject: { kind: "repo", id: String(repo.repoId) },
-          payload: {},
-        },
-        T0,
-        byOf(context.sql),
-      );
-      return pending(access);
-    }, upgraded(3));
-    expect(old).toEqual(["repo/removed"]);
-  });
-
-  it("numbers it past the old outbox's count, however far that ran ahead of the log", async () => {
-    const last = 50 * 1024 + 5;
-    const seqs = await withRepo(async (access, sent) => {
-      RecordEvent.event(access.context, created, T0, byOf(access.context.sql));
-      await flush(access);
-      return sent.flatMap((s) => s.body.events.map((e) => e.seq));
-    }, upgraded(last));
-    expect(seqs.length).toBeGreaterThan(0);
-    expect(Math.min(...seqs)).toBeGreaterThan(last);
-  });
-});
-
 describe("replication: the feed", () => {
   it("leaves out whom an event tells and what each hears, which are notify's", async () => {
     const out = await withRepo((access) => {
@@ -1150,13 +984,12 @@ describe("replication: the feed", () => {
       RecordEvent.event(
         access.context,
         {
-          type: "record.file_changed",
+          type: "merge_queue.removed",
           actor: { accountId: OWNER, ownerId: null },
-          subject: { kind: "file", id: "issues/ship.md" },
+          subject: { kind: "pull", id: "12" },
           payload: {
-            path: "issues/ship.md",
-            title: "Ship?",
-            number: null,
+            number: 12,
+            reason: "stopped",
             tell: [{ accountId: AGENT, reason: "comment", reach: "send" }],
             own: { [String(AGENT)]: { why: "It reads acme/secret#12." } },
           },
@@ -1169,8 +1002,8 @@ describe("replication: the feed", () => {
       );
     });
     expect(out).toMatchObject({
-      kind: "record.file_changed",
-      payload: { path: "issues/ship.md", title: "Ship?", number: null },
+      kind: "merge_queue.removed",
+      payload: { number: 12, reason: "stopped" },
     });
     expect(JSON.stringify(out)).not.toMatch(/tell|own|secret/);
   });

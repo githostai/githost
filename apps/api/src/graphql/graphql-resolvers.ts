@@ -7,6 +7,7 @@
 import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
+import { patternName, ruleCount, rulesetId } from "@githost/rest/branches";
 import { accountLogin } from "@githost/rest/search-query";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import {
@@ -66,6 +67,8 @@ interface GraphqlContext {
   readonly projects: GraphqlProjects.ProjectData;
   /** Who said what they're on (graphql-user-status.ts). */
   readonly statuses: GraphqlUserStatus.StatusContext;
+  /** A Project item's repository, read whole (itemRepository below). */
+  readonly itemRepository: (repoId: number) => Promise<RepositoryNode | null>;
 }
 
 // Field arguments, as the schema (graphql-schema.ts) declares them: graphql-js has coerced and
@@ -1094,6 +1097,22 @@ class RepositoryNode {
     const r = this.opened();
     const v = await this.ctx.data.release(r, { kind: "latest" });
     return v === null ? null : releaseNodeOf(this.ctx, r, v, true);
+  }
+  /** Its rulesets, one a protected pattern, as REST lists them (`rulesetList`). */
+  async rulesets(a: PageArgs) {
+    const r = this.opened();
+    const rules = await this.ctx.data.rulesets(r);
+    return sliceConnection(
+      rules.map((v) => ({
+        databaseId: rulesetId(r.dir.id, v),
+        name: patternName(v.pattern),
+        target: "BRANCH",
+        enforcement: "ACTIVE",
+        source: this,
+        rules: { totalCount: ruleCount(v) },
+      })),
+      a,
+    );
   }
   /** The repository's milestones in `states` (both when none or both): a page (`milestoneList`). */
   async milestones(a: MilestonesArgs) {
@@ -4255,5 +4274,19 @@ const rootValue = {
   },
 };
 
+/**
+ * A Project item's repository as the caller reads it, whole: its Tenant entry and names, read with
+ * every other item's the request asks about (GraphqlData.otherRepo). null when the caller can't read it.
+ */
+async function itemRepository(
+  ctx: GraphqlContext,
+  repoId: number,
+): Promise<RepositoryNode | null> {
+  const o = await ctx.data.otherRepo(repoId);
+  return o === null
+    ? null
+    : new RepositoryNode(ctx, undefined, otherFactsOf(o));
+}
+
 export type { GraphqlContext };
-export { resourceOf, rootValue };
+export { itemRepository, resourceOf, rootValue };

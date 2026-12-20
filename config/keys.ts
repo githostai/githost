@@ -1,4 +1,4 @@
-// The key material each Worker's secrets hold, made fresh (program design/secrets.md, "Formats"):
+// The key material each Worker's secrets hold, made fresh:
 // what serve:system makes for its state directory, and what `pnpm selfhost` can make once per instance.
 // Node's own crypto, synchronous, so a caller needs no await to fill a map.
 import { generateKeyPairSync, randomBytes } from "node:crypto";
@@ -124,7 +124,7 @@ export function makeKeys(instance?: string): KeySet {
       AUTH_SEAL_KEYS: symmetricRing(),
       IMAGE_PROXY_KEYS: symmetricRing(),
       // c1, c2…: the kids CI_SECRETS_KEYS stored envelopes name, which a migrating instance copies
-      // in verbatim, so every instance's data ring counts one way (design/secrets.md, "Formats").
+      // in verbatim, so every instance's data ring counts one way.
       DATA_KEYS: symmetricRing("c1"),
       // The CI runner's door: engine sends it, and its Container checks it (at least 32 characters).
       RUNNER_SECRET: randomBytes(32).toString("hex"),

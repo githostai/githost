@@ -1,4 +1,4 @@
-// The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
+// The Inbox Domain's contract: one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
 // watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
@@ -61,7 +61,6 @@ type SubjectType =
   | "Release"
   | "CheckSuite"
   | "Discussion"
-  | "File"
   | "AccountNotice"
   | "Session"
   | "Message"
@@ -74,8 +73,6 @@ type SubjectType =
 interface Subject {
   readonly type: SubjectType;
   readonly number?: number | undefined;
-  /** A File subject's path in the repository. */
-  readonly path?: string | undefined;
   /**
    * A Message subject's id: its thread is keyed by it. An account notice's: one cause (an incident)
    * that many of its notices share, which fold into one thread (FoldedNotice).
@@ -86,8 +83,16 @@ interface Subject {
   /**
    * An account notice that folds (it has an `id`): its title once it counts more than one actor,
    * with `{n}` for how many ("{n} of your agents stopped at once"), and the page for them all.
+   * `uncounted`: the same without the number, for a push, which is sent once and can't count on as
+   * the line does.
    */
-  readonly many?: { readonly title: string; readonly url: string } | undefined;
+  readonly many?:
+    | {
+        readonly title: string;
+        readonly url: string;
+        readonly uncounted?: string | undefined;
+      }
+    | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
@@ -188,6 +193,8 @@ type Change =
       readonly to: "open" | "closed" | "merged";
     }
   | { readonly kind: "draft"; readonly on: boolean }
+  /** A pull request merges into another branch now. */
+  | { readonly kind: "base"; readonly to: string }
   | {
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
@@ -234,7 +241,7 @@ interface NetChange {
 
 /** The item's snapshot for involvement search. */
 interface Involved {
-  readonly kind: "issue" | "pull" | "commit" | "file" | "session";
+  readonly kind: "issue" | "pull" | "commit" | "session";
   readonly key: string;
   readonly title: string;
   readonly authorId: number | null;
@@ -278,7 +285,7 @@ interface Delivery {
 type ReachChoice = "now" | "send";
 
 /**
- * Who's asking (design/inbox.md): the line's actor as the agent whose Inbox this is sees them. The
+ * Who's asking: the line's actor as the agent whose Inbox this is sees them. The
  * agent's own person; an agent above it in its chain; someone who, like the agent, can write the
  * repository; or anyone else who reads it.
  */
@@ -378,8 +385,7 @@ interface SubjectsReadBody {
   readonly subjects: readonly {
     readonly repoId: number;
     readonly type: SubjectType;
-    readonly number: number | null;
-    readonly path: string | null;
+    readonly number: number;
   }[];
 }
 
@@ -646,9 +652,15 @@ interface SubscriptionsAnswer {
   readonly next: string | null;
 }
 
-/** `GET /watches/waiting`: whether the principal waits on a watch that answers once. */
+/** `GET /watches/waiting`: the watch that answers once the principal waits on longest; null for none. */
 interface WatchesWaiting {
-  readonly waiting: boolean;
+  readonly waiting: {
+    readonly repoId: number;
+    /** What it's on: `run/41`, `commit/<sha>`, `issue/12` or `pull/7`. */
+    readonly thing: string;
+    /** When it stops counting as waiting, in ms. */
+    readonly until: number;
+  } | null;
 }
 
 interface WatchesAnswer {
@@ -742,7 +754,75 @@ interface RetiredBody {
   readonly at: number;
 }
 
+/**
+ * What's ready for the Inbox's owner on a subject (slots/asks.ts): something gone wrong (an account's
+ * own notice: an agent stopped, a budget spent; a failed build), or something asked of them by name (a
+ * review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason
+ * wakes). Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
+ */
+type AskKind =
+  | "failed"
+  | "build"
+  | "review"
+  | "approval"
+  | "key"
+  | "invitation"
+  | "assigned"
+  | "mention"
+  | "ask";
+
+/** Every AskKind, for a front to check a `kinds` it was given before any call. */
+const ASK_KIND_NAMES: readonly AskKind[] = [
+  "failed",
+  "build",
+  "review",
+  "approval",
+  "key",
+  "invitation",
+  "assigned",
+  "mention",
+  "ask",
+];
+
+const isAskKind = (v: unknown): v is AskKind =>
+  ASK_KIND_NAMES.some((k) => k === v);
+
+/** One subject ready for the owner. */
+interface ReadyAsk {
+  readonly kind: AskKind;
+  /** The slot's (and its thread's) key. */
+  readonly key: string;
+  readonly repo: RepoRef | null;
+  readonly subject: Subject;
+  readonly reason: string;
+  /** Since when it has been ready, with `times` only: a page shows no age. */
+  readonly at?: number | undefined;
+}
+
+/** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
+interface ReadyGroup {
+  readonly kind: AskKind;
+  readonly repoId: number | null;
+  readonly asks: readonly ReadyAsk[];
+  /** More of this kind wait in this repository than the group holds. */
+  readonly more: boolean;
+}
+
+/**
+ * `GET /ready`: what's ready for the owner, gone wrong first (an incident, then a failure), then what
+ * asks them by name, the longest waiting first in each; at most `limit` (20) asks in all. `more`: other
+ * groups weren't read. Never a count.
+ */
+interface ReadyAnswer {
+  readonly groups: readonly ReadyGroup[];
+  readonly more: boolean;
+}
+
 export type {
+  AskKind,
+  ReadyAsk,
+  ReadyGroup,
+  ReadyAnswer,
   Wrote,
   WroteWhat,
   Referenced,
@@ -816,7 +896,9 @@ export type {
   WakeMessage,
 };
 export {
+  ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
+  isAskKind,
   MAX_DEVICES,
   PUSH_SERVICE_MESSAGE,
   inboxObjectName as objectName,

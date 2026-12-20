@@ -1,8 +1,7 @@
 // Sub-issues over real DO SQL: adding, ordering, moving to another parent, removing, the summary on
-// the parent, GitHub's limits (one parent, no loop, depth, no pull request, no issue file), triage,
+// the parent, GitHub's limits (one parent, no loop, depth, no pull request), triage,
 // and the timeline and Repo events on both ends.
 import { describe, expect, it } from "vitest";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSubs from "../src/issues/issues-subs.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -265,7 +264,7 @@ describe("sub-issues", () => {
   });
 });
 
-describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)", () => {
+describe("the counts kept on the issue row (migrations/issues)", () => {
   /** Every issue whose kept counts differ from a count of its rows: none, after any write. */
   const drift = (access: Repo.ContextAccess): unknown[] =>
     access.context.sql
@@ -330,6 +329,8 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
 
   it("keeps each end of a link across repositories, one order with those here, and tells the other end what it drops", async () => {
     const OTHER = 777;
+    // Who changed the link at the other end, as its tell names them.
+    const TOLD = { told: { accountId: 4242, ownerId: null } };
     const drops = (access: Repo.ContextAccess) =>
       access.context.sql
         .exec<{ payload: string }>(
@@ -425,7 +426,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
       );
       IssuesSubs.dropParentElsewhere(
         access,
-        "told",
+        TOLD,
         d,
         { repoId: OTHER, number: 8 },
         T0 + 7,
@@ -433,7 +434,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
       const kept = IssuesOps.mustIssue(access, d).parentElsewhere;
       IssuesSubs.dropParentElsewhere(
         access,
-        "told",
+        TOLD,
         d,
         { repoId: OTHER, number: 9 },
         T0 + 7,
@@ -459,6 +460,15 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
         kept,
         family,
         dropped: IssuesOps.mustIssue(access, d).parentElsewhere,
+        droppedBy: IssuesSql.selectEvents(
+          access.context.sql,
+          access.context.entity.repoId,
+          d,
+          0,
+          50,
+        )
+          .items.filter((e) => e.data.event === "parent_issue_removed")
+          .map((e) => e.actor?.accountId ?? null),
         drops: drops(access),
       };
     });
@@ -489,54 +499,25 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
     expect(out.missing).toBe(404);
     expect(out.kept).toEqual({ repoId: OTHER, number: 9 });
     expect(out.dropped).toBeNull();
-    // Only ids cross: the replaced parent's end, then the removed sub-issue's end. Nothing for "told".
+    // A told drop is recorded as whoever dropped it at the other end.
+    expect(out.droppedBy).toEqual([4242]);
+    // Ids and who did it cross: the replaced parent's end, then the removed sub-issue's end. Nothing
+    // for a told drop.
     expect(out.drops).toEqual([
       {
         type: "issues/sub-link-drop",
         to: { repoId: OTHER, number: 9 },
         end: "parent",
         from: { repoId: out.me, number: out.c },
+        actor: { accountId: OWNER, ownerId: null },
       },
       {
         type: "issues/sub-link-drop",
         to: { repoId: OTHER, number: 5 },
         end: "sub",
         from: { repoId: out.me, number: out.p },
+        actor: { accountId: OWNER, ownerId: null },
       },
     ]);
-  });
-
-  it("are backfilled by their migration on an object made before it", async () => {
-    const out = await withCollab((access) => {
-      const { sql } = access.context;
-      const p = open(access, "parent");
-      const a = open(access, "a");
-      add(access, p, a);
-      IssuesOps.editIssue(
-        access,
-        owner,
-        { number: a, patch: { state: "closed" }, mentions: [] },
-        T0 + 2,
-      );
-      IssuesOps.commentOn(
-        access,
-        owner,
-        { number: a, body: "hi", mentions: [] },
-        T0 + 3,
-      );
-      // As an object made before issue-counts holds it: no columns, and the migration not recorded.
-      for (const c of ["comments", "sub_total", "sub_closed"])
-        sql.exec("ALTER TABLE issues DROP COLUMN " + c);
-      sql.exec("DELETE FROM _migrations WHERE aspect = 'issue-counts'");
-      applyAspectMigrations(access.context.storage, IssuesSql.migrations);
-      return {
-        drift: drift(access),
-        p: IssuesOps.mustIssue(access, p),
-        a: IssuesOps.mustIssue(access, a),
-      };
-    });
-    expect(out.drift).toEqual([]);
-    expect(out.p.subIssues).toEqual({ total: 1, completed: 1 });
-    expect(out.a.comments).toBe(1);
   });
 });

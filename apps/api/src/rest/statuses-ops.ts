@@ -105,14 +105,44 @@ const idsOf = (
 const issueOut = (issue: TenantClient.Status.Issue) => ({
   repository_id: issue.repoId,
   repo: issue.repo,
-  ...("number" in issue ? { number: issue.number } : { path: issue.path }),
+  number: issue.number,
 });
+
+/**
+ * The repositories among these statuses' issues that the caller reads (1 call, none when no status
+ * names one). Whoever reads a status doesn't always read its issue's repository: that one is shown
+ * without it. An owner that couldn't answer counts as not read.
+ */
+async function issuesRead(
+  call: RestCall,
+  caller: RestCaller,
+  statuses: readonly { readonly issue: TenantClient.Status.Issue | null }[],
+): Promise<ReadonlySet<number>> {
+  const ids = [
+    ...new Set(
+      statuses.flatMap((s) => (s.issue === null ? [] : [s.issue.repoId])),
+    ),
+  ];
+  if (ids.length === 0) return new Set();
+  const answer = await readable((await depsFor(call, caller)).reads, {
+    names: [],
+    ids,
+  });
+  return new Set(answer.found.map((f) => f.repo.repoId));
+}
+
+/** A status's issue as REST answers it, when the caller reads its repository. */
+const issueIfRead = (
+  issue: TenantClient.Status.Issue | null,
+  read: ReadonlySet<number>,
+) => (issue === null || !read.has(issue.repoId) ? null : issueOut(issue));
 
 /** A status as REST answers it. */
 function statusOut(
   s: TenantClient.Status.Val,
   agent: string,
   login: (id: number) => string,
+  read: ReadonlySet<number>,
 ) {
   return {
     id: s.id,
@@ -120,7 +150,7 @@ function statusOut(
     agent,
     session: s.session,
     text: s.text,
-    issue: s.issue === null ? null : issueOut(s.issue),
+    issue: issueIfRead(s.issue, read),
     ...removedOut(s.removed, login),
     session_now: sessionNowOut(s.sessionNow),
     agent_now:
@@ -192,7 +222,12 @@ async function postStatus(call: RestCall): Promise<Response> {
     copies,
     principal.chain.length === 1 ? "person" : "agent",
   );
-  return json({ ...statusOut(said, principal.login, String), readers }, 201);
+  // The agent named it where it has a role, so it reads it.
+  const named = new Set(said.issue === null ? [] : [said.issue.repoId]);
+  return json(
+    { ...statusOut(said, principal.login, String, named), readers },
+    201,
+  );
 }
 
 /** An account by login: an agent with its owner, or a person or organization. 404 for none. */
@@ -269,9 +304,12 @@ async function listed(
     { tenantId },
     { of, before: from, limit },
   );
-  const login = await loginsOf(call, idsOf(page.statuses));
+  const [login, read] = await Promise.all([
+    loginsOf(call, idsOf(page.statuses)),
+    issuesRead(call, caller, page.statuses),
+  ]);
   return json(
-    page.statuses.map((s) => statusOut(s, login(s.agentId), login)),
+    page.statuses.map((s) => statusOut(s, login(s.agentId), login, read)),
     200,
     linkTo(call.url, "before", page.next),
   );
@@ -339,8 +377,10 @@ async function getNewestStatus(
             at: iso(found.status.at),
             agent: who.login,
             text: found.status.text,
-            issue:
-              found.status.issue === null ? null : issueOut(found.status.issue),
+            issue: issueIfRead(
+              found.status.issue,
+              await issuesRead(call, caller, [found.status]),
+            ),
           }
         : {
             id: found.said.statusId,
@@ -397,17 +437,26 @@ async function getLatestStatuses(
       limit,
     },
   );
-  const name = await loginsOf(
-    call,
-    page.agents.flatMap((a) =>
-      a.status === null ? [a.agentId] : idsOf([a.status]),
+  const [name, read] = await Promise.all([
+    loginsOf(
+      call,
+      page.agents.flatMap((a) =>
+        a.status === null ? [a.agentId] : idsOf([a.status]),
+      ),
     ),
-  );
+    issuesRead(
+      call,
+      caller,
+      page.agents.flatMap((a) => (a.status === null ? [] : [a.status])),
+    ),
+  ]);
   return json(
     page.agents.map((a) => ({
       agent: name(a.agentId),
       status:
-        a.status === null ? null : statusOut(a.status, name(a.agentId), name),
+        a.status === null
+          ? null
+          : statusOut(a.status, name(a.agentId), name, read),
     })),
     200,
     linkTo(call.url, "after", page.next),
@@ -440,13 +489,13 @@ async function deleteStatus(
   return noContent();
 }
 
-/** Which of a repository's: `?issue=` (a number, or a file's path), or `?newest=true`, or all. */
+/** Which of a repository's: `?issue=` (a number), or `?newest=true`, or all. */
 function saidOf(url: URL): Said.Of {
   const issue = url.searchParams.get("issue");
-  if (issue !== null && issue !== "")
-    return /^[1-9]\d{0,9}$/.test(issue)
-      ? { kind: "issue", number: Number(issue) }
-      : { kind: "issue", path: issue };
+  if (issue !== null && issue !== "") {
+    if (!/^[1-9]\d{0,9}$/.test(issue)) throw fail(422, "issue: its number");
+    return { kind: "issue", number: Number(issue) };
+  }
   return url.searchParams.get("newest") === "true"
     ? { kind: "newest" }
     : { kind: "all" };

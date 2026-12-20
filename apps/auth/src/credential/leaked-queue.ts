@@ -1,5 +1,5 @@
 // The credential aspect's Workers Queue consumer (backend-queue): githost-credential-leaked, the githost
-// tokens a push held (program projects/platform/issues/secret-scanning.md). The engine refused the push
+// tokens a push held (githost's wiki, How-a-leaked-githost-token-is-stopped). The engine refused the push
 // by their form alone and stored nothing; repo put their hashes here, since repo never calls auth. Per
 // message the holder's Account ends each live credential a hash names (POST /credential/leaked, 1 call)
 // and tells its people where. Only an exact hash of a stored credential ends anything, and ending one

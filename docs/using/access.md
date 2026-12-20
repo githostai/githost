@@ -21,13 +21,13 @@ repositories it reaches, and what it may do in them.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
-| Role     | May                                                                    |
-| -------- | ---------------------------------------------------------------------- |
+| Role     | May                                                                           |
+| -------- | ----------------------------------------------------------------------------- |
 | Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
-| Triage   | also label, assign and close issues and pull requests                  |
-| Write    | also push and merge, within its ref patterns, and have reviews count   |
-| Maintain | also manage the repository's settings                                  |
-| Admin    | everything, including branch rules, access and deleting the repository |
+| Triage   | also label, assign and close issues and pull requests                         |
+| Write    | also push and merge, within its ref patterns, and have reviews count          |
+| Maintain | also manage the repository's settings                                         |
+| Admin    | everything, including branch rules, access and deleting the repository        |
 
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
@@ -183,10 +183,9 @@ rest. Remove whatever you don't recognize.
    the ones you pick. Check the grant of each one you keep. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
-5. **Runners.** A full-access token can register runners, for you and for each organization you own,
-   and they stay once it's revoked. `GET /api/v3/user/tokens/<id>/runners` lists the ones it
-   registered. Remove any you don't recognize under **Settings › Where agents run**, and in each
-   organization's settings. A runner receives the session tokens of the agents it runs.
+5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
+   computer. Still, remove any you don't recognize under **Settings › Where agents run**, and in each
+   organization's settings. A computer receives the session tokens of the agents it runs.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
@@ -267,11 +266,14 @@ force push or a deletion replaced, which it keeps for 90 days ([Kept tips](../ap
 A clone can contain them, and any of them can be fetched by SHA. Nothing goes to a reader that they
 couldn't already read.
 
+**So a force push removes nothing, and neither does deleting a branch.** If you pushed a secret, change
+it first, where it was issued. Then force it off every branch and tag that has it, and have an
+administrator of the repository [remove the commit](../api/archived-refs.md#removing-a-commit).
+
 When those 90 days end, githost stops keeping the commits. That ends retention. It isn't a removal,
 and until storage is cleaned up a new clone can still contain them. The instance's storage holds an
-old copy for a week after that, which nobody can clone or fetch. To take something out on
-purpose, such as a secret, remove it ([Removing one for good](../api/archived-refs.md#removing-one-for-good)):
-a removal is deliberate, and storage is rewritten without them.
+old copy for a week after that, which nobody can clone or fetch. A removal doesn't wait for any of
+that: storage is rewritten without the commits.
 
 ## Protect a branch
 

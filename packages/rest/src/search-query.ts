@@ -63,6 +63,8 @@ export interface IssueQuery {
   readonly draft: boolean | undefined;
   /** archived:true or archived:false; undefined for either, as GitHub's search has it. */
   readonly archived: boolean | undefined;
+  /** in:title: the words are matched in titles alone. */
+  readonly inTitle: boolean;
   readonly comments: Range | undefined;
   /** updated:, created:, closed: and merged: in ms since the epoch. */
   readonly updated: Range | undefined;
@@ -128,6 +130,7 @@ export function issueQuery(
   let merged: boolean | undefined;
   let draft: boolean | undefined;
   let archived: boolean | undefined;
+  let inTitle = false;
   let comments: Range | undefined;
   let updated: Range | undefined;
   let created: Range | undefined;
@@ -160,9 +163,8 @@ export function issueQuery(
     else if ((k === "is" || k === "type") && (v === "pr" || v === "pull"))
       kind = "pull";
     else if (k === "is" && v === "draft") draft = true;
-    // Words are matched in titles already: in:title asks nothing more. in:body and in:comments
-    // would need the text indexed, so they're ignored, and said so.
-    else if (k === "in" && v === "title") continue;
+    // in:title matches the words in titles alone; in:body and in:comments aren't served yet.
+    else if (k === "in" && v === "title") inTitle = true;
     else if (k === "draft" && (v === "true" || v === "false"))
       draft = v === "true";
     else if (k === "archived" && (v === "true" || v === "false"))
@@ -245,6 +247,7 @@ export function issueQuery(
     merged,
     draft,
     archived,
+    inTitle,
     comments,
     updated,
     created,

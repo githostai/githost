@@ -1,4 +1,4 @@
-// Reclaim (design/repo-packs.md, "Reclaim"; the gateway's repo.ts frozen-pack rewrite): how a
+// Reclaim (the gateway's repo.ts frozen-pack rewrite): how a
 // pushed-away object leaves storage. A must-not-be-lost saga of Container jobs, each one message
 // that starts it and one swap that ends it (jobs-ops.ts):
 //
@@ -18,7 +18,7 @@
 // rewrite aren't thrown away, and what moved roots reach that only the old pack held goes into an
 // extra pack. As the gateway's reclaim did.
 //
-// In a fork network (plat-actors' rule, forks.md): each member reclaims over its own roots, and a
+// In a fork network (plat-actors' rule): each member reclaims over its own roots, and a
 // rewrite picks only packs under its own prefix. A fork's borrowed packs are their owner's to
 // rewrite: rewriting one would copy the owner's objects into the fork's prefix and drop the borrowed
 // key without releasing it. A fork that reaches an object only through the owner's old pack still
@@ -55,6 +55,7 @@ import * as OrphansOps from "./orphans-ops.ts";
 import { visibleQueries } from "./readable-ops.ts";
 import type * as Packs from "./packs.ts";
 import * as PacksSql from "./packs-sql.ts";
+import * as ReceivesOps from "./receives-ops.ts";
 import * as RemovalOps from "./removal-ops.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import { REPACK_MAX_BYTES, objectsOf, reclaimPick } from "./plan.ts";
@@ -125,16 +126,22 @@ const SYNC_ROWS = 4_096;
 /** Live roots a page of the comparison before a rewrite's swap takes (wrongRoots). */
 const COMPARE_PAGE = 2_048;
 /**
- * What one page of a sync may cost, and how many a step takes at most: a seed page per query (the
- * last of each partial), whole pages up to SYNC_ROWS, a settle page and a fold page that end it.
- * A page reads its FOLD_PAGE rows and, per id, the row it writes, and asks the root queries by
- * index; it writes each row and the log row it folds. packs/reclaim declares its rows by it.
+ * What one page of a sync may cost, and how many full pages a step takes at most. A step stops
+ * starting pages once it has taken SYNC_ROWS rows, so it takes at most SYNC_ROWS + FOLD_PAGE rows
+ * however they fall: full pages, and partial ones (the last of each root query's seed, the
+ * settle and fold pages that end it) that write only the rows they took, plus their cursor. A page
+ * reads its FOLD_PAGE rows and, per id, the row it writes, and asks the root queries by index; it
+ * writes each row and the log row it folds. packs/reclaim declares its rows by it, and a partial
+ * page's cursor in its fixed part (SYNC_CURSORS), so the ceiling is what a step can do and no
+ * more: a step past the cap is caught.
  */
 const SYNC_PAGE = {
   read: 3 * FOLD_PAGE,
   written: 2 * FOLD_PAGE,
-  most: Math.ceil(SYNC_ROWS / FOLD_PAGE) + ROOT_QUERIES.length + 3,
+  most: SYNC_ROWS / FOLD_PAGE + 2,
 } as const;
+/** A cursor row read and written for each partial page a step may take: one per root query and the two that end it. */
+const SYNC_CURSORS = ROOT_QUERIES.length + 2;
 
 /** Changes the log may hold before they're folded though no reclaim is due (foldLong). */
 const LOG_LONG = 4_096;
@@ -154,7 +161,7 @@ const isOid = (o: string): boolean => /^[0-9a-f]{40}$/.test(o);
 /**
  * Bring reclaim's roots up to date for a job about to start that walks every root (a scan, a
  * rewrite, a check): from what changed, never by reading every root
- * (program projects/platform/notebooks/pack-upkeep.md, step 2b).
+ * (githost's wiki, How-storage-clean-up-works).
  *
  * 1. Each table the root queries read logs its changes (pack_roots_changed, by trigger), but for a
  *    branch or tag moved, which ref_log has already (PacksSql.selectChanged). They're folded into pack_roots a page at a time: each id logged is asked of the root queries (an index
@@ -507,8 +514,8 @@ async function noteRootsSent(
  * The table is kept between jobs, not cleared: the roots that are gone leave it, the new ones join
  * it, and the rest are only read. Cleared and copied whole, every job wrote each root twice over,
  * with its index entry (about 18,000 rows a job on githost/githost, and a job every 20 s); brought up
- * to date, a job writes as many rows as roots changed since the last (projects/platform/notebooks/
- * pack-upkeep.md, in the program repository). Reading every root once a job stays: the roots object
+ * to date, a job writes as many rows as roots changed since the last (githost's wiki,
+ * How-storage-clean-up-works). Reading every root once a job stays: the roots object
  * the engine walks from names them all.
  *
  * One copy at a time for an object: a caller that finds one of the same `queries` under way joins
@@ -879,8 +886,6 @@ function staleOf(
 ): string | undefined {
   const listed = new Set(packs.map((p) => p.key));
   if (!listed.has(collect.pick)) return "its pack left the list";
-  if (collect.older === undefined)
-    return "planned before older packs were kept";
   return collect.older.every((k) => listed.has(k))
     ? undefined
     : "a pack older than it left the list";
@@ -1040,6 +1045,8 @@ async function reclaim(context: Repo.Context): Promise<void> {
       reach,
     };
     PacksSql.insertJob(sql, def);
+    // The clean-up's scan also ends receives past their expiry, for a repository nobody pushes to.
+    if (job.kind === "scan") ReceivesOps.sweepReceives(sql, now);
     // This scan answers what was asked before its roots were copied, and nothing asked since.
     // And the marks made before its roots were copied, and none since.
     if (
@@ -1109,6 +1116,8 @@ function swapScan(
   now: number,
 ): void {
   const packs = PacksSql.select(sql);
+  // Each pack the report names is an item: its counts read, and written where they changed (replaceLive).
+  countItems(value.packs.length);
   const listed = new Set(packs.map((p) => p.key));
   const hidden = new Set(packs.filter((p) => p.hidden).map((p) => p.key));
   // An engine from before the split says nothing of what's hidden: a hidden pack is then taken to
@@ -1193,7 +1202,7 @@ function swapRewrite(
       : collect === undefined || collect.pick !== pick
         ? "its collect record is gone"
         : staleOf(PacksSql.select(sql), collect);
-  if (pick === undefined || stale !== undefined) {
+  if (pick === undefined || collect === undefined || stale !== undefined) {
     const why = stale ?? "its pack left the list";
     for (const k of stored) PacksSql.insertGarbage(sql, k, why, now);
     PacksSql.setCollect(sql, undefined);
@@ -1219,8 +1228,8 @@ function swapRewrite(
       pick,
       key: value.key,
       extras: value.extras.map((x) => x.key),
-      older: collect?.older,
-      ...(collect?.kept === undefined ? {} : { kept: collect.kept }),
+      older: collect.older,
+      ...(collect.kept === undefined ? {} : { kept: collect.kept }),
     });
     PacksSql.endJob(
       sql,
@@ -1258,7 +1267,7 @@ function swapRewrite(
     PacksSql.insertGarbage(sql, value.key, "the rewrite kept nothing", now);
   }
   for (const x of [
-    // What only kept roots newly reach is listed hidden, as the kept pack is (clone-carries.md).
+    // What only kept roots newly reach is listed hidden, as the kept pack is.
     ...value.extras.map((p) => ({ ...p, hidden: p.hidden === true })),
     ...(kept === null ? [] : [{ ...kept, hidden: true }]),
   ])
@@ -1368,6 +1377,7 @@ function refused(sql: SqlStorage, now: number): void {
 
 export {
   MAX_ROOTS,
+  SYNC_CURSORS,
   SYNC_PAGE,
   noteRootsSent,
   RECLAIM_STATE_LIST,

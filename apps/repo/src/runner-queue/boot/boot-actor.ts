@@ -1,5 +1,5 @@
 // The boot aspect's message: `boot/ask`, which asks the engine to have a `container` runner's
-// container up while a job waits for it (program projects/runner/notebooks/hosted.md).
+// container up while a job waits for it (the wiki's What-we-learned-about-Cloudflare-Containers).
 //
 // One ask isn't enough, because nothing here can see the container: it may have been exiting when it
 // was asked for, or die before it takes the job. So while a job waits the message queues its
@@ -25,7 +25,9 @@ import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
+import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
 import * as BootSql from "./boot-sql.ts";
+import * as Minutes from "./minutes.ts";
 
 interface BootAskMessage {
   readonly type: "boot/ask";
@@ -67,6 +69,8 @@ async function giveUp(
   why: string,
   nothingRuns: boolean,
   now: number,
+  /** Its wakes wait: what refused them says when to ask again (limit/limit-ops.ts). */
+  wakesWait = false,
 ): Promise<void> {
   console.error(
     JSON.stringify({
@@ -81,9 +85,11 @@ async function giveUp(
       "githost couldn't run it: " + why,
       nothingRuns,
       now,
+      wakesWait,
     );
     BootSql.settle(context.sql);
-    if (JobsSql.countOpen(context.sql) > 0) queueAsk(context, now);
+    if (!wakesWait && JobsSql.countOpen(context.sql) > 0)
+      queueAsk(context, now);
   });
   await MachineOps.noteGone(context, true, now);
 }
@@ -111,13 +117,14 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   // place among its owner's agents running at once. A stop or a retire is never held up for either.
   const starts = JobsSql.countQueuedEnds(sql, now) === 0;
   if (starts && asked.asks === 1) {
-    const refused = await context.ports.admitMinutes(ownerId);
+    const refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
-      await giveUp(context, refused, true, Date.now());
+      await giveUp(context, refused.why, true, Date.now(), refused.waits);
       return;
     }
   }
-  if (starts && !(await placed(context, runnerId, ownerId))) return;
+  const machine = Minutes.machineOf(agentId, size);
+  if (starts && !(await placed(context, runnerId, ownerId, machine))) return;
   const answer = await context.ports.boot({
     runnerId,
     ownerId,
@@ -147,32 +154,28 @@ const RENEW_MS = 10 * 60_000;
  * Whether the container has a place among its owner's agents running at once, or has just been
  * given one. Without, the wait is for a place: it's never given up on, and asks again each
  * ASK_MAX_MS, saying what it waits for. No answer from the Tenant is waited out the same way: every
- * agent of the payer's would boot past the cap for as long as it didn't answer.
+ * agent of the payer's would boot past the cap for as long as it didn't answer. At the month's limit
+ * it has none, and waits for that instead (at most 3 calls: the place, why, and the place back).
  */
 async function placed(
   context: Ctx.Context,
   runnerId: string,
   ownerId: number,
+  machine: MachineTime.Machine,
 ): Promise<boolean> {
-  const { sql, storage } = context;
+  const { sql } = context;
+  const asked = Date.now();
   const until = BootSql.selectPlaceUntil(sql);
-  if (until !== null && until > Date.now()) return true;
+  const holds = until !== null && until > asked;
+  if (holds && !past(BootSql.selectLimitedAt(sql), asked)) return true;
   const answer = await context.ports.askPlace(ownerId, runnerId, {
-    holds: false,
-    wants: true,
+    holds,
+    wants: !holds,
+    machine,
   });
-  const after = Date.now();
-  if (answer?.granted.includes(runnerId) === true) {
-    storage.transactionSync(() => {
-      BootSql.setPlaceUntil(sql, answer.until);
-    });
-    return true;
-  }
-  storage.transactionSync(() => {
-    if (JobsSql.countOpen(sql) === 0) return;
-    BootSql.restartWait(sql, after);
-    BootSql.recordAnswer(
-      sql,
+  if (answer === undefined || !(holds || answer.granted.includes(runnerId))) {
+    waitForPlace(
+      context,
       answer === undefined
         ? "waiting for a place: githost couldn't ask how many of its owner's agents are running"
         : "waiting for a place: " +
@@ -181,9 +184,55 @@ async function placed(
             String(answer.places) +
             " agents at once are running",
     );
-    queueAsk(context, after + ASK_MAX_MS);
+    return false;
+  }
+  const limitedAt = context.storage.transactionSync(() => {
+    const at = limitOf(sql, answer.limitedAt ?? null, Date.now());
+    BootSql.setPlace(sql, answer.until, at);
+    return at;
   });
+  if (!past(limitedAt, Date.now())) return true;
+  // The month's limit was reached while it waited, after its first ask was let through. The engine
+  // would refuse to start it, and nobody would know it waits: asked again, the Tenant says why, and
+  // tells it when the limit is lifted.
+  const refused = await context.ports.admitMinutes(ownerId, runnerId);
+  if (!holds) await givePlaceBack(context);
+  if (refused === null)
+    waitForPlace(
+      context,
+      "waiting for a place: githost couldn't ask about its account's machine time",
+    );
+  else await giveUp(context, refused.why, true, Date.now(), refused.waits);
   return false;
+}
+
+const past = (at: number | null, now: number): boolean =>
+  at !== null && at <= now;
+
+/**
+ * When the month's limit is reached, as the Tenant just `said`. While it stays reached the time the
+ * container was told stands: a later one would start its ten minutes again. One still to come says the
+ * limit was raised or the month turned.
+ */
+function limitOf(
+  sql: Ctx.Context["sql"],
+  said: number | null,
+  now: number,
+): number | null {
+  const told = BootSql.selectLimitedAt(sql);
+  return past(said, now) && past(told, now) ? told : said;
+}
+
+/** What waits for the container waits for a place: the wait starts again, and asks in ASK_MAX_MS. */
+function waitForPlace(context: Ctx.Context, why: string): void {
+  const { sql, storage } = context;
+  const now = Date.now();
+  storage.transactionSync(() => {
+    if (JobsSql.countOpen(sql) === 0) return;
+    BootSql.restartWait(sql, now);
+    BootSql.recordAnswer(sql, why);
+    queueAsk(context, now + ASK_MAX_MS);
+  });
 }
 
 /**
@@ -193,7 +242,7 @@ async function placed(
  * may only take a free place: it runs on, since nobody's turn is cut short, and says so meanwhile.
  */
 async function renewPlace(context: Ctx.Context, now: number): Promise<void> {
-  const { agentId, ownerId, runnerId } = context.entity;
+  const { agentId, ownerId, runnerId, size } = context.entity;
   if (agentId === null) return;
   const until = BootSql.selectPlaceUntil(context.sql);
   if (until !== null && until - now > RENEW_MS) return;
@@ -201,12 +250,14 @@ async function renewPlace(context: Ctx.Context, now: number): Promise<void> {
   const answer = await context.ports.askPlace(ownerId, runnerId, {
     holds,
     wants: !holds,
+    machine: Minutes.machineOf(agentId, size),
   });
   if (answer === undefined) return;
   context.storage.transactionSync(() => {
-    if (holds || answer.granted.includes(runnerId))
-      BootSql.setPlaceUntil(context.sql, answer.until);
-    else
+    const limitedAt = limitOf(context.sql, answer.limitedAt ?? null, now);
+    const has = holds || answer.granted.includes(runnerId);
+    BootSql.setPlace(context.sql, has ? answer.until : null, limitedAt);
+    if (!has)
       BootSql.recordAnswer(
         context.sql,
         "running without a place: " +
@@ -220,17 +271,18 @@ async function renewPlace(context: Ctx.Context, now: number): Promise<void> {
 
 /** The container is gone: its place goes back for the next of its owner's agents. */
 async function givePlaceBack(context: Ctx.Context): Promise<void> {
-  const { agentId, ownerId, runnerId } = context.entity;
+  const { agentId, ownerId, runnerId, size } = context.entity;
   if (agentId === null) return;
-  const answer = await context.ports.askPlace(ownerId, runnerId, {
+  // Gone here whether or not the Tenant hears: there it runs out within its lease. Kept, the next
+  // start would go by it, and by a limit that may have been raised since.
+  context.storage.transactionSync(() => {
+    BootSql.setPlace(context.sql, null, null);
+  });
+  await context.ports.askPlace(ownerId, runnerId, {
     holds: false,
     wants: false,
+    machine: Minutes.machineOf(agentId, size),
   });
-  // Not heard: it runs out within its lease anyway.
-  if (answer !== undefined)
-    context.storage.transactionSync(() => {
-      BootSql.setPlaceUntil(context.sql, null);
-    });
 }
 
 /** The aspect's one message: `boot/ask`. */
@@ -245,7 +297,9 @@ const bootPolicies: Queue.Policies<BootMessage> = {
   "boot/ask": {
     kind: "must-not-be-lost",
     why: "A job for a container nobody starts waits forever. Queued so the start is off the request path and asked for again on a schedule.",
-    cost: 1,
+    // At the month's limit: may it start, its place, why it has none, the place back, and its
+    // machine's state. An ordinary start is 4: may it start, its place, the boot and the state.
+    cost: 5,
   },
 };
 

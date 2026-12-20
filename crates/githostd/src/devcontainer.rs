@@ -1,5 +1,6 @@
 //! A codespace's devcontainer.json, applied inside its container the way GitHub Codespaces does, on
-//! githost's image (projects/runner/notebooks/devcontainer.md).
+//! githost's image (the wiki's What-we-learned-about-Cloudflare-Containers, "Which image a
+//! container can start").
 //!
 //! The config arrives already read and normalized: auth reads the repository's file at a start and
 //! puts it on the job as `devcontainer` (cs-devcontainer's lib/devcontainer.ts), so nothing here
@@ -1143,7 +1144,8 @@ pub fn shell_script(dc: &Devcontainer, place: &Place, feature_env: &[(String, St
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let mut s = String::from("# Written by githost-runner from the codespace's devcontainer.json.\n");
+    let mut s =
+        String::from("# Written by githost-runner from the codespace's devcontainer.json.\n");
     if dc.recovery {
         return s;
     }

@@ -3,41 +3,23 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/merge/0001-merge.sql";
-import migration0002 from "../../migrations/merge/0002-auto-merge-decision.sql";
-import migration0003 from "../../migrations/merge/0003-merge-base.sql";
-import issueCommits0001 from "../../migrations/issue-commits/0001-dropped.sql";
-import compute0001 from "../../migrations/merge-compute/0001-dropped.sql";
+import migration0003 from "../../migrations/merge/0003-tables.sql";
+import walk0001 from "../../migrations/merge-walk/0001-walks.sql";
+import checkBase0001 from "../../migrations/check-base/0001-base-oid.sql";
 import ownersAsked0001 from "../../migrations/owners-asked/0001-owners-asked.sql";
-import decisions0001 from "../../migrations/merge-decisions/0001-dropped.sql";
+import issueCommits0001 from "../../migrations/issue-commits/0001-dropped.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Merge from "./merge.ts";
 import { MAX_CONFLICT_PATHS } from "./merge.ts";
 
 const mergeMigrations: readonly Migration[] = [
-  { aspect: "merge", version: 1, name: "merge", sql: migration0001 },
-  {
-    aspect: "merge",
-    version: 2,
-    name: "auto-merge-decision",
-    sql: migration0002,
-  },
-  { aspect: "merge", version: 3, name: "merge-base", sql: migration0003 },
-  // Drops a table of this aspect's, as an aspect of its own.
-  { aspect: "merge-compute", version: 1, name: "dropped", sql: compute0001 },
+  { aspect: "merge", version: 3, name: "tables", sql: migration0003 },
   {
     aspect: "owners-asked",
     version: 1,
     name: "owners-asked",
     sql: ownersAsked0001,
-  },
-  // Drops a column of this aspect's table: an aspect of its own, after the table it changes.
-  {
-    aspect: "merge-decisions",
-    version: 1,
-    name: "dropped",
-    sql: decisions0001,
   },
   // After refs', pulls' and merge's own: it drops a column from each.
   {
@@ -46,6 +28,9 @@ const mergeMigrations: readonly Migration[] = [
     name: "dropped",
     sql: issueCommits0001,
   },
+  { aspect: "merge-walk", version: 1, name: "walks", sql: walk0001 },
+  // After issue-commits', which dropped an earlier merge_checks.base_oid: this one adds it again.
+  { aspect: "check-base", version: 1, name: "base-oid", sql: checkBase0001 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -61,11 +46,12 @@ function selectCheck(sql: SqlStorage, number: number): Merge.Check | undefined {
     .exec<{
       head: string;
       tip: string;
+      base: string | null;
       methods: string;
       owners: string | null;
       at: number;
     }>(
-      "SELECT head_oid AS head, tip_oid AS tip, methods, owners, at FROM merge_checks WHERE number = ?",
+      "SELECT head_oid AS head, tip_oid AS tip, base_oid AS base, methods, owners, at FROM merge_checks WHERE number = ?",
       number,
     )
     .toArray()[0];
@@ -75,6 +61,7 @@ function selectCheck(sql: SqlStorage, number: number): Merge.Check | undefined {
   return {
     head: row.head,
     tip: row.tip,
+    base: row.base,
     methods,
     owners,
     at: row.at,
@@ -201,16 +188,67 @@ const numberOr = (v: unknown, or: number): number =>
 
 function putCheck(sql: SqlStorage, number: number, check: Merge.Check): void {
   sql.exec(
-    "INSERT INTO merge_checks (number, head_oid, tip_oid, methods, owners, at) VALUES (?, ?, ?, ?, ?, ?) " +
-      "ON CONFLICT (number) DO UPDATE SET head_oid = excluded.head_oid, tip_oid = excluded.tip_oid, " +
+    "INSERT INTO merge_checks (number, head_oid, tip_oid, base_oid, methods, owners, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT (number) DO UPDATE SET head_oid = excluded.head_oid, tip_oid = excluded.tip_oid, base_oid = excluded.base_oid, " +
       "methods = excluded.methods, owners = excluded.owners, at = excluded.at",
     number,
     check.head,
     check.tip,
+    check.base ?? null,
     JSON.stringify(check.methods),
     check.owners === null ? null : JSON.stringify(check.owners),
     check.at,
   );
+}
+
+function deleteCheck(sql: SqlStorage, number: number): void {
+  sql.exec("DELETE FROM merge_checks WHERE number = ?", number);
+}
+
+// ---- a moved base's walk ----
+
+function selectWalk(sql: SqlStorage, baseRef: string): Merge.Walk | undefined {
+  return sql
+    .exec<{
+      covered: string | null;
+      began: number;
+      tip: string | null;
+      tipBegan: number | null;
+      after: number;
+    }>(
+      "SELECT covered, began, tip, tip_began AS tipBegan, after FROM merge_walks WHERE base_ref = ?",
+      baseRef,
+    )
+    .toArray()[0];
+}
+
+/** Base `baseRef`'s row, if it has none: no walk has covered it, and what was made at `from` stood there. */
+function beginWalks(
+  sql: SqlStorage,
+  baseRef: string,
+  from: Repo.Oid | null,
+): void {
+  sql.exec(
+    "INSERT INTO merge_walks (base_ref, covered) VALUES (?, ?) ON CONFLICT DO NOTHING",
+    baseRef,
+    from,
+  );
+}
+
+function putWalk(sql: SqlStorage, baseRef: string, walk: Merge.Walk): void {
+  sql.exec(
+    "UPDATE merge_walks SET covered = ?, began = ?, tip = ?, tip_began = ?, after = ? WHERE base_ref = ?",
+    walk.covered,
+    walk.began,
+    walk.tip,
+    walk.tipBegan,
+    walk.after,
+    baseRef,
+  );
+}
+
+function deleteWalk(sql: SqlStorage, baseRef: string): void {
+  sql.exec("DELETE FROM merge_walks WHERE base_ref = ?", baseRef);
 }
 
 // ---- code owners asked ----
@@ -417,17 +455,43 @@ function selectOpenPage(
 }
 
 /**
- * The open pulls by base, built again from the pulls a restore brought, and the bases they're into:
- * an export leaves merge_open out as derived. Into an empty table.
+ * merge_open built again from the pulls a restore brought, a page past pull `after` at a time: an
+ * export leaves it out as derived. How many pulls it looked at, and the last.
  */
-function rebuildOpen(sql: SqlStorage): string[] {
-  sql.exec(
-    "INSERT INTO merge_open (number, base_ref) SELECT p.number, p.base_ref FROM pulls p " +
-      "JOIN issues i ON i.number = p.number WHERE i.state = 'open' AND p.merged_at IS NULL",
-  );
+function keepOpenFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): { readonly taken: number; readonly last: number | undefined } {
+  const page = sql
+    .exec<{ number: number; baseRef: string; open: number }>(
+      "SELECT p.number, p.base_ref AS baseRef, i.state = 'open' AND p.merged_at IS NULL AS open " +
+        "FROM pulls p JOIN issues i ON i.number = p.number WHERE p.number > ? ORDER BY p.number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+  for (const p of page)
+    if (p.open === 1)
+      sql.exec(
+        "INSERT INTO merge_open (number, base_ref) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        p.number,
+        p.baseRef,
+      );
+  return { taken: page.length, last: page.at(-1)?.number };
+}
+
+/** The branches open pulls go into, a page past `after`, in order. */
+function selectOpenBases(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): string[] {
   return sql
     .exec<{ baseRef: string }>(
-      "SELECT DISTINCT base_ref AS baseRef FROM merge_open ORDER BY base_ref",
+      "SELECT DISTINCT base_ref AS baseRef FROM merge_open WHERE base_ref > ? ORDER BY base_ref LIMIT ?",
+      after,
+      limit,
     )
     .toArray()
     .map((r) => r.baseRef);
@@ -483,6 +547,11 @@ export {
   VERSIONS_TABLE,
   selectCheck,
   putCheck,
+  deleteCheck,
+  selectWalk,
+  beginWalks,
+  putWalk,
+  deleteWalk,
   selectAutoMerge,
   selectArmedBy,
   selectEnabledAt,
@@ -492,7 +561,8 @@ export {
   selectAutoMergeAtHead,
   putOpen,
   deleteOpen,
-  rebuildOpen,
+  keepOpenFrom,
+  selectOpenBases,
   selectOpenPage,
   selectOpenAfter,
   markOwnersAsked,

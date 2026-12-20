@@ -42,6 +42,8 @@ const OWN: Readonly<Record<string, string>> = {
   "role-unread": "stopped: it couldn't read its role",
   "memory-failed": "stopped: its memory couldn't be restored or saved",
   "turn-refused": "stopped: Claude refused its last turn",
+  "no-model": "stopped: its model wasn't found",
+  "no-key": "stopped: there's no Claude secret for it to use",
   "wake-refused": "stopped, and couldn't be woken",
   "start-failed": "couldn't start",
 };
@@ -54,7 +56,9 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
   const it = n === 1 ? "it" : "they";
   const bot = i.about.type === "Bot" ? i.about.login : null;
   const until = i.until === null ? null : Date.parse(i.until);
-  const base = { incident: i, until: null, agent: null };
+  // The one agent it stopped, where it stopped one and the read names it.
+  const one = n === 1 ? (i.agent?.login ?? null) : null;
+  const base = { incident: i, until: null, agent: one };
   const many: Trouble["act"] = { kind: "agents" };
   switch (i.cause) {
     case "budget":
@@ -62,7 +66,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
       // which, so this says only what holds for both.
       return {
         ...base,
-        title: `${who} ${is} out of budget`,
+        title: `${one !== null ? shortOf(one) : who} ${is} out of budget`,
         detail:
           bot !== null
             ? `The money comes from ${shortOf(bot)}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there’s more.`
@@ -72,7 +76,13 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
                 ? // Another person or an organization: named, so two budgets that ran out read apart.
                   `The money comes from ${i.about.login}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there’s more.`
                 : `${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there’s more.`,
-        act: bot !== null ? { kind: "fund", agent: bot } : many,
+        // Whoever funds it funds it: the agent whose budget it spends, or the reader's own agent.
+        act:
+          bot !== null
+            ? { kind: "fund", agent: bot }
+            : one !== null && i.about.login !== null && i.about.login === viewer
+              ? { kind: "fund", agent: one }
+              : many,
       };
     case "limit":
       return {
@@ -98,6 +108,14 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
             ? { kind: "restart", agent: bot }
             : many,
       };
+    case "computer-removed":
+      return {
+        ...base,
+        title: `${who} ended with ${n === 1 ? "its" : "their"} computer`,
+        detail: `It was removed from githost. Start ${n === 1 ? "it" : "them"} on another one.`,
+        agent: n === 1 ? bot : null,
+        act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,
+      };
     case "credential":
       return {
         ...base,
@@ -118,6 +136,14 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         title: `${who} stopped on a full disk`,
         detail: `The computer ${n === 1 ? "it’s" : "they’re"} on has no room left.`,
         act: many,
+      };
+    case "machine-limit":
+      return {
+        ...base,
+        title: `${who} stopped: this month’s cloud machine time is used up`,
+        detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
+        // Only whoever runs this githost raises it.
+        act: null,
       };
     case "machine-minutes":
       return {

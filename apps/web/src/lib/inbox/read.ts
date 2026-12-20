@@ -28,10 +28,7 @@ import { people } from "../repo/collab";
 import { readyFor, readyTier, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
 import { onTenant } from "../account/on-tenant";
-import { filePathOf } from "./subject";
-import { plain } from "../record";
 
-export { filePathOf };
 import type { Services } from "../services/request";
 
 export type Thread = Notifications.NotificationThread;
@@ -83,9 +80,7 @@ export function pageOf(
   const r = handleOf(t.repository.full_name);
   const n = numberOf(t);
   if (n !== null && t.subject.type === "PullRequest") return pullPath(r, n);
-  // An issue file with its number opens as the issue it is (its subject URL is the issue's).
-  if (n !== null && (t.subject.type === "Issue" || t.subject.type === "File"))
-    return issuePath(r, n);
+  if (n !== null && t.subject.type === "Issue") return issuePath(r, n);
   if (t.subject.type === "Hook" && t.subject.url !== null)
     return hookPage(r, t.subject.url) ?? repoPath(r);
   // A build's thread has no API url, as GitHub sends a CheckSuite's: its run's page, ours.
@@ -116,6 +111,17 @@ export function actOf(t: Thread): string {
     if (named !== undefined) return localOf(named.url);
   }
   return page;
+}
+
+/** A Markdown line as plain words: list markers, emphasis and code ticks dropped. */
+function plain(line: string): string {
+  return line
+    .replace(/^\s*(?:[-*+]|\d+\.|>)\s+/, "")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?=$|[^\w*])/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
 }
 
 /** Markdown as words for one line: plain()'s pass, then what a cut line leaves unpaired. */

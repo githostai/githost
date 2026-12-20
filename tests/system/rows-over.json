@@ -40,10 +40,25 @@
       "written": 22,
       "why": "measured 17 R / 17 W past its class's floor, over its MECHANISMS.md figure of 18 / 10 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
+    "EngineDomain alarm, outside its messages": {
+      "read": 15,
+      "written": 6,
+      "why": "measured 12 R / 5 W a use in the api suite, over its ceiling of 20 / 4 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "InboxDomain GET /threads": {
+      "read": 33,
+      "written": 0,
+      "why": "measured 27 R / 0 W a use in the api suite, over its ceiling of 24 / 81 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "InboxDomain POST /deliver": {
       "read": 24,
       "written": 20,
       "why": "measured 10 R / 15 W past its class's floor, over its MECHANISMS.md figure of 10 / 6 (2026-12-19): fix the use, or raise its ceiling with the case"
+    },
+    "InboxDomain POST /deliveries/:deliveryId/ack": {
+      "read": 51,
+      "written": 34,
+      "why": "measured 42 R / 28 W a use in the api suite, over its ceiling of 80 / 27 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "InboxDomain POST /forwarded/message": {
       "read": 35,
@@ -60,11 +75,6 @@
       "written": 40,
       "why": "measured 61 R / 32 W past its class's floor, over its MECHANISMS.md figure of 28 / 16 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain DELETE /protection/:pattern": {
-      "read": 40,
-      "written": 29,
-      "why": "measured 23 R / 23 W past its class's floor, over its MECHANISMS.md figure of 28 / 14 (2026-12-19): fix the use, or raise its ceiling with the case"
-    },
     "RepoDomain DELETE /pulls/comments/:commentId(\\d+)": {
       "read": 108,
       "written": 52,
@@ -80,15 +90,55 @@
       "written": 119,
       "why": "measured 102 R / 98 W past its class's floor, over its MECHANISMS.md figure of 13 / 10 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
+    "RepoDomain GET /ci/artifacts": {
+      "read": 431,
+      "written": 0,
+      "why": "measured 359 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain GET /ci/checks/:id(\\d+)/annotations": {
+      "read": 129,
+      "written": 0,
+      "why": "measured 107 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain GET /ci/commits/:oid/annotations": {
+      "read": 162,
+      "written": 0,
+      "why": "measured 135 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain GET /ci/commits/:oid/checks": {
+      "read": 54,
+      "written": 0,
+      "why": "measured 45 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain GET /ci/commits/:oid/rollup": {
+      "read": 32,
+      "written": 0,
+      "why": "measured 26 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain GET /ci/runs": {
+      "read": 36,
+      "written": 0,
+      "why": "measured 30 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "RepoDomain GET /issues": {
       "read": 69,
       "written": 1,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain PATCH /": {
-      "read": 45,
-      "written": 21,
-      "why": "measured 27 R / 16 W past its class's floor, over its MECHANISMS.md figure of 28 / 14 (2026-12-19): fix the use, or raise its ceiling with the case"
+    "RepoDomain GET /pulls": {
+      "read": 334,
+      "written": 0,
+      "why": "measured 278 R / 0 W a use in the api suite, over its ceiling of 40 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain GET /pulls/:number(\\d+)": {
+      "read": 88,
+      "written": 0,
+      "why": "measured 73 R / 0 W a use in the api suite, over its ceiling of 30 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain GET /pulls/:number(\\d+)/merge": {
+      "read": 137,
+      "written": 0,
+      "why": "measured 114 R / 0 W a use in the api suite, over its ceiling of 40 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain PATCH /issues/:number(\\d+)": {
       "read": 166,
@@ -105,20 +155,30 @@
       "written": 60,
       "why": "measured 250 R / 49 W with its class's floor, over its MECHANISMS.md figure of 28 / 16 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
+    "RepoDomain POST /ci/runs/:id(\\d+)/logs/claim": {
+      "read": 315,
+      "written": 3,
+      "why": "measured 262 R / 2 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "RepoDomain POST /code/:action": {
-      "read": 29,
+      "read": 51,
       "written": 5,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+      "why": "measured 42 R / 0 W a use in the system suites, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain POST /git/fetch": {
-      "read": 75,
-      "written": 14,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+      "read": 108,
+      "written": 15,
+      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case The api suite measured 90 R / 12 W (2026-12-20)."
     },
     "RepoDomain POST /git/receive/commit": {
-      "read": 208,
-      "written": 201,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+      "read": 1856,
+      "written": 760,
+      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case The api suite measured 1,546 R / 633 W (2026-12-20) for a push that opened about 20 pull requests at once, each its issue, pull and CI dispatch rows: it scales with what the push asks, not with history. The rows round holds an ordinary push whole (rows-world.ts)."
+    },
+    "RepoDomain POST /git/receive/start": {
+      "read": 38,
+      "written": 10,
+      "why": "measured 31 R / 3 W a use in the system suites, over its ceiling of 20 / 10 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain POST /issues": {
       "read": 200,
@@ -170,6 +230,11 @@
       "written": 47,
       "why": "measured 63 R / 38 W past its class's floor, over its MECHANISMS.md figure of 38 / 22 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
+    "RepoDomain POST /wiki": {
+      "read": 9,
+      "written": 4,
+      "why": "measured 7 R / 3 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "RepoDomain PUT /issues/:number(\\d+)/dependencies/blocked_by": {
       "read": 204,
       "written": 82,
@@ -195,10 +260,25 @@
       "written": 14,
       "why": "measured 2 R / 10 W past its class's floor, over its MECHANISMS.md figure of 10 / 4 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
+    "RepoDomain message ci/dispatch": {
+      "read": 891,
+      "written": 243,
+      "why": "measured 742 R / 202 W a use in the api suite, over its ceiling of 40 / 9 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain message ci/learn": {
+      "read": 88,
+      "written": 21,
+      "why": "measured 73 R / 17 W a use in the api suite, over its ceiling of 40 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "RepoDomain message merge/compute": {
       "read": 196,
       "written": 40,
       "why": "measured 163 R / 33 W past its class's floor, over its MECHANISMS.md figure of 80 / 15 (2026-12-19): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain message packs/cover": {
+      "read": 48,
+      "written": 56,
+      "why": "measured 40 R / 46 W a use in the api suite, over its ceiling of 60 / 22 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain message packs/reclaim": {
       "read": 149,
@@ -210,10 +290,25 @@
       "written": 16,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
     },
+    "RepoDomain message packs/swap": {
+      "read": 170,
+      "written": 53,
+      "why": "measured 91 R / 44 W a use in the api suite, over its ceiling of 170 / 21 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain message protection/changed": {
+      "read": 8,
+      "written": 9,
+      "why": "measured 6 R / 7 W a use in the api suite, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "RepoDomain message record/compute": {
       "read": 333,
       "written": 60,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain message refs/expire-kept": {
+      "read": 192,
+      "written": 12,
+      "why": "measured 160 R / 9 W a use in the system suites, over its ceiling of 30 / 12 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RunnerQueueDomain POST /jobs": {
       "read": 40,
@@ -224,11 +319,6 @@
       "read": 39,
       "written": 12,
       "why": "measured 22 R / 9 W past its class's floor, over its MECHANISMS.md figure of 10 / 4 (2026-12-19): fix the use, or raise its ceiling with the case"
-    },
-    "RunnerQueueDomain POST /jobs/take": {
-      "read": 44,
-      "written": 9,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
     },
     "TenantDomain DELETE /reach/access/:repoId/:accountId": {
       "read": 42,
@@ -241,14 +331,14 @@
       "why": "measured 39 R / 25 W past its class's floor, over its MECHANISMS.md figure of 33 / 18 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
     "TenantDomain GET /feed/pull": {
-      "read": 110,
+      "read": 1208,
       "written": 2,
-      "why": "measured 81 R / 0 W past its class's floor, over its MECHANISMS.md figure of 60 / 0 (2026-12-19): fix the use, or raise its ceiling with the case"
+      "why": "measured 81 R / 0 W past its class's floor, over its MECHANISMS.md figure of 60 / 0 (2026-12-19): fix the use, or raise its ceiling with the case The api suite measured 1006 R / 0 W (2026-12-20). It grows with open pull requests by other people, which the api suite makes many of; events-log is fixing that (githost/githost#220)."
     },
     "TenantDomain POST /reach/access/:repoId": {
-      "read": 95,
-      "written": 66,
-      "why": "measured 69 R / 54 W past its class's floor, over its MECHANISMS.md figure of 18 / 10 (2026-12-19): fix the use, or raise its ceiling with the case"
+      "read": 227,
+      "written": 136,
+      "why": "measured 69 R / 54 W past its class's floor, over its MECHANISMS.md figure of 18 / 10 (2026-12-19): fix the use, or raise its ceiling with the case The api suite measured 189 R / 113 W (2026-12-20)."
     },
     "TenantDomain POST /reach/invitations": {
       "read": 48,
@@ -260,6 +350,16 @@
       "written": 57,
       "why": "measured 58 R / 46 W past its class's floor, over its MECHANISMS.md figure of 33 / 18 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
+    "TenantDomain POST /usage/reserve": {
+      "read": 188,
+      "written": 3,
+      "why": "measured 156 R / 2 W a use in the api suite, over its ceiling of 55 / 7 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "TenantDomain POST /views/receive": {
+      "read": 39,
+      "written": 24,
+      "why": "measured 32 R / 20 W a use in the api suite, over its ceiling of 31 / 41 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "TenantDomain PUT /reach/access/:repoId/:accountId": {
       "read": 51,
       "written": 35,
@@ -269,6 +369,16 @@
       "read": 45,
       "written": 26,
       "why": "measured 27 R / 20 W past its class's floor, over its MECHANISMS.md figure of 33 / 18 (2026-12-19): fix the use, or raise its ceiling with the case"
+    },
+    "TenantDomain message reach/logins": {
+      "read": 51,
+      "written": 11,
+      "why": "measured 42 R / 4 W a use in the api suite, over its ceiling of 18 / 8 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "TenantDomain message views/deliver": {
+      "read": 156,
+      "written": 41,
+      "why": "measured 130 R / 34 W a use in the api suite, over its ceiling of 80 / 24 (2026-12-20): fix the use, or raise its ceiling with the case"
     }
   }
 }

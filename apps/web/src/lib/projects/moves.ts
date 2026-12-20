@@ -1,4 +1,4 @@
-// What a Project view's writes say (program projects/design/projects-ux/VIEWS.md, "Writes"), apart
+// What a Project view's writes say (the wiki's How-a-Projects-page-works), apart
 // from making them: a heading's key as the value a write sets, a key's name, a posted form read,
 // and the outcome a write's redirect carries back to the page (with Undo's before state in it, not
 // in server memory).
@@ -150,6 +150,8 @@ export interface MoveForm {
   readonly assign: Assign | undefined;
   /** Undo of a move that closed its issue: when it did, to reopen it. */
   readonly reopen: number | undefined;
+  /** Undo's: the values the move set, which the item must still hold (in place of `expect`). */
+  readonly holds: readonly KeySet[];
   /** The board's column field, which the outcome names the item's place by. */
   readonly field: number | undefined;
   readonly undo: boolean;
@@ -283,7 +285,9 @@ export type ViewForm =
       readonly after: number | null;
     }
   | ColumnForm
-  | OptionForm;
+  | OptionForm
+  | NewColumnForm
+  | ColumnWholeForm;
 
 /** A board column's limit (null for none), or whether the view hides it: the column `key` of the field `fieldId`. */
 export interface ColumnForm {
@@ -305,6 +309,30 @@ export interface OptionForm {
   readonly name: string;
   readonly color: OptionColor;
   readonly description: string;
+}
+
+/** A new column: a new option of the board's single select field, at its end, in every view of the Project. */
+export interface NewColumnForm {
+  readonly op: "view-column-new";
+  readonly fieldId: number;
+  readonly name: string;
+  readonly color: OptionColor;
+  readonly description: string;
+}
+
+/**
+ * A column's menu acting on the whole column: `view-column-delete` deletes its option from the field,
+ * in every view; `view-column-archive` archives the items the view shows in it (GitHub's "Archive all").
+ */
+export type ColumnWholeForm =
+  | ColumnWhole<"view-column-delete">
+  | ColumnWhole<"view-column-archive">;
+interface ColumnWhole<Op extends string> {
+  readonly op: Op;
+  readonly fieldId: number;
+  readonly key: string;
+  /** What the board calls it, for the outcome to say. */
+  readonly name: string;
 }
 
 /** An option's colors, in the order a form offers them (projects.ts COLORS; this file imports types only). */
@@ -352,7 +380,13 @@ export interface DeleteForm {
   readonly item: number;
 }
 
+/** Check the next owners of the Project's items' repositories, for the items not checked yet. */
+export interface CheckOwnersForm {
+  readonly op: "check-owners";
+}
+
 export type WriteForm =
+  | CheckOwnersForm
   | MoveForm
   | SetForm
   | AddForm
@@ -432,16 +466,29 @@ function keySetsOf(
   return [...new Map(out.map((k) => [k.fieldId, k])).values()];
 }
 
+type ColumnOp =
+  | "view-column"
+  | "view-option"
+  | "view-column-new"
+  | ColumnWholeForm["op"];
+const COLUMN_OPS: readonly ColumnOp[] = [
+  "view-column",
+  "view-option",
+  "view-column-new",
+  "view-column-delete",
+  "view-column-archive",
+];
+
 /** A board column's write, as its menu posts it. */
 function columnFormOf(
-  op: "view-column" | "view-option",
+  op: ColumnOp,
   get: (k: string) => string,
 ): ViewForm | { readonly bad: string } {
   const fieldId = id(get("field"));
   const key = get("key");
-  if (fieldId === undefined || key === "")
+  if (fieldId === undefined || (key === "" && op !== "view-column-new"))
     return { bad: "the form names no column" };
-  if (op === "view-option") {
+  if (op === "view-option" || op === "view-column-new") {
     const name = get("name").trim();
     const description = get("description").trim();
     const color = OPTION_COLORS.find((c) => c === get("color"));
@@ -455,10 +502,14 @@ function columnFormOf(
         bad: `a column's description is at most ${MAX_OPTION_DESCRIPTION} characters`,
       };
     if (color === undefined) return { bad: "choose one of the colors" };
-    return { op, fieldId, key, name, color, description };
+    return op === "view-column-new"
+      ? { op, fieldId, name, color, description }
+      : { op, fieldId, key, name, color, description };
   }
   const called = get("name").trim().slice(0, MAX_OPTION_NAME);
   const name = called === "" ? "That column" : called;
+  if (op === "view-column-delete" || op === "view-column-archive")
+    return { op, fieldId, key, name };
   const hidden = get("hidden");
   if (hidden !== "")
     return { op, fieldId, key, name, set: { hidden: hidden === "1" } };
@@ -495,8 +546,8 @@ function viewFormOf(
       after: after === "0" ? null : Number(after),
     };
   }
-  if (op === "view-column" || op === "view-option")
-    return columnFormOf(op, get);
+  const column = COLUMN_OPS.find((o) => o === op);
+  if (column !== undefined) return columnFormOf(column, get);
   if (op === "view-new") {
     const layout = get("layout");
     return layout === "table" || layout === "board" || layout === "roadmap"
@@ -535,6 +586,7 @@ export function writeFormOf(
   const all = (k: string): string[] =>
     form.getAll(k).filter((v): v is string => typeof v === "string");
   const op = get("op");
+  if (op === "check-owners") return { op };
   const values = keySetsOf(get, all);
   if (values === undefined)
     return { bad: "the form's values aren't ones this page sets" };
@@ -651,6 +703,7 @@ export function writeFormOf(
     values,
     assign,
     reopen: id(get("reopen")),
+    holds: all("hold").flatMap((h) => keySetOf(h) ?? []),
     field,
     undo: get("undo") === "1",
     again: get("again") === "1",
@@ -670,6 +723,8 @@ export interface UndoState {
   readonly assign: Assign | undefined;
   /** When the move closed the issue, for Undo to reopen it; undefined when it closed none. */
   readonly reopen: number | undefined;
+  /** The values the move set: Undo goes ahead while the item still holds them. */
+  readonly holds: readonly KeySet[];
 }
 
 /**
@@ -686,6 +741,7 @@ export type OutcomeKind =
   | "view"
   | "conflict"
   | "stood"
+  | "checked"
   | "refused";
 
 export interface Outcome {
@@ -715,6 +771,7 @@ const KINDS: readonly OutcomeKind[] = [
   "view",
   "conflict",
   "stood",
+  "checked",
   "refused",
 ];
 const MAX_SAID = 400;
@@ -731,6 +788,7 @@ export function outcomeParam(o: Outcome): string {
     for (const a of o.undo.assign?.add ?? []) p.append("up", String(a));
     for (const a of o.undo.assign?.remove ?? []) p.append("ur", String(a));
     if (o.undo.reopen !== undefined) p.set("uo", String(o.undo.reopen));
+    for (const h of o.undo.holds) p.append("uh", keySetText(h));
   }
   return p.toString();
 }
@@ -760,7 +818,14 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
     after !== undefined &&
     expect !== undefined &&
     values.every((v) => v !== undefined)
-      ? { after, expect, values, assign, reopen: id(q.get("uo") ?? "") }
+      ? {
+          after,
+          expect,
+          values,
+          assign,
+          reopen: id(q.get("uo") ?? ""),
+          holds: q.getAll("uh").flatMap((h) => keySetOf(h) ?? []),
+        }
       : undefined;
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
   return kind === "archived" && !("bad" in named)

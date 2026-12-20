@@ -2,9 +2,7 @@
 // Only this module writes them. Every cursor is read (`.one()` / `.toArray()`), so no RETURNING is
 // left unread to break the next transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/repo/0001-repo.sql";
-import migration0002 from "../../migrations/repo/0002-audit.sql";
-import migration0003 from "../../migrations/repo/0003-pushed-bytes.sql";
+import migration0003 from "../../migrations/repo/0003-tables.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -13,9 +11,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "./repo.ts";
 
 const repoMigrations: readonly Migration[] = [
-  { aspect: "repo", version: 1, name: "repo", sql: migration0001 },
-  { aspect: "repo", version: 2, name: "audit", sql: migration0002 },
-  { aspect: "repo", version: 3, name: "pushed-bytes", sql: migration0003 },
+  { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -256,8 +252,9 @@ function selectRepoWikiSynced(sql: SqlStorage): number | null {
 
 /**
  * In a wiki, what it follows of its parent's row (wiki/wiki-ops.ts sync), when `sync.version` is
- * newer than the last it applied; or, when the wiki `asked`, when that's still the one it had applied
- * as it asked. Whether it changed.
+ * newer than the last it applied; or, when the wiki `asked`, also when that's still the one it had
+ * applied as it asked, whatever the version. Two asks can be out at once, so the older answer landing
+ * first doesn't keep out the newer. Whether it changed.
  */
 function syncRepoWiki(
   sql: SqlStorage,
@@ -282,7 +279,7 @@ function syncRepoWiki(
           "WHERE wiki_of IS NOT NULL AND " +
           (asked === undefined
             ? "(wiki_synced IS NULL OR wiki_synced < ?)"
-            : "wiki_synced IS ?") +
+            : "(wiki_synced IS ? OR wiki_synced < ?)") +
           " RETURNING repo_id",
         sync.name,
         sync.ownerId,
@@ -293,9 +290,27 @@ function syncRepoWiki(
         sync.hasWiki ? "true" : "false",
         sync.version,
         now,
-        asked === undefined ? sync.version : asked.since,
+        ...(asked === undefined ? [] : [asked.since]),
+        sync.version,
       )
       .toArray().length > 0
+  );
+}
+
+/**
+ * In a wiki, that its row already says what its parent's did at `version`, asked for when `since` was
+ * the last applied: noted as syncRepoWiki would, so an older answer still on its way isn't applied over it.
+ */
+function noteRepoWikiSynced(
+  sql: SqlStorage,
+  version: number,
+  since: number | null,
+): void {
+  sql.exec(
+    "UPDATE repo SET wiki_synced = ? WHERE wiki_of IS NOT NULL AND (wiki_synced IS ? OR wiki_synced < ?)",
+    version,
+    since,
+    version,
   );
 }
 
@@ -310,7 +325,7 @@ function setRepoState(sql: SqlStorage, state: Repo.State, now: number): void {
   if (after !== undefined) tellWiki(sql, after, now);
 }
 
-/** The delete saga's job row (program notebooks/repo-domain-sagas.md). */
+/** The delete saga's job row. */
 interface RepoDeletion {
   readonly repoId: number;
   readonly startedAt: number;
@@ -655,6 +670,7 @@ export {
   updateRepoOwner as updateOwner,
   setRepoState as setState,
   setRepoWikiId as setWikiId,
+  noteRepoWikiSynced as noteWikiSynced,
   selectRepoWikiSynced as selectWikiSynced,
   syncRepoWiki as syncWiki,
   insertRepoDeletion as insertDeletion,

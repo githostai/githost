@@ -4,6 +4,7 @@
 // `runner` credential is `r1`'s, registered at its `as`.
 
 import type * as Inbound from "@githost/lib/inbound";
+import type * as Join from "../../src/join/join.ts";
 import type * as Place from "../../src/place/place.ts";
 import type * as Runner from "../../src/runner/runner.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
@@ -21,47 +22,84 @@ const runnerView: Runner.View = {
   revokedBy: null,
 };
 
-const register = {
-  name: "a person registers a runner",
+const made: Join.Made = {
+  id: String(ACCOUNTS.person) + "-" + "0".repeat(32),
+  code: "7QK2-M4XD-9TWH",
+  expiresAt: 0,
+};
+
+const join = {
+  name: "a person makes a code to add a computer",
   method: "POST",
-  route: "/runners",
-  path: "/runners",
+  route: "/joins",
+  path: "/joins",
   account: "person",
   caller: { kind: "seal", as: "person", token: "session" },
-  body: { name: "laptop", kind: "local", capacity: null },
+  body: null,
   status: 201,
-  answer: { runner: runnerView, token: "ghn_" },
+  answer: made,
   match: [],
-} satisfies Fixture<Runner.CreateBody, Runner.Created>;
+} satisfies Fixture<null, Join.Made>;
 
-const registerOrg = {
-  name: "an organization's owner registers the organization a runner",
+const joinOrg = {
+  name: "an organization's owner makes a code to add the organization a computer",
   method: "POST",
-  route: "/runners",
-  path: "/runners",
+  route: "/joins",
+  path: "/joins",
   account: "org",
   caller: { kind: "seal", as: "person", token: "session" },
-  body: { name: "rack", kind: "local", capacity: 16 },
+  body: null,
   status: 201,
-  answer: {
-    runner: { ...runnerView, name: "rack", capacity: 16 },
-    token: "ghn_",
-  },
+  answer: { ...made, id: String(ACCOUNTS.org) + "-" + "0".repeat(32) },
   match: [],
-} satisfies Fixture<Runner.CreateBody, Runner.Created>;
+} satisfies Fixture<null, Join.Made>;
 
-const registerElsewhere = {
-  name: "someone else can't register a runner of mine",
+const joinElsewhere = {
+  name: "someone else can't make a code to add a computer of mine",
   method: "POST",
-  route: "/runners",
-  path: "/runners",
+  route: "/joins",
+  path: "/joins",
   account: "person",
   caller: { kind: "seal", as: "stranger", token: "session" },
-  body: { name: "spy", kind: "local", capacity: null },
+  body: null,
   status: 403,
   answer: { type: "forbidden", message: "Not allowed" },
   match: ["type"],
-} satisfies Fixture<Runner.CreateBody, Runner.Created>;
+} satisfies Fixture<null, Join.Made>;
+
+const joinGone = {
+  name: "a code that has run out, or was never made, is not found",
+  method: "GET",
+  route: "/joins/:id",
+  path: "/joins/" + String(ACCOUNTS.person) + "-" + "0".repeat(32),
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 404,
+  answer: { type: "not-found", message: "Not Found" },
+  match: ["type"],
+} satisfies Fixture<null, Join.View>;
+
+const joinNoCode = {
+  name: "a computer's code that doesn't work is one 404",
+  method: "POST",
+  route: "/service/join",
+  path: "/service/join",
+  account: null,
+  caller: { kind: "service", iss: "api", purpose: "join", for: null },
+  body: {
+    code: "7QK2M4XD9TWH",
+    secret: "5e".repeat(32),
+    name: "laptop",
+    system: "macOS",
+    capacity: null,
+    ip: "192.0.2.1",
+    place: "",
+  },
+  status: 404,
+  answer: { type: "not-found", message: "Not Found" },
+  match: ["type"],
+} satisfies Fixture<Join.AnswerBody, Join.Answered>;
 
 const list = {
   name: "a person lists their runners",
@@ -374,8 +412,9 @@ const placeSet = {
   answer: {
     chosen: { place: "computer", runner: "r1" },
     holds: { place: "computer", runner: "r1" },
+    next: { place: "computer", runner: "r1" },
   },
-  match: ["chosen", "holds"],
+  match: ["chosen", "holds", "next"],
 } satisfies Fixture<Place.Choice, Place.View>;
 
 const placeNotOwned = {
@@ -392,9 +431,11 @@ const placeNotOwned = {
 } satisfies Fixture<null, Place.View>;
 
 const RUNNER_FIXTURES = {
-  register,
-  registerOrg,
-  registerElsewhere,
+  join,
+  joinOrg,
+  joinElsewhere,
+  joinGone,
+  joinNoCode,
   list,
   get,
   getMissing,

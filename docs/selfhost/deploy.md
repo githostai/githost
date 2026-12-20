@@ -11,8 +11,8 @@ hostname. It creates what the instance needs (D1 databases, R2 buckets, KV names
 API token for R2), builds and pushes the container images the account doesn't have yet, makes the
 instance's keys, and deploys the eight Workers.
 
-This page is the steps, then reference: the command's flags, what an instance runs, its limits and
-cost, and plans and billing.
+This page is the steps, then reference: the command's flags, what to check before and
+after, what an instance runs, its limits and cost, and plans and billing.
 
 ## What you need
 
@@ -132,10 +132,6 @@ push to it and clone it back.
 Rerunning step 5 deploys the checkout as it is, with the keys it kept. It assumes nothing about what
 the instance ran before: [Upgrading](upgrading.md) says what that means for storage.
 
-### What isn't there yet
-
-- **Removing an instance** is one command too ([below](#removing-an-instance)).
-
 ## Removing an instance
 
 ```sh
@@ -190,7 +186,7 @@ pnpm exec cf containers images delete githost-<key>:<tag> --force
 | `--secrets-dir <dir>` | The secrets folder, outside the checkout. Default `~/.config/githost/secrets`.                                                                                                                               |
 | `--config <file>`     | The settings file. Default `githost.config.jsonc` at the checkout's root (gitignored; optional).                                                                                                             |
 | `--namespace <n>`     | The first of eight rate limiters' namespace ids, `n` to `n+7`. Default 3001. Two instances in one account need different ones.                                                                               |
-| `--keep-live`         | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has.                                                                                                  |
+| `--keep-live`         | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
 | `--keep-images`       | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
 | `--new-images <keys>` | With `--keep-images`: the images to take from this commit instead, such as `engine,backup`. They have to be in the account's registry already.                                                               |
 | `--new-signing-keys`  | Replaces the keys the Workers sign with ([below](#replacing-the-signing-keys)).                                                                                                                              |
@@ -202,11 +198,20 @@ pnpm exec cf containers images delete githost-<key>:<tag> --force
 `vars` (Worker settings by name, such as `PLANS`; each goes to the Workers that declare it), and
 `accountId`, which makes a run stop if the host's zone is on another account.
 
-## Before a deploy: a recent backup
+## Before a deploy
+
+The deploy checks none of this for you:
+
+- **Read every migration** between the live version and the new one. A new table or column is safe. One that drops or
+  rebuilds a table needs a second look, since [nothing goes back by itself](#sign-in-checked).
+- **Run one deploy at a time.** Two at once can leave the Workers on different versions.
+- **If the instance is already misbehaving, check that a push works first.** Otherwise the deploy gets the blame for an
+  outage of Cloudflare's.
+- **Note each D1 database's restore point:** `wrangler d1 time-travel info <database>` prints its bookmark.
+- **Have a recent backup.**
 
 A deploy that damages or drops stored data has one way back: deploy the version a backup was taken on, and
-[restore it](backup.md#restoring). The deploy doesn't look for a backup, so see that there's a
-recent one. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
+[restore it](backup.md#restoring). An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
 administrator's token:
 
 ```sh
@@ -245,9 +250,32 @@ The deploy ends as soon as the last Worker is up and sign-in works. For about fi
 move to the new code one by one, so a fault that only the new code has can show later than the deploy's end.
 
 If the machine running a deploy is cut off, run the same command again: every Worker goes up again, what's already up
-unchanged.
+unchanged. When Cloudflare's API refuses a command for too many calls, the deploy waits as long as Cloudflare says, at
+most five minutes, and asks once more. A second refusal stops it, since something else is using the API.
+
+If the build says a Rust crate is missing, run `cargo fetch --locked`: `pnpm install` skips it when the packages haven't
+changed.
+
+## After a deploy
+
+The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest yourself:
+
+- **The version:** `githost_version` at `/api/v3/meta`.
+- **A push to a new repository,** in the first five minutes and again once the objects have moved. Pushes have failed
+  while the front page, clones and sign-in all worked.
+- **The site,** signed out and signed in, and a `git clone`.
+- **The logs,** for errors and refused messages, now and again later: a quiet log says little until someone has used the
+  part that changed. They leave out each request's headers, which hold tokens and cookies. Keep it that way
+  (`invocationLogs: false` in `config/worker-config.ts`).
+- **The next backup,** since one can span a deploy: see that it [reads back whole](backup.md#scheduled-backups).
+
+**How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
+upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation.
 
 ## What runs
+
+In Cloudflare's list of API tokens, `<prefix>-packs-s3` can show as never used, because signing a URL doesn't count as
+use. Imports and CI logs need it, so don't delete it.
 
 Eight Workers, `<prefix>-web`, `-api`, `-mcp`, `-git`, `-auth`, `-repo`, `-hooks` and `-engine`.
 `web` answers at `<host>` and `www.<host>`, `api` at `api.<host>`, and `mcp` at `<host>/mcp`.
@@ -283,10 +311,9 @@ starts that fails or is abandoned. Each one has an owner that ends it:
   `ci/abandon-cache` is queued when it's reserved, and aborts the upload once every claim of the job
   that could finish it is dead (`apps/repo/src/ci/`).
 - **A push's upload** belongs to its receive in the repository's RepoDomain. A pack over 256 KiB, or
-  one whose length git didn't send, goes to R2 before the engine reads it (program
-  `notebooks/push-via-r2.md`). The receive's start makes the upload and records it. RepoService aborts it
-  when a write fails, and the receive's expiry aborts it when the client went away mid-pack
-  (`apps/repo/src/packs/packs-actor.ts`).
+  one whose length git didn't send, goes to R2 before the engine reads it. The receive's start makes the
+  upload and records it. RepoService aborts it when a write fails, and the receive's expiry aborts
+  it when the client went away mid-pack (`apps/repo/src/packs/packs-actor.ts`).
 - **A fetch stores nothing.** The engine streams its pack, and EngineEgress refuses a fetch pack's
   key.
 
@@ -461,6 +488,15 @@ A site administrator sets an account's plan with
 account. A site administrator changes either with
 `PUT /api/v3/admin/accounts/<login>/places {"jobs": 100, "sessions": 100}`
 ([Billing in the API](../api/billing.md)).
+
+**What cloud machines may cost** is separate too, and there's no limit until you set one. A site
+administrator sets the most an account's agents and codespaces may cost a month with
+`PUT /api/v3/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
+cloud machine. Their time is counted at an hourly rate for each size: Cloudflare's prices above with
+the CPU busy all the time, so the count runs a little ahead of your bill. To count at other rates, set
+`MACHINE_RATES` on the `repo` Worker, in dollars an hour:
+`{"standard-1": 0.08, "standard-2": 0.14, "standard-3": 0.24, "standard-4": 0.44}`. Nothing here
+charges anyone.
 
 ## Billing with Stripe (optional)
 

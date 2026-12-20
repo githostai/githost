@@ -356,7 +356,7 @@ async function main(): Promise<string[]> {
     // And its Project, private, which the download verified against its own checksums.
     if (!existsSync(join(projectDir(back, project), "contents.json")))
       failures.push(`not in the copy: Project ${project}`);
-    if (!lines.some((l) => l.includes(", 1 Projects and ")))
+    if (!lines.some((l) => l.includes(", 1 Projects, ")))
       failures.push("the run's output doesn't count its one Project");
     if (lines.some((l) => l.includes(project) || l.includes("Launch plan")))
       failures.push("the run's output names a Project");

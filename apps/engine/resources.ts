@@ -1,4 +1,4 @@
-// The engine Worker's resources (config/resources.ts; system-design.md): the Containers, their
+// The engine Worker's resources (config/resources.ts): the Containers, their
 // egress, and R2, which it declares (packs, archives, CI logs and artifacts). It holds nothing
 // else, and calls nothing in the platform: its pack-job reports go to repo by queue.
 import {
@@ -121,6 +121,9 @@ export const resources: ResourcesOf = (mode) => ({
     AGENT_CONTAINER_SECRET: "",
     // The origin serving /api/runner: an instance sets its own public origin, as api's PUBLIC_ORIGIN.
     RUNNER_GATEWAY: LOCAL_ORIGIN,
+    // Every host the instance answers on, which no key or held-back secret is swapped toward (agent-keys.ts
+    // githostHosts); an instance's config derives it (config/worker-config.ts ownHostsOf). "" locally.
+    OWN_HOSTS: "",
     // KEYS_PRIVATE_KEYS's public half, as repo's: the engine seals a refreshed Remote Control login back into its
     // person's codespace secret (agent-login.ts).
     KEYS_PUBLIC_KEYS: "",

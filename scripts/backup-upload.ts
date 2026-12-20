@@ -50,6 +50,7 @@ import {
   sha256OfDigest,
 } from "../packages/lib/src/content-digest.ts";
 import { projectDir, projectOfContents } from "./backup-projects.ts";
+import { statusesDir } from "./backup-statuses.ts";
 
 /** A stored object: its size, and its sha256 as hex if the bucket can say. */
 export interface Stored {
@@ -676,6 +677,16 @@ const UPLOAD_WIDTH = 16;
 /** How many keys a pack may try in a week: its own, then `.2` and `.3` past copies stored damaged. */
 const PACK_KEYS = 3;
 
+/** What's wrong with the statuses a backup folder holds: none for one that has none. */
+async function statusProblems(
+  dir: string,
+  verify: (dir: string) => Promise<string[]>,
+): Promise<string[]> {
+  const at = statusesDir(dir);
+  if (!existsSync(join(at, "contents.json"))) return [];
+  return (await verify(at)).map((p) => `statuses: ${p}`);
+}
+
 /**
  * Put a whole backup folder into `target` under `host`. Every repository the backup lists as done
  * is checked with `verify` first (backup.ts's verifyExport), and nothing is sent unless all are
@@ -718,9 +729,10 @@ export async function upload(
     const p = await verify(projectDir(dir, name));
     if (p.length > 0) bad.push(`Project ${name}: ${p.join("; ")}`);
   }
+  bad.push(...(await statusProblems(dir, verify)));
   if (bad.length > 0)
     throw new Error(
-      `${bad.length} repositories or Projects don't verify, so nothing was uploaded:\n${bad.join("\n")}`,
+      `${bad.length} parts of the backup don't verify, so nothing was uploaded:\n${bad.join("\n")}`,
     );
 
   const prefix = `backups/${backup.at.replace(/[-:]|\.\d{3}/g, "")}-${sha.slice(0, 12)}`;
@@ -784,7 +796,7 @@ export async function upload(
       }
       const key = `${host}/${prefix}/${path}`;
       // Sent before, by a run of the same backup that stopped short: the bucket may lock what's
-      // there against overwriting (restore-plan's bucket locks). Kept only if it's this file.
+      // there against overwriting (its bucket locks). Kept only if it's this file.
       const stored = await timed(() => target.head(key));
       if (stored !== null && stored.sha256 !== sha256)
         throw new Error(
@@ -962,9 +974,10 @@ export async function download(
     const p = await verify(projectDir(dir, project));
     if (p.length > 0) bad.push(`Project ${project}: ${p.join("; ")}`);
   }
+  bad.push(...(await statusProblems(dir, verify)));
   if (bad.length > 0)
     throw new Error(
-      `${bad.length} repositories or Projects don't verify:\n${bad.join("\n")}`,
+      `${bad.length} parts of the backup don't verify:\n${bad.join("\n")}`,
     );
   return { entry, ...out, repositories };
 }

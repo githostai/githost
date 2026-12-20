@@ -1,5 +1,5 @@
 // Dependencies with an issue in another repository (GitHub's issue dependencies; githost/githost#187).
-// Each repository keeps its own end (migrations/issue-links/0002), as for sub-issues (issues-subs.ts):
+// Each repository keeps its own end, as for sub-issues (issues-subs.ts):
 // triage on each writes that repository's end, so a link takes triage on both, and either end may drop
 // it alone, the other end told (issues/dep-tell). Unlike a sub-issue's, an end is counted where it's
 // kept (blocked_by_open, …): "Blocked" is one fact for every reader, a blocker they can't open
@@ -44,7 +44,7 @@ function mayChange(acting: Issues.Acting): void {
     });
 }
 
-/** The issue row of `number` at an end: an issue kept here, or 404 (a file, a pull request too). */
+/** The issue row of `number` at an end: an issue kept here, or 404 (a pull request too). */
 function endRow(
   access: Repo.ContextAccess,
   number: number,
@@ -65,6 +65,8 @@ interface DepTellMessage {
   readonly from: Issues.Elsewhere;
   /** Our issue's state, for a close or reopen; absent for a drop. */
   readonly open?: boolean | undefined;
+  /** Who dropped it here, that end's actor too: absent for a close or reopen, and null for githost's own. */
+  readonly actor?: Repo.Actor | null;
 }
 
 /** issues/dep-state: issue `number` closed or reopened; each end elsewhere is told in its own message. */
@@ -98,7 +100,7 @@ function enqueue(
  */
 function recorded(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | null,
+  acting: Issues.Acting | IssuesOps.Told | null,
   number: number,
   side: Side,
   other: Issues.Elsewhere,
@@ -128,6 +130,7 @@ function recorded(
 /** Tell the other end of `d` that ours is gone. */
 function tellDropped(
   access: Repo.ContextAccess,
+  acting: Issues.Acting | null,
   d: IssuesSql.DependencyAway,
   now: number,
 ): void {
@@ -138,6 +141,7 @@ function tellDropped(
       to: { repoId: d.repoId, number: d.other },
       side: OTHER_SIDE[d.side],
       from: { repoId: access.context.entity.repoId, number: d.number },
+      actor: acting?.actor ?? null,
     },
     now,
   );
@@ -236,13 +240,13 @@ function addAway(
  */
 function dropAway(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | "told",
+  acting: Issues.Acting | IssuesOps.Told,
   number: number,
   side: Side,
   other: Issues.Elsewhere,
   now: number,
 ): boolean {
-  if (acting !== "told") mayChange(acting);
+  if (!("told" in acting)) mayChange(acting);
   const { context } = access;
   return context.storage.transactionSync(() => {
     const had = IssuesSql.deleteDependencyAway(
@@ -252,22 +256,14 @@ function dropAway(
       other,
     );
     if (had === undefined) {
-      if (acting === "told") return false;
+      if ("told" in acting) return false;
       return IssuesOps.notFound(
         "that issue isn't linked to #" + String(number),
       );
     }
     IssuesSql.touchIssue(context.sql, number, now);
-    recorded(
-      access,
-      acting === "told" ? null : acting,
-      number,
-      side,
-      other,
-      "removed",
-      now,
-    );
-    if (acting !== "told") tellDropped(access, had, now);
+    recorded(access, acting, number, side, other, "removed", now);
+    if (!("told" in acting)) tellDropped(access, acting, had, now);
     return true;
   });
 }
@@ -353,7 +349,7 @@ function privateStep(access: Repo.ContextAccess): void {
         "removed",
         now,
       );
-      tellDropped(access, d, now);
+      tellDropped(access, null, d, now);
     }
     if (page.length > PRIVATE_PAGE)
       enqueue(access, { type: "issues/deps-private" }, now);
@@ -369,6 +365,7 @@ async function tellStep(
     side: message.side,
     from: message.from,
     open: message.open,
+    actor: message.actor ?? null,
   });
 }
 

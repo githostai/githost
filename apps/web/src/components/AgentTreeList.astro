@@ -1,8 +1,7 @@
 ---
 /**
  * Who started whom: each agent under the one that started it, as a list inside a list, so the nesting
- * reads as it looks and a screen reader hears it (projects/design/mock/agent-tree.html on the
- * program's design branch; the reasons are in its notebooks/agents-pages.md, "The tree").
+ * reads as it looks and a screen reader hears it.
  *
  * A guide line drops from each agent's own mark, unbroken across rows of any height, and turns into
  * each agent it started with a rounded elbow; it ends at the last. Each row: the mark, whose shape
@@ -24,7 +23,6 @@ import type { TeamAgent, TeamNode } from "../lib/account/team";
 import { UNHEARD } from "../lib/account/agent-state";
 import { accountPath, agentShown, issuePath, plural } from "../lib/format";
 import { usdDown } from "../lib/money";
-import { issueFilePath } from "../lib/record";
 
 interface Props {
   nodes: readonly TeamNode[];
@@ -76,7 +74,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     const n = landed.get(a.id) ?? 0;
     // Its issue, where its words don't name it already (linked in them).
     const on = a.said?.issue ?? null;
-    const issue = full && a.said !== null && on !== null && !("number" in on ? new RegExp(`#${String(on.number)}(?!\\d)`).test(a.said.text) : a.said.text.includes(on.path)) ? on : null;
+    const issue = full && a.said !== null && on !== null && !new RegExp(`#${String(on.number)}(?!\\d)`).test(a.said.text) ? on : null;
     return (
       <li class:list={["at-item", { "at-parent": below.length > 0 || a.started > 0 }]}>
         <div class="at-row">
@@ -86,7 +84,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
             {l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
           </p>
           <p class="at-fig">
-            {n > 0 && <span class="at-landed">{n} landed</span>}
+            {n > 0 && <span class="at-landed">{n} merged</span>}
             {a.spent !== null && a.spent > 0 && <span class:list={{ "at-hot": hot(a) }}><span class="sr-only">spent </span>{usdDown(a.spent)}</span>}
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
@@ -102,10 +100,10 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
               // Not working: its words are its last, said with their age, so they don't read as now.
               <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : (
-              <span class="at-old">{a.withheld ? "You can't see this agent's statuses" : full ? "It hasn't said anything yet." : "No status yet"}</span>
+              <span class="at-old">{a.withheld ? "You can't read its statuses or what it spends" : full ? "It hasn't said anything yet." : "No status yet"}</span>
             )}{/* Its dot is held to the word before it, with no space between, so a line never begins with one. */
             full && a.said !== null && live(a) && why(a) === null && <span class="at-old">&nbsp;· <Time at={a.said.at} /></span>}{issue !== null && (
-              <span class="at-old">&nbsp;· on <a href={"number" in issue ? issuePath(issue.repo, issue.number) : issueFilePath(issue.repo, issue.path)}>{"number" in issue ? `${issue.repo}#${String(issue.number)}` : (issue.path.split("/").at(-1) ?? issue.path)}</a></span>
+              <span class="at-old">&nbsp;· on <a href={issuePath(issue.repo, issue.number)}>{`${issue.repo}#${String(issue.number)}`}</a></span>
             )}
           </div>
         </div>

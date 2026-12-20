@@ -38,6 +38,7 @@ import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
@@ -218,10 +219,18 @@ function issueSubject(number: number): Events.Subject {
   return { kind: "issue", id: String(number) };
 }
 
+/**
+ * One end of a link across repositories, changed because the other end told it: by whoever changed it
+ * there (null for githost's own, such as a repository turning private), who is this end's actor too.
+ */
+interface Told {
+  readonly told: Repo.Actor | null;
+}
+
 /** A timeline event and its Repo event, for an issue or a pull request's issue part. */
 function happened(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | null,
+  acting: Issues.Acting | Told | null,
   row: IssuesSql.IssueRow,
   data: Issues.EventData,
   type: Events.Type,
@@ -229,13 +238,23 @@ function happened(
   /** What the feed's event says beside the timeline's. */
   more: { readonly [key: string]: Events.Json } = {},
 ): void {
-  IssuesSql.insertEvent(
-    access.context.sql,
-    row.number,
-    acting?.actor ?? null,
-    data,
-    now,
-  );
+  const actor =
+    acting === null ? null : "told" in acting ? acting.told : acting.actor;
+  IssuesSql.insertEvent(access.context.sql, row.number, actor, data, now);
+  const subject =
+    row.isPull !== 0
+      ? { kind: "pull" as const, id: String(row.number) }
+      : issueSubject(row.number);
+  if (acting !== null && "told" in acting) {
+    // Done at the other end, on that end's credential: here it's nobody's act.
+    RecordEvent.event(
+      access.context,
+      { type, actor, subject, payload: { ...data, ...more } },
+      now,
+      { act: Acts.NOBODY },
+    );
+    return;
+  }
   emit(
     access,
     acting,
@@ -611,7 +630,7 @@ interface IssueOpen {
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
 
-/** What any new issue needs, in a file or here: issues turned on, a title, and text within bounds. */
+/** What any new issue needs: issues turned on, a title, and text within bounds. */
 function checkOpen(
   context: Repo.Context,
   create: Issues.Create,
@@ -637,7 +656,7 @@ function openIssue(
   const { create } = open;
   const { title, body } = checkOpen(context, create);
   return context.storage.transactionSync(() => {
-    const number = IssuesSql.allocateNumber(context.sql, "issue", null, now);
+    const number = IssuesSql.allocateNumber(context.sql, "issue", now);
     IssuesSql.insert(context.sql, {
       repoId: context.entity.repoId,
       number,
@@ -797,8 +816,8 @@ function promoteItem(
 /**
  * Reopening a pull request, by any route (PATCH /issues/:n or /pulls/:n): never a merged one, nor
  * one whose commits a removal let go of (packs/removal-ops.ts: it keeps none of them, so open it
- * would show what isn't there), and not past MAX_TRACKING open pulls on its head branch (a push
- * moves each, all in that push).
+ * would show what isn't there), nor one whose base branch is gone, and not past MAX_TRACKING open
+ * pulls on its head branch (a push moves each, all in that push).
  */
 function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   const { sql } = access.context;
@@ -809,6 +828,11 @@ function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   if (PullsSql.isLetGo(sql, row.number))
     invalid(
       "this pull request's commits were removed for good: it cannot be reopened",
+    );
+  if (RefsSql.select(sql, "refs/heads/" + pull.baseRef) === undefined)
+    invalid(
+      pull.baseRef +
+        " was deleted: push it again before reopening this pull request",
     );
   // A proposal heads no branch, so no push moves it with others.
   if (pull.topic !== null) return;
@@ -2342,6 +2366,7 @@ function readLists(
 }
 
 export type {
+  Told,
   SweepStep,
   IssueOpen as Open,
   IssueEdit as Edit,

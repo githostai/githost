@@ -1,4 +1,4 @@
-// Deleted repositories (the deleted-repository window, program notebook undo.md): an owner's
+// Deleted repositories (the deleted-repository window): an owner's
 // repositories deleted within the window and not yet purged, newest deletion first, to restore or to
 // delete for good. GitHub lists these only on its settings page; api serves the list as
 // `GET /user/deleted-repos` (the caller's own) and `GET /orgs/:org/deleted-repos` (an org's, for its

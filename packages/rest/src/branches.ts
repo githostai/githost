@@ -198,8 +198,12 @@ function ruleObjects(r: Protection.Rule): Record<string, unknown>[] {
   return out;
 }
 
+/** How many rules a ruleset holds (GraphQL's `rules.totalCount`). */
+export const ruleCount = (v: Protection.Val): number =>
+  ruleObjects(v.rule).length;
+
 /** A pattern as a ruleset's name: a branch pattern without refs/heads/. */
-const patternName = (p: string): string =>
+export const patternName = (p: string): string =>
   p.startsWith(HEADS) ? p.slice(HEADS.length) : p;
 
 const iso = (ms: number | null): string | null =>

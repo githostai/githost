@@ -50,6 +50,7 @@ import { startSystem } from "./system.ts";
 import { systemHelpers } from "./on-system.ts";
 import { unthrottle } from "./unthrottle.ts";
 import { addressOf } from "./addresses.ts";
+import { holdSuiteRows } from "../system/rows.ts";
 
 // The API shapes this file reads (only the fields it reads), named where `ok<…>` / `call<…>` take them.
 interface SearchRepo {
@@ -242,6 +243,7 @@ const PARTS = [
   "hooks",
   "fetch",
   "own-hosts",
+  "repo-hooks",
 ];
 // No part reads what an earlier one left: v3 makes its own repository's events.
 // search needs accounts no more: its old checks read accounts' 60 repositories (rita past search's
@@ -452,6 +454,8 @@ async function main() {
       // The inbox settles at a tenth of production's waits (repo's NOTIFY_SETTLE): what waits on a
       // settle (watches, mcp, retire) waits seconds, not minutes. The settle part serves its own.
       GITHOST_NOTIFY_SETTLE: process.env.GITHOST_NOTIFY_SETTLE ?? "0.1",
+      // Each use's rows counted, for the run's last check: every use held to its ceiling.
+      GITHOST_COUNT_SUBREQUESTS: "1",
     },
   });
   const server = system;
@@ -736,12 +740,13 @@ async function main() {
       },
     );
     await check(
-      "author cannot approve; reader cannot; scoped writer cannot judge main",
+      "author cannot approve; a reader's approval is kept but doesn't count; scoped writer cannot judge main",
       async () => {
-        // GitHub's answers: the author's own review is unprocessable (422); the others aren't permitted.
+        // GitHub's answers: the author's own review is unprocessable (422); a reader's is taken; a
+        // writer limited to other branches isn't permitted.
         for (const [a, want] of [
           [alice, 422],
-          [rita, 403],
+          [rita, 200],
           [bob, 403],
         ] as const) {
           const r = await call("POST", `${V}/pulls/${rid}/reviews`, {
@@ -757,12 +762,18 @@ async function main() {
         eq(rc.status, 403, "scoped writer requests changes");
         eq(
           (
-            await ok<Review[]>("GET", `${V}/pulls/${rid}/reviews`, {
-              auth: bearer(rita),
-            })
-          ).length,
-          0,
-          "no review recorded",
+            await ok<{ state: string; user: { login: string } }[]>(
+              "GET",
+              `${V}/pulls/${rid}/reviews`,
+              { auth: bearer(rita) },
+            )
+          ).map((r) => [r.user.login, r.state]),
+          [[rita.name, "APPROVED"]],
+          "only the reader's review recorded",
+        );
+        expect(
+          (await pullOf(rid)).review_state !== "approved",
+          "the reader's approval doesn't approve it",
         );
       },
     );
@@ -2619,8 +2630,8 @@ async function main() {
         // Every view still answers with 60 repositories, for a reader and an administrator.
         for (const path of views()) await view(path, bearer(rita));
         for (const path of views()) await view(path, bearer(hana));
-        // The cross-repository pull request index (/api/pulls) is gone on purpose (api-suites.md,
-        // "Gone on purpose"); the web's /pulls page, checked below, is where it moved.
+        // The cross-repository pull request index (/api/pulls) is gone on purpose; the web's /pulls
+        // page, checked below, is where it moved.
         const capped = await call<unknown[]>(
           "GET",
           "/api/v3/user/repos?per_page=10",
@@ -2663,14 +2674,7 @@ async function main() {
             `outsider sees ${repo}, which must be public`,
           );
         // The web's pages, signed in: each within the web's own budget.
-        for (const path of [
-          "/",
-          "/reviews",
-          "/pulls",
-          "/repos",
-          "/activity",
-          "/agents",
-        ]) {
+        for (const path of ["/", "/pulls", "/repos", "/activity", "/agents"]) {
           const r = await ui(path);
           expect(r.status === 200, `UI ${path} → ${r.status}`);
           const n = r.headers.get("x-githost-web-subrequests");
@@ -2765,6 +2769,8 @@ async function main() {
   // The conversation: @org/team mentions and GitHub-shaped comment webhooks (tests/api/conversation.ts).
   if (part("conversation"))
     await (await import("./conversation.ts")).run(helpers);
+  // A repository's own webhooks: labels, milestones, branch rules and collaborators (tests/api/repo-hooks.ts).
+  if (part("repo-hooks")) await (await import("./repo-hooks.ts")).run(helpers);
   // Retiring an agent: the four-level tree hands a worker's open work to its project lead (tests/api/retire.ts).
   if (part("retire")) await (await import("./retire.ts")).run(helpers);
   // An agent's goal: set, claimed, called and overruled (tests/api/goal.ts).
@@ -2805,7 +2811,7 @@ async function main() {
     // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
     // orphan sweep ran on the old gateway's own hosts (forks-gc, repack-cap, reclaim, orphans), with
     // its demo clock and R2 listing. They're retired: repo's and engine's tests and tests/system
-    // cover each (projects/platform/notebooks/api-suites.md, sys-battery's rows; E-30, E-68).
+    // cover each (E-30, E-68).
   } // part "forks"
 
   // ---- part "fetch": filters, deepen-not and the Worker's incremental fetches, with real git
@@ -3079,7 +3085,7 @@ async function main() {
 
   // ---- part "search" ----
   // On serve:system: the shared repositories are acceptance/<name>, named so in every repo:. The old
-  // gateway's x-githost-subrequests header is gone (its instrumentation, notebooks/api-suites.md): each
+  // gateway's x-githost-subrequests header is gone (its instrumentation): each
   // search route declares its subrequests in apps/api/src/routes.ts and the runtime holds the Worker
   // to limits.subrequests (tests/parity G-git-5), so no check here reads a count off a response.
   if (part("search")) {
@@ -3820,13 +3826,14 @@ async function main() {
           [pr.number],
           "no:label",
         );
-        // The old in:title (a comment's word isn't a title's) is refused here by name: issue search
-        // applies no in: qualifier, and says so rather than answer more than was asked
-        // (packages/rest/src/search.ts applied).
+        // in:title matches titles alone: a comment's word isn't a title's. in:body isn't served,
+        // and is refused by name rather than answer more than was asked (packages/rest/src/search.ts).
         const inTitle = await isearch(`zc${R} in:title repo:${IF}`, alice);
+        eq([inTitle.status, inTitle.json.total_count], [200, 0], "in:title");
+        const inBody = await isearch(`zc${R} in:body repo:${IF}`, alice);
         expect(
-          inTitle.status === 422 && /in:title/.test(inTitle.text),
-          `in:title: ${inTitle.status} ${inTitle.text.slice(0, 200)}`,
+          inBody.status === 422 && /in:body/.test(inBody.text),
+          `in:body: ${inBody.status} ${inBody.text.slice(0, 200)}`,
         );
         eq(
           (await isearch(`${iw} is:sometimes repo:${IF}`, alice)).status,
@@ -4201,6 +4208,23 @@ async function main() {
   } // part "search"
   part(null);
 
+  // Every Durable Object storage use this run made, against its route's, message's or object's rows
+  // ceiling (tests/system/rows.ts holdSuiteRows): the API reaches routes the rows round doesn't. Those
+  // over are printed and don't fail the run: which uses go over varies with what the parts happen to
+  // make (three runs of the same code each found new ones), so failing would make this suite flaky.
+  // Failing only when the rows can't be read keeps an unmeasured run from looking like a clean one.
+  await check(
+    "rows: every use this run made is measured against its ceiling",
+    async () => {
+      const over = await holdSuiteRows(`http://127.0.0.1:${String(PORT)}`);
+      console.log(
+        over.length === 0
+          ? "INFO rows: every use within its ceiling or its rows-over.json figure"
+          : `INFO rows: ${String(over.length)} over their ceilings, to fix or list in tests/system/rows-over.json:\n${over.join("\n")}`,
+      );
+    },
+  );
+
   await check(
     "serve:system: stopping it leaves no state directory behind (nothing writes there after it's removed)",
     async () => {
@@ -4221,10 +4245,10 @@ async function main() {
   );
   // Retired: the three audits that ran here (the Durable Object audit from GITHOST_AUDIT's lines in
   // serve's log, collab's per-route audit, and budget's every-route audit) read the old gateway's
-  // instrumentation, which serve:system doesn't have by design (api-suites.md, "Moving tests/api
-  // onto serve:system"). The system bounds subrequests where they're made, before a request runs:
-  // each Worker's route table declares its count and limits.subrequests holds the runtime to it
-  // (tests/parity G-5 [G-git-5] for git, A-587 for the Repo Durable Object, A-588 for GraphQL).
+  // instrumentation, which serve:system doesn't have by design. The system bounds subrequests where
+  // they're made, before a request runs: each Worker's route table declares its count and
+  // limits.subrequests holds the runtime to it (tests/parity G-5 [G-git-5] for git, A-587 for the
+  // Repo Durable Object, A-588 for GraphQL).
   rmSync(tmp, { recursive: true, force: true });
   for (const [what, xs] of Object.entries(lags)) {
     xs.sort((a, b) => a - b);
@@ -4964,7 +4988,7 @@ async function codeReads({
       await proxied.arrayBuffer();
       // A page: the site-wide policy (Astro's, with its script hashes), and no framing. The old
       // gateway said that with frame-ancestors 'none'; web says it with X-Frame-Options: DENY on
-      // every page, as strong (tests/parity A-619).
+      // every page it renders, as strong (tests/parity A-619).
       const home = await fetch(`${BASE}/`, { headers: { cookie: "" } });
       const meta =
         /<meta http-equiv="content-security-policy" content="([^"]*)"/.exec(
@@ -4972,6 +4996,20 @@ async function codeReads({
         );
       const policy = `${home.headers.get("content-security-policy") ?? ""}; ${meta?.[1] ?? ""}`;
       eq(home.headers.get("x-frame-options"), "DENY", "a page can't be framed");
+      // A prerendered page never reaches the middleware: apps/web/public/_headers says it there.
+      for (const path of ["/docs", "/docs/api/auth", "/changelog"]) {
+        const page = await fetch(`${BASE}${path}`, { headers: { cookie: "" } });
+        await page.arrayBuffer();
+        eq(
+          [
+            page.status,
+            page.headers.get("x-frame-options"),
+            page.headers.get("content-security-policy"),
+          ],
+          [200, "DENY", "frame-ancestors 'none'"],
+          `${path} can't be framed`,
+        );
+      }
       expect(
         [
           "object-src 'none'",

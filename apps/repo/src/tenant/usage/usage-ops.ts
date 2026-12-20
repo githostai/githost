@@ -2,7 +2,7 @@
 // re-keyed by ids). Every function is synchronous SQL with no await, so each call is atomic in the
 // object: two pushes reserving at once are handled one after the other, never interleaved.
 //
-// What a plan limits (program design/tenant.md, "What usage carries"):
+// What a plan limits:
 // - storage: everything kept for the payer's repositories, as Repo settles it, plus what's reserved.
 //   Refusing starts at the limit times the grace factor.
 // - repositories: counted at create (a reservation with `repo` set), exact, with no grace.
@@ -86,6 +86,8 @@ interface StorageCrossing {
 /** What a CI charge did: the seconds applied (0 for a repeat), and the notice to send, if any. */
 interface CiChargeResult {
   readonly applied: number;
+  /** Whether its key was new. */
+  readonly fresh: boolean;
   readonly notice: CiNotice | null;
 }
 
@@ -297,12 +299,12 @@ function checkReserve(body: Usage.ReserveBody): void {
 /**
  * Hold room for a push or an upload of `bytes` (and a repository's slot, with `repo`), or refuse
  * it: 403 `over-limit` with the readable text, naming the largest of `largest` (the payer's
- * repositories, from the directory and `largestRepos`).
+ * repositories, from the directory and `largestRepos`), read only for a refusal.
  */
 function reserve(
   sql: SqlStorage,
   body: Usage.ReserveBody,
-  largest: readonly LargestRepo[],
+  largest: () => readonly LargestRepo[],
   now: number,
 ): Usage.ReserveAnswer {
   checkReserve(body);
@@ -369,7 +371,7 @@ function reserve(
             "%), past " +
             formatBytes(at) +
             ", so pushes and uploads are refused. To push again, " +
-            freeSpace(largest) +
+            freeSpace(largest()) +
             ". Nothing stored has been removed; clones, fetches and the API keep working.",
           numbers,
         );
@@ -391,7 +393,7 @@ function reserve(
             " plan (" +
             formatBytes(limits.storageBytes) +
             ") refuses new storage. To store it, " +
-            freeSpace(largest) +
+            freeSpace(largest()) +
             ". Nothing of it was kept.",
           numbers,
         );
@@ -639,26 +641,37 @@ function ciCharge(
     throw contract("seconds must be a non-negative number");
   const seconds = Math.ceil(body.seconds);
   let applied = 0;
-  if (UsageSql.insertCharge(sql, body.chargeKey, body.period, seconds, now)) {
+  const first = UsageSql.insertCharge(
+    sql,
+    body.chargeKey,
+    body.period,
+    seconds,
+    now,
+  );
+  if (first) {
     if (seconds > 0) UsageSql.addCiSeconds(sql, body.period, seconds);
     applied = seconds;
   }
   UsageSql.pruneCharges(sql, now - KEEP_MS, PRUNE_PAGE);
   const limits = limitsOf(sql);
-  if (limits.unlimited) return { applied, notice: null };
+  if (limits.unlimited) return { applied, fresh: first, notice: null };
   const period = periodOf(now);
   const level = levelOf(
     UsageSql.selectPeriod(sql, period).ciSeconds,
     limits.ciSeconds,
   );
-  if (level === 0) return { applied, notice: null };
+  if (level === 0) return { applied, fresh: first, notice: null };
   // Both levels are recorded; only the highest new one is sent.
   const levels: readonly (80 | 100)[] = [80, 100];
   const fresh = levels.filter(
     (l) => l <= level && UsageSql.insertNotice(sql, period, l, now),
   );
   const top = fresh[fresh.length - 1];
-  return { applied, notice: top === undefined ? null : { period, level: top } };
+  return {
+    applied,
+    fresh: first,
+    notice: top === undefined ? null : { period, level: top },
+  };
 }
 
 // ---- engine ----

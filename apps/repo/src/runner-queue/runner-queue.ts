@@ -1,4 +1,4 @@
-// The RunnerQueue Domain's contract (program design/runner-queue.md, ../runner-queue-domain.md):
+// The RunnerQueue Domain's contract:
 // one per registered runner, holding the runner row, its jobs and their leases, its view of the
 // sessions on it, the folders it last reported, and the outbox of session moves for Account.
 //
@@ -21,7 +21,7 @@ interface RunnerQueueRef {
 
 /**
  * What a runner is: a computer somebody registered (`local`), or a container githost starts for one
- * agent when a job waits (`container`; program projects/runner/notebooks/hosted.md).
+ * agent when a job waits (`container`; the wiki's What-we-learned-about-Cloudflare-Containers).
  */
 const RUNNER_KINDS = ["local", "container"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
@@ -100,16 +100,11 @@ const JOB_KINDS = [
 ] as const;
 type JobKind = (typeof JOB_KINDS)[number];
 
-/** A goal: an issue (a number in a repository), an issue file (a path in one), or words alone; either of the first two may carry words too. */
+/** A goal: an issue (a number in a repository), which may carry words too, or words alone. */
 type Goal =
   | {
       readonly repo: string;
       readonly number: number;
-      readonly text?: string | undefined;
-    }
-  | {
-      readonly repo: string;
-      readonly path: string;
       readonly text?: string | undefined;
     }
   | { readonly text: string };
@@ -128,6 +123,8 @@ interface JobAgent {
   /** The model its session runs on and its effort, in its harness's own words. Absent: the runner's own setting. */
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
+  readonly small_model?: string | undefined;
 }
 
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
@@ -442,6 +439,8 @@ interface ViewAnswer {
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */
   readonly openJobs: number;
+  /** A container's: when its owner's cloud machines reach the month's limit, ms, past or to come. */
+  readonly limitedAt: number | null;
   /** Done jobs at or before this (ms) may be gone. */
   readonly jobsPrunedBefore: number | null;
   /** When the runner last asked for work (ms); null if it never has. */

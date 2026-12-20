@@ -719,7 +719,7 @@ function nowOut(n: TenantClient.Status.AgentNow | null) {
 }
 
 /**
- * A goal key's repository, lower-cased: `owner/name` of `owner/name#12` or `owner/name:path`; ""
+ * A goal key's repository, lower-cased: `owner/name` of `owner/name#12`; ""
  * for a goal in words (`"…"`, Session.goalKey), which names none.
  */
 function goalRepo(goal: string): string {
@@ -1925,7 +1925,7 @@ const budget: Tool = {
   name: "budget",
   title: "A budget and its ledger",
   description:
-    "An agent's budget (yours, or a report's): what it may spend in US dollars at list prices, what it and the agents without a budget of their own below it have spent, what it handed down to agents with one, and what's left (`headroom_usd`); with its ledger, newest first. A `spend` is what an agent spent in one session on one day, with its tokens: `with` names it when it's another agent spending from this budget. A `set` says what it moved the budget from (`from_usd`); `returned` is what came back from an agent this one gave it to, with what that one spent (`spent_usd`). `budget_usd` is null for an agent with no budget of its own: it spends from `spends_from`'s.",
+    "An agent's budget (yours, or a report's): what it may spend in US dollars at list prices, what it and the agents without a budget of their own below it have spent, what it handed down to agents with one, and what's left (`headroom_usd`); with its ledger, newest first. A `spend` is what an agent spent in one session on one day, with its tokens: `with` names it when it's another agent spending from this budget. A `set` says what it moved the budget from (`from_usd`); a `removed` took it away, and its amount is what was left; `returned` is what came back from an agent this one gave it to, with what that one spent (`spent_usd`). `budget_usd` is null for an agent with no budget of its own: it spends from `spends_from`'s.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2053,14 +2053,15 @@ const setBudget: Tool = {
   name: "set_budget",
   title: "Set an agent's budget",
   description:
-    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget; with agents: write on an organization, it lowers one it funded by its own part alone.",
+    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget; with agents: write on an organization, it lowers one it funded by its own part alone. `budget_usd` null takes its budget away: what's left goes back the same way, and it spends from its maker's budget, or with no limit when a person made it. An agent takes away only a budget that came from money it could lower, never one a person gave.",
   inputSchema: object(
     {
       agent: AGENT,
       budget_usd: {
-        type: "number",
+        type: ["number", "null"],
         minimum: 0,
-        description: "US dollars it may spend in all.",
+        description:
+          "US dollars it may spend in all; null takes its budget away.",
       },
       was_usd: {
         type: ["number", "null"],
@@ -2079,8 +2080,13 @@ const setBudget: Tool = {
   async handler(a, ctx) {
     const usd = a.budget_usd;
     const wasUsd = a.was_usd;
-    if (typeof usd !== "number" || !Number.isFinite(usd) || usd < 0)
-      return badArguments("budget_usd is a number, 0 or more");
+    if (
+      usd !== null &&
+      (typeof usd !== "number" || !Number.isFinite(usd) || usd < 0)
+    )
+      return badArguments(
+        "budget_usd is a number, 0 or more, or null to take its budget away",
+      );
     if (
       wasUsd !== null &&
       (typeof wasUsd !== "number" || !Number.isFinite(wasUsd) || wasUsd < 0)
@@ -2088,12 +2094,17 @@ const setBudget: Tool = {
       return badArguments(
         "was_usd is its budget_usd as you last read it, or null when it had none",
       );
-    const amount = micro(usd);
+    const amount = usd === null ? null : micro(usd);
     const was = wasUsd === null ? null : micro(wasUsd);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     // An agent raising one it made hands the difference down out of its own budget.
-    if (ctx.principal.kind === "agent" && was !== null && amount > was) {
+    if (
+      ctx.principal.kind === "agent" &&
+      was !== null &&
+      amount !== null &&
+      amount > was
+    ) {
       const funded = await ctx.call("auth", (token) =>
         BudgetClient.fundBy(
           at(ctx, token),
@@ -2121,14 +2132,15 @@ const setBudget: Tool = {
       ),
     );
     const view = budgetView(answer.state);
-    const now = (answer.state.budget ?? 0) / 1e6;
+    const { budget: stands } = answer.state;
+    const now = (stands ?? 0) / 1e6;
     if (!answer.set)
       return toolResult(
         true,
         { agent: report.login, set: false, ...view },
         report.login +
-          "'s budget changed since you read it, so nothing was set. It's " +
-          asSet(now) +
+          "'s budget changed since you read it, so nothing was set. " +
+          (stands === null ? "It has none" : "It's " + asSet(now)) +
           " now: set it again from that.",
       );
     const headroom = view.headroom_usd;
@@ -2142,10 +2154,10 @@ const setBudget: Tool = {
         back_usd: answer.back / 1e6,
         resumed: answer.resumed,
       },
-      "Set " +
-        report.login +
-        "'s budget to " +
-        asSet(now) +
+      (amount === null
+        ? report.login +
+          " has no budget of its own now: it spends from its maker's, or with no limit if a person made it"
+        : "Set " + report.login + "'s budget to " + asSet(now)) +
         (answer.floor
           ? ", what it had already spent and handed on, so it stops until it's raised"
           : typeof headroom === "number"
@@ -2154,7 +2166,10 @@ const setBudget: Tool = {
         (answer.back > 0
           ? "; " +
             asSet(answer.back / 1e6) +
-            " goes back to the agent that made it"
+            " goes back to " +
+            (amount === null
+              ? "the agents that gave it"
+              : "the agent that made it")
           : "") +
         (answer.resumed ? "; it goes on." : "."),
     );

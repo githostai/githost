@@ -18,7 +18,7 @@ interface RepoEnv {
   readonly TenantDomain: DurableObjectNamespace;
   readonly InboxDomain: DurableObjectNamespace;
   readonly RunnerQueueDomain: DurableObjectNamespace;
-  /** A fork network's ledger (forks.md): repo's alone, bound by no other Worker. */
+  /** A fork network's ledger: repo's alone, bound by no other Worker. */
   readonly NetworkDomain: DurableObjectNamespace;
   /** A repository's keys, and who may use them (src/keys). */
   readonly KeysDomain: DurableObjectNamespace;
@@ -41,7 +41,7 @@ interface RepoEnv {
   /** KV: rendered Markdown, keyed by source hash, renderer version and context. */
   readonly rendered: KVNamespace;
   /**
-   * KV: the read caches the Repo DO keeps (system-design.md, "Read caches kept by the owning DO"):
+   * KV: the read caches the Repo DO keeps:
    * content-addressed code reads (code-cache.ts) under `code/`.
    */
   readonly reads: KVNamespace;
@@ -49,7 +49,7 @@ interface RepoEnv {
   readonly HookDeliveriesQueue: Queue;
   /** RunnerQueue's session moves, consumed in auth (Account applies each past its last seq). */
   readonly SessionMovedQueue: Queue;
-  /** The Inbox's wakes and "took"s, consumed in auth (design/inbox.md). */
+  /** The Inbox's wakes and "took"s, consumed in auth. */
   readonly WakeQueue: Queue;
   /** A hook's `$.start`, consumed in auth, which checks it at the agent and answers here. */
   readonly ModStartQueue: Queue;
@@ -67,7 +67,7 @@ interface RepoEnv {
   /** The commit a deploy uploaded from, as a plain variable a secret's change keeps when the version loses its tag (lib's code-version.ts). */
   readonly GITHOST_COMMIT?: string | undefined;
 
-  /** repo's own Ed25519 ring (secrets.md): service claims, grants, job tokens. */
+  /** repo's own Ed25519 ring: service claims, grants, job tokens. */
   readonly SERVICE_KEYS: string;
   /** Seals CI secrets and webhook secrets at rest, with rotation slots. */
   readonly DATA_KEYS: string;
@@ -93,6 +93,13 @@ interface RepoEnv {
    * set on a deploy: serve passes GITHOST_NOTIFY_SETTLE, for suites that wait on what settles.
    */
   readonly NOTIFY_SETTLE?: string | undefined;
+  /**
+   * The operator's hourly rate for each size of cloud machine, JSON in dollars:
+   * `{"standard-1": 0.1, …}`. What agents' and codespaces' machines cost is counted at these, against
+   * the month's limit an administrator sets for an account (tenant/machine-time). "" is
+   * the default rates.
+   */
+  readonly MACHINE_RATES?: string | undefined;
   /**
    * How many readers build fetches (git/readers.ts): `reader-0` … `reader-<N-1>`. "" or "0": none,
    * and every fetch that needs a build goes to the repository's own EngineDomain, as before.

@@ -4,89 +4,14 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
-import approvers0001 from "../../migrations/approvers/0001-approvers.sql";
-import cancelWhy0001 from "../../migrations/cancel-why/0001-cancel-why.sql";
-import migration0001 from "../../migrations/ci/0001-checks.sql";
-import migration0002 from "../../migrations/ci/0002-runs.sql";
-import migration0003 from "../../migrations/ci/0003-dispatches.sql";
-import migration0004 from "../../migrations/ci/0004-registrations.sql";
-import migration0005 from "../../migrations/ci/0005-job-perms.sql";
-import migration0006 from "../../migrations/ci/0006-reruns.sql";
-import migration0007 from "../../migrations/ci/0007-logs.sql";
-import migration0008 from "../../migrations/ci/0008-run-counts.sql";
-import migration0009 from "../../migrations/ci/0009-logs-zip.sql";
-import migration0010 from "../../migrations/ci/0010-dispatch-attempts.sql";
-import migration0011 from "../../migrations/ci/0011-log-retention.sql";
-import migration0012 from "../../migrations/ci/0012-annotations.sql";
-import migration0013 from "../../migrations/ci/0013-log-parts.sql";
-import migration0014 from "../../migrations/ci/0014-concurrency.sql";
-import migration0015 from "../../migrations/ci/0015-secrets.sql";
-import migration0016 from "../../migrations/ci/0016-caches.sql";
-import migration0017 from "../../migrations/ci/0017-artifacts.sql";
-import migration0018 from "../../migrations/ci/0018-placeholders.sql";
-import migration0019 from "../../migrations/ci/0019-dispatch-watch.sql";
-import migration0020 from "../../migrations/ci/0020-group-dispatches.sql";
-import migration0021 from "../../migrations/ci/0021-dispatch-commit.sql";
-import migration0022 from "../../migrations/ci/0022-job-rates.sql";
-import migration0023 from "../../migrations/ci/0023-default-events.sql";
-import migration0024 from "../../migrations/ci/0024-workflow-asks.sql";
-import migration0025 from "../../migrations/ci/0025-annotations-gone.sql";
-import migration0026 from "../../migrations/ci/0026-jobs-apart.sql";
-import migration0027 from "../../migrations/ci/0027-pull-target.sql";
-import migration0028 from "../../migrations/ci/0028-carried-logs.sql";
-import migration0029 from "../../migrations/ci/0029-job-size.sql";
-import jobCause0001 from "../../migrations/job-cause/0001-job-cause.sql";
-import reporterLogin0001 from "../../migrations/reporter-login/0001-reporter-login.sql";
+import migration0029 from "../../migrations/ci/0029-tables.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
 
 const ciMigrations: readonly Migration[] = [
-  { aspect: "ci", version: 1, name: "checks", sql: migration0001 },
-  { aspect: "ci", version: 2, name: "runs", sql: migration0002 },
-  { aspect: "ci", version: 3, name: "dispatches", sql: migration0003 },
-  { aspect: "ci", version: 4, name: "registrations", sql: migration0004 },
-  { aspect: "ci", version: 5, name: "job-perms", sql: migration0005 },
-  { aspect: "ci", version: 6, name: "reruns", sql: migration0006 },
-  { aspect: "ci", version: 7, name: "logs", sql: migration0007 },
-  { aspect: "ci", version: 8, name: "run-counts", sql: migration0008 },
-  { aspect: "ci", version: 9, name: "logs-zip", sql: migration0009 },
-  {
-    aspect: "ci",
-    version: 10,
-    name: "dispatch-attempts",
-    sql: migration0010,
-  },
-  { aspect: "ci", version: 11, name: "log-retention", sql: migration0011 },
-  { aspect: "ci", version: 12, name: "annotations", sql: migration0012 },
-  { aspect: "ci", version: 13, name: "log-parts", sql: migration0013 },
-  { aspect: "ci", version: 14, name: "concurrency", sql: migration0014 },
-  { aspect: "ci", version: 15, name: "secrets", sql: migration0015 },
-  { aspect: "ci", version: 16, name: "caches", sql: migration0016 },
-  { aspect: "ci", version: 17, name: "artifacts", sql: migration0017 },
-  { aspect: "ci", version: 18, name: "placeholders", sql: migration0018 },
-  { aspect: "ci", version: 19, name: "dispatch-watch", sql: migration0019 },
-  { aspect: "ci", version: 20, name: "group-dispatches", sql: migration0020 },
-  { aspect: "ci", version: 21, name: "dispatch-commit", sql: migration0021 },
-  { aspect: "ci", version: 22, name: "job-rates", sql: migration0022 },
-  { aspect: "ci", version: 23, name: "default-events", sql: migration0023 },
-  { aspect: "ci", version: 24, name: "workflow-asks", sql: migration0024 },
-  { aspect: "ci", version: 25, name: "annotations-gone", sql: migration0025 },
-  { aspect: "ci", version: 26, name: "jobs-apart", sql: migration0026 },
-  { aspect: "ci", version: 27, name: "pull-target", sql: migration0027 },
-  { aspect: "ci", version: 28, name: "carried-logs", sql: migration0028 },
-  { aspect: "ci", version: 29, name: "job-size", sql: migration0029 },
-  // Columns of the tables above: each an aspect of its own, after the table it adds to.
-  { aspect: "cancel-why", version: 1, name: "cancel-why", sql: cancelWhy0001 },
-  {
-    aspect: "reporter-login",
-    version: 1,
-    name: "reporter-login",
-    sql: reporterLogin0001,
-  },
-  { aspect: "job-cause", version: 1, name: "job-cause", sql: jobCause0001 },
-  { aspect: "approvers", version: 1, name: "approvers", sql: approvers0001 },
+  { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -103,8 +28,12 @@ const PASSING: readonly (Ci.Conclusion | null)[] = [
   "skipped",
 ];
 
+/**
+ * A run waiting for approval (a fork's: its stand-in check, completed and action_required) hasn't
+ * run, so it's pending, never failing: nothing failed for anyone to look for.
+ */
 function checkRank(status: Ci.Status, conclusion: Ci.Conclusion | null): Rank {
-  if (status !== "completed") return 1;
+  if (status !== "completed" || conclusion === "action_required") return 1;
   return PASSING.includes(conclusion) ? 2 : 0;
 }
 
@@ -181,9 +110,11 @@ const CHECK_COLUMNS =
  * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and while
  * it's queued its plan, for what it waits for.
  */
+const CHECK_PLAN_JOIN =
+  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id AND c.status = 'queued'";
 const CHECK_RUN_JOIN =
   " LEFT JOIN ci_runs r ON r.run_id = c.run_id LEFT JOIN ci_workflows w ON w.workflow_id = r.workflow_id" +
-  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id AND c.status = 'queued'";
+  CHECK_PLAN_JOIN;
 
 const strings = (json: string | null): string[] => {
   const v: unknown = json === null ? [] : JSON.parse(json);
@@ -1723,23 +1654,29 @@ function countSuiteChecks(sql: SqlStorage, suiteId: number): number {
 }
 
 /**
- * What counts at each commit, built again from the check runs and statuses a restore brought: an
- * export leaves ci_check_latest and ci_status_latest out as derived. Into empty tables.
+ * What counts at each commit (ci_check_latest), built again from the check runs a restore brought, a
+ * page past check `after` at a time: an export leaves it out as derived. Each keeps its newest, so
+ * the pages' order doesn't matter. How many it took, and the last id.
  */
-function rebuildLatest(sql: SqlStorage): void {
-  // MAX's row gives the other columns, which SQLite promises for a lone MAX.
-  for (const c of sql
+function keepChecksLatestFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): Page {
+  const page = sql
     .exec<{
+      checkId: number;
       head: string;
       name: string;
-      checkId: number;
       status: Ci.Status;
       conclusion: Ci.Conclusion | null;
     }>(
-      "SELECT head_oid AS head, name, MAX(check_id) AS checkId, status, conclusion FROM ci_checks GROUP BY head_oid, name",
+      "SELECT check_id AS checkId, head_oid AS head, name, status, conclusion FROM ci_checks WHERE check_id > ? ORDER BY check_id LIMIT ?",
+      after,
+      limit,
     )
-    // Read whole first: a cursor isn't written under.
-    .toArray())
+    .toArray();
+  for (const c of page)
     keepCheckLatest(
       sql,
       c.head,
@@ -1747,21 +1684,47 @@ function rebuildLatest(sql: SqlStorage): void {
       c.checkId,
       checkRank(c.status, c.conclusion),
     );
-  for (const s of sql
+  return { taken: page.length, last: page.at(-1)?.checkId };
+}
+
+/** ci_status_latest, as keepChecksLatestFrom: a page of the statuses past `after`. */
+function keepStatusesLatestFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): Page {
+  const page = sql
     .exec<{
+      statusId: number;
       oid: string;
       context: string;
-      statusId: number;
       state: Ci.StatusState;
     }>(
-      "SELECT oid, context, MAX(status_id) AS statusId, state FROM ci_statuses GROUP BY oid, context",
+      "SELECT status_id AS statusId, oid, context, state FROM ci_statuses WHERE status_id > ? ORDER BY status_id LIMIT ?",
+      after,
+      limit,
     )
-    .toArray())
-    keepStatusLatest(sql, s.oid, s.context, s.statusId, statusRank(s.state));
+    .toArray();
+  for (const st of page)
+    keepStatusLatest(
+      sql,
+      st.oid,
+      st.context,
+      st.statusId,
+      statusRank(st.state),
+    );
+  return { taken: page.length, last: page.at(-1)?.statusId };
+}
+
+/** A page a restore's rebuild took: how many rows, and the last one's key, past which the next goes on. */
+interface Page {
+  readonly taken: number;
+  readonly last: number | undefined;
 }
 
 export {
-  rebuildLatest,
+  keepChecksLatestFrom,
+  keepStatusesLatestFrom,
   countSuiteChecks,
   failingLink,
   failingReports,
@@ -1782,6 +1745,7 @@ export {
   selectPullTargetAllowed,
   setPullTargetAllowed,
   CHECK_COLUMNS,
+  CHECK_PLAN_JOIN,
   CHECK_RUN_JOIN,
   fromCheckRow,
   ciMigrations as migrations,

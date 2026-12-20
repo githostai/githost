@@ -37,7 +37,7 @@ import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
-import { commitPath, issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../../lib/format";
+import { issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
@@ -214,7 +214,7 @@ const open = issue.state === "open";
             </NextBand>
           ) : moving[0] ? (
             <NextBand tone="progress" icon="git-pull-request">
-              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number} by {alsoMoving.by}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
+              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number}{alsoMoving.by !== null && ` by ${alsoMoving.by.login}`}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
             </NextBand>
           ) : null)}
           <div class="btn-group item-head-acts">
@@ -231,7 +231,7 @@ const open = issue.state === "open";
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} imported={issue.imported_from === undefined ? undefined : { from: issue.imported_from, commits: commitPath(name, "") }} />
+          <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
@@ -239,7 +239,7 @@ const open = issue.state === "open";
               <li class="tl-c" {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                 actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
-                deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} imported={it.c.imported_from === undefined ? undefined : { from: it.c.imported_from, commits: commitPath(name, "") }} /></li>
+                deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
             ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} /> : null)(x.it, x.chunk))}
           </ol>
         </section>
@@ -275,20 +275,20 @@ const open = issue.state === "open";
   /* Convert to sub-issue. Where there's a fine pointer it follows its checklist line, shown on hover or
      focus; on touch it's always there, on a row of its own under the line, its words where the
      line's wrapped text starts. */
-  .conv :global(.convert-b) { font-size: var(--text-sm); color: var(--fg-muted); }
-  .conv :global(form.convert) { display: block; }
-  .conv :global(form.convert .convert-b) { padding-inline: 0; }
+  .conv :global(.convert-b) { font-size: var(--text-sm); color: var(--fg-muted); } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
+  .conv :global(form.convert) { display: block; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
+  .conv :global(form.convert .convert-b) { padding-inline: 0; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
   /* With a fine pointer in a window of 40rem and more, it follows its line's text, out of the flow,
      so showing it moves nothing: the form is a zero-width box right after the text, and the button
      hangs from it over padding the line keeps for it. In a narrower window that room would cost the
      text too much, so it's a row of its own there, always shown, as on touch. */
   @media (hover: hover) and (pointer: fine) and (width >= 40rem) {
-    .conv :global(li:has(> form.convert)) { padding-inline-end: 11rem; }
-    .conv :global(li > form.convert) { display: inline-block; position: relative; inline-size: 0; block-size: 1lh; vertical-align: top; }
+    .conv :global(li:has(> form.convert)) { padding-inline-end: 11rem; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
+    .conv :global(li > form.convert) { display: inline-block; position: relative; inline-size: 0; block-size: 1lh; vertical-align: top; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
     /* The gap is margin, not padding, so the focus ring keeps clear of the last word; the button is
        one line tall with its ring inside it, so the ring keeps clear of the line above too. */
-    .conv :global(li > form.convert .convert-b) { position: absolute; inset-inline-start: 0; margin-inline-start: var(--space-2); top: 50%; translate: 0 -50%; white-space: nowrap; padding-inline: var(--space-1); min-height: 1lh; --focus-offset: -2px; }
-    .conv :global(li:not(:hover):not(:focus-within) > form.convert) { opacity: 0; }
-    .conv :global(li:not(:hover):not(:focus-within) > form.convert .convert-b) { pointer-events: none; }
+    .conv :global(li > form.convert .convert-b) { position: absolute; inset-inline-start: 0; margin-inline-start: var(--space-2); top: 50%; translate: 0 -50%; white-space: nowrap; padding-inline: var(--space-1); min-height: 1lh; --focus-offset: -2px; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
+    .conv :global(li:not(:hover):not(:focus-within) > form.convert) { opacity: 0; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
+    .conv :global(li:not(:hover):not(:focus-within) > form.convert .convert-b) { pointer-events: none; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
   }
 </style>

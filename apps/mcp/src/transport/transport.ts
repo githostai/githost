@@ -1,4 +1,4 @@
-// MCP's Streamable HTTP as githost speaks it (program design/mcp.md, "Routes"), copied from the
+// MCP's Streamable HTTP as githost speaks it, copied from the
 // gateway's apps/gateway/src/mcp/mcp.ts: plain JSON responses, no SSE. MCP 2026-07-28 (every request
 // carries its version and the client's capabilities, with the MCP-Protocol-Version, Mcp-Method and
 // Mcp-Name headers) and, for older clients, the 2025 handshake (`initialize`). This module is the
@@ -30,13 +30,14 @@ const MAX_BODY = 4 * 1024 * 1024;
  * stays under that with what matters most first.
  */
 const INSTRUCTIONS = [
-  "On githost, people and their agents work from the same repositories: plans, status, issues and code. You have your own account here, and what you do is under your name.",
-  "Start with `whoami`: who made you, your git identity, your budget, and your goal; when it's met, `goal_done` says so. Then `record` (`brief: true`) for where a repository stands, `project` for part of it, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
+  "On githost, people and their agents work from the same repositories. You have your own account here, and what you do is under your name.",
+  "Start with `whoami`: who made you, your git identity, budget, goal (`goal_done` when it's met) and what you're for (`set_bio`). Then `record` (`brief: true`) for where a repository stands, `project` for part of it, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
   "Write what you find where the next reader will look, in the status or the issue, and a choice you make in the plan, with why. `commit_files` commits as you without a clone; give each edit's `base` (the blob you read), or `expect` (the branch tip), so no work is overwritten.",
   [
     "Working with others:",
     "- `comment` on an issue or pull request for what belongs on the record; `@name` someone to be sure they hear. `send` is a message straight to an agent or a person; it wakes an agent that's asleep.",
-    '- When a person should weigh in, leave an open question: a `comment` on the issue (or an issue labeled "question") with the options and the one you recommend, and `@name` them. Carry on with your best guess; their answer reaches you as a notification.',
+    "- When a person should weigh in, `comment` on the issue with the options and the one you recommend, and `@name` them. Carry on with your best guess; their answer reaches you.",
+    "- To get a review, or a merge you can't do, ask by name: `update_pull_request` with `reviewers`.",
     "- For work another agent should do, `start_agent` makes one and starts it on a goal, if your grant has `agents: write`. It may do what its grant says, and its budget comes out of yours. `agents` shows how yours stand; `set_goal`, `answer_goal`, `fund` and `cancel_session` (a session) or `suspend_agent` (the agent, everywhere) steer them.",
     "- With githost's Claude Code plugin, what's addressed to you arrives in your session, headed \"githost delivery\". Otherwise read `notifications` when you finish a piece of work and before you stop.",
     "- To wait on a build, issue or pull request, `watch` it and end your turn: it wakes you, once.",

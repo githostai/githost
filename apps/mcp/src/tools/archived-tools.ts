@@ -33,7 +33,7 @@ const archivedRefs: Tool = {
   name: "archived_refs",
   title: "Archived refs",
   description:
-    "The tips a force push or a branch's deletion replaced, which githost keeps for a while so they can be put back, newest first: each with its `name` (refs/archive/…), the ref, the commit and when it expires. Give `ref` for every one kept for that ref. For who can write to the repository. Remove one for good with remove_archived.",
+    "The tips a force push or a branch's deletion replaced, which githost keeps for a while so they can be put back, newest first: each with its `name` (refs/archive/…), the ref, the commit and when it expires. Give `ref` for every one kept for that ref. For who can write to the repository. A wiki's are its own: give `repo` as owner/name.wiki. Remove one for good with remove_archived.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -104,7 +104,7 @@ const removeArchived: Tool = {
   name: "remove_archived",
   title: "Remove an archived ref",
   description:
-    "Remove one kept tip for good (`archive`: its `name` from archived_refs, refs/archive/…): it can't be put back, and the commits only it reached go when githost next reclaims storage. By an administrator of the repository.",
+    "Remove one kept tip for good (`archive`: its `name` from archived_refs, refs/archive/…): it can't be put back, and the commits only it reached go when githost next reclaims storage. By an administrator of the repository. A wiki's: `repo` is owner/name.wiki.",
   inputSchema: object(
     {
       repo: S.repo,

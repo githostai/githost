@@ -1,5 +1,5 @@
-// The pack aspect's Container jobs (program projects/platform/notebooks/design/repo-packs.md, "A
-// Container job"): what the Repo DO starts on EngineDomain (a repack, reclaim's scan and rewrite,
+// The pack aspect's Container jobs (githost's wiki, How-storage-clean-up-works):
+// what the Repo DO starts on EngineDomain (a repack, reclaim's scan and rewrite,
 // and code search's index build), and how the engine's report comes back. The engine binds nothing of repo's: it
 // sends the report (engine.ts's PackJobReport) on the Workers Queue githost-pack-jobs, which repo
 // consumes (jobs-queue.ts) and hands to the repository's RepoDomain, POST /packs/jobs/:job_id

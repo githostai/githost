@@ -4,6 +4,7 @@
 // speaks it (crates/githostd/src/api.rs):
 //
 //   GET  /api/runner                         → the runner, as githost has it
+//   POST /api/runner/join, /join/answer, /join/collect → how a computer gets its credential (runner-join.ts)
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
@@ -18,13 +19,14 @@
 //   POST /api/runner/claude/used {agent, call, at, usage} → what one of its calls used: its spend
 //   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
+//   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
 //
 // A container githost runs an agent in has no credential. The engine Worker stands between it and here
 // (apps/engine/src/agent-egress.ts) and signs a claim for each call it passes on, naming the agent, with
 // the owner's id in OWNER_HEADER: auth's POST /runner/container at that owner turns it into the same
 // seal. The header grants nothing: another account has no container for that agent. `claude`,
-// `claude/used` and `ended` are the engine's alone: the first's answer holds the key sealed to the
-// engine, the second is the agent's spend, and the last starts the container again.
+// `claude/used`, `ended`, `ran` and `limited` are the engine's alone: the first's answer holds the key sealed to the
+// engine, the second is the agent's spend, and the third starts the container again.
 //
 // Every request first turns the credential into the runner's seal at its owner's Account (auth's
 // POST /runner/verify, 1): the credential's tail names the owner, its hash a runner there not
@@ -45,6 +47,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
 import * as ClaudeClient from "@githost/auth/claude-client";
@@ -161,7 +164,14 @@ async function callOf(request: Request): Promise<Claude.Call | null> {
   // anything else, so a caller whose claim doesn't verify is refused and charged for that.
   if (call === undefined) return null;
   if (typeof call !== "string") throw refuse(400, "Expected {call}");
-  return { call };
+  const named = (name: string): string | null => {
+    const value: unknown = Reflect.get(Object(body), name);
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string")
+      throw refuse(400, "Expected {" + name + "} as a name");
+    return value;
+  };
+  return { call, model: named("model"), effort: named("effort") };
 }
 
 /** api's claim to an account's keys object, for Claude's two paths there (repo's codespaces-claude aspect). */
@@ -659,6 +669,8 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
             retired_at: ends.retiredAt,
             stopped_at: ends.stoppedAt,
             spent_at: ends.spentAt,
+            // Its owner's cloud machines' monthly limit: past, or to come at what runs now.
+            limited_at: v.limitedAt,
           },
         }),
   });
@@ -898,6 +910,26 @@ async function ran(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({});
 }
 
+/**
+ * POST /api/runner/limited: the month's machine time ran out, and this container stops at `ends_at`
+ * (ms): its agent is told, on the engine's claim alone.
+ */
+async function limited(call: ProtocolCall, who: Verified): Promise<Response> {
+  const endsAt = (await bodyOf(call.request))["ends_at"];
+  if (typeof endsAt !== "number" || !Number.isSafeInteger(endsAt))
+    throw refuse(400, "ends_at: a time in ms");
+  const { runner } = await RunnerQueueClient.view(queueAccess(call, who), {
+    runnerId: who.runnerId,
+  });
+  if (runner.agentId === null) throw refuse(404, "Not Found");
+  await SessionClient.machineLimited(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: runner.agentId },
+    { endsAt },
+  );
+  return answer({});
+}
+
 /** The agent whose session it is on this runner; 404 when it isn't one of this runner's. */
 async function agentOf(
   call: ProtocolCall,
@@ -1007,6 +1039,11 @@ async function dispatch(
   parts: readonly string[],
 ): Promise<Response> {
   const m = call.request.method;
+  if (parts[0] === "join") {
+    const joined = await RunnerJoin.dispatch(call, parts.slice(1));
+    if (joined === undefined) throw refuse(404, "Not Found");
+    return joined;
+  }
   if (parts.length === 1 && parts[0] === "claude" && m === "POST")
     return await claude(call);
   if (
@@ -1039,7 +1076,12 @@ async function dispatch(
   }
   const isEnded = parts.length === 1 && parts[0] === "ended" && m === "POST";
   const isRan = parts.length === 1 && parts[0] === "ran" && m === "POST";
-  if ((isEnded || isRan) && containerOf(call, credentialOf(call)) === undefined)
+  const isLimited =
+    parts.length === 1 && parts[0] === "limited" && m === "POST";
+  if (
+    (isEnded || isRan || isLimited) &&
+    containerOf(call, credentialOf(call)) === undefined
+  )
     throw refuse(404, "Not Found");
   const isLeave = parts.length === 0 && m === "DELETE";
   if (isLeave && containerOf(call, credentialOf(call)) !== undefined)
@@ -1047,6 +1089,7 @@ async function dispatch(
   const who = await verify(call);
   if (isEnded) return await ended(call, who);
   if (isRan) return await ran(call, who);
+  if (isLimited) return await limited(call, who);
   if (isLeave) return await leave(call, who);
   const [p0, p1, p2] = parts;
   if (parts.length === 0) {

@@ -1,4 +1,4 @@
-// The ledger aspect's DO SQL (migrations/ledger/0001-ledger.sql), at an agent's own object: its
+// The ledger aspect's DO SQL (migrations/ledger), at an agent's own object: its
 // budget's entries, and whose budget it spends from. The entries are added up in memory (ledger.ts)
 // the first time they're asked for after the object wakes, and kept added up as more are written: a
 // budget is asked before every call its agents make, and reading it whole each time would cost more
@@ -7,21 +7,12 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
-import migration0001 from "../../migrations/ledger/0001-ledger.sql";
-import migration0002 from "../../migrations/ledger/0002-spend-told.sql";
-import migration0003 from "../../migrations/ledger/0003-ledger-order.sql";
-import own0001 from "../../migrations/ledger-own/0001-own.sql";
-import runs0001 from "../../migrations/ledger-runs/0001-runs.sql";
+import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
 const ledgerMigrations: readonly Migration[] = [
-  { aspect: "ledger", version: 1, name: "ledger", sql: migration0001 },
-  { aspect: "ledger", version: 2, name: "spend-told", sql: migration0002 },
-  { aspect: "ledger", version: 3, name: "ledger-order", sql: migration0003 },
-  // Columns of SpendTold: an aspect of its own, after the table it adds to.
-  { aspect: "ledger-own", version: 1, name: "own", sql: own0001 },
-  { aspect: "ledger-runs", version: 1, name: "runs", sql: runs0001 },
+  { aspect: "ledger", version: 3, name: "tables", sql: migration0003 },
 ];
 
 const COLUMNS =
@@ -398,13 +389,17 @@ function setFrom(
 
 /** Every budget it has spent from, the one it spends from now first. */
 function selectAllFrom(sql: SqlStorage, accountId: number): number[] {
-  return sql
-    .exec<{ budgetId: number }>(
-      "SELECT budgetId FROM SpendsFrom WHERE accountId = ? GROUP BY budgetId ORDER BY max(since) DESC",
-      accountId,
-    )
-    .toArray()
-    .map((row) => row.budgetId);
+  return (
+    sql
+      .exec<{ budgetId: number }>(
+        "SELECT budgetId FROM SpendsFrom WHERE accountId = ? ORDER BY since DESC",
+        accountId,
+      )
+      .toArray()
+      .map((row) => row.budgetId)
+      // Each once, where it was newest: read in the key's order, so nothing is sorted.
+      .filter((id, i, all) => all.indexOf(id) === i)
+  );
 }
 
 export type { Change };

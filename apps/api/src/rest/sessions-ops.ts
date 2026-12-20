@@ -26,6 +26,7 @@
 // Subrequests, past the caller's (CALLER_CALLS): the agent by login (1); then list 2 (the page, the
 // names), start 2 (the start, the names), PATCH 3 (the live session, the set, the names), renew 3,
 // cancel 2, suspend 2, remove 2, wake 2, transcript 1, usage 1.
+import { updateProfile } from "@githost/auth/account-client";
 import * as Budget from "@githost/auth/budget";
 import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
@@ -370,13 +371,13 @@ function budgetOut(b: Budget.State) {
 
 /**
  * `goal`: undefined when left out, null to clear, else an issue, with words too if it has them, or
- * words alone (auth's readNewGoal; 422).
+ * words alone (auth's readGoal; 422).
  */
 function goalOf(b: Record<string, unknown>): Session.Goal | null | undefined {
   if (!("goal" in b)) return undefined;
   const v = b["goal"];
   if (v === null) return null;
-  const goal = Session.readNewGoal(v);
+  const goal = Session.readGoal(v);
   if (goal !== undefined) return goal;
   throw fail(
     422,
@@ -1163,18 +1164,21 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
 }
 
 /**
- * {budget_usd, was_usd}: set the agent's budget to a number, from the one the caller saw (null: it had
- * none). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
+ * {budget_usd, was_usd}: set the agent's budget to a number, or take it away (null), from the one the
+ * caller saw (null: it had none). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
  * is the difference handed down out of its own budget (PUT /budget/children/:id, 1).
  */
 async function setBudget(call: RestCall, login: string): Promise<Response> {
   const b = await bodyOf(call.request);
   const dollars = b["budget_usd"];
   const wasDollars = b["was_usd"];
-  if (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars < 0)
+  if (
+    dollars !== null &&
+    (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars < 0)
+  )
     throw fail(
       422,
-      "budget_usd is the US dollars it may spend in all, 0 or more",
+      "budget_usd is the US dollars it may spend in all, 0 or more, or null to take its budget away",
     );
   if (
     wasDollars !== null &&
@@ -1186,10 +1190,15 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
       422,
       "was_usd is its budget as you last saw it (budget_usd from GET), or null when it had none",
     );
-  const budget = Math.round(dollars * 1_000_000);
+  const budget = dollars === null ? null : Math.round(dollars * 1_000_000);
   const was = wasDollars === null ? null : Math.round(wasDollars * 1_000_000);
   const r = await resolve(call, login, true);
-  if (r.callerKind === "agent" && was !== null && budget > was) {
+  if (
+    r.callerKind === "agent" &&
+    was !== null &&
+    budget !== null &&
+    budget > was
+  ) {
     const funded = await BudgetClient.fundBy(
       access(call, r),
       { kind: r.callerKind, id: r.callerId },
@@ -1241,6 +1250,22 @@ async function budgetRoute(call: RestCall, agent: string): Promise<Response> {
 }
 
 /**
+ * {bio}: what the agent is for, in a line on its page, "" for none: auth's PATCH / at its Account (1),
+ * which decides who may (the agent itself, an owner of its organization, or whoever may set its goal).
+ *
+ * @route PUT /api/v3/users/:agent/bio
+ */
+async function bioRoute(call: RestCall, agent: string): Promise<Response> {
+  if (call.request.method !== "PUT") throw notAllowed();
+  const { bio } = await bodyOf(call.request);
+  if (typeof bio !== "string")
+    throw fail(422, 'bio is what the agent is for, in a line; "" for none');
+  const r = await resolve(call, agent, true);
+  const view = await updateProfile(access(call, r), ref(r), { bio });
+  return json({ login: r.agent, bio: view.bio === "" ? null : view.bio });
+}
+
+/**
  * What the agent used and spent by day, newest first: auth's GET /usage/days (1), which decides who
  * may read.
  *
@@ -1266,8 +1291,8 @@ async function usageRoute(call: RestCall, agent: string): Promise<Response> {
 }
 
 /**
- * What the agent spent on each goal its sessions were set on, as `owner/name#12` or
- * `owner/name:path`, the top `per_page` (10, at most 50), the rest summed, and what it spent with no
+ * What the agent spent on each goal its sessions were set on, as `owner/name#12`,
+ * the top `per_page` (10, at most 50), the rest summed, and what it spent with no
  * goal (`not_said_usd`): auth's GET /usage/goals (1), which decides who may read.
  */
 async function usageGoalsRoute(
@@ -1441,6 +1466,7 @@ export {
   budgetOut,
   causeOut,
   personWebSession,
+  bioRoute,
   budgetRoute,
   ownUsage,
   ownWebSession,

@@ -61,8 +61,8 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: READ,
     // can() 2.
     subrequests: 2,
-    // The numbers (≤ 20) and the memberships they find, at most PROJECTS_OF_ROWS, by key.
-    rows: { read: 240, written: 0 },
+    // The numbers (≤ 20) and the memberships they find, at most PROJECTS_OF_ROWS (40), by key.
+    rows: { read: 80, written: 0 },
     summary:
       "Which Projects the issues ?numbers= (comma-separated, at most 20) are items of (issues:read): each Project id with the numbers it holds, most first (ProjectItemsSql.ProjectsOf). One read for Home's \"What comes first\", whatever the number of Projects; which of them the caller may see is the Projects' to say.",
   },
@@ -74,7 +74,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() 2, only with `close` or `reopen`.
     subrequests: 2,
     summary:
-      "A Project telling its item's Status {itemId, status: {optionId, name} | null, close, reopen}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its \"Auto-close issue\" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). With `reopen` (that close's closedAt: Undo), the issue is reopened by the person, under the same rule, while nothing about it has changed since. Projects.StatusTold {autoClose, reopened, issue}: closed or refused (the Status is kept either way), reopened, changed or refused, each null for nothing to do; and the issue's state after.",
+      "A Project telling its item's Status {itemId, status: {optionId, name} | null, close, reopen}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its \"Auto-close issue\" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). With `reopen` (that close's closedAt: Undo), the issue is reopened by the person, under the same rule, while it is still closed as completed at that time (an edit, label or comment since doesn't stop it; a reopen, a close again or not planned does). Projects.StatusTold {autoClose, reopened, issue}: closed or refused (the Status is kept either way), reopened, changed or refused, each null for nothing to do; and the issue's state after.",
   },
   {
     aspect: "project-items",

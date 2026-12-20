@@ -4,8 +4,8 @@
 // (ui.test builds them from @githost/auth/fixtures/credential): VERIFIED for verify, SIGN_IN for the
 // sign-in info, TOKEN, the one personal token POST /sessions takes, opening OPENED, and ACCOUNT,
 // ada's Account as she reads it herself (GET /; PATCH / answers it changed, bounded as auth), and
-// RUNNER, the one runner ada and the acceptance org each have (r1 and r2: register answers a new
-// one with its credential, capacity answers it resized, remove answers 204), and AGENTS, ada's and
+// RUNNER, the one runner ada and the acceptance org each have (r1 and r2: a code adds a computer
+// that's ready for the page's yes, capacity answers it resized, remove answers 204), and AGENTS, ada's and
 // the org's agents (list, create with its token, resolve by name; revoke and restore on the agent's
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
@@ -35,8 +35,11 @@ interface Env {
 
 /** ada/old-scribe, retired (test/mock/repo-worker.ts has its directory row). */
 const OLD_SCRIBE = 2 ** 40 + 40;
-const json = (body: string): Response =>
-  new Response(body, { headers: { "content-type": "application/json" } });
+const json = (body: string, status = 200): Response =>
+  new Response(body, {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 
 /** An Account: POST /verify answers every session with the one fixture Verified (builder-1's, as the
  * agent); POST /sessions
@@ -230,7 +233,7 @@ export class AccountDomain {
           sessions,
           budget,
           tokens,
-          // ada's agents, read by ada: all hers to steer, fund and revoke; giving is an agent's.
+          // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
             goal: true,
             start: true,
@@ -239,6 +242,7 @@ export class AccountDomain {
             fund: true,
             give: false,
             revoke: true,
+            restore: true,
           },
         }),
       );
@@ -437,12 +441,21 @@ async function runnerRoutes(
     return json(
       JSON.stringify({ containers: true, credential: { state: "none" } }),
     );
-  // Where an agent runs: nobody chose, until a form does (its answer isn't kept here).
+  // Where an agent runs: nobody chose, until a form does (its answer isn't kept here), so on ada's computer,
+  // where its sessions ran.
   if (method === "GET" && path.startsWith("/places/"))
-    return json(JSON.stringify({ chosen: null, holds: null }));
+    return json(
+      JSON.stringify({
+        chosen: null,
+        holds: null,
+        next: { place: "computer", runner: null },
+      }),
+    );
   if (method === "PUT" && path.startsWith("/places/")) {
     const choice: unknown = await request.json();
-    return json(JSON.stringify({ chosen: choice, holds: choice }));
+    return json(
+      JSON.stringify({ chosen: choice, holds: choice, next: choice }),
+    );
   }
   // ada's old laptop took itself off two hours ago (githost-runner leave).
   if (method === "GET" && path === "/runners")
@@ -463,21 +476,47 @@ async function runnerRoutes(
             : [],
       }),
     );
-  if (method === "POST" && path === "/runners") {
-    const b = record(await request.json());
+  // A code to add a computer, and the one computer that answered it, ready for the page's yes.
+  const joinId = `${at.name.slice(1)}-${"0".repeat(31)}1`;
+  if (method === "POST" && path === "/joins")
     return json(
       JSON.stringify({
-        runner: {
-          ...mine,
-          id: "r9",
-          name: b.name,
-          capacity: typeof b.capacity === "number" ? b.capacity : 4,
-          lastUsedAt: null,
-        },
-        token: "ghn_shownonce",
+        id: joinId,
+        code: "7QK2-M4XD-9TWH",
+        expiresAt: Date.now() + 900_000,
       }),
+      201,
     );
+  const joinView = (state: string) =>
+    JSON.stringify({
+      id: joinId,
+      state,
+      expiresAt: Date.now() + 600_000,
+      computer: {
+        name: "Sam’s MacBook",
+        system: "macOS 26.1 (arm64)",
+        ip: "192.0.2.1",
+        place: "Lisbon, PT",
+        words: ["apple", "river", "stone"],
+        answeredAt: Date.now() - 60_000,
+      },
+      runnerId: state === "adding" ? "r9" : null,
+    });
+  if (method === "GET" && path === `/joins/${joinId}`)
+    return json(joinView("ready"));
+  if (method === "POST" && path === `/joins/${joinId}/add`) {
+    const b = record(await request.json());
+    return b.words === "apple river stone"
+      ? json(joinView("adding"))
+      : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
+  if (method === "POST" && path === `/joins/${joinId}/refuse`)
+    return new Response(null, { status: 204 });
+  if (path.startsWith("/joins/"))
+    return json(
+      JSON.stringify({ type: "not-found", message: "Not Found" }),
+      404,
+    );
   if (path === `/runners/${mine.id}`) {
     if (method === "GET") return json(JSON.stringify(mine));
     if (method === "DELETE") return new Response(null, { status: 204 });
@@ -981,7 +1020,12 @@ async function sessionRoutes(
           : null,
         cascade: null,
         stopped: stops.has(accountId)
-          ? { reason: "stopped", by: "ada", ...stops.get(accountId) }
+          ? {
+              reason: "stopped",
+              by: "ada",
+              rank: "person",
+              ...stops.get(accountId),
+            }
           : null,
       }),
     );

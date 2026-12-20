@@ -16,16 +16,20 @@
 // (ACTIONS=projects: the Projects ones). ROWS_DETAIL=1 prints, on stderr,
 // each queued message's rows and each use's costliest statements with theirs: where to look.
 import {
-  readRows,
-  summarize,
+  actionsQuiet,
+  causedUses,
+  formatLeft,
+  leftQueued,
+  readWindow,
   statementName,
+  summarize,
   topGrowth,
   traceNow,
   useKey,
+  waitingBefore,
   wholeRows,
 } from "./rows.ts";
 import { startWorld } from "./rows-world.ts";
-import { alarmsQuiet } from "./subrequests.ts";
 
 const REPEAT = Number(process.env.REPEAT ?? "3");
 const ONLY = process.env.ACTIONS ?? "";
@@ -49,11 +53,16 @@ try {
     const answer = await act(); // warm: a first use's own costs (a cache's fill) aren't the action's
     if (answer !== undefined && answer !== "")
       answers.push(`${name}: ${JSON.stringify(answer).slice(0, 600)}`);
-    await alarmsQuiet(world.base);
+    await actionsQuiet(world.base);
     const since = await traceNow(world.base);
+    const before = await waitingBefore(world.base, since);
     for (let i = 0; i < REPEAT; i++) await act();
-    await alarmsQuiet(world.base);
-    const uses = await readRows(world.base, since);
+    await actionsQuiet(world.base);
+    // What the action caused (causedUses): background that ran in its window isn't its own.
+    const uses = causedUses(await readWindow(world.base, since));
+    console.error(
+      `${name}: left queued past its ${String(REPEAT)} runs: ${formatLeft(leftQueued(before, uses))}`,
+    );
     const whole = wholeRows(uses, apart);
     const read = whole.read / REPEAT;
     const written = whole.written / REPEAT;

@@ -28,7 +28,7 @@ import {
 import { repos as readRepos } from "@githost/repo/reads";
 import { invalid, text, type Body } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { tenantRepoPage } from "./listing.ts";
+import { BY_NAME, type RepoOrder, tenantRepoPage } from "./listing.ts";
 import { agentTree } from "./tree.ts";
 import {
   accountNamed,
@@ -167,13 +167,14 @@ export async function getViewer(deps: Deps) {
 
 /**
  * `GET /users/:username/repos` (an org's too, as GitHub): the account's repositories the caller
- * reaches, by name. An owned agent owns none. Calls: directory accountByLogin, then Tenant
+ * reaches, in `order` (GitHub's `sort` and `direction`). An owned agent owns none. Calls: directory accountByLogin, then Tenant
  * listRepos at the owner (2); for an agent, the directory's agent by login (1), retired too.
  */
 export async function userRepos(
   deps: Deps,
   login: string,
   q: PageQuery,
+  order: RepoOrder = BY_NAME,
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const { limit, skip } = spanOf(q);
   const after = keyOf(q, "name");
@@ -182,7 +183,7 @@ export async function userRepos(
     await agentNamed(deps, login);
     return emptyPage();
   }
-  return tenantRepoPage(deps, await accountNamed(deps, login), after, {
+  return tenantRepoPage(deps, await accountNamed(deps, login), after, order, {
     limit,
     skip,
   });
@@ -190,17 +191,20 @@ export async function userRepos(
 
 /**
  * `GET /user/repos`: the repositories the caller reads, their own and those their orgs and grants
- * reach, from repo's merged reads. None for an anonymous caller (0 calls). Calls: repo
+ * reach, from repo's merged reads, in `order` (GitHub's `sort` and `direction`). None for an anonymous caller (0 calls). Calls: repo
  * readRepos, then directory accountsByIds for the page's owners (2).
  */
 export async function accountRepos(
   deps: Deps,
   q: PageQuery,
+  order: RepoOrder = BY_NAME,
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const { limit, skip } = spanOf(q, MAX_MERGED_SKIP);
   const after = keyOf(q, "reads");
   if (deps.viewer === undefined) return emptyPage();
   const answer = await readRepos(deps.reads, {
+    sort: order.sort,
+    ...(order.direction === null ? {} : { direction: order.direction }),
     cursor: after ?? null,
     limit,
     skip,
@@ -240,14 +244,16 @@ const UNKEPT = [
 ] as const;
 
 /**
- * `PATCH /user {name?, bio?}`: the caller's own profile, at their Account object; auth decides.
+ * `PATCH /user {name?, bio?}`: the caller's own profile, at their Account object; auth decides. An
+ * agent changes its bio, never its name.
  * Fields githost doesn't keep are refused, not dropped. Calls: auth's PATCH / (1), then the
- * caller's login (1).
+ * caller's login, or an agent's owner's (1).
  */
 export async function updateViewer(deps: Deps, b: Body) {
   const viewer = signedIn(deps);
-  if (isAgentId(viewer.accountId))
-    throw invalid("an agent's profile is changed by its owner");
+  const agent = isAgentId(viewer.accountId);
+  if (agent && b["name"] !== undefined)
+    throw invalid("an agent's name can't be changed here. Its bio can");
   for (const k of UNKEPT)
     if (b[k] !== undefined) throw invalid(k + " isn't kept by githost");
   const change = { name: text(b, "name"), bio: text(b, "bio") };
@@ -256,10 +262,20 @@ export async function updateViewer(deps: Deps, b: Body) {
     { accountId: viewer.accountId },
     change,
   );
-  const a = (await accountsByIds(deps.directory, [viewer.accountId])).get(
-    viewer.accountId,
-  );
+  const holder = agent ? view.ownerId : viewer.accountId;
+  const a =
+    holder === null
+      ? undefined
+      : (await accountsByIds(deps.directory, [holder])).get(holder);
   if (a === undefined) throw notFound();
+  if (agent)
+    return fullUser(deps.origin, {
+      id: view.accountId,
+      login: view.login,
+      type: "Bot",
+      owner: { login: a.login, type: a.type },
+      ...profileOf(view),
+    });
   return fullUser(deps.origin, {
     id: a.id,
     login: a.login,

@@ -18,13 +18,22 @@ import * as ProjectsAudit from "./projects-audit.ts";
 /** What a Project reaches beyond itself, each one subrequest, on the caller's own seal. */
 interface ProjectPorts {
   /**
-   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads there
-   * (the owner's Tenant, POST /projects/standing).
+   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads, each
+   * as its own owner's Tenant says (POST /projects/standing): the directory says whose each is (1),
+   * then the Project's owner's Tenant and those of up to two others (3).
    */
   readonly standing: (
     ownerId: number,
     repos: readonly number[],
   ) => Promise<Projects.StandingAnswer>;
+  /**
+   * Ask the next owners of `repos` (up to MAX_OWNERS_ASKED) that have no remembered answer for the
+   * caller, and remember theirs: the directory (1) and the Tenants (1 + 3, the Project's owner fresh).
+   */
+  readonly checkOwners: (
+    ownerId: number,
+    repos: readonly number[],
+  ) => Promise<Projects.OwnersChecked>;
   /** An issue or pull request, as the caller may read it (its Repo's GET /issues/:n). */
   readonly issue: (repoId: number, number: number) => Promise<Issues.Val>;
   /**
@@ -179,7 +188,10 @@ function projectOf(ctx: ProjectContext): Projects.ProjectVal {
 }
 
 /** The repositories of the items a caller is about to be shown, which the caller must read to see them. */
-type Readable = ReadonlySet<number>;
+/** The repositories the caller reads, and those whose owners weren't asked (Projects.MAX_OWNERS_ASKED). */
+type Readable = ReadonlySet<number> & {
+  readonly unasked?: ReadonlySet<number>;
+};
 
 /**
  * The caller's role here: the owner's owners admin; an organization's members its base role; anyone
@@ -197,12 +209,14 @@ async function roleOf(
 }> {
   const answer: Projects.StandingAnswer =
     ctx.caller === undefined && repos.length === 0
-      ? { standing: "outside", readable: [], cap: null }
+      ? { standing: "outside", readable: [], unasked: [], cap: null }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
         );
-  const readable = new Set(answer.readable);
+  const readable: Readable = Object.assign(new Set(answer.readable), {
+    unasked: new Set(answer.unasked),
+  });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
     standing === "owner"
@@ -264,7 +278,14 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return item;
   if (readable.has(c.facts.repoId)) return item;
-  return { ...item, content: { type: "Redacted" }, values: [] };
+  return {
+    ...item,
+    content:
+      readable.unasked?.has(c.facts.repoId) === true
+        ? { type: "Redacted", unasked: true }
+        : { type: "Redacted" },
+    values: [],
+  };
 }
 
 /** The Project, the caller's role on it, and which of the repositories asked about they read. */
@@ -2257,6 +2278,23 @@ function itemExpected(
   return had;
 }
 
+/** A 409 with the item as it is, unless it still holds each of `holds` (null: no value). */
+function itemHolds(
+  ctx: ProjectContext,
+  had: Projects.ItemVal,
+  holds: readonly Projects.ValueSet[],
+  readable: Readable,
+): void {
+  // By key, as a form sends it: an option or an iteration comes as its id, `{raw}`.
+  const held = (h: Projects.ValueSet): boolean => {
+    const v = had.values.find((x) => x.fieldId === h.fieldId);
+    return heldKey(v === undefined ? null : valueSetOf(v)) === heldKey(h.value);
+  };
+  if (holds.every(held)) return;
+  const item = seen(readable, had);
+  throw new ItemConflict({ ...framed(ctx, [item]), item });
+}
+
 /**
  * The item after a write that changed its row and set `sets`, built from what was read before it
  * (`had`) and its row read again: one row, where reading the item whole reads every value it holds
@@ -2280,6 +2318,17 @@ function itemAfter(
 }
 
 /** A stored value as the ValueSet that puts it back. */
+/** A value as one string, whichever way it was written; null for none. */
+function heldKey(v: Projects.ValueSet["value"]): string | null {
+  if (v === null) return null;
+  if ("raw" in v) return String(v.raw);
+  if ("optionId" in v) return v.optionId;
+  if ("iterationId" in v) return v.iterationId;
+  if ("text" in v) return v.text;
+  if ("date" in v) return v.date;
+  return String(v.number);
+}
+
 function valueSetOf(v: Projects.ItemValue): Projects.ValueSet["value"] {
   switch (v.kind) {
     case "text":
@@ -2400,6 +2449,7 @@ async function patchItem(
     found === undefined ? [] : reposOf([found]),
   );
   let had = itemExpected(ctx, found, p.expect, readable);
+  if (p.holds !== undefined) itemHolds(ctx, had, p.holds, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
   const before = beforeOf(
@@ -3366,6 +3416,45 @@ async function grid(
 }
 
 /**
+ * GitHub's "Export view data": every item the view shows under the query's filter, sort and slice,
+ * in one group and one cell, each row with the visible fields' values, read in one call whatever the
+ * items (≤ MAX_ITEMS). The fast paths of grid aren't taken: each reads a page, and this is the whole.
+ * The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).
+ */
+async function exportView(
+  ctx: ProjectContext,
+  number: number,
+  query: Projects.GridQuery,
+): Promise<Projects.Grid> {
+  const live = copied(ctx);
+  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const views = ProjectsSql.selectViews(ctx.sql);
+  const view = views.find((v) => v.number === number) ?? notFound();
+  // Redacted before filtering, so a filter can't find what the caller can't read.
+  const items = live.map((i) => seen(readable, i));
+  const fields = fieldsWith(ctx.sql, items, [query.filter ?? view.filter]);
+  checkView(fields, { ...view, sortBy: query.sortBy ?? view.sortBy });
+  return ProjectsGrid.grid({
+    project,
+    fields,
+    view,
+    query: {
+      ...query,
+      layout: "table",
+      groupBy: [],
+      verticalGroupBy: [],
+      page: { groups: { after: null } },
+    },
+    items,
+    callerLogin: ctx.caller?.login,
+    now: ctx.now,
+    role,
+    views,
+    whole: true,
+  });
+}
+
+/**
  * A roadmap's one read (projects-grid.ts roadmap): the grid's, one column, with bars, spans, marker
  * dates, iterations and milestones. The Tenant (1), whatever the items.
  */
@@ -3718,6 +3807,114 @@ async function deleteChart(ctx: ProjectContext, number: number): Promise<void> {
   ProjectsSql.touchProject(ctx.sql, ctx.now);
 }
 
+// ---- status updates ----
+
+/** GET /status-updates: a page of them, newest first; a reader's. */
+async function statusUpdates(
+  ctx: ProjectContext,
+  q: Projects.StatusUpdatesQuery,
+): Promise<Projects.FramedStatusUpdates> {
+  const { project, role } = await allowed(ctx, "read");
+  const got = ProjectsSql.selectStatusUpdates(
+    ctx.sql,
+    q.first,
+    q.after === null ? null : Number(q.after),
+  );
+  const last = got.updates.at(-1);
+  return {
+    project,
+    role,
+    updates: got.updates,
+    total: ProjectsSql.countStatusUpdates(ctx.sql),
+    after: got.more && last !== undefined ? String(last.id) : null,
+  };
+}
+
+/** What a status update must be to be kept: something said, and a start no later than its target. */
+function checkStatusUpdate(
+  s: Projects.StatusUpdateSave,
+): Projects.StatusUpdateSave {
+  const body = s.body.trim();
+  if (
+    s.status === null &&
+    s.startDate === null &&
+    s.targetDate === null &&
+    body === ""
+  )
+    invalid("a status update says something: a status, a date or a note");
+  if (
+    s.startDate !== null &&
+    s.targetDate !== null &&
+    s.startDate > s.targetDate
+  )
+    invalid("a status update's start date is on or before its target date");
+  return { ...s, body };
+}
+
+/** POST /status-updates: a writer's, as the caller. */
+async function createStatusUpdate(
+  ctx: ProjectContext,
+  s: Projects.StatusUpdateSave,
+): Promise<Projects.StatusUpdateVal> {
+  await allowed(ctx, "write");
+  const creator = ctx.caller ?? forbidden("Sign in to change a Project");
+  const made = ProjectsSql.insertStatusUpdate(
+    ctx.sql,
+    checkStatusUpdate(s),
+    creator,
+    ctx.now,
+  );
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return made;
+}
+
+/** The update `id`, for the caller to change: its writer's, or an admin's. */
+async function ownStatusUpdate(
+  ctx: ProjectContext,
+  id: number,
+): Promise<Projects.StatusUpdateVal> {
+  const { role } = await allowed(ctx, "write");
+  const was = ProjectsSql.selectStatusUpdate(ctx.sql, id) ?? notFound();
+  if (role !== "admin" && was.creator.id !== ctx.caller?.id)
+    forbidden(
+      "Only its writer or the Project's admins may change a status update",
+    );
+  return was;
+}
+
+/** PATCH /status-updates/:id: its writer's or an admin's; what's left out stays. */
+async function patchStatusUpdate(
+  ctx: ProjectContext,
+  id: number,
+  p: Partial<Projects.StatusUpdateSave>,
+): Promise<Projects.StatusUpdateVal> {
+  const was = await ownStatusUpdate(ctx, id);
+  const saved =
+    ProjectsSql.updateStatusUpdate(
+      ctx.sql,
+      id,
+      checkStatusUpdate({
+        status: p.status === undefined ? was.status : p.status,
+        startDate: p.startDate === undefined ? was.startDate : p.startDate,
+        targetDate: p.targetDate === undefined ? was.targetDate : p.targetDate,
+        body: p.body ?? was.body,
+      }),
+      ctx.now,
+    ) ?? notFound();
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return saved;
+}
+
+/** DELETE /status-updates/:id: its writer's or an admin's. */
+async function deleteStatusUpdate(
+  ctx: ProjectContext,
+  id: number,
+): Promise<void> {
+  await ownStatusUpdate(ctx, id);
+  ProjectsSql.deleteStatusUpdate(ctx.sql, id);
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+}
+
 export type {
   ProjectCaller,
   ProjectContext,
@@ -3725,7 +3922,23 @@ export type {
   WithField,
   WithItem,
 };
+/**
+ * Check the next owners of this Project's items' repositories for the caller, so the next page shows
+ * their items as they answered (Projects.OWNER_ANSWER_MS). The caller must read the Project first: one
+ * who can't gets its 404, and asks nobody else. Nothing it's sent picks whom to ask.
+ */
+async function checkOwners(
+  ctx: ProjectContext,
+): Promise<Projects.OwnersChecked> {
+  const { project } = await allowed(ctx, "read");
+  return ctx.ports.checkOwners(
+    project.ownerId,
+    ProjectsSql.selectRepos(ctx.sql).slice(0, Projects.MAX_STANDING_REPOS),
+  );
+}
+
 export {
+  checkOwners,
   grid,
   access,
   setBaseRole,
@@ -3733,6 +3946,11 @@ export {
   page,
   roadmap,
   viewItems,
+  exportView,
+  statusUpdates,
+  createStatusUpdate,
+  patchStatusUpdate,
+  deleteStatusUpdate,
   createView,
   deleteView,
   patchView,

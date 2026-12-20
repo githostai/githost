@@ -3,18 +3,19 @@
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/events/0001-events.sql";
-import migration0002 from "../../migrations/events/0002-words.sql";
-import migration0003 from "../../migrations/events/0003-mention-words.sql";
-import migration0004 from "../../migrations/events/0004-tenant.sql";
+import migration0004 from "../../migrations/events/0004-tables.sql";
+import migration0005 from "../../migrations/events/0005-segment-people.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Events from "./events.ts";
 
 const eventsMigrations: readonly Migration[] = [
-  { aspect: "events", version: 1, name: "events", sql: migration0001 },
-  { aspect: "events", version: 2, name: "words", sql: migration0002 },
-  { aspect: "events", version: 3, name: "mention-words", sql: migration0003 },
-  { aspect: "events", version: 4, name: "tenant", sql: migration0004 },
+  { aspect: "events", version: 4, name: "tables", sql: migration0004 },
+  {
+    aspect: "events",
+    version: 5,
+    name: "segment-people",
+    sql: migration0005,
+  },
 ];
 
 type EventRow = {
@@ -264,8 +265,16 @@ function segmented(
     readonly lastAt: number;
     readonly events: number;
     readonly key: string;
+    /** Every account its rows name, by id. */
+    readonly people: readonly number[];
   },
 ): void {
+  for (const id of segment.people)
+    if (id > 0)
+      sql.exec(
+        "INSERT OR IGNORE INTO event_segment_people (account_id) VALUES (?)",
+        id,
+      );
   sql.exec(
     "INSERT INTO event_segments (first_seq, last_seq, first_at, last_at, events, key) VALUES (?, ?, ?, ?, ?, ?)",
     segment.first,

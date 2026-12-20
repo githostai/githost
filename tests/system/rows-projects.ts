@@ -282,7 +282,8 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_save_view (group, sort, sums, moved first)",
-      rows: { read: MCP_WHOLE, written: SAVE_VIEW.written },
+      // 38 read alone, and 42 in a run where the Account checks the caller's token again (verify/front, 4 R).
+      rows: { read: MCP_WHOLE + 5, written: SAVE_VIEW.written },
       act: () =>
         tool(me, "project_save_view", {
           ...at,
@@ -302,7 +303,9 @@ export async function projectActions({
     },
     {
       name: "projects: updateProjectV2View, a view saved whole",
-      rows: SAVE_VIEW,
+      // §4's figure, and the Account's check of the caller's token (verify/front, 4 R) in a run where
+      // its cache has lapsed: counted by cause now, where the cheapest of three left it out.
+      rows: { read: SAVE_VIEW.read + 5, written: SAVE_VIEW.written },
       act: () => {
         flip = !flip;
         return gql(

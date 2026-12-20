@@ -16,6 +16,8 @@ const PERSON_ANSWERS_MS = 24 * 3600_000;
  * being asked to go on. Whatever says an agent hasn't answered uses this too, so the two agree.
  */
 export const AGENT_ANSWERS_MS = 3600_000;
+/** How long after its time a word is still said to have had no answer: the look at that time asks. */
+const LAPSED_MS = 3600_000;
 /** The newest open pull requests and messages looked at. */
 const MAX_PULLS = 5;
 const MAX_MESSAGES = 8;
@@ -85,75 +87,100 @@ function closed(
 /** Retention's page of mentions too old to count. */
 const prune = (context: Tenant.Context, now: number, limit: number): number =>
   aside(context, 0, () =>
-    WaitingSql.prune(context.sql, now - PERSON_ANSWERS_MS, limit),
+    WaitingSql.prune(context.sql, now - PERSON_ANSWERS_MS - LAPSED_MS, limit),
   );
+
+/** When a word to `to` stops counting as waiting. */
+const untilOf = (to: number, at: number): number =>
+  at + (isAgentId(to) ? AGENT_ANSWERS_MS : PERSON_ANSWERS_MS) + 1;
+
+/** An unanswered word of the agent's. */
+interface Word {
+  readonly on: "mention" | "message";
+  readonly account: number;
+  readonly repoId: number | null;
+  readonly thing: string | null;
+  readonly at: number;
+}
 
 /** `GET /waiting`: what the agent acting waits on. */
 function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const { sql } = access.context;
   const { id } = StatusAroundOps.requireSelf(access);
-  const since = now - PERSON_ANSWERS_MS;
-  const counts = (other: number, at: number): boolean =>
-    at >= (isAgentId(other) ? now - AGENT_ANSWERS_MS : since);
-  const facts = [
-    ...WaitingSql.selectOpenPulls(sql, id, MAX_PULLS).flatMap(pending),
-    ...spoken(WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES), counts),
+  const since = now - PERSON_ANSWERS_MS - LAPSED_MS;
+  const words = [
+    ...spoken(WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES)),
+    ...WaitingSql.selectAsked(sql, id, since, MAX_ASKED).map((a): Word => ({
+      on: "mention",
+      account: a.accountId,
+      repoId: a.repoId,
+      thing: "issue/" + String(a.number),
+      at: a.at,
+    })),
   ];
-  for (const { accountId, at } of WaitingSql.selectAsked(
+  const facts: Waiting.Fact[] = WaitingSql.selectOpenPulls(
     sql,
     id,
-    since,
-    MAX_ASKED,
-  ))
-    if (counts(accountId, at)) facts.push(word("mention", accountId, at));
-  // One of each kind, and people's alone only if every one of that kind is.
+    MAX_PULLS,
+  ).flatMap(pending);
+  let lapsed: Word | undefined;
+  for (const w of words) {
+    const until = untilOf(w.account, w.at);
+    const { on, account, repoId, thing } = w;
+    if (until > now)
+      facts.push({
+        on,
+        person: !isAgentId(account),
+        until,
+        what: { account, repoId, thing },
+      });
+    else if (
+      until > now - LAPSED_MS &&
+      (lapsed === undefined || w.at > lapsed.at)
+    )
+      lapsed = w;
+  }
+  // One of each kind: the one that counts longest, and people's alone only if every one of them is.
   const byKind = new Map<Waiting.On, Waiting.Fact>();
   for (const f of facts) {
     const was = byKind.get(f.on);
-    byKind.set(
-      f.on,
-      was === undefined
+    const last =
+      was === undefined ||
+      (was.until !== null && f.until !== null && f.until > was.until)
         ? f
-        : {
-            on: f.on,
-            person: f.person && was.person,
-            until:
-              f.until === null || was.until === null
-                ? null
-                : Math.max(f.until, was.until),
-          },
-    );
+        : was;
+    byKind.set(f.on, { ...last, person: f.person && (was?.person ?? true) });
   }
-  return { waiting: [...byKind.values()] };
+  return {
+    waiting: [...byKind.values()],
+    lapsed:
+      lapsed === undefined
+        ? null
+        : { on: lapsed.on, account: lapsed.account, at: lapsed.at },
+  };
 }
-
-/** An unanswered word to `to`, said at `at`. To an agent, it has a time it stops counting. */
-const word = (
-  on: "mention" | "message",
-  to: number,
-  at: number,
-): Waiting.Fact =>
-  isAgentId(to)
-    ? { on, person: false, until: at + AGENT_ANSWERS_MS + 1 }
-    : { on, person: true, until: null };
 
 /** What's pending on one open pull request of the agent's. */
 function pending(
   pull: ReturnType<typeof WaitingSql.selectOpenPulls>[number],
 ): Waiting.Fact[] {
   const facts: Waiting.Fact[] = [];
+  const at = { repoId: pull.repoId, thing: "pull/" + String(pull.number) };
   const reviewers = reviewersOf(pull.waitingOn);
-  if (reviewers.length > 0)
+  const [first] = reviewers;
+  if (first !== undefined)
     facts.push({
       on: "review",
       person: !reviewers.some(isAgentId),
       until: null,
+      what: { account: first, ...at },
     });
+  const what = { account: null, ...at };
   if (pull.checks === "pending")
-    facts.push({ on: "check", person: false, until: null });
+    facts.push({ on: "check", person: false, until: null, what });
   // A failed entry is the agent's to look at.
   if (pull.queue !== null && pull.queue !== "failed")
-    facts.push({ on: "merge", person: false, until: null });
+    facts.push({ on: "merge", person: false, until: null, what });
   return facts;
 }
 
@@ -168,15 +195,12 @@ function reviewersOf(stored: string): number[] {
 }
 
 /** The conversations where the agent had the last word: newest first, so each one's first row says. */
-function spoken(
-  rows: ReturnType<typeof WaitingSql.selectSpoken>,
-  counts: (other: number, at: number) => boolean,
-): Waiting.Fact[] {
+function spoken(rows: ReturnType<typeof WaitingSql.selectSpoken>): Word[] {
   const last = new Map<number, (typeof rows)[number]>();
   for (const r of rows) if (!last.has(r.otherId)) last.set(r.otherId, r);
-  return [...last].flatMap(([other, { direction, at }]) =>
-    direction === "sent" && counts(other, at)
-      ? [word("message", other, at)]
+  return [...last].flatMap(([account, { direction, at }]) =>
+    direction === "sent"
+      ? [{ on: "message" as const, account, repoId: null, thing: null, at }]
       : [],
   );
 }

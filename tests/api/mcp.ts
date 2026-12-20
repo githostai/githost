@@ -1,5 +1,4 @@
-// githost's MCP server for agents (apps/mcp/src/, program repository
-// projects/platform/notebooks/mcp.md). What an agent relies on:
+// githost's MCP server for agents (apps/mcp/src/). What an agent relies on:
 // - the official MCP client (@modelcontextprotocol/client) works against it, as a 2026-07-28
 //   client and as a 2025 client with the handshake, with nothing but its githost token;
 // - every `page` a tool returns opens on the web (Claude Code draws no views: the link is what a person gets);
@@ -104,6 +103,7 @@ const TOOLS = [
   "statuses",
   "timeline",
   "set_goal",
+  "set_bio",
   "goal_done",
   "answer_goal",
   "cancel_session",
@@ -155,6 +155,7 @@ const WRITES = [
   "turn_rest",
   "start_agent",
   "set_goal",
+  "set_bio",
   "goal_done",
   "answer_goal",
   "cancel_session",
@@ -626,7 +627,7 @@ export async function run(t: Helpers): Promise<void> {
       const pj = (await tool<Page>(rd, "project", { repo, path: "" })).out
         .structuredContent;
       expect(
-        pj.page.endsWith(`/acceptance/${name}/record`),
+        pj.page.endsWith(`/acceptance/${name}`),
         `the root's page ${pj.page}`,
       );
     },
@@ -1923,12 +1924,16 @@ export async function run(t: Helpers): Promise<void> {
         422,
         "the author can't approve their own",
       );
-      await refused(
-        rd,
-        "review_pull_request",
-        { number: n, event: "APPROVE" },
-        403,
-        "a reader can't review",
+      // A reader's approval is kept and doesn't count: the merge below still waits for one.
+      const { out: readers } = await tool<Review>(rd, "review_pull_request", {
+        repo: pr,
+        number: n,
+        event: "APPROVE",
+      });
+      eq(
+        readers.structuredContent.state,
+        "APPROVED",
+        `a reader approves ${readers.content[0]?.text}`,
       );
 
       const blocked = await refused(

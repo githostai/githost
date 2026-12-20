@@ -18,8 +18,15 @@ import {
   planKeys,
   planProblems,
   suiteFindings,
+  leastEach,
   wholeRows,
   wholeShares,
+  batchSenders,
+  causedUses,
+  formatLeft,
+  leftQueued,
+  mostOf,
+  notCaused,
 } from "./rows.ts";
 
 /** receive-pack's declared ceiling: EngineDomain's request floor plus the route's own. */
@@ -306,6 +313,35 @@ void describe("findCeilings", () => {
     const uses = [use({ written: CEILING.written + 1 })];
     deepStrictEqual(holdCeilings(uses), findCeilings(uses).map(formatFinding));
   });
+
+  void it("leaves out what `skip` names, a message in an alarm by its own key, and holds the rest", () => {
+    const fanout = use({
+      kind: "alarm",
+      method: undefined,
+      path: undefined,
+      read: 0,
+      written: 0,
+      parts: {
+        "message fanout": {
+          read: 180,
+          written: 53,
+          statements: 3,
+          runs: 1,
+          items: 0,
+          ceiling: { read: 20, written: 4 },
+        },
+      },
+    });
+    const over = use({ written: CEILING.written + 1 });
+    const skipped: string[] = [];
+    const held = holdCeilings([fanout, over], (key) => {
+      const grows = key === "EngineDomain message fanout";
+      if (grows) skipped.push(key);
+      return grows;
+    });
+    deepStrictEqual(skipped, ["EngineDomain message fanout"]);
+    deepStrictEqual(held, findCeilings([over]).map(formatFinding));
+  });
 });
 
 void describe("findGrowth", () => {
@@ -476,6 +512,28 @@ void describe("an action held whole", () => {
     ]);
   });
 
+  void it("holds each use at its least over the runs, and leaves out one some run didn't have", () => {
+    const share = (key: string, read: number, written = 0) => ({
+      key,
+      runs: 1,
+      read,
+      written,
+    });
+    deepStrictEqual(
+      leastEach([
+        [share("call", 24, 4), share("timer", 59)],
+        [share("call", 26, 4)],
+        [share("call", 25, 5), share("timer", 40)],
+      ]),
+      {
+        read: 24,
+        written: 4,
+        shares: [share("call", 24, 4)],
+        sometimes: [share("timer", 59)],
+      },
+    );
+  });
+
   void it("passes one within its ceiling, and fails one over it, either way", () => {
     deepStrictEqual(actionsOver([cost()]), []);
     deepStrictEqual(actionsOver([cost({ read: 71 }), cost({ written: 1 })]), [
@@ -536,6 +594,201 @@ void describe("statements whose plans sort or scan without an index", () => {
         fresh: [],
         unseen: [],
       },
+    );
+  });
+});
+
+void describe("causedUses", () => {
+  // An action's request (trace t1) queues message h1; an alarm (trace a1) runs it and a stranger's h9;
+  // h1 queues h2, which a later alarm (a2) runs and which calls the Tenant there; a third alarm (a3)
+  // runs only background.
+  const part = (ran: string[], queued: string[] = [], read = 5): Part => ({
+    read,
+    written: 1,
+    statements: 2,
+    runs: 1,
+    items: 0,
+    ceiling: undefined,
+    ran,
+    queued,
+  });
+  const request = use({ trace: "t1", queued: ["h1"], read: 10, written: 2 });
+  const alarm = (
+    trace: string,
+    parts: Record<string, Part>,
+    start: number,
+  ): Use =>
+    use({
+      kind: "alarm",
+      method: undefined,
+      path: undefined,
+      class: "RepoDomain",
+      trace,
+      parts,
+      read: 3 + Object.values(parts).reduce((a, p) => a + p.read, 0),
+      written: 1 + Object.values(parts).reduce((a, p) => a + p.written, 0),
+      statements:
+        1 + Object.values(parts).reduce((a, p) => a + p.statements, 0),
+      start,
+    });
+  const a1 = alarm(
+    "a1",
+    {
+      "message mine": part(["h1"], ["h2"]),
+      "message theirs": part(["h9"], [], 7),
+    },
+    1,
+  );
+  const a2 = alarm("a2", { "message next": part(["h2"]) }, 2);
+  const tenant = use({
+    class: "TenantDomain",
+    trace: "a2",
+    path: "/views/receive",
+    start: 3,
+  });
+  const a3 = alarm("a3", { "message other": part(["h7"]) }, 4);
+  const elsewhere = use({
+    class: "TenantDomain",
+    trace: "a3",
+    path: "/views/receive",
+    start: 5,
+  });
+  const uses = [request, a1, a2, tenant, a3, elsewhere];
+
+  void it("keeps the action's requests, and follows what they queued through the alarms that ran it", () => {
+    const caused = causedUses(uses);
+    deepStrictEqual(
+      caused.map((u) => [u.trace, Object.keys(u.parts)]),
+      [
+        ["t1", []],
+        ["a1", ["message mine"]],
+        ["a2", ["message next"]],
+        ["a2", []],
+      ],
+    );
+    // a1 without the stranger's message: its own share (3 R) and the action's message (5 R).
+    deepStrictEqual(caused[1]?.read, 8);
+  });
+
+  void it("leaves out the background, whole or by message, and nothing else", () => {
+    const caused = causedUses(uses);
+    const left = notCaused(uses, caused);
+    deepStrictEqual(
+      left.map((u) => [u.trace, Object.keys(u.parts), u.read]),
+      [
+        ["a1", ["message theirs"], 7],
+        ["a3", ["message other"], 8],
+        ["a3", [], 1],
+      ],
+    );
+    const all = (us: readonly Use[]): number =>
+      us.reduce((a, u) => a + u.read, 0);
+    deepStrictEqual(all(caused) + all(left), all(uses));
+  });
+
+  // A Workers Queue's batch, in a trace of its own (b1), reaches the account its message names.
+  const batch = (sentBy: string | null): Use =>
+    use({
+      class: "AccountDomain",
+      trace: "b1",
+      sentBy,
+      path: "/session/wake-check",
+      read: 21,
+      start: 6,
+    });
+
+  void it("counts a queue's batch whose message the action sent, itself or through an alarm that ran for it", () => {
+    for (const by of ["t1", "a1", "a-request-that-reached-no-object"])
+      deepStrictEqual(
+        causedUses([...uses, batch(by)]).filter((u) => u.trace === "b1").length,
+        1,
+        by,
+      );
+  });
+
+  void it("leaves a batch to the background when a background alarm sent its message, or it was sent before", () => {
+    for (const by of ["a3", null]) {
+      const all = [...uses, batch(by)];
+      const caused = causedUses(all);
+      deepStrictEqual(caused.filter((u) => u.trace === "b1").length, 0);
+      deepStrictEqual(
+        notCaused(all, caused).filter((u) => u.trace === "b1").length,
+        1,
+      );
+    }
+  });
+
+  void it("takes a batch's message to be the nearest sent before it", () => {
+    deepStrictEqual(
+      [
+        ...batchSenders([
+          { name: "queue", trace: "b0" },
+          { name: "queue_send", trace: "t1" },
+          { name: "queue", trace: "b1" },
+          { name: "queue_send", trace: "a3" },
+          { name: "queue", trace: "b2" },
+        ]),
+      ],
+      [
+        ["b0", null],
+        ["b1", "t1"],
+        ["b2", "a3"],
+      ],
+    );
+  });
+});
+
+void describe("leftQueued", () => {
+  void it("counts what waits after a window past what waited before it, by type, over the objects it ran in", () => {
+    const before = new Map([["RepoDomain r1", { "packs/receive-expire": 1 }]]);
+    const uses = [
+      use({
+        class: "RepoDomain",
+        object: "r1",
+        start: 1,
+        waiting: { "packs/receive-expire": 3, "merge/compute": 1 },
+      }),
+      use({
+        class: "RepoDomain",
+        object: "r1",
+        start: 2,
+        waiting: { "packs/receive-expire": 2 },
+      }),
+      use({
+        class: "TenantDomain",
+        object: "t",
+        start: 3,
+        waiting: { "views/deliver": 1 },
+      }),
+      use({ class: "EngineDomain", object: "e", start: 4 }),
+    ];
+    const left = leftQueued(before, uses);
+    deepStrictEqual(left, { "packs/receive-expire": 1, "views/deliver": 1 });
+    deepStrictEqual(
+      formatLeft(left),
+      "packs/receive-expire ×1, views/deliver ×1",
+    );
+    deepStrictEqual(formatLeft({}), "nothing");
+  });
+});
+
+void describe("mostOf", () => {
+  void it("holds each dimension at the most any run cost, with the costliest run's shares", () => {
+    const s = (key: string, read: number, written: number) => ({
+      key,
+      runs: 1,
+      read,
+      written,
+    });
+    const most = mostOf([
+      [s("a", 10, 1)],
+      [s("a", 4, 5), s("b", 1, 0)],
+      [s("a", 12, 2)],
+    ]);
+    deepStrictEqual([most.read, most.written], [12, 5]);
+    deepStrictEqual(
+      most.shares.map((x) => x.key),
+      ["a"],
     );
   });
 });

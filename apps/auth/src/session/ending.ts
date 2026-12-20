@@ -44,6 +44,10 @@ const FOLD_AT = 3;
 /** Whether ends of this cause may fold into one line: only what nobody asked for. */
 const folds = (cause: Cause): boolean => !causeRow(cause).asked;
 
+/** githostd's words for a model nobody has, and the name in them where the agent was given one. */
+const NO_MODEL =
+  /(?:^|: )(?:There's no model named (\S+) that it can use|Its model wasn't found)\.$/;
+
 /**
  * The runner's text read for a cause, first match wins: the fallback for a runner that reports
  * none. Each pattern is what githost or githostd says today (plat-actors' survey, 2026-12-17).
@@ -51,11 +55,20 @@ const folds = (cause: Cause): boolean => !causeRow(cause).asked;
 const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   // session-ops.ts ENDED_THERE: its person closed it on their own machine.
   [/^ended on its machine$/, "closed"],
+  // removed-ops.ts REMOVED_WHY, in the runner's queue.
+  [/\bcomputer was removed\b/i, "computer-removed"],
   [/budget (is )?spent|out of budget/i, "budget"],
   [/usage limit|weekly limit|hit your .*limit|rate limit/i, "limit"],
   [/not logged in|claude login/i, "credential"],
   // The engine's keyRefused (agent-githost.ts), as a container starts.
   [/refused this agent's Claude key/i, "key-refused"],
+  // githostd's sentence (cause.rs), or why its container didn't start: none kept, or not for this agent.
+  [
+    /no secret for its model|no Claude credential for this agent|isn't for this agent\./i,
+    "no-key",
+  ],
+  // githostd's sentence (cause.rs), with the name the agent was started on (failed-turn.ts).
+  [NO_MODEL, "no-model"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -64,6 +77,7 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   ],
   [/every container is in use|no containers run here/i, "no-machine"],
   [/has used [\d,]+ minutes|minutes are used/i, "machine-minutes"],
+  [/cloud machines (have )?reached their limit/i, "machine-limit"],
   [/never started: no runner took it/i, "never-taken"],
   [/machine stopped in the middle of its turn/i, "machine-stopped"],
   [
@@ -77,6 +91,14 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
 
 const causeOfText = (text: string): Cause | null =>
   PATTERNS.find(([p]) => p.test(text))?.[1] ?? null;
+
+/** "there's no model named claude-opus-55 that it can use", where the text names it; else null. */
+const noModel = (text: string): string | null => {
+  const name = NO_MODEL.exec(text)?.[1];
+  return name === undefined
+    ? null
+    : "there's no model named " + name + " that it can use";
+};
 
 /** Text cut to MAX_DETAIL; null when empty. */
 const detailOf = (text: string): string | null => {
@@ -123,6 +145,8 @@ function sentence(
       return waking
         ? "lost contact with " + its + "; starting it again"
         : "lost contact with " + its;
+    case "computer-removed":
+      return "its computer was removed";
     case "machine-stopped":
       return waking
         ? its + " stopped in the middle of its turn; starting it again"
@@ -137,6 +161,8 @@ function sentence(
       return "no machine was free to run it";
     case "machine-minutes":
       return "its owner's machine minutes are used up";
+    case "machine-limit":
+      return "its account's cloud machines reached their limit for the month";
     case "never-taken":
       return "couldn't start: its computer was off";
     case "credential":
@@ -149,6 +175,10 @@ function sentence(
       return "couldn't restore or save its memory";
     case "turn-refused":
       return "Claude refused its last turn";
+    case "no-model":
+      return noModel(text) ?? "its model wasn't found";
+    case "no-key":
+      return "there's no Claude secret for it to use";
     case "provider-away":
       return "its model provider wasn't answering";
     case "harness-failed":
@@ -158,7 +188,8 @@ function sentence(
     case "start-failed":
       return "couldn't start";
     case "closed":
-      return "closed on " + its;
+      // Only a person's own computer is closed by hand.
+      return "closed on its " + (place ?? "computer");
     case "ended":
       return "its session ended on " + its;
   }
@@ -200,6 +231,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     act: "start",
   },
   "machine-lost": { words: null, act: "start" },
+  "computer-removed": {
+    words: "ended: its computer was removed",
+    act: "start",
+  },
   "machine-stopped": {
     words: "kept stopping with its machine in the middle of its turn",
     act: "start",
@@ -215,6 +250,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   "no-machine": { words: null, act: "start" },
   "machine-minutes": {
     words: "has used up its owner's runner minutes",
+    act: "billing",
+  },
+  "machine-limit": {
+    words:
+      "stopped: your cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
     act: "billing",
   },
   "never-taken": {
@@ -239,6 +279,15 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "had its last turn refused by Claude",
     act: "start",
   },
+  "no-model": {
+    words: "stopped: its model wasn't found. Start it again on another",
+    act: "start",
+  },
+  "no-key": {
+    words:
+      "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
+    act: "start",
+  },
   "provider-away": {
     words: "stopped: its model provider wasn't answering",
     act: "start",
@@ -251,10 +300,16 @@ const TOLD: Readonly<Record<Cause, Told>> = {
 
 /**
  * What a person is told of a moment's failure: its cause as momentEnding reads it (the runner's
- * reported cause, else its text), from the table. Raw text never reaches the line.
+ * reported cause, else its text), from the table. Raw text never reaches the line; the name of a
+ * model nobody has does, since that's what they have to put right.
  */
 function toldOf(m: MomentFacts): Told {
-  return TOLD[momentEnding(m)?.cause ?? "start-failed"];
+  const cause = momentEnding(m)?.cause ?? "start-failed";
+  const told = TOLD[cause];
+  const named = cause === "no-model" ? noModel(m.detail ?? "") : null;
+  return named === null
+    ? told
+    : { ...told, words: "stopped: " + named + ". Start it again on another" };
 }
 
 /** The one act beside a cause: `waking`, githost starts it again by itself. */
@@ -352,8 +407,11 @@ function endingOf(f: EndingFacts): Ending | null {
   const turn = /^its last turn failed: ?/;
   if (turn.test(text)) {
     const rest = text.replace(turn, "");
+    const read = causeOfText(rest);
     return ending(
-      causeOfText(rest) === "limit" ? "limit" : "turn-refused",
+      read === "limit" || read === "no-model" || read === "no-key"
+        ? read
+        : "turn-refused",
       null,
       rest,
       null,
@@ -402,6 +460,8 @@ interface MomentFacts {
   readonly detail: string | null;
   /** Who stopped, retired or renewed it, by login; null when unknown. */
   readonly by: string | null;
+  /** Where its session ran, where the reader knows; "its machine" otherwise. */
+  readonly place?: Place | null;
 }
 
 /**
@@ -410,8 +470,7 @@ interface MomentFacts {
  */
 function momentEnding(m: MomentFacts): Ending | null {
   const text = m.detail ?? "";
-  // A moment doesn't say where its session ran.
-  const ending = endingAt.bind(undefined, null);
+  const ending = endingAt.bind(undefined, m.place ?? null);
   const fromText = (fallback: Cause, waking = false): Ending =>
     ending(causeOfText(text) ?? fallback, m.by, text, m.until, waking);
   if (m.moment === "waiting") return ending("limit", null, text, m.until, true);
@@ -428,6 +487,7 @@ function momentEnding(m: MomentFacts): Ending | null {
       // The moment keeps the session's whole `endedWhy` as its detail (session-ops' endedMoment):
       // read it as the session is read, so both say the same thing.
       return endingOf({
+        place: m.place ?? null,
         state: "ended",
         endedWhy: m.detail ?? m.why,
         wakeRefused: null,

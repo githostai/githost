@@ -263,11 +263,11 @@ function inboxPort(env: Env): Inbox.Port {
   };
 }
 
-/** directory.repos (design/directory.md): repo is its single writer. Each statement is idempotent. */
+/** directory.repos: repo is its single writer. Each statement is idempotent. */
 function directoryPort(env: Env): Directory.Port {
   const writer = () => ({
     reads: reads(env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   });
   return {
     async claimWiki(parentId) {
@@ -461,7 +461,7 @@ function directoryPort(env: Env): Directory.Port {
         await renameRepo(
           {
             reads: reads(env.directory),
-            expected: DIRECTORY_MIGRATIONS.length,
+            expected: DIRECTORY_MIGRATIONS,
           },
           repoId,
           name,
@@ -486,7 +486,7 @@ function directoryPort(env: Env): Directory.Port {
         await moveRepo(
           {
             reads: reads(env.directory),
-            expected: DIRECTORY_MIGRATIONS.length,
+            expected: DIRECTORY_MIGRATIONS,
           },
           repoId,
           ownerId,
@@ -981,7 +981,7 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
       await res.body?.cancel();
       return "told";
     },
-    async dropSubLink(to, end, from) {
+    async dropSubLink(to, end, from, actor) {
       const token = await mintRepoSeal(env.SERVICE_KEYS, {
         sub: { kind: "service", purpose: "sub-issue-link", anonymous: true },
         rid: crypto.randomUUID(),
@@ -998,6 +998,7 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
             end,
             repo_id: from.repoId,
             number: from.number,
+            actor,
           }),
         },
       );
@@ -1027,6 +1028,7 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
             repo_id: tell.from.repoId,
             number: tell.from.number,
             open: tell.open ?? null,
+            actor: tell.actor,
           }),
         },
       );

@@ -82,6 +82,7 @@ import type * as PullsClient from "@githost/repo/pulls-client";
 import type {
   Feed,
   Listing,
+  MachineTime,
   Places,
   Reach,
   Status,
@@ -244,6 +245,10 @@ function actsAnonymously(opened: OpenedClaims): boolean {
 
 const ACCEPTANCE: Accept = { iss: ["api"], purpose: "acceptance" };
 const CREATE: Accept = { iss: ["api"], purpose: "create" };
+/** A code a computer joins with, and the join it answers. */
+const JOIN_CODE = "7QK2M4XD9TWH";
+const JOIN_ID = "101-" + "0".repeat(32);
+const JOIN: Accept = { iss: ["api"], purpose: "join" };
 const IMPORTS: Accept = { iss: ["api"], purpose: "imports" };
 const EXPORT: Accept = { iss: ["api"], purpose: "export" };
 /** A site administrator's export and restore, as RepoService takes it beside EXPORT. */
@@ -692,6 +697,25 @@ async function fakeRateLate(s: Sent): Promise<Answer> {
 const TAKEN_AGENT = "taken";
 
 /** auth's `POST /service/acceptance/agents`: S(api, acceptance), acting for no one. */
+/** The code a computer joins with here (JOIN_CODE), at person 101's: anything else is the one 404. */
+async function fakeServiceJoin(s: Sent): Promise<Answer> {
+  const opened = await claimsOr(s, "auth", JOIN);
+  if (isAnswer(opened)) return opened;
+  if (!actsAnonymously(opened))
+    return { status: 403, body: { message: "not anonymous" } };
+  if (field(s.body, "code") !== JOIN_CODE)
+    return { status: 404, body: { type: "not-found", message: "Not Found" } };
+  return {
+    status: 200,
+    body: {
+      join: JOIN_ID,
+      account: "mona",
+      words: ["apple", "river", "stone"],
+      expiresIn: 899,
+    },
+  };
+}
+
 async function fakeAcceptanceAgent(s: Sent): Promise<Answer> {
   const opened = await claimsOr(s, "auth", ACCEPTANCE);
   if (isAnswer(opened)) return opened;
@@ -858,6 +882,8 @@ async function fakeAuth(
     return await fakeVerify(s, accounts);
   if (s.method === "POST" && s.path === "/service/acceptance/agents")
     return await fakeAcceptanceAgent(s);
+  if (s.method === "POST" && s.path === "/service/join")
+    return await fakeServiceJoin(s);
   if (s.path.startsWith("/service/signin/links"))
     return await fakeSignInLinks(s);
   if (
@@ -950,6 +976,7 @@ const SIGN_IN_INFO = {
   join: "invite",
   providers: [{ id: "github", name: "GitHub" }],
   claimOpen: false,
+  machines: false,
   plans: null,
   billing: false,
 } satisfies Service.SignInInfo;
@@ -1260,6 +1287,8 @@ function fakeAccount(s: Sent): Answer {
             stop: null,
             changedAt: 0,
             readyForYou: false,
+            spendWithheld: false,
+            budgetSpentAt: null,
             path: "",
             depth: 0,
             created: 0,
@@ -2487,6 +2516,7 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
+            budgetSpentAt: null,
             goalWithheld: false,
             mayCall: false,
             creatorLeft: false,
@@ -2656,7 +2686,19 @@ async function fakeTenant(
             ],
             next: null,
           }
-        : { statuses: [said], next: 4 },
+        : {
+            // The second names an issue in a repository the caller doesn't read: it's shown without it.
+            statuses: [
+              said,
+              {
+                ...said,
+                id: 3,
+                text: "In the vault",
+                issue: { repoId: 502, repo: "acceptance/vault", number: 2 },
+              },
+            ],
+            next: 3,
+          },
     };
   }
   // A grant and an invitation on the caller's seal, as the owner's Tenant makes them: a person
@@ -3089,6 +3131,20 @@ const PLACES_STATE: Places.State = {
   job: { places: 20, taken: 3, waiting: 1 },
   session: { places: 20, taken: 0, waiting: 0 },
 };
+/** What a payer's cloud machines cost, as its Tenant answers it. */
+const MACHINES_STATE: MachineTime.State = {
+  period: "2026-12",
+  endsAt: Date.UTC(2027, 0, 1),
+  limitMicros: 50_000_000,
+  usedMicros: 12_340_000,
+  running: 2,
+  rates: {
+    "standard-1": 100_000,
+    "standard-2": 200_000,
+    "standard-3": 300_000,
+    "standard-4": 400_000,
+  },
+};
 const RECLAIM_STATE: ReclaimState = {
   packs: [
     {
@@ -3122,6 +3178,7 @@ const RECORD_PROJECTS: RecordPage.ProjectList = {
       parent: null,
       statusPath: "STATUS.md",
       statusLine: null,
+      statusBranch: null,
       plan: null,
       last: RECORD_COMMIT,
       authors: [],
@@ -3135,6 +3192,7 @@ const RECORD_PROJECTS: RecordPage.ProjectList = {
       parent: "",
       statusPath: "web/STATUS.md",
       statusLine: "Shipping the header.",
+      statusBranch: null,
       plan: null,
       last: null,
       authors: [{ accountId: 101, name: "Mona" }],
@@ -3163,6 +3221,19 @@ async function fakeRepo(
     return { status: 200, body: editedRepo(s.body) };
   if (s.method === "DELETE" && s.path === "/")
     return { status: 204, body: null };
+  // Its code index built again: nothing held until then (search-http.ts).
+  if (s.method === "POST" && s.path === "/code/index/rebuild")
+    return {
+      status: 202,
+      body: {
+        indexed: null,
+        updatedAt: null,
+        segments: 0,
+        documents: 0,
+        bytes: 0,
+        stats: null,
+      } satisfies CodeAnswer<"searchIndex">["value"],
+    };
   // Watching it: nobody does until they ask to.
   if (s.path === "/subscription") {
     if (s.method === "DELETE") return { status: 204, body: null };
@@ -5291,10 +5362,7 @@ interface FakeOptions {
 interface FakeReach {
   readonly session: {
     readonly state: "starting" | "running" | "asleep" | "stopping";
-    readonly goal:
-      | { readonly repo: string; readonly number: number }
-      | { readonly repo: string; readonly path: string }
-      | null;
+    readonly goal: { readonly repo: string; readonly number: number } | null;
     readonly machine: boolean;
   } | null;
   readonly exhausted: boolean;
@@ -5569,17 +5637,19 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               options.tenant?.(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
-                : s.path === "/reach/roles"
-                  ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                  : s.path.startsWith("/reach/mentioned?")
-                    ? await fakeTenantMentioned(
-                        s,
-                        options.reach ?? REACH_DEFAULT,
-                      )
-                    : ((options.orgReads === true
-                        ? await fakeOrgReach(s)
-                        : undefined) ??
-                      (await fakeTenant(s, grantFailures, options.granted)))),
+                : s.path === "/usage/machines"
+                  ? { status: 200, body: MACHINES_STATE }
+                  : s.path === "/reach/roles"
+                    ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
+                    : s.path.startsWith("/reach/mentioned?")
+                      ? await fakeTenantMentioned(
+                          s,
+                          options.reach ?? REACH_DEFAULT,
+                        )
+                      : ((options.orgReads === true
+                          ? await fakeOrgReach(s)
+                          : undefined) ??
+                        (await fakeTenant(s, grantFailures, options.granted)))),
           ),
       },
       RepoDomain: {
@@ -5661,6 +5731,8 @@ export type { AccountName, Answer, FakeReach, FakeWorld, Sent };
 export {
   ADMIN,
   DIRECTORY,
+  JOIN_CODE,
+  JOIN_ID,
   MADE_ACCOUNT_ID,
   NEW_REPO_ID,
   REPO_VIEW,

@@ -8,65 +8,24 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ExportSql from "../export/export-sql.ts";
 import type * as Repo from "../repo/repo.ts";
-import migration0001 from "../../migrations/packs/0001-packs.sql";
-import migration0002 from "../../migrations/packs/0002-pack-jobs.sql";
-import migration0003 from "../../migrations/packs/0003-receive-seal.sql";
-import migration0004 from "../../migrations/packs/0004-reclaim.sql";
-import migration0005 from "../../migrations/packs/0005-receive-reserved.sql";
-import migration0006 from "../../migrations/packs/0006-receive-listed.sql";
-import migration0007 from "../../migrations/packs/0007-stray.sql";
-import migration0008 from "../../migrations/packs/0008-hidden.sql";
-import migration0009 from "../../migrations/packs/0009-commit-removals.sql";
-import migration0010 from "../../migrations/packs/0010-covers.sql";
-import migration0011 from "../../migrations/packs/0011-reach.sql";
-import migration0012 from "../../migrations/packs/0012-receive-upload.sql";
-import migration0013 from "../../migrations/packs/0013-cover-base.sql";
-import migration0014 from "../../migrations/packs/0014-cover-floor.sql";
-import migration0015 from "../../migrations/packs/0015-cover-reach.sql";
-import migration0016 from "../../migrations/packs/0016-cover-flight.sql";
-import migration0017 from "../../migrations/packs/0017-cover-rehead.sql";
-import migration0018 from "../../migrations/packs/0018-jobs-started.sql";
-import migration0019 from "../../migrations/packs/0019-job-roots-kept.sql";
-import migration0020 from "../../migrations/packs/0020-receive-staged.sql";
+import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
+import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
 
 const packsMigrations: readonly Migration[] = [
-  { aspect: "packs", version: 1, name: "packs", sql: migration0001 },
-  { aspect: "packs", version: 2, name: "pack-jobs", sql: migration0002 },
-  { aspect: "packs", version: 3, name: "receive-seal", sql: migration0003 },
-  { aspect: "packs", version: 4, name: "reclaim", sql: migration0004 },
-  { aspect: "packs", version: 5, name: "receive-reserved", sql: migration0005 },
-  {
-    aspect: "packs",
-    version: 6,
-    name: "receive-listed",
-    sql: migration0006,
-  },
-  { aspect: "packs", version: 7, name: "stray", sql: migration0007 },
-  { aspect: "packs", version: 8, name: "hidden", sql: migration0008 },
-  { aspect: "packs", version: 9, name: "commit-removals", sql: migration0009 },
-  { aspect: "packs", version: 10, name: "covers", sql: migration0010 },
-  { aspect: "packs", version: 11, name: "reach", sql: migration0011 },
-  {
-    aspect: "packs",
-    version: 12,
-    name: "receive-upload",
-    sql: migration0012,
-  },
-  { aspect: "packs", version: 13, name: "cover-base", sql: migration0013 },
-  { aspect: "packs", version: 14, name: "cover-floor", sql: migration0014 },
-  { aspect: "packs", version: 15, name: "cover-reach", sql: migration0015 },
-  { aspect: "packs", version: 16, name: "cover-flight", sql: migration0016 },
-  { aspect: "packs", version: 17, name: "cover-rehead", sql: migration0017 },
-  { aspect: "packs", version: 18, name: "jobs-started", sql: migration0018 },
-  { aspect: "packs", version: 19, name: "job-roots-kept", sql: migration0019 },
-  { aspect: "packs", version: 20, name: "receive-staged", sql: migration0020 },
+  { aspect: "packs", version: 20, name: "tables", sql: migration0020 },
   { aspect: "packs", version: 21, name: "roots-log", sql: migration0021 },
   { aspect: "packs", version: 22, name: "roots-by-index", sql: migration0022 },
+  {
+    aspect: "packs",
+    version: 23,
+    name: "receives-by-expiry",
+    sql: migration0023,
+  },
 ];
 
 /**
@@ -189,9 +148,9 @@ interface ReceiveVal {
   readonly reserved?: number | null;
   /** The packs listed when it opened (a push's, an import's): what its count was made against (Overlap). */
   readonly listed?: readonly string[] | undefined;
-  /** The multipart upload of its pack that it owns (push-via-r2.md); absent or null: none. */
+  /** The multipart upload of its pack that it owns; absent or null: none. */
   readonly uploadId?: string | null | undefined;
-  /** A file staged from a page (0020-receive-staged.sql): the account whose commit may name it. */
+  /** A file staged from a page: the account whose commit may name it. */
   readonly stagedBy?: number | null | undefined;
 }
 
@@ -416,6 +375,22 @@ function insertGarbage(
   );
 }
 
+/** The one garbage row of a flight's parts, `<prefix>/0` to `<prefix>/<parts - 1>` (garbageKeys). */
+const garbageParts = (prefix: string, parts: number): string =>
+  `${prefix}/*${String(parts)}`;
+
+/** What a garbage row stands for in R2: its own key, or each part of a flight's (garbageParts). */
+function garbageKeys(row: string): string[] {
+  const flight = /^(.+)\/\*(\d+)$/.exec(row);
+  const prefix = flight?.[1];
+  return prefix === undefined
+    ? [row]
+    : Array.from(
+        { length: Number(flight?.[2]) },
+        (_, n) => `${prefix}/${String(n)}`,
+      );
+}
+
 /**
  * Every pack kept since a rewrite replaced it goes as other garbage does: someone asked for a
  * removal, and a kept pack may hold what they want gone. → how many.
@@ -546,7 +521,7 @@ function insertReceive(sql: SqlStorage, r: ReceiveVal): void {
   );
 }
 
-/** A staged file's receive, as its commit reads it (0020-receive-staged.sql). */
+/** A staged file's receive, as its commit reads it. */
 interface StagedVal {
   readonly id: string;
   readonly packKey: string;
@@ -669,8 +644,24 @@ function takeReceive(sql: SqlStorage, id: string): ReceiveVal | undefined {
       };
 }
 
+/** Up to `limit` receives past their expiry at `now`, the earliest first (receives_exp). */
+function selectExpiredReceives(
+  sql: SqlStorage,
+  now: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ id: string }>(
+      "SELECT id FROM receives WHERE exp < ? ORDER BY exp LIMIT ?",
+      now,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
 /**
- * Record `uploadId` as receive `id`'s upload (push-via-r2.md), so its expiry aborts it: false when
+ * Record `uploadId` as receive `id`'s upload, so its expiry aborts it: false when
  * the receive is gone or past `now`, or already has one, and the caller aborts it instead.
  */
 function setReceiveUpload(
@@ -1295,10 +1286,15 @@ function replaceLive(
   now: number,
   clear = true,
 ): void {
-  sql.exec("DELETE FROM pack_live");
+  // Only what changed is written: most packs a scan counts are as the last one found them. `at` is
+  // then when a pack's row was last changed. No row is left over to delete: a pack's goes when it
+  // leaves the list (deletePack, replaceInPlace), and a scan counts every pack listed as it began.
   for (const p of scanned) {
     sql.exec(
-      "INSERT INTO pack_live (key, bytes, live, hidden, unreachable, duplicates, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO pack_live (key, bytes, live, hidden, unreachable, duplicates, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (key) DO UPDATE SET bytes = excluded.bytes, live = excluded.live, hidden = excluded.hidden, " +
+        "unreachable = excluded.unreachable, duplicates = excluded.duplicates, at = excluded.at " +
+        "WHERE (bytes, live, hidden, unreachable, duplicates) IS NOT (excluded.bytes, excluded.live, excluded.hidden, excluded.unreachable, excluded.duplicates)",
       p.key,
       p.bytes,
       p.live,
@@ -1312,12 +1308,11 @@ function replaceLive(
     // no mark was set after the scan's roots were copied (`clear`): a scan from older roots can't
     // vouch for a pack a deletion or a move since marked.
     sql.exec(
-      "UPDATE packs SET duplicates = ?, stray = CASE WHEN ? AND ? = 0 AND (CASE WHEN hidden = 1 THEN ? - ? ELSE ? END) = 0 THEN NULL ELSE stray END WHERE key = ?",
+      "UPDATE packs SET duplicates = ?1, stray = CASE WHEN ?2 AND (CASE WHEN hidden = 1 THEN ?3 ELSE ?4 END) = 0 THEN NULL ELSE stray END " +
+        "WHERE key = ?5 AND (duplicates IS NOT ?1 OR (stray IS NOT NULL AND ?2 AND (CASE WHEN hidden = 1 THEN ?3 ELSE ?4 END) = 0))",
       p.duplicates,
-      clear ? 1 : 0,
-      p.unreachable,
-      p.live,
-      p.hidden ?? 0,
+      clear && p.unreachable === 0 ? 1 : 0,
+      p.live - (p.hidden ?? 0),
       p.hidden ?? 0,
       p.key,
     );
@@ -2018,10 +2013,9 @@ interface CollectVal {
   readonly extras: readonly string[];
   /**
    * The packs listed before `pick` when the output was first planned: the rewrite left out what
-   * they held. The output is good only while every one is still listed (stillOlder); undefined on a
-   * row written before this was kept, which is never good.
+   * they held. The output is good only while every one is still listed (reclaim-ops staleOf).
    */
-  readonly older?: readonly string[] | undefined;
+  readonly older: readonly string[];
   /** The key the job keeps apart what only kept roots reach under (engine.ts Job `kept`). */
   readonly kept?: string | undefined;
 }
@@ -2043,15 +2037,14 @@ function selectCollect(sql: SqlStorage): CollectVal | undefined {
   return typeof pick === "string" &&
     typeof key === "string" &&
     Array.isArray(extras) &&
-    extras.every((x) => typeof x === "string")
+    extras.every((x) => typeof x === "string") &&
+    Array.isArray(older) &&
+    older.every((x) => typeof x === "string")
     ? {
         pick,
         key,
         extras,
-        older:
-          Array.isArray(older) && older.every((x) => typeof x === "string")
-            ? older
-            : undefined,
+        older,
         ...(typeof kept === "string" ? { kept } : {}),
       }
     : undefined;
@@ -2130,6 +2123,7 @@ function selectNamed(sql: SqlStorage, keys: readonly string[]): Set<string> {
       .exec<{ key: string }>(
         `SELECT value AS key FROM json_each(?) WHERE value IN (SELECT key FROM packs)
            OR value IN (SELECT key FROM pack_garbage)
+           OR EXISTS (SELECT 1 FROM pack_garbage WHERE key > value || '/*' AND key < value || '/+')
            OR value IN (SELECT pack_key FROM receives)
            OR value IN (SELECT output_key FROM pack_jobs WHERE state IN ('running', 'reported') AND output_key IS NOT NULL)
            OR value IN (SELECT key FROM pack_covers WHERE state IN ('running', 'reported', 'ready'))`,
@@ -2151,7 +2145,7 @@ function selectWork(sql: SqlStorage, name: string): number | undefined {
   return row?.due_at ?? undefined;
 }
 
-/** A removal's state as its row has it (migrations/packs/0009). */
+/** A removal's state as its row has it (migrations/packs). */
 type RemovalRowState =
   | "looking"
   | "shown"
@@ -2401,6 +2395,8 @@ export {
   selectRepacked,
   selectRewritten,
   addRewritten,
+  garbageKeys,
+  garbageParts,
   selectCollectable,
   selectCollectAt,
   keepNoRewritten,
@@ -2424,6 +2420,7 @@ export {
   receiveReserved,
   receiveSeal,
   takeReceive,
+  selectExpiredReceives,
   setStagedBlob,
   selectStaged,
   selectStagedOpen,

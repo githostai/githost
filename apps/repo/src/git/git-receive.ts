@@ -1,10 +1,10 @@
-// A push's two halves in the repository's RepoDomain (system-design.md's Push): RepoService calls
+// A push's two halves in the repository's RepoDomain: RepoService calls
 // start before the engine sees a byte, and commit with what the engine answered. No byte of the
 // pack passes through here.
 //
 // - start: authorize the write and each ref (can(): the role, ref scopes, protection's lock and
-//   deletions, the merge queue's refs), reserve the bytes at the Tenant, open the receive (its row
-//   and its expiry, in one transaction), and grant the engine the push. ≤ 2 subrequests: the
+//   deletions, the merge queue's refs), reserve the bytes at the Tenant, open the receive (its row,
+//   and a page of expired ones swept: receives-ops.ts), and grant the engine the push. ≤ 2 subrequests: the
 //   Tenant's role (once, however many refs) and the reservation.
 // - commit: in one transactionSync, with no call: the receive taken (gone or past `exp`: the
 //   client is told to push again), the engine's answer checked (packs it relied on still live, or
@@ -23,6 +23,7 @@
 //
 // Interleaving: start awaits the Tenant twice. Requests run meanwhile; nothing here is read across
 // those awaits except the live packs and HEAD, read after the last one.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type {
@@ -34,7 +35,6 @@ import { requireService } from "@githost/lib/claims";
 import { HttpError, type RefusalCode } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
-import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
@@ -43,6 +43,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -462,7 +463,7 @@ async function openReceive(
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
   const packs = context.storage.transactionSync((): PacksSql.Val[] => {
-    // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
+    // Not the hidden packs: what a push builds on is then always in a
     // pack a clone is given, so no push makes a ref reach into a hidden one.
     const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
     PacksSql.insertReceive(context.sql, {
@@ -476,11 +477,7 @@ async function openReceive(
       listed: listed.map((p) => p.key),
       uploadId: null,
     });
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
     return listed;
   });
   const keys = packs.map((p) => p.key);
@@ -557,7 +554,7 @@ async function openReceive(
 }
 
 /**
- * A push's pack outgrew what RepoService holds (push-via-r2.md): its upload, made now, and owned by
+ * A push's pack outgrew what RepoService holds: its upload, made now, and owned by
  * the receive from the transaction that records it, so the receive's expiry aborts it. Asked only
  * once RepoService has read past MAX_DIRECT, whatever git declared (at githost.ai's edge, a push
  * comes with no length). 410 when the receive has ended, its upload aborted then. One R2 call.
@@ -1153,7 +1150,7 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
-    const links = [...keptLinks(applied, now), ...proposed.links];
+    const links = [...keptLinks(sql, applied, now), ...proposed.links];
     return {
       unpack: "ok",
       refs: [
@@ -1198,13 +1195,24 @@ const keepsWorkflows = (u: Refs.Command): boolean =>
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have
  * done it to remove a secret: until when githost keeps them, that anyone who reads the repository can
  * still get them meanwhile, where they're listed, and, if they held a secret, to change it first
- * and then remove them for good (rev-auth's line). Two lines however many refs. Pure.
+ * and then remove them for good (rev-auth's line). Two lines however many refs, and none for a tip that
+ * a branch, a tag or a merged pull request still shows: nothing is taken back there.
  */
 function keptLinks(
+  sql: SqlStorage,
   applied: readonly Refs.Command[],
   now: number,
 ): { text: string; path: string; root?: true }[] {
-  const [first, ...more] = applied.filter(RefsSql.keeps);
+  const kept = applied.filter(RefsSql.keeps);
+  if (kept.length === 0) return [];
+  const tips = JSON.stringify([...new Set(kept.map((c) => c.old))]);
+  const shown = new Set([
+    ...RefsSql.selectRefsAt(sql, tips)
+      .filter((r) => /^refs\/(heads|tags)\//.test(r.name))
+      .map((r) => r.oid),
+    ...PullsSql.selectMergedHeads(sql, tips),
+  ]);
+  const [first, ...more] = kept.filter((c) => !shown.has(c.old));
   if (first === undefined) return [];
   const until = new Date(now + RESTORE_WINDOW_MS).toLocaleDateString("en-US", {
     day: "numeric",

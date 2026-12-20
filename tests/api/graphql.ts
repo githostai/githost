@@ -5,8 +5,8 @@
 // and 20 status contexts on a head, 20 reviews). The gateway's per-operation ceilings and its
 // measured count (x-githost-subrequests) are retired: the system plans each query statically
 // against one bound (apps/api/src/graphql/graphql-plan.ts), and tests/system/subrequests.ts counts
-// what a request really makes. The texts are gh's (program repo
-// projects/platform/gh/catalog-draft.json; tests/gh/catalog.json records them from the wire).
+// what a request really makes. The texts are gh's (tests/gh/catalog.json
+// records them from the wire).
 import { unthrottle } from "./unthrottle.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -404,7 +404,7 @@ export async function graphqlChecks(t: Helpers) {
         await gql<RepoId>(rita, Q.issueRepo, V),
         "issue repo",
       ).repository;
-      // GitHub lets readers open issues (MODEL.md §2: issues:write is read).
+      // GitHub lets readers open issues (issues:write is read).
       const made = data(
         await gql<{ createIssue: { issue: { url: string } } }>(
           rita,
@@ -805,14 +805,12 @@ export async function graphqlChecks(t: Helpers) {
         await gql(alice, Q.prRef("number,id"), { ...V, pr_number: feat }),
         "pr diff ref",
       );
-      // A reader can't approve or merge; a writer approves; the author merges.
-      eq(
-        (
-          await gql(rita, Q.review, {
-            input: { pullRequestId: ref.id, body: "", event: "APPROVE" },
-          })
-        ).json.errors?.[0]?.type,
-        "FORBIDDEN",
+      // A reader may approve, which counts for nothing, and can't merge; a writer approves; the
+      // author merges.
+      data(
+        await gql(rita, Q.review, {
+          input: { pullRequestId: ref.id, body: "", event: "APPROVE" },
+        }),
         "reader review",
       );
       data(

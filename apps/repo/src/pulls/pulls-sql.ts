@@ -11,25 +11,9 @@ import * as Acts from "../acts/acts.ts";
 import { rank, ROLES } from "../repo/actions.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/pulls/0001-pulls.sql";
-import migration0002 from "../../migrations/pulls/0002-sweep.sql";
-import migration0003 from "../../migrations/pulls/0003-review-delegated.sql";
-import migration0004 from "../../migrations/pulls/0004-thread-roots.sql";
-import migration0005 from "../../migrations/pulls/0005-reach.sql";
-import migration0006 from "../../migrations/pulls/0006-verdicts.sql";
-import migration0007 from "../../migrations/pulls/0007-thread-count.sql";
-import migration0008 from "../../migrations/pulls/0008-proposals.sql";
-import migration0009 from "../../migrations/pulls/0009-review-comments-review.sql";
-import migration0010 from "../../migrations/pulls/0010-counts-unknown.sql";
-import migration0011 from "../../migrations/pulls/0011-code-oid.sql";
-import migration0012 from "../../migrations/pulls/0012-merged-into.sql";
-import migration0013 from "../../migrations/pulls/0013-let-go.sql";
-import migration0014 from "../../migrations/pulls/0014-head-kept.sql";
-import migration0015 from "../../migrations/pulls/0015-base-oid.sql";
+import migration0015 from "../../migrations/pulls/0015-tables.sql";
 import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
-import via0001 from "../../migrations/review-via/0001-via.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
-import decisions0001 from "../../migrations/pulls-decisions/0001-dropped.sql";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -39,36 +23,8 @@ import * as Pulls from "./pulls.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 
 const pullsMigrations: readonly Migration[] = [
-  { aspect: "pulls", version: 1, name: "pulls", sql: migration0001 },
-  { aspect: "pulls", version: 2, name: "sweep", sql: migration0002 },
-  { aspect: "pulls", version: 3, name: "review-delegated", sql: migration0003 },
-  { aspect: "pulls", version: 4, name: "thread-roots", sql: migration0004 },
-  { aspect: "pulls", version: 5, name: "reach", sql: migration0005 },
-  { aspect: "pulls", version: 6, name: "verdicts", sql: migration0006 },
-  { aspect: "pulls", version: 7, name: "thread-count", sql: migration0007 },
-  { aspect: "pulls", version: 8, name: "proposals", sql: migration0008 },
-  {
-    aspect: "pulls",
-    version: 9,
-    name: "review-comments-review",
-    sql: migration0009,
-  },
-  { aspect: "pulls", version: 10, name: "counts-unknown", sql: migration0010 },
-  { aspect: "pulls", version: 11, name: "code-oid", sql: migration0011 },
-  { aspect: "pulls", version: 12, name: "merged-into", sql: migration0012 },
-  { aspect: "pulls", version: 13, name: "let-go", sql: migration0013 },
-  { aspect: "pulls", version: 14, name: "head-kept", sql: migration0014 },
-  { aspect: "pulls", version: 15, name: "base-oid", sql: migration0015 },
+  { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
   { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
-  // Columns of reviews and review_comments: an aspect of its own, after the tables it adds to.
-  { aspect: "review-via", version: 1, name: "via", sql: via0001 },
-  // Drops a column of this aspect's table: an aspect of its own, after the table it changes.
-  {
-    aspect: "pulls-decisions",
-    version: 1,
-    name: "dropped",
-    sql: decisions0001,
-  },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -794,6 +750,24 @@ function selectOpenPullsWithHead(
     .map((r) => r.number);
 }
 
+/** The newest merged pull whose head was this repository's branch `ref` at `oid`, and the base it merged into. */
+function selectMergedFrom(
+  sql: SqlStorage,
+  repoId: number,
+  ref: string,
+  oid: Repo.Oid,
+): { readonly number: number; readonly baseRef: string } | undefined {
+  return sql
+    .exec<{ number: number; baseRef: string }>(
+      "SELECT number, base_ref AS baseRef FROM pulls " +
+        "WHERE head_repo_id = ? AND head_ref = ? AND head_oid = ? AND merged_at IS NOT NULL ORDER BY number DESC LIMIT 1",
+      repoId,
+      ref,
+      oid,
+    )
+    .toArray()[0];
+}
+
 /** Pulls headed in repository `headRepoId` marked head-gone (`gone`), or not, by number, at most `limit`. */
 function selectPullsHeadedIn(
   sql: SqlStorage,
@@ -1254,18 +1228,37 @@ function insertReview(sql: SqlStorage, review: ReviewInsert): void {
       review.reach,
     )
     .toArray();
-  // The reviewer's standing review: an approval or change request always; a comment only over
-  // another comment, so a later remark doesn't hide a verdict.
+  keepVerdict(
+    sql,
+    review.number,
+    review.author.accountId,
+    review.reviewId,
+    review.state,
+  );
+}
+
+/**
+ * The reviewer's standing review on pull `number`, with review `reviewId` (`state`) taken: an
+ * approval or change request always; a comment only over another comment, so a later remark doesn't
+ * hide a verdict. Reviews taken in the order they were made leave each reviewer's as it stands.
+ */
+function keepVerdict(
+  sql: SqlStorage,
+  number: number,
+  authorId: number,
+  reviewId: number,
+  state: string,
+): void {
   sql
     .exec(
       "INSERT INTO review_verdicts (number, author_id, review_id) VALUES (?, ?, ?) " +
         "ON CONFLICT (number, author_id) DO UPDATE SET review_id = excluded.review_id " +
         "WHERE ? <> 'COMMENTED' OR (SELECT state FROM reviews WHERE review_id = review_verdicts.review_id) = 'COMMENTED' " +
         "RETURNING review_id",
-      review.number,
-      review.author.accountId,
-      review.reviewId,
-      review.state,
+      number,
+      authorId,
+      reviewId,
+      state,
     )
     .toArray();
 }
@@ -2561,6 +2554,17 @@ function selectShows(sql: SqlStorage, oid: string): boolean {
   );
 }
 
+/** Which of `oids` (a JSON array) a merged pull request has as its head: a seek each (pulls_head_oid). */
+function selectMergedHeads(sql: SqlStorage, oids: string): string[] {
+  return sql
+    .exec<{ oid: string }>(
+      "SELECT DISTINCT head_oid AS oid FROM pulls WHERE head_oid IN (SELECT value FROM json_each(?)) AND merged_at IS NOT NULL",
+      oids,
+    )
+    .toArray()
+    .map((r) => r.oid);
+}
+
 /** A pull merged by one of `oids`: its number, merger and body (pulls_merged_oid). */
 type MergedByRow = {
   readonly number: number;
@@ -2771,15 +2775,30 @@ function selectOpenAtHead(
 }
 
 /**
- * Each reviewer's standing review, built again from the reviews a restore brought (pulls/0006's own
- * query): an export leaves review_verdicts out as derived. Into an empty table.
+ * review_verdicts built again from the reviews a restore brought, a page past review `after` at a
+ * time, in the order they were made (keepVerdict): an export leaves it out as derived. How many it
+ * took, and the last id.
  */
-function rebuildVerdicts(sql: SqlStorage): void {
-  sql.exec(
-    "INSERT INTO review_verdicts (number, author_id, review_id) SELECT number, author_id, " +
-      "COALESCE(MAX(CASE WHEN state <> 'COMMENTED' THEN review_id END), MAX(review_id)) " +
-      "FROM reviews GROUP BY number, author_id",
-  );
+function keepVerdictsFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): { readonly taken: number; readonly last: number | undefined } {
+  const page = sql
+    .exec<{
+      reviewId: number;
+      number: number;
+      authorId: number;
+      state: string;
+    }>(
+      "SELECT review_id AS reviewId, number, author_id AS authorId, state FROM reviews WHERE review_id > ? ORDER BY review_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+  for (const r of page)
+    keepVerdict(sql, r.number, r.authorId, r.reviewId, r.state);
+  return { taken: page.length, last: page.at(-1)?.reviewId };
 }
 
 /** Open pull requests from `branch` of repository `repoId`, or into it, newest first. */
@@ -2816,8 +2835,9 @@ function selectOpenAt(
 }
 
 export {
+  selectMergedHeads,
   selectOpenAt,
-  rebuildVerdicts,
+  keepVerdictsFrom,
   selectOpenRequestsOf,
   selectOpenRequestsOn,
   selectShows,
@@ -2854,6 +2874,7 @@ export {
   selectPull as select,
   selectPulls as list,
   selectOpenPullsWithHead,
+  selectMergedFrom,
   selectPullsHeadedIn,
   selectGoneHeadedIn,
   markHeadKept,

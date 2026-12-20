@@ -1,8 +1,9 @@
 // A member left an organization (rev-authority A2b): at its Account, the tokens they made for each
 // of its agents end, a page of agents a step (MemberLeft's cursor), each agent's Account asked to
 // revoke them (POST /tokens/made-by, 1 each). Their authority over the agents themselves already ends
-// at the time of each call (AccountOps.isChainMember); this ends the credentials they took with them.
-// Those agents can do nothing there any more, so its owners are told which stopped, once.
+// at the time of each call (AccountOps.isChainMember); this ends the credentials they took with them,
+// and the same call stops each agent they head, with its session (SessionOps.stopCreatorLeft). Those
+// agents can do nothing there any more, so its owners are told which stopped, once.
 import { reads } from "@githost/directory/d1";
 import { accountsByIds } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";

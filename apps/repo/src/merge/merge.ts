@@ -69,10 +69,25 @@ interface Owners {
 interface Check {
   readonly head: Repo.Oid;
   readonly tip: Repo.Oid;
+  /** The commit the head and the tip share; absent, not known. */
+  readonly base?: Repo.Oid | null | undefined;
   readonly methods: Methods;
   /** null until resolved (or when the base's rule doesn't ask for code owners). */
   readonly owners: Owners | null;
   readonly at: Repo.Millis;
+}
+
+/**
+ * How far base branch's walk has come (merge-walk.ts; migrations/merge-walk): the tip the last one
+ * reached, null when none has, and when it began; and the one under way, `tip` null between walks.
+ */
+interface Walk {
+  readonly covered: Repo.Oid | null;
+  readonly began: Repo.Millis;
+  readonly tip: Repo.Oid | null;
+  readonly tipBegan: Repo.Millis | null;
+  /** The last pull request the one under way looked at. */
+  readonly after: number;
 }
 
 /** The setting that blocks a merge. */
@@ -284,6 +299,7 @@ export type {
   Blocker,
   MergeableState,
   Reviewers,
+  Walk,
   Who,
   Gate,
   CheckState,

@@ -319,6 +319,66 @@ describe("refs", () => {
     );
   });
 
+  it("finds what a ref points at, its tag peeled, by refs_oid and refs_peeled, with refs_target gone", async () => {
+    const stub = await fresh("refs-targets");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        RefsSql.apply(
+          sql,
+          [
+            { name: "refs/heads/main", old: ZERO_OID, new: A },
+            { name: "refs/heads/topic", old: ZERO_OID, new: A },
+            { name: "refs/heads/other", old: ZERO_OID, new: B },
+            // An annotated tag: the tag object C, peeled to the commit D.
+            { name: "refs/tags/v1", old: ZERO_OID, new: C, peeled: D },
+          ],
+          pushBy(7, 11),
+          1,
+          true,
+        );
+        expect(RefsSql.branchesAt(sql, A, 5)).toEqual([
+          "refs/heads/main",
+          "refs/heads/topic",
+        ]);
+        expect(RefsSql.branchesAt(sql, A, 1)).toEqual(["refs/heads/main"]);
+        expect(RefsSql.branchesAt(sql, D, 5)).toEqual([]);
+        // A tag counts by what it peels to, and its own object only as itself.
+        expect([
+          RefsSql.isTip(sql, "refs/heads/x", D),
+          RefsSql.isTip(sql, "refs/heads/x", C),
+          RefsSql.isTip(sql, "refs/tags/v1", C),
+          RefsSql.isTip(sql, "refs/heads/x", E),
+        ]).toEqual([true, false, true, false]);
+        expect(
+          sql
+            .exec(
+              "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'refs_target'",
+            )
+            .toArray(),
+        ).toEqual([]);
+        // Each reads only through the two indexes, never the table whole.
+        const plan = (q: string): string =>
+          sql
+            .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + q, A, 5)
+            .toArray()
+            .map((r) => r.detail)
+            .join("; ");
+        const target = "(peeled = ?1 OR (peeled IS NULL AND oid = ?1))";
+        for (const q of [
+          `SELECT name FROM refs WHERE ${target} AND name >= 'refs/heads/' AND name < 'refs/heads0' ORDER BY name LIMIT ?2`,
+          `SELECT 1 FROM refs WHERE ${target} AND ?2 > 0 LIMIT 1`,
+        ]) {
+          const p = plan(q);
+          expect(p).toContain("refs_oid");
+          expect(p).toContain("refs_peeled");
+          expect(p).not.toMatch(/SCAN refs\b/);
+        }
+      },
+    );
+  });
+
   it("reads a page of refs from where the last ended, not from the prefix again", async () => {
     const stub = await fresh("refs-page-cost");
     await runInDurableObject(

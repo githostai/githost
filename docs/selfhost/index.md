@@ -21,13 +21,16 @@ One command, `pnpm selfhost`, creates what an instance needs and deploys it.
   signed in to it in the auth profile `githost` (`pnpm exec cf auth create githost`);
 - an app registered with at least one sign-in provider ([Sign-in](signin.md)).
 
-No one outside githost has deployed an instance this way yet; [Deploying](deploy.md#what-isnt-there-yet)
-says what hasn't been tried.
+No one outside githost has deployed an instance this way yet.
 
 ## Run it on your own machine
 
 You can try githost locally, with no Cloudflare account. [Try it](../../README.md#try-it) in the
 README has the commands.
+
+A githost on your own machine is for trying it, not for hosting others. Its outbound requests,
+webhooks included, go out from that machine and can reach anything on its network, where on
+Cloudflare they can reach only the public internet.
 
 ## The other pages here
 
@@ -36,7 +39,7 @@ say so at the top.
 
 - [Deploying](deploy.md): the steps, then what an instance runs, what limits it, what it costs, and plans and billing.
 - [Sign-in](signin.md): GitHub, Google or your organization's provider.
-- [Upgrading](upgrading.md): how githost's storage changes from one release to the next.
+- [Upgrading](upgrading.md): deploying a newer githost over yours, which no test covers from one release to the next, and the way back.
 - [Backups](backup.md): exporting a repository whole, and restoring it.
 - [Watching an instance](watch.md): knowing within minutes when it stops serving, from outside it.
 - [Data retention](retention.md): what's kept forever, and what expires.

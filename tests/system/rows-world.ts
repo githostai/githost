@@ -7,7 +7,8 @@
 //   transcript appends) is in the round too;
 // - a database Project of the person's (rows-projects.ts);
 // - a repository with mods (rows-mods.ts), and the rest without any;
-// - an agent in githost's own container and two held-back secrets it may use (rows-held.ts).
+// - an agent in githost's own container and two held-back secrets it may use (rows-held.ts);
+// - an agent with a budget, and those it made that spend from it or have a share (rows-budgets.ts).
 // `actions` lists what an agent and its runner do, by name, each one use. SYSTEM_LOG=1 shows the
 // serve's log.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
@@ -20,8 +21,10 @@ import { promisify } from "node:util";
 import type { RowCeiling } from "../../packages/lib/src/route-table.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field, upkeep } from "./rows.ts";
+import { budgetActions } from "./rows-budgets.ts";
 import { heldActions } from "./rows-held.ts";
 import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
@@ -205,7 +208,17 @@ export async function startWorld(): Promise<World> {
       field(answer, "result", "isError") === true ||
       field(answer, "error") !== undefined
     )
-      throw new Error(`${name}: ${JSON.stringify(answer).slice(0, 400)}`);
+      // With what the serve said about refusing it (the engine logs why it refused an id), which a
+      // failure that comes and goes may not show again.
+      throw new Error(
+        `${name}: ${JSON.stringify(answer).slice(0, 400)}` +
+          tail
+            .split("\n")
+            .filter((l) => /refused|failed/.test(l))
+            .slice(-5)
+            .map((l) => "\n  serve: " + l)
+            .join(""),
+      );
     return field(answer, "result", "structuredContent");
   }
 
@@ -376,7 +389,8 @@ export async function startWorld(): Promise<World> {
     );
 
     // ---- a runner, and two agents the person made running on it (docs/api/runners.md) ----
-    const person = (await claimFirstAdminSession(base, code, PERSON)).token;
+    const signedIn = await claimFirstAdminSession(base, code, PERSON);
+    const person = signedIn.token;
     // The round writes as fast as the serve answers: the person's Projects actions and the writer's
     // and reader's history, past the secondary limit's 80 writes a minute (GitHub's). Their caps
     // are lifted the sanctioned way (tests/api/unthrottle.ts), so a 429 doesn't end the round.
@@ -391,11 +405,12 @@ export async function startWorld(): Promise<World> {
         person,
         { rate_limit: UNTHROTTLED },
       );
-    const box = await rest("POST", "/api/v3/user/runners", person, {
+    const box = await joinComputer(base, {
+      session: signedIn.session,
       name: "box",
-      capacity: 4,
+      capacity: 5,
     });
-    const runner = String(field(box, "token"));
+    const runner = box.token;
     const shop = PERSON + "/shop";
     await rest("POST", "/api/v3/user/repos", person, {
       name: "shop",
@@ -419,6 +434,13 @@ export async function startWorld(): Promise<World> {
       );
       return session;
     };
+    const tokenOf = async (session: string): Promise<string> =>
+      String(
+        field(
+          await rest("POST", `/api/runner/sessions/${session}/token`, runner),
+          "token",
+        ),
+      );
     const started = async (name: string): Promise<Running> => {
       const login = String(
         field(
@@ -446,13 +468,7 @@ export async function startWorld(): Promise<World> {
         message: "work",
       });
       const session = await takenUp(name);
-      const bearer = String(
-        field(
-          await rest("POST", `/api/runner/sessions/${session}/token`, runner),
-          "token",
-        ),
-      );
-      return { name: login, token: bearer, session };
+      return { name: login, token: await tokenOf(session), session };
     };
     const lead = await started("lead");
     const worker = await started("worker");
@@ -475,11 +491,23 @@ export async function startWorld(): Promise<World> {
       keys: join(state, "keys.json"),
       me,
       repo: shop,
-      runner: String(field(box, "id")),
+      runner: box.id,
       rest,
       tool,
       takenUp,
       log: () => tail,
+    });
+
+    const budgets = await budgetActions({
+      base,
+      keys: join(state, "keys.json"),
+      me,
+      repo: shop,
+      runner: String(field(box, "id")),
+      rest,
+      tool,
+      takenUp,
+      tokenOf,
     });
 
     const mods = await modsActions({
@@ -500,37 +528,65 @@ export async function startWorld(): Promise<World> {
       rest,
     });
 
-    // A push is held whole to what it cost on 2026-12-19 and a fifth, beside the grown repository's
-    // 144 branches and 48 open pull requests: 1,276 R and 105 W, or 1,064 R and 124 W with an open
-    // pull request. On a fresh one it was 438 and 81, or 564 and 112 (the program's
-    // projects/platform/notebooks/rows-push.md).
+    // A push is held whole to what it cost on 2026-12-19, once a push measured only the branches whose
+    // files it changed and read its refs and the overlap page from memory, and a fifth, beside the
+    // grown repository's 144 branches and 48 open pull requests: 404 R and 70 W, 550 R and 108 W with
+    // an open pull request, and 3,250 R and 310 W to the base of the 48, nearly all of it each pull
+    // request's merge computed again, about 53 R apiece, which the base walk is to bring down (what
+    // brought each down, and what's left: githost/githost#220).
     // MECHANISMS.md §5, "What a push writes, row by row", designs 110 R and 30 W, or 190 R and 47 W
     // with an open pull request, 3 W more to the default branch, and 25 R and 9 W more here, where the
     // writer's home isn't the repository's.
     // Each cut to what a push writes lowers `rows` with it.
+    // REST issue search as gh pages it: one a page, each next page the one its Link names. Each
+    // run of the second action goes a page deeper than the last, so a page whose cost grew with
+    // its depth would show it.
+    const searchPath =
+      "/api/v3/search/issues?per_page=1&q=" +
+      encodeURIComponent("is:pr repo:" + repo);
+    let searchNext: string | null = null;
+    const searchPage = async (path: string): Promise<void> => {
+      const res = await fetch(base + path, {
+        headers: { Authorization: "Bearer " + reader.token },
+      });
+      const text = await res.text();
+      if (res.status !== 200)
+        throw new Error(
+          `GET ${path}: ${String(res.status)} ${text.slice(0, 400)}`,
+        );
+      const next = /<([^>]+)>;\s*rel="next"/.exec(
+        res.headers.get("link") ?? "",
+      );
+      searchNext =
+        next?.[1] === undefined
+          ? null
+          : new URL(next[1]).pathname + new URL(next[1]).search;
+    };
     const actions = (longPollS: number): readonly Action[] => [
       {
         name: "git push, one commit",
         act: push,
         apart: upkeep,
-        rows: { read: 1530, written: 126 },
+        rows: { read: 485, written: 84 },
         design: { read: 135, written: 42 },
       },
       {
         name: "git push, one commit to a branch with an open pull request",
         act: pushSide,
         apart: upkeep,
-        rows: { read: 1280, written: 149 },
+        rows: { read: 660, written: 130 },
         design: { read: 215, written: 56 },
       },
       {
         // On the grown repository 48 pull requests are open into it, 3 of them on files it changes.
-        // Today each is checked again. The design asks the engine once a page and checks the 3: a
-        // push's own cost, 3 R for each of the rest, and 80 R and 7 W for each of the 3.
+        // The walk (merge-walk.ts) asks the engine once a page and checks those it can have changed: a
+        // push's own cost, a few rows for each of the rest, and a compute for each of the 3. Measured
+        // 722 R and 79 W, of it 260 R the walk's look at the 48 and 148 R the 3 computes. Without the
+        // walk it was held to 3,900 R and 372 W, a compute for each of the 48.
         name: "git push, one commit to a base with many open pull requests",
         act: pushRelease,
         apart: upkeep,
-        rows: { read: 13150, written: 560 },
+        rows: { read: 870, written: 95 },
         design: { read: 510, written: 60 },
       },
       {
@@ -620,6 +676,14 @@ export async function startWorld(): Promise<World> {
         act: () => git(wikiCopy, "fetch", "-q", "origin"),
       },
       {
+        name: "REST issue search, a first page of 1",
+        act: () => searchPage(searchPath),
+      },
+      {
+        name: "REST issue search, the next page of 1 by its Link, a page deeper each run",
+        act: () => searchPage(searchNext ?? searchPath),
+      },
+      {
         name: "status, what it's on",
         act: () =>
           tool(writer, "status", {
@@ -662,9 +726,9 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
-        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time.
+        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time. MECHANISMS.md's sum
+        // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         name: "a turn's end, the agent resting with its goal unmet",
-        // MECHANISMS.md's sum of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         rows: { read: 60, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});
@@ -748,6 +812,7 @@ export async function startWorld(): Promise<World> {
       },
       ...projects.actions,
       ...held,
+      ...budgets,
       ...mods,
     ];
     return {

@@ -130,6 +130,7 @@ export async function readAtWork(
       retired: false,
       trouble: null,
       goal: null,
+      withMe: null,
     }),
   );
   return {

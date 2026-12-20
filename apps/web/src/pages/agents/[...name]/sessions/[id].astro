@@ -18,7 +18,6 @@ import Time from "../../../../components/Time.astro";
 import TitleText from "../../../../components/TitleText.astro";
 import Transcript from "../../../../islands/Transcript.tsx";
 import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
-import { PROFILE_TABS } from "../../../../lib/nav";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
@@ -29,7 +28,7 @@ import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, r
 import { sessionActs } from "../../../../lib/acts";
 import AgentHeader from "../../../../components/agents/AgentHeader.astro";
 import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
-import { headerOf } from "../../../../lib/account/agent-header";
+import { headerOf, tabsUnder } from "../../../../lib/account/agent-header";
 import WriteBox from "../../../../components/agents/WriteBox.astro";
 import { writeToAgent, type WriteTo } from "../../../../lib/account/write-to";
 
@@ -59,7 +58,7 @@ if (Astro.request.method === "POST") {
     return Astro.redirect(`${Astro.url.pathname}?${back}`, 303);
   }
   const written = await writeToAgent(services, name, form);
-  const back = new URLSearchParams(written ?? {});
+  const back = new URLSearchParams(written === null ? {} : "done" in written ? { done: written.done } : { failed: written.failed });
   if (written !== null && String(form.get("action")) !== "message") back.set("write", "comment");
   return Astro.redirect(written === null ? Astro.url.pathname : `${Astro.url.pathname}?${back}#write`, 303);
 }
@@ -118,10 +117,7 @@ const goalRef = issueTitle !== null && s.goal !== null ? goalWords(s.goal) : nul
 // A goal in words is the title itself, quoted as said; an issue's words, if its setter gave any, go under it.
 const inWords = s.goal !== null && !("repo" in s.goal) ? s.goal.text : null;
 const goalText = s.goal !== null && "repo" in s.goal ? (s.goal.text ?? null) : null;
-const tabs = [
-  ...PROFILE_TABS.map((t) => ({ label: t.label, href: t.key === "overview" ? agentPath(name) : `${agentPath(name)}?tab=${t.key}`, icon: t.icon, current: false, count: null })),
-  { label: "Sessions", href: sessionsPath(name), icon: "history" as const, current: true, count: null },
-];
+const tabs = tabsUnder(name, "sessions");
 const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}`;
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
@@ -140,9 +136,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
       <p class="ss-facts ink-links">
-        {!inHeader && (
+        {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
+        {(!inHeader || !isLive) && (
           <>
-            <StateLabel id="ss-state" kind="session" state={woken === "waking" ? "starting" : state} label={woken === "waking" ? "Waking" : undefined} size="sm" />
+            {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" ? "starting" : state} label={woken === "waking" ? "Waking" : undefined} size="sm" />}
             <span class="ss-fact">
               {isLive
                 ? <>since <Time at={woken === "waking" && s.wokenAt !== null ? s.wokenAt : s.since} /></>
@@ -161,7 +158,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           {asleep && (s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
-            ? <span>Nothing for it to do now. A comment, a message or an assignment wakes it.</span>
+            // Beside what the header says it waits for, never "nothing to do".
+            ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>
             : <span>{s.asleepWhy.why.charAt(0).toUpperCase() + s.asleepWhy.why.slice(1)}. {s.asleepWhy.until !== null
               ? <>It starts again by itself <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
@@ -200,7 +198,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     <details class="ss-details">
       <summary>Details</summary>
       <dl class="facts ss-dl">
-        {endedDetail(s) !== null && <><dt>Its computer said</dt><dd>{endedDetail(s)}</dd></>}
+        {endedDetail(s) !== null && <><dt>Its {s.place ?? "machine"} said</dt><dd>{endedDetail(s)}</dd></>}
         {!isLive && <><dt>Ran</dt><dd>{state === "failed" ? "didn't start" : span(iso(s.startedAt), iso(s.endedAt))}</dd></>}
         {s.usage !== null && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
         {s.model !== null && s.effort !== null && <><dt>Model</dt><dd>{modelLabel(s.model)}, {s.effort} effort</dd></>}

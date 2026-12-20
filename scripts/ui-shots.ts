@@ -431,20 +431,6 @@ const CHANGELOG_SHOTS: {
   maxH?: number | undefined;
 }[] = [
   {
-    id: "project",
-    width: 1024,
-    el: ".project-head, section[aria-labelledby=stands-h]",
-    to: "project",
-    pad: 24,
-  },
-  {
-    id: "project",
-    width: 1440,
-    el: ".project-head .watch-form, aside[aria-label='For you']",
-    to: "watch",
-    pad: 24,
-  },
-  {
     id: "job-failed",
     width: 1024,
     el: "section[aria-labelledby=log-h]",
@@ -722,10 +708,7 @@ try {
         });
         if (docsPage !== undefined) {
           // Home is read after waitForSpend, and says when it added up the spend: that's its moment.
-          await docsPage.settle(
-            page,
-            s.id === "home" ? Date.now() : readAt,
-          );
+          await docsPage.settle(page, s.id === "home" ? Date.now() : readAt);
           // The story ends with the seed: a moment after it is a seeding fault, not news.
           for (const t of await docsPage.futureTimes(page))
             console.error(

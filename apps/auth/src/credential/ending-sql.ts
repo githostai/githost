@@ -1,4 +1,4 @@
-// The warning before agents' tokens run out: its DO SQL (migrations/credential/0006-ending.sql).
+// The warning before agents' tokens run out: its DO SQL (migrations/credential).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Credential from "./credential.ts";
 

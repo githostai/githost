@@ -17,7 +17,7 @@
 // principal's open WebSockets as one "ready" frame; the agent acks each
 // over HTTP. One that goes unacked is offered again at the next take or channel, with whatever folded in since.
 //
-// Who's asking (design/inbox.md): on an agent's Inbox (one with a chain), each line carries its
+// Who's asking: on an agent's Inbox (one with a chain), each line carries its
 // actor's relation to the agent and role on the repository. Settle reads them, with readability, in
 // one Tenant call a turn (`POST /reach/roles`): the Tenant of the earliest due slot that needs one.
 // Slots that need another Tenant, or don't fit the call's bounds, wait for the successor (due at
@@ -73,6 +73,7 @@ import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
+import * as Asks from "./asks.ts";
 import * as Handed from "./handed.ts";
 import * as SlotsSql from "./slots-sql.ts";
 import type { Held } from "./slots-sql.ts";
@@ -166,6 +167,7 @@ const FACET_KIND: Readonly<Record<string, SettleKind>> = {
   milestone: "file",
   state: "file",
   draft: "file",
+  base: "file",
   head: "file",
 };
 
@@ -222,7 +224,7 @@ function subjectKey(
   const id =
     subject.number !== undefined
       ? String(subject.number)
-      : (subject.path ?? subject.id ?? subject.url);
+      : (subject.id ?? subject.url);
   return repoPart + "|" + subject.type + "|" + id;
 }
 
@@ -441,7 +443,8 @@ function deliverSlot(
     }
   }
   if (!moved) {
-    if (earlier && row !== undefined) SlotsSql.updateSeen(sql, key, seen);
+    if (earlier && row !== undefined)
+      SlotsSql.updateSeen(sql, key, seen, rowAsk(row, seen, now), t);
     return row?.due ?? undefined;
   }
   // The slot waits as its most pressing pending change does: a slower one folds in behind an ask
@@ -498,6 +501,16 @@ function deliverSlot(
     admin: d.admin,
     reach: foldReach(waiting ? (reachOf(row.reach) ?? null) : undefined, next),
     asked: addressedBy(context, d, reason, row?.asked ?? null),
+    ask: ((next) =>
+      row === undefined ? next : SlotsSql.askChange(row.ask, next))(
+      Asks.askOf({
+        reason,
+        subjectType: d.subject.type,
+        seen,
+        now,
+        done: row?.askDone ?? 0,
+      }),
+    ),
     firstAt,
     due,
     at: d.at,
@@ -533,7 +546,7 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
   const open = differing(seen, now).length > 0;
-  SlotsSql.look(sql, key, seen, now, t, open);
+  SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
   if (open) return;
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
@@ -609,6 +622,8 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     // As it is now: whether the settle asks for access is its visibility's to say.
     repo: d.repo === null ? row.repo : JSON.stringify(d.repo),
     due: again ? t : null,
+    ask: rowAsk(row, seen, now),
+    t,
   });
   if (again) settleAt(sql, t);
   if (!said || !open) return;
@@ -966,6 +981,8 @@ function changeFor(
       };
     case "draft":
       return { kind: "draft", on: to === "1" };
+    case "base":
+      return { kind: "base", to };
     case "approved":
       return { kind: "reviewed", verdict: "approved" };
     case "changes":
@@ -1080,6 +1097,8 @@ function say(c: Inbox.Change): string {
       return c.to === "open" ? "reopened" : c.to;
     case "draft":
       return c.on ? "back to draft" : "ready for review";
+    case "base":
+      return "now merges into " + c.to;
     case "reviewed":
       return VERDICT[c.verdict];
     case "merge_off":
@@ -1640,6 +1659,7 @@ function hand(
         key: r.key,
         fired: r.fired,
         until: leaseUntil,
+        since: t,
         said: { id: saidId(facets), facets },
       });
       // A message may have settled before the agent ever called, when nobody had said who its person
@@ -1662,7 +1682,8 @@ function hand(
     if (threads.length === 0) return null;
     return { deliveryId: deliveryIdOf(told), threads, more, leaseUntil };
   });
-  if (lines.length > 0) Handed.add(context, lines);
+  if (lines.length > 0 && Handed.add(context, lines))
+    context.storage.transactionSync(() => WakeOps.handed(context, t));
   return taken;
 }
 
@@ -1881,6 +1902,8 @@ function ack(
         reach,
         due,
         firstAt,
+        ask: rowAsk(r, SlotsSql.heldOf(seen), SlotsSql.heldOf(r.now)),
+        t,
       });
       if (
         home !== undefined &&
@@ -1900,7 +1923,8 @@ function ack(
       PushSql.count(sql, { takes: 1, taken }, t);
     }
   });
-  Handed.drop(context, done);
+  if (Handed.drop(context, done))
+    context.storage.transactionSync(() => WakeOps.heardAgain(context, t));
 }
 
 /** The newest event a delivery said of a subject, by its repository's log. */
@@ -1908,9 +1932,57 @@ function newestOf(said: Held): number {
   return Math.max(0, ...Object.values(said).map((h) => h[1]));
 }
 
-/** The subjects were read (a thread, a page): `seen` moves to `now`, nothing is pending. */
-function readSubjects(context: Ctx.Context, keys: readonly string[]): void {
-  SlotsSql.read(context.sql, keys);
+/**
+ * The subjects were read (a thread, a page): `seen` moves to `now`, nothing is pending. What's asked
+ * until it's answered still stands (slots/asks.ts), unless they're `done` with it: then only something
+ * asked after now is ready again.
+ */
+function readSubjects(
+  context: Ctx.Context,
+  keys: readonly string[],
+  t: number,
+  done = false,
+): void {
+  const { sql } = context;
+  for (const key of keys) {
+    const row = SlotsSql.select(sql, key);
+    if (row === undefined) continue;
+    const now = SlotsSql.heldOf(row.now);
+    const put = done ? Asks.newestOf(now) : null;
+    SlotsSql.read(
+      sql,
+      key,
+      done ? SlotsSql.askChange(row.ask, null) : rowAsk(row, now, now),
+      put,
+      t,
+    );
+  }
+}
+
+/**
+ * What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts), where that differs
+ * from what it holds; undefined when it doesn't, so the write leaves the ask's index alone.
+ */
+function rowAsk(
+  row: {
+    readonly reason: string;
+    readonly subject: string;
+    readonly askDone: number;
+    readonly ask: string | null;
+  },
+  seen: Held,
+  now: Held,
+): Inbox.AskKind | null | undefined {
+  return SlotsSql.askChange(
+    row.ask,
+    Asks.askOf({
+      reason: row.reason,
+      subjectType: subjectOf(parseText(row.subject))?.type ?? "",
+      seen,
+      now,
+      done: row.askDone,
+    }),
+  );
 }
 
 export type { Settled, SettleMessage };

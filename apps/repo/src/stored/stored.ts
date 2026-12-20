@@ -1,6 +1,6 @@
 // The stored aspect: what a repository keeps that counts toward its payer's storage (versions, packs,
 // attachments), as one total. Aspects add to it in their own transactions; the payer's Tenant hears
-// the change coalesced, from Repo's queue, never once per write (program design/repo.md).
+// the change coalesced, from Repo's queue, never once per write.
 
 /** The repository's stored bytes, and what the payer's Tenant hasn't been told yet. */
 interface StoredVal {

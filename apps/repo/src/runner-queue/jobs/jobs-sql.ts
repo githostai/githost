@@ -1,13 +1,13 @@
 // The jobs aspect's tables: the jobs githost asks of the runner, their leases, and the retention
 // mark. Only this module writes them. Every read is bounded.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/runner-queue/jobs/0001-jobs.sql";
+import migration0001 from "../../../migrations/runner-queue/jobs/0001-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "../runner-queue.ts";
 import { readResult, readSpec } from "../stored.ts";
 
 const jobsMigrations: readonly Migration[] = [
-  { aspect: "jobs", version: 1, name: "jobs", sql: migration0001 },
+  { aspect: "jobs", version: 1, name: "tables", sql: migration0001 },
 ];
 
 /** How long a taken job is the runner's before it's offered again. */
@@ -77,6 +77,15 @@ function selectRecent(sql: SqlStorage, limit: number): JobRow[] {
     .exec<JobRow>(
       "SELECT " + COLUMNS + " FROM jobs ORDER BY seq DESC LIMIT ?",
       Math.max(1, Math.min(limit, 100)),
+    )
+    .toArray();
+}
+
+/** Every job not done, oldest first: all of them, since a queue takes no more than MAX_OPEN_JOBS. */
+function selectOpen(sql: SqlStorage): JobRow[] {
+  return sql
+    .exec<JobRow>(
+      "SELECT " + COLUMNS + " FROM jobs WHERE state != 'done' ORDER BY seq",
     )
     .toArray();
 }
@@ -439,6 +448,7 @@ export {
   selectNextLapse,
   selectTakeable,
   selectWaiting,
+  selectOpen,
   selectOpening,
   selectUntaken,
   selectPrunedBefore,

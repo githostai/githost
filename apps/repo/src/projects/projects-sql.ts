@@ -3,83 +3,21 @@
 // reaches beyond the object.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/projects/0001-projects.sql";
-import migration0002 from "../../migrations/projects/0002-item-ids.sql";
-import migration0003 from "../../migrations/projects/0003-views.sql";
-import migration0004 from "../../migrations/projects/0004-collaborators.sql";
-import migration0005 from "../../migrations/projects/0005-workflows.sql";
-import migration0006 from "../../migrations/projects/0006-template.sql";
-import migration0007 from "../../migrations/projects/0007-no-issue-text.sql";
-import migration0008 from "../../migrations/projects/0008-charts.sql";
-import migration0009 from "../../migrations/projects/0009-automations.sql";
-import migration0010 from "../../migrations/projects/0010-archived.sql";
-import migration0011 from "../../migrations/projects/0011-item-counts.sql";
-import migration0012 from "../../migrations/projects/0012-iteration-start.sql";
-import migration0013 from "../../migrations/projects/0013-iteration-title.sql";
-import migration0014 from "../../migrations/projects/0014-archived-repos.sql";
-import migration0015 from "../../migrations/projects/0015-open-items.sql";
-import migration0016 from "../../migrations/projects/0016-archived-order.sql";
-import migration0017 from "../../migrations/projects/0017-open-values.sql";
-import migration0018 from "../../migrations/projects/0018-item-states.sql";
-import migration0019 from "../../migrations/projects/0019-auto-close.sql";
+import migration0019 from "../../migrations/projects/0019-tables.sql";
+import migration0020 from "../../migrations/projects/0020-no-folder.sql";
+import migration0021 from "../../migrations/projects/0021-status-updates.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
 const projectsMigrations: readonly Migration[] = [
-  { aspect: "projects", version: 1, name: "projects", sql: migration0001 },
-  { aspect: "projects", version: 2, name: "item-ids", sql: migration0002 },
-  { aspect: "projects", version: 3, name: "views", sql: migration0003 },
+  { aspect: "projects", version: 19, name: "tables", sql: migration0019 },
+  { aspect: "projects", version: 20, name: "no-folder", sql: migration0020 },
   {
     aspect: "projects",
-    version: 4,
-    name: "collaborators",
-    sql: migration0004,
+    version: 21,
+    name: "status-updates",
+    sql: migration0021,
   },
-  { aspect: "projects", version: 5, name: "workflows", sql: migration0005 },
-  { aspect: "projects", version: 6, name: "template", sql: migration0006 },
-  {
-    aspect: "projects",
-    version: 7,
-    name: "no-issue-text",
-    sql: migration0007,
-  },
-  { aspect: "projects", version: 8, name: "charts", sql: migration0008 },
-  { aspect: "projects", version: 9, name: "automations", sql: migration0009 },
-  { aspect: "projects", version: 10, name: "archived", sql: migration0010 },
-  { aspect: "projects", version: 11, name: "item-counts", sql: migration0011 },
-  {
-    aspect: "projects",
-    version: 12,
-    name: "iteration-start",
-    sql: migration0012,
-  },
-  {
-    aspect: "projects",
-    version: 13,
-    name: "iteration-title",
-    sql: migration0013,
-  },
-  {
-    aspect: "projects",
-    version: 14,
-    name: "archived-repos",
-    sql: migration0014,
-  },
-  { aspect: "projects", version: 15, name: "open-items", sql: migration0015 },
-  {
-    aspect: "projects",
-    version: 16,
-    name: "archived-order",
-    sql: migration0016,
-  },
-  {
-    aspect: "projects",
-    version: 17,
-    name: "open-values",
-    sql: migration0017,
-  },
-  { aspect: "projects", version: 18, name: "item-states", sql: migration0018 },
-  { aspect: "projects", version: 19, name: "auto-close", sql: migration0019 },
 ];
 
 // ---- the Project ----
@@ -106,7 +44,7 @@ type ProjectRow = {
 const person = (s: string): Projects.ProjectPerson =>
   JSON.parse(s) as Projects.ProjectPerson;
 
-const projectOf = (r: ProjectRow): Projects.ProjectVal => ({
+const projectOf = (r: ProjectRow): Omit<Projects.ProjectVal, "status"> => ({
   id: r.id,
   ownerId: r.owner_id,
   ownerLogin: r.owner_login,
@@ -127,7 +65,10 @@ const projectOf = (r: ProjectRow): Projects.ProjectVal => ({
 /** The Project, or undefined before its construction. */
 function selectProject(sql: SqlStorage): Projects.ProjectVal | undefined {
   const [row] = sql.exec<ProjectRow>("SELECT * FROM project").toArray();
-  return row === undefined ? undefined : projectOf(row);
+  if (row === undefined) return undefined;
+  // Its newest status update, which its header says: one more row, the highest id.
+  const [status] = selectStatusUpdates(sql, 1, null).updates;
+  return { ...projectOf(row), status: status ?? null };
 }
 
 function insertProject(
@@ -2408,7 +2349,25 @@ function updateView(sql: SqlStorage, v: Projects.ViewVal, at: number): void {
     at,
     v.number,
   );
-  viewsChanged(sql);
+  viewChanged(sql, v.number);
+}
+
+/**
+ * View `number` changed in place (its position kept): what's kept takes it as the table now holds
+ * it, one row, not every view's, so a run of changes to a view doesn't read them all each time.
+ */
+function viewChanged(sql: SqlStorage, number: number): void {
+  const k = kept.get(sql);
+  if (k?.views === undefined) return;
+  const ids = new Set(keptFields(sql).map((f) => f.fieldId));
+  const [now] = sql
+    .exec<ViewRow>("SELECT * FROM views WHERE number = ?", number)
+    .toArray()
+    .map((r) => viewOf(r, ids));
+  k.views =
+    now === undefined
+      ? undefined
+      : k.views.map((x) => (x.number === number ? now : x));
 }
 
 /**
@@ -2488,6 +2447,130 @@ function selectCollaborators(sql: SqlStorage): Projects.Collaborator[] {
         return x < y ? -1 : x > y ? 1 : 0;
       })
       .map(collaboratorOf)
+  );
+}
+
+// ---- status updates ----
+
+type StatusUpdateRow = {
+  id: number;
+  status: Projects.StatusUpdateStatus | null;
+  start_date: string | null;
+  target_date: string | null;
+  body: string;
+  creator: string;
+  created_at: number;
+  updated_at: number;
+};
+
+const STATUS_UPDATE_COLUMNS =
+  "id, status, start_date, target_date, body, creator, created_at, updated_at";
+
+const statusUpdateOf = (r: StatusUpdateRow): Projects.StatusUpdateVal => ({
+  id: r.id,
+  status: r.status,
+  startDate: r.start_date,
+  targetDate: r.target_date,
+  body: r.body,
+  creator: JSON.parse(r.creator) as Projects.ProjectPerson,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+/** A page of status updates, newest first: `first` of them older than `before` (an id; null: the newest). */
+function selectStatusUpdates(
+  sql: SqlStorage,
+  first: number,
+  before: number | null,
+): { readonly updates: Projects.StatusUpdateVal[]; readonly more: boolean } {
+  const rows = sql
+    .exec<StatusUpdateRow>(
+      "SELECT " +
+        STATUS_UPDATE_COLUMNS +
+        " FROM status_updates WHERE id < ? ORDER BY id DESC LIMIT ?",
+      before ?? Number.MAX_SAFE_INTEGER,
+      first + 1,
+    )
+    .toArray();
+  return {
+    updates: rows.slice(0, first).map(statusUpdateOf),
+    more: rows.length > first,
+  };
+}
+
+function selectStatusUpdate(
+  sql: SqlStorage,
+  id: number,
+): Projects.StatusUpdateVal | undefined {
+  const [row] = sql
+    .exec<StatusUpdateRow>(
+      "SELECT " + STATUS_UPDATE_COLUMNS + " FROM status_updates WHERE id = ?",
+      id,
+    )
+    .toArray();
+  return row === undefined ? undefined : statusUpdateOf(row);
+}
+
+function countStatusUpdates(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>("SELECT count(*) AS n FROM status_updates")
+    .one().n;
+}
+
+function insertStatusUpdate(
+  sql: SqlStorage,
+  s: Projects.StatusUpdateSave,
+  creator: Projects.ProjectPerson,
+  at: number,
+): Projects.StatusUpdateVal {
+  return statusUpdateOf(
+    sql
+      .exec<StatusUpdateRow>(
+        "INSERT INTO status_updates (status, start_date, target_date, body, creator, created_at, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING " +
+          STATUS_UPDATE_COLUMNS,
+        s.status,
+        s.startDate,
+        s.targetDate,
+        s.body,
+        JSON.stringify(creator),
+        at,
+        at,
+      )
+      .one(),
+  );
+}
+
+function updateStatusUpdate(
+  sql: SqlStorage,
+  id: number,
+  s: Projects.StatusUpdateSave,
+  at: number,
+): Projects.StatusUpdateVal | undefined {
+  const [row] = sql
+    .exec<StatusUpdateRow>(
+      "UPDATE status_updates SET status = ?, start_date = ?, target_date = ?, body = ?, updated_at = ? " +
+        "WHERE id = ? RETURNING " +
+        STATUS_UPDATE_COLUMNS,
+      s.status,
+      s.startDate,
+      s.targetDate,
+      s.body,
+      at,
+      id,
+    )
+    .toArray();
+  return row === undefined ? undefined : statusUpdateOf(row);
+}
+
+function deleteStatusUpdate(sql: SqlStorage, id: number): boolean {
+  return (
+    sql
+      .exec<{ id: number }>(
+        "DELETE FROM status_updates WHERE id = ? RETURNING id",
+        id,
+      )
+      .toArray().length > 0
   );
 }
 
@@ -2835,6 +2918,12 @@ export {
   putAutoAdd,
   deleteAutoAdd,
   selectCharts,
+  selectStatusUpdates,
+  selectStatusUpdate,
+  countStatusUpdates,
+  insertStatusUpdate,
+  updateStatusUpdate,
+  deleteStatusUpdate,
   insertChart,
   updateChart,
   deleteChart,

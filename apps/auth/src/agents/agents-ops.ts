@@ -1,6 +1,6 @@
 // The agents aspect's ops. First an agent's grant: an agent's grant at its own object, made with the agent
 // at version 0, each change delivered whole to the agent's home Tenant on the Account stream before it
-// answers (system-design.md, claims). Every change bumps the version, so a seal minted before it is
+// answers. Every change bumps the version, so a seal minted before it is
 // refused at repo (401 grant-stale). Grants don't nest (#105): an agent's grant is bounded by what its
 // owner allows, never by its maker's or its setter's, except where a person chose it (Agents.Chosen).
 import {
@@ -20,6 +20,7 @@ import {
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import { reads } from "@githost/directory/d1";
@@ -41,14 +42,13 @@ import * as BudgetClient from "../budget/budget-client.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as Stop from "../stop/stop.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import * as PlaceSql from "../place/place-sql.ts";
-import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -218,7 +218,8 @@ function constructGrant(
       accountId: entity.accountId,
       version: 0,
       grant,
-      stopped: null,
+      // A restored agent's stop, made with it (StopOps.construct); else none yet.
+      stopped: StopOps.homeFactOf(context),
     },
     now,
   );
@@ -1014,8 +1015,18 @@ async function stoppedOf(
   ownerId: number,
   chain: readonly number[],
 ): Promise<Agents.Stopped | null> {
-  const mark = StopOps.saidOf(access.context);
-  if (mark !== null) return { reason: "stopped", ...mark };
+  // The stop its creator's leaving put says so, as the organization's agents list does.
+  if (StopOps.isCreatorLeft(access.context))
+    return { reason: "creator_left", orgId: ownerId };
+  const mark = StopOps.markOf(access.context);
+  if (mark !== undefined)
+    return {
+      reason: "stopped",
+      at: mark.at,
+      by: mark.by.login,
+      rank: mark.by.rank,
+      why: mark.why,
+    };
   const head = chain.at(-1);
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
   if (head === undefined || head === ownerId) return null;
@@ -1067,7 +1078,7 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   return { ...far, grant, narrowed: [], narrowedMore: false };
 }
 
-// ---- At an owner's object (design/account.md, "Agents"): making an owned agent and listing them.
+// ---- At an owner's object: making an owned agent and listing them.
 // The name is held here, among the owner's live agents, before anything else; the id comes from the
 // owner's block (a new one from the directory once per BLOCK_SIZE agents); the agent is then
 // constructed at its own object, with its grant, and given its first token.
@@ -1210,7 +1221,7 @@ async function nextId(context: Account.Context): Promise<number> {
   const block = await takeIdBlock(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     context.entity.accountId,
   );
@@ -1352,6 +1363,8 @@ interface Maker extends Lineage {
   readonly tokenId: string | null;
   /** When the agent's first token ends: with the one it's made on (endGivenBy); null: never. */
   readonly tokenEnd: number | null;
+  /** A restore's: the stop that stood on it, made with it (restoreOwned). Absent: none. */
+  readonly stop?: Stop.Mark | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1701,6 +1714,7 @@ async function makeOwned(
         chain,
         budget: body.budget,
         budgetId,
+        ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
       },
     );
   } catch (error) {
@@ -1725,12 +1739,12 @@ async function makeOwned(
       by,
     );
   }
-  // The directory's display index names it for the fronts (design/directory.md, "Agents' names"):
+  // The directory's display index names it for the fronts:
   // an upsert, so a retried creation writes it again harmlessly.
   await putAgent(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     {
       id: held.accountId,
@@ -1775,20 +1789,6 @@ async function makeOwned(
   // Made: it counts among the owner's agents.
   const made = context.storage.transactionSync(() => {
     const marked = AgentsSql.markMade(context.sql, held.accountId);
-    // Someone with a computer here has it run there, on the Claude they're signed in to, until they say
-    // otherwise: githost would spend money they weren't asked about. One an agent makes runs where that does,
-    // and an organization's where a start finds a place: whoever makes it may not be let on its computers.
-    if (
-      by === "person" &&
-      owner.type === "User" &&
-      RunnerSql.selectLoads(context.sql, owner.accountId).length > 0
-    )
-      PlaceSql.set(
-        context.sql,
-        held.accountId,
-        { place: "computer", runner: null },
-        { id: creatorId, at: now },
-      );
     if (creatorId === owner.accountId)
       TreeSql.insertChild(context.sql, held.accountId, now);
     if (creatorId === owner.accountId && lineage.tokenId !== null)
@@ -1806,7 +1806,7 @@ async function makeOwned(
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token } = body;
+  const { name, displayName, creator, grant, token, stopped } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1829,6 +1829,59 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     creator: creator === "" ? null : creator,
     grant,
     token,
+    stopped: parseRestoredStop(stopped),
+  };
+}
+
+/** A restore's `stopped`: {by, at, rank, why}, or null or absent for none. 422 when malformed. */
+function parseRestoredStop(value: unknown): Agents.RestoredStop | null {
+  if (value === undefined || value === null) return null;
+  const shape =
+    "stopped: null or {by: a login, at: a time in ms, rank: agent, person or owner, why}";
+  if (!AccountOps.isRecord(value)) throw invalid(shape);
+  const { by, at, rank, why } = value;
+  if (
+    typeof by !== "string" ||
+    by === "" ||
+    by.length > 201 ||
+    !isId(at) ||
+    (rank !== "agent" && rank !== "person" && rank !== "owner") ||
+    typeof why !== "string" ||
+    why.length > Stop.MAX_WHY
+  )
+    throw invalid(shape);
+  return { by, at, rank, why };
+}
+
+/**
+ * The stop a restored agent is made under: as the backup has it, when, as what and why, and who by
+ * their login then. Their id is one of this owner's agents by that name, for a stop an agent made
+ * (where it stands in the restored chain says who may lift it, StopOps.compare); anyone else's is the
+ * restoring administrator's, whose act this is. A person here with the same login is never taken
+ * for them: who may lift a person's or an owner's stop is judged by rank alone, so their id would
+ * only put a stranger's name in the audit log.
+ */
+function restoredStop(
+  context: Account.Context,
+  stopped: Agents.RestoredStop,
+  adminId: number,
+): Stop.Mark {
+  const owner = context.entity;
+  const slash = stopped.by.indexOf("/");
+  const agent =
+    stopped.rank === "agent" &&
+    slash > 0 &&
+    stopped.by.slice(0, slash).toLowerCase() === owner.login.toLowerCase()
+      ? AgentsSql.selectLiveByName(context.sql, stopped.by.slice(slash + 1))
+      : undefined;
+  return {
+    at: stopped.at,
+    by: {
+      id: agent?.made === true ? agent.accountId : adminId,
+      login: stopped.by,
+      rank: stopped.rank,
+    },
+    why: stopped.why,
   };
 }
 
@@ -1921,11 +1974,37 @@ async function restoreOwned(
       grant: grant === "none" ? null : Agents.EMPTY_GRANT,
     },
     // A site administrator's restore, which api asked auth about: no token of the creator's made it.
-    { ...lineage, tokenId: null, tokenEnd: null },
+    // A stop that stood is made with it, so it's never here unstopped.
+    {
+      ...lineage,
+      tokenId: null,
+      tokenEnd: null,
+      ...(body.stopped === null
+        ? {}
+        : {
+            stop: restoredStop(context, body.stopped, restoringAdmin(access)),
+          }),
+    },
     now,
     body.token,
   );
   return { agent: made.agent, token: made.token, report: { creator, grant } };
+}
+
+/** The site administrator a restore's S(api, admin) acts for (the route accepts nothing else). */
+function restoringAdmin(access: Account.ContextAccess): number {
+  const { caller } = access;
+  if (
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+  )
+    return caller.opened.claims.acting.id;
+  throw new HttpError({
+    status: 403,
+    type: "forbidden",
+    message: "Only a site administrator's restore puts back a stop",
+  });
 }
 
 /** POST /agents/placeholders' body: a name as an agent's, and the identity's time. 422 when malformed. */
@@ -2108,7 +2187,7 @@ async function makePlaceholder(
   }
   const writer = {
     reads: reads(context.env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   };
   // Named in the directory's index, and retired there: a front resolves its name for history only.
   await putAgent(
@@ -2183,8 +2262,10 @@ async function listAgents(
     (!Number.isSafeInteger(creatorId) || creatorId <= 0)
   )
     throw invalid("creator: an account id");
-  if (creatorId === null || AccountOps.principalOf(access)?.id !== creatorId)
-    await requireOwnerReader(access);
+  const reader =
+    creatorId === null || AccountOps.principalOf(access)?.id !== creatorId
+      ? await requireOwnerReader(access)
+      : null;
   const { context } = access;
   const limit = limitOf(params);
   const skip = skipParam({ searchParams: params });
@@ -2203,6 +2284,7 @@ async function listAgents(
   return {
     agents: await listedOf(
       access,
+      reader,
       page.flatMap((a) => {
         const one = listings.get(a.accountId);
         return one === undefined ? [] : [one];
@@ -2232,16 +2314,24 @@ function limitOf(params: URLSearchParams): number {
  */
 async function listedOf(
   access: Account.ContextAccess,
+  reader: OwnerReader | null,
   page: readonly AgentsSql.Listing[],
 ): Promise<Agents.Listed[]> {
   const { context } = access;
+  const principal = AccountOps.principalOf(access);
+  // What it spends goes with its words: the owner, an organization's owner, itself and its chain.
+  const readsSpend = (path: string): boolean =>
+    reader === "self" ||
+    (reader !== null && reader.owner && principal?.kind === "user") ||
+    (principal !== undefined && CreatorPath.idsOf(path).includes(principal.id));
   const rows = await homeRows(
     access,
     page.map((agent) => agent.accountId),
   );
   return page.map((agent) => {
     const row = rows.get(agent.accountId);
-    const spend = row?.spend ?? null;
+    const reads = readsSpend(agent.path);
+    const spend = reads ? (row?.spend ?? null) : null;
     return {
       key: keyOf(context.entity, agent),
       displayName: agent.displayName,
@@ -2263,6 +2353,8 @@ async function listedOf(
               unpriced: [],
               exhaustedAt: spend.exhaustedAt,
             },
+      spendWithheld: !reads,
+      budgetSpentAt: row?.budgetSpentAt ?? null,
       goal: row?.goal ?? null,
       stop: row?.stop ?? null,
       changedAt: row?.changedAt ?? 0,
@@ -2354,6 +2446,7 @@ async function listTree(
   );
   const listed = await listedOf(
     access,
+    reader,
     page.flatMap((r) => {
       const one = listings.get(r.accountId);
       return one === undefined ? [] : [one];
@@ -2456,7 +2549,7 @@ async function markListed(
   await markAgent(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     agentId,
     {

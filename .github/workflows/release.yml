@@ -1,0 +1,286 @@
+# Builds the program people install to run agents on their own computer, and drafts its release.
+#
+# Started by hand, on GitHub, for a commit of main:
+#   gh workflow run release.yml -R githostai/githost -f version=0.1.0
+# It builds on no push and no pull request: GitHub's machines are few, and everyone's tests share them.
+#
+# With `draft`, it leaves a draft release on githostai/githost, which only people who can write there see.
+# A person reads it and publishes it, and nothing here does. The tag is the program's own
+# (`runner-v0.1.0`): `v*` are the releases of githost's server.
+#
+# What's in a release:
+# - an archive for each kind of computer, with the program and its license;
+# - SHA256SUMS, and the Homebrew formula, which names each archive's sum;
+# - GitHub's signed record that this workflow built each archive from that commit, which anyone can check:
+#     gh attestation verify <archive> -R githostai/githost
+#
+# The Linux programs are linked to no library of the system's, so one runs on any distribution.
+#
+# Before any of it is drafted, `try` installs the packed program with Homebrew on a Mac and a Linux with
+# no Rust, joins a githost served there, and runs agents under it: a stand-in's, then a real Claude Code's,
+# which has to be kept to its own files. Every credential, githost and the model are made up.
+name: release
+
+run-name: release ${{ inputs.version }}${{ inputs.draft && ', a draft' || ', built and kept nowhere' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, such as 0.1.0. It has to be the one in crates/githostd/Cargo.toml.
+        required: true
+      draft:
+        description: Draft the release. Without it, the archives are built and tried, and that's all.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  PROGRAM: githost-runner
+  # Where GitHub's Ubuntu keeps Homebrew, off PATH until its shellenv is read.
+  LINUXBREW: /home/linuxbrew/.linuxbrew/bin/brew # paths-ok
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          # One Mac builds for both kinds.
+          - name: mac
+            os: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            trials: true
+          - name: linux, x86-64
+            os: ubuntu-latest
+            targets: x86_64-unknown-linux-musl
+            trials: true
+          - name: linux, arm64
+            os: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-musl
+    env:
+      TARGETS: ${{ matrix.targets }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The version is the program's
+        run: |
+          have="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/githostd/Cargo.toml | head -1)"
+          [ "$have" = "$VERSION" ] || { echo "::error::crates/githostd/Cargo.toml says $have, not $VERSION"; exit 1; }
+      - name: Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup default 1.98.1
+          rustup target add $TARGETS wasm32-unknown-unknown
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends musl-tools; fi
+      - name: Build and pack
+        run: |
+          mkdir -p dist
+          for target in $TARGETS; do
+            # What makes it say a plain version: it doesn't compile if this isn't Cargo.toml's.
+            GITHOSTD_RELEASE="$VERSION" cargo build --release --locked -p githostd --target "$target"
+            d="$RUNNER_TEMP/$target"; mkdir -p "$d"
+            cp "target/$target/release/$PROGRAM" "$d/"
+            strip "$d/$PROGRAM"
+            # Apple's chips run no program without a signature, and strip undoes the linker's.
+            if [ "$RUNNER_OS" = macOS ]; then codesign --force --sign - "$d/$PROGRAM"; codesign --verify --strict "$d/$PROGRAM"; fi
+            cp LICENSE "$d/"
+            tar -C "$d" -czf "dist/$PROGRAM-$VERSION-$target.tar.gz" "$PROGRAM" LICENSE
+          done
+          ls -l dist
+      - name: Each starts, unpacked
+        run: |
+          for target in $TARGETS; do
+            t="$(mktemp -d)"; tar -C "$t" -xzf "dist/$PROGRAM-$VERSION-$target.tar.gz"
+            case "$target" in
+              x86_64-apple-darwin) arch -x86_64 /usr/bin/true 2> /dev/null || { echo "no Rosetta here: $target isn't tried"; continue; } ;;
+              *-linux-musl) if ldd "$t/$PROGRAM" 2>&1 | grep '=>'; then echo "::error::it needs the system's libraries"; exit 1; fi ;;
+            esac
+            said="$("$t/$PROGRAM" --version)"
+            echo "$target: $said"
+            [ "$said" = "$PROGRAM $VERSION" ] || { echo "::error::it says $said"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ strategy.job-index }}
+          path: dist
+          retention-days: 1
+
+      # What `try` needs and can't build, having no Rust: the tests of the program, and a githost to serve.
+      - uses: pnpm/action-setup@v6
+        if: matrix.trials
+      - uses: actions/setup-node@v7
+        if: matrix.trials
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: What tries it, built
+        if: matrix.trials
+        env:
+          GITHOST_SKIP_PREBUILD: "1"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          mkdir -p "$RUNNER_TEMP/trials"
+          cargo test --locked -p githostd --test walls --test e2e --no-run --message-format=json \
+            | jq -r 'select(.executable != null and (.target.name == "walls" or .target.name == "e2e")) | "\(.executable) \(.target.name)"' \
+            | while read -r at name; do cp "$at" "$RUNNER_TEMP/trials/$name"; done
+          ls -l "$RUNNER_TEMP/trials/walls" "$RUNNER_TEMP/trials/e2e"
+          pnpm install --frozen-lockfile
+          cargo fetch --locked # the build asks nothing of the network
+          node scripts/prebuild.ts "$RUNNER_TEMP/trials/githost"
+          tar -C "$RUNNER_TEMP/trials" -czf "$RUNNER_TEMP/trials.tar.gz" .
+      - uses: actions/upload-artifact@v7
+        if: matrix.trials
+        with:
+          name: trials-${{ runner.os }}
+          path: ${{ runner.temp }}/trials.tar.gz
+          retention-days: 1
+
+  try:
+    name: try (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    env:
+      GITHOST_SKIP_PREBUILD: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - name: No Rust here
+        run: |
+          rm -rf ~/.cargo ~/.rustup
+          # GitHub's Mac has it from Homebrew too.
+          if command -v brew > /dev/null; then brew uninstall --force --ignore-dependencies rustup rust 2> /dev/null || true; fi
+          hash -r
+          if command -v cargo rustc rustup; then echo "::error::there's a Rust here"; exit 1; fi
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: trials-${{ runner.os }}
+          path: ${{ runner.temp }}/in
+      - name: Install it with Homebrew, from a tap on this machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/trials" && tar -C "$RUNNER_TEMP/trials" -xzf "$RUNNER_TEMP/in/trials.tar.gz"
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
+          (cd dist && exec nohup python3 -m http.server 8099 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1) &
+          sleep 2
+          tap="$(brew --repository)/Library/Taps/githostai/homebrew-tap"
+          mkdir -p "$tap/Formula"
+          node scripts/release/formula.ts "$PROGRAM" "$VERSION" dist http://127.0.0.1:8099 > "$tap/Formula/$PROGRAM.rb"
+          git -C "$tap" init -q; git -C "$tap" add .
+          git -C "$tap" -c user.name=trial -c user.email=trial@example.invalid commit -qm one
+          brew install "githostai/tap/$PROGRAM"
+          brew test "githostai/tap/$PROGRAM"
+          echo "GITHOSTD=$(brew --prefix)/bin/$PROGRAM" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Join a served githost with it, run an agent's sessions, and leave (a stand-in for Claude Code)
+        if: "!cancelled()"
+        run: GITHOST_PREBUILT="$RUNNER_TEMP/trials/githost" node tests/runner/githostd.ts --serve
+      - name: Its own tests, against what was installed
+        if: "!cancelled()"
+        run: cd crates/githostd && "$RUNNER_TEMP/trials/e2e"
+      - name: Claude Code
+        if: "!cancelled()"
+        run: |
+          npm install -g "$(grep -o '@anthropic-ai/claude-code@[0-9.]*' crates/githostd/Dockerfile | head -1)"
+          claude --version
+      - name: The sandbox, as walls.yml allows it
+        if: "!cancelled() && runner.os == 'Linux'"
+        run: |
+          eval "$($LINUXBREW shellenv)"
+          # What the formula brought, not the system's.
+          command -v bwrap socat
+          echo "As Ubuntu comes, a person would see:"
+          bwrap --ro-bind / / --dev /dev --unshare-net --unshare-pid --proc /proc -- /bin/sh -c 'exec unshare --user --map-root-user true' || true
+          for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
+          sudo systemctl reload apparmor
+          docker run -d --name relay --add-host host.docker.internal:host-gateway node:24-trixie-slim node -e '
+            const net = require("node:net");
+            net.createServer((c) => {
+              const d = net.connect(7979, "host.docker.internal");
+              for (const [a, b] of [[c, d], [d, c]]) a.on("error", () => b.destroy()).pipe(b);
+            }).listen(7979);'
+          echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' relay) githost.test" | sudo tee -a /etc/hosts
+          echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
+      - name: A real Claude Code under it, kept to its own files
+        if: "!cancelled()"
+        run: |
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
+          cd crates/githostd && "$RUNNER_TEMP/trials/walls" --ignored --nocapture
+      - name: In the background, as launchd and systemd run it
+        if: "!cancelled()"
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            eval "$($LINUXBREW shellenv)"
+            # GitHub's machine has nobody signed in, whose sign-in would start this.
+            sudo loginctl enable-linger "$USER"; sleep 2
+            export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          fi
+          node tests/runner/service.ts
+
+  release:
+    name: sums and formula
+    needs: [build, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Sums and formula
+        run: |
+          (cd dist && sha256sum *.tar.gz | tee SHA256SUMS)
+          node scripts/release/formula.ts "$PROGRAM" "$VERSION" dist | tee "dist/$PROGRAM.rb"
+      - name: The record of what built them
+        if: inputs.draft
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*.tar.gz
+      - name: Draft the release
+        if: inputs.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "runner-v$VERSION" dist/* --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$PROGRAM $VERSION" --notes "Runs githost's agents on your own computer. How to install it, what it changes and how to remove it: https://githost.ai/docs/using/agents#set-up-a-computer-to-run-agents"

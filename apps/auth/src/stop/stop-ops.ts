@@ -8,7 +8,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as DeputyOps from "../agents/deputy-ops.ts";
-import type * as Stop from "./stop.ts";
+import * as Stop from "./stop.ts";
 import * as StopSql from "./stop-sql.ts";
 
 const RANKS: readonly Stop.Rank[] = ["agent", "person", "owner"];
@@ -169,6 +169,15 @@ function putStop(
 }
 
 /**
+ * A restored agent's stop, as the backup had it, in the transaction that constructs it (under its
+ * construction's act), before its first grant is recorded: so it's never there unstopped.
+ */
+function construct(context: Account.Context, mark: Stop.Mark): void {
+  StopSql.putMark(context.sql, context.entity.accountId, mark);
+  auditStop(context, null, mark);
+}
+
+/**
  * Lift the stop that stands, from a start (`sessionId`, the session it starts) or a lift (''). True
  * when one stood. Call it under an act (AuditActs), in the transaction that raises the grant version.
  */
@@ -217,6 +226,34 @@ function auditStop(
     before: state(before),
     after: state(after),
   });
+}
+
+/**
+ * Is the stop that stands the one its organization put when the person at the top of its chain left
+ * (SessionOps.stopCreatorLeft)?
+ */
+function isCreatorLeft(context: Account.Context): boolean {
+  const mark = markOf(context);
+  return (
+    mark !== undefined &&
+    mark.by.id === context.entity.ownerId &&
+    mark.by.rank === "owner" &&
+    mark.why === Stop.CREATOR_LEFT_WHY
+  );
+}
+
+/**
+ * The agent's chain moves from `before` to `after`: an adopt, or one above it adopted. When the person
+ * at its top changes, a stop its creator's leaving put is lifted, since it answers to someone else
+ * now. True when one was. Call it under an act, in the transaction that raises the grant version.
+ */
+function liftCreatorLeft(
+  context: Account.Context,
+  before: readonly number[],
+  after: readonly number[],
+): boolean {
+  if (before.at(-1) === after.at(-1) || !isCreatorLeft(context)) return false;
+  return lift(context, "");
 }
 
 /**
@@ -286,9 +323,12 @@ function requireSameStop(
 }
 
 export {
+  construct,
   factOf,
   homeFactOf,
+  isCreatorLeft,
   lift,
+  liftCreatorLeft,
   markOf,
   putRetired,
   putStop,

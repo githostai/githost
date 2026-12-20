@@ -1,5 +1,6 @@
 // The credential aspect's routes (routes.ts): verify, web sessions and personal tokens. The edge has
 // checked each caller against its row; these check the rest against the Account's own rows.
+import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import * as Credential from "./credential.ts";
 import type * as Account from "../account/account.ts";
@@ -9,6 +10,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import * as EndingOps from "./ending-ops.ts";
 import * as LeakedOps from "./leaked-ops.ts";
+import * as SessionOps from "../session/session-ops.ts";
 import * as EndingSql from "./ending-sql.ts";
 import * as CredentialSql from "./credential-sql.ts";
 
@@ -362,8 +364,9 @@ async function postLeaked(
 
 /**
  * POST /tokens/made-by `{memberId}`: the tokens that person made here end (they left the
- * organization that owns this agent; its walk calls, under `S(auth, member-left)`). Its grant
- * version goes up and reaches its home Tenant (1) when any did.
+ * organization that owns this agent; its walk calls, under `S(auth, member-left)`). When they were at
+ * the top of its chain, the organization stops it too, and its session with it (SessionOps.stopCreatorLeft).
+ * Its grant version goes up and reaches its home Tenant (1) when either changed anything.
  */
 async function postTokensMadeBy(
   access: Account.ContextAccess,
@@ -383,10 +386,20 @@ async function postTokensMadeBy(
       type: "invalid",
       message: "memberId: an account id",
     });
-  if (CredentialOps.revokeMadeBy(access.context, memberId, Date.now()))
+  const now = Date.now();
+  const revoked = CredentialOps.revokeMadeBy(access.context, memberId, now);
+  // Nobody's act, as the tokens' end: it follows from their leaving, which the organization's log has.
+  const stopped = AuditActs.act(
+    access.context,
+    { actor: Audit.NOBODY, now, from: { act: null, why: "maker-left" } },
+    () => SessionOps.stopCreatorLeft(access.context, memberId, now),
+  );
+  if (revoked || stopped)
     await AgentsOps.deliverGrantChange(
       access,
-      "Tokens its maker made are revoked",
+      stopped
+        ? "The person it worked for left the organization"
+        : "Tokens its maker made are revoked",
     );
   return new Response(null, { status: 204 });
 }
@@ -459,61 +472,6 @@ function requireForThis({ caller, context }: Account.ContextAccess): void {
     caller.opened.claims.acting.id !== context.entity.accountId
   )
     throw new HttpError({ status: 403, message: "Forbidden" });
-}
-
-/**
- * GET /tokens/:tokenId/runners?after=&limit=: the runners this account's token registered, here or at
- * an organization, by id, removed since or not. Read as getTokenAgents is.
- */
-function getTokenRunners(
-  access: Account.ContextAccess,
-  tokenId: string,
-  params: URLSearchParams,
-): Response {
-  AccountOps.requireNotSession(access);
-  AccountOps.requireFullCredential(access);
-  AccountOps.requireSelf(access);
-  const limit = pageLimit(params);
-  const rows = CredentialSql.pageTokenRunners(
-    access.context.sql,
-    tokenId,
-    params.get("after") ?? "",
-    limit + 1,
-  );
-  const runners = rows.slice(0, limit);
-  return AccountOps.json({
-    runners,
-    next: rows.length > limit ? (runners.at(-1)?.runnerId ?? null) : null,
-  } satisfies Credential.TokenRunners);
-}
-
-/**
- * POST /tokens/:tokenId/runners `{ownerId, runnerId, name}`: auth recording, for this account, a
- * runner its token is about to register for an organization (`S(auth, runner)`).
- */
-async function postTokenRunner(
-  access: Account.ContextAccess,
-  tokenId: string,
-  request: Request,
-): Promise<Response> {
-  requireForThis(access);
-  const body = await AccountOps.readJson(request);
-  if (
-    !AccountOps.isRecord(body) ||
-    typeof body.ownerId !== "number" ||
-    !Number.isSafeInteger(body.ownerId) ||
-    body.ownerId <= 0 ||
-    typeof body.runnerId !== "string" ||
-    typeof body.name !== "string"
-  )
-    throw invalid("Expected {ownerId, runnerId, name}");
-  CredentialSql.insertTokenRunner(
-    access.context.sql,
-    tokenId,
-    { ownerId: body.ownerId, runnerId: body.runnerId, name: body.name },
-    Date.now(),
-  );
-  return new Response(null, { status: 204 });
 }
 
 /**
@@ -677,7 +635,6 @@ export {
   deleteTokensEnding,
   getApp,
   getTokenAgents,
-  getTokenRunners,
   getTokens,
   getTokensEnding,
   postBrowserCode,
@@ -688,7 +645,6 @@ export {
   postTokenAgent,
   postTokenExported,
   postTokenRotate,
-  postTokenRunner,
   postTokens,
   postTokensEnding,
   postTokensFull,

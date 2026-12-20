@@ -1,5 +1,5 @@
-// MODEL.md §3 credentials, end to end on git and the API (the parts run.ts's "fine-grained
-// tokens" check doesn't cover; projects/platform/notebooks/accounts.md has the checklist):
+// Credentials, end to end on git and the API (the parts run.ts's "fine-grained
+// tokens" check doesn't cover):
 // prefixes, expiry (the exact instant is a unit test: test/token-live.test.ts), revocation at once on git, permissions on fetch,
 // last_used_at from git use. Run from run.ts.
 import { join } from "node:path";
@@ -568,7 +568,7 @@ export async function tokenChecks(h: Helpers) {
         (
           await call(
             "POST",
-            `${V}/notifications/deliveries/0123456789abcdef/ack`,
+            `${V}/notifications/deliveries/0123456789ab/ack`,
             asFt,
           )
         ).status,

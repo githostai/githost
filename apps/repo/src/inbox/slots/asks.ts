@@ -1,0 +1,114 @@
+// What's ready for an Inbox's owner on one slot, read off its facets and its reason (GET /ready). It's
+// the reasons table's own rule (github-shapes' `wakes`): what wakes an agent is what's ready for a
+// person, so a page and an agent's wake read the same column and can't disagree. Pure: slots-ops.ts
+// calls it wherever it writes the facets, so an ask opens and settles in the row write that already
+// happens.
+//
+// Two kinds of standing:
+// - **Asked until answered:** a review request stands until the person reviews or it's withdrawn, a
+//   run's approval until the run is approved, an assignment until it's removed, a key until it's given
+//   or declined. Closing the issue or pull request ends them all; reopening it brings back what
+//   nobody undid. Reading doesn't end them.
+// - **Ready until read:** a mention, and anything else whose reason wakes (a build failed, an
+//   invitation, a goal handed over): it stands while something is unread.
+//
+// Done puts all of it away: only something asked since (a facet newer than `done`) is ready again.
+// Messages are a conversation of their own, never a line here.
+import { wakes } from "@githost/github-shapes/notifications";
+import { APPROVAL } from "../inbox-json.ts";
+import { isAskKind } from "../inbox.ts";
+import type * as Inbox from "../inbox.ts";
+import type { Held } from "./slots-sql.ts";
+
+/**
+ * The kinds a slot holds, in the order /ready reads them: the tier first (askTier), then what asks by
+ * name. A failure is the account's own notice, a thread with no slot (threads-ops.ts deliverIn), which
+ * /ready reads from the threads.
+ */
+const ASK_KINDS: readonly Inbox.AskKind[] = [
+  "build",
+  "review",
+  "approval",
+  "key",
+  "invitation",
+  "assigned",
+  "mention",
+  "ask",
+];
+
+/** Where a kind comes: something gone wrong, then everything asked by name. */
+const askTier = (kind: Inbox.AskKind): number =>
+  kind === "failed" || kind === "build" ? 1 : 2;
+
+/** What a slot holds that its ask is read from. */
+interface AskOf {
+  readonly reason: string;
+  readonly subjectType: string;
+  readonly seen: Held;
+  readonly now: Held;
+  /** The newest version put away (Done); 0 for none. */
+  readonly done: number;
+}
+
+const INVITATIONS: ReadonlySet<string> = new Set([
+  "RepositoryInvitation",
+  "OrganizationInvitation",
+]);
+
+/** What's ready on the slot now, null when nothing is. */
+function askOf(s: AskOf): Inbox.AskKind | null {
+  const { seen, now, done } = s;
+  const value = (k: string): string | undefined => now[k]?.[0];
+  const since = (k: string): boolean => (now[k]?.[1] ?? 0) > done;
+  const unread = (k: string): boolean =>
+    value(k) !== undefined && seen[k]?.[0] !== value(k) && since(k);
+  const state = value("state");
+  const open = state !== "closed" && state !== "merged";
+  if (open) {
+    if (value("review") === "1" && since("review")) return "review";
+    if (
+      Object.entries(now).some(
+        ([k, h]) => k.startsWith(APPROVAL) && h[0] !== "" && h[1] > done,
+      )
+    )
+      return "approval";
+    if (s.subjectType === "KeyAsk") {
+      // An ask sent before it had a facet of its own stands until it's read.
+      const ask = value("ask");
+      return ask === undefined
+        ? unread("event")
+          ? "key"
+          : null
+        : ask === "1" && since("ask")
+          ? "key"
+          : null;
+    }
+    if (value("assigned") === "1" && since("assigned")) return "assigned";
+    if (unread("mention")) return "mention";
+  }
+  if (s.reason === "message" || !wakes(s.reason)) return null;
+  if (!Object.keys(now).some(unread)) return null;
+  if (!open) return null;
+  if (s.reason === "ci_activity") return "build";
+  if (INVITATIONS.has(s.subjectType)) return "invitation";
+  // Asks the facets answer above (a review, a run, a key, an assignment, a mention) aren't asked again
+  // by their reason once their facet says they're answered.
+  switch (s.reason) {
+    case "review_requested":
+    case "approval_requested":
+    case "key_ask":
+    case "assign":
+    case "mention":
+    case "team_mention":
+      return null;
+    default:
+      return "ask";
+  }
+}
+
+/** The newest version among the facets: what Done puts away. */
+const newestOf = (now: Held): number =>
+  Math.max(0, ...Object.values(now).map((h) => h[1]));
+
+export type { AskOf };
+export { ASK_KINDS, askOf, askTier, isAskKind, newestOf };

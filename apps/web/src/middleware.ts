@@ -23,7 +23,7 @@ import {
   refusalOf,
   wordsOf,
 } from "./lib/kept-words";
-import { movedTo } from "./lib/docs/sections";
+import { pageOfFile } from "./lib/docs/sections";
 import { TOP_LEVEL } from "./lib/nav";
 import { isChangeover } from "./lib/changeover";
 import { caughtPage, pageAt } from "./lib/caught-page";
@@ -117,14 +117,14 @@ export function profileRead(method: string, path: string): boolean {
 
 /**
  * Whether a signed-out request may go on to Projects: a GET or HEAD of an organization's or a person's
- * list of them, or of a Project, its views, its Insights and its archived items, as on GitHub. The page
+ * list of them, or of a Project, its views and their exports, its status updates, its Insights and its archived items, as on GitHub. The page
  * shows public ones only, and answers for a private one exactly as for one that doesn't exist
  * (lib/projects/project-page.ts located). A Project's settings, workflows and copy stay behind sign-in.
  */
 export function projectRead(method: string, path: string): boolean {
   return (
     (method === "GET" || method === "HEAD") &&
-    /^\/(?:orgs|users)\/[^/]+\/projects(?:\/\d+(?:\/views\/\d+|\/insights|\/archive)?)?\/?$/.test(
+    /^\/(?:orgs|users)\/[^/]+\/projects(?:\/\d+(?:\/views\/\d+(?:\/export)?|\/insights|\/archive|\/updates)?)?\/?$/.test(
       path,
     )
   );
@@ -641,8 +641,8 @@ const handle = async (
   // A /docs address that reached the Worker but isn't search: the pages are prerendered static
   // assets, so this is a miss. A docs 404 here, not the [owner]/[repo] route ("docs" is reserved).
   if (docs && !ctx.isPrerendered && !/^\/docs\/search(?:\.json)?$/.test(path)) {
-    // A page that moved (lib/docs/sections.ts MOVED): where it went.
-    const to = movedTo(path);
+    // A page's file name, as GitHub shows it: the page.
+    const to = pageOfFile(path);
     if (to !== undefined) {
       const res = new Response(null, {
         status: 301,

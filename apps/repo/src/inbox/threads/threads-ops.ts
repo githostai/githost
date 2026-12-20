@@ -304,13 +304,10 @@ function subjectKeysOf(body: Readonly<Record<string, unknown>>): string[] {
       !isObject(s) ||
       !isInt(s.repoId) ||
       !isSubjectType(s.type) ||
-      !isIntOrNull(s.number) ||
-      (s.path !== null && !isStr(s.path))
+      !isInt(s.number)
     )
-      return contract("each subject is {repoId, type, number, path}");
-    const id = s.number !== null ? String(s.number) : s.path;
-    if (id === null) return contract("a subject names its number or its path");
-    return String(s.repoId) + "|" + s.type + "|" + id;
+      return contract("each subject is {repoId, type, number}");
+    return String(s.repoId) + "|" + s.type + "|" + String(s.number);
   });
 }
 
@@ -321,7 +318,7 @@ function readKeys(
   now: number,
 ): void {
   context.storage.transactionSync(() => {
-    SlotsOps.readSubjects(context, keys);
+    SlotsOps.readSubjects(context, keys, now);
     ThreadsSql.readKeys(context.sql, keys, now);
   });
 }

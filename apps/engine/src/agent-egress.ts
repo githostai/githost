@@ -1,7 +1,7 @@
 // ContainerEgress for an agent's container (container-domain.ts): what answers it at
 // http://gateway.internal. The container is on the internet and calls githost's public address as
 // anyone does, with the agent's own token; here go only the calls that need something it mustn't hold
-// (program projects/runner/notebooks/hosted.md):
+// (the wiki's How-an-agent-uses-a-key-it-never-sees):
 //
 //   /api/runner/…      the runner protocol, with the engine's claim for this agent's container
 //   /claude/v1/…       Claude's API, with the Claude key its owner gave
@@ -128,6 +128,13 @@ function claudeError(status: number, type: string, message: string): Response {
 /** The error type of a call refused because the agent's budget is spent: the runner's cause `budget`. */
 const BUDGET_EXCEEDED = "budget_exceeded_error";
 
+/**
+ * The error type of a call refused because there's no Claude secret the agent may use, and what its
+ * message begins with, whichever the runner finds: its cause `no-key` (githostd's harness.rs).
+ */
+const NO_KEY = "no_key_error";
+const NO_KEY_SAYS = "This agent has no Claude secret it can use. ";
+
 /** A call to Claude on the owner's key, once githost says this agent may. */
 async function claude(
   request: Request,
@@ -165,7 +172,7 @@ async function claude(
     spend = await AgentGithost.spendOf(
       egress.githost,
       egress.of,
-      message === undefined ? undefined : call,
+      message === undefined ? undefined : { call, ...message.named },
     );
   } catch (error) {
     console.error("agent-egress: may it spend", egress.of.agentId, error);
@@ -179,11 +186,16 @@ async function claude(
   }
   if (!spend.may) {
     if (!request.bodyUsed) await request.body?.cancel();
-    // A spent budget has a type of its own, so the runner reads the cause from the answer and not its
-    // words: it ends the turn (a 400), and the session waits for funds.
-    return spend.spent === true
-      ? claudeError(400, BUDGET_EXCEEDED, spend.message)
-      : claudeError(400, "invalid_request_error", spend.message);
+    // A spent budget and a missing secret each have a type of their own, so the runner knows the cause:
+    // it ends the turn (a 400), and the session sleeps until there are funds, or a secret.
+    switch (spend.why) {
+      case "budget":
+        return claudeError(400, BUDGET_EXCEEDED, spend.message);
+      case "no-key":
+        return claudeError(400, NO_KEY, NO_KEY_SAYS + spend.message);
+      default:
+        return claudeError(400, "invalid_request_error", spend.message);
+    }
   }
   const answer = await Door.passOn(
     place,
@@ -219,6 +231,14 @@ const MESSAGE_MOST = 32 * 1024 * 1024;
 /** A message call's body, read whole: its text, and what it asks, when that can be read. */
 interface Message {
   readonly text: string;
+  /**
+   * The model and effort (`output_config.effort`) it asks for, held at githost to what its session
+   * may use; null where it names none, or not as a string.
+   */
+  readonly named: {
+    readonly model: string | null;
+    readonly effort: string | null;
+  };
   readonly asks:
     | {
         readonly model: string;
@@ -244,12 +264,20 @@ async function messageOf(request: Request): Promise<Message | "too large"> {
   try {
     json = JSON.parse(text);
   } catch {
-    return { text, asks: undefined };
+    return { text, named: { model: null, effort: null }, asks: undefined };
   }
   const model: unknown = Reflect.get(Object(json), "model");
   const maxTokens: unknown = Reflect.get(Object(json), "max_tokens");
+  const effort: unknown = Reflect.get(
+    Object(Reflect.get(Object(json), "output_config")),
+    "effort",
+  );
   return {
     text,
+    named: {
+      model: typeof model === "string" && model !== "" ? model : null,
+      effort: typeof effort === "string" && effort !== "" ? effort : null,
+    },
     asks:
       typeof model === "string" &&
       typeof maxTokens === "number" &&

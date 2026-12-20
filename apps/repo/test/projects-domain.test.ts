@@ -13,15 +13,12 @@ import {
 } from "@githost/directory/project-reads";
 import { reads } from "@githost/directory/d1";
 import type * as Audit from "@githost/lib/audit";
-import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import * as Projects from "../src/projects/projects.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
-import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
-import migration0018 from "../migrations/projects/0018-item-states.sql";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { declared, rowsOf } from "./rows-of.ts";
@@ -130,7 +127,12 @@ async function makeRepo(
   const token = await testSeal({
     iss: "api",
     key: TEST_KEYS.apiPrivate,
-    sub: { kind: "service", purpose: "create", on: await sealOf(OWNER) },
+    sub: {
+      kind: "service",
+      purpose: "create",
+      // A person makes their own; an organization's is made by its owner.
+      on: await sealOf(ownerId === ORG ? OWNER : ownerId),
+    },
   });
   const res = await handleRepoService(
     new Request("https://repo/repos", {
@@ -288,6 +290,138 @@ describe("a Project", () => {
       p.number,
     );
     expect(indexed?.public).toBe(true);
+  });
+
+  it("shows its owner an item from an organization's private repository they own, asking each owner's Tenant, at most three", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Mine");
+    const P = projectOf(p.id);
+    const add = async (
+      ownerId: number,
+      login: string,
+      visibility: "private" | "public",
+    ) => {
+      const repo = await makeRepo(ownerId, visibility);
+      const { number } = await ok(
+        call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+          title: "From " + login,
+          body: "",
+        }),
+      );
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/items", {
+          repoId: repo.id,
+          owner: login,
+          repo: repo.name,
+          number,
+        }),
+      );
+      return { itemId: item.itemId, repoId: repo.id };
+    };
+    const content = async (itemId: number, token = owner) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(
+            P,
+            token,
+            "GET",
+            "/items/" + String(itemId),
+          ),
+        )
+      ).item.content;
+    // The organization OWNER owns: two private repositories, so its Tenant is asked first of the others.
+    const { itemId: org, repoId: orgRepo } = await add(
+      ORG,
+      "projorg",
+      "private",
+    );
+    await add(ORG, "projorg", "private");
+    const { itemId: member } = await add(MEMBER, "p4802", "public");
+    const { itemId: stranger } = await add(STRANGER, "p4803", "public");
+    expect(await content(org)).toMatchObject({
+      type: "Issue",
+      facts: { title: "From projorg" },
+    });
+    expect(await content(member)).toMatchObject({ type: "Issue" });
+    // On a page of them all, a fourth owner's isn't asked: hidden, saying only why, though anyone
+    // may read it. Alone, its own owner is asked.
+    const { page } = await ok(
+      call<Projects.FramedViewItems>(P, owner, "GET", "/views/0/items"),
+    );
+    const shown = new Map(page.rows.map((i) => [i.itemId, i.content]));
+    expect(shown.get(org)).toMatchObject({ type: "Issue" });
+    expect(shown.get(member)).toMatchObject({ type: "Issue" });
+    expect(shown.get(stranger)).toEqual({ type: "Redacted", unasked: true });
+    expect(await content(stranger)).toMatchObject({ type: "Issue" });
+    const rows = async (token: string) =>
+      new Map(
+        (
+          await ok(
+            call<Projects.FramedViewItems>(P, token, "GET", "/views/0/items"),
+          )
+        ).page.rows.map((i) => [i.itemId, i.content]),
+      );
+    // Checking the other owners asks the next ones, three at most, and the next page shows what they
+    // said, remembered for this caller's credential alone. Someone who can't read the Project asks no one.
+    expect(
+      (await call(P, await sealOf(STRANGER), "POST", "/owners/check", {}))
+        .status,
+    ).toBe(404);
+    expect(
+      await ok(
+        call<Projects.OwnersChecked>(P, owner, "POST", "/owners/check", {}),
+      ),
+    ).toEqual({ left: 0 });
+    expect((await rows(owner)).get(stranger)).toMatchObject({
+      type: "Issue",
+      facts: { title: "From p4803" },
+    });
+    // Someone who reads the Project and not the organization's repository sees it redacted, as before.
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: MEMBER, login: "p4802", type: "User", role: "read" },
+        ],
+      }),
+    );
+    const reader = await sealOf(MEMBER);
+    expect(await content(org, reader)).toEqual({ type: "Redacted" });
+    expect((await rows(reader)).get(stranger)).toEqual({
+      type: "Redacted",
+      unasked: true,
+    });
+    // Given a role there, they see it; with it taken away, on the next load, they don't: the
+    // organization's Tenant is asked each time.
+    const invited = await ok(
+      call(tenantOf(ORG), owner, "POST", "/reach/invitations", {
+        kind: "repo",
+        repoId: orgRepo,
+        inviteeId: MEMBER,
+        role: "read",
+        refs: null,
+        paths: null,
+      }),
+    );
+    await ok(
+      call(
+        tenantOf(ORG),
+        reader,
+        "POST",
+        "/reach/invitations/" +
+          String(Reflect.get(Object(invited), "inviteId")) +
+          "/accept",
+      ),
+    );
+    expect(await content(org, reader)).toMatchObject({ type: "Issue" });
+    await ok(
+      call(
+        tenantOf(ORG),
+        owner,
+        "DELETE",
+        "/reach/access/" + String(orgRepo) + "/" + String(MEMBER),
+      ),
+    );
+    expect(await content(org, reader)).toEqual({ type: "Redacted" });
   });
 
   it("lets an organization's members write, and outsiders make none there", async () => {
@@ -463,6 +597,107 @@ describe("a Project", () => {
     expect([await draft(NONE), await rename(NONE)]).toEqual([403, 403]);
     expect([await draft(READER), await rename(READER)]).toEqual([403, 403]);
     expect([await draft(WRITER), await rename(WRITER)]).toEqual([201, 200]);
+  });
+
+  it("keeps status updates: a writer posts, its writer or an admin changes or deletes it, a reader reads", async () => {
+    const owner = await sealOf(OWNER);
+    const writer = await sealOf(MEMBER);
+    const reader = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Standing");
+    const P = projectOf(p.id);
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: MEMBER, login: "p4802", type: "User", role: "write" },
+          { id: STRANGER, login: "p4803", type: "User", role: "read" },
+        ],
+      }),
+    );
+    const post = (token: string, body: unknown) =>
+      call<Projects.StatusUpdateVal>(P, token, "POST", "/status-updates", body);
+    const first = await ok(
+      post(writer, {
+        status: "AT_RISK",
+        startDate: "2026-12-01",
+        targetDate: "2027-01-15",
+        body: "  The ferry slip is late.  ",
+      }),
+    );
+    expect([first.status, first.body, first.creator.id]).toEqual([
+      "AT_RISK",
+      "The ferry slip is late.",
+      MEMBER,
+    ]);
+    expect((await post(reader, { status: "ON_TRACK" })).status).toBe(403);
+    expect((await post(writer, {})).status).toBe(422);
+    expect(
+      (
+        await post(writer, {
+          startDate: "2027-02-01",
+          targetDate: "2027-01-01",
+        })
+      ).status,
+    ).toBe(422);
+    expect((await post(writer, { status: "FINE" })).status).toBe(400);
+    expect((await post(writer, { startDate: "2027-02-30" })).status).toBe(400);
+    const second = await ok(post(owner, { status: "ON_TRACK" }));
+    // Newest first, a page at a time, for anyone who reads the Project.
+    const page1 = await ok(
+      call<Projects.FramedStatusUpdates>(
+        P,
+        reader,
+        "GET",
+        "/status-updates?first=1",
+      ),
+    );
+    expect([page1.updates.map((u) => u.id), page1.total, page1.role]).toEqual([
+      [second.id],
+      2,
+      "read",
+    ]);
+    const page2 = await ok(
+      call<Projects.FramedStatusUpdates>(
+        P,
+        reader,
+        "GET",
+        "/status-updates?first=1&after=" + String(page1.after),
+      ),
+    );
+    expect([page2.updates.map((u) => u.id), page2.after]).toEqual([
+      [first.id],
+      null,
+    ]);
+    // Its writer changes it, what's left out staying; another writer can't; an admin can.
+    const at = "/status-updates/" + String(first.id);
+    const changed = await ok(
+      call<Projects.StatusUpdateVal>(P, writer, "PATCH", at, {
+        status: "OFF_TRACK",
+        targetDate: null,
+      }),
+    );
+    expect([
+      changed.status,
+      changed.startDate,
+      changed.targetDate,
+      changed.body,
+    ]).toEqual(["OFF_TRACK", "2026-12-01", null, "The ferry slip is late."]);
+    const theirs = "/status-updates/" + String(second.id);
+    expect(
+      (await call(P, writer, "PATCH", theirs, { status: "COMPLETE" })).status,
+    ).toBe(403);
+    expect((await call(P, writer, "DELETE", theirs)).status).toBe(403);
+    expect((await call(P, reader, "DELETE", at)).status).toBe(403);
+    expect((await call(P, owner, "DELETE", at)).status).toBe(204);
+    expect((await call(P, owner, "DELETE", at)).status).toBe(404);
+    // An id is never given out twice.
+    const third = await ok(post(owner, { body: "Back on course." }));
+    expect(third.id).toBeGreaterThan(second.id);
+    // Someone a private Project isn't shared with finds none.
+    const other = await makeProject(OWNER, "p4801", OWNER, "Not shared");
+    expect(
+      (await call(projectOf(other.id), reader, "GET", "/status-updates"))
+        .status,
+    ).toBe(404);
   });
 
   it("gives a collaborator their own role on the Project, higher than their standing, and takes it away", async () => {
@@ -2254,7 +2489,9 @@ describe("its items follow their issues", () => {
         "/items/" + String(done.item.itemId),
         {
           values: done.before.values,
-          expect: done.item.updatedAt,
+          // As the web's Undo sends it, an option by its id (`raw`): what the move set must still
+          // hold, whatever else changed.
+          holds: [{ fieldId: status?.fieldId, value: { raw: option("Done") } }],
           reopen: Projects.contentFacts(done.item.content)?.closedAt,
         },
       );
@@ -2303,7 +2540,7 @@ describe("its items follow their issues", () => {
     );
     expect(Projects.contentFacts(after.content)?.state).toBe("open");
 
-    // Changed since it closed, by anyone: the item goes back, and the issue stays closed.
+    // Edited since it closed, as by someone renaming it: Undo still reopens it.
     const again = await set(owner, u.itemId, "Done");
     expect(again.autoClose).toBe("closed");
     await new Promise((r) => setTimeout(r, 5));
@@ -2312,9 +2549,34 @@ describe("its items follow their issues", () => {
         title: "Ship it twice",
       }),
     );
-    expect((await ok(undo(again))).reopened).toBe("changed");
-    expect((await read(u.number)).state).toBe("closed");
+    // Its repository tells the Project of the rename before Undo is pressed, as it would.
+    await runDurableObjectAlarm(R);
+    expect((await ok(undo(again))).reopened).toBe("reopened");
+    expect((await read(u.number)).state).toBe("open");
     expect(await statusNow(u.itemId)).toBe(option("Todo"));
+    // Closed again since, or said not planned: the card goes back, and the issue stays closed.
+    for (const patches of [
+      [{ state: "open" }, { state: "closed" }],
+      [{ state: "closed", stateReason: "not_planned" }],
+    ]) {
+      const x = await issue();
+      await set(owner, x.itemId, "Todo");
+      const closed = await set(owner, x.itemId, "Done");
+      expect(closed.autoClose).toBe("closed");
+      for (const patch of patches) {
+        await new Promise((r) => setTimeout(r, 5));
+        await ok(call(R, owner, "PATCH", "/issues/" + String(x.number), patch));
+      }
+      await runDurableObjectAlarm(R);
+      expect((await ok(undo(closed))).reopened).toBe("changed");
+      expect((await read(x.number)).state).toBe("closed");
+      expect(await statusNow(x.itemId)).toBe(option("Todo"));
+    }
+    // Moved again meanwhile, Undo is refused, and the later move stands.
+    const later = await set(owner, u.itemId, "Done");
+    await set(owner, u.itemId, "In Progress");
+    expect((await undo(later)).status).toBe(409);
+    expect(await statusNow(u.itemId)).toBe(option("In Progress"));
 
     // Someone who writes the Project, and only reads the repository.
     await ok(
@@ -2819,6 +3081,41 @@ describe("its items follow their issues", () => {
     const warmAt120 = await rowsOf(P, () => pageOf(view.number, null));
     expect(coldAt120.read).toBeLessThanOrEqual(coldAt60.read);
     expect(warmAt120.read).toBeLessThanOrEqual(warmAt60.read);
+  });
+
+  it("exports a view whole in one read: every item its filter and sort show, ungrouped, past a page", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4802", OWNER, "An export");
+    const P = projectOf(p.id);
+    for (let i = 1; i <= 130; i++)
+      await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+          title: (i % 2 === 0 ? "Even " : "Odd ") + String(i).padStart(3, "0"),
+        }),
+      );
+    const { fields } = await ok(
+      call<Projects.Framed>(P, owner, "GET", "/fields"),
+    );
+    const title = fields.find((f) => f.dataType === "TITLE");
+    const got = await ok(
+      call<Projects.Grid>(
+        P,
+        owner,
+        "GET",
+        "/views/1/export?perCell=1&filter=Even&sortBy=" +
+          String(title?.fieldId) +
+          ":desc",
+      ),
+    );
+    const rows = got.groups.flatMap((g) => g.cells.flatMap((c) => c.rows));
+    expect(got.groups.length).toBe(1);
+    expect(got.total).toBe(65);
+    expect(rows.map((r) => r.title)).toEqual(
+      Array.from(
+        { length: 65 },
+        (_, k) => "Even " + String(130 - 2 * k).padStart(3, "0"),
+      ),
+    );
   });
 
   it("draws a table in its own order a page at a time, reading the same rows at 60 items as at 120", async () => {
@@ -3665,27 +3962,6 @@ describe("its items follow their issues", () => {
         word: "commented",
       },
     ]);
-
-    // Items from before the two were kept are told once, by the migration.
-    await runInDurableObject(P, (_o, state: DurableObjectState) => {
-      state.storage.sql.exec(
-        "UPDATE items SET facts = json_remove(facts, '$.linkedPulls', '$.reviewers')",
-      );
-    });
-    expect(await factsOf(pullItem)).not.toHaveProperty("reviewers");
-    await runInDurableObject(R, (o: RepoDomain, state: DurableObjectState) => {
-      const { sql } = state.storage;
-      sql.exec("DROP INDEX issue_events_xref_source");
-      sql.exec("DELETE FROM _schema");
-      o.schema.forget();
-      sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'project-items' AND version = 5",
-      );
-    });
-    await ok(call(R, owner, "GET", "/issues/" + String(issue)));
-    await told();
-    expect((await factsOf(issueItem)).linkedPulls).toHaveLength(1);
-    expect((await factsOf(pullItem)).reviewers).toHaveLength(2);
   });
 
   it("keeps no copy of an issue's text: asked for it, it says what the issue says now, to who can read it", async () => {
@@ -3891,62 +4167,6 @@ describe("its items follow their issues", () => {
       expect((await contains(owner, query)).status).toBe(400);
   });
 
-  it("clears the issue text older items kept, and leaves a draft's", async () => {
-    const owner = await sealOf(OWNER);
-    const p = await makeProject(OWNER, "p4801", OWNER, "Kept a copy");
-    const P = projectOf(p.id);
-    const repo = await makeRepo(OWNER);
-    const { number } = await ok(
-      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
-        title: "An issue",
-        body: "",
-      }),
-    );
-    await ok(
-      call(P, owner, "POST", "/items", {
-        repoId: repo.id,
-        owner: "p4801",
-        repo: repo.name,
-        number,
-      }),
-    );
-    await ok(
-      call(P, owner, "POST", "/drafts", {
-        title: "A draft",
-        body: "The draft's own text",
-      }),
-    );
-    const facts = (state: DurableObjectState) =>
-      state.storage.sql
-        .exec<{ facts: string }>("SELECT facts FROM items ORDER BY item_id")
-        .toArray()
-        .map((r) => JSON.parse(r.facts) as Record<string, unknown>);
-    const before = await runInDurableObject(
-      P,
-      (o: ProjectDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const had = facts(state);
-        // As older code left it: a copy of the body, and the migration not yet run.
-        sql.exec(
-          "UPDATE items SET facts = json_set(facts, '$.body', 'An old copy') WHERE content_type <> 'DraftIssue'",
-        );
-        sql.exec("DELETE FROM _schema");
-        o.schema.forget();
-        sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'projects' AND version = 7",
-        );
-        return had;
-      },
-    );
-    await ok(call(P, owner, "GET", "/items"));
-    const after = await runInDurableObject(P, (_o, state: DurableObjectState) =>
-      facts(state),
-    );
-    expect(after).toEqual(before);
-    expect(after[0]).not.toHaveProperty("body");
-    expect(after[1]).toMatchObject({ body: "The draft's own text" });
-  });
-
   it("draws GitHub's burn-up from each item's kept history: added, closed, reopened, deleted, filtered, and the past seeded", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Burn up");
@@ -4090,15 +4310,14 @@ describe("its items follow their issues", () => {
     );
     expect(used.written).toBe(0);
 
-    // A Project from before its history was kept: migration 0018 marks it, and its alarms seed each
+    // A Project from before its history was kept is marked, and its alarms seed each
     // item's past. Until they have, the chart says it's being read, and draws nothing.
     const before = () =>
       runInDurableObject(P, (_o, state: DurableObjectState) => {
         const sql = state.storage.sql;
         sql.exec("DELETE FROM item_states");
         sql.exec(
-          migration0018.split(";").find((q) => q.includes("UPDATE project")) ??
-            "",
+          "UPDATE project SET states_from = CAST(strftime('%s', 'now') AS INTEGER) * 1000, states_after = 0 WHERE EXISTS (SELECT 1 FROM items)",
         );
       });
     await before();
@@ -6029,40 +6248,6 @@ describe("a Project's admins (githost#133)", () => {
     // Stopped, its admin acts are refused like any write of a stopped agent.
     const stopped = await seal({ at: Date.now(), by: "p4801" });
     expect(await rename(made.id, stopped)).toBe(403);
-  });
-
-  it("gives a Project made before the rule its creator as admin, by a migration with an audit act", async () => {
-    const p = await makeProject(ORG, "projorg", MEMBER, "Made before");
-    // As it stood before: no row for its creator, and the migration not yet run.
-    await runInDurableObject(
-      projectOf(p.id),
-      (o: ProjectDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        // Older code recorded no version of today's list (lib/migrate.ts Schema), and the next
-        // request comes to a new isolate that remembers nothing.
-        sql.exec("DELETE FROM _schema");
-        o.schema.forget();
-        sql.exec("DROP TRIGGER audit_collaborators_ad");
-        sql.exec("DELETE FROM collaborators");
-        sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'project-audit' AND version = 2",
-        );
-        sql.exec(
-          "CREATE TRIGGER audit_collaborators_ad AFTER DELETE ON collaborators BEGIN " +
-            "INSERT INTO audit_entry SELECT 'role', 'account', old.account_id, 'project', id, " +
-            "json_object('role', old.role), NULL FROM project; END",
-        );
-      },
-    );
-    expect(await rename(p.id, await sealOf(MEMBER))).toBe(200);
-    const entries = await auditOf(p.id);
-    const last = entries.at(-1);
-    expect([
-      last?.who?.id,
-      last?.after?.["role"],
-      last?.by,
-      last?.from?.why,
-    ]).toEqual([MEMBER, "admin", null, "project-creator"]);
   });
 
   it("makes the org's admins admins of every Project in it, an agent only when its people are owners", async () => {

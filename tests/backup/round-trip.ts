@@ -29,6 +29,11 @@ import {
   verifyExport,
 } from "../../scripts/backup.ts";
 import type { Manifest, SeedPrincipal } from "./seed.ts";
+import {
+  backupStatuses,
+  statusesDir,
+  statusOwners,
+} from "../../scripts/backup-statuses.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { compare, snapshot } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
@@ -201,6 +206,102 @@ async function wikiCopied(
   return problems;
 }
 
+/** hal's repository for the cases a real backup has and the rest of the round trip doesn't. */
+const CASES = "restore-cases";
+/** Over scripts/backup.ts's 64 MiB a single PUT takes: the restore sends it in parts. */
+const BIG = (64 << 20) + 1;
+
+/**
+ * What a real backup has that the restore must bring back through its own routes, on hal's
+ * (the acceptance interface's are left out of a restore, so its revoked agent and saved key never
+ * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
+ * saved key on a repository of hal's; and a release asset too big for one request.
+ */
+async function seedRestoreCases(
+  admin: ReturnType<typeof client>,
+  hal: ReturnType<typeof client>,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const agent = await hal.json<{ login?: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    { body: { name: "bot-revoked" } },
+  );
+  const login = agent.login ?? "hal/bot-revoked";
+  const revoked = await admin.req(
+    "POST",
+    `/api/admin/accounts/${encodeURIComponent(login)}/revoke`,
+    { ok: [200] },
+  );
+  await revoked.arrayBuffer();
+  await admin.json("PATCH", "/api/v3/admin/users/hal/rate_limit", {
+    body: { rate_limit: { core: 4321, writes_per_minute: 77 } },
+  });
+  await admin.json("PUT", "/api/v3/admin/accounts/hal/plan", {
+    body: { plan: "team", reason: "the round trip's" },
+  });
+  await hal.json("POST", "/api/v3/user/repos", {
+    body: { name: CASES, private: true },
+  });
+  await hal.json("PUT", `/api/v3/repos/hal/${CASES}/contents/README.md`, {
+    body: {
+      message: "A first commit, for a release",
+      content: Buffer.from("restore cases\n").toString("base64"),
+    },
+  });
+  const key = await hal.req(
+    "PUT",
+    `/api/repos/hal/${CASES}/keys/ROUND_TRIP_KEY`,
+    {
+      body: {
+        value: "made-up-round-trip-" + "k".repeat(24),
+        about: "The round trip's key",
+        where: {
+          hosts: ["api.example.com"],
+          headers: [{ header: "authorization", how: "bearer" }],
+          calls: [{ name: "me", method: "GET", path: "/v1/me" }],
+        },
+      },
+      ok: [201],
+    },
+  );
+  await key.arrayBuffer();
+  const rel = await hal.json<{ id: number }>(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/releases`,
+    { body: { tag_name: "v1", name: "One" } },
+  );
+  const asset = await hal.req(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/releases/${String(rel.id)}/assets?name=big.bin`,
+    {
+      raw: Buffer.alloc(BIG, 7),
+      headers: { "content-type": "application/octet-stream" },
+      ok: [201],
+    },
+  );
+  await asset.arrayBuffer();
+  return problems;
+}
+
+/** The release asset over 64 MiB, back whole on the other instance, as its owner reads it. */
+async function bigAssetBack(o: ReturnType<typeof client>): Promise<string[]> {
+  const res = await o.req("GET", `/api/v3/repos/hal/${CASES}/releases`, {
+    ok: [200, 404],
+  });
+  if (res.status !== 200) {
+    await res.arrayBuffer();
+    return [`restore: ${CASES} isn't there to read its release from`];
+  }
+  const rels = (await res.json()) as {
+    assets: { name: string; size: number }[];
+  }[];
+  const big = rels.flatMap((r) => r.assets).find((a) => a.name === "big.bin");
+  return big?.size === BIG
+    ? []
+    : [`restore: ${CASES}'s big.bin came back as ${JSON.stringify(big)}`];
+}
+
 /** hal's repositories with a wiki each (program#395), and what's set on each once its page is in. */
 const WIKIS: Readonly<Record<string, Record<string, unknown>>> = {
   "wiki-public": { private: false },
@@ -237,13 +338,13 @@ async function gitStatus(
   return r.status;
 }
 
-/** Home saved as the first page of `hal/<repo>`'s wiki, as an agent's tools save one. */
-async function saveHome(
+/** What one of an agent's tools answers. */
+async function callTool(
   base: string,
   token: string,
-  repo: string,
-  content: string,
-): Promise<void> {
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): Promise<string> {
   const r = await fetch(base + "/mcp", {
     method: "POST",
     headers: {
@@ -255,17 +356,40 @@ async function saveHome(
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: {
-        name: "save_wiki_page",
-        arguments: { repo: `hal/${repo}`, page: "Home", content, base: null },
-      },
+      params: { name, arguments: args },
     }),
   });
   const said = await r.text();
-  if (!r.ok || !said.includes('"saved":true'))
-    throw new Error(
-      `the first page of ${repo}'s wiki: ${String(r.status)} ${said}`,
-    );
+  if (!r.ok || said.includes('"isError":true'))
+    throw new Error(`${name}: ${String(r.status)} ${said}`);
+  return said;
+}
+
+/** Home saved as the first page of `hal/<repo>`'s wiki, as an agent's tools save one. */
+async function saveHome(
+  base: string,
+  token: string,
+  repo: string,
+  content: string,
+): Promise<void> {
+  const said = await callTool(base, token, "save_wiki_page", {
+    repo: `hal/${repo}`,
+    page: "Home",
+    content,
+    base: null,
+  });
+  if (!said.includes('"saved":true'))
+    throw new Error(`the first page of ${repo}'s wiki: ${said}`);
+}
+
+/** Every status the backup in `dir` holds, by owner, without the ids each instance gives its repositories. */
+function statusesIn(dir: string): string {
+  return statusOwners(dir)
+    .map((owner) => {
+      const file = join(statusesDir(dir), "tables", `${owner}.jsonl`);
+      return `${owner}\n${readFileSync(file, "utf8").replaceAll(/"repoId":\d+,/g, "")}`;
+    })
+    .join("\n");
 }
 
 /** hal's repository deleted with its wiki before the backup, and brought back after it (deletedWiki). */
@@ -640,9 +764,9 @@ export async function exportRestoreCheck({
 
   // Sign-in as a backup carries it: a person with a linked identity (no secret), the instance's
   // name and join policy, and invites, one used up by that person's identity.
-  // A person, made as the seed makes them (an administrator's POST /api/principals), with no token.
-  await c.json("POST", "/api/principals", {
-    body: { name: "upid", kind: "user", admin: false, token: false },
+  // A person, made as the seed makes them (an administrator's PUT /api/admin/accounts/:name), with no token.
+  await c.json("PUT", "/api/admin/accounts/upid", {
+    body: { admin: false, token: false },
   });
   await c.json("PUT", "/api/admin/instance", {
     body: { name: "Upgrade test" },
@@ -734,6 +858,21 @@ export async function exportRestoreCheck({
     "uporg",
     "tr-org",
   );
+  // hal chooses tr-org's too: an organization's agent, whose chooser is in its chain and not its
+  // owner, so the restore asks its tree whether hal still has standing (proof.githost.ai, Dec 19:
+  // the admin grant route asked with a seal GET /tree refuses, and every restore with one stopped).
+  const orgGrant = `/api/v3/agents/${trOrg}/grant`;
+  const orgVersion = (await halC.json<{ version: number }>("GET", orgGrant))
+    .version;
+  await halC.json("PUT", orgGrant, {
+    body: {
+      version: orgVersion,
+      grant: {
+        permissions: { contents: "read", metadata: "read" },
+        repositories: ["uporg/upa-whole"],
+      },
+    },
+  });
   for (
     const t0 = Date.now();
     (
@@ -774,6 +913,21 @@ export async function exportRestoreCheck({
   ]);
   const projectWas = await projectFacts(halC, project);
 
+  // What agents said: about nothing here, about an issue, and one whose words its agent took back.
+  await callTool(base, lead.token, "status", { text: "Reading the runbook" });
+  await callTool(base, lead.token, "status", {
+    text: `Finding the crash in acceptance/upa#${String(crash)}`,
+  });
+  const taken = await callTool(base, lead.token, "status", {
+    text: "Said by mistake",
+  });
+  // The status's own id, not the request's ("id":1) that the answer starts with.
+  const takenId = /"structuredContent":\{"id":(\d+)/.exec(taken)?.[1];
+  if (takenId === undefined) throw new Error(`status: no id in ${taken}`);
+  await callTool(base, lead.token, "remove_status", { id: Number(takenId) });
+
+  problems.push(...(await seedRestoreCases(c, halC)));
+
   // The instance backup: every repository and Project, one bounded request at a time, each export whole.
   const all = join(work, "backup");
   const b = await backupAll(c, all);
@@ -795,6 +949,13 @@ export async function exportRestoreCheck({
       for (const p of await verifyExport(join(all, ...name.split("/"))))
         problems.push(`backup of ${name}: ${p}`);
   }
+
+  const saidHere = statusesIn(all);
+  for (const want of ["Reading the runbook", "Finding the crash"])
+    if (!saidHere.includes(want))
+      problems.push(`backup: the status "${want}" isn't in it`);
+  if (saidHere.includes("Said by mistake"))
+    problems.push("backup: a removed status kept its words");
 
   if ((b.accounts ?? 0) === 0) problems.push("backup: no accounts exported");
   // After the instance's backup, whose own wikis are makeWikis'.
@@ -844,6 +1005,10 @@ export async function exportRestoreCheck({
     });
     const leftOut = new Set(r.leftOut);
     for (const x of r.refused) problems.push(`restore: api refused ${x}`);
+    // Every route a restore may call, called: a route this backup never reaches is one whose refusal
+    // nothing here would see (seedRestoreCases has what reaches the rarer ones).
+    for (const x of r.unreached)
+      problems.push(`restore: no request reached ${x}`);
     if (!r.stopped) problems.push("restore: it was never stopped partway");
     if (r.run.ended === undefined)
       problems.push(`restore: it never ended (exit ${String(r.exit)})`);
@@ -896,6 +1061,15 @@ export async function exportRestoreCheck({
       );
     const me = await o.json<{ login: string }>("GET", "/api/v3/user");
 
+    // Every status, as backed up again from there.
+    const again = join(work, "backup-other");
+    await backupStatuses(o, again);
+    const saidThere = statusesIn(again);
+    if (saidThere !== saidHere)
+      problems.push(
+        `statuses differ:\n    was   ${saidHere}\n    is    ${saidThere}`,
+      );
+
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>
       readFileSync(f, "utf8")
@@ -930,6 +1104,15 @@ export async function exportRestoreCheck({
     )
       problems.push(
         `restored on another instance: tr-lead's choice is ${JSON.stringify(chosen)}, not hal's`,
+      );
+    const orgChosen = theirs.get(trOrg)?.chosen;
+    if (
+      typeof orgChosen !== "object" ||
+      orgChosen === null ||
+      Reflect.get(orgChosen, "by") !== "hal"
+    )
+      problems.push(
+        `restored on another instance: tr-org's choice is ${JSON.stringify(orgChosen)}, not hal's`,
       );
     const tree = (l: string) =>
       o.json<Tree>("GET", `/api/v3/users/${encodeURIComponent(l)}`);
@@ -1044,6 +1227,8 @@ export async function exportRestoreCheck({
     // Read as hal, uporg's owner: an administrator who isn't a member sees no org's teams.
     const halThere = principals.hal;
     if (halThere === undefined) throw new Error("no restored principal hal");
+    // restore-cases' big asset, read as hal: the restore gave the administrator no role there.
+    problems.push(...(await bigAssetBack(client(other.base, halThere.token))));
     // The Project, read by its owner, is as it was: fields, views, items, values and draft.
     if (projectBack) {
       const is = await projectFacts(

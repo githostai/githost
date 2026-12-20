@@ -1,4 +1,4 @@
-// Contract replay (system-design.md, "How a route changes shape", rule 7): repo's fixtures for the
+// Contract replay: repo's fixtures for the
 // two routes the acceptance interface calls on repo's Domains, replayed through api. The fake
 // answers the fixture's status and answer; the test checks api sent the fixture's request (method,
 // route, query, body shape) with the fixture's caller, and that api answered from the fixture.

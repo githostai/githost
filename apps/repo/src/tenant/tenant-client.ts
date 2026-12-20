@@ -25,8 +25,10 @@ import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
+import type * as StatusBackup from "./status/status-backup.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
+import type * as MachineTime from "./machine-time/machine-time.ts";
 import type * as Places from "./places/places.ts";
 import type * as Usage from "./usage/usage.ts";
 import type * as Stops from "./stops/stops.ts";
@@ -1088,6 +1090,22 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
+/** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */
+async function publicWorkOfAgent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+): Promise<Views.PublicWorked> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/views/public" + query({ accountId: agentId }),
+    )
+  ).json<Views.PublicWorked>();
+}
+
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
 async function removeTenantStatus(
   access: Tenant.DomainAccess,
@@ -1110,8 +1128,36 @@ async function removeTenantStatusFrom(
     "DELETE",
     "/statuses/" +
       seg(id) +
-      query({ repoId: from.repoId, by: from.by, at: from.at }),
+      query({
+        repoId: from.repoId,
+        by: from.by,
+        at: from.at,
+        agentId: from.said?.agentId ?? null,
+        saidAt: from.said?.at ?? null,
+      }),
   );
+}
+
+/** `GET /statuses/backup` (api `admin`): a page of every status at this home, whole. */
+async function backupTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  after: number,
+): Promise<StatusBackup.SavedPage> {
+  return (
+    await callTenant(access, ref, "GET", "/statuses/backup" + query({ after }))
+  ).json<StatusBackup.SavedPage>();
+}
+
+/** `POST /statuses/backup` (api `admin`): a page of a backup's put back here. */
+async function restoreTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: unknown,
+): Promise<{ readonly restored: number }> {
+  return (
+    await callTenant(access, ref, "POST", "/statuses/backup", body)
+  ).json<{ restored: number }>();
 }
 
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */
@@ -1286,13 +1332,16 @@ async function settleTenantUsage(
   await callTenant(access, ref, "POST", "/usage/settle", body);
 }
 
-/** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start. */
+/** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start, by its runner. */
 async function admitTenantMinutes(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
+  runnerId: string,
 ): Promise<Usage.CiAdmitAnswer> {
   return (
-    await callTenant(access, ref, "POST", "/usage/minutes/admit", {})
+    await callTenant(access, ref, "POST", "/usage/minutes/admit", {
+      runnerId,
+    })
   ).json<Usage.CiAdmitAnswer>();
 }
 
@@ -1346,6 +1395,27 @@ async function chargeTenantCi(
   await callTenant(access, ref, "POST", "/usage/ci/charge", body);
 }
 
+/** `GET /usage/machines` (api or auth `usage`, or a principal): what cloud machines cost this month. */
+async function getTenantMachines(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<MachineTime.State> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/machines")
+  ).json<MachineTime.State>();
+}
+
+/** `PUT /usage/machines` (api `places`): the most they may cost a month. */
+async function setTenantMachineLimit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: MachineTime.LimitSet,
+): Promise<MachineTime.State> {
+  return (
+    await callTenant(access, ref, "PUT", "/usage/machines", body)
+  ).json<MachineTime.State>();
+}
+
 /** `POST /usage/engine` (repo `usage`). */
 async function recordTenantEngine(
   access: Tenant.DomainAccess,
@@ -1383,6 +1453,8 @@ async function pullTenantFeed(
           kind: q.kind,
           cursor: q.cursor,
           limit: q.limit,
+          sort: q.order?.sort ?? null,
+          direction: q.order?.direction ?? null,
           filter: q.filter,
           state: q.state,
           after: q.after,
@@ -1460,6 +1532,7 @@ async function tenantListing(
   if (q.ready) params.set("ready", "1");
   if (q.creator !== null) params.set("creator", String(q.creator));
   if (q.repo !== null) params.set("repo", String(q.repo));
+  if (q.withMe) params.set("with_me", "1");
   if (q.incident !== null) {
     params.set("cause", q.incident.cause);
     params.set("about", q.incident.about);
@@ -1915,7 +1988,9 @@ export {
   admitTenantCi as admitCi,
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
+  getTenantMachines as machines,
   getTenantPlaces as places,
+  setTenantMachineLimit as setMachineLimit,
   setTenantPlaces as setPlaces,
   chargeTenantCi as chargeCi,
   createTenant as create,
@@ -1987,10 +2062,13 @@ export {
   sayTenantStatus as sayStatus,
   getTenantStatus as status,
   newestTenantStatus as newestStatus,
+  publicWorkOfAgent as publicWork,
   changeTenantUserStatus as changeUserStatus,
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  backupTenantStatuses as backupStatuses,
+  restoreTenantStatuses as restoreStatuses,
   removeTenantStatus as removeStatus,
   removeTenantStatusFrom as removeStatusFrom,
   latestTenantStatuses as latestStatuses,

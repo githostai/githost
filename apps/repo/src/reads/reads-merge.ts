@@ -1,4 +1,4 @@
-// The merged reads' merge (org-views-design.md, pull reads): each source's page, ranked by that
+// The merged reads' merge: each source's page, ranked by that
 // source for the reader, merged into one page in the list's order, and a compound cursor that
 // keeps each source's own position. No I/O: the root hands it the pages.
 //
@@ -89,57 +89,42 @@ interface Order<T> {
   after(item: T): string;
 }
 
-/** Repositories by name, case-insensitive (each source's `name` keyset: `name.asc.<id>.<name_lc>`). */
-const REPOS: Order<Directory.RepoEntry> = {
-  desc: false,
-  key: (r) => [r.name.toLowerCase(), r.repoId],
-  at(cursor) {
-    const [, , id, ...rest] = cursor.split(".");
-    const repoId = Number(id);
-    return Number.isSafeInteger(repoId) ? [rest.join("."), repoId] : gone();
-  },
-  after: (r) => "name.asc." + String(r.repoId) + "." + r.name.toLowerCase(),
-};
-
-/** Repositories by last update, newest first (each source's `updated.desc.<id>.<updatedAt>`). */
-const RECENT: Order<Directory.RepoEntry> = {
-  desc: true,
-  key: (r) => [r.updatedAt, r.repoId],
-  at(cursor) {
-    const [sort, direction, id, at] = cursor.split(".");
-    const repoId = Number(id);
-    const updatedAt = Number(at);
-    return sort === "updated" &&
-      direction === "desc" &&
-      Number.isSafeInteger(repoId) &&
-      Number.isSafeInteger(updatedAt)
-      ? [updatedAt, repoId]
-      : gone();
-  },
-  after: (r) => "updated.desc." + String(r.repoId) + "." + String(r.updatedAt),
-};
-
 /**
- * Repositories by last push, newest first (each source's `pushed.desc.<id>.<pushedAt>`, where a
- * repository never pushed stands at 0, so it sorts last).
+ * Repositories in a list's order, as each source's directory pages it: by name, case-insensitive,
+ * or by a time (a repository never pushed stands at 0), then id, in `direction`. Each source's
+ * cursor is `<sort>.<direction>.<id>.<key>`.
  */
-const PUSHED: Order<Directory.RepoEntry> = {
-  desc: true,
-  key: (r) => [r.pushedAt ?? 0, r.repoId],
-  at(cursor) {
-    const [sort, direction, id, at] = cursor.split(".");
-    const repoId = Number(id);
-    const pushedAt = Number(at);
-    return sort === "pushed" &&
-      direction === "desc" &&
-      Number.isSafeInteger(repoId) &&
-      Number.isSafeInteger(pushedAt)
-      ? [pushedAt, repoId]
-      : gone();
-  },
-  after: (r) =>
-    "pushed.desc." + String(r.repoId) + "." + String(r.pushedAt ?? 0),
-};
+function repoOrder(order: Feed.RepoOrder): Order<Directory.RepoEntry> {
+  const { sort, direction } = order;
+  const keyOf = (r: Directory.RepoEntry): string | number => {
+    switch (sort) {
+      case "name":
+        return r.name.toLowerCase();
+      case "created":
+        return r.createdAt;
+      case "updated":
+        return r.updatedAt;
+      case "pushed":
+        return r.pushedAt ?? 0;
+    }
+  };
+  const head = sort + "." + direction + ".";
+  return {
+    desc: direction === "desc",
+    key: (r) => [keyOf(r), r.repoId],
+    at(cursor) {
+      if (!cursor.startsWith(head)) return gone();
+      const [id, ...rest] = cursor.slice(head.length).split(".");
+      const repoId = Number(id);
+      const at = rest.join(".");
+      if (!Number.isSafeInteger(repoId)) return gone();
+      if (sort === "name") return [at, repoId];
+      const n = Number(at);
+      return Number.isSafeInteger(n) ? [n, repoId] : gone();
+    },
+    after: (r) => head + String(r.repoId) + "." + String(keyOf(r)),
+  };
+}
 
 /** Reviews by last update, newest first (each source's keyset: `<updatedAt>.<repoId>.<number>`). */
 const REVIEWS: Order<Reviews.Listed> = {
@@ -402,10 +387,8 @@ function itemsOf<T>(
 export type { Order, Position, Positions, SourcePage };
 export {
   END,
-  RECENT,
   WAITING,
-  REPOS,
-  PUSHED,
+  repoOrder,
   REVIEWS,
   searchOrder,
   decodeCursor,

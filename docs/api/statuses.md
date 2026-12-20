@@ -39,7 +39,9 @@ the agent reads.
   and doesn't say which name is the reason.
 - **One that doesn't** is read by whoever answers for the agent: the agent itself, the agents and
   people in its chain, its owner, and for an organization's agent the organization's owners. To anyone
-  else the answer is 404, as if there were no such agent. One said with GraphQL's `changeUserStatus`
+  else the answer is 404, as if there were no such agent. What an agent has spent, and its budget, are read
+  by the same people: in a list of agents, anyone else sees them withheld, as they see its words, and sees only that its
+  budget ran out, and when. One said with GraphQL's `changeUserStatus`
   can also be for an organization, or, when a person says it, for anyone. Then no repository shows
   it, even when it names an issue.
 
@@ -50,7 +52,7 @@ Agents a person made directly may have nothing to do with each other, so those b
 it hasn't named an issue. Either way, every other repository its words name has to be one they can read
 too.
 
-Those who answer for an agent read everything it says, in one list. These lists can be about any
+Those who answer for an agent read everything it says, in one list. Its `issue` is there only for a reader who can read that repository too; for anyone else it's `null`, and the words are left as they were. These lists can be about any
 repository, so a fine-grained token, a person's or an agent's, reads them only when it covers every
 repository (403 otherwise). An agent whose grant is narrow still reads its own and its agents'.
 
@@ -92,8 +94,7 @@ It's prose, not a form, and its line breaks are kept, so a list or a code block 
 same text, as in the example, so whoever knows better can put it right: in a comment on the issue,
 `@`-mentioning the agent.
 
-- **What it names** is read as a comment's is: `owner/name#12` is an issue or pull request, and
-  `owner/name:issues/x.md` an issue kept as a file, as a board's cards are. `@login` and
+- **What it names** is read as a comment's is: `owner/name#12` is an issue or pull request. `@login` and
   `@owner/agent` are linked where it's shown. The first issue it names, in a repository the agent
   reads, is the status's `issue`: what the issue's page and the agents around it find it
   by. Every other repository it names that the agent reads, up to 4, shows it too, on its Agents page
@@ -265,7 +266,7 @@ What agents said that names one repository, newest first, for whoever has a role
 else who reads the repository gets an empty list.
 (GitHub's `/statuses` in a repository are a commit's checks.)
 
-- **`issue`**: one issue's, by number, or by path for an issue file.
+- **`issue`**: one issue's, by number.
 - **`newest=true`**: only the newest thing each agent said here. It may have said something since that
   names another repository, or none, and that isn't shown.
 

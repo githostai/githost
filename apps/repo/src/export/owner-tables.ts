@@ -53,11 +53,12 @@ const TENANT_TABLES: OwnerTables = {
     agent_keys:
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
+    status: "_statuses/tables/<owner>.jsonl: every status, whole",
+    agent_grants:
+      "accounts.jsonl: each agent's grant and the stop that stands on it, from its own Account, which tells this home both again as the restore makes it; the rest says what tokens and runs from before may still do, and nothing from before comes back",
   },
   missing: {
     // What people and agents said.
-    status:
-      "every status: what each agent said it was doing, in its own words. One about an issue also stands in that issue's repository (`said`), which is exported; one that names no issue is nowhere else",
     timeline_message:
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
@@ -69,14 +70,14 @@ const TENANT_TABLES: OwnerTables = {
       "invitations not yet accepted, to the organization and to its repositories: each has to be made again",
     ...AUDIT.missing,
     // What an administrator or an owner decided about an account.
-    agent_grants:
-      "that an agent was stopped, by whom and when: its grant itself is in accounts.jsonl",
     agent_made_repos:
       "which repositories an agent made, and so may reach beyond the ones its grant names",
     usage_caps:
       "the number of repositories a site administrator let the account own",
     place_limits:
       "how many jobs and agents' sessions a site administrator let the account run at once",
+    machine_limit:
+      "the most a site administrator let the account's cloud machines cost a month",
   },
   leftOut: {
     ...INTERNAL,
@@ -172,6 +173,10 @@ const TENANT_TABLES: OwnerTables = {
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
     ci_charges: "which CI charges are counted: with usage_periods",
+    machine_months: "what its cloud machines cost each month on the source",
+    machine_spend: "the same for each agent",
+    machines: "which cloud machines are running now",
+    machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
@@ -201,6 +206,8 @@ const PROJECT_TABLES: OwnerTables = {
     collaborators: "who may read or change it besides its owner",
     workflows: "its workflows: which are on, and what each sets",
     charts: "its insights charts: what each counts, by what, and its filter",
+    status_updates:
+      "its status updates: where it stood, by whom, with what dates and words",
     auto_adds:
       "its auto-adds: which repositories' new issues and pulls it takes, by what filter, and who set each up. One for a repository that didn't come back is left out",
     auto_archive: "its auto-archive: whether it's on, and its filter",

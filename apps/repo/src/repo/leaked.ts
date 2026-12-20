@@ -1,4 +1,4 @@
-// Secret scanning on every write path (program projects/platform/issues/secret-scanning.md, rev-auth's
+// Secret scanning on every write path (githost's wiki, How-a-leaked-githost-token-is-stopped; rev-auth's
 // condition 4): githost's own tokens found in what a write would store refuse it whole, by their form alone,
 // and each holder's Account ends them through auth's queue (githost-credential-leaked; repo never calls auth).
 // A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a suggestion or an object

@@ -134,8 +134,7 @@ function goalOf(v: unknown): Goal | undefined {
   if (v.repo === undefined && isText(v.text)) return { text: v.text };
   if (!isText(v.repo)) return contract("goal must name a repo, or say words");
   if (isInt(v.number)) return { repo: v.repo, number: v.number, ...words };
-  if (isText(v.path)) return { repo: v.repo, path: v.path, ...words };
-  return contract("goal must carry a number or a path");
+  return contract("goal must carry a number");
 }
 
 function reposOf(
@@ -227,6 +226,8 @@ function specOf(v: unknown): JobSpec {
       // Arguments to the harness, so only what can't be read as a flag.
       ...(isModelName(a.model) ? { model: a.model } : {}),
       ...(isEffortName(a.effort) ? { effort: a.effort } : {}),
+      // Set in the harness's environment, so only a model's name.
+      ...(isModelName(a.small_model) ? { small_model: a.small_model } : {}),
     },
     session: v.session,
     ends: optStr(v, "ends"),

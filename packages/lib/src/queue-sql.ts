@@ -25,17 +25,14 @@ import type {
   SqlStorage,
   SqlStorageValue,
 } from "@cloudflare/workers-types";
-import migration0001 from "../migrations/actor/0001-queue.sql";
-import migration0002 from "../migrations/actor/0002-lanes.sql";
-import migration0003 from "../migrations/actor/0003-coalesced.sql";
+import migration0003 from "../migrations/actor/0003-tables.sql";
 import type { Migration } from "./migrate.ts";
 import type * as Queue from "./queue.ts";
 import { PRIORITIES, PRIORITY_IDLE } from "./queue.ts";
+import { noteQueued } from "./row-meter-part.ts";
 
 const queueMigrations: readonly Migration[] = [
-  { aspect: "actor", version: 1, name: "queue", sql: migration0001 },
-  { aspect: "actor", version: 2, name: "lanes", sql: migration0002 },
-  { aspect: "actor", version: 3, name: "coalesced", sql: migration0003 },
+  { aspect: "actor", version: 3, name: "tables", sql: migration0003 },
 ];
 
 const COLUMNS =
@@ -305,6 +302,7 @@ function joinQueueMessage<M extends Queue.Message>(
   const now = Date.now();
   const scheduled = params.scheduled ?? now;
   const key = JSON.stringify(message);
+  noteQueued(message.type, key);
   // A step has no row to keep a later time on: one asked for waits in a row of its own.
   if (runsAgain(memory, message.type, key, scheduled > now)) {
     const ask: QueueRerun = {
@@ -450,6 +448,7 @@ function replaceQueueMessage<M extends Queue.Message>(
   const now = Date.now();
   const scheduled = params.scheduled ?? now;
   const key = JSON.stringify(message);
+  noteQueued(message.type, key);
   if (runsAgain(memory, message.type, key, scheduled > now)) {
     const ask: QueueRerun = {
       scheduled,
@@ -1217,16 +1216,19 @@ function selectQueuePending(sql: SqlStorage, type: string): boolean {
 
 /**
  * Whether `message` is still to run: one waits, or the one running runs again after. One running
- * for the last time isn't: what's due after it has to be queued.
+ * for the last time isn't: what's due after it has to be queued. With `by`, only one that runs by
+ * then counts (a message in a group counts whenever it's due).
  */
 function selectQueueWaits<M extends Queue.Message>(
   sql: SqlStorage,
   message: M,
+  by?: number,
 ): boolean {
   const memory = queueMemory(sql);
   const key = JSON.stringify(message);
   if (isRunning(memory, message.type, key)) {
-    if (memory.running?.rerun !== undefined) return true;
+    const rerun = memory.running?.rerun;
+    if (rerun !== undefined) return by === undefined || rerun.scheduled <= by;
     // Its own row stays until it ends; a group's step has none, so a row there is another run.
     if (memory.running?.of === undefined) return false;
   } else if (
@@ -1239,9 +1241,10 @@ function selectQueueWaits<M extends Queue.Message>(
   return (
     sql
       .exec(
-        "SELECT 1 FROM actor_queue WHERE type = ? AND payload = ?",
+        "SELECT 1 FROM actor_queue WHERE type = ? AND payload = ? AND (?3 IS NULL OR scheduled <= ?3)",
         message.type,
         key,
+        by ?? null,
       )
       .toArray().length > 0
   );

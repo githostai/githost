@@ -20,8 +20,8 @@ import { NO_FILES, NO_PROCESS, NO_TRANSCRIPT } from "./stub.ts";
 /**
  * 34 real endings, by number: what was pending when the agent stopped, and whether a person reading
  * it would have had it continue or rest. `none`: it waited on something githost doesn't hold, or on
- * nothing. From the program repository, projects/runner/notebooks/goal-hook.md, section 2, which says
- * what each was; 5, 27, 28, 29 and 39 are left out, since no Stop hook runs on those.
+ * nothing. The scoring is on githost/githost#155;
+ * 5, 27, 28, 29 and 39 are left out, since no Stop hook runs on those.
  */
 type Pending = "mention" | "merge" | "check" | "claim" | "background" | "none";
 const ENDINGS: readonly [number, Pending, "continue" | "rest"][] = [
@@ -312,6 +312,41 @@ void describe("continue or rest", () => {
     githost(async () => answer("none", "idle"));
     await check.look(submit);
     assert.equal(prompts.length, 1);
+  });
+
+  void test("the second look says whose answer never came; what each wait is goes back with the rest", async () => {
+    const { check, rested, githost } = setUp();
+    const what = { account: 7, repo_id: 8, thing: "issue/12" };
+    githost(async () => ({
+      ...answer(),
+      waiting: [{ on: "mention", person: true, ...what }],
+    }));
+    await check.stopping({ background: false }, false);
+    assert.deepEqual(rested[0]?.what, [{ on: "mention", ...what }]);
+    const prompts: string[] = [];
+    githost(async () => ({
+      ...answer(),
+      unanswered: {
+        to: "ines",
+        at: new Date(Date.now() - 24 * 3600_000 - 5000).toISOString(),
+      },
+    }));
+    await check.look(async (text) => void prompts.push(text));
+    assert.match(
+      prompts[0] ?? "",
+      /\nYour last word to ines was 1 day ago, and they haven't answered\. If you needed an answer, go on with your best guess, or with other work\.\n/,
+    );
+    // Stopping at a turn's end, it's nudged without it: most last words asked for nothing.
+    assert.equal(await check.stopping({ background: false }, true), undefined);
+    const again = setUp();
+    again.githost(async () => ({
+      ...answer(),
+      unanswered: { to: "ines", at: new Date().toISOString() },
+    }));
+    assert.doesNotMatch(
+      (await again.check.stopping({ background: false }, false)) ?? "",
+      /ines/,
+    );
   });
 
   void test("the second look leaves alone a turn under way, work of its own, and a new wait", async () => {

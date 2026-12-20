@@ -195,7 +195,7 @@ async function claimAndReserve(
   create: ClaimRequest,
 ): Promise<Claimed | Response> {
   const r = reads(env.directory);
-  const w: Writer = { reads: r, expected: DIRECTORY_MIGRATIONS.length };
+  const w: Writer = { reads: r, expected: DIRECTORY_MIGRATIONS };
   let claimed: Awaited<ReturnType<typeof claimRepo>>;
   try {
     claimed = await claimRepo(w, {

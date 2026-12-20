@@ -131,6 +131,8 @@ export async function claimFirstAdminSession(
   base: string,
   code: string,
   login: string,
+  /** The token's name, which pages show after the person's own ("ines via laptop"). */
+  tokenName = "first administrator",
 ): Promise<{ token: string; session: string }> {
   const b = new Browser(base);
   const atIdp = await b.go("POST", "/signin/oidc", { intent: "claim", code });
@@ -147,7 +149,7 @@ export async function claimFirstAdminSession(
     throw new Error(`claim: the claim went to ${claimed}`);
   const session = b.cookies.get("githost_session");
   if (session === undefined) throw new Error("claim: no session cookie");
-  const token = await ownToken(base, login, session, "first administrator");
+  const token = await ownToken(base, login, session, tokenName);
   return { token, session };
 }
 

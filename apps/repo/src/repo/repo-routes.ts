@@ -1,4 +1,4 @@
-// Every route the Repo Domain serves (program design/repo.md, "Routes"). Paths are within the
+// Every route the Repo Domain serves. Paths are within the
 // repository's object, `r<repoId>`. The edge reads the claims once and checks `aud`; then a Repo not
 // constructed, or deleting, answers 404 to everything but `POST /`.
 //
@@ -68,6 +68,17 @@ const REPO_ROUTES: readonly Route[] = [
   {
     aspect: "repo",
     method: "POST",
+    path: "/roles/changed",
+    accepts: [service(["repo"], "roles")],
+    subrequests: 0,
+    summary:
+      "The owner's Tenant, when a collaborator was added, changed or removed here ({accountId, from, to, by, at}): the event `members.added`, `.edited` or `.removed`, which the repository's webhooks and hooks hear and no feed shows. Once for each change, so a retry says nothing more. 204.",
+    // The newest 100 events, for one told before, then the event's own write and its queued sends.
+    rows: { read: 150, written: 8 },
+  },
+  {
+    aspect: "repo",
+    method: "POST",
     path: "/facts/backfill",
     accepts: [service(["repo"], "facts-backfill")],
     subrequests: 0,
@@ -115,7 +126,10 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
-    rows: { read: 28, written: 14 },
+    // Most 33 R and 23 W past its request's floor (2026-12-19), and a fifth: an administrator's rare
+    // change, none of it growing. 9 W are the repository's row and its audit entries; the rest its
+    // event, its act, and the steps it queues.
+    rows: { read: 40, written: 28 },
   },
   {
     aspect: "repo",

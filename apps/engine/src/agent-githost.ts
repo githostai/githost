@@ -51,8 +51,11 @@ type AgentSpend =
   | {
       readonly may: false;
       readonly message: string;
-      /** The budget it draws on is spent: it waits for funds (the cause `budget`). */
-      readonly spent?: boolean | undefined;
+      /**
+       * What the runner reads the cause from: the budget it draws on is spent, so it waits for funds
+       * (`budget`), or its owner keeps no Claude secret it may use (`no-key`).
+       */
+      readonly why?: "budget" | "no-key" | undefined;
     };
 
 /** What a call to Claude used, as its answer said. */
@@ -179,14 +182,18 @@ function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
 async function spendOf(
   githost: AgentGithost,
   of: AgentOf,
-  call?: string,
+  call?: {
+    readonly call: string;
+    readonly model: string | null;
+    readonly effort: string | null;
+  },
 ): Promise<AgentSpend> {
   const response = await callAs(
     githost,
     of,
     "POST",
     "/api/runner/claude",
-    call === undefined ? undefined : { call },
+    call,
   );
   if (!response.ok) {
     await response.body?.cancel();
@@ -196,13 +203,14 @@ async function spendOf(
   const part = (name: string): unknown => Reflect.get(Object(answer), name);
   if (part("may") !== true) {
     const message = part("message");
+    const why = part("why");
     return {
       may: false,
       message:
         typeof message === "string"
           ? message
           : "This agent may not call Claude",
-      spent: part("why") === "budget",
+      why: why === "budget" || why === "no-key" ? why : undefined,
     };
   }
   const budgetId = part("budgetId");
@@ -227,6 +235,7 @@ async function spendOf(
         "githost can't open this agent's " +
         name +
         " codespace secret: set it again",
+      why: "no-key",
     };
   return from(
     onlyToAnthropic(githost, {

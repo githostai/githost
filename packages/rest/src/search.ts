@@ -54,7 +54,9 @@ export const MAX_PER_PAGE = 100;
 export const BOUNDS = {
   searchCode: MAX_REPO_QUALIFIERS,
   searchCommits: MAX_REPO_QUALIFIERS,
-  searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2,
+  // The names, each repository's access and reviews, the people and repositories listed, and the
+  // kept page read and the next one kept.
+  searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2,
   searchRepositories: 2,
   searchIndex: 1,
 } as const;
@@ -148,14 +150,16 @@ export const reposNamed = (q: string): number => parse(q).repos.length;
 /**
  * How many of a search's results its pages of `per` can reach, for the Link header's `last`. Code
  * and commit search in one repository answer any page that starts within the first MAX_RESULTS;
- * across several, and issue and repository search, a page must end within the first MAX_PER_PAGE,
- * so only whole pages of them count.
+ * across several, and issue search, a page must end within the first MAX_PER_PAGE, so only whole
+ * pages of them count (issue search's own order goes on past it by its kept pages, not by number).
+ * Repository search in its ranked order (`ranked`) reaches MAX_RESULTS by number.
  */
 export function reachableOf(
-  what: "code" | "commits" | "meta",
+  what: "code" | "commits" | "meta" | "ranked",
   q: string,
   per: number,
 ): number {
+  if (what === "ranked") return MAX_RESULTS;
   if (what !== "meta" && reposNamed(q) <= 1) return MAX_RESULTS;
   return Math.floor(MAX_PER_PAGE / per) * per;
 }
@@ -448,14 +452,26 @@ export async function searchIndex(
   deps: Deps,
   owner: string,
   name: string,
-): Promise<Readonly<Record<string, unknown>>> {
-  const a = codeAnswered<CodeActions["searchIndex"]["answer"]>(
+): Promise<IndexBody> {
+  const a = codeAnswered<IndexAnswer>(
     await codeClient.read(await deps.code(), {
       repo: { owner, name },
       action: "searchIndex",
       params: {},
     }),
   );
+  return indexShape(owner, name, a);
+}
+
+type IndexAnswer = CodeActions["searchIndex"]["answer"];
+type IndexBody = Readonly<Record<string, unknown>>;
+
+/** What a repository's code index holds, as `/api/v3/search/index` gives it. */
+export function indexShape(
+  owner: string,
+  name: string,
+  a: IndexAnswer,
+): IndexBody {
   return {
     repository: owner + "/" + name,
     indexed: a.indexed,
@@ -605,10 +621,22 @@ export interface MetaSearchQuery {
 }
 
 /**
+ * A repository search in the ranked read's own order: best match, or the latest push first. Its
+ * pages reach MAX_RESULTS by number; another sort or order keeps to the first MAX_PER_PAGE.
+ */
+export function rankedOrder(query: MetaSearchQuery): boolean {
+  const sort = (query.sort ?? "").toLowerCase();
+  return (sort === "" || sort === "updated") && (query.order ?? "") !== "asc";
+}
+
+/**
  * The page and its window: repo's merged reads page by cursor, so a page past the first is read
  * as the first `page × per` (at most MAX_PER_PAGE, one read) and cut here.
  */
-function windowOf(query: MetaSearchQuery): {
+function windowOf(
+  query: MetaSearchQuery,
+  deep: boolean,
+): {
   readonly page: number;
   readonly per: number;
   readonly order: "asc" | "desc";
@@ -623,7 +651,7 @@ function windowOf(query: MetaSearchQuery): {
     return invalid(
       "Only the first " + String(MAX_RESULTS) + " search results are available",
     );
-  if (page * per > MAX_PER_PAGE)
+  if (!deep && page * per > MAX_PER_PAGE)
     return invalid(
       "Only the first " +
         String(MAX_PER_PAGE) +
@@ -636,6 +664,131 @@ function windowOf(query: MetaSearchQuery): {
         ? query.order
         : invalid("order must be asc or desc");
   return { page, per, order };
+}
+
+// ---- Pages past the first 100: where the next one resumes, behind a number ----
+//
+// A page read by number reads every result before it, so a deep one reads more rows the deeper it
+// is. Repo's reads resume from a cursor instead, but clients that follow GitHub's Link header (gh,
+// go-github) take only digits from its page=. So the Link's next page is a number naming where
+// the read stopped, kept in api's KV namespace for KEPT_SECONDS. KV can lag a write read from
+// another location for up to a minute; a page it can't find is refused, saying to start again,
+// which a client that follows Link as it's given never meets unless it waits out the ten minutes.
+
+/** A page= that names where a page resumes: 15 digits, beyond any page counted (at most 1,000). */
+const KEPT = /^[1-9]\d{14}$/;
+/** How long a next page is kept. */
+const KEPT_SECONDS = 600;
+
+/** The body's next page: its kept number, null on the last; absent where it pages by number. */
+export const NEXT: unique symbol = Symbol("next page");
+
+/** A meta search's answer: GitHub's body, and where its next page is (not serialized). */
+export type MetaBody = Readonly<Record<string, unknown>> & {
+  readonly [NEXT]?: string | null;
+};
+
+/** Where a search's next page resumes, and what its first page found. */
+interface KeptState {
+  readonly q: string;
+  readonly sort: string | null;
+  readonly order: "asc" | "desc";
+  /** The read's cursor after the last row listed. */
+  readonly cursor: string;
+  /** Results listed before it. */
+  readonly at: number;
+  readonly total: number;
+  readonly incomplete: boolean;
+  readonly withheld: readonly string[];
+  /** The account that asked, null for a stranger: a kept page is its own. */
+  readonly viewer?: number | null;
+}
+
+const isKept = (v: unknown): v is KeptState => {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    typeof r.q === "string" &&
+    (r.sort === null || typeof r.sort === "string") &&
+    (r.order === "asc" || r.order === "desc") &&
+    typeof r.cursor === "string" &&
+    typeof r.at === "number" &&
+    typeof r.total === "number" &&
+    typeof r.incomplete === "boolean" &&
+    Array.isArray(r.withheld) &&
+    (r.viewer === null || typeof r.viewer === "number")
+  );
+};
+
+/**
+ * The page `token` names, for this same search by this same caller; 422 for any other, and 503 when
+ * the store can't be read, since the number may still be good.
+ */
+async function keptOf(
+  deps: Deps,
+  token: string,
+  query: MetaSearchQuery,
+  sort: string | null,
+  order: "asc" | "desc",
+): Promise<{ readonly state: KeptState }> {
+  let raw: string | null | undefined;
+  try {
+    raw = await deps.searchPages?.get("search/" + token);
+  } catch (error) {
+    console.warn("search: a kept page couldn't be read:", error);
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "This page couldn't be read just now: ask for it again",
+    });
+  }
+  let state: unknown = null;
+  try {
+    state = raw === null || raw === undefined ? null : JSON.parse(raw);
+  } catch {
+    state = null;
+  }
+  if (
+    !isKept(state) ||
+    state.q !== query.q ||
+    state.sort !== sort ||
+    state.order !== order ||
+    state.viewer !== (deps.viewer?.accountId ?? null)
+  )
+    return invalid(
+      "This page isn't one this search gave, or was given over ten minutes ago: start again from page 1",
+    );
+  if (state.at >= MAX_RESULTS)
+    return invalid(
+      "Only the first " + String(MAX_RESULTS) + " search results are available",
+    );
+  return { state };
+}
+
+/**
+ * Keeps where the next page resumes; its number, or undefined when it couldn't be kept. A store that
+ * fails never fails the search: this page's results are good without a next one.
+ */
+async function keep(
+  deps: Deps,
+  state: Omit<KeptState, "viewer">,
+): Promise<string | undefined> {
+  if (deps.searchPages === undefined) return undefined;
+  const digits = crypto.getRandomValues(new Uint8Array(15));
+  const token = Array.from(digits, (d, i) =>
+    String(i === 0 ? 1 + (d % 9) : d % 10),
+  ).join("");
+  try {
+    await deps.searchPages.put(
+      "search/" + token,
+      JSON.stringify({ ...state, viewer: deps.viewer?.accountId ?? null }),
+      { expirationTtl: KEPT_SECONDS },
+    );
+  } catch (error) {
+    console.warn("search: the next page couldn't be kept:", error);
+    return undefined;
+  }
+  return token;
 }
 
 /** GitHub's issue search sorts: best match (none) and these. */
@@ -697,6 +850,7 @@ export function narrowOf(
     draft: q.draft,
     // GitHub's search includes archived repositories unless archived: says otherwise.
     archived: q.archived ?? "any",
+    inTitle: q.inTitle ? true : undefined,
     comments: q.comments,
     updated: q.updated,
     created: q.created,
@@ -719,14 +873,24 @@ export function narrowOf(
 export async function searchIssues(
   deps: Deps,
   query: MetaSearchQuery,
-): Promise<Readonly<Record<string, unknown>>> {
-  const { page, per, order } = windowOf(query);
+): Promise<MetaBody> {
   const sort =
     query.sort === null || query.sort === ""
       ? null
       : ISSUE_SORTS.has(query.sort)
         ? query.sort
         : invalid("sort must be created, updated or comments");
+  // Only the read's own order (newest update first) resumes where a page ended.
+  const ownOrder =
+    sort === null || (sort === "updated" && (query.order ?? "") !== "asc");
+  const token =
+    query.page !== null && KEPT.test(query.page) ? query.page : null;
+  const { page, per, order } = windowOf(
+    token === null ? query : { ...query, page: null },
+    ownOrder,
+  );
+  const kept =
+    token === null ? null : await keptOf(deps, token, query, sort, order);
   const q = issueQuery(query.q, { filter: "all", kind: null, state: "all" });
   const named0 = [
     ...new Set(parse(query.q).repos.map((r) => r?.toLowerCase() ?? null)),
@@ -735,7 +899,12 @@ export async function searchIssues(
   // isn't that one, nothing matches.
   const parentRepo = q.parent?.repo.toLowerCase() ?? null;
   if (parentRepo !== null && named0.some((r) => r !== parentRepo))
-    return { total_count: 0, incomplete_results: false, items: [] };
+    return {
+      total_count: 0,
+      incomplete_results: false,
+      items: [],
+      [NEXT]: null,
+    };
   const repos = parentRepo === null ? named0 : [parentRepo];
   if (repos.length > MAX_REPO_QUALIFIERS)
     return failed(
@@ -759,7 +928,12 @@ export async function searchIssues(
   });
   applied(q.ignored);
   const logins = loginsIn(q);
-  const none = { total_count: 0, incomplete_results: false, items: [] };
+  const none = {
+    total_count: 0,
+    incomplete_results: false,
+    items: [],
+    [NEXT]: null,
+  };
   const found =
     logins.length > 0 || named.length > 0
       ? await reposAndLogins(deps.directory, named, logins)
@@ -795,11 +969,21 @@ export async function searchIssues(
       null,
   );
   if (narrow === undefined) return none;
+  // One read in its own order resumes where the page ended: each page reads its own rows, however
+  // deep. Two repositories' reads merged here can't, so they keep to the first MAX_PER_PAGE.
+  const resumable = ownOrder && repoIds.length <= 1;
+  if (!resumable && (kept !== null || page * per > MAX_PER_PAGE))
+    return invalid(
+      "Only the first " +
+        String(MAX_PER_PAGE) +
+        " results of this search are available: narrow it with qualifiers",
+    );
+  const per1 = kept === null ? per : Math.min(per, MAX_RESULTS - kept.state.at);
   // A sort other than the read's own (newest update) orders the window read, so the window is
   // every result there can be (MAX_PER_PAGE), not just this page's end: with per_page=1 and
   // sort=comments, the first item is the most commented of them all, not the newest.
-  const resorted = !(sort === null || (sort === "updated" && order === "desc"));
-  const window = resorted ? MAX_PER_PAGE : page * per;
+  const resorted = !ownOrder;
+  const window = resorted ? MAX_PER_PAGE : kept === null ? page * per : per1;
   const reviewsIn = (repoId: number | null) =>
     ReadsClient.reviews(deps.reads, {
       filter: q.filter,
@@ -807,8 +991,8 @@ export async function searchIssues(
       kind: q.kind,
       q: q.words,
       repoId,
-      narrow,
-      cursor: null,
+      narrow: kept === null ? narrow : { ...narrow, count: false },
+      cursor: kept?.state.cursor ?? null,
       limit: window,
     });
   const answers = await Promise.all(
@@ -829,12 +1013,43 @@ export async function searchIssues(
   const sorted = resorted
     ? [...read].sort((a, b) => dir * (keyOf(a) - keyOf(b)))
     : read;
-  const listed = sorted.slice((page - 1) * per, page * per);
-  const total = answers.reduce(
-    (n, a) => n + (a.total?.count ?? a.reviews.length),
-    0,
-  );
-  const withheld = [...new Set(answers.flatMap((a) => a.withheld ?? []))];
+  const listed =
+    kept === null ? sorted.slice((page - 1) * per, page * per) : sorted;
+  const total =
+    kept?.state.total ??
+    answers.reduce((n, a) => n + (a.total?.count ?? a.reviews.length), 0);
+  const withheld = [
+    ...new Set([
+      ...(kept?.state.withheld ?? []),
+      ...answers.flatMap((a) => a.withheld ?? []),
+    ]),
+  ];
+  const incomplete =
+    kept?.state.incomplete === true ||
+    answers.some(
+      (a) =>
+        a.total?.capped === true ||
+        (a.omitted ?? 0) > 0 ||
+        a.incomplete === true,
+    ) ||
+    (sorted !== read && total > read.length);
+  // Where the next page starts: the read's cursor, after this page's last row.
+  const at = (kept?.state.at ?? (page - 1) * per) + listed.length;
+  const resume = resumable ? (answers[0]?.cursor ?? null) : null;
+  const more = resume !== null && at < MAX_RESULTS;
+  const keptNext = more
+    ? await keep(deps, {
+        q: query.q,
+        sort,
+        order,
+        cursor: resume,
+        at,
+        total,
+        incomplete,
+        withheld,
+      })
+    : undefined;
+  const next = resumable ? (keptNext ?? null) : undefined;
   const [people, names] = await Promise.all([
     namedByIds(
       deps.directory,
@@ -847,10 +1062,10 @@ export async function searchIssues(
   ]);
   return {
     total_count: Math.min(total, MAX_RESULTS),
-    // A sort other than the read's own orders only the window read: said so when more matched.
-    incomplete_results:
-      answers.some((a) => a.total?.capped === true || (a.omitted ?? 0) > 0) ||
-      (sorted !== read && total > read.length),
+    // A sort other than the read's own orders only the window read: said so when more matched. So is
+    // a next page that couldn't be kept, or this one would look like the last.
+    incomplete_results: incomplete || (more && keptNext === undefined),
+    ...(next === undefined ? {} : { [NEXT]: next }),
     // githost's own: a search that finds nothing for want of a permission isn't taken for "none".
     ...(withheld.length === 0 ? {} : { withheld }),
     items: listed.flatMap((e) => {
@@ -951,8 +1166,7 @@ function issueShape(
 export async function searchRepositories(
   deps: Deps,
   query: MetaSearchQuery,
-): Promise<Readonly<Record<string, unknown>>> {
-  const { page, per, order } = windowOf(query);
+): Promise<MetaBody> {
   const asked =
     query.sort === null || query.sort === "" ? null : query.sort.toLowerCase();
   if (
@@ -963,6 +1177,7 @@ export async function searchRepositories(
     asked !== "help-wanted-issues"
   )
     return invalid("sort must be stars, forks, help-wanted-issues or updated");
+  const { page, per, order } = windowOf(query, rankedOrder(query));
   const q = repoQuery(query.q);
   applied(q.ignored);
   const updated = asked === "updated" || q.sort === "updated";
@@ -974,14 +1189,22 @@ export async function searchRepositories(
       ...(q.pushed === undefined ? {} : { pushed: q.pushed }),
       count: true,
     },
-    cursor: null,
-    limit: page * per,
+    // The ranked read pages by offset over the candidates its stores walk, which are as many on a
+    // deep page as on the first: so each page reads its own. A reversed order reads the window.
+    ...(rankedOrder(query)
+      ? {
+          cursor: page === 1 ? null : "r" + String((page - 1) * per),
+          limit: per,
+        }
+      : { cursor: null, limit: page * per }),
     rank: "bm25",
     ...(updated ? { sort: "updated" } : {}),
   });
   const read =
     updated && order === "asc" ? [...answer.repos].reverse() : answer.repos;
-  const listed = read.slice((page - 1) * per, page * per);
+  const listed = rankedOrder(query)
+    ? read
+    : read.slice((page - 1) * per, page * per);
   const owners = await accountsByIds(
     deps.directory,
     listed.map((r) => r.ownerId),

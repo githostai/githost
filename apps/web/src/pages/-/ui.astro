@@ -3,7 +3,7 @@
 // the real components with sample data (lib/ui-samples.ts; no API calls beyond the shell's), each in
 // light and dark side by side (components/Specimen.astro). Documented in docs/contributing/ui.md; shot by the
 // UI gate (tests/ui id "ui") and ui-shots. It grows as components are factored out of pages
-// (program repo, projects/design/system/INVENTORY.md).
+// (docs/contributing/ui.md).
 import { nested } from "../../lib/nest";
 import Blankslate from "../../components/Blankslate.astro";
 import Box from "../../components/Box.astro";
@@ -177,7 +177,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <div class="ui-plain">
         <h3>Icons</h3>
         <p class="ui-lede">Icon.astro: Octicons (MIT), 16px, currentColor, decorative unless given a label.</p>
-        <ul class="icons">{iconNames.map((n) => <li><Icon name={n} /><code>{n}</code></li>)}</ul>
+        <ul class="icons">{iconNames.map((n) => <li><Icon name={n} inline /><code>{n}</code></li>)}</ul>
       </div>
     </section>
 
@@ -188,16 +188,17 @@ const iconNames = Object.keys(ICONS) as IconName[];
           <div class="row">{([16, 20, 24, 32, 48, 64] as const).map((s) => <IdentityMark name={k === "agent" ? "builder-7" : k === "user" ? "rhea" : "acceptance"} kind={k} size={s} />)}</div>
         ))}
       </Specimen>
-      <Specimen title="Who" note="the mark and the linked name; showKind labels agents only; a long name ends in an ellipsis">
+      <Specimen title="Who" note="the mark and the linked name; showKind labels agents only; a long name ends in an ellipsis where it has a set width, and with truncate in a flex row">
         <div class="row"><Who name="builder-7" kind="agent" showKind /><Who name="rhea" kind="user" showKind /><Who name="acceptance" kind="Organization" link={false} /></div>
         <p>Pushed by <Who name="planner" kind="agent" forWhom="ines" /> an hour ago.</p>
         <span class="narrow-who"><Who name="migration-planner-for-legacy-billing-v2" kind="agent" /></span>
+        <p class="narrow-row"><Who name="migration-planner-for-legacy-billing-v2" kind="agent" truncate /><span>2 days ago</span></p>
       </Specimen>
     </section>
 
     <section id="actions" aria-labelledby="actions-h">
       <h2 id="actions-h">Actions</h2>
-      <Specimen title="Button" note="variant default, primary (the view's one), merge (the one green), danger, outline-danger, invisible, link; size sm, md, lg; icon; disabled; href" wide>
+      <Specimen title="Button" note="variant default, primary (the view's one), merge (the one green), danger, outline-danger, invisible, link; size sm, md, lg, and xl for a public page's one way in; icon; disabled; href" wide>
         {(["default", "primary", "danger", "outline-danger", "invisible", "link"] as const).map((v) => (
           <div class="row">
             {(["sm", "md", "lg"] as const).map((s) => <Button variant={v} size={s}>{v === "default" ? "Comment" : v === "primary" ? "Create" : v === "danger" ? "Yes, revoke access" : v === "outline-danger" ? "Revoke…" : v === "invisible" ? "Edit" : "Sign out"}</Button>)}
@@ -206,16 +207,17 @@ const iconNames = Object.keys(ICONS) as IconName[];
             <code class="muted">variant="{v}"</code>
           </div>
         ))}
-        <div class="row"><button type="button" class="btn btn-merge"><Icon name="git-merge" />Merge into main</button><code class="muted">.btn-merge</code><Button href="#actions" icon="link-external">A link that looks like a button</Button></div>
+        <div class="row"><button type="button" class="btn btn-merge"><Icon name="git-merge" />Merge into main</button><code class="muted">.btn-merge</code><Button href="#actions" icon="link-external">A link that looks like a button</Button><Button href="#actions" variant="primary" size="xl">Get started</Button></div>
       </Specimen>
     </section>
 
     <section id="state" aria-labelledby="state-h">
       <h2 id="state-h">State</h2>
-      <Specimen title="StateLabel by kind" note="a state: icon, word and color; md fills, sm tints (tables and lists)" wide>
+      <Specimen title="StateLabel by kind" note="a state: icon, word and color; md fills, sm tints (tables and lists), pill={false} leaves the icon and word alone" wide>
         <ul class="ui-matrix">
           {stateMatrix.map(([k, ss]) => <li><code class="state-kind">kind="{k}"</code><span class="row baseline">{ss.map((s) => <StateLabel kind={k} state={s} />)}</span><span class="row baseline">{ss.map((s) => <StateLabel kind={k} state={s} size="sm" />)}</span></li>)}
           <li><code class="state-kind">merge</code><span class="row">{["clean", "fast-forward", "conflict", "unknown"].map((s) => <StateLabel state={s} />)}</span></li>
+          <li><code class="state-kind">pill={"{false}"}</code><span class="row baseline">{["success", "failure", "in_progress", "skipped"].map((s) => <StateLabel kind="run" state={s} size="sm" pill={false} />)}</span></li>
         </ul>
       </Specimen>
       <Specimen title="IssueState" note="a pull request's or issue's state, from its fields: open, draft, merged, closed, not planned">
@@ -488,10 +490,6 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <Comment id="ui-approve" user={rhea} at={new Date(now - 2 * H).toISOString()} verb="approved these changes at 7a8b7a8" body="Thanks: the example with ocean coordinates covers it." variant="success" />
         <Comment id="ui-changes" user={sam} at={new Date(now - H).toISOString()} verb="requested changes at 7a8b7a8" body="Say which normalization form, so a client can match it." variant="danger" />
       </Specimen>
-      <Specimen title="Comment, imported" note="a comment brought in by an import: whose commit it was, and why it names whom it does" wide>
-        <Comment id="ui-imported" user={sam} at={new Date(now - 30 * H).toISOString()} body="Swept: it's still there." imported={{ from: { path: null, sha: "7a8b7a8c0ffee", identity: "sweep <sweep@agents.invalid>", credit: "mapped", mapped_in: "c9d0e1f2a3b4" }, commits: "/acme/atlas/commit/" }} />
-        <Comment id="ui-imported-ghost" user={{ login: "ghost", type: "User" }} at={new Date(now - 29 * H).toISOString()} body="Seen again on the second run." imported={{ from: { path: null, sha: "1b2c3d4e5f6a", identity: "scout <scout@agents.invalid>", credit: "ghost", mapped_in: null }, commits: "/acme/atlas/commit/" }} />
-      </Specimen>
       <Specimen title="EventRow" note="a quiet line of the same document, its icon on the rail" wide>
         <ol class="ui-events">{events().map((e) => <EventRow repo={repo} e={e} pull />)}<EventRow repo={repo} {...foldedPushes()} pull /></ol>
       </Specimen>
@@ -530,7 +528,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
   /* In a flex row the guide is an item of its own: it gives back its gap, and the next item keeps the
      free space after it, so the row lays out as it would without the guide. */
   .side-pair > .bl { margin-inline-end: calc(-1 * var(--space-1)); }
-  .side-pair > .bl + :global(*) { margin-inline-end: auto; }
+  .side-pair > .bl + :global(*) { margin-inline-end: auto; } /* global: a specimen's layout on /-/ui, placing whatever component it shows */
   .bl::after { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: color-mix(in oklab, var(--fg-danger) 55%, transparent); pointer-events: none; }
   .ui { display: flex; flex-direction: column; gap: var(--space-8); }
   .ui > section { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--border-default); }
@@ -551,10 +549,11 @@ const iconNames = Object.keys(ICONS) as IconName[];
   .radius.overlay { box-shadow: var(--shadow-overlay); background: var(--bg-overlay); border-color: var(--border-default); }
   .icons { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-2) var(--space-4); }
   .icons li { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-  .icons li > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
   .icons code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ui-matrix li { display: flex; flex-direction: column; gap: var(--space-2); }
   .state-kind { color: var(--fg-muted); }
+  .narrow-row { display: flex; align-items: baseline; gap: var(--space-inline); max-width: 16rem; }
+  .narrow-row > span:last-child { flex: none; }
   .narrow-who { display: inline-flex; max-width: 12rem; min-width: 0; }
   .h2-like { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); letter-spacing: -0.012em; }
   .h1-like { font-size: var(--text-xl); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }

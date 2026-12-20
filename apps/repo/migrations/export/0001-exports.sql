@@ -1,4 +1,4 @@
--- A repository's export (design/export-restore.md): the one snapshot open, if any. `tops` holds
+-- A repository's export: the one snapshot open, if any. `tops` holds
 -- each exported table's highest rowid at its moment (JSON {table: rowid}); while it's open,
 -- triggers save a row's first change into `_x_o_<table>`, and a table without rowids is copied
 -- whole into `_x_c_<table>`. Those are made and dropped with the snapshot, so no migration names

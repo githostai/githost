@@ -62,8 +62,14 @@ fn start_runner_in(
     extra: serde_json::Value,
     knobs: serde_json::Value,
 ) -> Runner {
-    let exe = Path::new(env!("CARGO_BIN_EXE_githost-runner"));
-    start_program(exe, home, fake, extra, knobs)
+    start_program(&program(), home, fake, extra, knobs)
+}
+
+/// The program these tests try: the one built with them, or an installed one that `$GITHOSTD` names.
+fn program() -> PathBuf {
+    std::env::var_os("GITHOSTD")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_githost-runner").into())
+        .into()
 }
 
 fn start_program(
@@ -94,14 +100,15 @@ fn start_program(
     std::fs::create_dir_all(home.join("claude/fake")).unwrap();
     std::fs::write(home.join("claude/fake/knobs.json"), knobs.to_string()).unwrap();
     // A Claude Code login that has run once; `githostd trust` marks the agents' folder trusted,
-    // as register and join do (the fake refuses an untrusted folder, as `claude --bg` does).
+    // as join does (the fake refuses an untrusted folder, as `claude --bg` does).
     std::fs::write(home.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
     // `"untrusted": true` among the knobs is a computer whose folder nobody has trusted yet.
     if knobs["untrusted"] != true {
         trust(&home);
     }
     // Stand-ins for what Claude Code's sandbox runs on Linux, which a CI machine may not have or
-    // let run. `"bwrap": "refuses"` among the knobs is a computer where it's installed and can't start.
+    // let run. `"bwrap": "refuses"` among the knobs is a computer where it's installed and can't start, and
+    // `"missing"` one that has neither program.
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let bwrap = if knobs["bwrap"] == "refuses" {
@@ -115,11 +122,23 @@ fn start_program(
         std::fs::write(&f, format!("#!/bin/sh\n{does}\n")).unwrap();
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let path = format!(
-        "{}:{}",
-        bin.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
+    let all = std::env::var("PATH").unwrap_or_default();
+    let path = if knobs["bwrap"] == "missing" {
+        // Nothing of the system's, which may have them: what githostd and the fake run, alone.
+        std::fs::remove_file(bin.join("bwrap")).unwrap();
+        std::fs::remove_file(bin.join("socat")).unwrap();
+        for tool in ["node", "git", "sh", "ps"] {
+            if let Some(at) = std::env::split_paths(&all)
+                .map(|d| d.join(tool))
+                .find(|p| p.is_file())
+            {
+                std::os::unix::fs::symlink(at, bin.join(tool)).unwrap();
+            }
+        }
+        bin.display().to_string()
+    } else {
+        format!("{}:{all}", bin.display())
+    };
     let mut run = Command::new(exe);
     // `"person"` among the knobs is the person's own home folder, with a Claude Code of theirs.
     if let Some(person) = knobs["person"].as_str() {
@@ -141,9 +160,9 @@ fn start_program(
     Runner { child, home }
 }
 
-/// `githostd trust`, as register and join run it.
+/// `githostd trust`, as join runs it.
 fn trust(home: &Path) {
-    let t = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+    let t = Command::new(program())
         .args(["trust", "--home"])
         .arg(home)
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
@@ -269,7 +288,10 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         })
         .collect();
     let mut deny_write = json!([folder.join(".claude"), folder.join(".mcp.json")]);
-    deny_write.as_array_mut().unwrap().extend(shared.iter().map(|d| json!(d)));
+    deny_write
+        .as_array_mut()
+        .unwrap()
+        .extend(shared.iter().map(|d| json!(d)));
     assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], deny_write);
     // It reads its own part of githostd's folder and no more (walls.rs), and leaves the sandbox never.
     let reads = &settings["sandbox"]["filesystem"];
@@ -570,14 +592,16 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
 
     // Every request it made as the runner said which githostd made it, so githost can tell a copy
     // that's out of date. `--version` says the same.
-    // Built for a test, it's no release.
-    let me = format!("githost-runner/{}-dev", env!("CARGO_PKG_VERSION"));
+    // Built for a test, it's no release; an installed one is.
+    let dev = if std::env::var_os("GITHOSTD").is_some() {
+        ""
+    } else {
+        "-dev"
+    };
+    let me = format!("githost-runner/{}{dev}", env!("CARGO_PKG_VERSION"));
     let said = fake.state.0.lock().unwrap().user_agents.clone();
     assert_eq!(said, [me.clone()].into(), "{said:?}");
-    let v = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
-        .arg("--version")
-        .output()
-        .unwrap();
+    let v = Command::new(program()).arg("--version").output().unwrap();
     assert!(v.status.success());
     assert_eq!(
         String::from_utf8_lossy(&v.stdout).trim(),
@@ -593,7 +617,7 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
     let version = |v: &str| {
         let at = brew.join("Cellar/githostd").join(v).join("bin/githostd");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_githost-runner"), &at).unwrap();
+        std::fs::copy(program(), &at).unwrap();
         at
     };
     let link = brew.join("githostd");
@@ -1067,8 +1091,18 @@ fn refuses_to_start_on_a_full_disk_or_past_capacity() {
 #[cfg(target_os = "linux")]
 #[test]
 fn no_agent_starts_where_claude_codes_sandbox_cant() {
+    for (bwrap, says) in [
+        ("refuses", "uid map"),
+        ("missing", "install the packages `bubblewrap` and `socat`"),
+    ] {
+        no_agent_starts(bwrap, says);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn no_agent_starts(bwrap: &str, says: &str) {
     let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "bwrap": "refuses" }));
+    let r = start_runner(&fake, json!({}), json!({ "bwrap": bwrap }));
     fake.agent("ada", "unused-until-minted");
     fake.push_job(json!({
         "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",
@@ -1078,13 +1112,13 @@ fn no_agent_starts_where_claude_codes_sandbox_cant() {
     assert_eq!(a["ok"], false, "{a}");
     let why = a["error"].as_str().unwrap();
     assert!(
-        why.contains("can't start") && why.contains("uid map"),
+        why.contains("no agent starts") && why.contains(says),
         "{why}"
     );
     assert!(
         records(&r)
             .iter()
-            .any(|x| x["warning"].as_str().is_some_and(|w| w.contains("uid map"))),
+            .any(|x| x["warning"].as_str().is_some_and(|w| w.contains(says))),
         "said as githostd starts too"
     );
 }
@@ -1614,59 +1648,6 @@ fn a_runner_that_lost_its_record_takes_back_asleep_sessions_from_githost() {
 }
 
 #[test]
-fn joins_with_a_runner_token_from_the_web_read_from_stdin() {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let fake = Fake::start();
-    let h = home();
-    let join = |token: &str| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
-            .args(["join", "--host", &fake.url, "--home"])
-            .arg(&h)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        c.stdin
-            .take()
-            .unwrap()
-            .write_all(format!("{token}\n").as_bytes())
-            .unwrap();
-        c.wait_with_output().unwrap()
-    };
-    // A token githost doesn't accept writes nothing.
-    let o = join("not-a-runner-token");
-    assert!(!o.status.success());
-    assert!(
-        String::from_utf8_lossy(&o.stderr).contains("didn't accept"),
-        "{o:?}"
-    );
-    assert!(!h.join("runner-token").exists());
-    // The real one: checked, then saved readable only by this user, with githost's capacity.
-    let o = join(&fake.runner_token);
-    assert!(o.status.success(), "{o:?}");
-    assert!(String::from_utf8_lossy(&o.stdout).contains("githost-runner run"));
-    assert_eq!(
-        std::fs::read_to_string(h.join("runner-token")).unwrap(),
-        fake.runner_token
-    );
-    assert_eq!(
-        std::fs::metadata(h.join("runner-token"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
-        0o600
-    );
-    let cfg: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(h.join("config.json")).unwrap()).unwrap();
-    assert_eq!(cfg["host"], fake.url.as_str());
-    assert_eq!(cfg["capacity"], 2);
-    let _ = std::fs::remove_dir_all(&h);
-}
-
-#[test]
 fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     let fake = Fake::start();
     fake.agent("finn", "x");
@@ -1783,6 +1764,67 @@ fn a_turn_the_gateway_refused_at_the_budget_says_so_as_it_sleeps() {
     assert!(!why.contains("API Error"), "the harness's words: {said}");
 }
 
+/// githost's gateway finds no Claude secret for the agent: it sleeps at once, whatever its idle
+/// timeout, and says so, since only its person can put that right.
+#[test]
+fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 400,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "API Error: 400 This agent has no Claude secret it can use. words of the gateway" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1",
+        "idle_timeout_minutes": 60 }),
+    );
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "no-key", "{said}");
+    assert_eq!(
+        said["why"],
+        "its last turn failed: There's no secret for its model that it can use."
+    );
+}
+
+/// An agent started on a model nobody has: whoever started it hears which name there's no model for,
+/// in githostd's words and not the harness's.
+#[test]
+fn a_model_nobody_has_is_named_as_the_agent_sleeps() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "answer": { "isApiErrorMessage": true, "apiErrorStatus": 404,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "words of the harness" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test",
+        "model": "claude-opus-55", "effort": "medium" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "no-model", "{said}");
+    let sentence = "There's no model named claude-opus-55 that it can use.";
+    assert_eq!(said["message"], sentence, "{said}");
+    assert_eq!(said["why"], format!("its last turn failed: {sentence}"));
+}
+
 #[test]
 fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     let fake = Fake::start();
@@ -1814,7 +1856,7 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
         serde_json::from_slice(&std::fs::read(r.home.join("state.json")).unwrap()).unwrap();
     let nonce = state["sessions"]["s-fern-1"]["nonce"].as_str().unwrap();
     let addr = std::fs::read_to_string(r.home.join("helper-addr")).unwrap();
-    let mut helper = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+    let mut helper = Command::new(program())
         .args([
             "credential",
             "get",
@@ -2024,8 +2066,9 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
         c.1 == "/api/runner/report"
             && c.2["conditions"].as_array().is_some_and(|a| {
                 a.iter().any(|w| {
-                    w.as_str()
-                        .is_some_and(|w| w.contains("acceptEdits") && w.contains("bypassPermissions"))
+                    w.as_str().is_some_and(|w| {
+                        w.contains("acceptEdits") && w.contains("bypassPermissions")
+                    })
                 })
             })
     });
@@ -2060,13 +2103,17 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
     let untrusted = |c: &(String, String, serde_json::Value)| {
         c.1 == "/api/runner/report"
             && c.2["conditions"].as_array().is_some_and(|a| {
-                a.iter().any(|w| w.as_str().is_some_and(|w| w.contains("doesn't trust")))
+                a.iter()
+                    .any(|w| w.as_str().is_some_and(|w| w.contains("doesn't trust")))
             })
     };
     let said = fake.wait_call(30, untrusted).2;
     let home = std::env::var("HOME").unwrap_or_default();
     if home.len() > 1 {
-        assert!(!said["conditions"].to_string().contains(&format!("{home}/")), "{said}");
+        assert!(
+            !said["conditions"].to_string().contains(&format!("{home}/")),
+            "{said}"
+        );
     }
     let before = fake.calls("/api/runner/report").len();
     trust(&r.home);
@@ -2074,10 +2121,17 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let reports = fake.calls("/api/runner/report");
-        if reports[before..].iter().any(|c| c.2["conditions"].is_array() && !untrusted(c)) {
+        if reports[before..]
+            .iter()
+            .any(|c| c.2["conditions"].is_array() && !untrusted(c))
+        {
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "still said: {:?}", reports.last());
+        assert!(
+            std::time::Instant::now() < deadline,
+            "still said: {:?}",
+            reports.last()
+        );
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
@@ -2542,8 +2596,12 @@ impl Contained {
         let bin = person.join(".cache/bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::os::unix::fs::symlink(claude, bin.join("claude")).unwrap();
-        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
-        let child = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let child = Command::new(program())
             .args(["container", "--home"])
             .arg(person.join(".githostd"))
             .env("HOME", person)
@@ -2660,16 +2718,34 @@ fn a_sleeping_agent_stopped_or_retired_keeps_the_work_of_a_clone_not_back_yet() 
         assert_eq!(a["ok"], true, "{kind}: {a}");
         let kept = a["kept"].as_array().unwrap();
         assert_eq!(kept.len(), 1, "{kind}: {a}");
-        assert_eq!((&kept[0]["repo"], &kept[0]["result"]), (&json!("work"), &json!("kept")), "{a}");
+        assert_eq!(
+            (&kept[0]["repo"], &kept[0]["result"]),
+            (&json!("work"), &json!("kept")),
+            "{a}"
+        );
         let bare = fake.bare("work");
-        let branch = git(&bare, &["for-each-ref", "--format=%(refname)", "refs/heads/ended/kim"]);
+        let branch = git(
+            &bare,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads/ended/kim",
+            ],
+        );
         assert_eq!(branch.lines().count(), 1, "{kind}: {branch}");
         for (file, text) in [("new.txt", "committed"), ("scratch.txt", "untracked")] {
-            assert_eq!(git(&bare, &["show", &format!("{branch}:{file}")]), text, "{kind}");
+            assert_eq!(
+                git(&bare, &["show", &format!("{branch}:{file}")]),
+                text,
+                "{kind}"
+            );
         }
         if kind == "retire" {
             assert!(a["reclaimed"]["bytes"].as_u64().unwrap() > 0, "{a}");
-            assert!(!folder.exists(), "a retired agent's folder goes, and nothing comes back into it");
+            assert!(
+                !folder.exists(),
+                "a retired agent's folder goes, and nothing comes back into it"
+            );
         }
         c.sleeps();
         assert_eq!(
@@ -2703,10 +2779,19 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
         let first = {
             let mut g = fake.state.0.lock().unwrap();
             g.lose_acks.clear();
-            g.calls.iter().find(|c| c.0 == "LOST" && c.1 == ack).unwrap().2.clone()
+            g.calls
+                .iter()
+                .find(|c| c.0 == "LOST" && c.1 == ack)
+                .unwrap()
+                .2
+                .clone()
         };
         let kept = first["kept"].as_array().unwrap();
-        assert_eq!((kept.len(), &kept[0]["result"]), (1, &json!("kept")), "{kind}: {first}");
+        assert_eq!(
+            (kept.len(), &kept[0]["result"]),
+            (1, &json!("kept")),
+            "{kind}: {first}"
+        );
 
         std::fs::create_dir_all(&person).unwrap();
         fake.push_job(job);
@@ -2714,10 +2799,21 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
         assert_eq!(ack_heard(&fake, "j2"), first, "{kind}");
         c.sleeps();
         let g = fake.state.0.lock().unwrap();
-        let heard = g.calls.iter().filter(|c| c.0 == "POST" && c.1 == ack).count();
+        let heard = g
+            .calls
+            .iter()
+            .filter(|c| c.0 == "POST" && c.1 == ack)
+            .count();
         assert_eq!(heard, 1, "{kind}: answered once");
         drop(g);
-        let branches = git(&fake.bare("work"), &["for-each-ref", "--format=%(refname)", "refs/heads/ended/ona"]);
+        let branches = git(
+            &fake.bare("work"),
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads/ended/ona",
+            ],
+        );
         assert_eq!(branches.lines().count(), 1, "{kind}: {branches}");
     }
 }
@@ -2749,9 +2845,20 @@ fn a_retire_cut_off_by_its_containers_stop_is_left_to_the_next_one() {
     fake.push_job(job);
     let c = Contained::start(&fake, &person);
     let a = ack_of(&fake, "j2", 60);
-    assert_eq!((&a["ok"], &a["kept"][0]["result"]), (&json!(true), &json!("kept")), "{a}");
+    assert_eq!(
+        (&a["ok"], &a["kept"][0]["result"]),
+        (&json!(true), &json!("kept")),
+        "{a}"
+    );
     let bare = fake.bare("work");
-    let branch = git(&bare, &["for-each-ref", "--format=%(refname)", "refs/heads/ended/pia"]);
+    let branch = git(
+        &bare,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/heads/ended/pia",
+        ],
+    );
     assert_eq!(branch.lines().count(), 1, "{branch}");
     for (file, text) in [("new.txt", "committed"), ("scratch.txt", "untracked")] {
         assert_eq!(git(&bare, &["show", &format!("{branch}:{file}")]), text);
@@ -2770,15 +2877,30 @@ fn a_clone_that_cant_come_back_isnt_called_kept() {
     fake.push_job(json!({ "id": "j2", "kind": "retire", "agent": { "login": "ned" }, "session": "s-ned", "by": "owner" }));
     let c = Contained::start(&fake, &person);
     half_way(&c, "ned");
-    fake.state.0.lock().unwrap().disk.retain(|n, _| !n.starts_with("pack-"));
+    fake.state
+        .0
+        .lock()
+        .unwrap()
+        .disk
+        .retain(|n, _| !n.starts_with("pack-"));
     fake.hold_disk(None);
     // At once, and not after every try: what was saved of it is gone for good.
     let a = ack_of(&fake, "j2", 30);
     assert_eq!(a["ok"], false, "{a}");
     let k = &a["kept"][0];
-    assert_eq!((&k["repo"], &k["result"]), (&json!("work"), &json!("failed")), "{a}");
-    assert!(k["notes"][0].as_str().unwrap().contains("is missing"), "{a}");
-    assert!(folder.exists(), "its folder stays: not all of its work was kept");
+    assert_eq!(
+        (&k["repo"], &k["result"]),
+        (&json!("work"), &json!("failed")),
+        "{a}"
+    );
+    assert!(
+        k["notes"][0].as_str().unwrap().contains("is missing"),
+        "{a}"
+    );
+    assert!(
+        folder.exists(),
+        "its folder stays: not all of its work was kept"
+    );
 }
 
 #[test]
@@ -2798,7 +2920,11 @@ fn an_agent_whose_own_folder_is_a_repository_wakes_with_its_files() {
     // Before its first turn, whatever became of the launch: all of it, in its own place.
     let said = |f: &str| std::fs::read_to_string(folder.join(f)).unwrap_or_default();
     assert_eq!(said("notes.txt"), "mine\n");
-    assert!(said("seen.txt").starts_with("mine\nhello\n"), "{}", said("seen.txt"));
+    assert!(
+        said("seen.txt").starts_with("mine\nhello\n"),
+        "{}",
+        said("seen.txt")
+    );
     assert!(folder.join(".git/HEAD").exists() && folder.join("work/.git/HEAD").exists());
     assert!(!folder.with_file_name("lou.from-memory").exists());
 }

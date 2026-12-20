@@ -2,12 +2,7 @@
 // them; slots (a ring, a fold, a look, an ack) and push (presence) call these functions rather than
 // writing the rows. A thread's change and a message's text are its slot's, read by a join.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/threads/0001-threads.sql";
-import migration0002 from "../../../migrations/threads/0002-who.sql";
-import migration0003 from "../../../migrations/threads/0003-unread.sql";
-import migration0004 from "../../../migrations/threads/0004-retired.sql";
-import migration0005 from "../../../migrations/threads/0005-seen.sql";
-import migration0006 from "../../../migrations/threads/0006-updated.sql";
+import migration0006 from "../../../migrations/threads/0006-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -25,16 +20,11 @@ import type { Role } from "../../repo/actions.ts";
 import type * as Inbox from "../inbox.ts";
 
 const threadsMigrations: readonly Migration[] = [
-  { aspect: "threads", version: 1, name: "threads", sql: migration0001 },
-  { aspect: "threads", version: 2, name: "who", sql: migration0002 },
-  { aspect: "threads", version: 3, name: "unread", sql: migration0003 },
-  { aspect: "threads", version: 4, name: "retired", sql: migration0004 },
-  { aspect: "threads", version: 5, name: "seen", sql: migration0005 },
-  { aspect: "threads", version: 6, name: "updated", sql: migration0006 },
+  { aspect: "threads", version: 6, name: "tables", sql: migration0006 },
 ];
 
-/** The most the unread count counts (countUnread): past it, the header says "99+". */
-const UNREAD_MOST = 100;
+/** The most the unread count counts (countUnread): past it, the header's label says "9+". */
+const UNREAD_MOST = 10;
 
 /** How long an event is remembered as seen: far past any queue's retries. */
 const SEEN_MS = 7 * 86_400_000;
@@ -269,6 +259,37 @@ function insertNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
     .toArray()[0]?.threadId;
 }
 
+/**
+ * The account's own notices still unread (GET /ready: an incident, an agent stopped, a budget spent),
+ * at most `limit`, in no order: read by threads_unread's account entries (repo_id null), which hold
+ * only what's unread, so the caller orders the few it gets in memory.
+ */
+function unreadNotices(
+  sql: SqlStorage,
+  q: { readonly since: number | null; readonly limit: number },
+  scope: Inbox.Scope | null,
+): {
+  readonly key: string;
+  readonly subject: string;
+  readonly reason: string;
+  readonly at: number;
+}[] {
+  const scoped = scopeTerm(scope);
+  return sql
+    .exec<{ key: string; subject: string; reason: string; at: number }>(
+      "SELECT key, subject, reason, updated_at AS at FROM threads INDEXED BY threads_unread " +
+        "WHERE repo_id IS NULL AND unread = 1 AND done = 0 AND key >= 'account|' AND key < 'account}'" +
+        (q.since === null ? "" : " AND updated_at > ?") +
+        " AND " +
+        scoped.sql +
+        " LIMIT ?",
+      ...(q.since === null ? [] : [q.since]),
+      ...scoped.args,
+      q.limit,
+    )
+    .toArray();
+}
+
 /** The most actors a folded notice keeps by id: past it, it counts on, naming no more. */
 const FOLDED_KEPT = 200;
 
@@ -459,8 +480,9 @@ function getThreadByKey(
 }
 
 /**
- * The unread open threads, counted to at most UNREAD_MOST: the header's dot and its label ("99+")
- * need no more, and then every signed-in page's chrome costs the same however many there are.
+ * The unread open threads, counted to at most UNREAD_MOST: the header shows only a dot, and its
+ * label says "9+" past that, so every signed-in page's chrome reads at most 10 rows for it however
+ * many there are.
  */
 function countUnread(sql: SqlStorage, scope: Inbox.Scope | null): number {
   const scoped = scopeTerm(scope);
@@ -582,6 +604,7 @@ function oldestThread(sql: SqlStorage): number | null {
 
 export type { ThreadState, ThreadWrite };
 export {
+  unreadNotices,
   UNREAD_MOST,
   oldestThread as oldest,
   pruneThreads as prune,

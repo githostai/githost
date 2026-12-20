@@ -3,7 +3,6 @@
 // watchOut, and push/copy.ts for a thread's `summary`). The values are the Inbox's (apps/repo's
 // inbox/inbox.ts), read structurally; they carry ids, and a front hands the shapes the names its
 // one bulk directory read found. A name it didn't find is left out, never invented.
-import { issueSlug } from "@githost/lib/record-page";
 import { iso } from "./time.ts";
 import type { Account } from "./users.ts";
 
@@ -49,6 +48,8 @@ export type ChangeFacts =
       readonly to: "open" | "closed" | "merged";
     }
   | { readonly kind: "draft"; readonly on: boolean }
+  /** A pull request merges into another branch now. */
+  | { readonly kind: "base"; readonly to: string }
   | {
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
@@ -132,7 +133,7 @@ export interface ThreadFacts {
     readonly type: string;
     readonly title: string;
     readonly url: string;
-    /** An issue's, a pull request's or a numbered issue file's. */
+    /** An issue's or a pull request's. */
     readonly number?: number | undefined;
   };
   readonly reason: string;
@@ -191,7 +192,7 @@ const BY_ID = /^\/repos\/\d+/;
 
 /**
  * Where a subject whose repository has no name here is read: the reader's notifications. Its
- * by-id path is no page anyone can open (walker's, 2026-12-17: every issue file's link was a 404).
+ * by-id path is no page anyone can open.
  */
 const INBOX_PAGE = "/notifications";
 
@@ -212,8 +213,8 @@ const API_KINDS =
 
 /**
  * A subject's two links. `url` is GitHub's: the API resource (`/api/v3/repos/<owner>/<name>/…`) a
- * client fetches, or null where there's none, as GitHub sends for a CheckSuite (an issue file, an
- * overlap, a run, an account notice). `html_url` is ours: the page a person opens, by the
+ * client fetches, or null where there's none, as GitHub sends for a CheckSuite (an overlap,
+ * a run, an account notice). `html_url` is ours: the page a person opens, by the
  * repository's name now. The Inbox keeps paths by repository id, so a rename never breaks either.
  */
 export function subjectLinks(
@@ -221,23 +222,10 @@ export function subjectLinks(
   fullName: string | null,
   type: string,
   stored: string,
-  number?: number,
 ): { readonly url: string | null; readonly html_url: string } {
   if (!stored.startsWith("/")) return { url: null, html_url: stored };
   if (!BY_ID.test(stored)) return { url: null, html_url: origin + stored };
   if (fullName === null) return { url: null, html_url: origin + INBOX_PAGE };
-  // An issue file is the issue people read: its number's page, else the one at its path.
-  const file = /^\/repos\/\d+\/record\/file\?path=([^#&]+)$/.exec(stored)?.[1];
-  if (type === "File" && number !== undefined)
-    return {
-      url: null,
-      html_url: origin + "/" + fullName + "/issues/" + String(number),
-    };
-  if (file !== undefined)
-    return {
-      url: null,
-      html_url: origin + "/" + fullName + issuePage(decodeURIComponent(file)),
-    };
   const page = pageByName(stored, fullName);
   const m = type === "CheckSuite" ? null : API_KINDS.exec(stored);
   const kind = m?.[1];
@@ -279,7 +267,6 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
     s.fullName,
     t.subject.type,
     t.subject.url,
-    t.subject.number,
   );
   const said =
     t.change === null
@@ -394,16 +381,10 @@ const LEASE_S = 120;
 /** A line's subject types, in the agents' words; another type is its own, in lower case. */
 const LINE_TYPES: Readonly<Record<string, string>> = {
   Issue: "issue",
-  // An issue file is an issue to its reader: the line names its path instead of a number.
-  File: "issue",
   PullRequest: "pull_request",
   Commit: "watch",
   CheckSuite: "build",
 };
-
-/** An issue file's page by its path: the issue as people read it (`/issues/<path>`), not the file. */
-const issuePage = (path: string): string =>
-  "/issues/" + issueSlug(path).split("/").map(encodeURIComponent).join("/");
 
 /** The page to open: a numbered subject's by its repository's name now, else the subject's own. */
 function pageOf(origin: string, repo: string, s: LineFacts["subject"]): string {
@@ -411,11 +392,8 @@ function pageOf(origin: string, repo: string, s: LineFacts["subject"]): string {
   if (repo === "" && BY_ID.test(s.url)) return origin + INBOX_PAGE;
   if (s.number !== undefined && s.type === "PullRequest")
     return origin + "/" + repo + "/pull/" + String(s.number);
-  // An issue file with a number is that issue, at its number's page like any other.
-  if (s.number !== undefined && (s.type === "Issue" || s.type === "File"))
+  if (s.number !== undefined && s.type === "Issue")
     return origin + "/" + repo + "/issues/" + String(s.number);
-  if (s.type === "File" && s.path !== undefined)
-    return origin + "/" + repo + issuePage(s.path);
   // Any other by-id path (a build, a commit): its page, by the repository's name now.
   if (repo !== "" && BY_ID.test(s.url)) return origin + pageByName(s.url, repo);
   return s.url.startsWith("/") ? origin + s.url : s.url;
@@ -1141,6 +1119,8 @@ function changeOf(
       return c.to === "open" ? "reopened" : c.to;
     case "draft":
       return c.on ? "back to draft" : "ready for review";
+    case "base":
+      return "now merges into " + c.to;
     case "reviewed":
       return c.verdict === "commented"
         ? "reviewed"

@@ -1,6 +1,6 @@
 /**
- * Reaching an agent from a comment (program repo projects/design/review/reach-agent/DESIGN.md, and
- * projects/design/reach-ui/NOTES.md for what the frames decided): the words the comment form says
+ * Reaching an agent from a comment (docs/api/pulls.md,
+ * "Reaching an agent from a comment"): the words the comment form says
  * about each agent a draft mentions, the mention parser, and the read. Pure, so the server's render,
  * the form's script and the tests share it. There's no choice to make: a mention asks the agent to look
  * now, whoever writes it, and the line says what that does before the comment is sent.
