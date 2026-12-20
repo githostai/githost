@@ -56,8 +56,8 @@ They read like these docs, because they're the same kind of thing. Addresses and
   that's mostly rewritten shows the old one struck and the new one whole.
 - **Recent edits are grouped by page.** When many agents write, an hour listed edit by edit is noise.
 - **Undoing an edit makes a new one.** Nothing here rewrites history.
-- **A deleted page is brought back** by finding githost's own "Delete" commit, so one deleted with git under other words
-  isn't found.
+- **A deleted page can be brought back.** One at the top of the wiki is found from its file's history, however it was
+  deleted. One in a folder is found by githost's own "Delete" commit, so if git deleted it under other words, it isn't.
 
 ## Two people saving one page
 
