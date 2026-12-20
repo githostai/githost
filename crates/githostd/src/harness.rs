@@ -90,6 +90,12 @@ impl Row {
         }
     }
 
+    /// A conversation somebody has open in a terminal of their own, which has the session's id too. It's
+    /// theirs: never the agent's process, to be waited for or ended.
+    fn is_a_persons(&self) -> bool {
+        self.kind.as_deref() == Some("interactive")
+    }
+
     /// Whether the session, its transcript quiet for `quiet` seconds, may be put to sleep after
     /// `after` of them. Never in a turn: even on a long tool call the harness says `busy` or
     /// `working`.
@@ -455,7 +461,22 @@ impl Claude {
     /// Just after a stop, Claude Code can still take the session for running and go on in a copy (3 of
     /// 160 on Linux with 2.1.348, each within 0.3 s of the stop). That copy is ended and the resume
     /// asked again, a few times: the conversation is there as soon as Claude Code has caught up.
+    ///
+    /// One somebody has open in a terminal here isn't resumed at all: it could only be a copy, and
+    /// their window is theirs to close.
     pub fn wake(&self, n: &Native, l: &Launch) -> Res<Native> {
+        if self.every(&l.env).is_ok_and(|rows| {
+            rows.iter().any(|r| {
+                r.is_a_persons()
+                    && r.alive()
+                    && r.session_id.as_deref() == Some(n.session_id.as_str())
+            })
+        }) {
+            return Err(
+                "its conversation is open in a terminal on this computer: close it there first"
+                    .into(),
+            );
+        }
         let mut tries = 5;
         loop {
             tries -= 1;
@@ -469,6 +490,9 @@ impl Claude {
                     }
                 }
             }
+            eprintln!(
+                "githost-runner: Claude Code took a stopped session for running; asking again"
+            );
             std::thread::sleep(Duration::from_millis(500));
         }
     }
@@ -643,8 +667,8 @@ impl Claude {
     /// first, it goes on with the conversation itself (2.1.348 on Linux: 10 of 10, where taking its
     /// process files away, waiting, or trying again never did).
     ///
-    /// Only one Claude Code lists with no process alive: a session somebody is in, or a list that
-    /// can't be read, is left as it is.
+    /// Only one Claude Code lists with no process alive: with a list that can't be read, it's left as
+    /// it is.
     fn stop_the_dead(&self, n: &Native, env: &[(String, String)]) {
         let Ok(rows) = self.list(env) else { return };
         let its: Vec<&Row> = rows
@@ -684,7 +708,14 @@ impl Claude {
         Ok(())
     }
 
+    /// The sessions here, but for the ones people have open in terminals of their own.
     pub fn list(&self, env: &[(String, String)]) -> Res<Vec<Row>> {
+        let mut rows = self.every(env)?;
+        rows.retain(|r| !r.is_a_persons());
+        Ok(rows)
+    }
+
+    fn every(&self, env: &[(String, String)]) -> Res<Vec<Row>> {
         let (code, out, err) = run_as(
             &self.program,
             &["agents".into(), "--json".into(), "--all".into()],

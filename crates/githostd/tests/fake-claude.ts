@@ -78,6 +78,8 @@ type Knobs = {
    * Claude Code 2.1.348 now and then does just after a stop.
    */
   stopLags?: number;
+  /** A conversation somebody has open in a terminal of their own: listed with the session's id. */
+  window?: { sessionId: string; pid: number };
   failStart?: boolean;
   skipMcp?: boolean;
   /** A resumed session writes nothing to its conversation: it has yet to begin a turn. */
@@ -736,6 +738,9 @@ function agents(argv: string[]): number {
     })
     .filter((x) => all || x.live || x.working)
     .map((x) => x.o);
+  const w = knobs.window;
+  if (w !== undefined && alive(w.pid))
+    out.push({ ...w, cwd: "/", kind: "interactive", status: "idle" });
   process.stdout.write(JSON.stringify(out) + "\n");
   return 0;
 }

@@ -815,6 +815,71 @@ fn a_session_started_again_before_claude_code_sees_it_stopped_keeps_its_conversa
     assert!(copies.iter().all(|x| x["state"] == "stopped"), "{rows}");
 }
 
+/// A stopped session whose conversation is still there is never started fresh in its place: the start
+/// fails, says why, and the next one goes on with it. Somebody's own window on that conversation is
+/// left alone, by the stop and by the start.
+#[test]
+fn a_start_that_cant_go_on_with_a_conversation_keeps_it_and_leaves_a_persons_window_alone() {
+    let fake = Fake::start();
+    fake.agent("hana", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    let knobs = |k: serde_json::Value| {
+        std::fs::write(r.home.join("claude/fake/knobs.json"), k.to_string()).unwrap();
+    };
+    fake.push_job(
+        json!({ "id": "h1", "kind": "start", "agent": { "login": "hana" }, "session": "s-hana-1" }),
+    );
+    let first = ack_of(&fake, "h1", 60);
+    assert_eq!(first["ok"], true, "{first}");
+    let native = first["native_id"].clone();
+    let mut window = std::process::Command::new("sleep")
+        .arg("600")
+        .spawn()
+        .unwrap();
+    knobs(json!({ "window": { "sessionId": native, "pid": window.id() } }));
+
+    fake.push_job(
+        json!({ "id": "h2", "kind": "stop", "agent": { "login": "hana" }, "session": "s-hana-1" }),
+    );
+    assert_eq!(ack_of(&fake, "h2", 60)["ok"], true);
+    let again = |id: &str, session: &str| {
+        fake.push_job(json!({
+            "id": id, "kind": "resume", "agent": { "login": "hana" }, "session": session,
+            "native_id": native, "resumes": "s-hana-1"
+        }));
+        ack_of(&fake, id, 60)
+    };
+    let a = again("h3", "s-hana-2");
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"].as_str().unwrap().contains("open in a terminal"),
+        "{a}"
+    );
+    assert!(
+        window.try_wait().unwrap().is_none(),
+        "the person's window was ended"
+    );
+    window.kill().unwrap();
+    window.wait().unwrap();
+
+    // Claude Code goes on taking it for running, however often it's asked.
+    knobs(json!({ "stopLags": 1000 }));
+    let a = again("h4", "s-hana-3");
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"].as_str().unwrap().contains("already running"),
+        "{a}"
+    );
+
+    knobs(json!({}));
+    let a = again("h5", "s-hana-4");
+    assert_eq!(
+        (&a["ok"], &a["resumed"], &a["native_id"]),
+        (&json!(true), &json!(true), &native),
+        "{a}"
+    );
+}
+
 #[test]
 fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
     // Claude Code keeps a finished background session's process for about an hour; githostd
