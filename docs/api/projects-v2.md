@@ -88,6 +88,11 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   `columns`.
 - An item has its `content` (`Issue`, `PullRequest` or `DraftIssue`), `fieldValues` and
   `fieldValueByName`.
+- A multi-select field (`ProjectV2MultiSelectField`) has its `multiSelectOptions`, and an item's value of one
+  (`ProjectV2ItemFieldMultiSelectValue`) has the `options` it holds and their names as one `value`.
+  `multiSelectOptionIds` sets every option the item holds from then on; none clears it. GitHub's REST
+  describes no such field. githost's lists it with its `options` and gives an item's value as a list of
+  them, and sets one from their ids in one string, with commas between. GraphQL makes the field.
 - `workflows` and `workflow(number)` are GitHub's built-in workflows, each with its `name` and whether
   it's `enabled`. Their `createdAt` is the project's, since every project has them from the start.
 - The mutations are `createProjectV2`, `copyProjectV2`, `updateProjectV2` and `deleteProjectV2`;
@@ -126,7 +131,7 @@ What a request costs doesn't grow with the projects, items or fields it reads:
 Where githost differs:
 
 - `items(query:)` isn't served yet: filtering comes with views.
-- Multi-select fields, team links and a draft's assignees aren't served yet.
+- Team links and a draft's assignees aren't served yet.
 - An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
   shows the last 3, plus any that an item names.
 - A project with more than 10,000 open items can't yet filter, sort by a field, group a table, sum or

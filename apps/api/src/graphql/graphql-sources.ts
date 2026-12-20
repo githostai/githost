@@ -499,6 +499,7 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["ProjectV2View.project", ["projectVal", "projectFields"]],
   ["ProjectV2Field.project", ["projectVal", "projectFields"]],
   ["ProjectV2SingleSelectField.project", ["projectVal", "projectFields"]],
+  ["ProjectV2MultiSelectField.project", ["projectVal", "projectFields"]],
   ["ProjectV2IterationField.project", ["projectVal", "projectFields"]],
   // An item's issue or pull request is the facts it copied, what a board shows, with no read; its
   // body isn't among them (PAGE_CALLS).

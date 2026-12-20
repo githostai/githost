@@ -99,6 +99,9 @@ async function located(
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+
 const isResult = (x: unknown): x is ToolResult => isObject(x) && "content" in x;
 
 /** A Project's page, under its owner. */
@@ -149,6 +152,7 @@ const fieldBrief = (f: Projects.FieldVal) => ({
 type ValueOut =
   | string
   | number
+  | readonly string[]
   | readonly { readonly login: string; readonly review: string }[]
   | readonly { readonly number: number; readonly state: string }[]
   | { readonly completed: number; readonly total: number };
@@ -177,8 +181,12 @@ function valuesOf(
             ? v.date
             : v.kind === "option"
               ? (f.options.find((o) => o.id === v.optionId)?.name ?? v.optionId)
-              : (f.iteration?.iterations.find((i) => i.id === v.iterationId)
-                  ?.title ?? v.iterationId);
+              : v.kind === "options"
+                ? f.options
+                    .filter((o) => v.optionIds.includes(o.id))
+                    .map((o) => o.name)
+                : (f.iteration?.iterations.find((i) => i.id === v.iterationId)
+                    ?.title ?? v.iterationId);
   }
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return out;
@@ -679,7 +687,7 @@ const projectSetItem: Tool = {
   name: "project_set_item",
   title: "Set a Project item",
   description:
-    'Set an item\'s fields on a Project: `values` maps a field\'s name to its value (an option\'s or iteration\'s name, a date YYYY-MM-DD, text or a number), null to clear it, e.g. {"Status": "In Progress", "Points": 3}. `archived` archives or restores it; `after` moves it after another item (0: to the top). A draft\'s `title` and `body` change it.',
+    'Set an item\'s fields on a Project: `values` maps a field\'s name to its value (an option\'s or iteration\'s name, a list of option names for a multi-select, a date YYYY-MM-DD, text or a number), null to clear it, e.g. {"Status": "In Progress", "Points": 3}. `archived` archives or restores it; `after` moves it after another item (0: to the top). A draft\'s `title` and `body` change it.',
   inputSchema: object(
     {
       owner: S.owner,
@@ -688,7 +696,8 @@ const projectSetItem: Tool = {
       values: {
         type: "object",
         additionalProperties: {
-          type: ["string", "number", "null"],
+          type: ["string", "number", "array", "null"],
+          items: { type: "string" },
         },
         description: "Field name → value, null to clear.",
       },
@@ -729,9 +738,12 @@ const projectSetItem: Tool = {
       if (
         value !== null &&
         typeof value !== "string" &&
-        typeof value !== "number"
+        typeof value !== "number" &&
+        !isNames(value)
       )
-        return badArguments(field + " takes text, a number or null");
+        return badArguments(
+          field + " takes text, a number, a list of option names or null",
+        );
       named.push({ field, value });
     }
     const wrote = await ctx.call("repo", (token) =>
@@ -783,13 +795,14 @@ const FIELD_TYPES: ReadonlyMap<string, Projects.CustomFieldType> = new Map([
   ["number", "NUMBER"],
   ["date", "DATE"],
   ["single_select", "SINGLE_SELECT"],
+  ["multi_select", "MULTI_SELECT"],
 ]);
 
 const projectAddField: Tool = {
   name: "project_add_field",
   title: "Add a Project field",
   description:
-    'Give a Project a field of its own, which every item can then hold a value for: `type` text, number, date, or single_select with its `options` in order, e.g. {"name": "Target date", "type": "date"}. A roadmap draws its bars from date fields. project_set_item sets a value by the field\'s name.',
+    'Give a Project a field of its own, which every item can then hold a value for: `type` text, number, date, or single_select (an item holds one) or multi_select (any of them) with its `options` in order, e.g. {"name": "Target date", "type": "date"}. A roadmap draws its bars from date fields. project_set_item sets a value by the field\'s name.',
   inputSchema: object(
     {
       owner: S.owner,
@@ -800,7 +813,7 @@ const projectAddField: Tool = {
         type: "array",
         items: { type: "string" },
         maxItems: 50,
-        description: "A single select's options, by name.",
+        description: "A select's options, by name.",
       },
     },
     ["owner", "number", "name", "type"],
@@ -822,9 +835,10 @@ const projectAddField: Tool = {
       !options.every((o): o is string => typeof o === "string")
     )
       return badArguments("options is a list of names");
-    if ((dataType === "SINGLE_SELECT") !== options.length > 0)
+    const select = dataType === "SINGLE_SELECT" || dataType === "MULTI_SELECT";
+    if (select !== options.length > 0)
       return badArguments(
-        "a single_select takes its options, and no other type does",
+        "a single_select or multi_select takes its options, and no other type does",
       );
     const found = await located(ctx, a);
     if (isResult(found)) return found;

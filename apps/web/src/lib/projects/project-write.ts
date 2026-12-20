@@ -410,11 +410,13 @@ async function set(
   };
 }
 
-/** A value as `op=set` and `op=paste` post it: an option's or iteration's id, a date, a number, text; null for none. */
+/** A value as `op=set` and `op=paste` post it: an option's or iteration's id, several options' with commas between, a date, a number, text; null for none. */
 function rawOf(v: ValueSet["value"]): string | null {
   if (v === null) return null;
   if ("raw" in v) return String(v.raw);
   if ("optionId" in v) return v.optionId;
+  if ("optionIds" in v)
+    return v.optionIds.length === 0 ? null : v.optionIds.join(",");
   if ("iterationId" in v) return v.iterationId;
   if ("text" in v) return v.text;
   if ("date" in v) return v.date;
@@ -432,6 +434,8 @@ function rawOfItem(v: ItemVal["values"][number]): string {
       return v.date;
     case "option":
       return v.optionId;
+    case "options":
+      return v.optionIds.join(",");
     case "iteration":
       return v.iterationId;
   }
