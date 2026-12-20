@@ -26,10 +26,7 @@
   white-space: nowrap;
   /* A tall target with its words on one baseline: the padding puts their line in its middle.
      No wrapping: a phone keeps the icon, words and count on one line. */
-  padding-block: max(
-    0px,
-    calc((var(--control-md) - 1lh) / 2)
-  ); /* spacing: centers on its line, whatever the type's size */
+  padding-block: max(0px, calc((var(--control-md) - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
 }
 .subnav a .octicon {
   color: var(--fg-muted);
@@ -38,9 +35,7 @@
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(
-    1cap - 16px
-  ); /* spacing: centers on its line, whatever the type's size */
+  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
 .subnav a:hover {
