@@ -1025,7 +1025,8 @@ interface MovedAway {
 
 /**
  * The first `limit` ref_log rows after `seq` that moved a ref under `prefixes` away from its tip
- * (movedAwaySince's), oldest first.
+ * (movedAwaySince's), oldest first. By the key from `seq` (NOT INDEXED): with the names' ranges,
+ * SQLite otherwise walks ref_log_ref over every branch's history, however recent `seq` is.
  */
 function movedAwayRows(
   sql: SqlStorage,
@@ -1048,7 +1049,7 @@ function movedAwayRows(
       new: string;
       replaced: number;
     }>(
-      `SELECT seq, ref, old, new, replaced FROM ref_log WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT ?4`,
+      `SELECT seq, ref, old, new, replaced FROM ref_log NOT INDEXED WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT ?4`,
       seq,
       QUEUE_REFS + "%",
       ZERO_OID,
@@ -1085,7 +1086,7 @@ function movedAwaySince(
     .join(" OR ");
   const row = sql
     .exec<{ ref: string; new: string; replaced: number }>(
-      `SELECT ref, new, replaced FROM ref_log WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT 1`,
+      `SELECT ref, new, replaced FROM ref_log NOT INDEXED WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT 1`,
       seq,
       QUEUE_REFS + "%",
       ZERO_OID,
