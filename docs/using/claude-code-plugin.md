@@ -244,7 +244,10 @@ be reached:
   conversation. They're sent once that conversation's run is known on that computer, for that agent:
   when the conversation is resumed and its run begins.
 - **In a session a runner started,** the plugin also notes what githost hasn't counted in the file the
-  runner names (`GITHOST_UNCOUNTED`), and the runner sends that once the session is gone.
+  runner names (`GITHOST_UNCOUNTED`), and the runner sends that once the session is gone. What such a
+  session keeps in the store is sent only by a later session the runner starts for that agent on that
+  computer, as the runner names the agent differently from a session you start yourself: if none
+  comes within the week, what the runner's note didn't already send is dropped.
 - **githost counts each turn once,** however late or from wherever it comes, so the same turn sent
   from the store and the runner's note, or sent again after an answer was lost, adds nothing.
 - **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
