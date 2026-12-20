@@ -302,10 +302,9 @@ fn main() {
             _ => panic!("unknown argument {a}"),
         }
     }
-    // Two keys derived from the gateway's INTERNAL_SECRET (scripts/serve.ts, src/container.ts), never
-    // the secret itself: one the gateway's calls carry, and the image proxy's, which signs URLs.
+    // What EngineDomain's calls carry, derived from the engine Worker's own key ring
+    // (apps/engine/src/egress-auth.ts), never the ring itself.
     let inbound = std::env::var("GITHOST_ENGINE_SECRET").expect("GITHOST_ENGINE_SECRET");
-    let proxy = std::env::var("GITHOST_PROXY_KEY").expect("GITHOST_PROXY_KEY");
     // A reader's Container is started with GITHOST_ENGINE_READER=1 (engine-reader.ts): in its
     // env, beside its keys, so the Dockerfile's arguments are said once.
     let is_reader = std::env::var("GITHOST_ENGINE_READER").is_ok_and(|v| v == "1");
@@ -314,7 +313,6 @@ fn main() {
     sweep_tmp(&data);
     flight::init(&data);
     flight::builds();
-    markdown::init_proxy(&proxy).expect("GITHOST_PROXY_KEY: 64 hex digits");
     let cfg = Cfg { data, gateway, inbound, egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
     highlight::warm();
     let server = tiny_http::Server::http(&listen).expect("listen");
