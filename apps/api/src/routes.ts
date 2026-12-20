@@ -1994,9 +1994,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/ready",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository: gone wrong first, then what asks them by name, the longest waiting first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1).",
+      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository: gone wrong first, then what asks them by name, the longest waiting first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1, names 1).",
   },
   {
     aspect: "rest",

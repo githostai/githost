@@ -66,6 +66,8 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: READ,
     // can() 2.
     subrequests: 2,
+    // A page of at most 100 memberships, by key: 8 read for one (projects-rows.test.ts).
+    rows: { read: 20 + 2 * 100, written: 0 },
     summary:
       "A page of the Projects the issue or pull request is an item of (issues:read or pulls:read), by Project id: ?first ≤ 100, ?after a Project id. Each with its item's id and Status as the Project last told it (ProjectItemsSql.ListedPage). Which of them the caller may see is the Projects' to say: GraphQL's `projectItems` asks the directory.",
   },
@@ -88,6 +90,9 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: [PROJECT_ITEMS],
     // can() 2, only with `close` or `reopen`.
     subrequests: 2,
+    // The membership: 2 read and 1 written (projects-rows.test.ts). With `close` or `reopen`, the
+    // issue's change as PATCH /issues/:n makes it, not measured here.
+    rows: { read: 120, written: 40 },
     summary:
       "A Project telling its item's Status {itemId, status: {optionId, name} | null, close, reopen}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its \"Auto-close issue\" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). With `reopen` (that close's closedAt: Undo), the issue is reopened by the person, under the same rule, while it is still closed as completed at that time (an edit, label or comment since doesn't stop it; a reopen, a close again or not planned does). Projects.StatusTold {autoClose, reopened, issue}: closed or refused (the Status is kept either way), reopened, changed or refused, each null for nothing to do; and the issue's state after.",
   },
@@ -98,6 +103,8 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: [PROJECT_ITEMS],
     // can() 2, the org's issue types 2, as GET /issues/:n.
     subrequests: 4,
+    // The issue and its membership: 11 read and 2 written (projects-rows.test.ts).
+    rows: { read: 30, written: 6 },
     summary:
       "A Project adding the issue or pull request as item {projectId, itemId}: it's read as the person may read it (issues:read or pulls:read). The membership is recorded in the same transaction, so later changes reach the Project (project-items/facts). Issues.Val.",
   },
@@ -107,6 +114,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     path: "/project-items/:number(\\d+)/:projectId(\\d+)",
     accepts: [PROJECT_ITEMS],
     subrequests: 0,
+    rows: { read: 6, written: 2 },
     summary:
       "A Project deleting its item for the issue or pull request: the membership ends. 204, whether or not there was one.",
   },
@@ -117,6 +125,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: [PROJECT_ITEMS],
     // can() 4: issues:read and pulls:read, 2 each.
     subrequests: 4,
+    rows: { read: 10, written: 2 },
     summary:
       "A Project adding from here by itself (GitHub's auto-add), as the person who sets it reads the issues and pull requests here (issues:read, pulls:read). From then on each issue or pull request opened or changed is offered to it (project-items/offer). 204; 422 past 20 Projects.",
   },
@@ -126,6 +135,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     path: "/project-items/auto/:projectId(\\d+)",
     accepts: [PROJECT_ITEMS],
     subrequests: 0,
+    rows: { read: 10, written: 2 },
     summary: "A Project no longer adding from here by itself. 204.",
   },
 ];

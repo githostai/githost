@@ -1,20 +1,14 @@
-// Ready for you: one list by one rule, for every page that lists what's ready from the pull requests and
-// issues (Home; isReady also the site administrator's every agent). One person asking one question gets
-// one answer, and two pages can differ only by a named filter, never by rule.
-//
-// The pull requests and issues, each once, those that ask the viewer by name first (a review requested of
-// them, a mention), then the rest, the longest waiting first in each: a review or merge by readyFor's
-// rule (below), and an open item someone else wrote that mentions them. A stuck agent
-// (lib/home/answer.ts) isn't here: that's something gone wrong, which a page says in a part of its
-// own, and this is what there is to look at when they like. No reads: the pages read the review index
-// (open, review requested of the viewer, mentioning them) and pass it in.
+// Ready for you's rule, for Notifications as it lists what's ready from its threads and the review index
+// (isReady also the site administrator's every agent). Home narrows it by one filter, "asked by name"
+// (githost#386): what someone meant for the reader, from the Inbox's own ready asks (lib/home/ready.ts).
+// So an agent's pull request nobody asked them about, and one they approved that waits to be merged,
+// are on Notifications alone, and only from the review index: the Inbox's asks don't carry either.
 
-import { isAgentId } from "@githost/directory/read";
 import type { Listed } from "./reviews/read";
 
 /**
  * What a line ready for you is. Notifications knows them all, from the Inbox's reasons (threadKind);
- * readyList makes review, merge and mention from the review index.
+ * readyFor makes review and merge from the review index.
  * - incident: one cause stopped many agents.
  * - failure: an agent you answer for stopped, ran out of budget, can't sign in, or handed you its work
  *   as it was retired (the account's own notices).
@@ -143,68 +137,4 @@ export function readyFor(
   const w = e.pull.waitingOn;
   if (!w.accounts.includes(viewer) && !answersFor.has(e.authorId)) return null;
   return w.kind === "merger" ? "merge" : "review";
-}
-
-export interface ReadyItem {
-  readonly kind: "merge" | "review" | "mention";
-  /** Its place by readyTier. */
-  readonly tier: number;
-  readonly entry: Listed;
-  /** The agent it's from, where its author is one the viewer answers for; null for a person's. */
-  readonly agentId: number | null;
-  readonly since: number;
-}
-
-export interface ReadyInputs {
-  /** Open pull requests the viewer reads (the review index, longest waiting first). */
-  readonly open: readonly Listed[];
-  /** Open pull requests requesting the viewer's review. */
-  readonly requested: readonly Listed[];
-  /** Open issues and pull requests mentioning the viewer. */
-  readonly mentioned: readonly Listed[];
-  readonly viewer: number | null;
-  /** The agents the viewer answers for. */
-  readonly answersFor: ReadonlySet<number>;
-}
-
-/** The list: see above. */
-export function readyList(i: ReadyInputs): ReadyItem[] {
-  const seen = new Set<string>();
-  const once = (e: Listed) => {
-    const k = `${String(e.repoId)}#${String(e.number)}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  };
-  const from = (e: Listed) =>
-    isAgentId(e.authorId) && i.answersFor.has(e.authorId) ? e.authorId : null;
-  const items: ReadyItem[] = [];
-  for (const e of [...i.requested, ...i.open]) {
-    // In the merge queue, it's landing: no one's move.
-    if (e.queue !== null) continue;
-    const kind = readyFor(e, i.viewer, i.answersFor);
-    if (kind === null || !once(e)) continue;
-    items.push({
-      kind,
-      tier: readyTier(
-        kind,
-        i.viewer !== null &&
-          e.pull?.waitingOn.accounts.includes(i.viewer) === true,
-      ),
-      entry: e,
-      agentId: from(e),
-      since: e.waitingSince ?? e.updatedAt,
-    });
-  }
-  for (const e of i.mentioned) {
-    if (e.state !== "open" || e.authorId === i.viewer || !once(e)) continue;
-    items.push({
-      kind: "mention",
-      tier: readyTier("mention", true),
-      entry: e,
-      agentId: from(e),
-      since: e.updatedAt,
-    });
-  }
-  return items.sort(readyOrder);
 }

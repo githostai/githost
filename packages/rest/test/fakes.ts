@@ -1141,6 +1141,7 @@ const readyAsk = (
   path: string,
   title: string,
   at: number,
+  mentions: readonly Inbox.ReadyMention[] = [],
 ): Inbox.ReadyAsk => ({
   kind,
   key: kind + "|" + String(repoId) + "|" + path,
@@ -1153,6 +1154,7 @@ const readyAsk = (
   },
   reason: kind === "review" ? "review_requested" : kind,
   at: Date.UTC(2026, 0, at),
+  mentions,
 });
 
 /**
@@ -1179,7 +1181,13 @@ export const READY: Inbox.ReadyAnswer = {
     {
       kind: "review",
       repoId: KIOSK,
-      asks: [readyAsk("review", KIOSK, "PullRequest", "/pulls/4", "Fix it", 2)],
+      asks: [
+        // Her helper mentions someone else last, and her before that.
+        readyAsk("review", KIOSK, "PullRequest", "/pulls/4", "Fix it", 2, [
+          { by: AGENT, passages: ["@monalisa your turn"] },
+          { by: AGENT, passages: ["@hubber see this", "@mona went with one"] },
+        ]),
+      ],
       more: true,
     },
     {
@@ -1229,7 +1237,11 @@ export const READY: Inbox.ReadyAnswer = {
     {
       kind: "mention",
       repoId: UNASKED,
-      asks: [readyAsk("mention", UNASKED, "Issue", "/issues/9", "Unasked", 6)],
+      asks: [
+        readyAsk("mention", UNASKED, "Issue", "/issues/9", "Unasked", 6, [
+          { by: AGENT, passages: ["@mona unseen"] },
+        ]),
+      ],
       more: false,
     },
   ],

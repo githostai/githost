@@ -370,7 +370,12 @@ async function main(): Promise<void> {
   const repo = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
     name: `work-${R}`,
   });
-  // The person's agent, made as the owner makes one, with a grant that reaches one repository
+  // One the agent may only read: work it makes there can't be pushed.
+  const readOnly = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
+    name: `read-${R}`,
+    auto_init: true,
+  });
+  // The person's agent, made as the owner makes one, with a grant that reaches these repositories
   // and one branch: its ended work goes outside that, under the ended/ rule.
   const made = await ok<{ login: string }>(
     "POST",
@@ -381,7 +386,7 @@ async function main(): Promise<void> {
       display_name: "Pilot",
       grant: {
         permissions: { contents: "write", issues: "write", metadata: "read" },
-        repositories: [repo.full_name],
+        repositories: [repo.full_name, readOnly.full_name],
         refs: ["refs/heads/topic"],
       },
     },
@@ -393,6 +398,12 @@ async function main(): Promise<void> {
     {
       permission: "push",
     },
+  );
+  await ok(
+    "PUT",
+    `/api/v3/repos/${readOnly.full_name}/collaborators/${encodeURIComponent(made.login)}`,
+    person.token,
+    { permission: "pull" },
   );
   // A token of the agent's own for this test's checks (the session never sees it).
   const minted = await ok<{ token: string }>(
@@ -448,6 +459,7 @@ async function main(): Promise<void> {
     tick_secs: 1,
     // Often, so the walk is quick; as a computer is set by default where its rows are measured.
     report_secs: ROWS ? 240 : 5,
+    link_look_secs: 1,
     min_free_bytes: 0,
     // Long enough for a slow machine to begin, and short enough to see one that never does.
     begin_secs: 30,
@@ -470,20 +482,26 @@ async function main(): Promise<void> {
   // What the session does, in its folder.
   const folder = join(home, "agents", agent.login);
   mkdirSync(folder, { recursive: true });
-  writeFileSync(
-    join(folder, ".fake-claude.json"),
+  const script = (only: readonly string[]): string =>
     JSON.stringify({
       // Run again on every resume, so each step is idempotent. githost may already have cloned it.
       sh: [
         `[ -d ${dir} ] || git clone -q ${url} ${dir}`,
         `cd ${dir} && if ! git rev-parse -q --verify refs/heads/topic >/dev/null; then git checkout -qb topic && echo pushed > new.txt && git add new.txt && git commit -qm topic && git push -q origin topic; fi`,
         `echo not committed > ${dir}/scratch.txt`,
+        ...only,
       ],
       leave: ["sleep", "600"],
       probeMcp: true,
       takesDeliveries: true,
       idleMs: 2500,
-    }),
+    });
+  writeFileSync(
+    join(folder, ".fake-claude.json"),
+    script([
+      `[ -d only-read ] || git clone -q ${BASE}/${readOnly.full_name}.git only-read`,
+      `echo not pushable > only-read/held.txt`,
+    ]),
   );
   // The computer's network, for its socket alone: it can go silent or be cut.
   const net = await network(PORT);
@@ -1001,6 +1019,105 @@ async function main(): Promise<void> {
         outside = true;
       }
       must(outside, "a push outside the agent's grant wasn't refused");
+    },
+  );
+
+  await check(
+    "stop: the person is told of work that couldn't be pushed, once, and it's in a bundle in the folder",
+    async () => {
+      const said = `${agent.login}'s session ended with work in ${readOnly.full_name} that couldn't be pushed: it's only in the agent's folder where it ran`;
+      const told = async (): Promise<number> => {
+        const list = await ok<{ subject: { title: string } }[]>(
+          "GET",
+          "/api/v3/user/notices",
+          person.token,
+        );
+        const titles = list.map((n) => n.subject.title);
+        must(
+          !titles.some((t) => t.includes("couldn't be pushed") && t !== said),
+          `told something else: ${JSON.stringify(titles)}`,
+        );
+        return titles.filter((t) => t === said).length;
+      };
+      await until("the notice", 60, async () =>
+        (await told()) > 0 ? true : undefined,
+      );
+      must((await told()) === 1, "told more than once");
+      const bundles = readdirSync(join(folder, ".githost-kept"));
+      must(
+        bundles.length === 1 && (bundles[0] ?? "").endsWith(".bundle"),
+        `the folder's bundles: ${JSON.stringify(bundles)}`,
+      );
+      // Taken out, as its person would once they have it: a folder with work only in it outlives its agent.
+      rmSync(join(folder, "only-read"), { recursive: true });
+      writeFileSync(join(folder, ".fake-claude.json"), script([]));
+    },
+  );
+
+  await check(
+    "Remote Control: githost says whether the session's link is live, since when, and why not",
+    async () => {
+      const other = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        {
+          name: `remote-${R}`,
+          grant: { permissions: { metadata: "read" }, repositories: [] },
+        },
+      );
+      const at = join(home, "agents", other.login);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, ".fake-claude.json"), '{"stayAlive": true}');
+      const path = `/api/v3/users/${other.login}/sessions`;
+      const s = await ok<Session>("POST", path, person.token, {
+        runner: runner.id,
+        message: "Stay up.",
+        remote_control: true,
+      });
+      interface Link {
+        readonly live: boolean;
+        readonly since: string;
+        readonly cause?: string;
+      }
+      const link = async (live: boolean): Promise<Link> =>
+        until(`a link ${live ? "up" : "down"}`, 120, async () => {
+          const l = (
+            await ok<{
+              sessions: { remote_control_link: Link | null }[];
+            }>("GET", path, person.token)
+          ).sessions[0]?.remote_control_link;
+          return l?.live === live ? l : undefined;
+        });
+      const up = await link(true);
+      must(up.cause === undefined, `up, with a cause: ${JSON.stringify(up)}`);
+      const knobs = join(home, "claude", "fake", "knobs.json");
+      writeFileSync(
+        knobs,
+        JSON.stringify({
+          linkEnds: "Remote Control stopped: the app is signed out of Claude",
+        }),
+      );
+      const down = await link(false);
+      must(
+        down.cause === "signed-out" &&
+          Date.parse(down.since) >= Date.parse(up.since),
+        `up ${JSON.stringify(up)}, then down ${JSON.stringify(down)}`,
+      );
+      writeFileSync(knobs, "{}");
+      const back = await link(true);
+      must(
+        back.cause === undefined &&
+          Date.parse(back.since) >= Date.parse(down.since),
+        `down ${JSON.stringify(down)}, then back ${JSON.stringify(back)}`,
+      );
+      await ok("POST", `${path}/${s.id}/cancel`, person.token);
+      await until("its end", 120, async () =>
+        (await ok<Sessions>("GET", path, person.token)).sessions[0]?.state ===
+        "ended"
+          ? true
+          : undefined,
+      );
     },
   );
 
