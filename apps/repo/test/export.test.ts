@@ -1,7 +1,7 @@
 // A repository's export: every table classified, the
 // snapshot's moment held while writes go on, the people its rows name, and its objects by path,
 // all through RepoService as api calls it.
-import { remapRow } from "../src/export/restore-remap.ts";
+import { ELSEWHERE, remapRow } from "../src/export/restore-remap.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -1132,6 +1132,18 @@ describe("restore", () => {
           home,
           "From " + String(home),
         );
+      // What each names: another repository (its issue first), one by itself, and nothing.
+      for (const [n, names, first] of [
+        [1, "[777,778]", '{"repoId":777,"repo":"acme/elsewhere","number":4}'],
+        [2, "[779]", null],
+        [3, "[]", null],
+      ] as const)
+        s.exec(
+          "UPDATE said SET names = ?, first = ?, visibility = 'public' WHERE seq = ?",
+          names,
+          first,
+          n,
+        );
       // An event the source hasn't sent yet: its own to send, so no export carries it.
       s.exec(
         "INSERT INTO repo_events (type, subject_kind, subject_id, payload, at, tenant_id, epoch, sends) VALUES ('stream.put', 'repo', '1', '{}', 1, ?, 3, ?)",
@@ -1390,6 +1402,70 @@ describe("restore", () => {
       // Its state alone, so the commit asked again answers as it did.
       staging: [{ name: "_r_state" }],
     });
+    // Each repository a status names is nobody's here until the restore says which it is, so it isn't shown.
+    const naming = () =>
+      sql(dst.repoId, (s) =>
+        s
+          .exec("SELECT names, first, visibility FROM said ORDER BY seq")
+          .toArray(),
+      );
+    const moved = (id: number) => ELSEWHERE + id;
+    const first = (repoId: number) =>
+      JSON.stringify({ repoId, repo: "acme/elsewhere", number: 4 });
+    expect(await naming()).toEqual([
+      {
+        names: JSON.stringify([moved(777), moved(778)]),
+        first: first(moved(777)),
+        visibility: null,
+      },
+      { names: JSON.stringify([moved(779)]), first: null, visibility: null },
+      { names: "[]", first: null, visibility: null },
+    ]);
+    const say = async (token: string, body: unknown) =>
+      env.RepoDomain.getByName("r" + String(dst.repoId)).fetch(
+        "https://repo/statuses/names",
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+      );
+    const here = {
+      seqs: [1, 2, 3],
+      repositories: [
+        { was: 777, is: 21 },
+        { was: 778, is: 22 },
+      ],
+    };
+    const refused = await say(await exportClaim(OTHER), here);
+    expect(refused.status).toBe(403);
+    await refused.body?.cancel();
+    expect(await body(await say(await restoreClaim(OTHER_ID), here))).toEqual({
+      named: 1,
+    });
+    const named = [
+      { names: "[21,22]", first: first(21), visibility: null },
+      // Its repository didn't come back.
+      { names: JSON.stringify([moved(779)]), first: null, visibility: null },
+      { names: "[]", first: null, visibility: null },
+    ];
+    expect(await naming()).toEqual(named);
+    // Again, or an id that's a repository's here: nothing changes.
+    expect(
+      await body(
+        await say(await restoreClaim(OTHER_ID), {
+          seqs: [1, 2, 3],
+          repositories: [
+            { was: 777, is: 31 },
+            { was: 21, is: 32 },
+          ],
+        }),
+      ),
+    ).toEqual({ named: 0 });
+    expect(await naming()).toEqual(named);
     // Exported again, the ghost a login it didn't have became (said's home) is no one in people:
     // every row the snapshot counts is one a page serves (sh-sysdog's drill).
     const again = await body<Manifest>(await call(dst.name, "POST", ""), 201);
