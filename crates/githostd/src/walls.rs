@@ -718,6 +718,11 @@ fn is_git(c: Component) -> bool {
 /// An absolute path as Claude Code's `Read` and `Edit` rules match it, without the rule's own `/`
 /// before it: as it is on a Mac and Linux; on Windows in POSIX form, as Claude Code turns every path
 /// before matching (`C:\Users\a` is `/c/Users/a`, so its rule is `Read(//c/Users/a)`).
+///
+/// On Windows these rules are a soft wall, so nothing should lean on them. Windows has no sandbox
+/// for Claude Code, so an agent's commands read everything the person can, whatever the rules say.
+/// The rules also match by case and by long name, which Windows' disk doesn't: `C:\USERS\A` or a
+/// short `8.3` name reaches the same file and may slip past a deny rule.
 pub fn rule_path(p: &Path) -> String {
     let s = p.display().to_string();
     if !cfg!(windows) {
