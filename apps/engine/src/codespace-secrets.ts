@@ -28,7 +28,7 @@ const NOT_UNDER_REMOTE_CONTROL: ReadonlySet<string> = new Set([
 
 /**
  * Why a secret's name can't be a variable in the container, or null when it can. The third layer, after the
- * store's PUT and githostd (rev-auth): lib's one rule (secret-names.ts: GitHub's, and none a machine reads for
+ * store's PUT and githostd: lib's one rule (secret-names.ts: GitHub's, and none a machine reads for
  * something else, but the standard Claude names), and a variable the key door sets for trust (agent-keys.ts
  * TRUST_ENV), whether or not this start has keys. A held-back secret's stand-in keeps its name too.
  */

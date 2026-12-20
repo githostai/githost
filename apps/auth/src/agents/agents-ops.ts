@@ -962,7 +962,7 @@ function sealGrantVersion(
  * An agent's own seal at its own Account carries the grant version auth sealed. One older than
  * the agent's version now (its grant narrowed, its token revoked, it stopped since) is 401
  * `grant-stale`, as at its home Tenant: a front's cached seal ends at the change here too, and
- * fetches a fresh one once (rev-authority A4). Read from this object's own row: no call.
+ * fetches a fresh one once. Read from this object's own row: no call.
  * Its seal acting at another Account (a parent at its child's) isn't compared: a grant narrows
  * repository reach, not control over the agent's own children, a revoke cascades to them, and
  * what's left is the front's seal cache, its documented minute; asking would cost a call each.
@@ -2042,7 +2042,7 @@ function parsePlaceholderBody(
 }
 
 /**
- * Who may make a placeholder here (rev-auth): an owner of the organization (its Tenant says, 1) on a
+ * Who may make a placeholder here: an owner of the organization (its Tenant says, 1) on a
  * full credential or their token that manages its agents, never a session's; or one of its agents
  * under the deputy rules: its person still an owner (1), and its own grant with agents: write that
  * hasn't ended (its Account, 1). Or a site administrator restoring a backup (S(api, admin), whom api
@@ -2108,7 +2108,7 @@ async function requirePlaceholderMaker(
 }
 
 /**
- * POST /agents/placeholders, at an organization (product-head's import, rev-auth's conditions): an
+ * POST /agents/placeholders, at an organization: an
  * agent `org/name` for an identity from before githost, made already retired, so history can name
  * it. It has no credential, no session, no budget and the empty grant, and every path that could
  * revive or empower an agent refuses it, as it does any retired agent. A name a real agent has or
