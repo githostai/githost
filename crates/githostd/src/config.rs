@@ -15,6 +15,11 @@ pub struct Config {
     /// Whether that account is an organization, whose computers are in its own settings.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub organization: bool,
+    /// Whether the person said yes, as the computer joined, to agents running without Claude Code's
+    /// sandbox while it can't run here (`join`). Agents use the sandbox whenever it runs. Only `join` sets
+    /// it, after telling them what it means.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub without_sandbox: bool,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -117,6 +122,7 @@ impl Default for Config {
             host: String::new(),
             account: None,
             organization: false,
+            without_sandbox: false,
             capacity: 4,
             root: None,
             helper: None,

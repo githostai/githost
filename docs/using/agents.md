@@ -262,8 +262,8 @@ brew install githostai/tap/githost-runner
 
 It's tried on a Mac with Apple silicon, and on Ubuntu with an Intel or AMD processor. Elsewhere:
 
-- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't run there, so agents there run without it, if you
-  say yes as the computer joins (see below).
+- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't run there, so agents there run without it
+  ([#332](https://githost.ai/githost/githost/issues/332)).
 - **A Mac with an Intel processor, or Linux on Arm:** the program starts there, but no agent has run with it.
 - **Windows:** only in WSL 2, where it hasn't been tried.
 - **Behind a company's proxy:** it hasn't been tried.
