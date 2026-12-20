@@ -614,8 +614,10 @@ function tell(name: string, log: string, why: string): void {
   // Its failures first, each with the lines after it (what was expected, and where), since a
   // suite's summary tables push them out of any tail and the run keeps no artifact; then the tail.
   // A failure is check.ts's or vitest's FAIL, TAP's not ok, node --test's ✖ or vitest's ×, and
-  // `pnpm -r` puts the package's name before each line ("apps/mcp test: ✖ …").
-  const fail = /^(?:\S+ test(?::\S+)?: )?\s*(?:(?:FAIL|not ok)\b|✖ |× )/;
+  // `pnpm -r` puts the package's name before each line ("apps/mcp test: ✖ …"). Or it's an error of tsc's, oxlint's
+  // (an annotation, on GitHub) or a scan's: check.ts's FAIL comes after its step's output, so it doesn't show them.
+  const fail =
+    /^(?:\S+ test(?::\S+)?: )?\s*(?:(?:FAIL|not ok)\b|✖ |× )|^(?:::)?error[ :]|: error (?:TS\d|\S+\()/;
   const kept = new Set<number>();
   let failures = 0;
   for (let i = 0; i < lines.length && kept.size < FAIL_LINES; i++) {

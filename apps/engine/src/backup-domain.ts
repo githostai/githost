@@ -79,7 +79,7 @@ const messageOf = (e: unknown): string =>
 export class BackupDomain extends DurableObject<EngineEnv> {
   /**
    * A start under way: set before run's first await, so a cron tick and an administrator's start at
-   * the same moment can't both pass `container.running` and both record a run (rev-eng).
+   * the same moment can't both pass `container.running` and both record a run.
    */
   private starting = false;
   /** Whether this object has set its Container's inactivity timeout, which a restart forgets (heard). */

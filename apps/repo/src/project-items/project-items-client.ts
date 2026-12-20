@@ -103,6 +103,29 @@ async function status(
   return res.json<Projects.StatusTold>();
 }
 
+/** `PUT /project-items/statuses/:projectId`: `status` for up to MAX_PASTE of the repository's items. */
+async function statuses(
+  access: ProjectItemsAccess,
+  repoId: number,
+  projectId: number,
+  items: readonly Projects.StatusTell[],
+): Promise<Projects.StatusesTold> {
+  const res = await fetchDomain(
+    access.RepoDomain.getByName("r" + String(repoId)),
+    "https://repo.local/project-items/statuses/" + String(projectId),
+    {
+      method: "PUT",
+      headers: {
+        ...formatAuthorization(access.token),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ items }),
+    },
+  );
+  if (!res.ok) throw await fromHttpErrorResponse(res);
+  return res.json<Projects.StatusesTold>();
+}
+
 /** `PUT /project-items/restored/:projectId`: a restored Project's items in the repository, on S(repo, project-restored). */
 async function restored(
   access: ProjectItemsAccess,
@@ -230,4 +253,5 @@ export {
   projectsOf,
   restored,
   status,
+  statuses,
 };
