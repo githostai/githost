@@ -3899,7 +3899,7 @@ describe("a wake its runner refused", () => {
     expect(await newest()).toMatchObject({ wakeRefused: null });
   });
 
-  it("isn't the session going to sleep: the Inbox isn't told, so its wakes keep their backoff", async () => {
+  it("tells the Inbox the session sleeps, which keeps the backoff of wakes it said (#464)", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "asleep"));
@@ -3914,7 +3914,7 @@ describe("a wake its runner refused", () => {
     const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter(
       (s) => s.path === "/asleep",
     );
-    expect(told).toHaveLength(1);
+    expect(told).toHaveLength(2);
 
     // Whoever made it hears, once for as long as it's refused, and again only after it has run.
     const heard = async (): Promise<unknown[]> =>
@@ -3943,6 +3943,21 @@ describe("a wake its runner refused", () => {
     await move(moveOf(id, 8, "running"));
     await move(moveOf(id, 9, "asleep", refused));
     expect(await heard()).toHaveLength(2);
+  });
+
+  it("tells the Inbox of one whose session never began, so a message can wake it (#464)", async () => {
+    await world();
+    const id = await started();
+    await move(
+      moveOf(id, 1, "asleep", {
+        why: "failed: it hasn't answered since it was last started",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep" });
+    const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter(
+      (s) => s.path === "/asleep",
+    );
+    expect(told).toMatchObject([{ body: { sessionId: id } }]);
   });
 });
 

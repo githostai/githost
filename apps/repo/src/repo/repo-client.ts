@@ -66,10 +66,20 @@ async function purgeRepo(
   );
 }
 
+/** `GET /transfer`: what a person's move would leave behind here, for its confirmation. One subrequest. */
+async function leftBehind(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Repo.LeftBehind> {
+  return (
+    await callRepo(access, repoId, "GET", "/transfer")
+  ).json<Repo.LeftBehind>();
+}
+
 /**
- * `POST /transfer`: a new owner (a front's admin transfer, or auth's `retire` hand-back to an agent's
- * owner). Applied only while the owner is still `from` and `generation` is newer, so a repeat is a
- * no-op answered with the row as it stands. One subrequest.
+ * `POST /transfer`: a new owner (a person's move, or auth's `retire` hand-back to an agent's owner).
+ * Applied only while the owner is still `from`, so a repeat is a no-op answered with the row as it
+ * stands. One subrequest.
  */
 async function transferRepo(
   access: CollabAccess,
@@ -153,6 +163,7 @@ export {
   pitrRepo as pitr,
   restartRepo as restart,
   transferRepo as transfer,
+  leftBehind,
   handBackRepo as handBack,
   editRepo as edit,
   deleteRepo as remove,

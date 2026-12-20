@@ -179,6 +179,7 @@ function pusherOf(
 }
 
 export {
+  fullCredential,
   recorded,
   actingOf,
   actingWithJob,
