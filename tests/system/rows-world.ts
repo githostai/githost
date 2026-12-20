@@ -21,6 +21,7 @@ import { promisify } from "node:util";
 import type { RowCeiling } from "../../packages/lib/src/route-table.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field, upkeep } from "./rows.ts";
 import { budgetActions } from "./rows-budgets.ts";
@@ -388,7 +389,8 @@ export async function startWorld(): Promise<World> {
     );
 
     // ---- a runner, and two agents the person made running on it (docs/api/runners.md) ----
-    const person = (await claimFirstAdminSession(base, code, PERSON)).token;
+    const signedIn = await claimFirstAdminSession(base, code, PERSON);
+    const person = signedIn.token;
     // The round writes as fast as the serve answers: the person's Projects actions and the writer's
     // and reader's history, past the secondary limit's 80 writes a minute (GitHub's). Their caps
     // are lifted the sanctioned way (tests/api/unthrottle.ts), so a 429 doesn't end the round.
@@ -403,11 +405,12 @@ export async function startWorld(): Promise<World> {
         person,
         { rate_limit: UNTHROTTLED },
       );
-    const box = await rest("POST", "/api/v3/user/runners", person, {
+    const box = await joinComputer(base, {
+      session: signedIn.session,
       name: "box",
       capacity: 5,
     });
-    const runner = String(field(box, "token"));
+    const runner = box.token;
     const shop = PERSON + "/shop";
     await rest("POST", "/api/v3/user/repos", person, {
       name: "shop",
@@ -488,7 +491,7 @@ export async function startWorld(): Promise<World> {
       keys: join(state, "keys.json"),
       me,
       repo: shop,
-      runner: String(field(box, "id")),
+      runner: box.id,
       rest,
       tool,
       takenUp,
@@ -552,12 +555,14 @@ export async function startWorld(): Promise<World> {
       },
       {
         // On the grown repository 48 pull requests are open into it, 3 of them on files it changes.
-        // Today each is checked again. The design asks the engine once a page and checks the 3: a
-        // push's own cost, 3 R for each of the rest, and 80 R and 7 W for each of the 3.
+        // The walk (merge-walk.ts) asks the engine once a page and checks those it can have changed: a
+        // push's own cost, a few rows for each of the rest, and a compute for each of the 3. Measured
+        // 722 R and 79 W, of it 260 R the walk's look at the 48 and 148 R the 3 computes. Without the
+        // walk it was held to 3,900 R and 372 W, a compute for each of the 48.
         name: "git push, one commit to a base with many open pull requests",
         act: pushRelease,
         apart: upkeep,
-        rows: { read: 3900, written: 372 },
+        rows: { read: 870, written: 95 },
         design: { read: 510, written: 60 },
       },
       {

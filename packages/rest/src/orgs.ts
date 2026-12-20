@@ -44,7 +44,7 @@ import {
   type Page,
   type PageQuery,
 } from "./page.ts";
-import { tenantRepoPage } from "./listing.ts";
+import { type RepoOrder, tenantRepoPage } from "./listing.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
@@ -124,19 +124,24 @@ export async function getOrg(deps: Deps, login: string) {
   );
 }
 
+/** GitHub's default order of an org's repositories: newest first. */
+const NEWEST: RepoOrder = { sort: "created", direction: null };
+
 /**
  * `GET /orgs/:org/repos`: the org's repositories the caller reaches (its Tenant ranks them, so
- * members, the base role and outside grants all count there), by name. Calls: directory
+ * members, the base role and outside grants all count there), in `order` (GitHub's `sort` and
+ * `direction`). Calls: directory
  * accountByLogin, then Tenant listRepos (2).
  */
 export async function orgRepos(
   deps: Deps,
   login: string,
   q: PageQuery,
+  order: RepoOrder = NEWEST,
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const { limit, skip } = spanOf(q);
   const after = keyOf(q, "name");
-  return tenantRepoPage(deps, await orgNamed(deps, login), after, {
+  return tenantRepoPage(deps, await orgNamed(deps, login), after, order, {
     limit,
     skip,
   });

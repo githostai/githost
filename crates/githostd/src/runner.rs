@@ -1425,19 +1425,7 @@ impl Runner {
             no_caps: std::sync::atomic::AtomicBool::new(false),
         };
         let api = Client::new(cfg.runner_host(), runner_token);
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("githostd"));
-        let named = crate::util::run_as(
-            exe.clone(),
-            &std::env::args_os().next().unwrap_or_default(),
-            &std::env::current_dir().unwrap_or_default(),
-            &std::env::var_os("PATH").unwrap_or_default(),
-        );
-        // Not a link an agent could point elsewhere: what's at that path guards the agents.
-        let exe = if crate::walls::agents_can_write(&named, &home, &cfg.root(&home)) {
-            exe
-        } else {
-            named
-        };
+        let exe = crate::walls::this_program(&home, &cfg.root(&home));
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
         let git_http: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(crate::util::USER_AGENT)
@@ -3005,16 +2993,7 @@ impl Runner {
         if self.cfg.container.is_some() {
             return Ok(());
         }
-        let env = self.base_env();
-        let version = std::process::Command::new(&self.cfg.claude)
-            .arg("--version")
-            .env_clear()
-            .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|e| format!("{}: {e}", self.cfg.claude))?;
-        crate::walls::new_enough(&String::from_utf8_lossy(&version.stdout))?;
-        crate::walls::sandbox_works(&env)
+        crate::walls::agents_can_start(&self.cfg.claude, &self.base_env())
     }
 
     // ---- jobs ----

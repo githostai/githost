@@ -4,7 +4,8 @@
 // file; a role set mid-session is read then; a guide past 64 KB is cut, saying so; a missing role
 // ends the start failed, and a missing program is refused. githost reads the guide after it answers
 // (202 with `pending`, docs/api/runners.md "A session's role"), so each read waits for it.
-import type { Helpers } from "./types.ts";
+import { joinComputer } from "../runner/join.ts";
+import { type Helpers, must } from "./types.ts";
 
 type Guide = {
   role: string;
@@ -61,11 +62,11 @@ export async function run(t: Helpers): Promise<void> {
         { path: "AGENTS.md", content: "@CHARTER.md\n\n# The program\n" },
         { path: "CHARTER.md", content: "# Charter\n\nBuild a host.\n" },
       ]);
-      const runner = await ok<{ id: string; token: string }>(
-        "POST",
-        "/api/v3/user/runners",
-        { auth: bearer(ada), body: { name: `ro-${R}`, capacity: 1 } },
-      );
+      const runner = await joinComputer(t.BASE, {
+        session: must(ada.session, "ada's session"),
+        name: `ro-${R}`,
+        capacity: 1,
+      });
 
       const read = async () =>
         (

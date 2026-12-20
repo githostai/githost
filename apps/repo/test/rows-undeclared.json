@@ -13,7 +13,6 @@
   "InboxDomain POST /forwarded/deliveries",
   "InboxDomain POST /held",
   "InboxDomain POST /let-in",
-  "InboxDomain POST /marks/:thing",
   "InboxDomain POST /threads/:threadId/done",
   "InboxDomain POST /threads/:threadId/read",
   "InboxDomain POST /threads/read",

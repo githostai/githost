@@ -1652,23 +1652,29 @@ function countSuiteChecks(sql: SqlStorage, suiteId: number): number {
 }
 
 /**
- * What counts at each commit, built again from the check runs and statuses a restore brought: an
- * export leaves ci_check_latest and ci_status_latest out as derived. Into empty tables.
+ * What counts at each commit (ci_check_latest), built again from the check runs a restore brought, a
+ * page past check `after` at a time: an export leaves it out as derived. Each keeps its newest, so
+ * the pages' order doesn't matter. How many it took, and the last id.
  */
-function rebuildLatest(sql: SqlStorage): void {
-  // MAX's row gives the other columns, which SQLite promises for a lone MAX.
-  for (const c of sql
+function keepChecksLatestFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): Page {
+  const page = sql
     .exec<{
+      checkId: number;
       head: string;
       name: string;
-      checkId: number;
       status: Ci.Status;
       conclusion: Ci.Conclusion | null;
     }>(
-      "SELECT head_oid AS head, name, MAX(check_id) AS checkId, status, conclusion FROM ci_checks GROUP BY head_oid, name",
+      "SELECT check_id AS checkId, head_oid AS head, name, status, conclusion FROM ci_checks WHERE check_id > ? ORDER BY check_id LIMIT ?",
+      after,
+      limit,
     )
-    // Read whole first: a cursor isn't written under.
-    .toArray())
+    .toArray();
+  for (const c of page)
     keepCheckLatest(
       sql,
       c.head,
@@ -1676,21 +1682,47 @@ function rebuildLatest(sql: SqlStorage): void {
       c.checkId,
       checkRank(c.status, c.conclusion),
     );
-  for (const s of sql
+  return { taken: page.length, last: page.at(-1)?.checkId };
+}
+
+/** ci_status_latest, as keepChecksLatestFrom: a page of the statuses past `after`. */
+function keepStatusesLatestFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): Page {
+  const page = sql
     .exec<{
+      statusId: number;
       oid: string;
       context: string;
-      statusId: number;
       state: Ci.StatusState;
     }>(
-      "SELECT oid, context, MAX(status_id) AS statusId, state FROM ci_statuses GROUP BY oid, context",
+      "SELECT status_id AS statusId, oid, context, state FROM ci_statuses WHERE status_id > ? ORDER BY status_id LIMIT ?",
+      after,
+      limit,
     )
-    .toArray())
-    keepStatusLatest(sql, s.oid, s.context, s.statusId, statusRank(s.state));
+    .toArray();
+  for (const st of page)
+    keepStatusLatest(
+      sql,
+      st.oid,
+      st.context,
+      st.statusId,
+      statusRank(st.state),
+    );
+  return { taken: page.length, last: page.at(-1)?.statusId };
+}
+
+/** A page a restore's rebuild took: how many rows, and the last one's key, past which the next goes on. */
+interface Page {
+  readonly taken: number;
+  readonly last: number | undefined;
 }
 
 export {
-  rebuildLatest,
+  keepChecksLatestFrom,
+  keepStatusesLatestFrom,
   countSuiteChecks,
   failingLink,
   failingReports,

@@ -1234,10 +1234,11 @@ function baseMoved(
   access: Repo.ContextAccess,
   path: Path.Path,
   base: string,
-  tip: Repo.Oid | null,
+  move: { readonly from: Repo.Oid | null; readonly tip: Repo.Oid | null },
   now: number,
 ): void {
-  MergeOps.baseMoved(access, base, now);
+  const { from, tip } = move;
+  MergeOps.baseMoved(access, base, from, now);
   const { sql } = access.context;
   const entries = MergeQueueSql.selectBase(sql, base);
   if (entries.length === 0) return;
@@ -1384,8 +1385,8 @@ function pullEdited(
   change: {
     readonly state?: "open" | "closed" | undefined;
     readonly draft?: boolean | undefined;
-    /** Who gave it another base, when it got one. */
-    readonly baseBy?: Repo.AccountId | undefined;
+    /** Who gave it another base, when it got one; null when nobody known did. */
+    readonly baseBy?: Repo.AccountId | null | undefined;
   },
   baseRef: string,
   now: number,

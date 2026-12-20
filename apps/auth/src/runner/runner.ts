@@ -219,21 +219,6 @@ interface RunnerList {
   readonly removed: readonly RunnerView[];
 }
 
-/** POST /runners. */
-interface RunnerCreateBody {
-  readonly name: string;
-  /** Only a computer is registered: githost makes its containers' runners itself. */
-  readonly kind: "local";
-  /** Null: DEFAULT_CAPACITY. */
-  readonly capacity: number | null;
-}
-
-/** POST /runners' answer: the credential is shown once. */
-interface RunnerCreated {
-  readonly runner: RunnerView;
-  readonly token: string;
-}
-
 /** PUT /runners/:id/capacity. */
 interface RunnerCapacity {
   readonly capacity: number;
@@ -457,8 +442,6 @@ export type {
   RunnerKind as Kind,
   RunnerView as View,
   RunnerList as List,
-  RunnerCreateBody as CreateBody,
-  RunnerCreated as Created,
   RunnerCapacity as Capacity,
   RunnerStartSecrets as StartSecrets,
   RunnerVerified as Verified,

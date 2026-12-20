@@ -131,29 +131,7 @@ interface IssueDef extends IssueRef {
  */
 const NOBODY: Repo.AccountId = 0;
 
-/** The file an issue or a comment is, when it's one in the repository's record and not a row here. */
-interface IssueFile {
-  readonly path: string;
-  /** The branch it's on when that isn't the default one; null for the default branch. */
-  readonly branch: string | null;
-  /**
-   * Who it's credited to by name: whoever githost saw push its commit (record/record-credit.ts), as
-   * their commit names them where that's them; "ghost" where githost saw no push.
-   */
-  readonly author: string | null;
-  /** What its commit's author line names, where that isn't who pushed it: a claim, never the author. */
-  readonly claimed?: string | undefined;
-  /** An issue's assignees as its front matter writes them; those with an account are in `assignees`. */
-  readonly assignees: readonly string[];
-  /** An issue's board column, its front matter's state as written ("doing"); null for a comment. */
-  readonly column: string | null;
-  /** `body` is the start of a longer text: the file has the rest. */
-  readonly truncated: boolean;
-}
-
 interface IssueVal extends IssueDef, Repo.Versioned {
-  /** Absent for an issue that isn't a file (record/record-numbers.ts reads one by its number). */
-  readonly file?: IssueFile | undefined;
   /** True for a pull request's issue part. Its pull fields come from the pulls aspect. */
   readonly isPull: boolean;
   readonly authorRelation: IssueAuthorRelation;
@@ -471,8 +449,6 @@ interface ReachMark {
 }
 
 interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
-  /** Absent for a comment that isn't a file. */
-  readonly file?: IssueFile | undefined;
   readonly authorRelation: IssueAuthorRelation;
   readonly reactions: IssueReactionCounts;
   readonly createdAt: Repo.Millis;
@@ -671,6 +647,15 @@ type IssueEventData =
       readonly event: "base_ref_changed";
       readonly from: string;
       readonly to: string;
+    }
+  /** Its base branch was deleted, which closed it: the closing is an event of its own. */
+  | { readonly event: "base_ref_deleted"; readonly ref: string }
+  | {
+      /** Its base branch `from` was deleted once pull request `pull` had merged it, so it merges into `to` now. */
+      readonly event: "automatic_base_change_succeeded";
+      readonly from: string;
+      readonly to: string;
+      readonly pull: number;
     }
   | { readonly event: "ready_for_review" | "convert_to_draft" }
   | {
@@ -1065,7 +1050,6 @@ export type {
   IssueActingFacts as ActingFacts,
   IssueRef as Ref,
   IssueDef as Def,
-  IssueFile as File,
   IssueVal as Val,
   IssueSubIssues as SubIssues,
   IssueDependencyCounts as DependencyCounts,

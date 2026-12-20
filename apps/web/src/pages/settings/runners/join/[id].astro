@@ -1,0 +1,25 @@
+---
+// A computer joining your account with a code (components/runners/JoinComputer.astro): what answered the
+// code, and Add this computer or Not this computer. `?poll=1` is the page's script asking how it stands.
+// Calls: auth's join (1), and the press's (1).
+import JoinComputer from "../../../../components/runners/JoinComputer.astro";
+import PageHeader from "../../../../components/PageHeader.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { runnersPath } from "../../../../lib/format";
+import { joinPage } from "../../../../lib/account/join";
+import { viewerRef } from "../../../../lib/account/read";
+
+const { services, me } = Astro.locals;
+if (me?.kind === "agent") return Astro.redirect(runnersPath(), 303);
+Astro.response.headers.set("cache-control", "no-store");
+const id = Astro.params.id!;
+const here = `${runnersPath()}/join/${encodeURIComponent(id)}`;
+const page = await joinPage(services, viewerRef(services).accountId, id, Astro.request, Astro.url);
+if ("response" in page) return page.response;
+Astro.response.status = page.status;
+---
+<SettingsLayout title="Add a computer · Runners" current="runners">
+  <nav aria-label="Runners" class="small"><a href={runnersPath()}>← Where agents run</a></nav>
+  <PageHeader title="Add a computer" />
+  <JoinComputer view={page.view} said={page.said} here={here} list={runnersPath()} whose="you" agents="/agents" />
+</SettingsLayout>

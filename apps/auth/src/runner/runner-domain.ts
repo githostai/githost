@@ -8,18 +8,6 @@ import * as Credential from "../credential/credential.ts";
 import * as StartSecretsOps from "./start-secrets-ops.ts";
 import * as RunnerOps from "./runner-ops.ts";
 
-/** POST /runners: register a runner; its credential is answered once. */
-async function postRunners(
-  access: Account.ContextAccess,
-  request: Request,
-): Promise<Response> {
-  const body = RunnerOps.parseCreateBody(await AccountOps.readJson(request));
-  return AccountOps.json(
-    await RunnerOps.registerRunner(access, body, Date.now()),
-    201,
-  );
-}
-
 /** GET /runners: the account's runners. */
 async function getRunners(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await RunnerOps.listRunners(access, Date.now()));
@@ -147,7 +135,6 @@ export {
   postLink,
   postStartSecrets,
   postPick,
-  postRunners,
   postVerify,
   putCapacity,
 };

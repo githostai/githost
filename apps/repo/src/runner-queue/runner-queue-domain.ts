@@ -540,7 +540,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         type: "wrong-runner",
         message: "The body names another runner.",
       });
-    await this.requireOwner(opened, def.ownerId, def.ownerType);
+    if (!this.actsForOwner(opened, def)) return notFound();
     this.schema.build();
     const sql = this.ctx.storage.sql;
     const made = this.ctx.storage.transactionSync(() =>
@@ -684,7 +684,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
   /** Whether a service seal is auth's acting for `row`'s owner. */
   actsForOwner(
     opened: OpenedClaims | undefined,
-    row: RunnerQueue.Val,
+    row: Pick<RunnerQueue.Def, "ownerId">,
   ): boolean {
     const c = opened?.claims;
     return (
