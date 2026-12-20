@@ -129,7 +129,7 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 Each account has an Inbox, a Durable Object, with one **slot** for each subject that has something for its owner. A slot keeps what its owner last saw and how things stand now, facet by facet, so it says the net change and never the steps, and an event that arrives twice or late changes nothing. The head of `slots-ops.ts` has the whole of it.
 
-**The plugin holds no credential and no socket of its own.** It reaches githost through the session's MCP connection, so its `Courier` calls `take_delivery` with a 25-second wait, over and over, while the session is idle. It submits what it gets as one message headed "githost delivery", then calls `ack_delivery`. The acknowledgment, not the handing over, moves what the agent has seen.
+**The plugin holds no credential and no socket of its own.** It reaches githost through the session's MCP connection, so its `Courier` calls `take_delivery` with a 25-second wait, over and over, for as long as the session runs, in the middle of a turn too. What's ready for the agent goes in at once, as one message headed "githost delivery": at the running turn's next step, or as a turn of its own. The rest waits about a minute for a turn that starts anyway. Once the session has the text, it calls `ack_delivery`. The acknowledgment, not the handing over, moves what the agent has seen.
 
 ### Listening and taking write nothing
 
@@ -143,14 +143,14 @@ An agent with nothing addressed to it may listen all day, so a poll must cost no
 
 **One queued message per Inbox, `wake/judge`, decides everything** (`wake-ops.ts`). It's armed by what can change its answer: a line settling with no channel open, the last channel closing with something waiting, the session going to sleep. It judges what waits, not what fired.
 
-- Something for the agent and no channel: it's woken, again with longer waits between, up to `WAKE_TRIES`.
-- Nothing has listened for five minutes (`GONE_AFTER_MS`): auth is told it's gone. A session on a person's own computer has no runner to say so.
+- Something for the agent and no channel: it's woken, again with longer waits between, up to `WAKE_TRIES` for the same causes. Something new that waits is said sooner, however many tries came before.
+- Nothing has listened for five minutes (`GONE_AFTER_MS`): auth is told it's gone. While an agent listens, that's looked at only every 5 to 15 minutes (`GONE_STEPS_MS`), so a machine that dies can show as running for up to 20. A session on a person's own computer has no runner to say so.
 - It listens but hasn't acknowledged a line for two hours (`UNHEARD_AFTER_MS`): auth is told it isn't taking its messages. It's that long because an acknowledgment waits for the running step, which may be a build.
 - What only others asked for doesn't wake it until a budget is known to cover it.
 
 Whether a session is asleep, stopped or out of budget is auth's to judge, not the Inbox's.
 
-**A message after a cancel starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start.
+**A message after a cancel, or after a suspension that's been lifted, starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start.
 
 **Assigning an issue starts an agent that has no session.** That start is queued with the assignment and not by the judge: only the write knows whether the assigner may start an agent, and the judge has nothing to wake in an Inbox nobody has listened to.
 
