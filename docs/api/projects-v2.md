@@ -170,9 +170,20 @@ Where githost differs:
   what a collaborator's role gives an agent or a person on a token.
 - Anyone reads a public project.
 - Adding an issue also takes reading it: its repository decides.
-- An item whose repository the caller doesn't read is GitHub's `REDACTED` item: no content, with the
-  project's own field values. For now, an item from a repository the project's owner doesn't own is
-  always redacted.
+- An item whose repository the caller doesn't read is GitHub's `REDACTED` item: no content and no
+  field values.
+- A project can hold items from any owner's repositories, and each owner says which of theirs the
+  caller reads. One request asks only a few owners, so read a list to its end by its cursor:
+  - A page in the project's order can hold fewer items than asked for. It ends before the first item
+    whose owner it couldn't ask, and the next page goes on from there. Nothing is left out, and
+    `gh project item-list` follows these pages by itself.
+  - A view with a filter or a sort needs every owner's answer before it can list anything. With more
+    than about ten owners, REST's view items can answer `202` with an empty list and a `Link` to go on
+    with: the items aren't ready yet, not missing. If the owners can't all be checked in time, it
+    answers `422` and says so.
+  - An owner that can't be asked just now is an error to try again, never a redacted item.
+- GraphQL's `totalCount` counts every item on the project, those the caller can't read too, as a
+  project's own count does.
 - A fine-grained token can't change a project over REST yet, as for every account- or
   organization-level write.
 

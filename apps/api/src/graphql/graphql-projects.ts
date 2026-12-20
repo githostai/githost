@@ -210,7 +210,10 @@ class ProjectData {
     );
   }
 
-  /** A page of its items (1). */
+  /**
+   * A page of its items (1), whole: it ends before the first item whose repository's owner one read
+   * couldn't ask, and its cursor goes on from there.
+   */
   items(
     id: number,
     q: {
@@ -220,7 +223,11 @@ class ProjectData {
     },
   ): Promise<Projects.FramedItems> {
     return this.itemPages.get(String(id) + JSON.stringify(q), () =>
-      ProjectsClient.items(this.access, id, { ...q, texts: true }),
+      ProjectsClient.items(this.access, id, {
+        ...q,
+        texts: true,
+        whole: true,
+      }),
     );
   }
 
@@ -1378,8 +1385,18 @@ class ItemNode {
   fullDatabaseId(): string {
     return String(this.item.itemId);
   }
+  /** The item's content, or a failure when its repository's owner didn't answer: not REDACTED, which says no. */
+  private checked(): Projects.ItemContent {
+    const c = this.item.content;
+    if (c.type === "Redacted" && c.unasked === true)
+      throw new GqlFail(
+        "INTERNAL",
+        "Whether you can read this item's repository couldn't be checked just now: try again",
+      );
+    return c;
+  }
   type(): string {
-    const t = this.item.content.type;
+    const t = this.checked().type;
     return t === "DraftIssue"
       ? "DRAFT_ISSUE"
       : t === "Issue"
@@ -1405,7 +1422,7 @@ class ItemNode {
   }
   /** null for a redacted item: its repository isn't the caller's to read (GitHub's REDACTED). */
   content(): ContentNode | DraftNode | null {
-    const c = this.item.content;
+    const c = this.checked();
     if (c.type === "DraftIssue")
       return new DraftNode(
         this.ctx,

@@ -7508,6 +7508,7 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         page: { rows: [P_ITEM], total: 1, after: null },
+        unasked: false,
         view: P_VIEW,
         views: [P_VIEW],
       } satisfies Projects.FramedViewItems,
@@ -7519,6 +7520,7 @@ function projectAnswer(s: Sent): Answer {
         ...framed,
         role: "write",
         page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
+        unasked: false,
       } satisfies Projects.FramedArchive,
     };
   if (s.path === "/items/batch")
@@ -7589,7 +7591,7 @@ describe("the Projects tools", () => {
     expect(at(r.body, "result", "isError")).toBeUndefined();
     const asked = w.sent.find((c) => c.to === "project");
     expect(asked?.method).toBe("GET");
-    expect(asked?.path).toBe("/archive?query=plan&first=10&after=a0");
+    expect(asked?.path).toBe("/archive?query=plan&first=10&after=a0&whole=1");
     expect(at(r.body, "result", "structuredContent", "items")).toEqual([
       {
         item: 3,
@@ -7609,6 +7611,59 @@ describe("the Projects tools", () => {
     expect(String(at(archived.body, "result", "content", 0, "text"))).toContain(
       "until project_set_item with archived false brings it back",
     );
+  });
+
+  it("project_view goes on checking the items' owners, and says so rather than answer no items", async () => {
+    // The Project is still checking for `checks` calls, then lists its one item.
+    const view = async (checks: number) => {
+      let calls = 0;
+      const w = fakeWorld({
+        tenant: tenantAnswer,
+        project: (s) => {
+          if (!/^\/views\/\d+\/items/.test(s.path)) return projectAnswer(s);
+          calls++;
+          return calls > checks
+            ? projectAnswer(s)
+            : {
+                status: 200,
+                body: {
+                  project: P_PROJECT,
+                  fields: P_FIELDS,
+                  page: { rows: [], total: 0, after: "c" + String(calls) },
+                  unasked: true,
+                  view: P_VIEW,
+                  views: [P_VIEW],
+                } satisfies Projects.FramedViewItems,
+              };
+        },
+      });
+      const r = await callTool(w, w.accounts.person.token, "project_view", {
+        owner: "mona",
+        number: 1,
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      return {
+        answer: at(r.body, "result", "structuredContent"),
+        said: String(at(r.body, "result", "content", 0, "text")),
+        asked: w.sent.filter((c) => c.to === "project").map((c) => c.path),
+      };
+    };
+    const soon = await view(2);
+    expect(soon.asked).toEqual([
+      "/views/0/items?first=30&whole=1",
+      "/views/0/items?first=30&after=c1&whole=1",
+      "/views/0/items?first=30&after=c2&whole=1",
+    ]);
+    expect(soon.answer).toMatchObject({ total: 1, next: null });
+    expect(at(soon.answer, "still_checking")).toBeUndefined();
+    const later = await view(9);
+    expect(later.asked).toHaveLength(3);
+    expect(later.answer).toMatchObject({ items: [], total: null, next: "c3" });
+    for (const words of [
+      String(at(later.answer, "still_checking")),
+      later.said,
+    ])
+      expect(words).toContain("This isn't an empty answer: call again");
   });
 
   it("project_add_item adds several of a repository's issues in one write", async () => {

@@ -5016,9 +5016,12 @@ describe("each route's subrequest bound", () => {
               : r.path.startsWith("/api/v3/user/") ||
                   r.path.includes("/users/:user_id/")
                 ? B.userDraft
-                : r.method !== "DELETE" && /\/items(\/:item_id)?$/.test(r.path)
-                  ? B.items
-                  : B.one),
+                : r.path.endsWith("/views/:view_number/items")
+                  ? B.viewItems
+                  : r.method !== "DELETE" &&
+                      /\/items(\/:item_id)?$/.test(r.path)
+                    ? B.items
+                    : B.one),
       );
   });
 
