@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
-import type { ListPage } from "@githost/engine/contract";
+import { LIST_PAGE, type ListPage } from "@githost/engine/contract";
 import { describe, expect, it } from "vitest";
 import * as OrphansOps from "../src/packs/orphans-ops.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
@@ -289,6 +289,7 @@ describe("a step of the orphan sweep's rows", () => {
     const { rows } = PacksActor.policies["packs/orphans"];
     if (rows?.each === undefined) throw new Error("no rows for each key");
     const { each } = rows;
+    expect(each.most).toBe(LIST_PAGE);
     for (const [repoId, n] of [
       [9313, 3],
       [9314, 300],
@@ -301,7 +302,7 @@ describe("a step of the orphan sweep's rows", () => {
           uploaded: old,
           size: 100,
         })),
-        per: OrphansOps.LIST_PAGE,
+        per: LIST_PAGE,
         cursors: [],
         down: false,
       };

@@ -6,17 +6,35 @@
 //
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-crash.ts
-import { execFileSync, spawn } from "node:child_process";
+//
+// With --native, the same on a person's own computer: githostd built from this checkout runs here, joined
+// as the person's computer, with the `claude` on PATH in its own sandbox. It changes nothing of the
+// person's but a folder under /tmp/claude, which it removes.
+//
+//   cargo build -p githostd && node tests/system/walk-crash.ts --native
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
 import { standIn } from "../runner/container/stand-in.ts";
+import { joinComputer, writeRunnerHome } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { keepModelSecret } from "./model-secret.ts";
 
+const NATIVE = process.argv.includes("--native");
+const ROOT = join(import.meta.dirname, "../..");
+const GITHOSTD = join(ROOT, "target/debug/githost-runner");
 const PERSON = "rhea";
 /** A command that runs for minutes: Claude Code refuses a standalone `sleep`. */
 const LONG = `RUN node -e "setTimeout(() => {}, 300000)"`;
@@ -66,15 +84,19 @@ const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const idp = await claimIdp(BASE, [PERSON]);
 const code = randomBytes(24).toString("base64url");
 const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
-  cwd: join(import.meta.dirname, "../.."),
+  cwd: ROOT,
   env: {
     ...process.env,
     ...idp.env,
     PORT: new URL(BASE).port,
     ACCEPTANCE_TOKEN: randomBytes(12).toString("hex"),
     ADMIN_CLAIM: code,
-    GITHOST_AGENT_CONTAINERS: "1",
-    GITHOST_AGENT_ENV: "GITHOSTD_IDLE_SECS=900",
+    ...(NATIVE
+      ? {}
+      : {
+          GITHOST_AGENT_CONTAINERS: "1",
+          GITHOST_AGENT_ENV: "GITHOSTD_IDLE_SECS=900",
+        }),
     GITHOST_CLAUDE_API: `http://127.0.0.1:${String((claudeApi.address() as AddressInfo).port)}`,
   },
   stdio: ["ignore", "pipe", "pipe"],
@@ -190,26 +212,129 @@ function container(): string {
   return ids[0] ?? "";
 }
 
+/** The person's computer, with --native: githostd's home, and the environment its `claude` has. */
+let home = "";
+let runner: ChildProcess | undefined;
+let nativeEnv: NodeJS.ProcessEnv = process.env;
+
+/**
+ * Join this computer as the person's, as they would with a code (tests/runner/join.ts), and run githostd
+ * on it. Nobody's Claude login is used: Claude Code talks to the stand-in, with a made-up token.
+ */
+async function joinThisComputer(): Promise<void> {
+  mkdirSync("/tmp/claude", { recursive: true });
+  home = mkdtempSync(join("/tmp/claude", "wc-"));
+  const config = join(home, "claude");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(
+    join(config, ".claude.json"),
+    JSON.stringify({ numStartups: 1, hasCompletedOnboarding: true }),
+  );
+  nativeEnv = {
+    ...process.env,
+    CLAUDE_CONFIG_DIR: config,
+    ANTHROPIC_BASE_URL: `http://127.0.0.1:${String((claudeApi.address() as AddressInfo).port)}`,
+    CLAUDE_CODE_OAUTH_TOKEN: "made-up",
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    DISABLE_AUTOUPDATER: "1",
+  };
+  const joined = await joinComputer(BASE, {
+    session,
+    name: "walk",
+    capacity: 4,
+  });
+  writeRunnerHome(home, {
+    host: BASE,
+    token: joined.token,
+    account: joined.account,
+    capacity: 4,
+  });
+  execFileSync(GITHOSTD, ["trust", "--home", home], {
+    env: nativeEnv,
+    stdio: "inherit",
+  });
+  const path = join(home, "config.json");
+  writeFileSync(
+    path,
+    JSON.stringify({
+      ...(JSON.parse(readFileSync(path, "utf8")) as object),
+      min_free_bytes: 0,
+      tick_secs: 2,
+      report_secs: 5,
+      idle_sleep_secs: 900,
+      plugin_dir: join(ROOT, "plugins/githost"),
+      pass_env: [
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+        "DISABLE_AUTOUPDATER",
+      ],
+    }),
+  );
+  runner = spawn(
+    "/bin/sh",
+    [
+      "-c",
+      `exec "$0" run --home "$1" > "$2" 2>&1`,
+      GITHOSTD,
+      home,
+      join(home, "githostd.log"),
+    ],
+    { env: nativeEnv, stdio: "ignore" },
+  );
+}
+
+/** Claude Code's own list of its sessions, where the agent's runs. */
+function agents(all = false): string {
+  const args = ["agents", "--json", ...(all ? ["--all"] : [])];
+  return NATIVE
+    ? execFileSync("claude", args, { env: nativeEnv, encoding: "utf8" })
+    : execFileSync("docker", ["exec", container(), "claude", ...args], {
+        encoding: "utf8",
+      });
+}
+
 /**
  * Kill the session's Claude Code, as a crash would: the process Claude Code's own list names for
  * it, and nothing else. The daemon and its spare processes stay, as they would when one session
  * crashes; killing them too left a later resume waiting on a spare that was gone.
  */
 function crash(): string[] {
-  const id = container();
-  const rows = JSON.parse(
-    execFileSync("docker", ["exec", id, "claude", "agents", "--json"], {
-      encoding: "utf8",
-    }),
-  ) as { pid?: number; name?: string }[];
+  const rows = JSON.parse(agents()) as { pid?: number }[];
   const pids = rows
     .map((r) => r.pid)
-    .filter((p): p is number => p !== undefined)
-    .map(String);
+    .filter((p): p is number => p !== undefined);
   if (pids.length === 0)
     throw new Error("no Claude Code session to kill: " + JSON.stringify(rows));
-  execFileSync("docker", ["exec", "-u", "0", id, "kill", "-9", ...pids]);
-  return pids;
+  if (NATIVE) for (const p of pids) process.kill(p, "SIGKILL");
+  else
+    execFileSync("docker", [
+      "exec",
+      "-u",
+      "0",
+      container(),
+      "kill",
+      "-9",
+      ...pids.map(String),
+    ]);
+  return pids.map(String);
+}
+
+/** What the computer holds, for a walk that failed: Claude Code's list, githostd's record and its log. */
+function lookHere(): void {
+  try {
+    console.error("## claude agents\n" + agents(true));
+    for (const f of ["records.jsonl", "githostd.log"]) {
+      const at = join(home, f);
+      if (existsSync(at))
+        console.error(
+          `## ${f}\n` +
+            readFileSync(at, "utf8").split("\n").slice(-60).join("\n"),
+        );
+    }
+  } catch (d) {
+    console.error("nothing to look at:", d);
+  }
 }
 
 /** What the container holds, for a walk that failed: its processes, Claude Code's list, githostd's record. */
@@ -261,6 +386,7 @@ try {
     );
   ({ token, session } = await claimFirstAdminSession(BASE, code, PERSON));
   await keepModelSecret(rest);
+  if (NATIVE) await joinThisComputer();
   await rest("POST", "/user/repos", { name: "shop", auto_init: true });
   const login = String(
     field(
@@ -407,7 +533,28 @@ try {
   console.error(e);
   console.error(said.slice(-40).join("\n"));
 } finally {
-  if (failed) look();
+  if (failed) {
+    if (NATIVE) lookHere();
+    else look();
+  }
+  if (NATIVE) {
+    // githostd first: `leave` refuses while it runs. Then the sessions it leaves, and the folder.
+    const r = runner;
+    if (r !== undefined && r.exitCode === null) {
+      const gone = new Promise((ok) => r.once("exit", ok));
+      r.kill("SIGTERM");
+      await gone;
+    }
+    try {
+      execFileSync(GITHOSTD, ["leave", "--without-saving", "--home", home], {
+        env: nativeEnv,
+        stdio: "inherit",
+      });
+    } catch (e) {
+      console.error("githostd leave:", e);
+    }
+    rmSync(home, { recursive: true, force: true });
+  }
   serve.kill("SIGTERM");
   claudeApi.close();
   await idp.close();
