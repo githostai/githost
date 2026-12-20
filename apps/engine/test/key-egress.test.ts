@@ -387,6 +387,21 @@ void describe("what comes back", () => {
       REAL.replaceAll("/", "\\/"),
       Buffer.from(REAL).toString("hex"),
       Buffer.from("ab" + REAL).toString("base64url"),
+      // Escaped once more, as a service repeating a request in JSON, a page or an address often does.
+      encodeURIComponent(REAL).replace(/%[0-9A-F]{2}/g, (e) => e.toLowerCase()),
+      JSON.stringify(btoa("u:" + REAL))
+        .slice(1, -1)
+        .replaceAll("/", "\\/"),
+      encodeURIComponent(btoa("u:" + REAL)),
+      REAL.replace(
+        /[^A-Za-z0-9 ._~-]/g,
+        (c) => "&#" + String(c.charCodeAt(0)) + ";",
+      ),
+      REAL.replace(
+        /[^A-Za-z0-9 ._~-]/g,
+        (c) => "&#x" + c.charCodeAt(0).toString(16).toUpperCase() + ";",
+      ),
+      Buffer.from(REAL).toString("hex").toUpperCase(),
     ].join("\n");
     const { response } = await call(
       "/v1/me",

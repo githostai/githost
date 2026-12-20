@@ -60,5 +60,5 @@ const sentAs =
     <KeyWhy id="key-requests-why" why={problems.requests} />
     <span class="hint" id="key-requests-hint">A method, then a path. <code>*</code> stands for one part of the path, and <code>**</code> at the end for everything under it, the path itself included. Leave out requests that make or show keys.</span>
   </div>
-  <label class="key-opt"><input type="radio" name="use" value="any" checked={typed.any === true} required /><span><b>Any request</b><span>Whoever uses it can do everything this key can, and may be able to get the key itself. First make a key at the service that can do only what’s needed.</span></span></label>
+  <label class="key-opt"><input type="radio" name="use" value="any" checked={typed.any === true} required /><span><b>Any request</b><span>Whoever uses it can do everything the service lets this key do, making new keys there among it, and may be able to get the key itself. First make a key at the service that can do only what’s needed.</span></span></label>
 </fieldset>
