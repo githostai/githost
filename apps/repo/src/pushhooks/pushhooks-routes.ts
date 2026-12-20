@@ -2,6 +2,7 @@
 // what register.ts registered, the day's registrations, and the runs githost witnessed. can() once
 // (one subrequest), then local SQL.
 import {
+  anonymous,
   FRONTS,
   job,
   principal,
@@ -14,7 +15,8 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     aspect: "pushhooks",
     method: "GET",
     path: "/push-hooks",
-    accepts: [principal, job, service(FRONTS, "collab")],
+    // Anyone who can read the repository, signed out too on a public one, as its workflow runs are.
+    accepts: [anonymous, principal, job, service(FRONTS, "collab")],
     subrequests: 1,
     // A page of 101 runs, 64 schedules, and the registration with who landed it.
     rows: { read: 200, written: 0 },
