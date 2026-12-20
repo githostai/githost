@@ -10881,7 +10881,10 @@ describe("the feed and reviews, as a reader sees them", () => {
 
   it("narrows reviews by a search's qualifiers, and counts what the reader sees on a first page", async () => {
     const t = tenantName("org");
-    const pull = (draft: boolean): Reviews.Pull => ({
+    const pull = (
+      draft: boolean,
+      over: Partial<Reviews.Pull> = {},
+    ): Reviews.Pull => ({
       baseRef: "main",
       draft,
       reviewState: "none",
@@ -10895,6 +10898,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       changedFiles: 1,
       revision: 1,
       verdicts: [],
+      ...over,
     });
     await deliver(t, orgStream, [
       review(2, 1, {
@@ -10904,8 +10908,15 @@ describe("the feed and reviews, as a reader sees them", () => {
         assignees: [A.member],
       }),
       review(3, 2, { pull: pull(true), authorId: A.member, comments: 1 }),
-      review(4, 3, { pull: pull(false), state: "merged", comments: 9 }),
-      review(5, 4, { pull: pull(false), state: "closed" }),
+      review(4, 3, {
+        pull: pull(false, { reviewState: "approved", checks: "passing" }),
+        state: "merged",
+        comments: 9,
+      }),
+      review(5, 4, {
+        pull: pull(false, { baseRef: "release", checks: "failing" }),
+        state: "closed",
+      }),
     ]);
     const answer = async (q: string, who: Account = "member") => {
       const v = await ok(t, "GET", "/reviews?state=all" + q, as(who));
@@ -10922,6 +10933,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await numbers("&merged=false")).toEqual([4]);
     expect(await numbers("&draft=true")).toEqual([2]);
     expect(await numbers("&draft=false")).toEqual([4, 3]);
+    expect(await numbers("&base=main")).toEqual([3, 2]);
+    expect(await numbers("&review=approved")).toEqual([3]);
+    expect(await numbers("&review=none")).toEqual([4, 2]);
+    expect(await numbers("&status=success")).toEqual([3]);
+    expect(await numbers("&status=failure&base=release")).toEqual([4]);
+    expect(await numbers("&status=pending")).toEqual([]);
     expect(await numbers("&comments=4..")).toEqual([3, 1]);
     expect(await numbers("&comments=1..4")).toEqual([2, 1]);
     expect(await numbers("&updated=.." + String(T0 + 3))).toEqual([2, 1]);
@@ -10950,6 +10967,8 @@ describe("the feed and reviews, as a reader sees them", () => {
     for (const bad of [
       "&authorId=x",
       "&merged=yes",
+      "&review=required",
+      "&status=passing",
       "&comments=5..2",
       "&updated=..",
       "&count=2",

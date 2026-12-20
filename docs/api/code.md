@@ -285,7 +285,7 @@ items are issue objects (`number`, `title`, `state`, `user`, `labels`, `comments
 `body` is always null and `assignees` empty here: open the item for them. Words match
 titles. Qualifiers:
 `is:issue|pr|open|closed|merged|unmerged|draft`,
-`draft:true|false`, `author:`, `assignee:`, `mentions:`, `commenter:`, `review-requested:`, `involves:` (any of those), with a login or `@me`,
+`draft:true|false`, `base:` a branch, `review:none|approved|changes_requested`, `status:pending|success|failure`, `author:`, `assignee:`, `mentions:`, `commenter:`, `review-requested:`, `involves:` (any of those), with a login or `@me`,
 `label:` (repeat for all of several), `-label:` (none of those named), `no:label|assignee`,
 `type:` an organization's issue type by name (issues only; `type:issue` and `type:pr` are `is:`'s),
 `parent-issue:owner/name#n` (its sub-issues; it reads that repository alone),

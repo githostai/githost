@@ -35,6 +35,9 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     owner: null,
     merged: undefined,
     draft: undefined,
+    base: null,
+    review: undefined,
+    status: undefined,
     archived: undefined,
     comments: undefined,
     updated: undefined,
@@ -236,6 +239,24 @@ void test("gh's state: and type: are is:'s, and a second value for what takes on
     ["grace", "issue", undefined, ["author:linus", "is:merged"]],
   );
   assert.deepEqual(repoQuery("csv org:a user:b").ignored, ["user:b"]);
+});
+
+void test("base:, review: and status: narrow to pull requests", () => {
+  const q = issueQuery(
+    "base:Release/1 review:changes_requested status:failure",
+    involved,
+  );
+  assert.deepEqual(
+    [q.kind, q.base, q.review, q.status, q.ignored],
+    ["pull", "Release/1", "changes_requested", "failure", []],
+  );
+  // Whether a review is required isn't known here, and an issue has no base.
+  assert.deepEqual(issueQuery("review:required", involved).ignored, [
+    "review:required",
+  ]);
+  assert.deepEqual(issueQuery("is:issue base:main", involved).ignored, [
+    "base:main",
+  ]);
 });
 
 void test("sort: orders by created, updated or comments, newest or most first unless -asc", () => {

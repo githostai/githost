@@ -854,6 +854,9 @@ export function narrowOf(
     subIssues: q.subIssues,
     merged: q.merged,
     draft: q.draft,
+    base: q.base ?? undefined,
+    review: q.review,
+    status: q.status,
     // GitHub's search includes archived repositories unless archived: says otherwise.
     archived: q.archived ?? "any",
     inTitle: q.inTitle ? true : undefined,

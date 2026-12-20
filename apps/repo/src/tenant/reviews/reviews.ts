@@ -217,6 +217,12 @@ interface ReviewNarrow {
   readonly merged?: boolean | undefined;
   /** draft: or is:draft: pull requests that are (or aren't) drafts. */
   readonly draft?: boolean | undefined;
+  /** base: pull requests that merge into this branch. */
+  readonly base?: string | undefined;
+  /** review: pull requests whose review state this is. */
+  readonly review?: (typeof SEARCH_REVIEWS)[number] | undefined;
+  /** status: pull requests whose checks, rolled up, are this. */
+  readonly status?: (typeof SEARCH_STATUSES)[number] | undefined;
   /** comments: how many comments on the conversation. */
   readonly comments?: ReviewRange | undefined;
   /** updated: the last update, in ms since the epoch. */
@@ -249,6 +255,8 @@ interface ReviewNarrow {
  * by number, as its issue list's are.
  */
 type ReviewSearchOrder = (typeof SEARCH_ORDERS)[number];
+const SEARCH_REVIEWS = ["none", "approved", "changes_requested"] as const;
+const SEARCH_STATUSES = ["pending", "success", "failure"] as const;
 const SEARCH_ORDERS = ["created-desc", "created-asc", "updated-asc"] as const;
 
 /** The matches a first page counted: at most MAX_COUNT, past which `capped`. */
@@ -334,4 +342,6 @@ export {
   MAX_NARROW_LABELS,
   MAX_VERDICTS,
   SEARCH_ORDERS,
+  SEARCH_REVIEWS,
+  SEARCH_STATUSES,
 };

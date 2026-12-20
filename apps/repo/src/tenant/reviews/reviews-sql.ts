@@ -426,6 +426,13 @@ const LIVE_LABELS =
   "review_labels rl JOIN repo_labels l ON l.repo_id = rl.repo_id AND l.label_id = rl.label_id " +
   "WHERE rl.repo_id = v.repo_id AND rl.number = v.number AND l.deleted = 0";
 
+/** An entry's rolled-up checks, by status:'s words for them. */
+const CHECKS = {
+  pending: "pending",
+  success: "passing",
+  failure: "failing",
+} as const;
+
 function reviewsWhere(q: ReviewFilters): {
   readonly where: string[];
   readonly args: (number | string)[];
@@ -553,6 +560,15 @@ function reviewsWhere(q: ReviewFilters): {
       "v.kind = 'pull' AND json_extract(v.pull, '$.draft') = " +
         (n.draft ? "1" : "0"),
     );
+  for (const [path, value] of [
+    ["$.baseRef", n.base],
+    ["$.reviewState", n.review],
+    ["$.checks", n.status === undefined ? undefined : CHECKS[n.status]],
+  ] as const) {
+    if (value === undefined) continue;
+    where.push("v.kind = 'pull' AND json_extract(v.pull, '" + path + "') = ?");
+    args.push(value);
+  }
   rangeWhere(where, args, "v.comments", n.comments);
   rangeWhere(where, args, "v.updated_at", n.updated);
   rangeWhere(where, args, "v.created_at", n.created);

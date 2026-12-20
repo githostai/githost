@@ -94,6 +94,12 @@ export interface IssueQuery {
   readonly merged: boolean | undefined;
   /** is:draft or draft:true (true), draft:false (false); undefined for either. */
   readonly draft: boolean | undefined;
+  /** base: the branch a pull request merges into; null for any. */
+  readonly base: string | null;
+  /** review: a pull request's review state (required isn't known here); undefined for any. */
+  readonly review: "none" | "approved" | "changes_requested" | undefined;
+  /** status: a pull request's checks, rolled up; undefined for any. */
+  readonly status: "pending" | "success" | "failure" | undefined;
   /** archived:true or archived:false; undefined for either, as GitHub's search has it. */
   readonly archived: boolean | undefined;
   /** in:title: the words are matched in titles alone. */
@@ -134,7 +140,8 @@ const tokensOf = (q: string): string[] =>
  * with any other name (an issue type's), parent-issue:owner/name#n (its repository is repo:'s), has: and no: parent-issue, type and sub-issues, author:, assignee:, review-requested:, mentions:, commenter: and involves:
  * (a login or @me; author:@me is `filter`), no:assignee, label: (a name, quoted when it has
  * spaces, or names joined by commas for any of them), -label: and no:label, repo:, user: and org: (an
- * owner's login), draft:, archived:,
+ * owner's login), draft:, base:, review: (none, approved or changes_requested), status: (pending,
+ * success or failure), archived:,
  * comments:, and updated:, created:, closed: and merged: (GitHub's ranges: >n, >=n, <n, <=n,
  * a..b with * for open, or n; a bare
  * date is its whole day, in UTC) narrow the read, and sort: (created, updated or comments, with -asc
@@ -166,6 +173,9 @@ export function issueQuery(
   let owner: string | null = null;
   let merged: boolean | undefined;
   let draft: boolean | undefined;
+  let into: string | null = null;
+  let review: IssueQuery["review"];
+  let status: IssueQuery["status"];
   let archived: boolean | undefined;
   let inTitle = false;
   let comments: Range | undefined;
@@ -205,7 +215,23 @@ export function issueQuery(
     else if (k === "in" && v === "title") inTitle = true;
     else if (k === "draft" && (v === "true" || v === "false"))
       draft = v === "true";
-    else if (k === "archived" && (v === "true" || v === "false"))
+    // Only a pull request has a base, reviews or checks.
+    else if (k === "base" && raw !== "" && raw.length <= 255) {
+      into = raw;
+      kind = "pull";
+    } else if (
+      k === "review" &&
+      (v === "none" || v === "approved" || v === "changes_requested")
+    ) {
+      review = v;
+      kind = "pull";
+    } else if (
+      k === "status" &&
+      (v === "pending" || v === "success" || v === "failure")
+    ) {
+      status = v;
+      kind = "pull";
+    } else if (k === "archived" && (v === "true" || v === "false"))
       archived = v === "true";
     else if (k === "author" && v === "@me") filter = "authored";
     else if (k === "author" && LOGIN.test(raw)) author = raw;
@@ -292,6 +318,9 @@ export function issueQuery(
     owner,
     merged,
     draft,
+    base: into,
+    review,
+    status,
     archived,
     inTitle,
     comments,
@@ -331,6 +360,13 @@ function narrows(k: string, v: string): readonly (readonly [string, string])[] {
             ["issue-type", v],
           ]
         : [];
+    case "base":
+    case "review":
+    case "status":
+      return [
+        ["kind", "pull"],
+        [k, v],
+      ];
     case "label":
     case "-label":
     case "no":
