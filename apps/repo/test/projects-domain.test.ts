@@ -2955,6 +2955,41 @@ describe("its items follow their issues", () => {
     expect(warmAt120.read).toBeLessThanOrEqual(warmAt60.read);
   });
 
+  it("exports a view whole in one read: every item its filter and sort show, ungrouped, past a page", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4802", OWNER, "An export");
+    const P = projectOf(p.id);
+    for (let i = 1; i <= 130; i++)
+      await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+          title: (i % 2 === 0 ? "Even " : "Odd ") + String(i).padStart(3, "0"),
+        }),
+      );
+    const { fields } = await ok(
+      call<Projects.Framed>(P, owner, "GET", "/fields"),
+    );
+    const title = fields.find((f) => f.dataType === "TITLE");
+    const got = await ok(
+      call<Projects.Grid>(
+        P,
+        owner,
+        "GET",
+        "/views/1/export?perCell=1&filter=Even&sortBy=" +
+          String(title?.fieldId) +
+          ":desc",
+      ),
+    );
+    const rows = got.groups.flatMap((g) => g.cells.flatMap((c) => c.rows));
+    expect(got.groups.length).toBe(1);
+    expect(got.total).toBe(65);
+    expect(rows.map((r) => r.title)).toEqual(
+      Array.from(
+        { length: 65 },
+        (_, k) => "Even " + String(130 - 2 * k).padStart(3, "0"),
+      ),
+    );
+  });
+
   it("draws a table in its own order a page at a time, reading the same rows at 60 items as at 120", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "A long table");
