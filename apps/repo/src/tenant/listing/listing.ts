@@ -23,6 +23,11 @@ interface ListingRun {
   readonly state: ListingRunState;
   readonly since: number | null;
   readonly session: string | null;
+  /**
+   * Since when a running session has been between turns, once that has lasted most of a minute (auth's
+   * session/resting): a list says it's done for now. Null in a turn, and for any state but running.
+   */
+  readonly resting: number | null;
 }
 
 /** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */

@@ -171,9 +171,11 @@ export class AccountDomain {
       request.method === "PUT" &&
       path === "/machine-choices/laptop-0001"
     ) {
-      const answer = record(await request.json())["answer"];
+      const body = record(await request.json());
+      const answer = body["answer"];
       builderChoice =
         answer === "githost" || answer === "machine" ? answer : null;
+      builderEarlier = answer === "githost" && body["earlier"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
@@ -445,11 +447,13 @@ function planRoutes(
 
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
+let builderEarlier = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
   transcripts: builderChoice ?? "githost",
   choice: builderChoice,
+  earlier: builderEarlier,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -470,6 +474,7 @@ async function runnerRoutes(
     machineId: "laptop-0001",
     name: "Ada's laptop",
     answer: "unasked",
+    earlier: false,
     askedAt: 1,
     answeredAt: null,
   };
@@ -706,6 +711,47 @@ async function tokenRoutes(
         next: null,
       }),
     );
+  // A change answers the token as changed. With no new name, its name says which fields were sent,
+  // so a test sees that the page sends only what changed. A later end is auth's 422.
+  if (method === "PATCH" && /^\/tokens\/[^/]+$/.test(path)) {
+    const tokenId = path.slice("/tokens/".length);
+    const rows: unknown[] = Array.isArray(list.tokens) ? list.tokens : [];
+    const was = rows.map(record).find((t) => t.tokenId === tokenId);
+    if (was === undefined) return refused(404, "not-found", "No such token");
+    const b = record(await request.json());
+    if (
+      typeof b.expiresAt === "number" &&
+      typeof was.expiresAt === "number" &&
+      b.expiresAt > was.expiresAt
+    )
+      return refused(422, "invalid", "A later end comes by renewing it");
+    return json(
+      JSON.stringify({
+        ...was,
+        ...b,
+        name:
+          typeof b.name === "string"
+            ? b.name
+            : `sent ${Object.keys(b).join(" ")}`,
+      }),
+    );
+  }
+  if (method === "POST" && /^\/tokens\/[^/]+\/rotate$/.test(path)) {
+    const b = record(await request.json());
+    const expires = record(b.expires);
+    return new Response(
+      JSON.stringify({
+        token: "ghp_renewedonce",
+        view: {
+          ...record(record(fixture.created).view),
+          name: `renewed ${String(expires.kind)}`,
+          tokenId: "t11",
+        },
+        ended: { tokenId: path.split("/")[2], sessions: 0 },
+      }),
+      { status: 201, headers: { "content-type": "application/json" } },
+    );
+  }
   if (method === "DELETE" && path.startsWith("/tokens/"))
     return new Response(null, { status: 204 });
   return undefined;

@@ -1,5 +1,6 @@
 // The facts aspect's queued work: writing the Tenant's search facts to its fact store
 // (facts-ops.ts), a page a message, queued by ingest's marks and by the backfill.
+import * as WikiPages from "@githost/directory/wiki-pages";
 import type * as Queue from "@githost/lib/queue";
 import type * as Tenant from "../tenant.ts";
 import * as FactsOps from "./facts-ops.ts";
@@ -15,14 +16,16 @@ const factsPolicies: Queue.Policies<FactsMessage> = {
     kind: "must-not-be-lost",
     why: "The only way a repository's search facts reach its fact store: a lost one leaves the marks waiting for the next change. A failed write throws, and the drain tries it again; the marks stay until a write clears them.",
     cost: 2,
-    // Its items are the repositories it sends, and those a backfill's step marks.
+    // Its items are the repositories a backfill's step marks, and those it sends or a step's wiki pages.
     rows: {
       read: 14,
       written: 5,
       each: {
         read: 5,
         written: 1,
-        most: FactsOps.FACTS_PAGE + FactsOps.BACKFILL_PAGE,
+        most:
+          FactsOps.BACKFILL_PAGE +
+          Math.max(FactsOps.FACTS_PAGE, WikiPages.WIKI_PAGES_SENT),
       },
     },
   },

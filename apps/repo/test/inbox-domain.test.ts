@@ -7952,6 +7952,46 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
   });
 
+  it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
+    const name = await fresh("person");
+    const asked = (v: number, ask: string, quiet: boolean): Inbox.Delivery => ({
+      ...delivery(0, {
+        event:
+          "machine/laptop-1/" + (quiet ? "answered:" + String(v) : "asked"),
+      }),
+      repo: null,
+      subject: {
+        type: "TranscriptAsk",
+        id: "laptop-1",
+        title: "Transcripts from Mona's laptop",
+        url: "https://githost.test/settings/runners/computers/laptop-1",
+      },
+      reason: "transcript_ask",
+      actor: null,
+      state: { v, now: { ask }, was: {} },
+      ...(quiet ? { quiet: true } : {}),
+    });
+    await deliver(name, asked(10, "1", false));
+    await settle(name);
+    const answer = await ready(name);
+    expect(answer.groups.map((g) => [g.kind, g.repoId])).toEqual([
+      ["transcripts", null],
+    ]);
+    expect(answer.groups[0]?.asks[0]?.subject).toMatchObject({
+      type: "TranscriptAsk",
+      id: "laptop-1",
+      title: "Transcripts from Mona's laptop",
+    });
+    // Read, it still asks: only an answer settles it.
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(kinds(await ready(name))).toEqual(["transcripts:-"]);
+    // Answered: a quiet delivery takes the ask back, and nothing new is told.
+    await deliver(name, asked(20, "0", true));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await unread(name, "person")).toBe(0);
+  });
+
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
     const name = await fresh("person");
     await deliver(

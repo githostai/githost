@@ -30,6 +30,8 @@ const AREAS: Readonly<Record<Inbox.SubjectType, string | null>> = {
   // Addressed to the one person who may give it, or to the agent that asked: no event area covers keys, and the line
   // carries a name and hosts, never a value.
   KeyAsk: null,
+  // The one person whose computer it is: a computer's name and nothing of a repository.
+  TranscriptAsk: null,
 };
 
 const NEEDS: readonly (readonly [string, readonly string[]])[] = Object.entries(

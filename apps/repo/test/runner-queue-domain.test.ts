@@ -2501,6 +2501,33 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.sent.length).toBe(told + 2);
   });
 
+  it("a computer its person stopped, off past the grace, puts its sessions to sleep there, not lost (githost#237)", async () => {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    ws.close(1000, "shutdown");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.stoppedWhy("studio"),
+    });
+    expect(
+      f.sent.some(
+        (s) => Reflect.get(Object(s), "why") === LinkActor.lostWhy("studio"),
+      ),
+    ).toBe(false);
+  });
+
   it("a job taken over HTTP before the socket came up is held, not failed when its lease lapses", async () => {
     const f = await buildWorld();
     // Taken over HTTP, and its two-minute lease lapsed while it runs: a stop saving its work, say.

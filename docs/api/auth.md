@@ -257,11 +257,20 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
   latest: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
   organization they own ([Managing an organization's agents](#managing-an-organizations-agents)). `refs` narrows pushes further (an agent on `refs/heads/bot/**`), and
   `paths` narrows them to folders and files ([Path grants](#path-grants)).
+- `PATCH /api/v3/user/tokens/:id` `{"name"?, "permissions"?, "repositories"?, "expires_at"?}` →
+  `200` the token as changed, with the same value. Only the fields given change. `expires_at` only
+  comes earlier: a later one, or `null`, is `422`, since a later end comes by renewing the token
+  (**Renew…** in Settings › Tokens) and gives it a new value. A widening (a permission added, read
+  to write, or more repositories) is judged as making the token would be, and a token never widens
+  itself (`403`). It may rename itself, narrow itself or end sooner. `refs`, `paths` and
+  `organization` aren't changed in place (`422`), nor are a full-access token's limits. An agent's
+  token takes only `name` and `expires_at`. Each change is in the account's audit log, and it takes
+  hold within 60 seconds.
 - `DELETE /api/v3/user/tokens/:id` → `204`; the token stops working within 60 seconds. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
 - `GET /api/v3/user/tokens/:id/agents?after=&limit=` → `{"agents": [{"login", "id", "at"}], "next"}`:
   the agents this token, or a session it opened, made, issued a token for or changed the grant of, 100 at most a page.
   It answers for a revoked token too. A person's own session or full-access token reads it.
-- `GET/POST /api/v3/users/:agent/tokens`, `DELETE …/:id`: the same for an agent, by its owner
+- `GET/POST /api/v3/users/:agent/tokens`, `PATCH/DELETE …/:id`: the same for an agent, by its owner
   (or the owners of the org that owns it, or an administrator).
 
 A token never exceeds its account: what it may do is the account's role **and** the token's

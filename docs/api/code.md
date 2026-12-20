@@ -1,6 +1,6 @@
 ---
 title: Code and search API
-description: "GitHub's shapes for contents, trees, blobs, commits and compare, commits githost makes for you, code search, and repository, commit and issue search."
+description: "GitHub's shapes for contents, trees, blobs, commits and compare, commits githost makes for you, code search, and repository, commit, issue and wiki search."
 order: 11
 ---
 
@@ -316,3 +316,26 @@ permission, and pull requests only with `pull_requests`, as their own pages ask.
 `total_count` and the words too. When it lacks one, the answer adds `withheld`, such as
 `["issues"]` (githost's own field), so an empty search isn't taken for "no such issue". A
 public repository's are found by anyone.
+
+### `GET /api/v3/search/wikis?q=<query>&page=1&per_page=30` (our addition)
+
+The pages that match in every wiki you can read, best match first. Signed out, that's every public one.
+
+`{incomplete_results, items: [{name, path, title, title_ranges, html_url, repository: {id, name, full_name, private, visibility, html_url}, lines: [{text, ranges, before, after}]}]}`.
+
+- **`q`**: words, matched exactly as typed in any case, `"an exact phrase"`, `NOT term`, `a OR b` and `word*` for
+  a word's start. `in:title` or `in:body` looks in one of them, and `user:` or `org:` keeps to one owner. Any
+  other qualifier is 422, named. For one wiki, search its repository instead.
+- **`lines`** are up to 5 lines around the best match, and empty when only the title matches. `ranges` are `[start, end]` in
+  UTF-16 code units of `text`. `before` and `after` say the line was cut there.
+- **There's no `total_count`,** because it would count pages you can't read. `Link` has `next` only when another
+  page follows.
+- **Paging:** `per_page` ≤ 100, and only the first 100 results are available (422 past that).
+- **`incomplete_results`** is `true` when an owner's wikis couldn't be searched: one didn't answer, or you can read more
+  than 16 owners' private wikis. It never means that a page was left out because you can't read it.
+- **Private and internal wikis need `contents`** in a token or an agent's grant. Without it only public wikis are searched, and the
+  answer adds `withheld: ["contents"]`, whether or not anything matched.
+- **How fresh:** a saved page is found a few seconds later. A wiki that's made private, turned off or
+  deleted is out of the results at once, and so are the private ones you lose access to.
+- **Cost:** your credential check 1 and the search 1.
+

@@ -399,6 +399,7 @@ function byName(
       .map((r) => ({
         ...entryWithin(reader, r, granted),
         archived: r.archived === 1,
+        hasWiki: r.hasWiki === 1,
         // Its check, and the issue or pull request that's on it, title and all.
         // A public repository shows any credential what it shows a visitor.
         ...(seesChecks || r.visibility === "public"
