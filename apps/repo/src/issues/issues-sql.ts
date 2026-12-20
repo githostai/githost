@@ -2911,24 +2911,45 @@ function selectLabelIdsAfter(
     .map((r) => r.labelId);
 }
 
-/** Everyone an issue has mentioned, and everyone with a comment on it. */
-function selectPeople(
+/** One person an issue has had, and where a page of them goes on: its number, then `id`. */
+interface PersonRow {
+  readonly [column: string]: number;
+  readonly number: number;
+  /** The comment's id, or the account mentioned. */
+  readonly id: number;
+  readonly accountId: number;
+}
+
+/** At most `limit` comments past `after` (an issue's number, then a comment's id) and who wrote each. */
+function selectCommentersAfter(
   sql: SqlStorage,
-  number: number,
-): { readonly mentioned: number[]; readonly commenters: number[] } {
-  const ids = (query: string): number[] =>
-    sql
-      .exec<{ accountId: number }>(query, number)
-      .toArray()
-      .map((r) => r.accountId);
-  return {
-    mentioned: ids(
-      "SELECT account_id AS accountId FROM issue_mentions WHERE number = ? ORDER BY account_id",
-    ),
-    commenters: ids(
-      "SELECT DISTINCT author_id AS accountId FROM issue_comments WHERE number = ? AND deleted_at IS NULL ORDER BY author_id",
-    ),
-  };
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, comment_id AS id, CASE WHEN deleted_at IS NULL THEN author_id ELSE 0 END AS accountId " +
+        "FROM issue_comments WHERE (number, comment_id) > (?, ?) ORDER BY number, comment_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
+}
+
+/** At most `limit` mentions past `after` (an issue's number, then an account). */
+function selectMentionedAfter(
+  sql: SqlStorage,
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, account_id AS id, account_id AS accountId FROM issue_mentions " +
+        "WHERE (number, account_id) > (?, ?) ORDER BY number, account_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
 }
 
 // ---- subscriptions ----
@@ -4204,7 +4225,8 @@ export {
   selectCommenters,
   selectLabelIdsAfter,
   selectNumbersAfter,
-  selectPeople,
+  selectCommentersAfter,
+  selectMentionedAfter,
   selectParticipants,
   selectReactionCounts,
   selectReactions,

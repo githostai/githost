@@ -512,16 +512,21 @@ describe("replication: recording", () => {
           "INSERT INTO issue_mentions (number, account_id) VALUES (2, ?)",
           id,
         );
-      for (const [author, deletedAt] of [
-        [PERSON, null],
-        [PERSON, null],
-        [AGENT, 1],
-      ] as const)
+      const comment = (number: number, author: number, deletedAt?: number) =>
         sql.exec(
-          "INSERT INTO issue_comments (number, author_id, author_relation, body, created_at, deleted_at) VALUES (2, ?, 'NONE', 'x', 1, ?)",
+          "INSERT INTO issue_comments (number, author_id, author_relation, body, created_at, deleted_at) VALUES (?, ?, 'NONE', 'x', 1, ?)",
+          number,
           author,
-          deletedAt,
+          deletedAt ?? null,
         );
+      // A thread longer than a page: PERSON on both, OWNER only past the first. Neither a deleted
+      // comment's author nor the ghost is told.
+      for (let i = 0; i < ReplicationOps.RETELL_PAGE; i++) comment(2, PERSON);
+      comment(2, PERSON);
+      comment(2, OWNER);
+      comment(2, AGENT, 1);
+      comment(2, 0);
+      comment(3, AGENT);
       const waiting = (): ReplicationOps.RetellMessage | undefined => {
         const row = sql
           .exec<{ payload: string }>(
@@ -538,7 +543,7 @@ describe("replication: recording", () => {
       });
       const steps: string[] = [];
       for (let m = waiting(); m !== undefined; m = waiting()) {
-        steps.push(m.part + " " + String(m.after));
+        steps.push(m.part + " " + m.after.join("/"));
         ReplicationOps.retellQueued(context, m);
       }
       await flush(access);
@@ -549,9 +554,13 @@ describe("replication: recording", () => {
       };
     });
     expect(out.steps).toEqual([
-      "labels 0",
-      "entries 0",
-      "entries " + String(ReplicationOps.RETELL_PAGE),
+      "labels 0/0",
+      "entries 0/0",
+      "entries " + String(ReplicationOps.RETELL_PAGE) + "/0",
+      "commenters 0/0",
+      "commenters 2/" + String(ReplicationOps.RETELL_PAGE),
+      "mentioned 0/0",
+      "mentioned 2/" + String(Ingest.MAX_PEOPLE),
     ]);
     expect(out.inboxes).toBe(0);
     expect(out.events[0]).toMatchObject({
@@ -563,21 +572,23 @@ describe("replication: recording", () => {
       Array.from({ length: COUNT }, (_, i) => i + 1),
     );
     expect(entries[1]?.entry.labelIds).toEqual([1]);
-    // Everyone, past what one event holds; a deleted comment's author isn't one who commented.
+    // Everyone, past what one event holds.
     const people = out.events.filter((e) => e.type === "review/people");
     expect(
       people.map((e) => [e.number, e.mentioned.length, e.commenters]),
     ).toEqual([
-      [2, Ingest.MAX_PEOPLE, [PERSON]],
+      [2, 0, [PERSON]],
+      [2, 0, [PERSON, OWNER]],
+      [3, 0, [AGENT]],
+      [2, Ingest.MAX_PEOPLE, []],
       [2, 1, []],
     ]);
-    // An entry's people follow it: the Tenant adds none to one it hasn't.
-    expect(out.events.findIndex((e) => e.type === "review/people")).toBe(
-      out.events.findIndex(
-        (e) => e.type === "review/upsert" && e.entry.number === 2,
-      ) + 1,
-    );
-    expect(out.events).toHaveLength(1 + COUNT + 2);
+    // Every entry comes before anyone of it: the Tenant adds nobody to one it hasn't.
+    expect(out.events.map((e) => e.type)).toEqual([
+      "repo/label",
+      ...entries.map((e) => e.type),
+      ...people.map((e) => e.type),
+    ]);
   });
 
   it("tells nothing again from a wiki: its Tenant lists none of it", async () => {
