@@ -5523,6 +5523,7 @@ describe("its items follow their issues", () => {
     const each = alarm?.each;
     if (alarm === undefined || each === undefined)
       throw new Error("no alarm rows");
+    expect(each.most).toBe(Projects.MAX_ARCHIVE_PASS);
     expect(pass.read).toBeLessThanOrEqual(alarm.read + each.read * each.most);
     expect(pass.written).toBeLessThanOrEqual(
       alarm.written + each.written * each.most,

@@ -41,7 +41,6 @@ import {
   PROJECTS_ROUTES,
   PROJECTS_SERVICE_ROUTES,
 } from "./projects/projects-routes.ts";
-import { MAX_ARCHIVE_PASS } from "./projects/projects.ts";
 import { DEAD_CONSUMERS } from "./dead/dead-table.ts";
 import { PACKS_CONSUMERS, PACKS_OBJECT_ROUTES } from "./packs/jobs-table.ts";
 import { MERGE_QUEUE_ROUTES } from "./merge-queue/merge-queue-routes.ts";
@@ -227,7 +226,8 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
     alarm: {
       read: 30,
       written: 6,
-      each: { read: 13, written: 26, most: MAX_ARCHIVE_PASS },
+      // `most` is projects.ts MAX_ARCHIVE_PASS, which config can't import; the test holds them equal.
+      each: { read: 13, written: 26, most: 500 },
     },
   },
   // Keys and codespace secrets: no queue, so a request pays only the schema's row. Its alarm sends an
