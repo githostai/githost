@@ -175,8 +175,8 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
       try {
         const r = await fetch(tick, { credentials: "same-origin" });
         if (r.ok) {
-          const t = (await r.json()) as { state: string; events: { at: number }[] };
-          if (t.state === "running" || t.events.some((e) => e.at > at)) {
+          const t = (await r.json()) as { state: string; resting: boolean; events: { at: number }[] };
+          if ((t.state === "running" && !t.resting) || t.events.some((e) => e.at > at)) {
             location.reload();
             return;
           }

@@ -213,17 +213,20 @@ const heard = new WeakMap<
 function noteTurn(
   context: Account.Context,
   ref: Session.Ref,
-  turn: Pick<Session.Turn, "state" | "at"> & { readonly answered: boolean },
+  turn: Pick<Session.Turn, "state" | "at"> & {
+    readonly answered: boolean;
+    readonly call: boolean;
+  },
   now: number,
 ): void {
   context.storage.transactionSync(() => {
     const last = heard.get(context.storage);
     const newest = last?.id === ref.id ? last.at : null;
-    // Written, it's what's stored; else remembered while it's the newest heard.
+    // Written, it's what's stored; else remembered while it's the newest heard. A call isn't: one after a
+    // turn's end can be told before it, and must not make it late.
     if (
       SessionSql.setActivity(context.sql, ref, turn, now, newest) ||
-      newest === null ||
-      turn.at > newest
+      (!turn.call && (newest === null || turn.at > newest))
     )
       heard.set(context.storage, { id: ref.id, at: turn.at });
     if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
@@ -271,7 +274,7 @@ async function reportUsage(
     noteTurn(
       context,
       session,
-      { state, at, answered: used({ state, at, usage, turn }) },
+      { state, at, answered: used({ state, at, usage, turn }), call: false },
       now,
     );
   return recordedOf(standing);
@@ -394,7 +397,7 @@ async function claudeUsed(
   noteTurn(
     context,
     session,
-    { state: "working", at: body.at, answered: true },
+    { state: "working", at: body.at, answered: true, call: true },
     now,
   );
 }
