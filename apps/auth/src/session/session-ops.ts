@@ -2498,8 +2498,8 @@ async function modStart(
 }
 
 /**
- * A mod starts no agent that its own chain picked (program project/hooks notebooks/api-as-author.md
- * §6): an assignment or review request made by the agent itself, by an agent above it, or by one it
+ * A mod starts no agent that its own chain picked (githost#168; the wiki's Mods page,
+ * "Starting an agent"): an assignment or review request made by the agent itself, by an agent above it, or by one it
  * made (or one they made), so agents can't set each other off in a loop. Below it is the picker's own
  * chain's to say (GET /tree there, 1); a person or an account with no tree has none.
  */

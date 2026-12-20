@@ -1,4 +1,4 @@
-// A repository's Projects tab, read (program projects/design/projects-ux/VIEWS.md, "Routes"): its
+// A repository's Projects tab, read (the wiki's How-a-Projects-page-works): its
 // linked Projects as GitHub's tab lists them, each one click away, then its project folders
 // (project-folders.ts).
 //
