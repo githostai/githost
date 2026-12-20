@@ -24,7 +24,7 @@ const { columns, field, action, across = false } = Astro.props;
   <ul role="list">
     {columns.map((c) => (
       <li>
-        <span class="hc-name">{c.name} <span class="hc-n">{c.count}</span></span>
+        <span class="hc-name">{c.name}{c.count > 0 && <> <span class="hc-n">{c.count}</span></>}</span>
         {field !== undefined && action !== undefined && (
           <form method="post" action={action}>
             <input type="hidden" name="op" value="view-column" />

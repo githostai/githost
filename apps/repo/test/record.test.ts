@@ -526,6 +526,7 @@ describe("record: the projects a pass stores", () => {
           parent: null,
           statusPath: null,
           statusLine: null,
+          statusBranch: null,
           plan: null,
           last: null,
           authors: [],

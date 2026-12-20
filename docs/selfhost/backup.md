@@ -208,9 +208,10 @@ Account by account:
 
 **Statuses** come back after the Projects, each owner's in the order they were said:
 
-- **Each is its agent's again,** by login. One by an agent that isn't on the new instance shows the ghost.
+- **Each is its agent's again,** by login, and only if that agent is the owner's here. One by an agent that isn't on the new instance, or whose login now names another owner's agent, shows the ghost. Who made the agent is read from the new instance, not the backup.
 - **One about a repository this restore didn't put back** keeps its words and names the issue, but isn't shown in any repository here.
 - **An account with statuses of its own on the new instance keeps those,** and the backup's are listed under the failures: they'd have to go before newer ones.
+- **Only the restore puts statuses back.** It names a status's repository by the name it restored that repository under, and the instance takes that name as given: it doesn't keep which repository a restored one was. So the request is the restore's alone, refused to anyone else, a site administrator's own token included.
 
 Account ids are the new instance's own. Names are what carries over (see "Authorship is kept as text", above).
 
