@@ -5788,6 +5788,22 @@ describe("its items follow their issues", () => {
       ok(call(P, owner, "PATCH", "/items/" + String(item.itemId), body));
     const set = (value: object | null) =>
       patch({ values: [{ fieldId, value }] });
+    // The alarm may be running already, which leaves nothing to run here: until the message has gone.
+    const told = async () => {
+      const R = repoOf(repo.id);
+      const waiting = () =>
+        runInDurableObject(
+          R,
+          (_o, state: DurableObjectState) =>
+            state.storage.sql
+              .exec(
+                "SELECT 1 FROM actor_queue WHERE type = 'project-items/facts'",
+              )
+              .toArray().length,
+        );
+      await runDurableObjectAlarm(R);
+      await expect.poll(waiting, { timeout: 10_000 }).toBe(0);
+    };
     const issue = async (state: "open" | "closed", reason?: string) => {
       await ok(
         call(repoOf(repo.id), owner, "PATCH", "/issues/" + String(number), {
@@ -5795,7 +5811,7 @@ describe("its items follow their issues", () => {
           ...(reason === undefined ? {} : { state_reason: reason }),
         }),
       );
-      await runDurableObjectAlarm(repoOf(repo.id));
+      await told();
     };
 
     await stays(() => set(option("Todo")));
@@ -5832,7 +5848,7 @@ describe("its items follow their issues", () => {
           title: "Wire it up",
         }),
       );
-      await runDurableObjectAlarm(repoOf(repo.id));
+      await told();
     });
 
     // Closing and reopening are, with no workflow to set a Status; one way of being closed for
@@ -7269,8 +7285,23 @@ describe("a Project's admins (githost#133)", () => {
           },
           stopped: null,
         },
+        { type: "account/chain", seq: 3, at: 0, accountId: id, chain: [maker] },
       ],
     });
+    // What its grant names is given it as a row of its own, from the Tenant's queue, whose alarm may
+    // already be running: then this call finds none to run, and the row comes a moment later.
+    await expect
+      .poll(async () => {
+        await runDurableObjectAlarm(tenantOf(ORG));
+        return runInDurableObject(
+          tenantOf(ORG),
+          (_o, state: DurableObjectState) =>
+            state.storage.sql
+              .exec("SELECT 1 FROM agent_all WHERE account_id = ?", id)
+              .toArray().length,
+        );
+      })
+      .toBe(1);
     return (stopped) =>
       testSeal({
         iss: "auth",
