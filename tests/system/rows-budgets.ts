@@ -183,7 +183,10 @@ export async function budgetActions({
     },
     {
       name: "budget: a person funds an agent",
-      rows: { read: 115, written: 38 },
+      // Counted by cause, at its costliest run (2026-12-20): 161 R / 39 W, of which what both accounts
+      // are told (budget/told and stream/deliver, each ×2: 66 R / 24 W) and the Tenants' delivery
+      // (32 / 7) sometimes ran in the next run's window, where the cheapest of three left them out.
+      rows: { read: 195, written: 47 },
       act: () =>
         rest("POST", budgetOf(keeper.login), me.token, { amount_usd: 1 }),
     },
