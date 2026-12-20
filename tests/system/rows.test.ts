@@ -61,6 +61,7 @@ import {
   planKeys,
   planProblems,
   readRows,
+  readWindow,
   type Share,
   type Summary,
   statementName,
@@ -201,16 +202,19 @@ void describe("rows read and written per use", () => {
       await w.tool(listener, "take_delivery", { wait: LONG_POLL_S });
     await w.tool(listener, "take_delivery", { wait: 0 });
     await alarmsQuiet(w.base);
-    const all = await readRows(w.base, since);
+    const all = await readWindow(w.base, since);
     const inbox = all.find((u) => useKey(u) === "InboxDomain GET /channel");
     ok(inbox !== undefined, "no listen reached the Inbox's channel");
     // What the listens reached: the listener's own Inbox, whatever ran in it (its alarms included),
     // and every call they made elsewhere. Other objects' alarms run beside them on their own queues,
-    // and a repository's pack upkeep is the round's pushes finishing: a listen reaches no repository.
+    // with the calls and queue batches those cause (causedUses), and a repository's pack upkeep is the
+    // round's pushes finishing: a listen reaches no repository.
+    const caused = new Set(causedUses(all));
     const uses = all.filter(
       (u) =>
         u.object === inbox.object ||
-        (u.class !== "InboxDomain" &&
+        (caused.has(u) &&
+          u.class !== "InboxDomain" &&
           u.class !== "RepoDomain" &&
           u.class !== "EngineDomain" &&
           u.kind !== "alarm"),
@@ -271,7 +275,7 @@ void describe("rows read and written per use", () => {
         const before = await waitingBefore(w.base, since);
         await act();
         await actionsQuiet(w.base);
-        const uses = await readRows(w.base, since);
+        const uses = await readWindow(w.base, since);
         actionUses.push(...uses);
         const caused = causedUses(uses);
         runs.push(wholeShares(caused, apart));
