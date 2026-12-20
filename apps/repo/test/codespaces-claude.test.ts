@@ -110,12 +110,14 @@ const hold = (
   generation: number,
   put: { box: string; expiresAt: number } | null = null,
   boot = BOOT_1,
+  read = false,
 ) =>
   claude<CodespacesClaude.LoginHeld>(name, "/login/hold", {
     agentId: AGENT,
     boot,
     generation,
     put,
+    read,
   });
 
 const opened = (id: number, name: string, box: string) =>
@@ -273,6 +275,12 @@ describe("the login's lease", () => {
       expiresAt: 2_000,
     });
     expect(kept.body).toMatchObject({ kind: "held", kept: true });
+    expect(kept.body).not.toHaveProperty("box");
+    // Asked for, what's kept now comes with the renewal.
+    expect((await hold(p.name, 1, null, BOOT_1, true)).body).toMatchObject({
+      kind: "held",
+      box: "b1.refreshed",
+    });
     const older = await hold(p.name, 1, { box: "b1.older", expiresAt: 1_000 });
     expect(older.body).toMatchObject({ kind: "held", kept: false });
     const meta = await call<{ version: number }>(

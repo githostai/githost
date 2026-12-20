@@ -363,18 +363,18 @@ const CONTAINER_EGRESS_PATHS: readonly (readonly [
   ["GET", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
   ["PUT", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
   ["DELETE", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
-  // login.internal, the owner's sign-in under Remote Control (agent-login.ts): one call to githost each.
+  // login.internal, the owner's sign-in under Remote Control (agent-login.ts).
   [
     "GET",
     "/claude-login",
-    1,
-    "The owner's sign-in, once per container start, and its lease (1).",
+    3,
+    "The owner's sign-in, once per container start, and its lease (1); after the answer, whose it is, from Claude's API (1), kept (1).",
   ],
   [
     "PUT",
     "/claude-login",
-    1,
-    "A refreshed sign-in from the lease's holder (1).",
+    4,
+    "A refreshed sign-in from the lease's holder: the lease renewed (1), whose it and the kept one are, from Claude's API (2), kept (1).",
   ],
   ["POST", "/claude-login/lease", 1, "The holder, still there (1)."],
   ["DELETE", "/claude-login/lease", 1, "The holder lets the lease go (1)."],

@@ -213,7 +213,12 @@ function hold(
       lease_until: until,
       updated_at: now,
     });
-    return { kind: "held", until, kept };
+    return {
+      kind: "held",
+      until,
+      kept,
+      ...(body.read ? { box: kept ? fresher.box : login.box } : {}),
+    };
   });
 }
 

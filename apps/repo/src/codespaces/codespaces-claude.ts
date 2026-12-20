@@ -57,6 +57,8 @@ interface LoginHold {
   readonly generation: number;
   /** A refreshed pair, sealed by the engine to this secret's context, and when it expires. */
   readonly put: { readonly box: string; readonly expiresAt: number } | null;
+  /** Answer the box kept now too: the engine compares a refreshed pair with it before it's put. */
+  readonly read: boolean;
 }
 
 /** POST /codespaces/claude/login/release: the start `boot` lets go, if it holds it. */
@@ -87,7 +89,13 @@ type LoginGiven =
  * longer holds it; `gone`: no login is kept.
  */
 type LoginHeld =
-  | { readonly kind: "held"; readonly until: number; readonly kept: boolean }
+  | {
+      readonly kind: "held";
+      readonly until: number;
+      readonly kept: boolean;
+      /** The box kept now, when it was asked for (LoginHold's `read`). */
+      readonly box?: string;
+    }
   | {
       readonly kind: "reseeded";
       readonly box: string;
