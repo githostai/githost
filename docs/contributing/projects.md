@@ -70,7 +70,9 @@ the page asks for them in rounds (`ProjectOwners.astro`):
   asked every time.
 - Without JavaScript, or when the rounds run out, **Check other owners** does it.
 
-GraphQL, REST and the agents' tools have no round to ask for.
+GraphQL, REST and the agents' tools have no round to ask for. They answer an item whose owner wasn't asked as GitHub's
+redacted one, the same as an item its reader may not see: `REDACTED` in GraphQL, no content in REST, and `redacted` from the
+tools. Nothing in the answer says which of the two it was.
 
 ## No copy of an issue's text
 

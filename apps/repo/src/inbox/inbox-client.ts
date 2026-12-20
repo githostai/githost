@@ -606,6 +606,16 @@ async function markInbox(
   ).json<Inbox.MarkAnswer>();
 }
 
+/** `POST /visit` (the owner): a look at Home, answering where "since" counts from. */
+async function visitInbox(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<Inbox.VisitAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/visit")
+  ).json<Inbox.VisitAnswer>();
+}
+
 /** `PUT /retired` (auth `retire`): the agent is retired. Idempotent. */
 async function retireInbox(
   access: Inbox.DomainAccess,
@@ -656,6 +666,7 @@ export {
   readyInbox as ready,
   waitForInboxDelivery as waitForDelivery,
   markInbox as mark,
+  visitInbox as visit,
   messageInbox as message,
   messageStateInbox as messageState,
   ackInboxDelivery as ack,
