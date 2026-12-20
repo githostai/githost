@@ -234,10 +234,12 @@ be reached:
   `<writer>.<n>`, counting up. It's written before the turn is reported, and rewritten once githost
   has counted it, or deleted when nothing is left. A long turn closes what it has used so far about once a
   minute, at its next request to the model, so a kill mid-turn loses no more than that.
-- **The next session on that computer sends what's there,** each session's turns oldest first, once it
-  has begun. What githost refuses for now (another agent's, or a session still going in another window) is
-  left for later. What it says it will never take (410: reported too long after its session ended, or 404 for a
-  session githost no longer keeps) is dropped, and the plugin's log says what was. A set nothing has written for a week is dropped.
+- **The next session on that computer sends what's there for the same agent on the same githost,**
+  each session's turns oldest first, once it has begun. Each set says whose it is once that's known, as
+  every agent and githost on the computer share the plugin's store; another's is left for its own next
+  session. What githost refuses for now (a session still going in another window) is left for later.
+  What it says it will never take of this agent's (410: reported too long after its session ended, or
+  404 for a session githost no longer keeps) is dropped, and the plugin's log says what was. A set nothing has written for a week is dropped.
 - **A session that ended before githost said which run it is** keeps its turns under the
   conversation. They're sent once that conversation's run is known on that computer, for that agent:
   when the conversation is resumed and its run begins.
