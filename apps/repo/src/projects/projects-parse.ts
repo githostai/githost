@@ -815,6 +815,32 @@ function parseCollaborators(b: Json): readonly Projects.CollaboratorSet[] {
   });
 }
 
+/**
+ * PUT /collaborators/teams: `{teams: [{teamId, role: "read" | "write" | "admin" | "none"}]}`, at
+ * most MAX_TEAM_COLLABORATORS, the front having named each from the organization's teams.
+ */
+function parseTeamCollaborators(
+  b: Json,
+): readonly Projects.TeamCollaboratorSet[] {
+  const list = b["teams"];
+  if (!Array.isArray(list) || list.length > Projects.MAX_TEAM_COLLABORATORS)
+    return contract(
+      `teams must be a list of at most ${String(Projects.MAX_TEAM_COLLABORATORS)}`,
+    );
+  return list.map((t: unknown): Projects.TeamCollaboratorSet => {
+    if (!isObject(t)) return contract("a team must be an object");
+    const role = t["role"];
+    if (
+      role !== "read" &&
+      role !== "write" &&
+      role !== "admin" &&
+      role !== "none"
+    )
+      return contract("a team's role is read, write, admin or none");
+    return { teamId: id(t["teamId"], "teamId"), role };
+  });
+}
+
 function parseViewPatch(b: Json): Projects.ViewPatch {
   const slice = b["sliceBy"];
   return {
@@ -1223,6 +1249,7 @@ export {
   parseBurnupQuery,
   parseGridQuery,
   parseCollaborators,
+  parseTeamCollaborators,
   parseBaseRole,
   parseRoadmapQuery,
   parseViewPageQuery,

@@ -59,6 +59,11 @@ interface StandingAnswer {
    * organization_projects ("none" without it); null for anyone else, and for an agent neither bounds.
    */
   readonly cap: "read" | "write" | "none" | null;
+  /**
+   * Of the teams asked about (the Project's own, ≤ MAX_TEAM_COLLABORATORS), those the caller is in,
+   * as a person: an agent is in none, and a person's Tenant has no teams.
+   */
+  readonly teams: readonly number[];
 }
 
 /** The most repositories one standing call asks about. */
@@ -133,6 +138,24 @@ interface CollaboratorSet {
 
 /** A Project's collaborators, at most. */
 const MAX_COLLABORATORS = 100;
+
+/** One of its organization's teams given a role on the Project (GitHub's Manage access, Teams). */
+interface TeamCollaborator {
+  readonly teamId: number;
+  readonly role: ProjectRole;
+}
+
+/** One team's change: a role given, or "none" taking it away. */
+interface TeamCollaboratorSet {
+  readonly teamId: number;
+  readonly role: ProjectRole | "none";
+}
+
+/**
+ * The most teams a Project gives a role: the standing call asks which of them the caller is in, so
+ * the check is exact however many teams the caller is in.
+ */
+const MAX_TEAM_COLLABORATORS = 100;
 
 /** GitHub's ProjectV2FieldType: the kinds of field a Project has. */
 type FieldType =
@@ -1357,6 +1380,8 @@ type FramedViews = Framed & { readonly views: readonly ViewVal[] };
 
 type FramedCollaborators = Framed & {
   readonly collaborators: readonly Collaborator[];
+  /** Its teams' roles (an organization's Project; [] for a person's). Names are the Tenant's. */
+  readonly teams: readonly TeamCollaborator[];
 };
 
 /** GET /access: who has a role here, and what the organization's members get (project.baseRole). */
@@ -2097,6 +2122,8 @@ export type {
   ProjectStanding,
   Collaborator,
   CollaboratorSet,
+  TeamCollaborator,
+  TeamCollaboratorSet,
   ProjectVal,
   ProjectView,
   ValueSet,
@@ -2158,6 +2185,7 @@ export {
   ROLE_RANK,
   REPO_RANK,
   MAX_COLLABORATORS,
+  MAX_TEAM_COLLABORATORS,
   MAX_STANDING_REPOS,
   MAX_OWNERS_ASKED,
   OWNER_ANSWER_MS,
