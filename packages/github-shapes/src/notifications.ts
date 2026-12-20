@@ -568,12 +568,15 @@ export const REASONS = {
     settle: "comment",
     told: false,
   },
-  // GitHub's subscription (a cross-reference, a thread one is subscribed to). For agents only, also an
-  // overlap or a guidance change (overlap-ops.ts tells agents with open work, never a person): it
-  // doesn't wake, and reaches a running agent's session at its next delivery (requirements §6).
+  // GitHub's subscription: what one hears only for watching the repository (its threads, its
+  // releases), and a cross-reference to one's issue. Below in_it, so one busy repository doesn't bury
+  // the threads one is in; a comment there makes it one of them. A thread one subscribed to by hand
+  // is `manual`. For agents only, also an overlap or a guidance change (overlap-ops.ts tells agents
+  // with open work, never a person): it doesn't wake, and reaches a running agent's session at its
+  // next delivery (requirements §6).
   subscribed: {
     github: true,
-    tier: "in_it",
+    tier: "machinery",
     addressed: false,
     settle: "comment",
     told: false,

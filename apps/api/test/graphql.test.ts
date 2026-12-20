@@ -970,7 +970,7 @@ describe("a Project's collaborators (GitHub's ProjectV2Actor)", () => {
     });
     const r = await gql(
       w,
-      `mutation{updateProjectV2Collaborators(input:{projectId:"${projectNodeId("ProjectV2", PROJECT.id)}",collaborators:[{userId:"${btoa("BOT_" + String(scout))}",role:WRITER}]}){collaborators(first:10){totalCount nodes{__typename ... on User{login id}}}}}`,
+      `mutation{updateProjectV2Collaborators(input:{projectId:"${projectNodeId("ProjectV2", PROJECT.id)}",collaborators:[{userId:"${btoa("BOT_" + String(scout))}",role:WRITER}]}){collaborators(first:10){totalCount nodes{__typename ... on User{login id databaseId}}}}}`,
     );
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
@@ -983,6 +983,8 @@ describe("a Project's collaborators (GitHub's ProjectV2Actor)", () => {
                 __typename: "User",
                 login: "mona/scout",
                 id: accountNodeId("Bot", scout),
+                // Made before agents' ids were kept under 2^31: past GraphQL's Int, so null.
+                databaseId: null,
               },
             ],
           },
