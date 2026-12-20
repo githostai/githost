@@ -1,4 +1,4 @@
-// A Project view's writes (the wiki's How-a-Projects-page-works): forms posting
+// A Project view's writes (docs/contributing/projects.md): forms posting
 // to the view's own route, one op each, then a redirect (303) back to the view with the outcome in
 // its address (lib/projects/moves.ts), so a reload never posts again and the view is drawn from a
 // fresh read.

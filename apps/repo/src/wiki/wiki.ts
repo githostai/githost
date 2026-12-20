@@ -1,4 +1,4 @@
-// The wiki aspect's types (program#395; githost's wiki, How-a-wiki-works). A repository's
+// The wiki aspect's types (program#395; docs/contributing/wikis.md). A repository's
 // wiki is a repository of its own, `<name>.wiki`, linked to it: its own id, packs, engine and refs,
 // with who may read and write it decided as for its parent (repo/can.ts). Its pages are Markdown
 // files on its default branch, each addressed by its name, as on GitHub: the file's name without `.md`,

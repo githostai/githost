@@ -12,8 +12,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as CiSql from "../ci/ci-sql.ts";
 import * as EventsWindow from "../events/events-window.ts";
-import * as Notify from "../notify/notify.ts";
-import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as SiteAdmins from "../notify/site-admins.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RetentionSql from "./retention-sql.ts";
 
@@ -105,7 +104,7 @@ async function warn(
   console.warn(
     `retention: r${String(repo.repoId)}'s database holds ${gb(bytes)} GB of the ${gb(CAP)} GB an object can; rows at most: ${largest}`,
   );
-  let who: Awaited<ReturnType<Repo.Ports["directory"]["siteAdmins"]>>;
+  let who: SiteAdmins.SiteAdmins;
   try {
     who = await context.ports.directory.siteAdmins(repo.ownerId);
   } catch (error) {
@@ -114,37 +113,22 @@ async function warn(
   }
   context.storage.transactionSync(() => {
     RetentionSql.setWarned(sql, level);
-    const name = `${who.owner ?? "r" + String(repo.repoId)}/${repo.name}`;
-    const outbox = ReplicationOps.inboxOutbox(context, repo, now);
-    for (const id of who.ids)
-      outbox.put(Notify.inboxDest(id), {
-        type: "inbox/delivery",
-        at: now,
-        delivery: {
-          event: `database-size:${String(repo.repoId)}:${String(level)}:${String(now)}`,
-          repo: null,
-          subject: {
-            type: "AccountNotice",
-            title: `${name}'s database holds ${gb(bytes)} GB. At ${gb(CAP)} GB nothing more can be written to the repository.`,
-            url:
-              who.owner === null
-                ? "/"
-                : "/" +
-                  encodeURIComponent(who.owner) +
-                  "/" +
-                  encodeURIComponent(repo.name),
-          },
-          reason: "account",
-          involved: null,
-          actor: null,
-          retiredMentionId: null,
-          watch: null,
-          state: null,
-          look: false,
-          admin: false,
-          at: now,
-        },
-      });
+    SiteAdmins.tell(
+      context,
+      who,
+      {
+        event: `database-size:${String(repo.repoId)}:${String(level)}:${String(now)}`,
+        title: `${SiteAdmins.nameFor(repo, who)}'s database holds ${gb(bytes)} GB. At ${gb(CAP)} GB nothing more can be written to the repository.`,
+        url:
+          who.owner === null
+            ? "/"
+            : "/" +
+              encodeURIComponent(who.owner) +
+              "/" +
+              encodeURIComponent(repo.name),
+      },
+      now,
+    );
   });
 }
 
