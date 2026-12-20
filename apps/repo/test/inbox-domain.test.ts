@@ -8360,6 +8360,46 @@ describe("what each of the Inbox's uses costs", () => {
     },
   ];
 
+  it("delivers at the same cost however many events it saw over a week ago, and forgets them a few at a time", async () => {
+    const cost = async (old: number) => {
+      const name = await fresh("stranger");
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        state.storage.sql.exec(
+          "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+            "INSERT INTO seen (event, at) SELECT 'old' || n, 1 FROM i",
+          old,
+        );
+      });
+      const rows = await rowsOf(stubOf(name), () =>
+        deliver(name, delivery(7, { event: "new-one" })),
+      );
+      const left = await runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM seen WHERE event LIKE 'old%'",
+            )
+            .one().n,
+      );
+      return { rows, left };
+    };
+    const few = await cost(100);
+    const many = await cost(2_000);
+    expect(many.rows).toEqual(few.rows);
+    expect(few.left).toBe(98);
+    // An old event delivered again counts as new: it was seen more than a week ago.
+    const name = await fresh("stranger");
+    await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO seen (event, at) VALUES ('again', 1), ('a', 1), ('b', 1)",
+      );
+    });
+    await deliver(name, delivery(8, { event: "again" }));
+    await settle(name);
+    expect((await threadsOf(name, "stranger")).threads.length).toBe(1);
+  });
+
   it("costs each use as much on a full Inbox as on a nearly empty one, within what it declares", async () => {
     fake.pushOutcome = { kind: "sent" };
     const measured: Record<string, { few: Rows; many: Rows }> = {};

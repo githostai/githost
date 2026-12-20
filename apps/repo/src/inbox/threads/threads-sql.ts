@@ -131,25 +131,40 @@ const keep = (t: Inbox.Thread | undefined): t is Inbox.Thread =>
 
 // ---- seen ----
 
-function seenHas(sql: SqlStorage, event: string): boolean {
+/** Whether the event came in the last week; one older, not yet forgotten, counts as new. */
+function seenHas(sql: SqlStorage, event: string, now: number): boolean {
   return (
     sql
-      .exec<{ event: string }>("SELECT event FROM seen WHERE event = ?", event)
+      .exec<{ event: string }>(
+        "SELECT event FROM seen WHERE event = ? AND at >= ?",
+        event,
+        now - SEEN_MS,
+      )
       .toArray().length > 0
   );
 }
 
-/** Remember the event, and forget those older than a week. */
+/**
+ * How many events older than a week each one remembered forgets: more than one, so what's past a week
+ * goes faster than new ones come, and few, so a delivery after a quiet spell costs what any does.
+ */
+const SEEN_FORGOTTEN_EACH = 2;
+
+/** Remember the event, and forget the oldest of those older than a week, a few at a time. */
 function seenAdd(sql: SqlStorage, event: string, now: number): void {
   sql
     .exec(
-      "INSERT INTO seen (event, at) VALUES (?, ?) ON CONFLICT (event) DO NOTHING RETURNING event",
+      "INSERT INTO seen (event, at) VALUES (?, ?) ON CONFLICT (event) DO UPDATE SET at = excluded.at WHERE seen.at < excluded.at RETURNING event",
       event,
       now,
     )
     .toArray();
   sql
-    .exec("DELETE FROM seen WHERE at < ? RETURNING event", now - SEEN_MS)
+    .exec(
+      "DELETE FROM seen WHERE event IN (SELECT event FROM seen INDEXED BY seen_at WHERE at < ? LIMIT ?) RETURNING event",
+      now - SEEN_MS,
+      SEEN_FORGOTTEN_EACH,
+    )
     .toArray();
 }
 
