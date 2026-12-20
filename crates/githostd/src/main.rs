@@ -47,8 +47,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn on_signal(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
+}
+
+/// Stop as on SIGINT or SIGTERM: Ctrl-C, Ctrl-Break, the console closing, or the person signing out.
+#[cfg(unix)]
+fn on_stop() {
+    // SAFETY: the handler only stores to an atomic.
+    unsafe {
+        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
+    }
+}
+
+#[cfg(windows)]
+fn on_stop() {
+    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+    unsafe extern "system" fn handler(_: u32) -> windows_sys::core::BOOL {
+        STOP.store(true, Ordering::Relaxed);
+        // Handled: the system doesn't end the process at once, and the runner stops in its own time
+        // (closing a console or signing out allows it a few seconds).
+        1
+    }
+    // SAFETY: a handler that only stores to an atomic, for the process's life.
+    unsafe { SetConsoleCtrlHandler(Some(handler), 1) };
 }
 
 /// The image's browsers (browsers/browsers.ts, where the image has it at GITHOSTD_BROWSERS), started
@@ -384,10 +408,7 @@ fn run(home: PathBuf, in_container: bool) {
     };
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
-    unsafe {
-        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
-    }
+    on_stop();
     let r2 = r.clone();
     std::thread::spawn(move || {
         while !STOP.load(Ordering::Relaxed) {
@@ -409,15 +430,27 @@ fn run(home: PathBuf, in_container: bool) {
 /// process: a service that started this one, or the terminal it runs at, goes on with that one, and
 /// it adopts the sessions this one left running. If it can't be run, this ends as having failed, so
 /// a service starts it again.
+///
+/// Windows can't run another program as the same process, so there this one starts it, with the same
+/// console, and waits for it, ending as it ends. The Scheduled Task, or the terminal, sees one program
+/// running throughout. A stop reaches both (the console's Ctrl-C goes to every process on it).
 fn switch(exe: &std::path::Path) -> ! {
-    use std::os::unix::process::CommandExt;
     println!(
         "githost-runner: another version is installed at {}; going on with it",
         exe.display()
     );
-    let e = std::process::Command::new(exe)
-        .args(std::env::args_os().skip(1))
-        .exec();
+    let mut c = std::process::Command::new(exe);
+    c.args(std::env::args_os().skip(1));
+    #[cfg(unix)]
+    let e = {
+        use std::os::unix::process::CommandExt;
+        c.exec()
+    };
+    #[cfg(windows)]
+    let e = match c.status() {
+        Ok(s) => std::process::exit(s.code().unwrap_or(1)),
+        Err(e) => e,
+    };
     die(format!("running {}: {e}", exe.display()))
 }
 

@@ -78,6 +78,11 @@ pub fn vars(
     set("TMPPREFIX", format!("{tmp}/zsh"));
     set("CLAUDE_CODE_TMPDIR", tmp.clone());
     set("XDG_RUNTIME_DIR", tmp.clone());
+    // Windows' own programs take their temporary folder from these.
+    if cfg!(windows) {
+        set("TEMP", tmp.clone());
+        set("TMP", tmp.clone());
+    }
     // Sourced before every Bash command: an empty file of githostd's, which the sandbox can't
     // write. Another session's would run its commands in this one.
     let envf = p.files.join("env.sh");

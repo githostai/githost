@@ -81,13 +81,7 @@ pub struct Row {
 impl Row {
     /// The process is alive: the session is running, not asleep.
     pub fn alive(&self) -> bool {
-        match self.pid {
-            Some(p) if p > 0 => unsafe {
-                libc::kill(p as libc::pid_t, 0) == 0
-                    || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-            },
-            _ => false,
-        }
+        self.pid.is_some_and(crate::sys::alive)
     }
 
     /// A conversation somebody has open in a terminal of their own, which has the session's id too. It's
@@ -709,14 +703,13 @@ impl Claude {
             Duration::from_secs(30),
             true,
         );
-        let pid = pid as libc::pid_t;
         for _ in 0..50 {
-            if unsafe { libc::kill(pid, 0) } != 0 {
+            if !crate::sys::alive(pid) {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        unsafe { libc::kill(pid, libc::SIGKILL) };
+        crate::sys::kill(pid);
         Ok(())
     }
 

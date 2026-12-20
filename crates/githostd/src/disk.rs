@@ -1,40 +1,81 @@
 //! Disk: how much is free, how much each agent's folder holds, and removing a folder whose work is
 //! kept (handover §9: 23 idle agents held 62 GB until the lead retired them).
 
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 /// Bytes free to this user on the filesystem holding `path`.
+#[cfg(unix)]
+// The statvfs fields' types differ between targets.
+#[allow(clippy::unnecessary_cast)]
 pub fn free(path: &Path) -> u64 {
-    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap_or_default();
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
-        return u64::MAX;
-    }
-    (s.f_bavail as u64).saturating_mul(s.f_frsize as u64)
+    statvfs(path).map_or(u64::MAX, |s| {
+        (s.f_bavail as u64).saturating_mul(s.f_frsize as u64)
+    })
 }
 
 /// Bytes the filesystem holding `path` has in all, or 0 when it can't be read.
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)]
 pub fn total(path: &Path) -> u64 {
-    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap_or_default();
+    statvfs(path).map_or(0, |s| (s.f_blocks as u64).saturating_mul(s.f_frsize as u64))
+}
+
+#[cfg(unix)]
+fn statvfs(path: &Path) -> Option<libc::statvfs> {
+    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
-        return 0;
-    }
-    (s.f_blocks as u64).saturating_mul(s.f_frsize as u64)
+    // SAFETY: a valid C string and a zeroed statvfs to fill.
+    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0).then_some(s)
+}
+
+/// Bytes free to this user on the volume holding `path`.
+#[cfg(windows)]
+pub fn free(path: &Path) -> u64 {
+    space(path).map_or(u64::MAX, |(free, _)| free)
+}
+
+/// Bytes the volume holding `path` has in all, or 0 when it can't be read.
+#[cfg(windows)]
+pub fn total(path: &Path) -> u64 {
+    space(path).map_or(0, |(_, total)| total)
+}
+
+/// (free to this user, in all) on the volume holding `path`.
+#[cfg(windows)]
+fn space(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let (mut free, mut total) = (0u64, 0u64);
+    // SAFETY: a NUL-terminated wide path and two places to fill; the third is optional.
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
+    (ok != 0).then_some((free, total))
 }
 
 /// Bytes a folder holds on disk (allocated blocks, symlinks not followed, each inode once).
 pub fn size(path: &Path) -> u64 {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::<(u64, u64)>::new();
     let mut total = 0u64;
     let mut stack = vec![path.to_path_buf()];
     while let Some(p) = stack.pop() {
         let Ok(md) = std::fs::symlink_metadata(&p) else {
             continue;
         };
-        if seen.insert((md.dev(), md.ino())) {
-            total += md.blocks() * 512;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if seen.insert((md.dev(), md.ino())) {
+                total += md.blocks() * 512;
+            }
+        }
+        // Windows has no inode to count a hard link once by; a file counts by its length.
+        #[cfg(windows)]
+        {
+            let _ = &mut seen;
+            if md.is_file() {
+                total += md.len();
+            }
         }
         if md.is_dir()
             && let Ok(rd) = std::fs::read_dir(&p)
@@ -58,16 +99,21 @@ pub fn remove(root: &Path, folder: &Path) -> Result<u64, String> {
     }
     let bytes = size(&f);
     // A sandboxed agent can leave read-only directories behind; make them writable to remove them.
-    let mut stack = vec![f.clone()];
-    while let Some(p) = stack.pop() {
-        if let Ok(md) = std::fs::symlink_metadata(&p)
-            && md.is_dir()
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ =
-                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(md.mode() | 0o700));
-            if let Ok(rd) = std::fs::read_dir(&p) {
-                stack.extend(rd.flatten().map(|e| e.path()));
+    #[cfg(unix)]
+    {
+        let mut stack = vec![f.clone()];
+        while let Some(p) = stack.pop() {
+            if let Ok(md) = std::fs::symlink_metadata(&p)
+                && md.is_dir()
+            {
+                use std::os::unix::fs::{MetadataExt, PermissionsExt};
+                let _ = std::fs::set_permissions(
+                    &p,
+                    std::fs::Permissions::from_mode(md.mode() | 0o700),
+                );
+                if let Ok(rd) = std::fs::read_dir(&p) {
+                    stack.extend(rd.flatten().map(|e| e.path()));
+                }
             }
         }
     }
@@ -85,25 +131,30 @@ pub fn remove(root: &Path, folder: &Path) -> Result<u64, String> {
 }
 
 /// A directory or file opened for what's done next relative to it, closed when dropped.
+#[cfg(unix)]
 struct Fd(libc::c_int);
 
+#[cfg(unix)]
 impl Drop for Fd {
     fn drop(&mut self) {
         unsafe { libc::close(self.0) };
     }
 }
 
+#[cfg(unix)]
 fn c_name(name: &std::ffi::OsStr) -> Result<std::ffi::CString, String> {
     std::ffi::CString::new(name.as_encoded_bytes())
         .map_err(|_| format!("{} has a NUL in it", name.display()))
 }
 
+#[cfg(unix)]
 fn os_err(what: &str) -> String {
     format!("{what}: {}", std::io::Error::last_os_error())
 }
 
 /// `name` in `dir`, opened as a directory without following a link (`O_NOFOLLOW`): a link there
 /// fails with `ELOOP`, so nothing is reached through one.
+#[cfg(unix)]
 fn open_dir_at(dir: libc::c_int, name: &std::ffi::CStr) -> std::io::Result<Fd> {
     let fd = unsafe {
         libc::openat(
@@ -120,6 +171,7 @@ fn open_dir_at(dir: libc::c_int, name: &std::ffi::CStr) -> std::io::Result<Fd> {
 }
 
 /// `name` in `dir` as it is, a link as a link (`AT_SYMLINK_NOFOLLOW`). None: it isn't there.
+#[cfg(unix)]
 fn stat_at(dir: libc::c_int, name: &std::ffi::CStr) -> Result<Option<libc::stat>, String> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0 {
@@ -133,6 +185,7 @@ fn stat_at(dir: libc::c_int, name: &std::ffi::CStr) -> Result<Option<libc::stat>
     }
 }
 
+#[cfg(unix)]
 fn is_dir(st: &libc::stat) -> bool {
     st.st_mode & libc::S_IFMT == libc::S_IFDIR
 }
@@ -140,6 +193,7 @@ fn is_dir(st: &libc::stat) -> bool {
 /// Remove `name` from `dir`, and all under it if it's a directory, every step relative to an open
 /// directory and none through a link: a link is removed as a link. What it held on disk (each
 /// inode once) is added to `bytes`.
+#[cfg(unix)]
 fn remove_at(
     dir: libc::c_int,
     name: &std::ffi::CStr,
@@ -181,6 +235,7 @@ fn remove_at(
 }
 
 /// The names in an open directory, but `.` and `..`.
+#[cfg(unix)]
 fn entries(d: &Fd) -> Result<Vec<std::ffi::CString>, String> {
     // fdopendir takes the fd it's given: a copy, so `d` still closes its own.
     let fd = unsafe { libc::fcntl(d.0, libc::F_DUPFD_CLOEXEC, 0) };
@@ -213,6 +268,7 @@ fn entries(d: &Fd) -> Result<Vec<std::ffi::CString>, String> {
 /// `O_NOFOLLOW`, so a link anywhere on the way is refused, and one swapped in while this runs is
 /// refused too (nothing is looked up again by path). The last part, if it's a link, is removed as
 /// a link. None: it isn't there. Some: the bytes it held.
+#[cfg(unix)]
 pub fn remove_beneath(folder: &Path, parts: &[&std::ffi::OsStr]) -> Result<Option<u64>, String> {
     let (last, way) = parts
         .split_last()
@@ -263,6 +319,63 @@ pub fn remove_beneath(folder: &Path, parts: &[&std::ffi::OsStr]) -> Result<Optio
     Ok(Some(bytes))
 }
 
+/// Remove `parts` (plain names, at least one) from inside `folder`, and what it holds, never through a
+/// link: each folder on the way must be a real folder, not a link or a junction, and std's
+/// `remove_dir_all` removes the last without following any inside it. None: it isn't there. Some: the
+/// bytes it held. (Unlike Unix's, a link swapped in between the look and the removal isn't caught:
+/// where this runs, on Windows, nothing keeps an agent from the person's files in the first place.)
+#[cfg(windows)]
+pub fn remove_beneath(folder: &Path, parts: &[&std::ffi::OsStr]) -> Result<Option<u64>, String> {
+    let (last, way) = parts
+        .split_last()
+        .ok_or("nothing named to remove inside the folder")?;
+    for p in parts {
+        let b = p.as_encoded_bytes();
+        if b.is_empty()
+            || b == b"."
+            || b == b".."
+            || b.contains(&b'/')
+            || b.contains(&b'\\')
+            || b.contains(&b':')
+        {
+            return Err(format!("{} isn't a plain name", p.display()));
+        }
+    }
+    let mut at = folder.to_path_buf();
+    for p in way.iter().chain([last]) {
+        if at != folder {
+            match std::fs::symlink_metadata(&at) {
+                Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}
+                Ok(_) => {
+                    return Err(format!(
+                        "{} is a link or a file, and nothing is removed through one",
+                        at.display()
+                    ));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(format!("{}: {e}", at.display())),
+            }
+        }
+        at.push(p);
+    }
+    let m = match std::fs::symlink_metadata(&at) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", at.display())),
+    };
+    if m.is_dir() && !m.file_type().is_symlink() {
+        let bytes = size(&at);
+        std::fs::remove_dir_all(&at).map_err(|e| format!("removing {}: {e}", at.display()))?;
+        Ok(Some(bytes))
+    } else {
+        let bytes = m.len();
+        std::fs::remove_file(&at)
+            .or_else(|_| std::fs::remove_dir(&at))
+            .map_err(|e| format!("removing {}: {e}", at.display()))?;
+        Ok(Some(bytes))
+    }
+}
+
 pub fn gib(b: u64) -> String {
     format!("{:.1} GiB", b as f64 / (1u64 << 30) as f64)
 }
@@ -279,6 +392,7 @@ pub fn human(b: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     #[test]
     fn removing_beneath_a_folder_goes_through_no_link() {
         use std::ffi::OsStr;

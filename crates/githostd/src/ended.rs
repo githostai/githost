@@ -1082,19 +1082,33 @@ fn snapshot(
                 skipped_cap += 1;
                 return Ok(());
             }
-            use std::os::unix::fs::PermissionsExt;
-            let mode = if md.permissions().mode() & 0o111 != 0 {
-                0o100755
-            } else {
-                0o100644
+            // Windows keeps no executable bit: every file there is a plain one.
+            #[cfg(unix)]
+            let mode = {
+                use std::os::unix::fs::PermissionsExt;
+                if md.permissions().mode() & 0o111 != 0 {
+                    0o100755
+                } else {
+                    0o100644
+                }
             };
+            #[cfg(windows)]
+            let mode = 0o100644;
             // Not through a link put there since it was looked at.
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(&path)
-                .map_err(e)?;
+            let mut o = std::fs::OpenOptions::new();
+            o.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                o.custom_flags(libc::O_NOFOLLOW);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+                o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+            }
+            let mut f = o.open(&path).map_err(e)?;
             let mut data = Vec::new();
             f.read_to_end(&mut data).map_err(e)?;
             (mode, data)

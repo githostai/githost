@@ -306,6 +306,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if h.path == "/health" {
         return w.write_all(&plain(200, "ok"));
     }
+    // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
+    #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/tunnel") {
         return tunnel(door, &h, r, w);
     }
@@ -348,6 +350,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 .unwrap_or(3600);
             w.write_all(&json_answer(&lately(&folder, within)))
         }
+        #[cfg(unix)]
         ("GET", "/shell") => {
             let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
             let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
@@ -989,6 +992,7 @@ pub fn frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
 
 /// `GET /tunnel`: the WebSocket gh's Dev Tunnels relay client reaches the machine through, served
 /// as its SSH server (tunnel.rs).
+#[cfg(unix)]
 fn tunnel(
     door: &Arc<Door>,
     h: &Head,
@@ -1026,11 +1030,13 @@ fn tunnel(
 }
 
 /// A shell on a pty: its process (a group of its own) and the pty's controlling side.
+#[cfg(unix)]
 pub struct Pty {
     pub pid: libc::pid_t,
     pub master: std::fs::File,
 }
 
+#[cfg(unix)]
 impl Pty {
     /// `program -l` on a new pty, in `cwd`, with exactly `env`.
     pub fn spawn(
@@ -1153,6 +1159,7 @@ impl Pty {
 }
 
 /// The login shell to run.
+#[cfg(unix)]
 fn login_shell(env: &[(String, String)]) -> String {
     env.iter()
         .find(|(k, _)| k == "SHELL")
@@ -1161,6 +1168,7 @@ fn login_shell(env: &[(String, String)]) -> String {
         .unwrap_or_else(|| "/bin/bash".into())
 }
 
+#[cfg(unix)]
 fn shell(
     door: &Arc<Door>,
     h: &Head,
@@ -1266,7 +1274,7 @@ fn shell(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -1369,6 +1377,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
     #[test]
     fn paths_stay_in_the_agents_folder() {
         let d = tmp("paths");

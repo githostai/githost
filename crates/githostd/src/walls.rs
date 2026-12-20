@@ -192,7 +192,7 @@ impl Walls {
     fn refuse_path(&self, p: &str, cwd: &Path, writes: bool) -> Option<&'static str> {
         let p = p.strip_prefix("file://").unwrap_or(p);
         let p = match p.strip_prefix("~/") {
-            Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+            Some(rest) => crate::util::person_home().join(rest),
             None => PathBuf::from(p),
         };
         let Some(at) = resolve(cwd, &p) else {
@@ -344,7 +344,11 @@ pub fn shared_tmp() -> Vec<String> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
+    #[cfg(not(unix))]
+    let uid = 0;
     vec!["/tmp/claude".to_string(), format!("/tmp/claude-{uid}")]
 }
 
@@ -619,9 +623,19 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
 }
 
 /// On a Mac the sandbox is the system's own, always there.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
     Ok(())
+}
+
+/// Claude Code has no sandbox on Windows: asked for one, it runs every command without it, and says
+/// nothing (tried with 2.1.348, githost#542).
+#[cfg(windows)]
+pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+    Err(NoSandbox::Fails(
+        "Claude Code has no sandbox on Windows, so an agent's commands can reach everything you can"
+            .into(),
+    ))
 }
 
 /// `githostd guard --rules <file>`: the call Claude Code is about to make, on stdin. 0 lets it
@@ -685,9 +699,10 @@ fn resolve(cwd: &Path, p: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `p` is `base` or in it. A Mac's disk takes `A` and `a` for one name, so there they are one.
+/// `p` is `base` or in it. A Mac's and Windows' disks take `A` and `a` for one name, so there they
+/// are one.
 fn under(p: &Path, base: &Path) -> bool {
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", windows)) {
         let low = |x: &Path| PathBuf::from(x.to_string_lossy().to_lowercase());
         low(p).starts_with(low(base))
     } else {
@@ -753,6 +768,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_can_write_its_folders_and_claude_codes_temporary_one() {
         let top = std::env::temp_dir().join(format!("githostd-writes-{}", crate::util::uuid()));
@@ -874,6 +890,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_tool_reads_nothing_of_githostds_or_another_agents() {
         let c = computer("others");

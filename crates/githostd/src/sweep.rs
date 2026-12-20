@@ -23,6 +23,11 @@ pub struct Swept {
     pub how: &'static str,
 }
 
+// Nothing lists them on Windows yet (`processes`).
+#[cfg_attr(
+    windows,
+    expect(dead_code, reason = "no process is listed on Windows yet")
+)]
 struct Proc {
     pid: i32,
     cwd: Option<String>,
@@ -76,7 +81,9 @@ pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<S
         });
     }
     for s in &mut found {
-        if unsafe { libc::kill(s.pid, libc::SIGTERM) } != 0 {
+        if alive(s.pid) {
+            crate::sys::terminate(i64::from(s.pid));
+        } else {
             s.how = "gone";
         }
     }
@@ -86,13 +93,19 @@ pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<S
     }
     for s in &mut found {
         if s.how == "term" && alive(s.pid) {
-            unsafe { libc::kill(s.pid, libc::SIGKILL) };
+            crate::sys::kill(i64::from(s.pid));
             s.how = "kill";
         }
     }
     found
 }
 
+#[cfg(windows)]
+fn alive(pid: i32) -> bool {
+    crate::sys::alive(i64::from(pid))
+}
+
+#[cfg(unix)]
 fn alive(pid: i32) -> bool {
     // A zombie we're the parent of counts as gone; reap it if it's ours.
     unsafe {
@@ -228,6 +241,14 @@ fn procargs(pid: i32) -> (Vec<String>, Vec<String>) {
     (args, env)
 }
 
+/// On Windows, nothing yet: another process's folder, arguments and environment are in its own
+/// memory, not anywhere the system lists them. What a session started is ended with it by Claude
+/// Code's own `claude stop` where it can be (githost#542 says what the walk on Windows found).
+#[cfg(windows)]
+fn processes() -> Vec<Proc> {
+    Vec::new()
+}
+
 #[cfg(target_os = "linux")]
 fn processes() -> Vec<Proc> {
     use std::os::unix::fs::MetadataExt;
@@ -281,6 +302,7 @@ mod tests {
         d.canonicalize().unwrap()
     }
 
+    #[cfg(unix)]
     #[test]
     fn stops_what_works_in_the_folder_and_leaves_the_rest() {
         let f = folder("a");

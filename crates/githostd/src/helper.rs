@@ -8,6 +8,7 @@
 //! accepts.
 
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::time::Duration;
@@ -49,6 +50,18 @@ pub fn serve(
         });
         return Ok(bound);
     }
+    serve_unix(addr, lookup)
+}
+
+#[cfg(windows)]
+fn serve_unix(addr: &str, _: std::sync::Arc<Lookup>) -> std::io::Result<String> {
+    Err(std::io::Error::other(format!(
+        "{addr}: on Windows the helpers' address is a loopback port (`tcp:127.0.0.1:<port>`)"
+    )))
+}
+
+#[cfg(unix)]
+fn serve_unix(addr: &str, lookup: std::sync::Arc<Lookup>) -> std::io::Result<String> {
     let socket = Path::new(addr);
     if socket.as_os_str().len() > 100 {
         return Err(std::io::Error::other(format!(
@@ -77,6 +90,7 @@ pub fn serve(
     Ok(addr.to_string())
 }
 
+#[cfg(unix)]
 fn same_user(s: &UnixStream) -> bool {
     let fd = std::os::fd::AsRawFd::as_raw_fd(s);
     #[cfg(target_os = "macos")]
@@ -133,13 +147,20 @@ pub fn ask(addr: &str, nonce: &str, asker: Asker) -> Result<(String, String), St
             .read_line(&mut line)
             .map_err(|e| e.to_string())?;
     } else {
-        let s = UnixStream::connect(addr)
-            .map_err(|e| format!("githost-runner isn't answering at {addr}: {e}"))?;
-        s.set_read_timeout(t).ok();
-        (&s).write_all(req.as_bytes()).map_err(|e| e.to_string())?;
-        BufReader::new(&s)
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        return Err(format!(
+            "githost-runner's address isn't a loopback port: {addr}"
+        ));
+        #[cfg(unix)]
+        {
+            let s = UnixStream::connect(addr)
+                .map_err(|e| format!("githost-runner isn't answering at {addr}: {e}"))?;
+            s.set_read_timeout(t).ok();
+            (&s).write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+            BufReader::new(&s)
+                .read_line(&mut line)
+                .map_err(|e| e.to_string())?;
+        }
     }
     let v: serde_json::Value = serde_json::from_str(line.trim()).map_err(|e| e.to_string())?;
     match (v["login"].as_str(), v["token"].as_str()) {

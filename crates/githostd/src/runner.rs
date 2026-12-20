@@ -902,7 +902,7 @@ fn quote(s: &str) -> String {
 /// checked so a login can't name a path outside the root.
 /// The person's home, where Claude Code keeps its sign-in.
 fn person_home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+    crate::util::person_home()
 }
 
 /// The lease on the owner's Claude login this container holds (claude_login.rs).
@@ -1012,6 +1012,35 @@ fn adopt_login(home: &Path, person: &Path) -> Login {
     }
 }
 
+/// What Windows' own programs need of the environment to start at all (`SystemRoot`: networking and
+/// cryptography; `PATHEXT` and `ComSpec`: finding and running commands), where the person's things are
+/// (`USERPROFILE`, `APPDATA`, `LOCALAPPDATA`), and where Claude Code finds Git Bash, if the person said.
+pub const WINDOWS_ENV: &[&str] = &[
+    "SystemRoot",
+    "windir",
+    "SystemDrive",
+    "ComSpec",
+    "PATHEXT",
+    "OS",
+    "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS",
+    "USERPROFILE",
+    "USERNAME",
+    "USERDOMAIN",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "CommonProgramFiles",
+    "TEMP",
+    "TMP",
+    "CLAUDE_CODE_GIT_BASH_PATH",
+];
+
 /// What a session's `claude` has of the environment the runner was started in, with what `pass_env`
 /// names. The machine door's key is githostd's alone, whatever that names.
 pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
@@ -1026,7 +1055,9 @@ pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
         "TMPDIR",
         "CLAUDE_CONFIG_DIR",
     ];
+    let windows: &[&str] = if cfg!(windows) { WINDOWS_ENV } else { &[] };
     keys.into_iter()
+        .chain(windows.iter().copied())
         .chain(pass_env.iter().map(String::as_str))
         .filter(|k| *k != crate::machine_door::KEY_ENV)
         .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
@@ -1279,9 +1310,7 @@ fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude")
-        })
+        .unwrap_or_else(|| crate::util::person_home().join(".claude"))
 }
 
 /// The agents' folders, from githostd's state as it was saved. None where it can't be read.
@@ -1458,10 +1487,9 @@ const SHM: &str = "/dev/shm";
 fn shm_root(home: &Path) -> PathBuf {
     // FNV-1a over the path's bytes: stable across Rust releases, so an upgraded githostd still
     // finds (and removes) the folders it made before.
-    use std::os::unix::ffi::OsStrExt;
     let h = home
         .as_os_str()
-        .as_bytes()
+        .as_encoded_bytes()
         .iter()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
             (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
@@ -1473,6 +1501,13 @@ fn shm_root(home: &Path) -> PathBuf {
 /// only if it's a real folder (never a link), ours, and 0700, since /dev/shm is anyone's to write
 /// and `root`'s name can be guessed (#138). `name` is made new: anything there is
 /// removed first. None when any of that doesn't hold; the caller falls back to its own folder.
+#[cfg(windows)]
+fn private_dir_in(_: &Path, _: &str) -> Option<PathBuf> {
+    // Only for /dev/shm, which Windows hasn't got (`on_tmpfs`).
+    None
+}
+
+#[cfg(unix)]
 fn private_dir_in(root: &Path, name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match std::fs::DirBuilder::new().mode(0o700).create(root) {
@@ -2133,7 +2168,9 @@ impl Runner {
             return;
         };
         // What an earlier githostd's tunnels left (tunnel_sshd.rs): their sshds died with it.
+        #[cfg(unix)]
         crate::tunnel_sshd::sweep();
+        #[cfg(unix)]
         if !crate::tunnel_sshd::root().1 {
             let w =
                 "no tmpfs at /dev/shm: `gh codespace ssh` sessions here get no codespace secrets"
@@ -5332,8 +5369,8 @@ impl Runner {
                     Err(e) => e.clone(),
                 });
             }
-            if let Some(pid) = row.pid.filter(|p| *p > 1) {
-                unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            if let Some(pid) = row.pid {
+                crate::sys::kill(pid);
             }
             std::thread::sleep(Duration::from_millis(200));
         }
@@ -7712,6 +7749,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_secrets_folder_is_made_only_in_a_root_that_is_ours() {
         use std::os::unix::fs::PermissionsExt;
@@ -7746,6 +7784,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[cfg(unix)]
     #[test]
     fn secrets_go_to_processes_never_to_settings_and_sign_in_ones_only_to_the_env_file() {
         let d = std::env::temp_dir().join(format!("githostd-secrets-{}", std::process::id()));

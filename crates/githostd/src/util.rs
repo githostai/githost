@@ -278,43 +278,48 @@ pub fn run_as(exe: PathBuf, name: &OsStr, cwd: &Path, path: &OsStr) -> PathBuf {
         .unwrap_or(exe)
 }
 
+/// The person's home folder: `$HOME` on a Mac and Linux, their profile (`%USERPROFILE%`) on Windows.
+/// Empty when there's none, as an unset `HOME` was.
+pub fn person_home() -> PathBuf {
+    std::env::home_dir().unwrap_or_default()
+}
+
 /// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
 /// The system lets go of it when the process ends, however it ends, so a crash leaves nothing held.
 pub struct HomeLock(#[allow(dead_code)] std::fs::File);
 
 /// Take the home's lock, or `Ok(None)` when another process holds it (a `githostd run` there).
 pub fn lock_home(home: &Path) -> std::io::Result<Option<HomeLock>> {
-    use std::os::fd::AsRawFd;
     std::fs::create_dir_all(home)?;
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(home.join("githostd.lock"))?;
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(Some(HomeLock(f)));
-    }
-    let e = std::io::Error::last_os_error();
-    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-        Ok(None)
-    } else {
-        Err(e)
+    // flock on a Mac and Linux, LockFileEx on Windows.
+    match f.try_lock() {
+        Ok(()) => Ok(Some(HomeLock(f))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
 }
 
 /// Write a file readable only by this user, atomically.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     // A new file, never one already there or a link's target: private from its first byte.
     let _ = std::fs::remove_file(&tmp);
     {
-        let mut f = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&tmp)?;
+        let mut o = std::fs::OpenOptions::new();
+        o.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        // On Windows a new file takes its folder's permissions: in the person's own profile, theirs,
+        // the system's and administrators', and nobody else's. create_new never follows a link.
+        let mut f = o.open(&tmp)?;
         f.write_all(data)?;
     }
     std::fs::rename(&tmp, path)
@@ -406,6 +411,7 @@ mod tests {
         assert!(a_version(super::version()).is_some());
     }
 
+    #[cfg(unix)]
     #[test]
     fn it_names_itself_by_the_path_it_was_run_as_when_that_leads_to_it() {
         use super::run_as;

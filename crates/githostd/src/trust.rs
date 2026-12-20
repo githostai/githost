@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 pub fn state_file() -> PathBuf {
     match std::env::var_os("CLAUDE_CONFIG_DIR") {
         Some(d) if !d.is_empty() => PathBuf::from(d).join(".claude.json"),
-        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude.json"),
+        _ => crate::util::person_home().join(".claude.json"),
     }
 }
 
@@ -173,16 +173,15 @@ fn merge_with(
         }
         let mut out = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
         out.push(b'\n');
-        let mode = {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(file)
-                .map(|m| m.permissions().mode() & 0o777)
-                .unwrap_or(0o600)
-        };
         let tmp = file.with_extension(format!("githostd{}", std::process::id()));
         std::fs::write(&tmp, &out).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        // The file's own mode, kept. (On Windows the new file has its folder's permissions, as it did.)
+        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(file)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0o600);
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode));
         }
         before_rename();
@@ -303,6 +302,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
     #[test]
     fn forget_takes_the_agents_folders_out_and_nothing_else() {
         let d = std::env::temp_dir().join(format!("githostd-forget-{}", std::process::id()));

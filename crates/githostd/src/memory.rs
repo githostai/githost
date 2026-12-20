@@ -24,12 +24,12 @@
 //! fresh over a memory that couldn't be read would replace it at the next save.
 
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+use os::{FileExt, MetadataExt, set_mode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -490,7 +490,7 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
     for (p, e) in entries.iter() {
         if let Entry::Dir { .. } = e {
             fs::create_dir_all(p).map_err(|e| at(p, e))?;
-            fs::set_permissions(p, fs::Permissions::from_mode(0o700)).map_err(|e| at(p, e))?;
+            set_mode(p, 0o700).map_err(|e| at(p, e))?;
         }
     }
     let mut stats = Restored::default();
@@ -501,7 +501,7 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
             Entry::Dir { .. } => {}
             Entry::Link { to } => {
                 let _ = fs::remove_file(p);
-                std::os::unix::fs::symlink(to, p).map_err(|e| at(p, e))?;
+                os::symlink(to, p).map_err(|e| at(p, e))?;
             }
             Entry::File { parts, .. } => {
                 stats.files += 1;
@@ -571,8 +571,7 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
         match &mut **e {
             Entry::Link { .. } => {}
             Entry::Dir { mode } => {
-                fs::set_permissions(&*p, fs::Permissions::from_mode(*mode))
-                    .map_err(|e| at(p, e))?;
+                set_mode(&*p, *mode).map_err(|e| at(p, e))?;
             }
             Entry::File {
                 mode,
@@ -585,7 +584,7 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
                     .write(true)
                     .open(&*p)
                     .and_then(|f| f.set_modified(t))
-                    .and_then(|()| fs::set_permissions(&*p, fs::Permissions::from_mode(*mode)))
+                    .and_then(|()| set_mode(&*p, *mode))
                     .map_err(|e| at(p, e))?;
                 *c = ctime(&fs::symlink_metadata(&*p).map_err(|e| at(p, e))?);
             }
@@ -1317,9 +1316,10 @@ impl Memory {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Default)]
@@ -1674,6 +1674,7 @@ mod tests {
         assert!(e.contains("3 reads in a row"), "{e}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_new_disk_gets_back_files_links_modes_and_times() {
         let (a, b, store) = (dir("a"), dir("b"), Fake::default());
@@ -1811,6 +1812,7 @@ mod tests {
     /// A memory saved by githostd on 2026-12-16, kept as it was stored. An agent's saved memory
     /// outlives the githostd that wrote it, and one that can't be read is an agent that can't wake:
     /// so when the format changes, this goes on passing, and the new format gets one of its own.
+    #[cfg(unix)]
     #[test]
     fn a_memory_saved_in_the_first_format_comes_back() {
         let store = Fake::default();
@@ -2287,5 +2289,87 @@ mod tests {
         );
         assert!(!m.entries.contains_key("work/.git/githost-unpushed.pack"));
         let _ = fs::remove_dir_all(base);
+    }
+}
+
+/// The file system's own terms a memory is kept in. A memory is kept only in githost's containers,
+/// which are Linux, so on Windows these are stand-ins that let githost-runner build there: modes
+/// are read as a plain file's or folder's, times as the modified time, and no link is made.
+#[cfg(unix)]
+mod os {
+    use std::os::unix::fs::PermissionsExt;
+    pub use std::os::unix::fs::{FileExt, MetadataExt, symlink};
+
+    pub fn set_mode(p: &std::path::Path, mode: u32) -> std::io::Result<()> {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode))
+    }
+}
+
+#[cfg(windows)]
+mod os {
+    use std::path::Path;
+
+    pub trait MetadataExt {
+        fn mode(&self) -> u32;
+        fn ctime(&self) -> i64;
+        fn ctime_nsec(&self) -> i64;
+        fn mtime(&self) -> i64;
+        fn mtime_nsec(&self) -> i64;
+    }
+
+    fn since_epoch(m: &std::fs::Metadata) -> std::time::Duration {
+        m.modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .unwrap_or_default()
+    }
+
+    impl MetadataExt for std::fs::Metadata {
+        fn mode(&self) -> u32 {
+            if self.is_dir() { 0o40755 } else { 0o100644 }
+        }
+        fn ctime(&self) -> i64 {
+            self.mtime()
+        }
+        fn ctime_nsec(&self) -> i64 {
+            self.mtime_nsec()
+        }
+        fn mtime(&self) -> i64 {
+            i64::try_from(since_epoch(self).as_secs()).unwrap_or(i64::MAX)
+        }
+        fn mtime_nsec(&self) -> i64 {
+            i64::from(since_epoch(self).subsec_nanos())
+        }
+    }
+
+    /// Windows keeps no mode: the person's profile's permissions stand.
+    pub fn set_mode(_: &Path, _: u32) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    pub trait FileExt {
+        fn write_all_at(&self, buf: &[u8], offset: u64) -> std::io::Result<()>;
+    }
+
+    impl FileExt for std::fs::File {
+        fn write_all_at(&self, mut buf: &[u8], mut offset: u64) -> std::io::Result<()> {
+            use std::os::windows::fs::FileExt as _;
+            while !buf.is_empty() {
+                let n = self.seek_write(buf, offset)?;
+                if n == 0 {
+                    return Err(std::io::ErrorKind::WriteZero.into());
+                }
+                buf = &buf[n..];
+                offset += n as u64;
+            }
+            Ok(())
+        }
+    }
+
+    pub fn symlink(_to: &Path, at: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::other(format!(
+            "{}: a memory's links are put back only in githost's containers",
+            at.display()
+        )))
     }
 }
