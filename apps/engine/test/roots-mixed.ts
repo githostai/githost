@@ -1,4 +1,4 @@
-// The roots log's mixed versions, on real engines (program projects/platform/notebooks/pack-upkeep.md:
+// The roots log's mixed versions, on real engines (githost's wiki, How-storage-clean-up-works:
 // mixed versions are covered by tests, not by a walk). A deploy runs the new Repo beside the old
 // engine for a while, or the old Repo beside the new engine. These cases run in engine-domain.test.ts
 // against this engine, and, on a GitHub machine, against the engine live before the roots log: the

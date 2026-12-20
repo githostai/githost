@@ -414,6 +414,12 @@ agent's own sessions aren't limited by it, and the sessions of the agents it sta
 they run on, through every sleep and wake. Only the next start, renew or choice the agent asks is
 held to the narrower grant.
 
+A session an agent started in githost's own container is held to that agent's grant, as it stood
+when the session started, on every call it makes to its model: a message that asks for a model or
+effort past it is refused as a `400` naming what's allowed, which ends the turn. That counts Claude
+Code's own small calls (titles, summaries) too. Where the grant leaves out the model Claude Code uses
+for them, `claude-haiku-5-5`, githost points them at the session's own model.
+
 `ran` is what its newest answer really ran on, `{"model", "effort"}`, which can differ: Claude Code runs
 an effort it doesn't know at `medium`, and one its model lacks at the next level down, and says neither.
 Its runner reads it from the conversation as a turn ends. An `effort` of `null` there means the model has

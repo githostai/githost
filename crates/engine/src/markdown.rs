@@ -722,7 +722,7 @@ const MATH_ATTRS: &[&str] = &[
 ];
 
 /// The sanitizer: GitHub's allowlist (html-pipeline's current defaults, which GitHub's own
-/// started from: projects/platform/notebooks/markdown.md has the comparison), plus what this
+/// started from; githost's wiki, How-Markdown-is-rendered, has the comparison), plus what this
 /// renderer writes (task-list checkboxes, footnotes, alerts, highlighted code, MathML). `url` says
 /// what becomes of an `a href`, `img src` and each `srcset` candidate (after ammonia's scheme check).
 fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia::Builder<'static> {

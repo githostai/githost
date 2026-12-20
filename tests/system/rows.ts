@@ -757,7 +757,7 @@ FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms LIMIT ${Strin
  */
 export async function readRows(base: string, since = 0): Promise<Use[]> {
   const uses: Use[] = [];
-  for (let from = since; ; ) {
+  for (let from = since; ;) {
     const page = await readPage(base, from);
     if (page.length < PAGE) return [...uses, ...page];
     // A full page may end partway through its last millisecond: keep what's before it, and read that
