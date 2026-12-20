@@ -11,6 +11,7 @@ import * as PushOps from "./push/push-ops.ts";
 import * as RetentionOps from "./retention/retention-ops.ts";
 import * as SlotsOps from "./slots/slots-ops.ts";
 import * as MentionsOps from "./mentions/mentions-ops.ts";
+import * as ThreadsOps from "./threads/threads-ops.ts";
 import * as TimelineOps from "./timeline/timeline-ops.ts";
 import * as WakeOps from "./wake/wake-ops.ts";
 
@@ -21,7 +22,8 @@ type InboxMessage =
   | RetentionOps.PruneMessage
   | HandoffOps.Message
   | TimelineOps.SendMessage
-  | MentionsOps.SendMessage;
+  | MentionsOps.SendMessage
+  | ThreadsOps.ReadMessage;
 
 async function receiveInboxMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -42,6 +44,8 @@ async function receiveInboxMessage(
       return TimelineOps.send(access);
     case "mentions/send":
       return MentionsOps.send(access, message);
+    case "threads/read":
+      return ThreadsOps.readRest(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -55,6 +59,7 @@ const inboxPolicies: Queue.Policies<InboxMessage> = {
   "heir/handoff": HandoffOps.policy,
   "timeline/send": TimelineOps.sendPolicy,
   "mentions/send": MentionsOps.sendPolicy,
+  "threads/read": ThreadsOps.readPolicy,
 };
 
 export type { InboxMessage as Message };
