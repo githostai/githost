@@ -77,7 +77,7 @@ import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
 /** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): the limiter and auth (3), and found()'s retry. */
-const CALLER = CALLER + FOUND_RETRIES;
+const CALLER = 3 + FOUND_RETRIES;
 
 function boundOf(method: string, path: string): number {
   const route = API_ROUTES.find((r) => r.method === method && r.path === path);
