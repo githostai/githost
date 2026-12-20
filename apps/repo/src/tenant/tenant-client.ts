@@ -12,8 +12,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import type { CodeVersion } from "@githost/lib/code-version";
-import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
+import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import type * as Audit from "@githost/lib/audit";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
@@ -28,6 +27,7 @@ import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
+import type * as MachineTime from "./machine-time/machine-time.ts";
 import type * as Places from "./places/places.ts";
 import type * as Usage from "./usage/usage.ts";
 import type * as Stops from "./stops/stops.ts";
@@ -86,24 +86,6 @@ async function deleteTenant(
   ref: Tenant.Ref,
 ): Promise<void> {
   await callTenant(access, ref, "DELETE", "/");
-}
-
-/**
- * `GET /version` (anyone): which upload of the repo Worker the object runs. Undefined where it
- * answers 404: its code is older than the route, so not this deploy's.
- */
-async function getTenantVersion(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-): Promise<CodeVersion | undefined> {
-  try {
-    return await (
-      await callTenant(access, ref, "GET", "/version")
-    ).json<CodeVersion>();
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return undefined;
-    throw error;
-  }
 }
 
 // ingest
@@ -1107,6 +1089,22 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
+/** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */
+async function publicWorkOfAgent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+): Promise<Views.PublicWorked> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/views/public" + query({ accountId: agentId }),
+    )
+  ).json<Views.PublicWorked>();
+}
+
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
 async function removeTenantStatus(
   access: Tenant.DomainAccess,
@@ -1305,13 +1303,16 @@ async function settleTenantUsage(
   await callTenant(access, ref, "POST", "/usage/settle", body);
 }
 
-/** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start. */
+/** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start, by its runner. */
 async function admitTenantMinutes(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
+  runnerId: string,
 ): Promise<Usage.CiAdmitAnswer> {
   return (
-    await callTenant(access, ref, "POST", "/usage/minutes/admit", {})
+    await callTenant(access, ref, "POST", "/usage/minutes/admit", {
+      runnerId,
+    })
   ).json<Usage.CiAdmitAnswer>();
 }
 
@@ -1363,6 +1364,27 @@ async function chargeTenantCi(
   body: Usage.CiChargeBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/usage/ci/charge", body);
+}
+
+/** `GET /usage/machines` (api or auth `usage`, or a principal): what cloud machines cost this month. */
+async function getTenantMachines(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<MachineTime.State> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/machines")
+  ).json<MachineTime.State>();
+}
+
+/** `PUT /usage/machines` (api `places`): the most they may cost a month. */
+async function setTenantMachineLimit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: MachineTime.LimitSet,
+): Promise<MachineTime.State> {
+  return (
+    await callTenant(access, ref, "PUT", "/usage/machines", body)
+  ).json<MachineTime.State>();
 }
 
 /** `POST /usage/engine` (repo `usage`). */
@@ -1934,7 +1956,9 @@ export {
   admitTenantCi as admitCi,
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
+  getTenantMachines as machines,
   getTenantPlaces as places,
+  setTenantMachineLimit as setMachineLimit,
   setTenantPlaces as setPlaces,
   chargeTenantCi as chargeCi,
   createTenant as create,
@@ -1948,7 +1972,6 @@ export {
   deleteTenantTeamMember as deleteTeamMember,
   deliverToTenant as deliver,
   getTenant as get,
-  getTenantVersion as version,
   getTenantUsage as usage,
   hideTenantView as hideView,
   listTenantInvitations as invitations,
@@ -2007,6 +2030,7 @@ export {
   sayTenantStatus as sayStatus,
   getTenantStatus as status,
   newestTenantStatus as newestStatus,
+  publicWorkOfAgent as publicWork,
   changeTenantUserStatus as changeUserStatus,
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,

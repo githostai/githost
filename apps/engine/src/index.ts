@@ -8,11 +8,7 @@ import {
   importIssuerKeys,
   requireService,
 } from "@githost/lib/claims";
-import {
-  BACKUP_PURPOSE,
-  parseDeploy,
-  type InstanceStatus,
-} from "@githost/lib/backup-run";
+import { BACKUP_PURPOSE, type InstanceStatus } from "@githost/lib/backup-run";
 import { codeVersionOf } from "@githost/lib/code-version";
 import {
   INSTANCE_RESTORE,
@@ -279,8 +275,6 @@ const START_MAX_BYTES = 1024;
 const PLAN = { iss: ["repo"], purpose: "ci.plan" } as const;
 /** api's claim for a site administrator's backup calls (lib's backup-run.ts): api asked auth first. */
 const BACKUP_ADMIN = { iss: ["api"], purpose: BACKUP_PURPOSE } as const;
-/** The most a deploy's record may be: a version and a sentence. */
-const DEPLOY_MAX_BYTES = 4096;
 
 /**
  * An agent's or a CI job's Container's HTTPS calls to one host its saved keys go to (key-egress.ts): a
@@ -520,16 +514,13 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
 
   /**
    * The instance's line for a site administrator, on api's S(api, backup) (program#393): `GET /instance`,
-   * this engine's version beside BackupDomain's newest verified run, whether one runs, and the last
-   * deploy; `POST /instance/deploy`, the deploying tool's record of a deploy. One call to BackupDomain.
+   * this engine's version beside BackupDomain's newest verified run and whether one runs. One call to BackupDomain.
    */
   private async instance(
     req: Request,
     route: string | undefined,
   ): Promise<Response> {
-    const get = route === undefined && req.method === "GET";
-    const deploy = route === "deploy" && req.method === "POST";
-    if (!get && !deploy) {
+    if (route !== undefined || req.method !== "GET") {
       await req.body?.cancel();
       throw new HttpError({ status: 404, message: "Not found" });
     }
@@ -542,30 +533,6 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
       BACKUP_ADMIN,
     );
     const domain = this.env.BackupDomain.getByName(BACKUP_OBJECT);
-    if (deploy) {
-      const text = await req.text();
-      if (text.length > DEPLOY_MAX_BYTES)
-        throw new HttpError({
-          status: 413,
-          type: "contract",
-          message: `a deploy's record is at most ${String(DEPLOY_MAX_BYTES)} bytes`,
-        });
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = undefined;
-      }
-      const body = parseDeploy(parsed);
-      if (body === undefined)
-        throw new HttpError({
-          status: 400,
-          type: "contract",
-          message:
-            'a deploy is {version, outcome: "held" | "failed", why}: why null when it held, a sentence when it failed',
-        });
-      return Response.json(await domain.deployed(body), { status: 201 });
-    }
     const held = await domain.instance();
     const version = this.env.VERSION;
     const uploaded =
@@ -575,7 +542,6 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
       deployed_at: Number.isFinite(uploaded) ? uploaded : null,
       backup: held.backup,
       backup_running: held.running,
-      deploy: held.deploy,
     } satisfies InstanceStatus);
   }
 }

@@ -254,16 +254,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running, deploy: {at, version, outcome: held | failed, why} | null}, times in epoch ms; the newest backup that verified, in counts, never names.",
-  },
-  {
-    aspect: "admin",
-    method: "POST",
-    path: "/api/admin/instance/deploy",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{version, outcome: held | failed, why}: a deploy, as the deploying tool records it at its end (why a sentence when it failed, null when it held). After the caller and auth's site-admin (1), the engine's POST /instance/deploy on S(api, backup) for them (1). 201 the record with its at; 400 another shape; 413 past 4 KB.",
+      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running}, times in epoch ms; the newest backup that verified, in counts, never names.",
   },
   {
     aspect: "admin",
@@ -291,15 +282,6 @@ const ADMIN_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "main's people and agents for a restore (scripts/backup.ts), {name, kind?, admin?, owner?, fullName?, bio?, token?, restore?, placeholder?}: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent `owner/name`: the owner on the directory's primary (1), then the owner's Account POST /agents/restore with S(api, admin) (1), its creator by login and its grant to come empty, and no token when the caller is the instance's restore; or, with placeholder, its POST /agents/placeholders (1), already retired, for a backup's history to name. 201 {name, kind, admin, id, type, owner, token, restore?, message?}; 400 kind or name, 409 taken, 422 no such owner.",
-  },
-  {
-    aspect: "admin",
-    method: "POST",
-    path: "/api/orgs",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "main's organization create (scripts/backup.ts's restore), {login | name, fullName?, bio?, baseRole?, owners?, restore?}: a person or a site administrator (403). After the caller: auth's site-admin (1); an administrator's owners on the directory's primary (≤1); auth's POST /service/accounts on the caller's seal (1), ownerless only for an administrator's `owners: []`; the base role when it isn't the Tenant's own, PUT /reach/base on the owner's seal or PUT /reach/restore/base with S(api, admin) (≤1), its audit entry restored when the body says `restore: true` (a backup's) and organization-made otherwise. 201 {login, id, type, baseRole, owners, invited}; 400 a bad login or body, 409 taken, 422 owners not people (or not the caller).",
   },
   {
     aspect: "admin",
@@ -521,15 +503,6 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
-    method: "GET",
-    path: "/api/signin",
-    accepts: [raw, anonymous],
-    subrequests: 2,
-    summary:
-      "{name, join, providers, claim, plans, version}, main's and the commit it was deployed from (VERSION's tag, no call): the instance as a signed-out client sees it, no credential read: the client address's limit (1), then auth's GET /service/signin/info on a stranger's claim (1) (rest/instance-ops.ts).",
-  },
-  {
-    aspect: "admin",
     method: "PUT",
     path: "/api/admin/instance",
     accepts: [raw],
@@ -617,6 +590,24 @@ const ADMIN_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "{jobs?, sessions?}, each 0 to 10,000 or null for the default: the caller, the site-admin check (1), the directory (1), the Tenant's PUT /places with S(api, places), once for each number given (≤2). Answers as GET. 404 for anyone not a site administrator; 422 a bad number, or neither.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/v3/admin/accounts/:login/machines",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{account, month, month_ends_at, limit_usd, used_usd, running, usd_per_hour}: what the account's cloud machines cost this month, and the most they may. The caller, auth's site-admin check (1), the directory (1), the Tenant's GET /usage/machines with S(api, places) (1). 404 for anyone not a site administrator; 422 for an agent, whose machine counts against its owner.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/v3/admin/accounts/:login/machines",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{limit_usd}, 0 to 1,000,000 dollars a month, or null for no limit: the caller, the site-admin check (1), the directory (1), the Tenant's PUT /usage/machines with S(api, places) (1). Answers as GET. 404 for anyone not a site administrator; 422 a bad number.",
   },
   {
     aspect: "admin",
@@ -1911,7 +1902,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{repo, type: Issue|PullRequest, number} or {repo, type: File, path}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
+      "{repo, type: Issue|PullRequest, number}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
   },
   {
     aspect: "rest",
@@ -3781,6 +3772,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/search/index/:owner/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Ours: build a repository's code index again from nothing (members:admin): 202, the GET's body, with nothing indexed until the build is done. Directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/search/issues",
     accepts: [raw, anonymous],
@@ -4039,63 +4039,6 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "?path=<path>: that project's page (the record page without the root's branches; path= the root's); else ?under=<path>&after=<path>: the projects at and below `under`, ≤100 in path order, `next` the cursor: rest getProjects (≤3). 404 for an unknown project.",
-  },
-  // An organization's people and teams at main's paths (rest/org-people-ops.ts, scripts/backup.ts's
-  // accounts half). Each: the org and any login named from the directory (1), the caller's
-  // standing from the Tenant (1), auth's site-admin for someone outside (1), then its own.
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/orgs/:org/members",
-    accepts: [raw, anonymous, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "?after=<login>&limit=≤100: the org's members, [{login, role}] by id, for its members and site administrators (404 otherwise): the Tenant's page (1) and its names (1).",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/orgs/:org/teams",
-    accepts: [raw, anonymous, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "?after=<slug>&limit=≤100: the org's teams, [{slug, name, members}] by id, for its members and site administrators (404 otherwise): `after`'s team (1), the Tenant's page (1).",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/orgs/:org/teams/:slug/members",
-    accepts: [raw, anonymous, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 6,
-    summary:
-      "?after=<login>&limit=≤100: a team's members, [{login}], for the org's members and site administrators (404 otherwise; no such team 404): the team by slug (1), the Tenant's page (1), its names (1).",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/orgs/:org/teams",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{name, slug?}: a team (its owners and site administrators; a member 403, anyone else 404): 400 for a name or slug, 409 for a slug taken by a team or one of its agents. The Tenant's POST /reach/teams (1). 201 {slug, name}.",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/orgs/:org/teams/:slug/members/:login",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "A team member (the org's owners and site administrators; a member 403, anyone else 404): the team by slug (1, 404 for none), the Tenant's PUT (1); 422 for someone not the org's member. {slug, login}.",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/teams/:slug",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "{role} (read, triage, write, maintain, admin; pull and push too): a team's grant on an org's repository, as a restore's regrant puts it back (the repository as owner%2Fname): the directory's primary (1), the caller's standing (Tenant membersWhich 1, auth's site-admin 1 for someone not an owner), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). The org's owners and site administrators; a member 403, anyone else 404, a team that isn't one 404; 422 for a repository no org owns, to its owner. {slug, role}.",
   },
   {
     aspect: "rest",
@@ -5951,6 +5894,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The engine's word of a running container's minutes so far, on its claim for that container alone: verify (1), then its RunnerQueue's POST /ran (1), which charges its owner's minutes.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/limited",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "The engine's word that a running container stops at `ends_at` for the month's machine limit, on its claim for that container alone: verify (1), whose runner it is (1), then its agent's POST /session/limited (1), which tells the agent.",
   },
   {
     aspect: "runner",

@@ -78,7 +78,7 @@ each page shows what's there, with a blank slate that says how it starts when no
 - `/projects`: the Projects linked to the repository, then its project folders (`ProjectFolders`),
   with New project folder for a writer.
 - `/projects/<path>`: a project folder's status, plan, sub-projects and latest changes, with a button
-  to the Project tied to it, or to the repository's Projects. The root's is the Overview.
+  to the repository's Projects. The root's is the Overview.
 - `/record`, `/record/<path>` and `/projects/<path>/overview` answer 301 to where they are now.
 
 A project folder's address mirrors its path, `projects/` twice included
@@ -996,7 +996,7 @@ What is checked, and where:
      doesn't.
 
 To run the DOM checks on any branch without the rest of the gate: `pnpm ui:rule` (the gate's
-pages), `pnpm ui:rule --only needs-you,pull`, or `pnpm ui:rule --paths /pulls,/acceptance/atlas/commits`
+pages), `pnpm ui:rule --only home,pull`, or `pnpm ui:rule --paths /pulls,/acceptance/atlas/commits`
 (any paths, on the seeded host); `--rule baseline` or `--rule overflow` runs one; `--debug` lists
 every measurement, passing or not. It serves and seeds, then reads the DOM: no captures.
 

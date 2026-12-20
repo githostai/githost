@@ -295,7 +295,7 @@ function notify(
     },
     subject: {
       type: "Hook",
-      path: `${m.hook}|${e.key}`,
+      id: `${m.hook}|${e.key}`,
       title: e.text,
       url: m.url,
     },
@@ -362,7 +362,6 @@ function comment(
         act: writer.act,
         role: writer.role,
         relation: "none",
-        paths: writer.paths,
       }),
       { number: n, body, mentions, now: wakes },
       now,

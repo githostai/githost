@@ -3476,6 +3476,31 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
 });
 
 describe("a wake its runner refused", () => {
+  it("says why to whoever made it though the session was asleep already, and keeps its sleep", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const why =
+      "failed: githost couldn't run it: this account's cloud machines have reached their limit for the month, $50.00";
+    await move(moveOf(id, 3, "asleep", { why }));
+    expect(await newest()).toMatchObject({ state: "asleep", wakeRefused: why });
+    const heard = async (): Promise<number> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (s) => s.path === "/deliver",
+      ).length;
+    const once = await heard();
+    expect(once).toBeGreaterThan(0);
+    // Said again in other words while it's still refused: shown, and nobody is told twice.
+    await move(moveOf(id, 4, "asleep", { why: why + " still" }));
+    expect(await newest()).toMatchObject({ wakeRefused: why + " still" });
+    expect(await heard()).toBe(once);
+    // A turn gets through: forgotten.
+    await move(moveOf(id, 5, "running"));
+    await move(moveOf(id, 6, "asleep"));
+    expect(await newest()).toMatchObject({ wakeRefused: null });
+  });
+
   it("isn't the session going to sleep: the Inbox isn't told, so its wakes keep their backoff", async () => {
     await world();
     const id = await started();
@@ -3610,6 +3635,64 @@ describe("a container's disk filling", () => {
         "mona/scout's disk is nearly full: 0.3 GB free of 8.0 GB (3%). It has been told to free space.",
       ),
     ]);
+  });
+});
+
+describe("the month's machine limit stopping a container", () => {
+  it("is told to a running agent at once, by its owner's runner alone, as one event however often it's said", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    const endsAt = Date.now() + 10 * 60_000;
+    const say = async (seal: string): Promise<number> =>
+      (await call(AGENT, seal, "POST", "/session/limited", { endsAt })).status;
+    expect(await say(await runnerSeal("r1", "stranger"))).toBe(404);
+    const seal = await runnerSeal("r1", "person");
+    expect(await say(seal)).toBe(204);
+    expect(await say(seal)).toBe(204);
+    const told = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+      .filter((s) => s.path === "/deliver")
+      .map(
+        (s) =>
+          s.body as {
+            event: string;
+            reason: string;
+            subject: { title: string };
+          },
+      )
+      .filter((t) => t.event.startsWith("machine-limit:"));
+    // Ready for it, so it goes into the turn it's in.
+    expect(told.map((t) => t.reason)).toEqual(["delegated", "delegated"]);
+    expect(told.map((t) => t.subject.title)).toEqual(
+      Array(2).fill(
+        "Save your work now: this machine stops in 10 minutes, at this account's monthly limit on cloud machines. You carry on when the limit is raised or the month turns.",
+      ),
+    );
+    // Its Inbox keeps one of an event.
+    expect(new Set(told.map((t) => t.event)).size).toBe(1);
+  });
+
+  it("isn't told to an agent that's asleep, or that has no session", async () => {
+    await world();
+    const say = async (): Promise<number> =>
+      (
+        await call(
+          AGENT,
+          await runnerSeal("r1", "person"),
+          "POST",
+          "/session/limited",
+          { endsAt: Date.now() + 10 * 60_000 },
+        )
+      ).status;
+    const told = async (): Promise<unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter((s) =>
+        JSON.stringify(s.body).includes("machine-limit:"),
+      );
+    expect(await say()).toBe(204);
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    expect(await say()).toBe(204);
+    expect(await told()).toEqual([]);
   });
 });
 
@@ -4207,6 +4290,20 @@ describe("a session's moments, for its supervisors", () => {
         detail: "ended on the runner",
       },
     ]);
+    expect((await toMaker()).slice(1)).toEqual([
+      "mona/scout stopped without being asked",
+    ]);
+    // Closed by its person on their own computer: how it's over, said so, and nobody's told.
+    const closed = await started();
+    const at = await mark();
+    await move(moveOf(closed, 1, "running"));
+    await move(moveOf(closed, 2, "ended", { why: "ended on its machine" }));
+    expect((await moments(at)).at(-1)).toEqual({
+      moment: "ended",
+      why: null,
+      until: null,
+      detail: "ended on its machine",
+    });
     expect((await toMaker()).slice(1)).toEqual([
       "mona/scout stopped without being asked",
     ]);
@@ -7028,7 +7125,8 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(await startMoments()).toEqual([
       { moment: "started", ...plain },
       { moment: "resumed", ...plain },
-      { moment: "ended", ...plain },
+      // Closed there, as its runner says it: ending.ts reads the words as `closed`.
+      { moment: "ended", ...plain, detail: "ended on its machine" },
     ]);
   });
 

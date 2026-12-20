@@ -16,10 +16,12 @@ interface UsageNoticeQueued {
   readonly metric: UsageNoticeMessage["metric"];
   readonly period: string;
   readonly level: 80 | 100;
-  /** Used and included when the level was crossed: bytes, or the period's CI minutes. */
+  /** Used and included when the level was crossed: bytes, the period's CI minutes, or micro-dollars. */
   readonly used: number;
   readonly included: number;
   readonly plan: string;
+  /** machine: the agents that used the most. */
+  readonly agents?: UsageNoticeMessage["agents"];
   readonly at: number;
 }
 
@@ -67,6 +69,7 @@ async function receiveUsageMessage(
     used: message.used,
     included: message.included,
     plan: message.plan,
+    ...(message.agents === undefined ? {} : { agents: message.agents }),
     at: message.at,
   };
   await context.env.UsageNoticeQueue.send(sent);
