@@ -2664,13 +2664,7 @@ async function main() {
             `outsider sees ${repo}, which must be public`,
           );
         // The web's pages, signed in: each within the web's own budget.
-        for (const path of [
-          "/",
-          "/pulls",
-          "/repos",
-          "/activity",
-          "/agents",
-        ]) {
+        for (const path of ["/", "/pulls", "/repos", "/activity", "/agents"]) {
           const r = await ui(path);
           expect(r.status === 200, `UI ${path} → ${r.status}`);
           const n = r.headers.get("x-githost-web-subrequests");
