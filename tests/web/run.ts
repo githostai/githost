@@ -2658,7 +2658,7 @@ jobs:
       // Its status names nothing: writing to it gives it work, an issue assigned to it.
       const before = await b.get(page);
       expect(
-        before.html.includes("Open an issue for scribe"),
+        before.html.includes("Open an issue <small"),
         "no Open an issue box",
       );
       // The default tab sends a message, and the page shows it among what was said to the agent.
@@ -9690,7 +9690,9 @@ jobs:
         }),
         403,
       );
-      const role = await as(enroll, "PUT", seat, { permission: "maintain" });
+      const above = await as(enroll, "PUT", seat, { permission: "maintain" });
+      is("a role above its grant", above, 422);
+      const role = await as(enroll, "PUT", seat, { permission: "push" });
       expect(role.status < 300, `the role: ${role.status}`);
       is("with it", await as(first, "GET", plans), 200);
       is(
@@ -11909,10 +11911,33 @@ jobs:
           asked.html.includes(words),
         `${joinPage}: no Add this computer, the computer's name, or its words`,
       );
-      const added = await b.post(joinPage, { action: "add", words });
+      const askedV = await audit(joinPage, asked.html);
+      expect(askedV.length === 0, `${joinPage}: ${askedV.join("\n    ")}`);
+      // Who else may start agents on it: one name that isn't right and nothing is added, with what was
+      // typed there still.
+      await adaRuns();
+      for (const [others, why] of [
+        ["ada/ada-runs nobody-here", "nobody-here"],
+        ["guild", "is an organization"],
+      ] as const) {
+        const wrong = await b.post(joinPage, { action: "add", words, others });
+        expect(
+          wrong.status === 422 &&
+            wrong.html.includes(why) &&
+            wrong.html.includes(`value="${others}"`) &&
+            wrong.html.includes("Add this computer"),
+          `add for ${others}: ${wrong.status}, not refused with what was typed`,
+        );
+      }
+      const added = await b.post(joinPage, {
+        action: "add",
+        words,
+        others: "@ada/ada-runs",
+      });
       expect(
-        added.html.includes("is added"),
-        `add the computer: ${added.status}, it doesn't say it is added`,
+        added.html.includes("is added") &&
+          added.html.includes("You and one other can start agents on it"),
+        `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });
       const token = String(got["token"]);
@@ -11924,6 +11949,11 @@ jobs:
       expect(
         ![made.html, asked.html, added.html].some((h) => h.includes(token)),
         "a page shows the credential",
+      );
+      const allowed = (await b.get(`${list}/${id}`)).html;
+      expect(
+        allowed.includes('aria-label="Remove ada/ada-runs"'),
+        "the agent named as it was added isn't on the computer's list",
       );
       expect(
         (await b.get(list)).html.includes(`href="${list}/${id}"`),
@@ -12221,6 +12251,126 @@ jobs:
       );
       v = await audit(`${tab}&fund=1`, (await b.get(`${tab}&fund=1`)).html);
       expect(v.length === 0, `${tab}&fund=1: ${v.join("\n    ")}`);
+      // An agent funds one it made from its own budget, in a browser its token opened: Fund… is there,
+      // the form says where the money comes from and how much that has, and it moves. Taking a budget
+      // away isn't offered it. $4 of its $25 went to the one it made, so $21 is left to give.
+      await api("POST", "/api/v3/user/agents", {
+        auth: `Bearer ${agentToken}`,
+        body: {
+          name: "runs-helper",
+          grant: {
+            permissions: { issues: "write" },
+            repositories: "all",
+            budget_usd: 4,
+          },
+        },
+      });
+      const maker = browser();
+      await maker.post("/signin", { name: "ada/ada-runs", token: agentToken });
+      const helper = "/agents/ada/runs-helper?tab=sessions";
+      const giving = await maker.get(`${helper}&fund=1`);
+      v = await audit(`${helper}&fund=1`, giving.html);
+      expect(
+        giving.status === 200 &&
+          v.length === 0 &&
+          plain(giving.html).includes(
+            "It comes out of your own budget, which has $21.00 left.",
+          ) &&
+          !giving.html.includes("Take it away…"),
+        `${helper}&fund=1, as the agent that made it: ${giving.status} ${v.join("\n    ")}`,
+      );
+      const gave = await maker.post(helper, { action: "fund", amount: "1" });
+      expect(
+        gave.status === 303 && (gave.location ?? "").includes("done="),
+        `an agent funds one it made: ${gave.status} ${gave.location}`,
+      );
+      expect(
+        / of \$5\.00/.test((await maker.get(helper)).html) &&
+          plain((await maker.get(`${helper}&fund=1`)).html).includes(
+            "which has $20.00 left.",
+          ),
+        "what an agent gave didn't come out of its own budget",
+      );
+      // Take it away: the question says what it spends from then. A budget that changed since moves
+      // nothing; confirmed, it's gone, and the tab says so with who did it.
+      const question = await b.get(`${tab}&confirm=unbudget`);
+      v = await audit(`${tab}&confirm=unbudget`, question.html);
+      expect(
+        question.status === 200 &&
+          v.length === 0 &&
+          question.html.includes("Nothing limits what ada-runs spends") &&
+          /name="was"[^>]*value="25"/.test(question.html),
+        `${tab}&confirm=unbudget: ${question.status} ${v.join("\n    ")}`,
+      );
+      const stale = await b.post(tab, { action: "unbudget", was: "20" });
+      expect(
+        stale.status === 303 &&
+          (stale.location ?? "").includes("failed=") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `a budget changed since, taken away: ${stale.status} ${stale.location}`,
+      );
+      const taken = await b.post(tab, { action: "unbudget", was: "25" });
+      expect(
+        taken.status === 303 && (taken.location ?? "").includes("done="),
+        `take its budget away: ${taken.status} ${taken.location}`,
+      );
+      r = await b.get(tab);
+      v = await audit(tab, r.html);
+      expect(
+        v.length === 0 &&
+          !/ of \$25\.00/.test(r.html) &&
+          plain(r.html).includes("ada-runs has no budget") &&
+          /Budget taken away[\s\S]*? by ada/.test(r.html),
+        `${tab}: a budget taken away doesn't show as gone: ${v.join("\n    ")}`,
+      );
+      // And given back there: the form says nothing limits it now. One given meanwhile stands.
+      const budgetForm = await b.get(`${tab}&give=1`);
+      v = await audit(`${tab}&give=1`, budgetForm.html);
+      expect(
+        r.html.includes("Give it a budget…") &&
+          budgetForm.status === 200 &&
+          v.length === 0 &&
+          plain(budgetForm.html).includes("Nothing limits it now."),
+        `${tab}&give=1: ${budgetForm.status} ${v.join("\n    ")}`,
+      );
+      // Nothing, or an amount that rounds to it, would stop the agent at once.
+      for (const amount of ["0", "0.004"]) {
+        const none = await b.post(tab, { action: "budget", amount });
+        expect(
+          none.status === 303 && (none.location ?? "").includes("failed="),
+          `a budget of ${amount}: ${none.status} ${none.location}`,
+        );
+      }
+      const back = await b.post(tab, { action: "budget", amount: "25" });
+      expect(
+        back.status === 303 &&
+          (back.location ?? "").includes("done=") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `give it a budget: ${back.status} ${back.location}`,
+      );
+      const second = await b.post(tab, { action: "budget", amount: "40" });
+      expect(
+        second.status === 303 &&
+          (second.location ?? "").includes("failed=") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `a budget it was given meanwhile, set again: ${second.status} ${second.location}`,
+      );
+      // What it's for, written on its page and read there by anyone.
+      const about = await b.post("/agents/ada/ada-runs", {
+        action: "bio",
+        bio: "Keeps the runs going.",
+      });
+      expect(
+        about.status === 303,
+        `what it's for: ${about.status} ${about.location}`,
+      );
+      // A signed-out copy of the page is kept for a few seconds (STRANGER_TTL_S), so it may be the one
+      // from before.
+      await until(
+        () => browser().get("/agents/ada/ada-runs"),
+        (x) => x.html.includes("Keeps the runs going."),
+        "what it's for, signed out",
+      );
       // End session is one press, and ends the session alone: it lands on the agent's page with a
       // flash that says so, and the agent isn't stopped (no panel; githost#146).
       const home = tab.slice(0, tab.indexOf("?"));

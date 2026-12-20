@@ -2390,7 +2390,6 @@ impl Runner {
                 settings["env"]["ANTHROPIC_BASE_URL"] = json!(format!("{}/claude", c.gateway));
                 settings["env"]["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = json!("1");
             }
-            settings["env"]["DISABLE_AUTOUPDATER"] = json!("1");
             // Claude Code's own ten tries last about three minutes, and then its turn ends where it
             // was. An hour of them rides out githost, or Claude, being away.
             settings["env"]["CLAUDE_CODE_MAX_RETRIES"] = json!("100");

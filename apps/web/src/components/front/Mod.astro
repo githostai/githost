@@ -33,7 +33,7 @@ const CODE: Tokens[] = [
 </figure>
 <style>
   .mod { margin: 0; }
-  .path { margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); }
+  .path { margin: 0 0 var(--space-parts); font-size: var(--text-sm); color: var(--fg-muted); }
   .path a { color: var(--fg-accent); text-decoration: none; }
   .path strong { color: var(--fg-default); font-weight: var(--fw-semibold); }
   .mod :global(.fh) { position: static; }
@@ -41,16 +41,16 @@ const CODE: Tokens[] = [
      drops them to fit its own buttons (FileHead.astro). */
   @media (max-width: 47.99rem) {
     .mod :global(.fh-views svg) { display: block; }
-    .mod :global(.fh-actions) { gap: var(--space-2); }
+    .mod :global(.fh-actions) { gap: var(--space-inline); }
   }
   /* No fade at the code's edge: it says there's more to scroll to, and a picture doesn't scroll. */
   .mod .body { mask-image: none; animation: none; }
   @media (max-width: 63.99rem) { .mod table.code { font-size: 0.72rem; } }
   @media (min-width: 44rem) { .mod > div { zoom: 0.85; } }
   @media (max-width: 23.99rem) { .mod table.code { font-size: 0.66rem; } }
-  .then { margin-top: var(--space-4); padding: var(--pad-sheet); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .then { margin-top: var(--gap-rows); padding: var(--pad-sheet); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .issue { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); }
-  .on { margin-top: var(--space-2); }
+  .on { margin-top: var(--space-inline); }
   ol { list-style: none; margin: 0; padding: 0; }
   @media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
     .then ol { animation: told 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.5s both paused; }

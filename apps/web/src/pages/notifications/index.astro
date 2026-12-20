@@ -159,7 +159,6 @@ for (const t of shown.filter(isMessage)) {
   senders.set(from, [...(senders.get(from) ?? []), t]);
 }
 const messages = [...senders].map(([from, list]) => ({ from, list, unread: list.filter((t) => t.unread).length }));
-const messageCount = messages.reduce((n, m) => n + m.list.length, 0);
 const note = flash(Astro.url);
 
 const inbox = [...new Set(recent.map((t) => t.repository.full_name))].sort();
@@ -358,7 +357,6 @@ const self = here();
         <section class="nt-group" aria-labelledby="g-messages">
           <div class="nt-group-head">
             <h2 id="g-messages">Messages</h2>
-            <span class="nt-group-n">{messageCount}{listed.next !== null ? "+" : ""}</span>
           </div>
           <ul class="nt-rows nt-senders">
             {messages.map((m) => {
@@ -387,7 +385,6 @@ const self = here();
         <section class="nt-group" aria-labelledby="g-info">
           <div class="nt-group-head">
             <h2 id="g-info">{readyAll.length > 0 ? "For your information" : "Where you take part"}</h2>
-            <span class="nt-group-n">{infoLines.length}</span>
           </div>
           <ul class="nt-rows">
             {infoLines.map(([t, also]) => <NoticeRow thread={t} also={also} back={self} whose={whose} short={short} archived={over.has(t.id)} mutable={t.repository !== null || t.repository_hidden !== undefined} />)}
@@ -416,25 +413,25 @@ const self = here();
   .nt-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .nt-actions form {
     margin: 0;
   }
   .note {
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--gap-rows);
   }
   .nt {
     display: grid;
     grid-template-columns: 14rem minmax(0, 1fr);
-    gap: var(--space-6);
+    gap: var(--gap-section);
     align-items: start;
   }
   /* The views and repositories: a quiet side list, the current one on the selected fill. */
   .nt-nav {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--gap-rows);
     position: sticky;
     top: var(--space-4);
   }
@@ -444,20 +441,20 @@ const self = here();
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 2px; /* spacing: between targets in a list, so each one's ground stands alone */
   }
   .nt-nav a {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     min-height: 2rem;
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-inline);
     color: var(--fg-default);
     font-size: var(--text-sm);
     text-decoration: none;
     /* A tall target with its words on one baseline: the padding puts their line in its middle.
        No wrapping: a phone keeps the icon, words and count on one line. */
-    padding-block: max(0px, calc((2rem - 1lh) / 2));
+    padding-block: max(0px, calc((2rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   }
   .nt-nav a > span:first-of-type {
     flex: 1;
@@ -477,8 +474,8 @@ const self = here();
     font-weight: var(--fw-medium);
   }
   .nt-nav-h {
-    margin: 0 0 var(--space-1);
-    padding: 0 var(--space-2);
+    margin: 0 0 var(--space-pair);
+    padding: 0 var(--space-inline);
     font-size: var(--text-meta);
     font-weight: var(--fw-semibold);
     color: var(--fg-muted);
@@ -492,7 +489,7 @@ const self = here();
   .nt-main,
   .groups {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--gap-section);
   }
   /* A group never grows past its column for a line of words that doesn't wrap (a quote, a
      sender's newest message): those cut with an ellipsis instead. */
@@ -507,8 +504,8 @@ const self = here();
   .nt-group-head {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--card-pad);
+    gap: var(--space-inline);
+    padding: var(--pad-row);
     background: var(--bg-subtle);
     border-bottom: 1px solid var(--border-default);
   }
@@ -517,87 +514,10 @@ const self = here();
     font-size: var(--text-sm);
     font-weight: var(--fw-semibold);
   }
-  /* A pull request your agent has waiting on you, as NoticeRow draws a line ready for you. */
-  .nt-waiting {
-    display: grid;
-    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
-    align-items: start;
-    padding: var(--space-3) var(--card-pad);
-    border-top: 1px solid var(--border-muted);
-  }
-  .nt-waiting:first-child {
-    border-top: 0;
-  }
-  .nt-waiting .n-kind {
-    color: var(--fg-accent);
-    padding-top: 3px;
-  }
-  .nt-waiting .n-body {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .nt-waiting .n-said-by {
-    margin: 0;
-    color: var(--fg-muted);
-    /* As NoticeRow's: wrapped lines' 24px targets don't overlap. */
-    line-height: 1.7;
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
-  }
-  .nt-waiting .n-said-by :global(.who) { /* global: ink for the name in this page's muted sentence: not a look Who has */
-    color: var(--fg-default);
-  }
-  .nt-waiting .n-title,
-  .nt-waiting .n-said-by :global(.who a) { /* global: this sentence's own line height sets the links' 24px targets: not a look Who has */
-    padding-block: 3px;
-    margin-block: -3px;
-  }
-  .nt-waiting .n-title {
-    color: var(--fg-default);
-    font-weight: var(--fw-medium);
-    text-decoration: none;
-  }
-  .nt-waiting .n-title:is(:hover, :focus-visible) {
-    color: var(--fg-accent);
-    text-decoration: underline;
-  }
-  .nt-waiting .n-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--space-2);
-    min-height: 24px;
-    margin: 0;
-    font-size: var(--text-meta);
-    color: var(--fg-muted);
-  }
-  /* The dot ends the item it follows, so a wrapped line ends with one and never starts with one. */
-  .nt-waiting .n-meta > :has(+ .n-dot)::after {
-    content: "·" / "";
-    margin-inline-start: var(--space-2);
-    color: var(--fg-subtle);
-  }
-  .nt-waiting .n-actions :global(.n-ask) { /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the row's Button) */
-    white-space: nowrap;
-  }
-  @media (max-width: 599.98px) {
-    .nt-waiting {
-      padding: var(--space-3) var(--space-4);
-    }
-    .nt-waiting > :is(.n-body, .n-actions) {
-      grid-column: 2 / -1;
-    }
-  }
   .nt-rest {
     margin: 0;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     border-top: 1px solid var(--border-muted);
-  }
-  .nt-group-n {
-    font-size: var(--text-meta);
-    color: var(--fg-subtle);
   }
   .nt-rows {
     list-style: none;
@@ -612,9 +532,9 @@ const self = here();
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     min-height: 2.75rem;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     cursor: pointer;
   }
   .nt-sender summary:hover {
@@ -638,7 +558,7 @@ const self = here();
   .nt-sender-last {
     flex-basis: 100%;
     min-width: 0;
-    padding-inline-start: 1.35em;
+    padding-inline-start: 1.35em; /* spacing: scales with its text */
     font-size: var(--text-sm);
     color: var(--fg-muted);
     overflow: hidden;
@@ -655,11 +575,11 @@ const self = here();
   @media (max-width: 47.99rem) {
     .nt {
       grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-4);
+      gap: var(--gap-rows);
     }
     .nt-nav {
       position: static;
-      gap: var(--space-3);
+      gap: var(--space-parts);
     }
     /* The row scrolls in itself. Positioned, so each count's hidden " unread" (.sr-only, absolute)
        is placed and clipped in it: unpositioned, they sat past the page's edge, out of the row's
@@ -668,7 +588,7 @@ const self = here();
       position: relative;
       flex-direction: row;
       overflow-x: auto;
-      gap: var(--space-2);
+      gap: var(--space-inline);
     }
     /* Chips: controls, so the control radius; only the inline padding changes, as the block
        padding centers the words. */
@@ -677,7 +597,7 @@ const self = here();
       border: 1px solid var(--border-control);
       border-radius: var(--radius-control);
       background: var(--bg-canvas);
-      padding-inline: var(--space-3);
+      padding-inline: var(--space-3) /* spacing: a control's own padding */;
     }
     .nt-nav-h {
       padding: 0;

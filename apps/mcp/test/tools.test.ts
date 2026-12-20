@@ -619,6 +619,7 @@ function goalAnswer(s: Sent): Goal.View {
             claim: null,
           },
     lastCall: null,
+    met: null,
     mayCall: false,
   };
 }
@@ -694,6 +695,7 @@ function accountAnswer(s: Sent): Answer {
         accountId: SCOUT,
         creatorId: SCOUT + 1,
         chain: [SCOUT + 1],
+        tokens: [{ name: "first", madeBy: SCOUT + 1, expiresAt: null }],
       } satisfies Agents.Adopted,
     };
   if (s.path.startsWith("/agents?"))

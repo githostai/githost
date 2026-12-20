@@ -206,57 +206,57 @@ for (const e of stream.entries) {
   </ol>
 </section>
 <style>
-  .sx-sec { display: flex; flex-direction: column; gap: var(--space-3); }
+  .sx-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
   /* On the edge the page's other section heads keep (section-head.css insets a head over a sheet). */
-  .sx-head { padding-inline: var(--head-inset); display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+  .sx-head { padding-inline: var(--head-inset); display: flex; align-items: baseline; gap: var(--space-parts); flex-wrap: wrap; }
   .sx-head h2 { margin: 0; font-size: var(--text-md); }
   /* A fact: in ink, with the dot that marks it on each note. */
-  .sx-unheard { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-default); }
+  .sx-unheard { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-default); }
   .sx-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
 
   /* The rail: a line down the marks' column, as a conversation's. */
   .sx { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-rows); position: relative; }
   .sx::before { content: ""; position: absolute; left: calc(1rem - 1px); top: var(--space-4); bottom: var(--space-4); width: 2px; background: var(--border-default); }
   .sx-item, .sx-ev { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--gap-rows); align-items: start; position: relative; }
-  .sx-mark { padding-top: var(--space-2); position: relative; z-index: 1; display: flex; justify-content: center; }
+  .sx-mark { padding-top: var(--space-inline); position: relative; z-index: 1; display: flex; justify-content: center; }
   .sx-mark :global(.mark) { box-shadow: 0 0 0 4px var(--bg-page); }
   .sx-rail-icon, .sx-ev-icon { display: inline-flex; align-items: center; justify-content: center; justify-self: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); box-shadow: 0 0 0 4px var(--bg-page); position: relative; z-index: 1; }
-  .sx-rail-icon { margin-top: var(--space-2); background: var(--bg-accent-subtle); color: var(--fg-accent); }
+  .sx-rail-icon { margin-top: var(--space-inline); background: var(--bg-accent-subtle); color: var(--fg-accent); }
 
   .sx-card { min-width: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
   /* Who and what on the left, wrapping in itself; when, on the right, never pushed to a line of its own. */
-  .sx-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3); padding: var(--space-2) var(--card-pad); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
+  .sx-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-parts); padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
   .sx-card-head strong { font-weight: var(--fw-semibold); }
   .sx-said .sx-card-head { background: var(--bg-canvas); }
   .sx-when { font-size: var(--text-meta); color: var(--fg-muted); white-space: nowrap; }
   /* The program a person wrote through (githost#112): a quiet note after them, never a name of its own. */
   .sx-via { color: var(--fg-muted); }
-  .sx-text { margin: 0; padding: var(--space-3) var(--card-pad); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body); }
-  .sx-words { padding: var(--space-3) var(--card-pad); }
+  .sx-text { margin: 0; padding: var(--pad-row); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body); }
+  .sx-words { padding: var(--pad-row); }
   .sx-words .sx-text { padding: 0; white-space: normal; }
   /* Whole, never clamped: what an agent's work rests on is in its own words, often at the end. */
-  .sx-heard { display: flex; align-items: center; gap: var(--space-1); margin: 0; padding: 0 var(--card-pad) var(--space-3); font-size: var(--text-meta); color: var(--fg-default); }
+  .sx-heard { display: flex; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-meta); color: var(--fg-default); }
   .sx-heard :global(svg) { color: var(--fg-success); }
   .sx-heard.is-not { font-weight: var(--fw-medium); }
 
 
   /* A session's moment: a quiet line on the rail, its mark toned by what it means. */
   .sx-ev { align-items: center; font-size: var(--text-sm); }
-  .sx-ev-text { margin: 0; padding: var(--space-1) 0; min-width: 0; overflow-wrap: anywhere; color: var(--fg-default); }
+  .sx-ev-text { margin: 0; padding: var(--space-pair) 0; min-width: 0; overflow-wrap: anywhere; color: var(--fg-default); }
   .sx-ev-text > a { font-weight: var(--fw-medium); color: var(--fg-default); }
   .sx-attention .sx-ev-icon { background: var(--bg-attention-subtle); color: var(--fg-attention); }
   .sx-danger .sx-ev-icon { background: var(--bg-danger-subtle); color: var(--fg-danger); }
-  .sx-why { display: block; margin-top: var(--space-1); color: var(--fg-default); }
-  .sx-raw { margin-top: var(--space-1); font-size: var(--text-xs); color: var(--fg-muted); }
+  .sx-why { display: block; margin-top: var(--space-pair); color: var(--fg-default); }
+  .sx-raw { margin-top: var(--space-pair); font-size: var(--text-xs); color: var(--fg-muted); }
   .sx-raw summary { cursor: pointer; width: fit-content; }
-  .sx-detail { display: block; margin-top: var(--space-1); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; color: var(--fg-default); }
+  .sx-detail { display: block; margin-top: var(--space-pair); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; color: var(--fg-default); }
 
   @media (max-width: 47.99rem) {
     .sx::before { left: calc(0.875rem - 1px); }
-    .sx-item, .sx-ev { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-2); }
+    .sx-item, .sx-ev { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-inline); }
     .sx-mark :global(.mark) { width: 28px; height: 28px; }
   }
-  .sx-earlier { padding: 0 var(--card-pad) var(--space-3); font-size: var(--text-sm); }
+  .sx-earlier { padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-sm); }
   .sx-earlier summary { cursor: pointer; color: var(--fg-muted); }
-  .sx-earlier-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+  .sx-earlier-list { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
 </style>

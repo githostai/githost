@@ -54,16 +54,16 @@ const short = repo.slice(repo.indexOf("/") + 1);
 <style>
   /* One line: picker, path, actions. Every control is a 28px small button, so the row centers them
      and the path's text on one middle. At 390 the actions wrap under, still at the right. */
-  .refbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+  .refbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); min-width: 0; }
   .refbar-path { min-width: 0; flex: 0 1 auto; }
   .refbar-path ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; font-size: var(--text-md); }
   .refbar-path li { min-width: 0; overflow-wrap: anywhere; }
-  .refbar-path li + li::before { content: "/"; padding-inline: var(--space-1); color: var(--fg-muted); }
+  .refbar-path li + li::before { content: "/"; padding-inline: var(--space-pair); color: var(--fg-muted); }
   .refbar-path a { color: var(--fg-accent); text-decoration: none; }
   .refbar-path li:first-child a { font-weight: var(--fw-semibold); }
   .refbar-path a:hover { text-decoration: underline; }
   .refbar-path .refbar-here { display: inline; margin: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--fg-default); }
-  .refbar-act { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+  .refbar-act { display: flex; align-items: center; gap: var(--space-inline); margin-left: auto; }
   /* On a phone the path is one line under the picker, scrolled to its end: the file's or folder's
      own name always whole, the folders above it cut at the left edge and a swipe away. */
   @media (max-width: 40rem) {
