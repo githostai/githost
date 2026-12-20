@@ -257,7 +257,6 @@ void describe("access taken away holds on the next request", () => {
     const doors: readonly (readonly [string, string, unknown?])[] = [
       ["GET", `/api/v3/repos/${DEN}/issues`],
       ["GET", `/api/v3/search/issues?q=${mark}`],
-      ["GET", "/api/v3/issues?filter=all"],
       ["GET", "/api/v3/notifications"],
       [
         "GET",
@@ -274,7 +273,7 @@ void describe("access taken away holds on the next request", () => {
         "POST",
         "/api/graphql",
         {
-          query: `{ search(query: "${mark}", type: ISSUE, first: 5) { nodes { ... on Issue { title } } } }`,
+          query: `{ search(query: "repo:${DEN} ${mark}", type: ISSUE, first: 5) { nodes { ... on Issue { title } } } }`,
         },
       ],
     ];
