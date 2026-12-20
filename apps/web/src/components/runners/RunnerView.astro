@@ -1,7 +1,7 @@
 ---
 /**
  * One runner in settings: whether it's online and when it last reported, its capacity (changeable),
- * free disk, its key found leaked and how to end it, what githostd says stands on it, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
+ * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} />
@@ -16,6 +16,7 @@ import { sessionPath } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
 import { bytesWords } from "../../lib/sessions";
+import { versionNotices, versionRows } from "../../lib/account/runner-versions";
 
 interface Props {
   r: RunnerPage;
@@ -42,6 +43,9 @@ const one = live.length === 1;
 const stoppable = on ? live.filter((s) => s.state !== "stopping").length : 0;
 const allStopping = on && live.length > 0 && stoppable === 0;
 const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
+/** What it runs, and what to do when that's out of date. */
+const versions = versionRows(r);
+const outdated = versionNotices(r);
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
@@ -50,6 +54,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
     <div><dt>Live sessions</dt><dd>{live.length}</dd></div>
     <div><dt>Free disk</dt><dd>{r.diskFree !== null ? bytesWords(r.diskFree) : "Not reported"}</dd></div>
     <div><dt>Kind</dt><dd>{r.kind}</dd></div>
+    {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
     {r.createdAt !== null && <div><dt>Registered</dt><dd><Time at={r.createdAt} />{r.createdBy && <> by {r.createdBy}</>}</dd></div>}
   </dl>
   {r.keyFound !== null && (
@@ -65,6 +70,11 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
       <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}
+  {outdated.map((n) => (
+    <div class="flash flash-attention small" role="status">
+      <p>{n.lead} <code>{n.command}</code> {n.tail}</p>
+    </div>
+  ))}
 
   <section class="set-sec" aria-labelledby="rv-cap-h">
     <h2 id="rv-cap-h">Capacity</h2>
@@ -188,10 +198,10 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
         <li>
           <div class="set-row">
             <div class="set-row-main">
-              <p class="set-row-h">Remove this runner</p>
+              <p class="set-row-h">Remove this computer</p>
               <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>
             </div>
-            {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove runner…</Button></div>}
+            {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
           {confirm === "remove" && (
             <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm={`Remove ${r.name}`} cancel={`${here}#danger`}>

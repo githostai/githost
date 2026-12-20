@@ -12,11 +12,11 @@
 //
 // Bounds, in subrequests: at an account auth's claim (1, shared by a request's reads; a write asks its own,
 // naming the secret), then each function's own: listSecrets, getSecret, publicKey and deleteSecret 1;
-// putSecret 2 (the directory's check of what's selected, the store); chosenFor 3 (the repositories', the
-// agents' ids, then their names together); repoChoices and agentChoices 1, with no claim.
+// putSecret 3 (what's selected checked: the agents in the directory, the repositories as the viewer reads
+// them; the store); chosenFor 4 (the repositories', the agents' ids, then each one's names); repoChoices and agentChoices 1, with no claim.
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
-import { namedByIdsWithRepos, ownerRepos } from "@githost/directory/read";
+import { namedByIds, ownerRepos } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as CiClient from "@githost/repo/ci-client";
 import type * as Codespaces from "@githost/repo/codespaces";
@@ -125,7 +125,9 @@ async function decide(
     return CodespacesAuth.claim(
       { AccountDomain: e.AccountDomain, token: on ?? undefined },
       { accountId: l.id },
-      name === undefined ? { write: false } : { write: true, name },
+      name === undefined
+        ? { for: "codespaces", write: false }
+        : { for: "codespaces", write: true, name },
     );
   });
   return { KeysDomain: e.KeysDomain, token: claimed.token, by: claimed.by };
@@ -253,6 +255,17 @@ export interface SecretPut {
   readonly selectedAgentIds?: readonly number[];
 }
 
+/** Of these repositories (at most ReadsClient.MAX_READABLE), those the viewer reads. 1 call. */
+const readableIds = (
+  s: Services,
+  ids: readonly number[],
+): Promise<ReadsClient.ReadableAnswer> =>
+  s.withSeal(async (on) => {
+    s.budget.spend("repo reads readable");
+    const { reads } = await s.rest(on);
+    return ReadsClient.readable(reads, { names: [], ids });
+  });
+
 /** Save one, new or not. */
 export async function putSecret(
   s: Services,
@@ -291,6 +304,7 @@ export async function putSecret(
     s.budget.spend("directory selections");
     await checkSelections(
       await s.directory(),
+      (ids) => readableIds(s, ids),
       {
         type: l.kind === "user" ? "User" : "Organization",
         accountId: l.id,
@@ -346,7 +360,7 @@ export interface Choice {
   readonly name: string;
 }
 
-/** What an account's secret is selected for: how many, and the first CHOICES_LISTED by name. */
+/** What an account's secret is selected for: how many, and of the first CHOICES_LISTED those the viewer may be shown, by name. */
 export interface Chosen {
   readonly repos: { readonly total: number; readonly items: readonly Choice[] };
   readonly agents: {
@@ -389,24 +403,31 @@ export async function chosenFor(
       repos: { total: repos.totalCount, items: [] },
       agents: { total: agents.totalCount, items: [] },
     };
-  s.budget.spend("directory names by id");
-  const named = await namedByIdsWithRepos(
-    await s.directory(),
-    agents.agentIds,
-    repos.repoIds,
-  );
+  const agentNames = async () => {
+    if (agents.agentIds.length === 0) return undefined;
+    s.budget.spend("directory names by id");
+    return (await namedByIds(await s.directory(), agents.agentIds)).agents;
+  };
+  // A repository is named only where the viewer reads it now: they may have lost it since they chose it.
+  const [named, read] = await Promise.all([
+    agentNames(),
+    repos.repoIds.length === 0 ? undefined : readableIds(s, repos.repoIds),
+  ]);
+  const byId = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
   return {
     repos: {
       total: repos.totalCount,
       items: repos.repoIds.flatMap((id) => {
-        const r = named.repos.get(id);
-        return r === undefined ? [] : [{ id, name: `${r.owner}/${r.name}` }];
+        const r = byId.get(id);
+        return r === undefined
+          ? []
+          : [{ id, name: `${r.ownerLogin}/${r.name}` }];
       }),
     },
     agents: {
       total: agents.totalCount,
       items: agents.agentIds.flatMap((id) => {
-        const a = named.agents.get(id);
+        const a = named?.get(id);
         return a === undefined ? [] : [{ id, name: a.login }];
       }),
     },

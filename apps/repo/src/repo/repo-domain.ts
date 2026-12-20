@@ -22,7 +22,7 @@ import type {
   DurableObjectStorage,
   SqlStorage,
 } from "@cloudflare/workers-types";
-import { postPitr, postPitrRestart } from "@githost/lib/pitr";
+import { postPitrRestart, setPitr } from "@githost/lib/pitr";
 import { whileStopped } from "../while-stopped.ts";
 import { ALARM_BUDGETS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
@@ -118,6 +118,8 @@ import { REPO_ROUTES } from "./repo-routes.ts";
 import { can, forgetRoles } from "./can.ts";
 import * as MembersOps from "./members-ops.ts";
 import * as Members from "./members.ts";
+import * as PitrOps from "./pitr-ops.ts";
+import type * as Pitr from "./pitr.ts";
 import * as RepoOps from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -540,15 +542,21 @@ class RepoDomain extends DurableObject<Env> {
       return this.routeDeleted(routing, opened, segment, directory);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
-    if (segment === "pitr") {
+    if (segment === "pitr" && rest !== "/ended") {
       requireAccepted(
         matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
           .route,
         opened,
       );
-      return isPathEnd(rest)
-        ? await postPitr(this.ctx, routing.request)
-        : postPitrRestart(this.ctx);
+      if (!isPathEnd(rest)) return postPitrRestart(this.ctx);
+      const { sql } = this.ctx.storage;
+      const was = PitrOps.standing(sql);
+      const set = await setPitr(
+        this.ctx,
+        routing.request,
+        PitrOps.handover(sql),
+      );
+      return json({ ...set, was } satisfies Pitr.Set);
     }
     const context = this.initContext(directory);
     if (context === undefined) {
@@ -651,6 +659,18 @@ class RepoDomain extends DurableObject<Env> {
           MembersOps.changed(context, change, Date.now());
         } else forgetRoles(context);
         return new Response(null, { status: 204 });
+      case "pitr":
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        return json(
+          await PitrOps.recovered(
+            access,
+            PitrOps.parseEnded(await readJson(routing.request)),
+          ),
+        );
       case "agent-work": {
         const { route, params } = matchRoute(
           REPO_ROUTES,

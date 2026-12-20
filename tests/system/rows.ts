@@ -833,6 +833,44 @@ export async function readWindow(base: string, since: number): Promise<Use[]> {
   return uses.map((u) => ({ ...u, sentBy: senders.get(u.trace ?? "") }));
 }
 
+/**
+ * A `rows` span as a use, from its attributes by their names less `rows.` (and the trace's `start` and
+ * `trace`): the collector's columns, or what a Workers-pool suite printed (rows-from-units.ts).
+ */
+export function useOf(cell: (name: string) => unknown): Use {
+  const str = (k: string): string | undefined => {
+    const v = cell(k);
+    return typeof v === "string" ? v : undefined;
+  };
+  const num = (k: string): number => {
+    const v = cell(k);
+    return typeof v === "number" ? v : v === true ? 1 : 0;
+  };
+  const parts = str("parts");
+  const queued = str("queued");
+  return {
+    class: str("class") ?? "?",
+    kind: str("kind") ?? "?",
+    object: str("object") ?? "",
+    method: str("method"),
+    path: str("path"),
+    read: num("read"),
+    written: num("written"),
+    statements: num("statements"),
+    fts: num("fts"),
+    parts: parts === undefined ? {} : partsOf(JSON.parse(parts)),
+    top: topOf(str("top")),
+    plans: plansOf(str("plans")),
+    first: num("first") === 1,
+    migrated: num("migrated") === 1,
+    items: num("items"),
+    waiting: waitingOf(str("waiting")),
+    trace: str("trace"),
+    queued: queued === undefined ? [] : hashesOf(JSON.parse(queued)),
+    start: Number(cell("start") ?? 0),
+  };
+}
+
 /** One page of readRows: at most PAGE spans from `since` (trace ms) on, in order of start. */
 async function readPage(base: string, since: number): Promise<Use[]> {
   const res = await fetch(base + COUNT_QUERY, {
@@ -852,40 +890,7 @@ async function readPage(base: string, since: number): Promise<Use[]> {
   const uses: Use[] = [];
   for (const row of rows) {
     if (!Array.isArray(row)) continue;
-    const start = Number(row[at("start")]);
-    const str = (k: string): string | undefined => {
-      const v: unknown = row[at(k)];
-      return typeof v === "string" ? v : undefined;
-    };
-    const num = (k: string): number => {
-      const v: unknown = row[at(k)];
-      return typeof v === "number" ? v : 0;
-    };
-    const parts = str("parts");
-    uses.push({
-      class: str("class") ?? "?",
-      kind: str("kind") ?? "?",
-      object: str("object") ?? "",
-      method: str("method"),
-      path: str("path"),
-      read: num("read"),
-      written: num("written"),
-      statements: num("statements"),
-      fts: num("fts"),
-      parts: parts === undefined ? {} : partsOf(JSON.parse(parts)),
-      top: topOf(str("top")),
-      plans: plansOf(str("plans")),
-      first: num("first") === 1,
-      migrated: num("migrated") === 1,
-      items: num("items"),
-      waiting: waitingOf(str("waiting")),
-      trace: str("trace"),
-      queued: (() => {
-        const q = str("queued");
-        return q === undefined ? [] : hashesOf(JSON.parse(q));
-      })(),
-      start,
-    });
+    uses.push(useOf((k) => row[at(k)] as unknown));
   }
   return uses;
 }

@@ -36,10 +36,20 @@ export type CompactState =
   | "none";
 
 /** The comment or review that woke a session: what it was, on which issue or pull request, and where. */
-export interface WokenFrom {
-  what: "comment" | "review" | "line comment";
-  title: string;
+/** One thing that woke a session, as its page says it: "a comment on ‹title›", "your message". */
+export interface WokenCause {
+  /** What it was, said first: "a comment on", "an assignment to", "your message". */
+  words: string;
+  /** What it was on, linked: its issue's or pull request's title, or `owner/name#number`; null for a message, whose words link. */
+  title: string | null;
   href: string;
+}
+
+/** What woke a session: each cause the viewer reads, newest first, and how many there were in all. */
+export interface WokenFrom {
+  causes: WokenCause[];
+  /** At least `causes.length`: those the viewer doesn't read are counted, not named. */
+  count: number;
 }
 
 /** Why an asleep session isn't between turns (@githost/auth/ending): a refused turn, a limit, no funds. */
@@ -83,8 +93,8 @@ export interface AgentSession {
    *  when; null when nobody has, or when it woke itself (githost on its behalf, its own watch answered). */
   wokenBy: string | null;
   wokenAt: number | null;
-  /** What they wrote that woke it, read by the viewer (lib/account/sessions.ts wokenFromOf); null when
-   *  it wasn't a comment or review, or is where the viewer can't read. */
+  /** What woke it, as the viewer reads it (lib/account/woken-from.ts wokenFromOf); null when that's
+   *  nothing it names, or only its own act. */
   wokenFrom: WokenFrom | null;
   /** On githost because its agent's computer was offline or full; null otherwise. */
   overflowed: "offline" | "full" | null;
@@ -282,6 +292,10 @@ export interface Runner {
   diskFree: number | null;
   /** What stands on it, as githostd last said it, a sentence each: a permission mode it replaced, say. */
   conditions: string[];
+  /** What it runs, as githost-runner last reported it: null where it hasn't said. */
+  runnerVersion: string | null;
+  runnerInstalledVersion: string | null;
+  claudeCodeVersion: string | null;
   sessions: {
     id: string;
     agent: string;
@@ -345,11 +359,19 @@ export function ranOn(s: AgentSession, runner: string | null): string {
 /**
  * How it ended, in a person's words (@githost/auth/ending): "Ended by ines", "Lost contact with
  * its codespace", "Couldn't fetch its repository". Never the runner's text: that's `endedDetail`.
- * `renewedBy`: who started the session that renewed it (its newer session's started_by).
+ * `renewedBy`: who started the session that renewed it (its newer session's started_by). `viewer`:
+ * who's reading, told as "you" where they ended or renewed it, as "started by you" is.
  */
-export function endedWords(s: AgentSession, renewedBy: string | null): string {
+export function endedWords(
+  s: AgentSession,
+  renewedBy: string | null,
+  viewer?: string,
+): string {
+  const you = (l: string | null): string | null =>
+    l !== null && l === viewer ? "you" : l;
   const why =
-    Ending.endedOf(s.endedWhy, s.endedBy, renewedBy, s.place)?.why ?? "ended";
+    Ending.endedOf(s.endedWhy, you(s.endedBy), you(renewedBy), s.place)?.why ??
+    "ended";
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 

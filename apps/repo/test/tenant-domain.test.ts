@@ -2911,6 +2911,243 @@ describe("agents' grants", () => {
     });
   });
 
+  describe("a stream stuck before an agent's grant", () => {
+    const stream = { kind: "account" as const, id: A.agent };
+    const two = [REPOS.personRepo, 999_001];
+    const stop: Reach.AgentStop = { at: 5, by: "mona" };
+    const unknown = (seq: number): Unreadable => ({
+      type: "repo/from-a-newer-deploy",
+      seq,
+      at: 0,
+    });
+    const chain: Ingest.StreamEvent = {
+      type: "account/chain",
+      seq: 3,
+      at: 0,
+      accountId: A.agent,
+      chain: [A.person],
+    };
+    const post = async (body: object): Promise<number> => {
+      const res = await call(
+        tenantName("person"),
+        "POST",
+        "/replication/deliver",
+        auth("replication"),
+        { stream, ...body },
+      );
+      await res.text();
+      return res.status;
+    };
+
+    it("takes away what a later grant takes, and gives what it adds only in its turn", async () => {
+      const t = tenantName("person");
+      // Held: contents write and issues read, on every repository's agent/*. Next: contents read, pull
+      // requests besides, on two, and on bot/** in place of agent/*: no branch both allow.
+      const next: Reach.AgentGrant = {
+        ...AGENT_GRANT,
+        scopes: { contents: "read", pull_requests: "write" },
+        repos: two,
+        refs: ["refs/heads/bot/**"],
+      };
+      expect(
+        await deliver(t, stream, [
+          unknown(3),
+          grantEvent(4, A.agent, 4, next, stop),
+        ]),
+      ).toEqual({ acked: 2, refused: [] });
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 4,
+        grant: { ...next, scopes: { contents: "read" }, refs: [] },
+        stopped: stop,
+      });
+      // Lifted and given everything, still behind it: nothing is given back.
+      await deliver(t, stream, [
+        unknown(3),
+        grantEvent(4, A.agent, 4, next, stop),
+        grantEvent(5, A.agent, 5, null),
+      ]);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: { scopes: { contents: "read" }, repos: two },
+        stopped: stop,
+      });
+      // Its turn comes: each applies in order, and the newest stands whole.
+      expect(
+        await deliver(t, stream, [
+          { ...chain, seq: 3 },
+          grantEvent(4, A.agent, 4, next, stop),
+          grantEvent(5, A.agent, 5, null),
+        ]),
+      ).toEqual({ acked: 5, refused: [] });
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: null,
+        stopped: null,
+      });
+    });
+
+    it("hears one carried past the batch's end, and one behind an event that throws", async () => {
+      const t = tenantName("person");
+      const none: Reach.AgentGrant = {
+        scopes: {},
+        repos: [],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      const sql = (q: string) =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(q);
+          },
+        );
+      await sql(
+        "CREATE TRIGGER refuse_chain BEFORE UPDATE OF chain ON accounts " +
+          "BEGIN SELECT RAISE(ABORT, 'no chains'); END",
+      );
+      expect(
+        await post({
+          events: [chain, grantEvent(4, A.agent, 4, null, stop)],
+        }),
+      ).toBeGreaterThanOrEqual(500);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 4,
+        stopped: stop,
+      });
+      // Revoked since, past what one batch takes.
+      expect(
+        await post({
+          events: [chain],
+          ahead: grantEvent(150, A.agent, 9, none),
+        }),
+      ).toBeGreaterThanOrEqual(500);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 9,
+        grant: none,
+      });
+      await sql("DROP TRIGGER refuse_chain");
+    });
+
+    it("ends and stops for good what an end or a stop did, though a newer grant was heard before its turn", async () => {
+      const t = tenantName("person");
+      const repoId = REPOS.personRepo + 900;
+      const makes: Reach.AgentGrant = {
+        ...AGENT_GRANT,
+        repos: [REPOS.personRepo],
+        makesRepos: true,
+      };
+      const none: Reach.AgentGrant = {
+        ...makes,
+        scopes: {},
+        repos: [],
+        makesRepos: false,
+      };
+      const row = () =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, state: DurableObjectState) => ({
+            held: ReachSql.selectGrant(state.storage.sql, A.agent),
+            made: ReachSql.selectMadeRepos(state.storage.sql, A.agent),
+          }),
+        );
+      await deliver(t, stream, [grantEvent(3, A.agent, 3, makes)]);
+      await deliver(t, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name: "made",
+          ownerId: A.person,
+          visibility: "private",
+        },
+        {
+          type: "repo/made",
+          seq: 2,
+          at: 0,
+          repoId,
+          makers: [A.agent, A.person],
+          cause: null,
+        },
+      ]);
+      expect((await row()).made).toEqual([repoId]);
+      // Revoked, then restored: a home stuck before both hears them together.
+      const revoked = { ...grantEvent(5, A.agent, 4, none), at: 4_000 };
+      const restored = { ...grantEvent(6, A.agent, 5, makes), at: 5_000 };
+      await deliver(t, stream, [unknown(4), revoked, restored]);
+      expect((await row()).held).toMatchObject({ version: 5, endedAt: null });
+      // The end's turn, with its restore still to come: what it made is gone from what it may reach.
+      await deliver(t, stream, [{ ...chain, seq: 4 }, revoked]);
+      expect(await row()).toMatchObject({
+        held: { version: 5, endedAt: 4_000, resumedAt: 4_000 },
+        made: [],
+      });
+      expect(await grants(t, A.agent)).toMatchObject({
+        grant: { repos: [REPOS.personRepo] },
+      });
+      await deliver(t, stream, [restored]);
+      expect(await row()).toMatchObject({
+        held: { version: 5, endedAt: 4_000, resumedAt: 4_000 },
+        made: [],
+      });
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: makes,
+        stopped: null,
+      });
+      // Stopped, then lifted, the same way: what it had going stays off, and what it has stays its own.
+      const stopped = { ...grantEvent(8, A.agent, 6, makes, stop), at: 6_000 };
+      const lifted = { ...grantEvent(9, A.agent, 7, makes), at: 7_000 };
+      await deliver(t, stream, [unknown(7), stopped, lifted]);
+      await deliver(t, stream, [{ ...chain, seq: 7 }, stopped, lifted]);
+      expect((await row()).held).toMatchObject({
+        version: 7,
+        stopped: null,
+        stoppedBy: stop.by,
+        endedAt: 4_000,
+        resumedAt: 6_000,
+      });
+    });
+
+    it("denies one whose later grant can't be read or shares no repository with the one held", async () => {
+      const t = tenantName("person");
+      const only = (id: number): Reach.AgentGrant => ({
+        ...AGENT_GRANT,
+        repos: [id],
+      });
+      const refused = async () =>
+        (
+          await call(
+            t,
+            "GET",
+            "/reach/grants/" + String(A.agent),
+            repoSvc("authorize"),
+          )
+        ).json();
+      await deliver(t, stream, [grantEvent(3, A.agent, 4, only(999_001))]);
+      await deliver(t, stream, [
+        unknown(4),
+        grantEvent(5, A.agent, 5, only(999_002)),
+      ]);
+      const denied = await refused();
+      await deliver(t, stream, [
+        { ...chain, seq: 4 },
+        grantEvent(5, A.agent, 5, only(999_002)),
+      ]);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: only(999_002),
+      });
+      await deliver(t, stream, [
+        unknown(6),
+        { type: "account/grant", seq: 7, at: 0 },
+      ]);
+      expect(await refused()).toEqual(denied);
+    });
+  });
+
   it("keeps the newest grant an agent's home was told, never an older one", async () => {
     const t = tenantName("person");
     const narrower: Reach.AgentGrant = {
@@ -8238,6 +8475,31 @@ describe("the feed and reviews, as a reader sees them", () => {
     },
   });
 
+  it("drops the issues and pulls it held of a repository that tells all of itself again", async () => {
+    const t = tenantName("org");
+    const held = (): Promise<number[]> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ number: number }>(
+              "SELECT number FROM reviews WHERE repo_id = ? ORDER BY number",
+              REPOS.orgRepo,
+            )
+            .toArray()
+            .map((r) => r.number),
+      );
+    await deliver(t, orgStream, [review(1_000, 1), review(1_001, 2)]);
+    expect(await held()).toEqual([1, 2]);
+    // Recovered to before its second was opened.
+    const again = { ...orgStream, epoch: T0 };
+    expect(await deliver(t, again, [review(1, 1)])).toEqual({
+      acked: 1,
+      refused: [],
+    });
+    expect(await held()).toEqual([1]);
+  });
+
   const eventsOf = (v: unknown): Feed.EventsAnswer => {
     if (typeof v !== "object" || v === null || !("events" in v))
       throw new Error("not an events answer");
@@ -8278,6 +8540,49 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]);
     return t;
   }
+
+  it("reads a page of the feed, and its head, for the same beside few events and many", async () => {
+    const t = tenantName("org");
+    const stub = env.TenantDomain.getByName(t);
+    /** `n` more events, the person's but for every 5th, the member's: a page of theirs either way. */
+    const more = async (from: number, n: number) => {
+      for (let i = 0; i < n; i += 100)
+        await deliver(
+          t,
+          orgStream,
+          Array.from({ length: Math.min(100, n - i) }, (_, j) => {
+            const seq = from + i + j;
+            return feed(
+              seq,
+              seq % 5 === 0 ? A.member : A.person,
+              "issues.commented",
+            );
+          }),
+        );
+    };
+    const uses = async () => {
+      const out: Record<string, { read: number; written: number }> = {};
+      for (const [key, path] of [
+        ["GET /feed/events", "/feed/events?limit=100"],
+        [
+          "GET /feed/events, one actor's",
+          "/feed/events?limit=100&actorId=" + String(A.member),
+        ],
+        ["GET /feed/head", "/feed/head"],
+      ] as const)
+        out[key] = await rowsOf(stub, () => ok(t, "GET", path, as("member")));
+      return out;
+    };
+    await more(2, 600);
+    const few = await uses();
+    await more(602, 2_400);
+    const many = await uses();
+    console.info(JSON.stringify({ few, many }));
+    for (const key of Object.keys(few))
+      expect(many[key]?.read, key).toBeLessThanOrEqual(
+        (few[key]?.read ?? 0) + 2,
+      );
+  });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
     const t = await fill();
@@ -12800,6 +13105,111 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(Math.abs(most(6000) - most(1500))).toBeLessThan(200);
   });
 
+  it("reads a search's words from the entries they name when they're few, and walks a bounded part of its order when they're many", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const lines: Record<
+          string,
+          {
+            first: number;
+            most: number;
+            found: number;
+            total?: Reviews.Total | undefined;
+          }
+        > = {};
+        for (const size of [1500, 6000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM reviews_fts");
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + x FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          // Every entry says "common", and only the five oldest say "rare".
+          sql.exec(
+            "INSERT INTO reviews_fts (rowid, title, text) " +
+              "SELECT rowid, 'common' || CASE WHEN number <= 5 THEN ' rare' ELSE '' END, '' FROM reviews",
+          );
+          for (const [where, repoId] of [
+            ["one", REPOS.orgRepo],
+            ["across", null],
+          ] as const)
+            for (const words of ["rare", "common"]) {
+              let cursor: string | null = null;
+              const pages: number[] = [];
+              let found = 0;
+              let total: Reviews.Total | undefined;
+              do {
+                const counted: ReturnType<SqlStorage["exec"]>[] = [];
+                Object.defineProperty(sql, "exec", {
+                  configurable: true,
+                  value: (q: string, ...b: unknown[]) => {
+                    const c = exec(q, ...b);
+                    counted.push(c);
+                    return c;
+                  },
+                });
+                let a: Reviews.ReviewsAnswer;
+                try {
+                  a = ReviewsOps.list(
+                    context,
+                    { kind: "all" },
+                    {
+                      filter: "all",
+                      state: "all",
+                      repoId,
+                      kind: null,
+                      q: words,
+                      cursor,
+                      limit: 30,
+                      narrow: { count: cursor === null },
+                    },
+                    Date.now(),
+                  );
+                } finally {
+                  Reflect.deleteProperty(sql, "exec");
+                }
+                pages.push(counted.reduce((n, c) => n + c.rowsRead, 0));
+                if (cursor === null) total = a.total;
+                found += a.reviews.length;
+                cursor = a.cursor;
+              } while (cursor !== null && found < 60);
+              lines[`${String(size)} ${where} ${words}`] = {
+                first: pages[0] ?? 0,
+                most: Math.max(...pages),
+                found,
+                total,
+              };
+            }
+        }
+        return lines;
+      },
+    );
+    for (const size of [1500, 6000])
+      for (const where of ["one", "across"]) {
+        // A rare word: its five entries, counted exactly, from a few rows however large the repository.
+        expect(out[`${String(size)} ${where} rare`]).toMatchObject({
+          found: 5,
+          total: { count: 5, capped: false },
+        });
+        expect(out[`${String(size)} ${where} rare`]?.most).toBeLessThan(100);
+        // A common one: pages that cost the same in a repository four times the size.
+        expect(out[`${String(size)} ${where} common`]?.found).toBe(60);
+      }
+    for (const where of ["one", "across"])
+      expect(out[`6000 ${where} common`]?.most).toBe(
+        out[`1500 ${where} common`]?.most,
+      );
+  });
+
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {
     const other = REPOS.orgRepo + 1;
     const pages = await runInDurableObject(
@@ -13714,7 +14124,53 @@ describe("the feed and reviews, as a reader sees them", () => {
     await bad.text();
   });
 
-  it("counts the owner's agents' events, pushes and grants at any Tenant, for whoever's inside", async () => {
+  it("reads the same for an agent's grants beside a few and many, counting them to REPOS_COUNTED", async () => {
+    const t = tenantName("person");
+    const stub = env.TenantDomain.getByName(t);
+    const granted = async (from: number, n: number) =>
+      runInDurableObject(
+        stub,
+        (_instance: TenantDomain, state: DurableObjectState) => {
+          for (let i = 0; i < n; i++)
+            state.storage.sql.exec(
+              "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) VALUES (?, ?, ?, ?)",
+              A.agent,
+              900_000 + from + i,
+              A.org,
+              "read",
+            );
+        },
+      );
+    const read = async () => {
+      let answer: unknown;
+      const used = await rowsOf(stub, async () => {
+        answer = await ok(
+          t,
+          "GET",
+          "/feed/agents?ids=" + String(A.agent),
+          as("person"),
+        );
+      });
+      return { used, answer };
+    };
+    await granted(0, 5);
+    const few = await read();
+    await granted(5, 300);
+    const many = await read();
+    expect(few.answer).toMatchObject({ agents: [{ repos: 5 }] });
+    expect(many.answer).toMatchObject({
+      agents: [{ repos: Feed.REPOS_COUNTED }],
+    });
+    // Counting stops at the cap: past it, no more rows however many grants.
+    expect(many.used.read).toBeLessThanOrEqual(
+      few.used.read + Feed.REPOS_COUNTED,
+    );
+    await granted(305, 1_000);
+    expect((await read()).used.read).toBe(many.used.read);
+    console.info(JSON.stringify({ few: few.used, many: many.used }));
+  });
+
+  it("says the owner's agents' latest event and push, and counts their grants at any Tenant, for whoever's inside", async () => {
     const t = tenantName("person");
     await deliver(t, { kind: "repo", id: REPOS.personRepo }, [
       {
@@ -13735,12 +14191,9 @@ describe("the feed and reviews, as a reader sees them", () => {
       agents: [
         {
           agentId: A.agent,
-          events: 1,
           lastAt: T0,
           lastPushAt: null,
           repos: 0,
-          shared: [],
-          sharedMore: false,
           now: null,
         },
       ],
@@ -13779,15 +14232,9 @@ describe("the feed and reviews, as a reader sees them", () => {
       agents: [
         {
           agentId: A.agent,
-          events: 2,
           lastAt: T0 + 5,
           lastPushAt: T0 + 5,
           repos: 1,
-          // Named, with its grant, where the reader sees it (main's /agents rows).
-          shared: [
-            { repoId: REPOS.personRepo, name: "mona/kiosk", role: "writer" },
-          ],
-          sharedMore: false,
           now: null,
         },
       ],
@@ -13837,11 +14284,9 @@ describe("the feed and reviews, as a reader sees them", () => {
         .bind(A.agent)
         .first("repos"),
     ).toBe(2);
-    // Counted, but not named: it isn't here.
+    // Counted, though it isn't here.
     expect(await ok(t, "GET", "/feed/agents", as("person"))).toMatchObject({
-      agents: [
-        { agentId: A.agent, repos: 2, shared: [{ name: "mona/kiosk" }] },
-      ],
+      agents: [{ agentId: A.agent, repos: 2 }],
     });
     expect(
       (await call(t, "GET", "/feed/agents?ids=x", as("person"))).status,
@@ -13870,7 +14315,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     // An org's members read its agents' page, as they read its people; outside it, nothing.
     const org = tenantName("org");
     expect(await ok(org, "GET", "/feed/agents", as("member"))).toMatchObject({
-      agents: [{ agentId: A.orgAgent, events: 0 }],
+      agents: [{ agentId: A.orgAgent, repos: 0 }],
     });
     const outside = await call(org, "GET", "/feed/agents", as("stranger"));
     expect(outside.status).toBe(404);
@@ -14948,8 +15393,8 @@ describe("search facts", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("person");
   // The write waits COALESCE_MS for more changes; here it's due at once.
-  const settle = async (): Promise<void> => {
-    const stub = env.TenantDomain.getByName(t());
+  const settle = async (tenant = t()): Promise<void> => {
+    const stub = env.TenantDomain.getByName(tenant);
     for (let i = 0; i < 6; i++) {
       await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) =>
         state.storage.sql
@@ -14967,7 +15412,7 @@ describe("search facts", () => {
         "SELECT id, tenant, name, full_name AS fullName, public, description, state_v AS stateV FROM repo_facts WHERE id = ?",
       )
       .bind(REPOS.personRepo)
-      .first();
+      .first<{ public: number; stateV: number }>();
   const stream = { kind: "repo" as const, id: REPOS.personRepo };
   const facts = (seq: number, description: string) => ({
     type: "repo/facts" as const,
@@ -14995,7 +15440,7 @@ describe("search facts", () => {
     });
     await deliver(t(), stream, [facts(2, "A kiosk")]);
     await settle();
-    expect(await row()).toMatchObject({ description: "A kiosk", stateV: 2 });
+    expect(await row()).toMatchObject({ description: "A kiosk" });
     // Ranked on D1's own FTS5: the row's token counts are its index's, and fts_stats sums them.
     expect(
       await env.facts
@@ -15027,7 +15472,7 @@ describe("search facts", () => {
       },
     ]);
     await settle();
-    expect(await row()).toMatchObject({ fullName: "octo/kiosk", stateV: 2 });
+    expect(await row()).toMatchObject({ fullName: "octo/kiosk" });
     expect(await sums()).toEqual({ docs: 0, names: 0, descriptions: 0 });
     // Made private: the row stays as the mark, with nothing search shows.
     await deliver(t(), stream, [
@@ -15057,7 +15502,7 @@ describe("search facts", () => {
       },
     ]);
     await settle();
-    expect(await row()).toMatchObject({ name: "", fullName: "/", stateV: 4 });
+    expect(await row()).toMatchObject({ name: "", fullName: "/" });
     expect(await sums()).toEqual({ docs: 0, names: 0, descriptions: 0 });
     // Removed from this Tenant: its row goes.
     await deliver(t(), stream, [
@@ -15081,6 +15526,177 @@ describe("search facts", () => {
           .one().n,
     );
     expect(left).toBe(0);
+  });
+
+  const listed = (tenant: string) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenant),
+      (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ name: string; visibility: string }>(
+            "SELECT name, visibility FROM repos WHERE repo_id = ?",
+            REPOS.personRepo,
+          )
+          .toArray(),
+    );
+
+  it("hears what a repository a retired agent handed back says next, whose epoch is when it retired", async () => {
+    await settle();
+    const back = { ...stream, epoch: 1_790_000_000_123 };
+    const at = { at: 0, repoId: REPOS.personRepo };
+    const hears = async (event: Ingest.StreamEvent): Promise<unknown> => {
+      const answer = await deliver(t(), back, [event]);
+      expect(answer).toEqual({ acked: event.seq, refused: [] });
+      await settle();
+      return await row();
+    };
+    expect(
+      await hears({ ...at, type: "repo/renamed", seq: 1_024, name: "stand" }),
+    ).toMatchObject({ fullName: "mona/stand", public: 1 });
+    expect(await hears({ ...facts(2_048, "A stand"), ...at })).toMatchObject({
+      description: "A stand",
+    });
+    expect(
+      await hears({
+        ...at,
+        type: "repo/visibility",
+        seq: 3_072,
+        visibility: "private",
+      }),
+    ).toMatchObject({ public: 0, name: "", description: null });
+    expect(await listed(t())).toEqual([
+      { name: "stand", visibility: "private" },
+    ]);
+    expect(
+      await hears({
+        ...at,
+        type: "repo/visibility",
+        seq: 4_096,
+        visibility: "public",
+      }),
+    ).toMatchObject({ public: 1, fullName: "mona/stand" });
+    // Its owner's new name reaches its row too.
+    expect(
+      await deliver(t(), { kind: "account", id: A.person }, [
+        {
+          type: "account/renamed",
+          seq: 3,
+          at: 0,
+          accountId: A.person,
+          login: "lisa",
+        },
+      ]),
+    ).toEqual({ acked: 3, refused: [] });
+    await settle();
+    expect(await row()).toMatchObject({ fullName: "lisa/stand" });
+    expect(
+      await hears({
+        ...at,
+        type: "repo/removed",
+        seq: 5_120,
+        why: "repository-purged",
+        cause: null,
+      }),
+    ).toBeNull();
+    expect(await listed(t())).toEqual([]);
+  });
+
+  it("goes by the Tenant a repository moved to, whatever the one before says later", async () => {
+    await deliver(t(), stream, [facts(900_000, "At the person's")]);
+    await settle();
+    const first = await row();
+    expect(first).toMatchObject({ tenant: A.person });
+    // Its new Tenant's stream starts again at 1.
+    const org = tenantName("org");
+    await deliver(org, { ...stream, epoch: 1 }, [
+      {
+        type: "repo/created",
+        seq: 1,
+        at: 0,
+        repoId: REPOS.personRepo,
+        name: "kiosk",
+        ownerId: A.org,
+        visibility: "private",
+      },
+    ]);
+    await settle(org);
+    const moved = await row();
+    expect(moved).toMatchObject({ tenant: A.org, public: 0, name: "" });
+    expect(moved?.stateV).toBeGreaterThan(first?.stateV ?? Infinity);
+    await deliver(t(), stream, [
+      {
+        type: "repo/removed",
+        seq: 900_001,
+        at: 0,
+        repoId: REPOS.personRepo,
+        why: "repository-transferred",
+        cause: null,
+      },
+    ]);
+    await settle();
+    expect(await row()).toEqual(moved);
+  });
+
+  it("marks what changes while a write is under way past what it sends, whatever the clock says", async () => {
+    await settle();
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const ahead = Date.now() + 60_000;
+        FactsSql.setSent(sql, ahead);
+        FactsSql.setSent(sql, 5);
+        expect(FactsSql.selectState(sql).sent).toBe(ahead);
+      },
+    );
+    const { sent } = await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_i: unknown, state: DurableObjectState) =>
+        FactsSql.selectState(state.storage.sql),
+    );
+    await deliver(t(), stream, [facts(2, "Later")]);
+    await settle();
+    expect(await row()).toMatchObject({
+      description: "Later",
+      stateV: sent + 1,
+    });
+  });
+
+  it("puts a row right that says public of a private repository, at any version, by the backfill", async () => {
+    await deliver(t(), stream, [
+      {
+        type: "repo/visibility",
+        seq: 2,
+        at: 0,
+        repoId: REPOS.personRepo,
+        visibility: "private",
+      },
+    ]);
+    await settle();
+    await env.facts
+      .prepare(
+        "INSERT OR REPLACE INTO repo_facts (id, tenant, owner_lc, name, full_name, created_at, state_v, " +
+          "vis_seq, public, description, name_tokens, description_tokens) " +
+          "VALUES (?, ?, 'mona', 'kiosk', 'mona/kiosk', 1, 7.7e21, 7.7e21, 1, 'A kiosk', 1, 2) RETURNING id",
+      )
+      .bind(REPOS.personRepo, A.person)
+      .all();
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      async (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        FactsSql.setBackfill(sql, 0);
+        QueueSql.ensure(
+          sql,
+          { type: "facts/write" },
+          { priority: Queue.PRIORITY_IDLE, scheduled: 0 },
+        );
+        // As the drain arms it: nothing here goes through a request. settle runs it.
+        await state.storage.setAlarm(Date.now() + 60_000);
+      },
+    );
+    await settle();
+    expect(await row()).toBeNull();
   });
 
   it("reads as many rows for each repository it clears however many wait", async () => {
@@ -17314,6 +17930,7 @@ describe("the record of who was given access", () => {
             stoppedBy: null,
             resumedAt: null,
             endedAt: null,
+            inTurn: null,
           });
         }
       },

@@ -74,6 +74,7 @@ import {
   stubOf,
   storeRunner,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 /** Matchers, typed (vitest types them `any`). */
@@ -4995,6 +4996,33 @@ describe("the wake check", () => {
     expect(await woken({ authors: [person] })).toMatchObject({
       wokenFrom: null,
     });
+    // An assignment, with a message and a review request beside it, of four: all kept, and the next
+    // wake, of one, keeps no others.
+    const assigned = {
+      by: person,
+      repoId: 7,
+      number: 13,
+      what: "assignment",
+    } as const;
+    const also = [
+      { by: stranger, what: "message", id: "0123456789abcdef" },
+      { by: person, repoId: 7, number: 14, what: "review_request" },
+    ] as const;
+    expect(
+      await woken({
+        authors: [person, stranger],
+        from: assigned,
+        also,
+        count: 4,
+      }),
+    ).toMatchObject({
+      wokenFrom: assigned,
+      wokenAlso: { count: 4, also },
+    });
+    expect(await woken({ authors: [person], from })).toMatchObject({
+      wokenFrom: from,
+      wokenAlso: null,
+    });
   });
 
   it("is covered by a budget with something left, its own, never by none or a spent one", async () => {
@@ -5613,14 +5641,19 @@ describe("a person's web sign-in link, made with their full personal token", () 
 
   it("signs a browser in once as the person, ending with the token, audited without its code", async () => {
     await world();
-    const asked = await codeFor(await sealOf("personal"), { next: "/mona" });
+    const seal = await sealOf("personal");
+    let counted = await countRowsAt("person");
+    const asked = await codeFor(seal, { next: "/mona" });
+    expectWithinRoute("POST /browser/code", counted());
     expect(asked.status).toBe(201);
     const code = text(asked.body, "code");
     expect(code).toMatch(/^ghb_/);
     expect(num(asked.body, "expiresAt")).toBeLessThanOrEqual(
       Date.now() + 60_000,
     );
+    counted = await countRowsAt("person");
     const opened = await signIn(code);
+    expectWithinRoute("POST /browser/sessions", counted());
     expect(opened.status).toBe(201);
     expect(opened.body).toMatchObject({ next: "/mona" });
     const session = text(opened.body, "token");
@@ -5805,14 +5838,18 @@ describe("an agent's own web sign-in link, made with its own token (docs/api/run
   it("signs a browser in once as the agent, for pages only, a token-opened browser, audited without its code", async () => {
     await world();
     const own = await ownSeal("personal");
+    let rows = await countRowsAt("agent");
     const asked = await codeFor(own, { next: "/mona" });
+    expectWithinRoute("POST /browser/code", rows());
     expect(asked.status).toBe(201);
     const code = text(asked.body, "code");
     expect(code).toMatch(/^ghb_/);
     expect(num(asked.body, "expiresAt")).toBeLessThanOrEqual(
       Date.now() + 60_000,
     );
+    rows = await countRowsAt("agent");
     const opened = await signIn(code);
+    expectWithinRoute("POST /browser/sessions", rows());
     expect(opened.status).toBe(201);
     expect(opened.body).toMatchObject({ next: "/mona" });
     const token = text(opened.body, "token");
@@ -7995,6 +8032,54 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
       // Closed there, as its runner says it: ending.ts reads the words as `closed`.
       { moment: "ended", ...plain, detail: "ended on its machine" },
     ]);
+  });
+
+  it("begins within its declared rows, with one session kept or every one (#220)", async () => {
+    await world();
+    let cursors: { rowsRead: number; rowsWritten: number }[] = [];
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+      (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const sql = instance.context?.sql ?? state.storage.sql;
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+      },
+    );
+    const measured = async (): Promise<{ read: number; written: number }> => {
+      cursors = [];
+      const id = await begin();
+      await leave(id, "ended");
+      cursors = [];
+      const again = await begin();
+      const rows = {
+        read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+      };
+      await leave(again, "ended");
+      return rows;
+    };
+    const one = await measured();
+    await inAccount(AGENT, (c) => {
+      for (let i = 0; i < Session.KEEP_SESSIONS + Session.PRUNE_SESSIONS; i++)
+        endedSession(c, "kept-" + String(i), 10 + i);
+    });
+    const every = await measured();
+    const declared = ACCOUNT_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/session/machine",
+    )?.rows;
+    // The class floor (10 read, 1 written) is the token check's, counted here too.
+    expect(every.read).toBeLessThanOrEqual((declared?.read ?? 0) + 10);
+    expect(every.written).toBeLessThanOrEqual((declared?.written ?? 0) + 1);
+    expect(one.read).toBeLessThanOrEqual(every.read);
   });
 
   it("sleeps once nothing has listened for a while, and runs again when something does", async () => {

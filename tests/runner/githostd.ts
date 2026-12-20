@@ -2,6 +2,7 @@
 // githostd against a served githost: the local runner end to end, through the public API only.
 //   node tests/runner/githostd.ts --serve    (serves its own host on a free port)
 //   … --serve --rows                         (and prints the rows joining, connecting, a drop and a start cost)
+//   … --serve --lost                         (and a computer gone past the grace with an agent on it, and back)
 //
 // The host is serve:system, claimed by ada, who makes the person and hands them a sign-in link.
 // The person isn't an administrator: everything below is what an owner may do. A person makes an agent and a repository, registers this machine as a runner with
@@ -27,7 +28,9 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,6 +54,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fake = join(root, "crates", "githostd", "tests", "fake-claude.ts");
 // What each use costs in rows, printed (`measured`): the serve counts them, and the walk is 20 minutes longer.
 const ROWS = process.argv.includes("--rows");
+// A computer away past the grace with an agent running, and back: what its person hears (githost#229).
+const LOST = process.argv.includes("--lost");
 const PORT = await servePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const R = `gd${Date.now().toString(36)}`;
@@ -313,6 +318,7 @@ interface Repo {
 }
 interface Runner {
   id: string;
+  name: string;
 }
 interface Session {
   id: string;
@@ -366,7 +372,12 @@ async function main(): Promise<void> {
   const repo = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
     name: `work-${R}`,
   });
-  // The person's agent, made as the owner makes one, with a grant that reaches one repository
+  // One the agent may only read: work it makes there can't be pushed.
+  const readOnly = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
+    name: `read-${R}`,
+    auto_init: true,
+  });
+  // The person's agent, made as the owner makes one, with a grant that reaches these repositories
   // and one branch: its ended work goes outside that, under the ended/ rule.
   const made = await ok<{ login: string }>(
     "POST",
@@ -377,7 +388,7 @@ async function main(): Promise<void> {
       display_name: "Pilot",
       grant: {
         permissions: { contents: "write", issues: "write", metadata: "read" },
-        repositories: [repo.full_name],
+        repositories: [repo.full_name, readOnly.full_name],
         refs: ["refs/heads/topic"],
       },
     },
@@ -389,6 +400,12 @@ async function main(): Promise<void> {
     {
       permission: "push",
     },
+  );
+  await ok(
+    "PUT",
+    `/api/v3/repos/${readOnly.full_name}/collaborators/${encodeURIComponent(made.login)}`,
+    person.token,
+    { permission: "pull" },
   );
   // A token of the agent's own for this test's checks (the session never sees it).
   const minted = await ok<{ token: string }>(
@@ -444,6 +461,7 @@ async function main(): Promise<void> {
     tick_secs: 1,
     // Often, so the walk is quick; as a computer is set by default where its rows are measured.
     report_secs: ROWS ? 240 : 5,
+    link_look_secs: 1,
     min_free_bytes: 0,
     // Long enough for a slow machine to begin, and short enough to see one that never does.
     begin_secs: 30,
@@ -466,20 +484,26 @@ async function main(): Promise<void> {
   // What the session does, in its folder.
   const folder = join(home, "agents", agent.login);
   mkdirSync(folder, { recursive: true });
-  writeFileSync(
-    join(folder, ".fake-claude.json"),
+  const script = (only: readonly string[]): string =>
     JSON.stringify({
       // Run again on every resume, so each step is idempotent. githost may already have cloned it.
       sh: [
         `[ -d ${dir} ] || git clone -q ${url} ${dir}`,
         `cd ${dir} && if ! git rev-parse -q --verify refs/heads/topic >/dev/null; then git checkout -qb topic && echo pushed > new.txt && git add new.txt && git commit -qm topic && git push -q origin topic; fi`,
         `echo not committed > ${dir}/scratch.txt`,
+        ...only,
       ],
       leave: ["sleep", "600"],
       probeMcp: true,
       takesDeliveries: true,
       idleMs: 2500,
-    }),
+    });
+  writeFileSync(
+    join(folder, ".fake-claude.json"),
+    script([
+      `[ -d only-read ] || git clone -q ${BASE}/${readOnly.full_name}.git only-read`,
+      `echo not pushable > only-read/held.txt`,
+    ]),
   );
   // The computer's network, for its socket alone: it can go silent or be cut.
   const net = await network(PORT);
@@ -490,8 +514,12 @@ async function main(): Promise<void> {
   mkdirSync(stand, { recursive: true });
   for (const program of ["bwrap", "socat"])
     writeFileSync(join(stand, program), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  // Run by a path of its own, as Homebrew's link is: an upgrade changes what it leads to.
+  const ranAs = join(tmp, "bin", "githost-runner");
+  mkdirSync(dirname(ranAs), { recursive: true });
+  symlinkSync(githostd, ranAs);
   const startGithostd = (): ChildProcess => {
-    const proc = spawn(githostd, ["run", "--home", home], {
+    const proc = spawn(ranAs, ["run", "--home", home], {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,
@@ -844,6 +872,85 @@ async function main(): Promise<void> {
     },
   );
 
+  // Six minutes of waiting, so only with --lost (githost#229).
+  if (LOST)
+    await check(
+      "away past the grace with a session running: one line naming the computer, which says when it's back",
+      async () => {
+        const script = join(folder, ".fake-claude.json");
+        const was = readFileSync(script, "utf8");
+        const busy = JSON.parse(was) as Record<string, unknown>;
+        writeFileSync(script, JSON.stringify({ ...busy, busyMs: 600_000 }));
+        const mine = async () =>
+          (await state()).sessions.find((x) => x.id === session);
+        // Settled from the step before, so "running" below is this wake's, taken by githostd.
+        await until("asleep before the wake", 120, async () =>
+          (await mine())?.state === "asleep" ? true : undefined,
+        );
+        const r = await call(
+          "POST",
+          `${sessionsPath}/${session}/wake`,
+          person.token,
+        );
+        must(r.status >= 200 && r.status < 300, `wake → ${r.status} ${r.text}`);
+        await until("running", 60, async () =>
+          (await mine())?.state === "running" ? true : undefined,
+        );
+        // Its runner's word, not only the wake's: a report of it running.
+        await sleep(5_000);
+        must((await mine())?.state === "running", "not running after the wake");
+        type Notice = {
+          unread: boolean;
+          subject: { title: string; html_url: string };
+        };
+        const notices = async (): Promise<Notice[]> =>
+          ok<Notice[]>("GET", "/api/v3/user/notices?all=true", person.token);
+        const name = runner.name;
+        const line = async (): Promise<Notice | undefined> =>
+          (await notices()).find((n) => n.subject.title.startsWith(name + " "));
+        must((await line()) === undefined, "a line before it went");
+        // As a laptop closed: githostd stops where it is, and its socket goes.
+        const before = net.opened();
+        const pid = must1(current.pid, "githostd has no pid");
+        process.kill(-pid, "SIGSTOP");
+        net.cut();
+        const cutAt = Date.now();
+        const gone = await until("the line", 600, async () => line());
+        const goneIn = Math.round((Date.now() - cutAt) / 1000);
+        must(
+          gone.subject.title ===
+            `${name} went offline: ${agent.login} stopped with it`,
+          `the line says ${JSON.stringify(gone)}`,
+        );
+        must(gone.unread, "the line is read already");
+        console.log(
+          `  said, ${String(goneIn)} s after it went: ${gone.subject.title}`,
+        );
+        writeFileSync(script, was);
+        process.kill(-pid, "SIGCONT");
+        await connected(before);
+        const backAt = Date.now();
+        const back = await until("back online", 300, async () => {
+          const n = await line();
+          return n?.subject.title === `${name} is back online` ? n : undefined;
+        });
+        must(!back.unread, "the line that it's back is unread");
+        must(
+          (await notices()).filter((n) =>
+            n.subject.title.startsWith(name + " "),
+          ).length === 1,
+          "more than one line for the computer",
+        );
+        must(
+          back.subject.html_url.endsWith("/settings/runners/" + runner.id),
+          `the line points at ${back.subject.html_url}, not the computer's page`,
+        );
+        console.log(
+          `  then, ${String(Math.round((Date.now() - backAt) / 1000))} s after it connected: ${back.subject.title} (${back.subject.html_url})`,
+        );
+      },
+    );
+
   await check(
     "stop: ended, by the person, with the unpushed work on ended/<agent>/<time>",
     async () => {
@@ -918,6 +1025,105 @@ async function main(): Promise<void> {
         outside = true;
       }
       must(outside, "a push outside the agent's grant wasn't refused");
+    },
+  );
+
+  await check(
+    "stop: the person is told of work that couldn't be pushed, once, and it's in a bundle in the folder",
+    async () => {
+      const said = `${agent.login}'s session ended with work in ${readOnly.full_name} that couldn't be pushed: it's only in the agent's folder where it ran`;
+      const told = async (): Promise<number> => {
+        const list = await ok<{ subject: { title: string } }[]>(
+          "GET",
+          "/api/v3/user/notices",
+          person.token,
+        );
+        const titles = list.map((n) => n.subject.title);
+        must(
+          !titles.some((t) => t.includes("couldn't be pushed") && t !== said),
+          `told something else: ${JSON.stringify(titles)}`,
+        );
+        return titles.filter((t) => t === said).length;
+      };
+      await until("the notice", 60, async () =>
+        (await told()) > 0 ? true : undefined,
+      );
+      must((await told()) === 1, "told more than once");
+      const bundles = readdirSync(join(folder, ".githost-kept"));
+      must(
+        bundles.length === 1 && (bundles[0] ?? "").endsWith(".bundle"),
+        `the folder's bundles: ${JSON.stringify(bundles)}`,
+      );
+      // Taken out, as its person would once they have it: a folder with work only in it outlives its agent.
+      rmSync(join(folder, "only-read"), { recursive: true });
+      writeFileSync(join(folder, ".fake-claude.json"), script([]));
+    },
+  );
+
+  await check(
+    "Remote Control: githost says whether the session's link is live, since when, and why not",
+    async () => {
+      const other = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        {
+          name: `remote-${R}`,
+          grant: { permissions: { metadata: "read" }, repositories: [] },
+        },
+      );
+      const at = join(home, "agents", other.login);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, ".fake-claude.json"), '{"stayAlive": true}');
+      const path = `/api/v3/users/${other.login}/sessions`;
+      const s = await ok<Session>("POST", path, person.token, {
+        runner: runner.id,
+        message: "Stay up.",
+        remote_control: true,
+      });
+      interface Link {
+        readonly live: boolean;
+        readonly since: string;
+        readonly cause?: string;
+      }
+      const link = async (live: boolean): Promise<Link> =>
+        until(`a link ${live ? "up" : "down"}`, 120, async () => {
+          const l = (
+            await ok<{
+              sessions: { remote_control_link: Link | null }[];
+            }>("GET", path, person.token)
+          ).sessions[0]?.remote_control_link;
+          return l?.live === live ? l : undefined;
+        });
+      const up = await link(true);
+      must(up.cause === undefined, `up, with a cause: ${JSON.stringify(up)}`);
+      const knobs = join(home, "claude", "fake", "knobs.json");
+      writeFileSync(
+        knobs,
+        JSON.stringify({
+          linkEnds: "Remote Control stopped: the app is signed out of Claude",
+        }),
+      );
+      const down = await link(false);
+      must(
+        down.cause === "signed-out" &&
+          Date.parse(down.since) >= Date.parse(up.since),
+        `up ${JSON.stringify(up)}, then down ${JSON.stringify(down)}`,
+      );
+      writeFileSync(knobs, "{}");
+      const back = await link(true);
+      must(
+        back.cause === undefined &&
+          Date.parse(back.since) >= Date.parse(down.since),
+        `down ${JSON.stringify(down)}, then back ${JSON.stringify(back)}`,
+      );
+      await ok("POST", `${path}/${s.id}/cancel`, person.token);
+      await until("its end", 120, async () =>
+        (await ok<Sessions>("GET", path, person.token)).sessions[0]?.state ===
+        "ended"
+          ? true
+          : undefined,
+      );
     },
   );
 
@@ -1225,6 +1431,117 @@ async function main(): Promise<void> {
   );
 
   await check(
+    "commands that can't run: every one failing in Claude Code's sandbox, it's stopped, and its page and its person say why",
+    async () => {
+      const { login } = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        {
+          name: `walled-${R}`,
+          grant: {
+            permissions: { metadata: "read" },
+            repositories: [repo.full_name],
+          },
+        },
+      );
+      try {
+        const its = join(home, "agents", login);
+        mkdirSync(its, { recursive: true });
+        // What Claude Code's sandbox helper says on Ubuntu 24.04 with its restriction on, before any
+        // command runs (githost#485).
+        writeFileSync(
+          join(its, ".fake-claude.json"),
+          JSON.stringify({
+            failing: {
+              text: "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied",
+              times: 3,
+            },
+          }),
+        );
+        const path = `/api/v3/users/${login}/sessions`;
+        const { id } = await ok<Session>("POST", path, person.token, {
+          runner: runner.id,
+          message: "Water the ferns.",
+        });
+        interface Seen extends Session {
+          readonly ending: { cause: string; why: string; next: string } | null;
+        }
+        const said = await until("it stopped for its commands", 90, async () =>
+          (
+            await ok<{ sessions: Seen[] }>("GET", path, person.token)
+          ).sessions.find((x) => x.id === id && x.ending !== null),
+        );
+        must(
+          said.state === "asleep" && said.ending?.cause === "sandbox-failed",
+          `it's ${said.state}: ${JSON.stringify(said.ending)}`,
+        );
+        const page = await fetch(new URL(`/agents/${login}`, BASE), {
+          headers: { cookie: `githost_session=${webSession}` },
+          redirect: "manual",
+        });
+        const html = (await page.text()).replaceAll("&#39;", "'");
+        must(page.status === 200, `its page → ${page.status}`);
+        const why =
+          "every command failed, since Claude Code's sandbox can't run on its computer";
+        // Both said before either fails the check.
+        const wrong: string[] = [];
+        // As a person reads it: its words, whatever tags and lines they're set in.
+        const text = html
+          .replaceAll(/<[^>]+>/g, " ")
+          .replaceAll(/&#x27;|&apos;|&rsquo;|\u2019/g, "'")
+          .replaceAll(/\s+/g, " ")
+          .toLowerCase();
+        // Letters only: the page sets its words with typography of its own (curly apostrophes).
+        const letters = (t: string): string =>
+          t.toLowerCase().replaceAll(/[^a-z]/g, "");
+        if (!letters(text).includes(letters(why)))
+          wrong.push(
+            `its page doesn't say it; what it says of it: ${JSON.stringify(
+              [
+                ...text.matchAll(
+                  /.{0,100}(?:sandbox|every command|asleep|failed|stopped).{0,100}/gi,
+                ),
+              ]
+                .map((m) => m[0])
+                .slice(0, 8),
+            )}`,
+          );
+        const notice = await until("the notice", 60, async () =>
+          (
+            await ok<{ subject: { title: string } }[]>(
+              "GET",
+              "/api/v3/user/notices?all=true",
+              webSession,
+            )
+          )
+            .map((n) => n.subject.title)
+            .find((t) => t.includes(login) && t.includes(why)),
+        ).catch(async (e: unknown) => {
+          const all = await ok<{ subject: { title: string } }[]>(
+            "GET",
+            "/api/v3/user/notices?all=true",
+            webSession,
+          );
+          wrong.push(
+            `${String(e)}; the person's notices: ${JSON.stringify(all.map((n) => n.subject.title))}`,
+          );
+          return undefined;
+        });
+        console.log(`     notice: ${notice}`);
+        must(wrong.length === 0, wrong.join("; "));
+      } finally {
+        await ok("POST", `/api/v3/users/${login}/retire`, person.token);
+        await until("its folder gone", 90, async () =>
+          existsSync(join(home, "agents", login, ".fake-claude.json"))
+            ? undefined
+            : true,
+        );
+      }
+    },
+  );
+
+  await check(
     "silent death: githostd killed without a word, githost sees the computer gone (failed), with no heartbeat",
     async () => {
       const pid = runnerProc.pid;
@@ -1251,6 +1568,77 @@ async function main(): Promise<void> {
       );
       await until("the condition gone from the page", 30, async () =>
         (await computerPage()).includes(SAYS) ? undefined : true,
+      );
+    },
+  );
+
+  await check(
+    "versions: the page says what runs, and an upgrade where it was run from is taken up once",
+    async () => {
+      const said = (await computerPage()).replace(/<[^>]*>/g, " ");
+      must(
+        /githost-runner\s+\d+\.\d+\.\d+/.test(said) &&
+          /Claude Code\s+2\.1\.348/.test(said),
+        `the page doesn't say the versions: ${grep(said, "Claude Code")}`,
+      );
+      // Its keepalive, which is when it reads what's installed, made short, and started again with it.
+      const cfgNow = JSON.parse(
+        readFileSync(join(home, "config.json"), "utf8"),
+      ) as Record<string, unknown>;
+      writeFileSync(
+        join(home, "config.json"),
+        JSON.stringify({ ...cfgNow, report_secs: 10 }, null, 2),
+      );
+      const pid = must1(current.pid, "githostd has no pid");
+      process.kill(pid, "SIGTERM");
+      await until("it stops", 60, async () =>
+        current.exitCode !== null ? true : undefined,
+      );
+      current = startGithostd();
+      await until("back online", 60, async () =>
+        (await runnerView()).online ? true : undefined,
+      );
+      // An upgrade that says it's 9.9.9 and runs as the same program: it's taken up once, by the same
+      // process, and the page then says which is installed and which runs.
+      const lying = join(tmp, "bin", "lying");
+      writeFileSync(
+        lying,
+        `#!/bin/sh\n[ "$1" = --version ] && { echo 'githost-runner 9.9.9'; exit 0; }\nexec '${githostd}' "$@"\n`,
+        { mode: 0o755 },
+      );
+      const swap = (to: string): void => {
+        const next = `${ranAs}.next`;
+        symlinkSync(to, next);
+        renameSync(next, ranAs);
+      };
+      swap(lying);
+      const upgraded = (): number =>
+        readFileSync(join(home, "records.jsonl"), "utf8")
+          .split("\n")
+          .filter((l) => l.includes('"stopped":"upgraded"')).length;
+      await until("it goes on as what's installed", 90, async () =>
+        upgraded() === 1 ? true : undefined,
+      );
+      await until("the page says 9.9.9 is installed", 90, async () =>
+        (await computerPage()).includes(
+          "githost-runner 9.9.9 is installed on this computer",
+        )
+          ? true
+          : undefined,
+      );
+      must(current.exitCode === null, "githostd ended as it switched");
+      await until("online after it", 60, async () =>
+        (await runnerView()).online ? true : undefined,
+      );
+      // Several keepalives on, it hasn't tried again.
+      await sleep(35_000);
+      must(upgraded() === 1, `it switched ${upgraded()} times`);
+      // Put back: what's installed is what runs, and the page no longer says otherwise.
+      swap(githostd);
+      await until("the notice gone from the page", 90, async () =>
+        (await computerPage()).includes("is installed on this computer")
+          ? undefined
+          : true,
       );
     },
   );

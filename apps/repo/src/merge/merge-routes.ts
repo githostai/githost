@@ -12,6 +12,13 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
+/**
+ * The most commits a rebase replays: the engine's REBASE_LIMIT (merge.rs), a longer one refused. A
+ * number here, not an import, so config reaches no engine code (config/config-reach.ts);
+ * update-branch.test.ts holds the two equal.
+ */
+const REBASE_COMMITS = 5_000;
+
 const read = [anonymous, principal, job, service(FRONTS, "collab")];
 /** The fronts' merge (mcp's merge_pull_request and cancel_merge, the web's merge button) on the caller's seal. */
 const merging = [principal, job, service(FRONTS, "collab")];
@@ -42,6 +49,14 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 12,
     summary:
       "Merge the pull (MergePath, merge-path.ts): {method?, commitTitle?, commitMessage?, sha?}. 200 Merge.Done; 405 not mergeable (blockers, conflicts), 409 the head or base moved, 403 path grants or the payer's plan, 422/503 the engine (422 too for a fork's head past the object limit). can() 1, whether the pull's reviewers may still write ≤1 (503 when their Tenant doesn't answer), a fork head's loan of its packs 1 (forks/lend, once for every call below), the compute ≤3 when stale, the paths' dry run ≤1, the Tenant's reserve 1, the directory's logins 1, the engine's merge 1 (carrying a fork head's objects), and when it finds a githost token the refusal's owner login and leaked-queue send (2: repo/leaked.ts).",
+    // Rows: measured at most 838 R / 117 W past the floor (rows, system and api suites, 2026-12-20: api-1 380/98, api-2 838/117, api-3 423/101, system 337/91), and a quarter more.
+    // `each`: a commit a rebase replays, its provenance looked up and written (2 R / 2 W, measured
+    // through update-branch's same recordRewrites in update-branch.test.ts), and a quarter more.
+    rows: {
+      read: 1060,
+      written: 149,
+      each: { read: 3, written: 3, most: REBASE_COMMITS },
+    },
   },
   {
     aspect: "merge",
@@ -51,6 +66,14 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 27,
     summary:
       "Bring the base's tip into the head branch (UpdateBranch, update-branch.ts): {method?: merge|rebase, expected?}, by the caller and judged as their push of it (contents:write on the head branch, a rebase's as a force push; path grants; linear history; push protection; the push hooks). 200 {oid, method}; 422 a head that isn't `expected`, nothing new on the base, a conflict, a closed pull, a head in another repository; 409 the branch moved meanwhile. can() ≤2, the paths' dry run ≤1, the Tenant's reserve 1, the login ≤1, the engine's merge 1, the hooks ≤3; into a public repository push protection's ≤18.",
+    // Rows: 156 R / 58 W merging, 166 R / 73 W rebasing one commit, and 2 R / 2 W more for each
+    // commit a rebase replays, its provenance looked up and written (update-branch.test.ts), and a
+    // quarter more.
+    rows: {
+      read: 210,
+      written: 100,
+      each: { read: 3, written: 3, most: REBASE_COMMITS },
+    },
   },
   {
     aspect: "merge",
@@ -60,6 +83,8 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Turn on auto-merge (pulls:write; the repository allows it, the pull is open): {method, commitTitle?, commitMessage?}. It merges when the gate passes. 200 with Pulls.AutoMerge.",
+    // Rows: measured at most 95 R / 28 W past the floor (rows, system and api suites, 2026-12-20: api-2 95/28), and a quarter more.
+    rows: { read: 130, written: 37 },
   },
   {
     aspect: "merge",
@@ -69,7 +94,9 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Turn off auto-merge (its enabler, or pulls:write). 204, also when it was off.",
+    // Rows: measured at most 80 R / 20 W past the floor (rows, system and api suites, 2026-12-20: api-2 80/20), and a quarter more.
+    rows: { read: 110, written: 27 },
   },
 ];
 
-export { MERGE_ROUTES };
+export { MERGE_ROUTES, REBASE_COMMITS };

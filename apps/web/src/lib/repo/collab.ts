@@ -1223,6 +1223,13 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
           ? "This pull request's branch is in another repository: apply the change there."
           : "Only the author and people with write access can apply suggestions.",
     };
+  // Resolving a thread is the Repo's to allow its author and writers (pulls-ops resolveThread).
+  out.can_resolve = writer || author;
+  if (!out.can_resolve)
+    reasons.can_resolve = {
+      reason:
+        "Only the author and people with write access can resolve conversations.",
+    };
   out.reasons = reasons;
   return out;
 }
@@ -1351,12 +1358,14 @@ export function reviewIds(
       r.author.accountId,
       ...(r.reach ?? []).map((m) => m.accountId),
     ]),
-    ...threads.flatMap((t) =>
-      t.comments.flatMap((c) => [
+    ...threads.flatMap((t) => [
+      ...t.comments.flatMap((c) => [
         c.author.accountId,
         ...(c.reach ?? []).map((m) => m.accountId),
       ]),
-    ),
+      // Who resolved it, named on its fold.
+      ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
+    ]),
     ...(pending === null ? [] : [pending.review.author.accountId]),
   ];
 }

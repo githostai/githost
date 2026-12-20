@@ -7,6 +7,7 @@
 // told, at most TELL of them at a time, and one that doesn't ask within ANSWER_MS is passed over.
 // Every ask tells the next ones, so a free place finds its way down the line however long it is.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as PlacesSql from "./places-sql.ts";
 import type * as Places from "./places.ts";
 
@@ -39,6 +40,8 @@ function ask(
   now: number,
 ): { readonly answer: Places.Answer; readonly tell: readonly string[] } {
   const { kind, holder } = body;
+  // Each name it sends (at most MAX_NAMES) is an item: read, held and kept.
+  countItems(body.holds.length + body.wants.length);
   PlacesSql.dropLapsed(sql, kind, now);
   PlacesSql.dropQuiet(sql, kind, now - QUIET_MS);
   const places = placesOf(sql, kind);

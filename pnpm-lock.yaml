@@ -784,6 +784,10 @@ importers:
         version: 7.0.2
 
   packages/lib:
+    dependencies:
+      marked:
+        specifier: 'catalog:'
+        version: 18.4.2
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 'catalog:'

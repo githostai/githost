@@ -3,6 +3,7 @@
 // list reads one row a deployment. Every query here is one index range or one row.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/deployments/0001-deployments.sql";
+import migration0002 from "../../migrations/deployments/0002-succeeded.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Deployments from "./deployments.ts";
 
@@ -12,6 +13,12 @@ const deploymentsMigrations: readonly Migration[] = [
     version: 1,
     name: "deployments",
     sql: migration0001,
+  },
+  {
+    aspect: "deployments",
+    version: 2,
+    name: "succeeded",
+    sql: migration0002,
   },
 ];
 
@@ -299,18 +306,27 @@ interface DeploymentPage {
 }
 
 /**
- * A page of deployments, newest first by id, narrowed by each filter given. With an environment or a
- * sha, one range of its index; otherwise the table's own order, filtered.
+ * A page of deployments, newest first by id, narrowed by each filter given. With an environment, one
+ * range of its index; with a sha, one range of the sha's; otherwise the table's own order. A ref or a
+ * task is checked on each row that range walks, as is a sha beside an environment.
  */
 function listDeployments(
   sql: SqlStorage,
   q: DeploymentPage,
 ): Deployments.Val[] {
+  const by =
+    q.environment !== undefined
+      ? " INDEXED BY deployments_environment WHERE environment = ?5 AND"
+      : q.sha !== undefined
+        ? " INDEXED BY deployments_sha WHERE sha = ?2 AND"
+        : " WHERE";
   return sql
     .exec<DeploymentRow>(
       "SELECT " +
         DEPLOYMENT_COLUMNS +
-        " FROM deployments WHERE deployment_id < ?1" +
+        " FROM deployments" +
+        by +
+        " deployment_id < ?1" +
         " AND (?2 IS NULL OR sha = ?2) AND (?3 IS NULL OR ref = ?3)" +
         " AND (?4 IS NULL OR task = ?4) AND (?5 IS NULL OR environment = ?5)" +
         " ORDER BY deployment_id DESC LIMIT ?6 OFFSET ?7",
@@ -342,21 +358,24 @@ function newestIn(
   return row === undefined ? undefined : fromDeploymentRow(row);
 }
 
-/** How many deployments are in `environment`. */
-function countIn(sql: SqlStorage, environment: string): number {
-  return sql
-    .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM deployments WHERE environment = ?",
-      environment,
-    )
-    .one().n;
+/** Whether `environment` holds more than one deployment: two rows of its index at most. */
+function severalIn(sql: SqlStorage, environment: string): boolean {
+  return (
+    sql
+      .exec<{ n: number }>(
+        "SELECT count(*) AS n FROM (SELECT 1 FROM deployments WHERE environment = ? LIMIT 2)",
+        environment,
+      )
+      .one().n > 1
+  );
 }
 
 /**
  * auto_inactive's: the earlier non-transient deployments in `environment` before `deploymentId`
  * whose state is success. GitHub's docs also leave out production ones, but GitHub marks an earlier
  * production deployment inactive when a newer one succeeds, and what deploys to production relies on
- * it, so we do as GitHub does. Each success marks the ones before it, so at most a few stand at once.
+ * it, so we do as GitHub does. Each success marks the ones before it, so at most a few stand at once,
+ * and the partial index holds only those: what it reads doesn't grow with the environment's history.
  */
 function activeBefore(
   sql: SqlStorage,
@@ -367,8 +386,8 @@ function activeBefore(
     .exec<DeploymentRow>(
       "SELECT " +
         DEPLOYMENT_COLUMNS +
-        " FROM deployments WHERE environment = ? AND deployment_id < ? AND state = 'success'" +
-        " AND transient = 0 ORDER BY deployment_id DESC",
+        " FROM deployments INDEXED BY deployments_succeeded WHERE environment = ? AND deployment_id < ?" +
+        " AND state = 'success' AND transient = 0 ORDER BY deployment_id DESC",
       environment,
       deploymentId,
     )
@@ -547,7 +566,7 @@ export {
   statusCount,
   listDeployments,
   newestIn,
-  countIn,
+  severalIn,
   activeBefore,
   deleteDeployment,
   insertStatus,

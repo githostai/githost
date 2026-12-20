@@ -11,9 +11,9 @@ import type { DirectoryAgent } from "@githost/directory/read";
 import type { ToStrangers } from "../../lib/account/agent-to-strangers";
 import { profilePath, repoPath, repoSearchPath, settingsPath } from "../../lib/format";
 import FinishedItem from "./FinishedItem.astro";
+import { statusInTwo } from "../../lib/status-html";
 import IdentityMark from "../IdentityMark.astro";
 import Label from "../Label.astro";
-import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
 import WithLinks from "../statuses/WithLinks.astro";
 
@@ -31,6 +31,11 @@ const org = a.ownerType === "Organization";
 const brought = (repo: string) => repoSearchPath(repo, `author:${a.login}`, "pulls");
 /** Whether a bare "#6" could be in more than one of the places this page names. */
 const several = repos.length > 1;
+/**
+ * Its words in two, as a repository's Agents page shows them (AgentStatus): the point, set strong, and the rest under
+ * "More". An agent's status opens with what it's doing for anyone; what follows is usually for those it works with.
+ */
+const inTwo = statusInTwo(said?.text ?? "", { home: said?.issue?.repo ?? null, links });
 /** Its pull requests are worth a press only where it brought one that was merged. */
 const merged = new Set(done.filter((d) => d.isPull).map((d) => d.repo));
 /** How much of its closing words a row shows: two or three lines on a wide page. */
@@ -51,7 +56,14 @@ const WORDS = 240;
     <section aria-labelledby="as-said" class="as-part">
       <h2 id="as-said">What it's doing</h2>
       <div class="as-said">
-        <WithLinks said={said} links={links}><StatusText text={said.text} home={said.issue?.repo} links={links} /></WithLinks>
+        <WithLinks said={said} links={links}>
+          <div class="as-words">
+            {inTwo.lead !== "" && <p class="as-lead markdown status-md" set:html={inTwo.lead} />}
+            {inTwo.rest !== "" && (inTwo.lead === ""
+              ? <div class="markdown status-md" set:html={inTwo.rest} />
+              : <details class="as-more"><summary>More<span class="sr-only"> of what it said</span></summary><div class="markdown status-md" set:html={inTwo.rest} /></details>)}
+          </div>
+        </WithLinks>
         <p class="as-when">It said this <Time at={said.at} />.</p>
       </div>
     </section>
@@ -89,7 +101,9 @@ const WORDS = 240;
   .as-login, .as-when, .as-who { color: var(--fg-muted); font-size: var(--text-sm); }
   .as-who a { color: var(--fg-default); }
   .as-part { display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
+  /* A heading over a card starts where the card's words do (tokens.css, --head-inset); one over plain links doesn't. */
   .as h2 { margin: 0; font-size: var(--text-md); }
+  .as-part:has(> .as-said, > .as-done) > h2 { padding-inline: var(--head-inset); }
   .as-said, .as-done { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .as-said { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--pad-inline); }
   .as-done, .as-repos { list-style: none; margin: 0; padding: 0; }
@@ -97,6 +111,10 @@ const WORDS = 240;
   .as-done li + li { border-top: 1px solid var(--border-muted); }
   .as-repos { display: flex; flex-direction: column; gap: var(--space-pair); }
   .as-repos li > a { overflow-wrap: anywhere; }
+  .as-words { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
+  .as-lead { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); letter-spacing: -0.005em; }
+  .as-more > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); width: fit-content; }
+  .as-more[open] > summary { margin-block-end: var(--space-line); }
   .as-none, .as-yours { color: var(--fg-muted); }
   .as-yours { font-size: var(--text-sm); }
 </style>

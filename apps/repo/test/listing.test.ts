@@ -25,6 +25,7 @@ import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
+import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as ListingFillOps from "../src/tenant/listing/listing-fill-ops.ts";
 import * as IncidentSql from "../src/tenant/listing/incident-sql.ts";
@@ -107,12 +108,13 @@ async function ok(
 async function deliver(
   id: number,
   events: readonly Ingest.StreamEvent[],
+  epoch?: number,
 ): Promise<void> {
   await ok(
     "POST",
     "/replication/deliver",
     await serviceSeal("replication", null),
-    { stream: { kind: "account", id }, events },
+    { stream: { kind: "account", id, epoch }, events },
   );
 }
 
@@ -744,6 +746,9 @@ describe("the owner's listing row", () => {
         stopped: { at: 3, by: "mona", why: "" },
       },
     ]);
+    // A stop with no reason is kept as "", and read as none: there's one form for "no reason".
+    const stop = await within((sql) => ListingSql.select(sql, AGENT)?.stop);
+    expect(stop).toStrictEqual({ at: 3, by: "mona", why: undefined });
     await deliver(AGENT + 1, [
       { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
       runOf(AGENT + 1, 4, {
@@ -1345,6 +1350,240 @@ describe("the owner's listing row", () => {
     expect(many.written).toBeLessThanOrEqual(15);
   });
 
+  it("goes by what an account says it is as its stream starts over, whatever was said since", async () => {
+    const chain = [A.person];
+    const base = (at: number): Ingest.StreamEvent[] => [
+      {
+        type: "account/created",
+        seq: 1,
+        at,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "Mona's bot",
+      },
+      { type: "account/chain", seq: 2, at, accountId: AGENT, chain },
+    ];
+    const grant = (
+      seq: number,
+      version: number,
+      stopped: { readonly at: number; readonly by: string } | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 20 + seq,
+      accountId: AGENT,
+      version,
+      grant: null,
+      stopped,
+    });
+    const held = (): Promise<{
+      readonly grant: ReturnType<typeof ReachSql.selectGrant>;
+      readonly row: ReturnType<typeof ListingSql.select>;
+      readonly retiredAt: number | null;
+    }> =>
+      within((sql) => ({
+        grant: ReachSql.selectGrant(sql, AGENT),
+        row: ListingSql.select(sql, AGENT),
+        retiredAt: sql
+          .exec<{ retiredAt: number | null }>(
+            "SELECT retired_at AS retiredAt FROM accounts WHERE account_id = ?",
+            AGENT,
+          )
+          .one().retiredAt,
+      }));
+    await deliver(AGENT, [...base(10), grant(3, 1, null)]);
+    // Since the moment it goes back to: a goal, then stopped, then retired.
+    await deliver(AGENT, [
+      {
+        type: "account/goal",
+        seq: 4,
+        at: 14,
+        accountId: AGENT,
+        state: "working",
+        sentence: "Ship it.",
+        setBy: A.person,
+        setAt: 14,
+        claim: null,
+        lastCall: null,
+        version: 1,
+      },
+      grant(5, 2, { at: 25, by: "mona" }),
+    ]);
+    expect((await held()).row).toMatchObject({
+      held: { sentence: "Ship it." },
+      stop: { by: "mona" },
+    });
+
+    // Back to before the stop and the goal, at a version past the one held.
+    await deliver(AGENT, [...base(10), grant(3, 3, null)], 1_000);
+    let now = await held();
+    expect(now.grant).toMatchObject({ version: 3, stopped: null });
+    // What was under way when it was stopped doesn't come back with it.
+    expect(now.grant?.resumedAt).toEqual(expect.any(Number));
+    expect(now.row).toMatchObject({ held: null, stop: null, created: 0 });
+    // A stop after that is heard, and what the old run of the stream still sends is refused.
+    await deliver(AGENT, [grant(4, 4, { at: 30, by: "mona" })], 1_000);
+    expect((await held()).grant).toMatchObject({
+      version: 4,
+      stopped: { by: "mona" },
+    });
+    const late = await call(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      { stream: { kind: "account", id: AGENT }, events: [grant(9, 9, null)] },
+    );
+    await late.text();
+    expect(late.status).toBe(410);
+
+    // Retired, then back to before it was: listed again, under whoever made it.
+    await deliver(
+      AGENT,
+      [{ type: "account/retired", seq: 5, at: 40, accountId: AGENT }],
+      1_000,
+    );
+    now = await held();
+    expect([now.row, now.retiredAt]).toEqual([undefined, 40]);
+    await deliver(AGENT, [...base(10), grant(3, 5, null)], 2_000);
+    now = await held();
+    expect(now.retiredAt).toBeNull();
+    expect(now.row).toMatchObject({ accountId: AGENT, stop: null });
+    // Still retired as it starts over: it stays so, since when it was.
+    await deliver(
+      AGENT,
+      [
+        ...base(10),
+        { type: "account/retired", seq: 3, at: 50, accountId: AGENT },
+        grant(4, 6, null),
+      ],
+      3_000,
+    );
+    await deliver(
+      AGENT,
+      [
+        ...base(10),
+        { type: "account/retired", seq: 3, at: 50, accountId: AGENT },
+        grant(4, 7, null),
+      ],
+      4_000,
+    );
+    now = await held();
+    expect([now.row, now.retiredAt]).toEqual([undefined, 50]);
+  });
+
+  it("shows an agent revoked since as not revoked once its account starts over from before, with its grant", async () => {
+    const grant = (
+      seq: number,
+      version: number,
+      g: Ingest.AccountGrantEvent["grant"],
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 10 + seq,
+      accountId: AGENT,
+      version,
+      grant: g,
+      stopped: null,
+    });
+    const base: readonly Ingest.StreamEvent[] = [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "Mona's bot",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 1,
+        accountId: AGENT,
+        chain: [A.person],
+      },
+    ];
+    const held = (): Promise<unknown> =>
+      within((sql) => {
+        const g = ReachSql.selectGrant(sql, AGENT);
+        return {
+          version: g?.version,
+          limits: g?.limits,
+          listed: ListingSql.select(sql, AGENT)?.revokedAt,
+          directory: sql
+            .exec<{ revokedAt: number | null }>(
+              "SELECT revoked_at AS revokedAt FROM accounts WHERE account_id = ?",
+              AGENT,
+            )
+            .one().revokedAt,
+        };
+      });
+    await deliver(AGENT, [...base, grant(3, 1, null)]);
+    await deliver(AGENT, [
+      { type: "account/revoked", seq: 4, at: 14, accountId: AGENT },
+      grant(5, 2, {
+        scopes: {},
+        repos: [],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      }),
+    ]);
+    const revoked = await held();
+    expect(revoked).toMatchObject({
+      version: 2,
+      listed: expect.any(Number) as number,
+      directory: expect.any(Number) as number,
+    });
+
+    // Its account read version 1 before the revoke arrived: refused whole, so it asks again.
+    const raced = await call(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT, epoch: 1_000 },
+        events: [...base, grant(3, 2, null)],
+      },
+    );
+    expect(raced.status).toBe(409);
+    expect(await raced.json()).toMatchObject({ type: "grant-held" });
+    expect(await held()).toEqual(revoked);
+
+    await deliver(AGENT, [...base, grant(3, 3, null)], 2_000);
+    expect(await held()).toEqual({
+      version: 3,
+      limits: null,
+      listed: null,
+      directory: null,
+    });
+  });
+
+  it("lets an agent denied here have the grant its account says as it starts over, whatever its version", async () => {
+    const grant = (
+      seq: number,
+      version: number,
+      g: null | "unreadable",
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 1,
+      accountId: AGENT,
+      version,
+      grant: g,
+      stopped: null,
+    });
+    await deliver(AGENT, [grant(1, 40, "unreadable")]);
+    await deliver(AGENT, [grant(1, 1, null)], 1_000);
+    expect(
+      await within((sql) => ReachSql.selectGrant(sql, AGENT)),
+    ).toMatchObject({ version: 1, limits: null });
+  });
+
   it("says since when an agent is revoked, until it's restored", async () => {
     const grantOf = (
       seq: number,
@@ -1480,6 +1719,74 @@ describe("the owner's listing row", () => {
         await personSeal(),
       ),
     ).toEqual({ agents: [], next: null, total: 0 });
+  });
+
+  it("answers who the caller leads beside everyone's newest words, and follows a handoff, in rows that don't grow with the team", async () => {
+    const id = (i: number): number => AGENT + 1 + i;
+    const chained = (i: number, seq: number, chain: readonly number[]) =>
+      deliver(id(i), [
+        { type: "account/chain", seq, at: seq, accountId: id(i), chain },
+      ]);
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 1,
+          accountId: id(i),
+          login: i === 7 ? "mona/below" : "mona/lead-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+      ]);
+      await chained(i, 2, i === 7 ? [id(0), A.person] : [A.person]);
+    }
+    const ask = async (): Promise<Listing.Said> => {
+      const res = await call("GET", "/agents/said?limit=3", await personSeal());
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const spoke = async (i: number, text: string): Promise<void> => {
+      await within((sql) => {
+        const seq = 100 + Number(text);
+        DirectorySql.setSaid(sql, id(i), seq);
+        ListingSql.setStatus(
+          sql,
+          id(i),
+          { id: seq, text, issue: null, at: seq },
+          seq,
+        );
+      });
+    };
+    await spoke(3, "1");
+    await spoke(7, "2");
+    const first = await ask();
+    // The words are everyone's, and the one below a lead spoke last; only the leads are led.
+    expect(first.said.agents.map((a) => a.agentId).slice(0, 2)).toEqual([
+      id(7),
+      id(3),
+    ]);
+    expect(first.led.agents).toHaveLength(6);
+    expect(first.led.agents[0]).toMatchObject({
+      accountId: id(3),
+      status: { text: "1" },
+      statusWithheld: false,
+    });
+    expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(7));
+    expect(first.led.more).toBe(true);
+    // Handed to the person, it's theirs to lead; handed away, it isn't.
+    await chained(7, 3, [A.person]);
+    await chained(3, 3, [id(0), A.person]);
+    const after = (await ask()).led.agents.map((a) => a.accountId);
+    expect(after[0]).toBe(id(7));
+    expect(after).not.toContain(id(3));
+    // Within the rows it declares.
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    const most = declared(TENANT_ROUTES, "GET", "/agents/said");
+    console.log("SAID ROWS", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(most.read);
+    expect(used.written).toBe(0);
   });
 
   it("lists agents by when each spoke whichever range their ids are from, and an agent reads all those below it", async () => {
@@ -2762,9 +3069,9 @@ describe("POST /agents/startable", () => {
     expect(await ask({ lander: mona, reader: null, agents })).toEqual(none);
   });
 
-  it("says whoever put it in place couldn't start one by hand, and its grant only to itself", async () => {
+  it("says whoever put it in place couldn't start one by hand, and leaves an agent lander's own switch to auth", async () => {
     await team();
-    // READY is above BELOW, and nobody's grant narrows it; it isn't above STOPPED.
+    // READY is above BELOW; it isn't above STOPPED.
     expect(
       await ask({
         lander: { id: READY, kind: "agent" },
@@ -2772,6 +3079,7 @@ describe("POST /agents/startable", () => {
         agents: [BELOW, STOPPED],
       }),
     ).toEqual({ states: ["could", "lander"] });
+    // A grant that starts no agents isn't judged here, by any reader: auth decides when a hook runs (#530).
     await deliver(READY, [
       {
         type: "account/grant",
@@ -2790,21 +3098,14 @@ describe("POST /agents/startable", () => {
         stopped: null,
       },
     ]);
-    expect(
-      await ask({
-        lander: { id: READY, kind: "agent" },
-        reader: mona,
-        agents: [BELOW],
-      }),
-    ).toEqual({ states: ["could"] });
-    // Its grant is told only to itself: mona can't read it otherwise.
-    expect(
-      await ask({
-        lander: { id: READY, kind: "agent" },
-        reader: { id: READY, kind: "agent" },
-        agents: [BELOW],
-      }),
-    ).toEqual({ states: ["lander"] });
+    for (const reader of [mona, { id: READY, kind: "agent" }])
+      expect(
+        await ask({
+          lander: { id: READY, kind: "agent" },
+          reader,
+          agents: [BELOW],
+        }),
+      ).toEqual({ states: ["could"] });
   });
 
   it("refuses more agents than one register.ts has hooks, and a body that isn't one", async () => {

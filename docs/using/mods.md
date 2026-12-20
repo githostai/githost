@@ -407,7 +407,7 @@ hears `you can't start acme/fixer by hand, if there's such an agent, …` either
 could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none
 left, or whoever put the file in place couldn't start it. A hook whose `start` is `{assignee}` or
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
-of at most 3 owners. Agents of any others aren't checked, and the line says so.
+of at most 3 owners. Agents of any others aren't checked, and the line says so. Where an agent put the file in place, whether that agent may start agents at all is checked only when a hook runs, so a start it may not make is refused then, with nothing said as it lands.
 
 _Not yet:_ putting the file in place by merging a pull request, the merge queue, making a branch the
 default, the refs API, the contents API or an edit on the web says nothing as it lands.

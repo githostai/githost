@@ -141,8 +141,30 @@ void test("the cause leads, spend far past usual joins it, and the rest is one c
         incident("wake-refused", 1, fixer),
       ]),
     ),
-    "5 agents are out of budget, and fixer couldn't start.|",
+    "5 agents are out of budget, fixer couldn't start, and 2 more things are wrong.|",
   );
+  // Those past the entries the read returned are counted with the rest, one each.
+  const past = stops([incident("budget", 5), incident("disk-full", 2)]);
+  assert.equal(
+    say({ ...past, incidents_count: 3 }),
+    "5 agents are out of budget, 2 stopped on a full disk, and 1 more thing is wrong.|",
+  );
+  assert.equal(
+    say(past),
+    "5 agents are out of budget, and 2 stopped on a full disk.|",
+  );
+});
+
+void test("a full disk names the one agent it stopped, and counts more", () => {
+  const one = {
+    ...incident("disk-full", 1),
+    agent: { login: "harbor/importer" },
+  };
+  const [t] = troublesOf(stops([one]), "mara");
+  assert.equal(t!.title, "importer stopped on a full disk");
+  assert.equal(t!.agent, "harbor/importer");
+  const [two] = troublesOf(stops([incident("disk-full", 2)]), "mara");
+  assert.equal(two!.title, "2 agents stopped on a full disk");
 });
 
 void test("what githost puts right by itself asks nothing and says when", () => {

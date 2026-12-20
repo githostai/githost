@@ -17,7 +17,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
 import type * as Reach from "./reach.ts";
-import { isNoGrant, storedGrant } from "./reach-grant.ts";
+import { isNoGrant, lastInTurn, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
 
 /** Rows one cascade step looks at: each agent below has a row or two here, so about a page of agents. */
@@ -1345,7 +1345,10 @@ async function copyStep(
       );
     return;
   }
-  const limits = storedGrant(grant.limits);
+  // What it's given follows its grants in turn: one heard early is only a cap (ReachOps.narrowTo).
+  const inTurn = ReachSql.selectInTurn(sql, m.agentId);
+  const limits =
+    inTurn === undefined ? storedGrant(grant.limits) : lastInTurn(inTurn);
   // No grant, or one that names no repositories, copies nothing; a readable one narrows it.
   if (limits === undefined) return;
   const repos: CopyRepos =
@@ -1456,8 +1459,18 @@ function retired(context: Tenant.Context, accountId: number, at: number): void {
   );
 }
 
-/** `reach/retired`: the next page of them. */
+/**
+ * `reach/retired`: the next page of them. None where its account was recovered since to before it
+ * retired (RecoveredOps.startedOver): the rows it has now are its own, and may have been given since.
+ */
 function retiredStep(context: Tenant.Context, m: RetiredMessage): void {
+  const { sql } = context;
+  // One whose account has gone from here has no more use for them either.
+  if (
+    DirectorySql.selectAccount(sql, m.accountId) !== undefined &&
+    DirectorySql.selectRetiredAt(sql, m.accountId) === null
+  )
+    return;
   retirePage(context, m, CASCADE_PAGE);
 }
 

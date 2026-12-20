@@ -157,7 +157,7 @@ input DeleteProjectV2ViewInput { viewId: ID!, clientMutationId: String }
 enum ProjectV2Roles { ADMIN NONE READER WRITER }
 input ProjectV2Collaborator { userId: ID, teamId: ID, role: ProjectV2Roles! }
 input UpdateProjectV2CollaboratorsInput { projectId: ID!, collaborators: [ProjectV2Collaborator!]!, clientMutationId: String }
-union ProjectV2Actor = User | Team | Bot
+union ProjectV2Actor = User | Team
 type ProjectV2ActorEdge { cursor: String!, node: ProjectV2Actor }
 type ProjectV2ActorConnection { edges: [ProjectV2ActorEdge], nodes: [ProjectV2Actor], pageInfo: PageInfo!, totalCount: Int! }
 type UpdateProjectV2CollaboratorsPayload { collaborators(first: Int, after: String, last: Int, before: String): ProjectV2ActorConnection, clientMutationId: String }
@@ -478,6 +478,7 @@ type ProjectV2StatusUpdate implements Node {
   startDate: Date
   targetDate: Date
   body: String
+  bodyHTML: HTML
   creator: Actor
   createdAt: DateTime!
   updatedAt: DateTime!

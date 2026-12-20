@@ -217,6 +217,18 @@ fn records(r: &Runner) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The first record that `is` the one, waited for: githostd tells githost first and records it after.
+fn recorded(r: &Runner, is: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(v) = records(r).into_iter().find(&is) {
+            return v;
+        }
+        assert!(Instant::now() < until, "no such record: {:?}", records(r));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let fake = Fake::start();
@@ -275,7 +287,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let mcp: serde_json::Value =
         serde_json::from_slice(&std::fs::read(r.home.join("sessions/s-alice-1/mcp.json")).unwrap())
             .unwrap();
-    assert_eq!(mcp["mcpServers"]["githost"]["url"], support::MCP_URL);
+    assert_eq!(mcp["mcpServers"]["githost"]["url"], fake.mcp_url());
+    assert!(!fake.mcp_url().starts_with(&fake.url));
 
     // The session's settings: the platform's, built from nothing.
     let settings: serde_json::Value = serde_json::from_slice(
@@ -385,10 +398,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     assert_eq!(row["flags"]["permissionMode"], "acceptEdits");
 
     // Asleep: what it left running was stopped, with a record.
-    let swept = records(&r)
-        .into_iter()
-        .find(|v| v["state"] == "asleep")
-        .unwrap();
+    let swept = recorded(&r, |v| v["state"] == "asleep");
     let pids: Vec<i32> = swept["swept"]
         .as_array()
         .unwrap()
@@ -718,6 +728,113 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
 }
 
 #[test]
+fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_from() {
+    let brew =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("brew-new-{}", std::process::id()));
+    let old = brew.join("Cellar/githostd/1/bin/githostd");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::copy(program(), &old).unwrap();
+    let link = brew.join("githostd");
+    std::os::unix::fs::symlink(&old, &link).unwrap();
+
+    let fake = Fake::start();
+    fake.agent("ivy", "unused-until-minted");
+    let url = fake.repo("work");
+    let mut r = start_program(&link, home(), &fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
+    std::fs::write(
+        r.home.join("agents/ivy/.fake-claude.json"),
+        json!({ "idleMs": 60000 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "ivy", "name": "Ivy", "email": "9+ivy@noreply.githost.test" }, "session": "s-ivy-1", "goal": { "repo": "work", "number": 1 }, "message": "Go.", "by": "owner", "repos": [{ "url": url }] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+
+    // What it reports: its own version, the one installed where it was run from, and Claude Code's.
+    let dev = if std::env::var_os("GITHOSTD").is_some() {
+        ""
+    } else {
+        "-dev"
+    };
+    let me = format!("{}{dev}", env!("CARGO_PKG_VERSION"));
+    let rep = fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report" && c.2["versions"]["claude"].is_string()
+    });
+    assert_eq!(
+        rep.2["versions"],
+        json!({ "running": me, "installed": me, "claude": "2.1.348" }),
+        "{rep:?}"
+    );
+
+    // An upgrade: another version where it was run from. With no job in flight, it goes on as that
+    // one, the same process with the same arguments, and ivy's session runs on for it to adopt.
+    // This one says it's 9.9.9 and is the old program run again: it's switched to once, never again.
+    let new = brew.join("Cellar/githostd/2/bin/githostd");
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    let ran = r.home.join("new-version-ran");
+    std::fs::write(
+        &new,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 'githost-runner 9.9.9'; exit 0; }}\necho \"$@\" >> '{}'\nexec '{}' \"$@\"\n",
+            ran.display(),
+            old.display()
+        ),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&new, &link).unwrap();
+    // Its sessions run it by the same path (their guard, git's credential), so only `run` counts.
+    let runs = || {
+        std::fs::read_to_string(&ran)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("run "))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let until = Instant::now() + Duration::from_secs(60);
+    while runs().is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(
+        runs(),
+        [format!("run --home {}", r.home.display())],
+        "{}",
+        std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default()
+    );
+    let said = records(&r);
+    assert!(
+        said.iter()
+            .any(|l| l["upgraded"]["installed"] == "9.9.9" && l["upgraded"]["running"] == me),
+        "{said:?}"
+    );
+    assert!(
+        said.iter()
+            .any(|l| l["stopped"] == "upgraded" && l["sessions_left_running"] == 1),
+        "{said:?}"
+    );
+    // The same process goes on, as the old version again, and says so, with ivy's session adopted.
+    let rep = fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["versions"]["installed"] == "9.9.9"
+            && c.2["sessions"].as_array().is_some_and(|s| s.len() == 1)
+    });
+    assert_eq!(rep.2["versions"]["running"], me, "{rep:?}");
+    // Several keepalives later, it hasn't switched again.
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(runs().len(), 1, "{:?}", runs());
+    unsafe { libc::kill(r.child.id() as i32, libc::SIGINT) };
+    assert!(r.child.wait().unwrap().success());
+    drop(r);
+    std::fs::remove_dir_all(&brew).unwrap();
+}
+
+#[test]
 fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
     let fake = Fake::start();
     fake.agent("bob", "x");
@@ -937,14 +1054,7 @@ fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
         row["pid"].is_null(),
         "the finished process is still there: {row}"
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !records(&r)
-        .iter()
-        .any(|x| x["session"] == "s-dora-1" && x["state"] == "asleep")
-    {
-        assert!(std::time::Instant::now() < deadline, "no asleep record");
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
+    recorded(&r, |v| v["session"] == "s-dora-1" && v["state"] == "asleep");
 }
 
 #[test]
@@ -1225,14 +1335,24 @@ fn no_agent_starts_where_claude_codes_sandbox_cant() {
         ("refuses", "uid map"),
         ("missing", "install the packages `bubblewrap` and `socat`"),
     ] {
-        no_agent_starts(bwrap, says);
+        no_agent_starts(bwrap, says, false);
     }
+    // A yes to working without the sandbox doesn't cover what installing would put right.
+    no_agent_starts(
+        "missing",
+        "install the packages `bubblewrap` and `socat`",
+        true,
+    );
 }
 
 #[cfg(target_os = "linux")]
-fn no_agent_starts(bwrap: &str, says: &str) {
+fn no_agent_starts(bwrap: &str, says: &str, without_sandbox: bool) {
     let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "bwrap": bwrap }));
+    let r = start_runner(
+        &fake,
+        json!({ "without_sandbox": without_sandbox }),
+        json!({ "bwrap": bwrap }),
+    );
     fake.agent("ada", "unused-until-minted");
     fake.push_job(json!({
         "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",
@@ -1245,12 +1365,79 @@ fn no_agent_starts(bwrap: &str, says: &str) {
         why.contains("no agent starts") && why.contains(says),
         "{why}"
     );
+    // Where it's installed and can't start, the way to say yes to working without it.
+    assert_eq!(why.contains("join again"), bwrap == "refuses", "{why}");
     assert!(
         records(&r)
             .iter()
             .any(|x| x["warning"].as_str().is_some_and(|w| w.contains(says))),
         "said as githostd starts too"
     );
+}
+
+/// Where the sandbox is installed and can't start, and the person said yes at join to agents running
+/// without it, a session starts with Claude Code's sandbox off and the same walls, and the computer's page
+/// says so. Once the sandbox runs again, the next session is in it and the page stops saying so.
+#[cfg(target_os = "linux")]
+#[test]
+fn where_the_person_said_yes_agents_run_without_the_sandbox_until_it_runs_again() {
+    const SAYS: &str = "Agents here run without Claude Code's sandbox";
+    let fake = Fake::start();
+    let r = start_runner(
+        &fake,
+        json!({ "without_sandbox": true }),
+        json!({ "bwrap": "refuses" }),
+    );
+    // A report after the first `from` that says it, or doesn't.
+    let says = |from: usize, yes: bool| {
+        for _ in 0..300 {
+            let reports = fake.calls("/api/runner/report");
+            if reports.iter().skip(from).any(|c| {
+                c.2["conditions"].is_array() && c.2["conditions"].to_string().contains(SAYS) == yes
+            }) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!(
+            "no report {} it",
+            if yes { "said" } else { "stopped saying" }
+        );
+    };
+    let start = |login: &str, id: &str| {
+        fake.agent(login, "unused-until-minted");
+        fake.push_job(json!({
+            "id": id, "kind": "start", "session": format!("s-{id}"), "message": "Hello.", "by": "owner",
+            "agent": { "login": login, "name": login, "email": format!("1+{login}@noreply.githost.test") },
+            "repos": []
+        }));
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        let settings: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(r.home.join(format!("sessions/s-{id}/settings.json"))).unwrap(),
+        )
+        .unwrap();
+        settings
+    };
+    says(0, true);
+    let without = start("ada", "j1");
+    assert_eq!(without["sandbox"], json!({ "enabled": false }));
+    // The walls stay: the guard, and the same permissions, Bash allowed so nothing waits on a prompt.
+    assert!(without["hooks"]["PreToolUse"].is_array(), "{without}");
+    assert_eq!(without["permissions"]["denyInsteadOfPrompting"], true);
+    assert!(
+        without["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Bash")),
+        "{without}"
+    );
+
+    std::fs::write(r.home.join("bin/bwrap"), "#!/bin/sh\nexit 0\n").unwrap();
+    let within = start("bea", "j2");
+    assert_eq!(within["sandbox"]["enabled"], true);
+    assert_eq!(within["sandbox"]["failIfUnavailable"], true);
+    says(fake.calls("/api/runner/report").len(), false);
 }
 
 /// Without githost's plugin nothing counts what a session spends or stops it, so an agent that has
@@ -2003,6 +2190,131 @@ fn said_asleep(fake: &Fake) -> Vec<serde_json::Value> {
     let calls = fake.calls("/api/runner/sessions/s-ivy-1/state");
     let said = calls.into_iter().map(|c| c.2);
     said.filter(|b| b["state"] == "asleep").collect()
+}
+
+/// ivy started on a turn whose commands each fail with `text`, for its first `runs` runs.
+fn a_failing_start(fake: &Fake, text: &str, runs: Option<u32>) -> (Runner, serde_json::Value) {
+    a_scripted_start(
+        fake,
+        json!({ "failing": { "text": text, "times": 3, "runs": runs }, "stayAlive": true }),
+    )
+}
+
+/// ivy started with what the stand-in Claude Code does on its turn.
+fn a_scripted_start(fake: &Fake, script: serde_json::Value) -> (Runner, serde_json::Value) {
+    fake.agent("ivy", "x");
+    let r = start_runner(fake, json!({ "plugin_dir": plugin() }), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
+    std::fs::write(
+        r.home.join("agents/ivy/.fake-claude.json"),
+        script.to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "Ivy", "email": "9+ivy@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "i1", "kind": "start", "agent": agent, "session": "s-ivy-1",
+        "message": "Water the ferns", "idle_timeout_minutes": 0 }),
+    );
+    assert_eq!(ack_of(fake, "i1", 60)["ok"], true);
+    (r, agent)
+}
+
+/// Every command failing because Claude Code's sandbox couldn't start, as on Ubuntu 24.04 with its
+/// restriction on: it's stopped rather than left to spend its turn on them, and githost hears why.
+/// Woken once that's put right, it runs (githost#485).
+#[test]
+fn a_session_whose_commands_all_fail_in_its_sandbox_is_stopped_and_says_so() {
+    let fake = Fake::start();
+    let seccomp = "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is \
+                   capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied";
+    let (r, agent) = a_failing_start(&fake, seccomp, Some(1));
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "sandbox-failed", "{said}");
+    assert_eq!(said["status"], "waiting", "{said}");
+    let sentence = "Every command it ran failed: its sandbox can't run on this computer.";
+    assert_eq!(said["message"], sentence, "{said}");
+    assert_eq!(said["why"], format!("its last turn failed: {sentence}"));
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(
+        records.contains("\"walled\":\"apply-seccomp: write /proc/self/setgroups"),
+        "{records}"
+    );
+    fake.push_job(
+        json!({ "id": "i2", "kind": "wake", "agent": agent, "session": "s-ivy-1",
+        "idle_timeout_minutes": 0 }),
+    );
+    let a = ack_of(&fake, "i2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    // Its old failures are the turn it was stopped in: it isn't stopped again for them.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let walled = said_asleep(&fake)
+        .into_iter()
+        .filter(|b| b["cause"] == "sandbox-failed")
+        .count();
+    assert_eq!(walled, 1);
+}
+
+/// Commands that fail for their own reasons, such as writes its sandbox refuses as it should, aren't a
+/// sandbox that can't run: the session goes on.
+#[test]
+fn a_session_whose_writes_its_sandbox_refuses_goes_on() {
+    let fake = Fake::start();
+    let denied = "Exit code 1\ntouch: cannot touch '/etc/ferns': Read-only file system";
+    let (r, _) = a_failing_start(&fake, denied, None);
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    assert_eq!(said_asleep(&fake), Vec::<serde_json::Value>::new());
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(!records.contains("\"walled\""), "{records}");
+}
+
+/// Commands run through Claude Code's own sandbox (`srt`), on the system's bubblewrap, where
+/// githost-runner's check passed (it looks at the test's stand-in). walls.yml runs it twice on Ubuntu: with
+/// walls' own profile on bubblewrap, where the commands run and nothing stops the session, and with
+/// `WALLS_SANDBOX=restricted`, Ubuntu's own profile, where every command fails in Claude Code's words and the
+/// session is stopped with `sandbox-failed` (githost#485).
+#[test]
+#[ignore = "needs srt, and a Linux whose bubblewrap is set up as walls.yml does"]
+fn a_session_in_claude_codes_own_sandbox_is_stopped_only_where_it_cant_run() {
+    let fake = Fake::start();
+    let (r, _) = a_scripted_start(
+        &fake,
+        json!({ "srt": ["echo inside", "ls", "echo again"], "stayAlive": true }),
+    );
+    let asleep = || {
+        fake.calls("/api/runner/sessions/s-ivy-1/state")
+            .into_iter()
+            .map(|c| c.2)
+            .find(|b| b["state"] == "asleep")
+    };
+    let records = || std::fs::read_to_string(r.home.join("records.jsonl")).unwrap_or_default();
+    if std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted") {
+        let (_, _, said) = fake.wait_call(90, |c| {
+            c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+        });
+        println!("githost heard: {said}");
+        assert_eq!(said["cause"], "sandbox-failed", "{said}");
+        let walled = records()
+            .lines()
+            .find(|l| l.contains("\"walled\""))
+            .map(str::to_string);
+        println!("what stopped it: {walled:?}");
+        assert!(
+            walled.is_some_and(|l| l.contains("apply-seccomp:")),
+            "{}",
+            records()
+        );
+    } else {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        assert_eq!(asleep(), None);
+        assert!(!records().contains("\"walled\""), "{}", records());
+        let conversation = ivys_answered(&r).join("\n");
+        assert!(
+            conversation.contains(r#""content":"inside""#),
+            "srt ran nothing: {conversation}"
+        );
+    }
 }
 
 /// Started, and nothing of it ever in its conversation, whatever Claude Code lists it as: it's stopped
@@ -2846,6 +3158,64 @@ fn a_session_under_remote_control_says_so_at_each_launch_and_needs_the_plugin() 
         "{}",
         roster(&r)
     );
+}
+
+/// Whether a session's Remote Control link is live is a fact of its own in the report: sent as it
+/// changes, with since when and why, and not again while it stays so.
+#[test]
+fn a_remote_control_link_that_ends_is_reported_as_it_ends_and_as_its_back() {
+    let fake = Fake::start();
+    fake.agent("rhea", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "link_look_secs": 1 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
+    std::fs::write(
+        r.home.join("agents/rhea/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "l1", "kind": "start", "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" }));
+    let url = ack_of(&fake, "l1", 60)["remote_control_url"].clone();
+    let link = |live: bool| {
+        let c = fake.wait_call(60, move |c| {
+            c.1 == "/api/runner/report" && c.2["sessions"][0]["remote_control_link"]["live"] == live
+        });
+        c.2["sessions"][0].clone()
+    };
+    let up = link(true);
+    assert!(up["remote_control_link"].get("cause").is_none(), "{up}");
+    let since = |s: &serde_json::Value| s["remote_control_link"]["since"].as_i64().unwrap();
+
+    let knobs = r.home.join("claude/fake/knobs.json");
+    std::fs::write(
+        &knobs,
+        json!({ "linkEnds": "Remote Control stopped: the app is signed out of Claude" })
+            .to_string(),
+    )
+    .unwrap();
+    let down = link(false);
+    assert_eq!(down["remote_control_link"]["cause"], "signed-out", "{down}");
+    assert_eq!(down["state"], "running", "{down}");
+    assert_eq!(down["remote_control_url"], url, "the link it had: {down}");
+    assert!(since(&down) >= since(&up));
+
+    // Still down: looked at again, and nothing more to say.
+    fake.state.0.lock().unwrap().calls.clear();
+    std::thread::sleep(Duration::from_secs(5));
+    let more = fake.state.0.lock().unwrap().calls.clone();
+    assert!(
+        more.iter()
+            .filter(|c| c.1 == "/api/runner/report")
+            .all(|c| since(&c.2["sessions"][0]) == since(&down)),
+        "{more:?}"
+    );
+
+    std::fs::write(&knobs, "{}").unwrap();
+    let back = link(true);
+    assert!(since(&back) > since(&down), "{back}");
 }
 
 /// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote

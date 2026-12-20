@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import type { Principal } from "@githost/lib/claims";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import type * as Pitr from "../src/repo/pitr.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -49,6 +50,10 @@ interface Fakes {
     audits: boolean;
     /** The role anyone gets from the repository being public, which puts no one inside. */
     floor: Reach.RoleAnswer["role"];
+    /** Whether it lists the repository as public. */
+    isPublic: boolean;
+    /** What it says it has taken of the stream, where that's more than it was sent. */
+    ahead: number;
   };
   /** Every audit entry a Tenant was sent, with which Tenant and whose log, in order. */
   readonly audited: (Audit.Entry & { home: number; origin: string })[];
@@ -56,6 +61,8 @@ interface Fakes {
   readonly causes: (Audit.Cause | null)[];
   /** Every event the Tenant took, in order. */
   readonly sent: { readonly type: string; readonly createdAt?: number }[];
+  /** The epoch each delivery to the Tenant came under, in order. */
+  readonly epochs: number[];
   /** The engine's R2 (enginePacks): the keys stored, and its list and delete calls. */
   readonly stored: Set<string>;
   readonly packCalls: string[];
@@ -75,10 +82,13 @@ function fakes(
     full: false,
     audits: true,
     floor: null,
+    isPublic: true,
+    ahead: 0,
   };
   const audited: Fakes["audited"] = [];
   const causes: Fakes["causes"] = [];
   const sent: { readonly type: string; readonly createdAt?: number }[] = [];
+  const epochs: number[] = [];
   const stored = new Set<string>();
   const packCalls: string[] = [];
   const beacon = { ok: true, purged: [] as number[] };
@@ -90,6 +100,7 @@ function fakes(
     stored,
     packCalls,
     sent,
+    epochs,
     beacon,
     ports: {
       beacon: {
@@ -175,11 +186,15 @@ function fakes(
         issueTypes: async () => [],
         deliver: async (_t, b) => {
           if (!tenant.up) throw new Error("tenant unreachable");
+          epochs.push(b.stream.epoch ?? 0);
           for (const e of b.events)
             sent.push(
               e as { readonly type: string; readonly createdAt?: number },
             );
-          return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
+          return {
+            acked: Math.max(tenant.ahead, b.events.at(-1)?.seq ?? 0),
+            refused: [],
+          };
         },
         removeStatus: () => Promise.resolve(),
         audit: async (home, { origin, copies }) => {
@@ -190,6 +205,10 @@ function fakes(
               home,
               origin,
             });
+        },
+        isPublic: async () => {
+          if (!tenant.up) throw new Error("tenant unreachable");
+          return tenant.isPublic;
         },
         unlist: async (_t, repoId, cause) => {
           causes.push(cause);
@@ -341,6 +360,27 @@ async function drain(stub: DurableObjectStub<RepoDomain>): Promise<void> {
         await instance.alarm();
       },
     );
+}
+
+/** `POST /pitr/ended`, as api says it on a recovered repository. */
+async function endPitr(
+  stub: DurableObjectStub<RepoDomain>,
+  body: unknown,
+): Promise<{ readonly status: number; readonly body: unknown }> {
+  const seal = await testSeal({
+    iss: "api",
+    key: TEST_KEYS.apiPrivate,
+    sub: { kind: "service", purpose: "admin", for: 1 },
+  });
+  const response = await stub.fetch("https://repo/pitr/ended", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + seal,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json() };
 }
 
 async function as(id: number | null): Promise<Record<string, string>> {
@@ -1465,6 +1505,277 @@ describe("Repo shell", () => {
       message: "the new owner already has a repository named web",
     });
     expect(await owner()).toBe(88);
+  });
+
+  it("recovered to before it changed hands, isn't its old owner's again", async () => {
+    const f = fakes();
+    const { stub } = await repo("private", f);
+    const seen = async (id: number): Promise<number> => {
+      const response = await stub.fetch("https://repo/", {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: user(id),
+            })),
+        },
+      });
+      await response.text();
+      return response.status;
+    };
+    type Row = { owner: number; tenant: number; generation: number };
+    const row = (): Promise<Row> =>
+      runInDurableObject(stub, (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<Row>(
+            "SELECT owner_id AS owner, tenant_id AS tenant, generation FROM repo",
+          )
+          .one(),
+      );
+    const before = await row();
+    expect([await seen(OWNER), await seen(88)]).toEqual([200, 404]);
+    const moved = await stub.fetch("https://repo/transfer", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: { kind: "service", purpose: "retire", for: OWNER },
+          })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: OWNER,
+        to: 88,
+        toTenant: 88,
+        reason: "retire",
+      } satisfies Repo.Transfer),
+    });
+    expect(moved.status).toBe(200);
+    // Its owner's lists are told of its issues and pulls again, which left them with its old epoch.
+    expect(
+      await runInDurableObject(stub, (_i: RepoDomain, state) =>
+        state.storage.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'replication/retell'")
+          .toArray(),
+      ),
+    ).toHaveLength(1);
+    await drain(stub);
+    expect([await seen(OWNER), await seen(88)]).toEqual([404, 200]);
+    // Asked for a moment before it, the repository refuses, with nothing changed.
+    const back = async (at: number): Promise<[number, string]> => {
+      const response = await stub.fetch("https://repo/pitr", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "api",
+              key: TEST_KEYS.apiPrivate,
+              sub: { kind: "service", purpose: "admin", for: 1 },
+            })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ at }),
+      });
+      return [response.status, await response.text()];
+    };
+    expect(await back(Date.now() - 60_000)).toEqual([
+      422,
+      expect.stringContaining("changed hands"),
+    ]);
+    // After it, only the storage has a say (workerd keeps no history).
+    expect(await back(Date.now() + 1)).toEqual([
+      422,
+      expect.not.stringContaining("changed hands"),
+    ]);
+    // Gone back all the same, it says so to whoever recovered it, who undoes it.
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        // A recovery is no act here, so there's none for the audit log to name.
+        state.storage.sql.exec("DROP TRIGGER audit_repo_owner");
+        state.storage.sql.exec(
+          "UPDATE repo SET owner_id = ?, tenant_id = ?, generation = ?",
+          before.owner,
+          before.tenant,
+          before.generation,
+        );
+      },
+    );
+    const ended = await endPitr(stub, {
+      at: Date.now(),
+      ownerId: 88,
+      name: "web",
+      was: null,
+    });
+    expect([ended.status, ended.body]).toEqual([
+      422,
+      expect.objectContaining({ type: "changed-hands" }),
+    ]);
+  });
+
+  interface Standing {
+    readonly name: string;
+    readonly visibility: string;
+    readonly version: number;
+  }
+  const standing = (stub: DurableObjectStub<RepoDomain>): Promise<Standing> =>
+    runInDurableObject(stub, (_i: RepoDomain, state: DurableObjectState) =>
+      state.storage.sql
+        .exec<{ name: string; visibility: string; version: number }>(
+          "SELECT name, visibility, version FROM repo",
+        )
+        .one(),
+    );
+  const was = { epoch: 0, version: 40 };
+  const queued = (
+    stub: DurableObjectStub<RepoDomain>,
+    type: string,
+  ): Promise<number> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = ?", type)
+          .toArray().length,
+    );
+
+  it.each<{
+    readonly name: string;
+    readonly was: Pitr.Was | null;
+    readonly then: Repo.Visibility;
+    readonly now: Repo.Visibility;
+    readonly tenant?: { readonly isPublic?: boolean; readonly up?: boolean };
+  }>([
+    {
+      name: "stays public where nothing says otherwise",
+      was: { ...was, visibility: "public" },
+      then: "public",
+      now: "public",
+    },
+    {
+      name: "stays private where it was just before",
+      was: { ...was, visibility: "private" },
+      then: "public",
+      now: "private",
+    },
+    {
+      name: "is internal where it was just before",
+      was: { ...was, visibility: "internal" },
+      then: "public",
+      now: "internal",
+    },
+    {
+      name: "stays internal where it's public since",
+      was: { ...was, visibility: "public" },
+      then: "internal",
+      now: "internal",
+    },
+    {
+      name: "stays private where it was just before",
+      was: { ...was, visibility: "private" },
+      then: "internal",
+      now: "private",
+    },
+    {
+      name: "is private where nobody can say",
+      was: null,
+      then: "internal",
+      now: "private",
+    },
+    {
+      name: "stays private where it's public since",
+      was: { ...was, visibility: "public" },
+      then: "private",
+      now: "private",
+    },
+    {
+      name: "is private where its owner's Tenant has it private",
+      was: { ...was, visibility: "public" },
+      tenant: { isPublic: false },
+      then: "public",
+      now: "private",
+    },
+    {
+      name: "is private where nobody can say",
+      was: null,
+      tenant: { up: false },
+      then: "public",
+      now: "private",
+    },
+  ])(
+    "recovered to when it was $then, $name, and tells all of itself again",
+    async ({ was, tenant, then, now }) => {
+      const f = fakes();
+      const { stub, repoId } = await repo(then, f);
+      await drain(stub);
+      Object.assign(f.tenant, tenant);
+      f.sent.length = 0;
+      f.epochs.length = 0;
+      const at = Date.now();
+      const ended = { at, ownerId: OWNER, name: "web-now", was };
+      expect(await endPitr(stub, ended)).toEqual({
+        status: 200,
+        body: { keptNarrower: then !== now },
+      });
+      // As leaving public does anywhere: what it kept for other owners' issues goes.
+      const left = then === "public" && now !== "public";
+      expect(await queued(stub, "issues/deps-private")).toBe(left ? 1 : 0);
+      const after = await standing(stub);
+      const visibility = now;
+      expect(after).toMatchObject({ name: "web-now", visibility });
+      // Past every version it had, which its wiki and whoever kept an answer go by.
+      expect(after.version).toBeGreaterThanOrEqual(at);
+      f.tenant.up = true;
+      await drain(stub);
+      expect(f.beacon.purged).toEqual(left ? [repoId] : []);
+      expect(f.sent.slice(0, 3)).toMatchObject([
+        { type: "repo/created", name: "web-now", visibility },
+        { type: "repo/visibility", visibility },
+        { type: "repo/facts" },
+      ]);
+      expect(Math.min(...f.epochs)).toBeGreaterThanOrEqual(at);
+      // The answer lost and asked again: nothing starts over twice.
+      const told = f.sent.length;
+      expect((await endPitr(stub, ended)).status).toBe(200);
+      await drain(stub);
+      expect([f.sent.length, await standing(stub)]).toEqual([told, after]);
+    },
+  );
+
+  it("starts its streams over where its owner's Tenant has taken more than it ever sent", async () => {
+    const f = fakes();
+    const { stub } = await repo("public", f);
+    await drain(stub);
+    f.epochs.length = 0;
+    f.sent.length = 0;
+    // As after a recovery nobody told it of: made private since, and its next change goes unheard.
+    Object.assign(f.tenant, { ahead: 10_000_000, isPublic: false });
+    const edited = await stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: {
+        ...(await as(OWNER)),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ description: "Back" }),
+    });
+    await edited.text();
+    expect(edited.status).toBe(200);
+    await drain(stub);
+    expect(await standing(stub)).toMatchObject({ visibility: "private" });
+    expect(f.epochs[0]).toBe(0);
+    expect(f.epochs.at(-1)).toBeGreaterThan(1_000_000_000_000);
+    expect(f.sent).toContainEqual(
+      expect.objectContaining({
+        type: "repo/visibility",
+        visibility: "private",
+      }),
+    );
   });
 
   it("names a retire hand-back that collides `<name>-<agent>-N` rather than leave it with the agent", async () => {

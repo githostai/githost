@@ -194,3 +194,24 @@
   color: var(--fg-success);
   vertical-align: middle;
 }
+/* While something asks in place (a Confirm, an edit, a line comment, an agent out of budget: whatever
+   carries data-awaits), it's the one loud thing on the page: the page's own primary and merge buttons
+   draw as the default button until it's answered (docs/contributing/ui.md, One loud button). */
+main:has([data-awaits]:not(details:not([open]) *))
+  :is(.btn-primary, .btn.primary, .btn-merge, .btn.merge):not([data-awaits] *) {
+  color: var(--fg-default);
+  background: var(--bg-canvas);
+  border-color: var(--border-control);
+  font-weight: var(--fw-medium);
+}
+main:has([data-awaits]:not(details:not([open]) *))
+  :is(.btn-primary, .btn.primary, .btn-merge, .btn.merge):not(
+    [data-awaits] *
+  ):hover {
+  background: var(--bg-hover);
+}
+main:has([data-awaits]:not(details:not([open]) *))
+  :is(.btn-primary, .btn.primary, .btn-merge, .btn.merge):not([data-awaits] *)
+  .octicon {
+  color: var(--fg-muted);
+}

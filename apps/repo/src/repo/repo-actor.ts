@@ -21,6 +21,7 @@ import * as PacksActor from "../packs/packs-actor.ts";
 import * as SiteAdmins from "../notify/site-admins.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { BEACON_MAX_AGE_S } from "./beacon-port.ts";
+import * as PitrOps from "./pitr-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as RepoOps from "./repo-ops.ts";
 import * as RepoSql from "./repo-sql.ts";
@@ -56,8 +57,15 @@ interface RepoBeaconPurgeMessage {
   readonly repoId?: number;
 }
 
+/** The streams' epoch it was found at: repo/pitr-ops.ts foundRecovered. */
+interface RepoRecoveredMessage {
+  readonly type: "repo/recovered";
+  readonly epoch: number;
+}
+
 type RepoMessage =
   | RepoBeaconPurgeMessage
+  | RepoRecoveredMessage
   | RepoDeleteMessage
   | RepoPurgeMessage
   | RepoRestoreMessage
@@ -504,6 +512,8 @@ async function receiveRepoMessage(
       return receiveRepoDelete(access.context);
     case "repo/purge":
       return receiveRepoPurge(access.context);
+    case "repo/recovered":
+      return PitrOps.foundRecovered(access.context, message.epoch);
     case "repo/restore":
       return receiveRepoRestore(access.context);
     case "repo/transfer":
@@ -518,26 +528,42 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
     kind: "must-not-be-lost",
     why: "Lost, a repository made private stays \"public\" in the beacon's tiers until its max-age runs out. Queued so a refused purge (the account's purge rate) retries after the change commits, without holding the request.",
     cost: 1,
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 20, written: 10 },
   },
   "repo/delete": {
     kind: "must-not-be-lost",
     why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step emptying its images', release assets' and CI's objects is its own run, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
     cost: 10,
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 40, written: 20 },
   },
   "repo/purge": {
     kind: "must-not-be-lost",
     why: "The window's end: lost, a deleted repository is never purged, its name held and its storage kept forever.",
     cost: 0,
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 60, written: 30 },
+  },
+  "repo/recovered": {
+    kind: "must-not-be-lost",
+    why: "A repository recovered to a moment before, whose recovery never said so: until its streams start over, its owner's Tenant and everyone's inbox take what it says next for what they had already. The next delivery finds it again.",
+    cost: 1,
+    rows: { read: 60, written: 30 },
   },
   "repo/restore": {
     kind: "must-not-be-lost",
     why: "A restored repository whose directory row stays deleted can't be found by name, and its payer's reservation never becomes its slot.",
     cost: 2,
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 20, written: 10 },
   },
   "repo/transfer": {
     kind: "must-not-be-lost",
     why: "Usage counted at both payers until it settles: losing it over-counts the old payer forever. Ordered after the move's transaction.",
     cost: 3,
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 20, written: 10 },
   },
 };
 

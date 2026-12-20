@@ -45,6 +45,7 @@ const VIEW: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  wokenAlso: null,
   overflowed: null,
   kept: null,
   guide: null,

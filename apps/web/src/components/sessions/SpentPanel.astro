@@ -16,7 +16,7 @@ interface Props {
 }
 const { budget, fund } = Astro.props;
 ---
-<section class="panel spent" aria-labelledby="spent-h">
+<section class="panel spent" aria-labelledby="spent-h" {...(fund !== null ? { "data-awaits": "" } : {})}>
   <h2 id="spent-h">Out of budget</h2>
   <p>
     It has spent {usd(budget.spent)}{budget.allotted > 0 && ` and given ${usd(budget.allotted)} to the agents it started`}.{" "}

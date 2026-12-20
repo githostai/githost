@@ -1309,6 +1309,175 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
     }
 }
 
+/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes) and the person
+/// said yes at join to agents working without it, an agent works with nobody there: its commands run and nothing
+/// waits on a prompt, Claude Code's file-writing tools stay off, and the computer says its agents run without the
+/// sandbox. Where the sandbox runs, the same start is in it. Claude Code in its own permission mode for a person's
+/// computer, not the bypass the walls' test asks for, since what's tried is that nothing asks.
+#[test]
+#[ignore = "needs Claude Code"]
+fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
+    assert_ne!(unsafe { libc::geteuid() }, 0, "not as root");
+    let restricted = std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted");
+    let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let fake = match std::env::var("WALLS_GITHOST") {
+        Ok(url) => {
+            let port = url.rsplit(':').next().unwrap().to_string();
+            Fake::start_at(&format!("0.0.0.0:{port}"), Some(url))
+        }
+        Err(_) => Fake::start(),
+    };
+    fake.agent("works", "unused-until-minted");
+    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "bare-{}",
+        githostd::util::hex(&githostd::util::rand_bytes::<3>())
+    ));
+    let (home, config, person) = (base.join("g"), base.join("c"), base.join("p"));
+    for d in [&home, &config, &person] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let seen = Arc::new(Mutex::new(Model::default()));
+    let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    for (k, v) in [
+        ("HOME", person.display().to_string()),
+        ("CLAUDE_CONFIG_DIR", config.display().to_string()),
+        ("ANTHROPIC_BASE_URL", model(seen.clone())),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ("DISABLE_AUTOUPDATER", "1".into()),
+    ] {
+        env.push((k.into(), v));
+    }
+    let mut c = Computer {
+        base: base.clone(),
+        claude: claude.clone(),
+        env: env.clone(),
+        githostd: None,
+        others: Vec::new(),
+    };
+    write(
+        &config.join(".claude.json"),
+        &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
+    );
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/githost")
+        .canonicalize()
+        .expect("githost's plugin, in the repository");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    let tools = Command::new("node")
+        .arg(plugin.join("test/stub.ts"))
+        .args(["--port", &port.to_string(), "--session", "s-works"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("node on PATH");
+    c.others.push(tools);
+    fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
+    write(
+        &home.join("config.json"),
+        &json!({
+            "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
+            "report_secs": 2, "without_sandbox": true,
+            "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
+        })
+        .to_string(),
+    );
+    write(&home.join("runner-token"), &fake.runner_token);
+    let githostd =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let run = |cmd: &str| {
+        let mut x = Command::new(&githostd);
+        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.envs(env.iter().cloned()).stdin(Stdio::null());
+        x
+    };
+    assert!(
+        run("trust")
+            .stdout(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let log = std::fs::File::create(base.join("githostd.log")).unwrap();
+    c.githostd = Some(
+        run("run")
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap(),
+    );
+
+    let work = home.join("agents/works");
+    let bash = |command: &str| {
+        (
+            "Bash".to_string(),
+            json!({ "command": command, "description": "x" }),
+        )
+    };
+    {
+        let mut m = seen.lock().unwrap();
+        m.steps = vec![
+            bash("printf 'it ran\\n' > ran.txt && cat ran.txt"),
+            (
+                "Write".to_string(),
+                json!({ "file_path": work.join("by-tool.txt"), "content": "by the tool\n" }),
+            ),
+            bash("git init -q mine && cd mine && git status --short && echo in git"),
+        ];
+        m.answers = vec![None; 3];
+    }
+    start(&fake, "works", TRIES, json!([]));
+    let finished = within(180, || seen.lock().unwrap().done);
+    let m = seen.lock().unwrap();
+    for (n, said) in m.answers.iter().enumerate() {
+        println!("  step {n}: {said:?}");
+    }
+    let settings: Value = serde_json::from_slice(
+        &std::fs::read(home.join("sessions/s-works/settings.json")).unwrap(),
+    )
+    .unwrap();
+    println!(
+        "restricted: {restricted}; the session's sandbox: {}",
+        settings["sandbox"]["enabled"]
+    );
+    assert!(finished, "the agent didn't finish: something waited");
+    assert_eq!(settings["sandbox"]["enabled"], json!(!restricted));
+    assert!(
+        m.answers[0]
+            .as_deref()
+            .is_some_and(|a| a.contains("it ran")),
+        "its first command didn't run"
+    );
+    assert_eq!(
+        std::fs::read_to_string(work.join("ran.txt")).unwrap_or_default(),
+        "it ran\n"
+    );
+    assert!(
+        !work.join("by-tool.txt").exists(),
+        "Claude Code's Write tool wrote, which is off here"
+    );
+    assert!(
+        m.answers[2]
+            .as_deref()
+            .is_some_and(|a| a.contains("in git")),
+        "git in its folder didn't run"
+    );
+    let says = fake.calls("/api/runner/report").iter().any(|c| {
+        c.2["conditions"]
+            .to_string()
+            .contains("Agents here run without Claude Code's sandbox")
+    });
+    assert_eq!(says, restricted, "what the computer's page says of it");
+    drop(m);
+    drop(c);
+}
+
 /// Every file, link and folder under `at`, with what would show it changed.
 fn all_in(at: &Path, but: &[&Path], found: &mut BTreeMap<PathBuf, String>) {
     for e in std::fs::read_dir(at).into_iter().flatten().flatten() {
@@ -1413,13 +1582,12 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     // The version the agents' image has, so there's a newer one to update to.
     let dockerfile =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Dockerfile")).unwrap();
-    let old: String = dockerfile
-        .split("@anthropic-ai/claude-code@")
-        .nth(1)
-        .unwrap()
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
+    let old = dockerfile
+        .lines()
+        .find_map(|l| l.strip_prefix("ARG CLAUDE_CODE="))
+        .filter(|v| v.split('.').count() == 3 && v.split('.').all(|n| n.parse::<u32>().is_ok()))
+        .expect("crates/githostd/Dockerfile names Claude Code's version as ARG CLAUDE_CODE=<x.y.z>")
+        .to_string();
     assert!(
         as_them(Path::new("bash"))
             .args([
@@ -1432,6 +1600,12 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
             .unwrap()
             .success(),
         "Claude Code's installer"
+    );
+    // Without an older copy there's nothing for their session to update to, and nothing here would be tried.
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        person.join(".local/share/claude/versions").join(&old),
+        "Claude Code's installer put {old} there"
     );
     let file = person.join(".claude.json");
     let mut own: Value = std::fs::read(&file)
@@ -1484,7 +1658,9 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         let to = std::fs::read_link(&link).unwrap();
         if !updated || !to.starts_with(person.join(".local/share/claude/versions")) {
             wrong.push(format!(
-                "{login}: their own session updates their own copy: {was:?}, then {to:?}"
+                "{login}: their own session updates their own copy: {was:?}, then {to:?} (if Claude Code has no \
+                 release newer than {old}, nothing here is tried: an older ARG CLAUDE_CODE in the Dockerfile, or a \
+                 newer release, puts that right)"
             ));
         }
         let has = std::fs::read_to_string(person.join("env-project")).unwrap_or_default();

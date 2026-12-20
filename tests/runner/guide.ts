@@ -330,7 +330,7 @@ function small(p: string, size: number): string {
 const REASONS: readonly { why: string; of: RegExp }[] = [
   {
     why: "`leave` says it leaves this: the agents' folders and the log, until they're deleted",
-    of: /^\.githost-runner(\/|$)/,
+    of: /^\.githost-runner(\/(agents|records\.jsonl|service\.log)(\/|$)|$)/,
   },
   {
     why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",
@@ -749,6 +749,17 @@ async function walk(
     string,
     unknown
   >;
+  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so and asks
+  // whether agents may work without it; everywhere else, they keep it.
+  const withoutSandbox = process.env["GUIDE_WITHOUT_SANDBOX"] === "1";
+  check(
+    withoutSandbox
+      ? "join: it says Claude Code's sandbox can't start here, and asks to go on without it"
+      : "join: agents keep Claude Code's sandbox here",
+    joined.includes("without Claude Code's sandbox? [y/N]") ===
+      withoutSandbox && (cfg["without_sandbox"] === true) === withoutSandbox,
+    joined,
+  );
   writeFileSync(
     config,
     JSON.stringify({
@@ -759,6 +770,33 @@ async function walk(
 
   r = await types("start", says("githost-runner start"));
   check("start", r.code === 0, r.said);
+  // Run again, as the guide says to after an upgrade it doesn't switch to by itself: the service running is
+  // replaced by one started again from the path, and not left as it was.
+  const servicePid = (): number => {
+    const said = mac
+      ? spawnSync("launchctl", [
+          "print",
+          `gui/${process.getuid?.() ?? 0}/ai.githost.runner`,
+        ]).stdout.toString()
+      : spawnSync("systemctl", [
+          "--user",
+          "show",
+          "-p",
+          "MainPID",
+          "--value",
+          "githost-runner.service",
+        ]).stdout.toString();
+    const pid = mac ? /\bpid = (\d+)/.exec(said)?.[1] : said.trim();
+    return Number(pid ?? 0);
+  };
+  const first = servicePid();
+  r = await types("start, again", "githost-runner start");
+  const again = servicePid();
+  check(
+    "start again replaces the running service",
+    r.code === 0 && first > 0 && again > 0 && again !== first,
+    `${first} then ${again}: ${r.said}`,
+  );
   const sessions = async (): Promise<{ id: string; state: string }[]> =>
     (
       await ask<{ sessions: { id: string; state: string }[] }>(

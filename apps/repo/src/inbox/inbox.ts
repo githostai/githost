@@ -631,8 +631,10 @@ type WakeMessage =
       readonly agentId: number;
       /** ≤ 100 ids. */
       readonly authors: readonly number[];
-      /** What its first author wrote that waits (lib's Inbound.WakeMessage, as `asked` is). */
+      /** What its first author did that waits, the others named and how many (lib's Inbound.WakeMessage, as `asked` is). */
       readonly from?: Inbound.WakeFrom | undefined;
+      readonly also?: readonly Inbound.WakeFrom[] | undefined;
+      readonly count?: number | undefined;
       /** The newest its owner, or someone in its chain, addressed to it. */
       readonly asked?: Inbound.WakeAsked | undefined;
       readonly reasons: readonly string[];
@@ -819,6 +821,16 @@ interface ReadyAsk {
   readonly reason: string;
   /** Since when it has been ready, with `times` only: a page shows no age. */
   readonly at?: number | undefined;
+  /**
+   * What was written there that @mentions someone, unheard by the owner, newest first: who wrote it and
+   * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
+   */
+  readonly mentions: readonly ReadyMention[];
+}
+
+interface ReadyMention {
+  readonly by: number;
+  readonly passages: readonly string[];
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
@@ -843,6 +855,7 @@ interface ReadyAnswer {
 export type {
   AskKind,
   ReadyAsk,
+  ReadyMention,
   ReadyGroup,
   ReadyAnswer,
   Wrote,

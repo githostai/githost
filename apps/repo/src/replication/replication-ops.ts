@@ -8,6 +8,10 @@
 // part. A destination that answers costs the repository no row: an event's fan-out costs its writer
 // its one log row and, at most, the one fan-out message, however many hear it.
 //
+// The Tenant reads each item for itself and says how far it got. One it can't read is its to judge: a
+// feed row is refused, kept and passed, and one that may take access away (a visibility, a deletion)
+// stops the stream there, so it's held here and sent again, never counted as delivered.
+//
 // A destination that fails is behind: its cursor row (stream_behind) and its items held in order
 // (stream_held), retried by one coalesced `replication/retry` for it, with backoff. While it's behind, its
 // new items are held behind the old, so it takes them in order. Caught up, its rows go.
@@ -19,7 +23,7 @@
 //
 // A transfer changes the Tenant: each log row keeps the payer it was written under, so items go to
 // the Tenant of their time. The old one's `repo/removed` is put as the transfer is recorded, and the
-// new one gets the repository whole. An Inbox's stream takes the generation as its epoch.
+// new one gets the repository whole. An Inbox's stream takes the same epoch (Repo.Val).
 //
 // Gone or not yet there: 410 means the destination has moved past that epoch, and those items are
 // dropped. A plain 404 is retried: objects are constructed explicitly, so a Tenant or Inbox not built
@@ -43,7 +47,6 @@ import { GHOST_ID } from "../export/restore-remap.ts";
 import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Wiki from "../wiki/wiki.ts";
-import { parseEvent } from "../tenant/ingest/ingest-ops.ts";
 import { MAX_PEOPLE } from "../tenant/ingest/ingest.ts";
 import type * as Ingest from "../tenant/ingest/ingest.ts";
 import { isInt, isObject, isStr, isStrs } from "../tenant/tenant-parse.ts";
@@ -51,6 +54,8 @@ import * as RepoSql from "../repo/repo-sql.ts";
 import * as ReplicationSql from "./replication-sql.ts";
 import {
   NONE_ADDED,
+  checks,
+  created,
   facts,
   label,
   milestone,
@@ -208,7 +213,7 @@ function sendsOf(
   if (
     event.type === "repo.transferred" &&
     before !== undefined &&
-    (before.tenantId !== repo.tenantId || before.epoch !== repo.generation)
+    (before.tenantId !== repo.tenantId || before.epoch !== repo.epoch)
   )
     sends.push({ to: before, item: removed("repository-transferred") });
   if (event.type === "repo.purged")
@@ -277,9 +282,9 @@ function batched<T>(
   return out;
 }
 
-/** The payer a write is under: the repository's Tenant at its transfer generation. */
+/** The payer a write is under: the repository's Tenant, and its streams' epoch. */
 function payerOf(repo: Repo.Val): EventsSql.Payer {
-  return { tenantId: repo.tenantId, epoch: repo.generation };
+  return { tenantId: repo.tenantId, epoch: repo.epoch };
 }
 
 /**
@@ -407,6 +412,30 @@ function retell(context: Recording): void {
   QueueSql.replace(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
   });
+}
+
+/**
+ * In the caller's transaction, after a point-in-time recovery raised the epoch: tell the payer's Tenant
+ * all it keeps of this repository, as it stands. What it held of its issues, pulls and labels went with
+ * the epoch before (ingest-ops.ts applyBatch), so those are told again from the queue.
+ */
+function startOver(context: Recording, now: number): void {
+  const { sql } = context;
+  const repo = RepoSql.select(sql);
+  if (repo === undefined) return;
+  const { repoId, visibility } = repo;
+  const items: readonly Outgoing[] = [
+    created(repo),
+    { type: "repo/visibility", repoId, visibility },
+    facts(sql, repo),
+    ...checks(sql, repo),
+  ];
+  put(
+    context,
+    items.map((item): Send => ({ to: "tenant", item })),
+    now,
+  );
+  retell(context);
 }
 
 /**
@@ -636,7 +665,7 @@ function itemsOf(
   return items;
 }
 
-/** How one call to a destination went. */
+/** How one call to a destination went: what it took through, which may be short of what it was sent. */
 type Sent =
   | { readonly ok: true; readonly acked: number }
   | { readonly ok: false; readonly gone: boolean; readonly status: number };
@@ -651,28 +680,33 @@ async function send(
 ): Promise<Sent> {
   const epoch = items[0]?.epoch ?? 0;
   const stream = { kind: "repo", id: context.entity.repoId, epoch } as const;
-  const events = items.flatMap((i) => {
-    const v: unknown = { ...(JSON.parse(i.item) as object), seq: i.seq };
-    const e = kind === "tenant" ? parseEvent(v) : inboxEvent(v);
-    // One an earlier version wrote and this one no longer has: skipped loudly. A destination takes a
-    // stream with gaps, so what follows it arrives.
-    if (e === null)
-      console.error("replication: an unreadable item", kind, id, i.seq);
-    return e === null ? [] : [e];
-  });
   const last = items.at(-1)?.seq ?? 0;
-  if (events.length === 0) return { ok: true, acked: last };
   try {
-    const answer =
-      kind === "tenant"
-        ? await context.ports.tenant.deliver(id, {
-            stream,
-            events: events as Ingest.StreamEvent[],
-          })
-        : await context.ports.inbox.deliver(id, {
-            stream,
-            events: events as Stream.Event[],
-          });
+    let answer: Ingest.DeliverAnswer | Stream.Answer;
+    if (kind === "tenant")
+      answer = await context.ports.tenant.deliver(id, {
+        stream,
+        // As written, by an earlier version perhaps: the Tenant reads each (ingest-ops.ts parseEvent).
+        events: items.map((i) => ({
+          ...(JSON.parse(i.item) as Ingest.StreamEvent),
+          seq: i.seq,
+        })),
+      });
+    else {
+      const events = items.flatMap((i) => {
+        const e = inboxEvent({
+          ...(JSON.parse(i.item) as object),
+          seq: i.seq,
+        });
+        // One an earlier version wrote and this one no longer has: skipped loudly, since it only
+        // tells. An Inbox takes a stream with gaps, so what follows it arrives.
+        if (e === null)
+          console.error("replication: an unreadable item", kind, id, i.seq);
+        return e === null ? [] : [e];
+      });
+      if (events.length === 0) return { ok: true, acked: last };
+      answer = await context.ports.inbox.deliver(id, { stream, events });
+    }
     if ("resendFrom" in answer) {
       console.error(
         "replication: " +
@@ -688,6 +722,31 @@ async function send(
         "replication: " + destOf(kind, id) + " refused",
         answer.refused,
       );
+    // It has taken more than was ever sent: this storage went back, and whoever took it back never said so
+    // (POST /pitr/ended). So nothing from here would be heard until the streams start over.
+    if (
+      kind === "tenant" &&
+      answer.acked > EventsSql.lastSeq(context.sql) * SLOTS + SLOTS - 1
+    )
+      QueueSql.ensure(
+        context.sql,
+        { type: "repo/recovered", epoch },
+        { priority: Queue.PRIORITY_FOREGROUND },
+      );
+    // Only the Tenant stops short of what it was sent, and only at one it won't pass.
+    if (kind === "tenant" && answer.acked < last) {
+      const stuck = items.find((i) => i.seq > answer.acked);
+      console.error(
+        "replication: " +
+          destOf(kind, id) +
+          " is stuck at repository " +
+          String(context.entity.repoId) +
+          " seq " +
+          String(stuck?.seq) +
+          "; held and retried",
+      );
+      return { ok: true, acked: answer.acked };
+    }
     return { ok: true, acked: last };
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 0;
@@ -746,8 +805,9 @@ async function sendPart(
   for (let r = 0; r < runs.length; r++) {
     const run = runs[r] ?? [];
     const sent = await send(context, part.kind, part.id, run, 0);
-    if (sent.ok || sent.gone) continue;
-    return runs.slice(r).flat();
+    if (!sent.ok && sent.gone) continue;
+    const left = sent.ok ? run.filter((i) => i.seq > sent.acked) : run;
+    if (left.length > 0) return [...left, ...runs.slice(r + 1).flat()];
   }
   return [];
 }
@@ -897,11 +957,13 @@ async function retryQueued(context: Repo.Context, dest: string): Promise<void> {
   }
   const sent = await send(context, row.kind, row.id, items, row.attempt);
   const last = items.at(-1)?.seq ?? 0;
+  const through = sent.ok ? sent.acked : last;
+  const moved = through >= (items[0]?.seq ?? 0);
   const now = Date.now();
   context.storage.transactionSync(() => {
-    if (sent.ok || (sent.gone && sent.status === 410)) {
-      // Taken, or an epoch it has moved past: on to what's next.
-      if (!ReplicationSql.tookThrough(sql, dest, last))
+    if ((sent.ok && moved) || (!sent.ok && sent.gone && sent.status === 410)) {
+      // Taken (as far as it got), or an epoch it has moved past: on to what's next.
+      if (!ReplicationSql.tookThrough(sql, dest, through))
         QueueSql.replace(
           sql,
           { type: "replication/retry", dest } satisfies RetryMessage,
@@ -912,7 +974,7 @@ async function retryQueued(context: Repo.Context, dest: string): Promise<void> {
         );
       return;
     }
-    if (sent.gone) {
+    if (!sent.ok && sent.gone) {
       ReplicationSql.dropDest(sql, dest);
       return;
     }
@@ -1069,6 +1131,7 @@ export type {
 export {
   RETELL_PAGE,
   retell,
+  startOver,
   retellQueued,
   FANOUT_ROWS,
   streams,

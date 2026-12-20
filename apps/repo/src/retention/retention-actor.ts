@@ -15,6 +15,10 @@ const retentionPolicies: Queue.Policies<RetentionMessage> = {
     why: "Scheduled, a day apart. Its mark is cleared in its first transaction, and the next event queues another, or does once the mark is a day overdue, so a dropped step is only a later one. Run twice, it has one successor waiting.",
     // The directory's read of who to warn.
     cost: 1,
+    // Rows: a full page of each, PRUNE_PAGE annotations deleted and SEGMENT_ROWS of the log moved,
+    // with the warning's probe of each table: 8,528 R / 2,007 W, the same with twice as much past
+    // its window, and 552 R / 12 W with a few (retention.test.ts), and a quarter more.
+    rows: { read: 10_700, written: 2_510 },
   },
 };
 

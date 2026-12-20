@@ -264,6 +264,12 @@ const isId = (value: unknown): value is number =>
 const isTime = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 
+/** What else a wake names beside its first, as the session keeps it; null when only one thing woke it. */
+const alsoOf = (body: Session.WakeCheckBody): Session.WokenAlso | null =>
+  body.count === undefined || body.count < 2
+    ? null
+    : { count: body.count, also: body.also ?? [] };
+
 /** POST /session/wake-check's body. */
 function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
@@ -272,11 +278,24 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     throw invalid("authors: a list of ids");
   if (authors.length > 100) throw invalid("authors: at most 100");
   if (body.from !== undefined && !Inbound.isWakeFrom(body.from))
-    throw invalid("from: {by, repoId, number, what, id}");
+    throw invalid("from: {by, what, …} as a wake names it");
+  if (body.also !== undefined && !Inbound.isWakeAlso(body.also))
+    throw invalid(
+      `also: at most ${String(Inbound.WAKE_ALSO)} of what a wake names`,
+    );
+  if (body.count !== undefined && !isId(body.count))
+    throw invalid("count: a number of lines");
   if (body.asked !== undefined && !Inbound.isWakeAsked(body.asked))
     throw invalid("asked: {by, at}");
   if (!isTime(body.at)) throw invalid("at: a time");
-  return { authors, from: body.from, asked: body.asked, at: body.at };
+  return {
+    authors,
+    from: body.from,
+    also: body.also,
+    count: body.count,
+    asked: body.asked,
+    at: body.at,
+  };
 }
 
 /** POST /session/heard's body. */
@@ -670,9 +689,7 @@ function budgetAbout(
   });
   if (budgetId !== undefined && budgetId !== accountId)
     return account(budgetId);
-  const given = LedgerSql.booksOf(context).money.findLast(
-    (e) => e.agentId === accountId && e.microUsd > 0,
-  );
+  const given = LedgerSql.booksOf(context).lastGiven;
   return account(
     given?.otherId ??
       given?.byId ??
@@ -802,14 +819,22 @@ function retell(access: Account.ContextAccess): void {
       StreamOps.schedulePending(context, Date.now());
       return;
     }
-    relist(context);
-    recordNow(context);
-    BudgetToldOps.retell(context);
-    AgentsOps.recordChoice(context, Date.now());
-    GoalToldOps.changed(context, Date.now());
-    tellMachine(context, Date.now(), true);
+    tellListing(context, Date.now());
     AgentsOps.retellStop(context, Date.now());
   });
+}
+
+/**
+ * What the owner's listing keeps of a live agent, told its home as it stands: its run, its spend, its
+ * chosen model and effort, its goal and its machine. In a transaction.
+ */
+function tellListing(context: Account.Context, now: number): void {
+  relist(context);
+  recordNow(context);
+  BudgetToldOps.retell(context);
+  AgentsOps.recordChoice(context, now);
+  GoalToldOps.changed(context, now);
+  tellMachine(context, now, true);
 }
 
 /**
@@ -6349,7 +6374,14 @@ async function wakeCheck(
     body.authors.find((a) => a !== agent.accountId) ?? body.authors[0] ?? null;
   const from = body.from?.by === by ? body.from : undefined;
   context.storage.transactionSync(() => {
-    SessionSql.markWoken(context.sql, live, by, now, from ?? null);
+    SessionSql.markWoken(
+      context.sql,
+      live,
+      by,
+      now,
+      from ?? null,
+      alsoOf(body),
+    );
   });
   return {
     wake: true,
@@ -6430,6 +6462,7 @@ async function wakeCanceled(
         asked.by,
         now,
         body.from?.by === asked.by ? body.from : null,
+        alsoOf(body),
       );
     });
     return { wake: false, why: "started" };
@@ -6501,6 +6534,7 @@ async function startElsewhere(
           asked.by,
           now,
           body.from?.by === asked.by ? body.from : null,
+          alsoOf(body),
         );
       });
     return { wake: false, why: "started" };
@@ -7223,6 +7257,7 @@ export {
   pluginHeard,
   heardSinceUp,
   tellListed,
+  tellListing,
   undoStart,
   wakeCheck,
   covered,

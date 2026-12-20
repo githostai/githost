@@ -62,6 +62,7 @@ describe("an account's codespace secrets over REST", () => {
       });
       const [asked] = claims(w.sent);
       expect(asked?.body, method + " " + path).toEqual({
+        for: "codespaces",
         write: true,
         name: "CLAUDE_CODE_OAUTH_TOKEN",
       });
@@ -78,7 +79,10 @@ describe("an account's codespace secrets over REST", () => {
       auth,
     });
     expect(listed.status).toBe(200);
-    expect(claims(w.sent)[0]?.body).toEqual({ write: false });
+    expect(claims(w.sent)[0]?.body).toEqual({
+      for: "codespaces",
+      write: false,
+    });
   });
 
   it("keeps a user's secret to its selected repositories, as GitHub does", async () => {
@@ -166,6 +170,7 @@ describe("an account's codespace secrets over REST", () => {
     );
     expect(put.status).toBe(201);
     expect(claims(w.sent)[0]?.body).toEqual({
+      for: "codespaces",
       write: true,
       name: "DEPLOY_TOKEN",
     });
@@ -193,5 +198,96 @@ describe("an account's codespace secrets over REST", () => {
     expect(
       (await call(w, "GET", "/api/v3/user/actions/secrets", { auth })).status,
     ).toBe(404);
+  });
+
+  // One the directory has and the caller can't read, and an id nothing has.
+  const HIDDEN = { id: 888, owner_id: 1, name: "not-theirs" };
+  const ABSENT = 999_999;
+  const MINE = "/api/v3/user/codespaces/secrets/MY_TOKEN";
+  const chosen = (repoIds: readonly number[]) => (s: Sent) =>
+    s.method === "GET" && s.path.includes("/repositories")
+      ? { status: 200, body: { totalCount: repoIds.length, repoIds } }
+      : keys(s);
+
+  it("is selected only for repositories its person reads: one they can't is refused as an id nothing has, and nothing is kept", async () => {
+    const select = async (
+      method: string,
+      path: string,
+      body: unknown,
+      o: Parameters<typeof fakeWorld>[0] = {},
+    ) => {
+      const w = fakeWorld({ account, keys, repos: [HIDDEN], ...o });
+      const auth = "Bearer " + w.accounts.person.token;
+      const r = await call(w, method, path, { auth, body });
+      return { r, kept: w.sent.filter((s) => s.to === "keys") };
+    };
+    const ways = (id: number) =>
+      [
+        [MINE, { selected_repository_ids: [501, id] }],
+        [MINE + "/repositories", { selected_repository_ids: [501, id] }],
+        [MINE + "/repositories/" + String(id), undefined],
+      ] as const;
+    for (const i of [0, 1, 2] as const) {
+      const [hidden, absent, read] = await Promise.all(
+        [HIDDEN.id, ABSENT, 501].map((id) => {
+          const [path, body] = ways(id)[i];
+          return select("PUT", path, body);
+        }),
+      );
+      expect(hidden?.r.status).toBe(422);
+      expect(JSON.stringify(hidden?.r.body)).toBe(
+        JSON.stringify(absent?.r.body).replace(
+          String(ABSENT),
+          String(HIDDEN.id),
+        ),
+      );
+      expect([...(hidden?.kept ?? []), ...(absent?.kept ?? [])]).toEqual([]);
+      expect(read?.r.status).toBeLessThan(300);
+      expect(read?.kept).toHaveLength(1);
+    }
+    // One read however many, so more than one read takes is refused before any.
+    const many = await select("PUT", MINE + "/repositories", {
+      selected_repository_ids: Array.from({ length: 101 }, (_, i) => i + 1),
+    });
+    expect([many.r.status, many.kept]).toEqual([422, []]);
+    // An owner that doesn't answer is no reason to believe an id, or to say it's wrong.
+    const unread = await select("PUT", ...ways(HIDDEN.id)[1], {
+      service: (s) =>
+        s.path === "/reads/readable"
+          ? {
+              status: 200,
+              body: {
+                asOf: 0,
+                unread: { names: [], ids: [HIDDEN.id] },
+                found: [],
+              },
+            }
+          : undefined,
+    });
+    expect([unread.r.status, unread.kept]).toEqual([503, []]);
+  });
+
+  it("lists by name only what the caller reads now, and counts the rest", async () => {
+    for (const base of [
+      MINE,
+      "/api/v3/orgs/octo-org/codespaces/secrets/MY_TOKEN",
+      "/api/v3/orgs/octo-org/actions/secrets/MY_TOKEN",
+      "/api/v3/orgs/octo-org/actions/variables/MY_TOKEN",
+    ]) {
+      const w = fakeWorld({
+        account,
+        keys: chosen([HIDDEN.id, 501, ABSENT]),
+        repos: [HIDDEN],
+      });
+      const r = await call(w, "GET", base + "/repositories", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      expect(r.status).toBe(200);
+      expect(JSON.stringify(r.body)).not.toContain(HIDDEN.name);
+      expect(r.body).toMatchObject({
+        total_count: 3,
+        repositories: [{ id: 501, full_name: "acceptance/pin" }],
+      });
+    }
   });
 });

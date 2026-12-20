@@ -36,6 +36,7 @@ import * as SessionSql from "../../src/session/session-sql.ts";
 import * as UsageCauseOps from "../../src/usage/usage-cause-ops.ts";
 import * as UsageGoalOps from "../../src/usage/usage-goal-ops.ts";
 import * as UsageOps from "../../src/usage/usage-ops.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   ACCOUNTS,
@@ -215,9 +216,16 @@ const told = (id: number): Promise<void> => runs(id, "budget/tell");
 
 /** An agent's ledger, newest first, as a page reads it. */
 const ledgerOf = async (id: number): Promise<readonly Budget.Line[]> =>
-  await inAgent(id, (context) =>
-    Ledger.linesOf(LedgerSql.booksOf(context)).toReversed(),
-  );
+  await inAgent(id, (context) => {
+    // The open days, then each closed day from the close before it, as the page reads them.
+    let books = LedgerSql.booksOf(context);
+    const lines = Ledger.linesOf(books).toReversed();
+    while (books.until > 0) {
+      books = LedgerSql.booksBefore(context, books.until);
+      lines.push(...Ledger.linesOf(books).toReversed());
+    }
+    return lines;
+  });
 
 /** An agent's own ledger, added up. */
 const stateOf = async (id: number): Promise<Budget.State> =>
@@ -466,7 +474,7 @@ describe("usage", () => {
     expect(stranger.status).toBe(403);
   });
 
-  it("closes days gone by into one entry each, and nothing a page reads changes", async () => {
+  it("closes days gone by, and nothing a page reads changes", async () => {
     await world();
     await funded(10_000_000);
     const now = Date.now();
@@ -549,30 +557,158 @@ describe("usage", () => {
       ),
     );
     await runs(ACCOUNTS.agent, "budget/close");
-    const after = await spends();
-    expect(after.filter((id) => id.startsWith("day:"))).toHaveLength(3);
-    expect(after).toContain("call:new");
-    expect(after).toHaveLength(4);
+    // The entries stay as they were: a closed day is carried, not rewritten.
+    expect(await spends()).toHaveLength(8);
     expect(await read()).toEqual(before);
-    // Again, with one more that came late for that day, and one earlier than its first: they join the
-    // day's, which starts at the earliest.
+    // The old day is closed too: what comes for it after counts on the days still open.
+    const until = await inAgent(
+      ACCOUNTS.agent,
+      (context) => LedgerSql.booksOf(context).until,
+    );
+    expect(until).toBe((Math.floor(old / Ledger.DAY_MS) + 1) * Ledger.DAY_MS);
     await spend("call:late", old + 20, null);
-    await spend("call:early", old - 1, null);
-    await inAgent(ACCOUNTS.agent, (context) => {
-      BudgetSpendOps.receiveClose(context);
-      BudgetSpendOps.receiveClose(context);
-    });
-    expect(await spends()).toHaveLength(4);
-    expect((await stateOf(ACCOUNTS.agent)).spent).toBe(9 * 20);
+    expect((await stateOf(ACCOUNTS.agent)).spent).toBe(8 * 20);
     expect(
       await inAgent(ACCOUNTS.agent, (context) =>
         context.sql
-          .exec<{ at: number }>(
-            "SELECT min(at) AS at FROM Ledger WHERE id LIKE 'day:%'",
-          )
+          .exec<{ at: number }>("SELECT at FROM Ledger WHERE id = 'call:late'")
           .one(),
       ),
-    ).toEqual({ at: old - 1 });
+    ).toEqual({ at: until });
+  });
+
+  /** Rows a wake reads to add up the ledger: as if the object had just woken. */
+  const wakeRows = async (): Promise<number> =>
+    await inAgent(ACCOUNTS.agent, async (context) => {
+      context.sql.exec("UPDATE SpendTold SET rev = rev + 1");
+      return (await spentBy(context, (c) => LedgerSql.booksOf(c))).read;
+    });
+
+  /** `days` closed days back from four days ago, a spend a day on each of `goals`, and three today. */
+  async function aged(days: number, goals: number): Promise<number> {
+    await world();
+    await funded(100_000_000);
+    const now = Date.now();
+    const spend = (id: string, at: number, goal: string | null) =>
+      inAgent(ACCOUNTS.agent, (context) => {
+        context.storage.transactionSync(() =>
+          LedgerSql.append(context, {
+            ...Ledger.moneyEntry({
+              id,
+              kind: "open",
+              at,
+              microUsd: -20,
+              agentId: ACCOUNTS.agent,
+            }),
+            kind: "spend",
+            session: "s" + String(at % 3),
+            goal,
+            rule: goal === null ? null : "rule:1:push:" + goal,
+            model: "claude-opus-5-5",
+            output: 1,
+          }),
+        );
+      });
+    for (let d = 0; d < days; d++)
+      for (let g = 0; g < goals; g++)
+        await spend(
+          "day:" + String(d) + ":" + String(g),
+          now - (4 + d) * Ledger.DAY_MS + g,
+          "mona/notes#" + String(g),
+        );
+    for (let i = 0; i < 3; i++)
+      await spend("call:now:" + String(i), now - i, "mona/notes#0");
+    const before = {
+      state: await stateOf(ACCOUNTS.agent),
+      ledger: await ledgerOf(ACCOUNTS.agent),
+    };
+    await inAgent(ACCOUNTS.agent, async (context) => {
+      const closing = { more: true };
+      while (closing.more)
+        expectWithin(
+          "budget/close",
+          await spentBy(context, (c) => {
+            closing.more = LedgerSql.closeDay(
+              c,
+              BudgetSpendOps.closesBefore(now),
+            );
+          }),
+        );
+    });
+    const closes = await inAgent(
+      ACCOUNTS.agent,
+      (context) =>
+        context.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM LedgerClose")
+          .one().n,
+    );
+    expect(closes).toBe(days);
+    // Nothing a page reads changes, and what an agent spent on a goal or a rule is all there.
+    expect({
+      state: await stateOf(ACCOUNTS.agent),
+      ledger: await ledgerOf(ACCOUNTS.agent),
+    }).toEqual(before);
+    const spent = 20 * (days * goals + 3);
+    expect(before.state.spent).toBe(spent);
+    await inAgent(ACCOUNTS.agent, (context) => {
+      expect(
+        BudgetSpendOps.standingHere(context, ACCOUNTS.agent).used.microUsd,
+      ).toBe(spent);
+      expect(
+        LedgerSql.usedOn(context, ACCOUNTS.agent, "goal", "mona/notes#0")
+          ?.microUsd,
+      ).toBe(20 * (days + 3));
+      expect(
+        LedgerSql.usedOn(
+          context,
+          ACCOUNTS.agent,
+          "rule",
+          "rule:1:push:mona/notes#0",
+        )?.microUsd,
+      ).toBe(20 * (days + 3));
+    });
+    const goalsSaid = (
+      await call(
+        ACCOUNTS.agent,
+        await seal("person"),
+        "GET",
+        "/usage/goals",
+        null,
+      )
+    ).body as Session.Goals;
+    expect(goalsSaid.total).toBe(spent);
+    // A session's spend is carried too, and the questions a carry can't answer are refused.
+    const bySession = await inAgent(ACCOUNTS.agent, (context) =>
+      BudgetSpendOps.usedOf(context, "test", {
+        by: "session",
+        sessions: ["s0", "s1", "s2"],
+      }),
+    );
+    expect(bySession.reduce((sum, u) => sum + u.microUsd, 0)).toBe(spent);
+    for (const q of [
+      "by=goal&since=2026-01-01",
+      "by=day&sessions=s1",
+      "by=session",
+      "by=total&sessions=s1&since=2026-01-01",
+    ])
+      expect(
+        () =>
+          BudgetSpendOps.parseUsed(
+            new URLSearchParams("agentId=" + String(ACCOUNTS.agent) + "&" + q),
+          ),
+        q,
+      ).toThrow(/by=session names its sessions/);
+    return await wakeRows();
+  }
+
+  let fresh = 0;
+  it("closes each day no spend can still come into, and a wake reads the open days alone", async () => {
+    fresh = await aged(1, 1);
+  });
+
+  it("reads as much on a wake however many days and goals are closed", async () => {
+    expect(fresh).toBeGreaterThan(0);
+    expect(await aged(30, 6)).toBe(fresh);
   });
 
   it("counts a report's turns for the goal its session had then, and those with none as not said", async () => {
@@ -1820,6 +1956,7 @@ describe("the running totals an agent sends the budget above it", () => {
           LedgerSql.save(context, LedgerSql.booksOf(context), { runs: kept });
         });
       });
+      const at = Date.now();
       // The administrator's third call, and again, as after an answer that was lost.
       for (let i = 0; i < 2; i++)
         expect(
@@ -1829,7 +1966,7 @@ describe("the running totals an agent sends the budget above it", () => {
               await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
               "POST",
               "/pitr/ended",
-              null,
+              { at },
             )
           ).status,
         ).toBe(204);
@@ -3486,5 +3623,46 @@ describe("a call to Claude in githost's container", () => {
       null,
     );
     expect(status).toBe(403);
+  });
+});
+
+describe("a point-in-time recovery's request (POST /pitr)", () => {
+  it("reads and writes no rows of the account's own, as its route declares", async () => {
+    await world();
+    const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+    await runInDurableObject(
+      env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.agent }),
+      ),
+      (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const sql = instance.context?.sql ?? state.storage.sql;
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+      },
+    );
+    // workerd keeps no history, so the moment is refused, after everything a recovery reads.
+    const { status } = await call(
+      ACCOUNTS.agent,
+      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+      "POST",
+      "/pitr",
+      { at: Date.now() - 60_000 },
+    );
+    expect(status).toBe(422);
+    const declared = ACCOUNT_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/pitr",
+    )?.rows;
+    expect(declared).toEqual({ read: 0, written: 0 });
+    expect(cursors.reduce((n, c) => n + c.rowsRead, 0)).toBe(0);
+    expect(cursors.reduce((n, c) => n + c.rowsWritten, 0)).toBe(0);
   });
 });

@@ -6273,6 +6273,80 @@ describe("who's asking", () => {
     expect(fake.wakes.some((m) => "from" in m)).toBe(false);
   });
 
+  it("names each thing that woke an agent, an assignment, a review request or a message, newest first, and counts what it can't name", async () => {
+    const name = await gone();
+    // Oldest first: a bare mention, a review request, an assignment, then its owner's message, which set
+    // it off.
+    await deliver(name, delivery(1, { event: "bare", actor: member }));
+    await deliver(
+      name,
+      delivery(2, {
+        event: "rr",
+        actor: member,
+        reason: "review_requested",
+        subject: {
+          type: "PullRequest",
+          number: 2,
+          title: "Pull 2",
+          url: "/repos/" + String(REPOS.personRepo) + "/pulls/2",
+        },
+      }),
+    );
+    await deliver(
+      name,
+      delivery(4, { event: "as", actor: member, reason: "assign" }),
+    );
+    const owner: Inbox.ActorRef = {
+      accountId: A.person,
+      kind: "User",
+      ownerId: null,
+    };
+    await deliver(
+      name,
+      delivery(5, {
+        event: "message:0123456789abcdef",
+        actor: owner,
+        repo: null,
+        subject: {
+          type: "Message",
+          id: "0123456789abcdef",
+          title: "Take the parser.",
+          url: "/x",
+        },
+        reason: "message",
+        state: {
+          v: 1,
+          now: { message: "Take the parser." },
+          was: { message: "" },
+        },
+      }),
+    );
+    await settle(name);
+    const [w] = fake.wakes.filter((m) => m.kind === "wake");
+    expect(w).toEqual(
+      expect.objectContaining({
+        authors: [A.person, A.member],
+        from: { by: A.person, what: "message", id: "0123456789abcdef" },
+        also: [
+          {
+            by: A.member,
+            repoId: REPOS.personRepo,
+            number: 4,
+            what: "assignment",
+          },
+          {
+            by: A.member,
+            repoId: REPOS.personRepo,
+            number: 2,
+            what: "review_request",
+          },
+        ],
+        count: 4,
+      }),
+    );
+    expect(fake.wakes.every(isWakeQueueMessage)).toBe(true);
+  });
+
   it("says in a wake what its owner or someone in its chain last addressed to it, and nothing else", async () => {
     const asked = (): unknown => {
       const w = fake.wakes.findLast((m) => m.kind === "wake");
@@ -7817,6 +7891,66 @@ describe("what's ready (GET /ready)", () => {
     a.groups.flatMap((g) =>
       g.asks.map((x) => x.kind + ":" + String(x.subject.number ?? "-")),
     );
+
+  it("carries what was written there that mentions someone, newest first, until it's been read", async () => {
+    const name = await fresh("person");
+    const wrote = (at: number, passages: readonly string[]): string =>
+      JSON.stringify({ by: A.member, at, words: "w", more: false, passages });
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "review_requested",
+        {
+          review: "1",
+          "wrote:comment:1": wrote(1, ["@mona first"]),
+          "wrote:comment:2": wrote(2, ["@mona second"]),
+          "wrote:comment:3": wrote(3, []),
+        },
+        {
+          review: "0",
+          "wrote:comment:1": "",
+          "wrote:comment:2": "",
+          "wrote:comment:3": "",
+        },
+      ),
+    );
+    const mentions = async () =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.flatMap((a) => a.mentions),
+      );
+    expect(await mentions()).toEqual([
+      { by: A.member, passages: ["@mona second"] },
+      { by: A.member, passages: ["@mona first"] },
+    ]);
+    // Edited or deleted by its author: the new words, or none, at once.
+    const rewrite = (v: number, comment: number, words: string) =>
+      deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          1,
+          v,
+          "comment",
+          { ["wrote:comment:" + String(comment)]: words },
+          { ["wrote:comment:" + String(comment)]: "" },
+        ),
+        reason: null,
+        rewrite: true,
+      });
+    await rewrite(11, 2, wrote(2, ["@mona mended"]));
+    await rewrite(12, 1, "");
+    expect(await mentions()).toEqual([
+      { by: A.member, passages: ["@mona mended"] },
+    ]);
+    // Read, the words go; the review still asks.
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await mentions()).toEqual([]);
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+  });
 
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
     const name = await fresh("person");

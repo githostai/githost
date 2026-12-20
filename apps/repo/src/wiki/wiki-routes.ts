@@ -84,6 +84,8 @@ const WIKI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "In a wiki, from its parent (wiki/sync): its name, owner, payer, visibility and state follow the parent's row (Wiki.Sync), unless an older version than the last applied. 204. 422 in a repository that isn't this parent's wiki.",
+    // One row, the wiki's, follows its parent's: measured in repo's own suite (2026-12-20); nothing grows.
+    rows: { read: 20, written: 15 },
   },
   {
     aspect: "wiki",
@@ -93,6 +95,9 @@ const WIKI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "In a wiki, from its parent as the parent is purged ({parentId}): the wiki's own purge begins, its storage, packs and object going from its queue. 202, a repeat too, and 410 once it's gone. 422 in a repository that isn't this parent's wiki.",
+    // Begins the purge (its state and the queue's first step); the storage and packs go from the queue,
+    //  a bounded step at a time. Measured in repo's own suite (2026-12-20).
+    rows: { read: 70, written: 44 },
   },
   {
     aspect: "wiki",

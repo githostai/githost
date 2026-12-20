@@ -120,6 +120,8 @@ export async function projectActions({
   let estimate = 0;
   let flip = false;
   let dateFields = 0;
+  /** The date field project_change_field last renamed to Due, while it is so; 0 when none is. */
+  let renamed = 0;
   // One item stays archived throughout, so project_archived lists it.
   const shelved = Number(
     field(
@@ -178,6 +180,11 @@ export async function projectActions({
   // §4 prices a draft added, and a view saved, through MCP whole: the act and the 7 rows every Project
   // act pays besides (the person's standing at the Tenant, the rate charge), at most 40 read.
   const MCP_WHOLE = 40;
+  // A use can find the Project just woken, whose first request reads its fields, options, kept
+  // iterations and views whole once (rows.json grows, ProjectDomain GET /): in this world, about 26
+  // fields by the last round, with Priority's and Status's options, and two views, 40 read measured
+  // (views-work's rows run, 2026-12-20). Each action may pay it once, beside its warm figure.
+  const COLD = 40;
   // Grown through GraphQL, several mutations a document: MCP's own rate limit stops a person adding
   // hundreds of items one call at a time, and a document's subrequests are bounded, so MUTATIONS a
   // document.
@@ -286,6 +293,25 @@ export async function projectActions({
           ...at,
           name: `Date ${String(dateFields)}`,
           type: "date",
+        });
+      },
+    },
+    {
+      name: "projects: MCP project_change_field, the date just added renamed",
+      // The fields read for the name, and the write, which reads the field and frames the answer.
+      rows: { read: 2 * ADD_FIELD.read, written: ADD_FIELD.written },
+      // The act can run more than once a round, so each run renames it back and forth.
+      act: () => {
+        const names = [
+          `Date ${String(dateFields)}`,
+          `Due ${String(dateFields)}`,
+        ];
+        const [from, to] = renamed === dateFields ? names.reverse() : names;
+        renamed = renamed === dateFields ? 0 : dateFields;
+        return tool(me, "project_change_field", {
+          ...at,
+          field: from,
+          new_name: to,
         });
       },
     },
@@ -403,7 +429,11 @@ export async function projectActions({
         ),
     },
     paste,
-  ];
+  ].map((a) =>
+    a.rows === undefined
+      ? a
+      : { ...a, rows: { ...a.rows, read: a.rows.read + COLD } },
+  );
   return { actions, grow };
 }
 

@@ -16,6 +16,8 @@ import type { JobPerms } from "@githost/lib/claims";
 import type { State as RateState } from "@githost/lib/ratelimit";
 import { describe, expect, it } from "vitest";
 import { JOB_LIMITS } from "../src/ci/ci-job-rate-ops.ts";
+import { CI_ROUTES } from "../src/ci/ci-routes.ts";
+import { rowsOf } from "./rows-of.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as PushHooksOps from "../src/pushhooks/pushhooks-ops.ts";
@@ -513,6 +515,41 @@ describe("a job's requests", () => {
       refused: null,
       core: { used: 1 },
     });
+  });
+
+  it("read and write the same however many other jobs' hours have ended, and drop those a few at a time", async () => {
+    const figures: { read: number; written: number }[] = [];
+    for (const n of [50, 500]) {
+      const w = await world();
+      const seal = await token(w, WRITES);
+      await inSql(
+        w,
+        (sql) =>
+          sql.exec(
+            "WITH RECURSIVE i(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM i WHERE k < ?) " +
+              "INSERT INTO ci_job_rates (job_id, reset, core, graphql, writes, minute_reset, minute_writes) " +
+              "SELECT 1000000 + k, 1, 1, 0, 0, 1, 0 FROM i",
+            n,
+          ).rowsWritten,
+      );
+      figures.push(await rowsOf(w.stub, () => charge(w, seal)));
+      const left = await inSql(
+        w,
+        (sql) =>
+          sql
+            .exec<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM ci_job_rates WHERE job_id > 1000000",
+            )
+            .one().n,
+      );
+      expect(left).toBe(n - 4);
+    }
+    expect(figures[1]).toEqual(figures[0]);
+    const rows = CI_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/ci/job/rate",
+    )?.rows;
+    expect(figures[0]?.read).toBeLessThanOrEqual(rows?.read ?? 0);
+    expect(figures[0]?.written).toBeLessThanOrEqual(rows?.written ?? 0);
   });
 
   it("refuses a meter it can't read", async () => {

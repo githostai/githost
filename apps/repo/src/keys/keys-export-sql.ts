@@ -106,6 +106,16 @@ function selectClash(
     .toArray();
 }
 
+/** How many givings key `number` has, as the key keeps it (migrations/keys 0015): one row. */
+function countUsers(sql: SqlStorage, number: number): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT users AS n FROM keys_saved WHERE number = ?",
+      number,
+    )
+    .one().n;
+}
+
 /** The numbers of the keys here that were restored and not saved again since. */
 function selectRestoredNumbers(sql: SqlStorage): Set<number> {
   return new Set(
@@ -166,6 +176,7 @@ function selectSentDespite(sql: SqlStorage): Map<number, string> {
 
 export type { UserCursor, UserRow };
 export {
+  countUsers,
   insertRestored,
   putUsed,
   raiseNext,

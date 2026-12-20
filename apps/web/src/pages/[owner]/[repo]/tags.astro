@@ -1,6 +1,6 @@
 ---
 /**
- * Code → Tags: a page of tags, newest commit first, each with its commit, the commit's date and
+ * Code → Tags: a page of tags, newest commit first (a tie to the higher version), each with its commit, the commit's date and
  * author, and its release if one is published. The repository (2 calls), then a page of tags.
  */
 import Blankslate from "../../../components/Blankslate.astro";
@@ -46,7 +46,8 @@ const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${
                 <th scope="row"><a class="ref" href={treePath(name, `refs/tags/${t.name}`)} title={t.name}><span class="ref-t">{t.name}</span></a></th>
                 <td data-label="Commit" class="small"><Oid oid={t.oid} href={commitPath(name, t.oid)} /></td>
                 <td data-label="Date" class="nowrap small"><Time at={t.committedAt} /> <span class="muted">by {t.author.name}</span></td>
-                <td data-label="Release" class="small">{t.release ? <a href={releasePath(name, t.name)}>{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</a> : <span class="muted">no release</span>}</td>
+                {/* A tag without a release leaves the fact out: an empty cell on the desktop row, nothing on a card. */}
+                <td data-label="Release" class:list={["small", !t.release && "nil"]}>{t.release && <a href={releasePath(name, t.name)}>{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</a>}</td>
                 <td data-label="Download" class="nowrap small">
                   <a href={archivePath(name, `refs/tags/${t.name}`, "zip")}>zip<span class="sr-only"> of {t.name}</span></a> ·{" "}
                   <a href={archivePath(name, `refs/tags/${t.name}`, "tar.gz")}>tar.gz<span class="sr-only"> of {t.name}</span></a>

@@ -12,6 +12,7 @@
 //
 // A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
 // (the key not given, the repository not public).
+import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { MirrorResult } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
@@ -279,6 +280,8 @@ async function start(context: Repo.Context): Promise<void> {
       return undefined;
     }
     const refs = mirroredRefs(sql, entity.defaultBranch);
+    // Its rows' items: the refs it pushes, a row each.
+    countItems(refs.length);
     if (refs.length === 0) return undefined;
     const job: PacksSql.JobDef = {
       jobId: crypto.randomUUID(),
@@ -410,6 +413,7 @@ function refused(
 }
 
 export {
+  MAX_TAGS,
   afterJob,
   resultOf,
   DELAY_MS,

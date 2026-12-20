@@ -480,7 +480,8 @@ fn branches(g: &gix::Repository, o: &Value) -> Res<Value> {
         let Ok(c) = g.find_commit(id) else { continue };
         tips.push((name.to_string(), id, commit_time(&c)));
     }
-    tips.sort_by(|a, b| (Some(b.0.as_str()) == default).cmp(&(Some(a.0.as_str()) == default)).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
+    // A tie in time (tags made together, say) goes to the higher version: v1.10.0, v1.9.0, v0.9.0.
+    tips.sort_by(|a, b| (Some(b.0.as_str()) == default).cmp(&(Some(a.0.as_str()) == default)).then(b.2.cmp(&a.2)).then(natural(&b.0, &a.0)));
     let count = |from: ObjectId, hide: ObjectId| -> Res<(usize, bool)> {
         let mut n = 0;
         for info in g.rev_walk([from]).with_hidden([hide]).all()? {
@@ -509,6 +510,45 @@ fn branches(g: &gix::Repository, o: &Value) -> Res<Value> {
             "ahead": ahead, "behind": behind, "countsCapped": ac || bc, "aheadCapped": ac, "behindCapped": bc}));
     }
     Ok(json!({"total": tips.len(), "page": page, "perPage": per_page, "branches": out}))
+}
+
+/// Names compared as a person reads versions: runs of digits by their value ("v1.10" after "v1.9"),
+/// the rest byte by byte.
+fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (mut x, mut y) = (a.as_bytes(), b.as_bytes());
+    loop {
+        match (x.first(), y.first()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(p), Some(q)) if p.is_ascii_digit() && q.is_ascii_digit() => {
+                let i = x.iter().take_while(|c| c.is_ascii_digit()).count();
+                let j = y.iter().take_while(|c| c.is_ascii_digit()).count();
+                let (m, n) = (&x[..i], &y[..j]);
+                // Leading zeros don't count toward the value; a longer run of digits is the larger.
+                let (m2, n2) = (trim_zeros(m), trim_zeros(n));
+                let by = m2.len().cmp(&n2.len()).then_with(|| m2.cmp(n2)).then_with(|| i.cmp(&j));
+                if by != Ordering::Equal {
+                    return by;
+                }
+                x = &x[i..];
+                y = &y[j..];
+            }
+            (Some(p), Some(q)) => {
+                if p != q {
+                    return p.cmp(q);
+                }
+                x = &x[1..];
+                y = &y[1..];
+            }
+        }
+    }
+}
+
+fn trim_zeros(d: &[u8]) -> &[u8] {
+    let k = d.iter().take_while(|c| **c == b'0').count();
+    &d[k.min(d.len().saturating_sub(1))..]
 }
 
 fn u64_of(o: &Value, key: &str) -> Option<u64> {
@@ -1790,15 +1830,20 @@ fn blame(cfg: &Cfg, repo: &str, g: &gix::Repository, o: &Value) -> Res<Out> {
         v["cached"] = json!(true);
         return Ok(Out::Json(200, v));
     }
-    let size = match root.lookup_entry_by_path(&path)? {
-        Some(e) if e.mode().is_blob() => g.find_header(e.object_id())?.size(),
+    let id = match root.lookup_entry_by_path(&path)? {
+        Some(e) if e.mode().is_blob() => e.object_id(),
         _ => return Ok(api::not_found("file")),
     };
+    let size = g.find_header(id)?.size();
     if size > MAX_BLAME_BYTES {
         return Ok(Out::Json(422, json!({
             "error": format!("Too large: {path} is {size} bytes, and blame reads files up to {MAX_BLAME_BYTES} bytes."),
             "cap": "size", "size": size,
         })));
+    }
+    // A binary file has no lines to blame: said as a 422, not gix's error, which is a 500.
+    if api::is_binary(&g.find_blob(id)?.data) {
+        return Ok(Out::Json(422, blame_binary(&path)));
     }
     let mut opts = gix::repository::blame_file::Options { rewrites: Some(Default::default()), ..Default::default() };
     if !ranges.is_empty() {
@@ -1812,7 +1857,12 @@ fn blame(cfg: &Cfg, repo: &str, g: &gix::Repository, o: &Value) -> Res<Out> {
         eprintln!("blame {repo} {path}: over the {cap:?} cap after {} commits, {:?}", caps.commits.get(), t.elapsed());
         return Ok(Out::Json(422, blame_capped(&path, cap, caps.commits.get(), t.elapsed())));
     }
-    let out = res?;
+    let out = match res {
+        Ok(out) => out,
+        // A version of it further back was binary. gix says so only in its message (gix-blame 0.21).
+        Err(e) if e.to_string().contains("a diff resource is binary") => return Ok(Out::Json(422, blame_binary(&path))),
+        Err(e) => return Err(e),
+    };
     let lines = if out.blob.is_empty() { 0 } else { out.blob.lines_with_terminator().count() };
     let mut commits = serde_json::Map::new();
     let mut hunks = Vec::with_capacity(out.entries.len());
@@ -1839,6 +1889,11 @@ fn blame(cfg: &Cfg, repo: &str, g: &gix::Repository, o: &Value) -> Res<Out> {
     v.as_object_mut().map(|m| m.remove("key"));
     v["cached"] = json!(false);
     Ok(Out::Json(200, v))
+}
+
+/// The 422 body of a blame of a binary file, or of one that was binary further back in its history.
+fn blame_binary(path: &str) -> Value {
+    json!({"error": format!("Binary: {path} is a binary file, or was one in its history, so it has no lines to blame.")})
 }
 
 /// Blame's caps, as GitHub times blame out: past either, blame stops and answers 422 with the
@@ -2105,6 +2160,20 @@ fn markdown_docs(o: &Value, refs: Option<&markdown::Refs>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn natural_orders_versions_by_value() {
+        use std::cmp::Ordering::*;
+        assert_eq!(natural("v1.10.0", "v1.9.0"), Greater);
+        assert_eq!(natural("v1.0.0", "v0.9.0"), Greater);
+        assert_eq!(natural("v2", "v2"), Equal);
+        assert_eq!(natural("v2", "v2.1"), Less);
+        assert_eq!(natural("release-007", "release-7"), Greater);
+        assert_eq!(natural("alpha", "beta"), Less);
+        let mut tags = vec!["v0.9.0", "v1.10.0", "v1.0.0", "v1.9.0"];
+        tags.sort_by(|a, b| natural(b, a));
+        assert_eq!(tags, ["v1.10.0", "v1.9.0", "v1.0.0", "v0.9.0"]);
+    }
 
     /// Long enough to highlight a test's file on a busy machine: what waits goes on as soon as it's done.
     const A_MINUTE: std::time::Duration = std::time::Duration::from_secs(60);
@@ -2781,6 +2850,24 @@ mod tests {
         );
         let v = blame_capped("hot.txt", Cap::Time, 7, std::time::Duration::from_secs(10));
         assert!(v["error"].as_str().unwrap().contains("(it took longer than 10 s)"), "{v}");
+    }
+
+    /// A binary file, or a text file that was binary further back, answers blame's 422, not gix's error.
+    #[test]
+    fn blame_refuses_a_binary_file() {
+        let r = crate::merge::tests::Repo::new("blame-binary");
+        r.commit("shot.webp", "RIFF\0\0WEBP", "a picture");
+        r.commit("was.dat", "\0\x01", "binary at first");
+        r.commit("was.dat", "text now\n", "then text");
+        let cfg = Cfg { data: r.dir.join("data"), ..crate::upload_tests::cfg("http://127.0.0.1:9") };
+        let g = r.open();
+        for path in ["shot.webp", "was.dat"] {
+            let Out::Json(status, v) = blame(&cfg, "o/r", &g, &json!({"commit": r.head().to_string(), "path": path})).unwrap() else {
+                panic!("{path}: not JSON");
+            };
+            assert_eq!(status, 422, "{path}: {v}");
+            assert!(v["error"].as_str().unwrap().starts_with(&format!("Binary: {path} is a binary file")), "{v}");
+        }
     }
 
     /// Log and compare under their caps: with room, the answers walks gave before (rev_walk's
