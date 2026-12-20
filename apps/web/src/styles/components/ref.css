@@ -13,7 +13,7 @@
      one line, ellipsis past the width it's given; the full ref is in its title. */
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   max-width: 100%;
   vertical-align: baseline;
 }

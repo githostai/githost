@@ -213,14 +213,14 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
   .checks-req-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .checks-req-t { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-default); }
   .checks-req-d { margin: 0; color: var(--fg-muted); font-size: var(--text-meta); }
-  .checks-req-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-meta); }
+  .checks-req-list { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-meta); }
   .checks-req-list :global(.state-sm) { background: none; border: 0; padding: 0; min-height: 0; }
   .checks-plain :global(.state-bare) { font-size: var(--text-meta); }
-  :global(.checks .box-header) { background: transparent; border-bottom: 0; padding: var(--space-4) var(--card-pad) 0; }
+  :global(.checks .box-header) { background: transparent; border-bottom: 0; padding: var(--gap-rows) var(--pad-inline) 0; }
   :global(.checks .box-title) { font-size: var(--text-sm); font-weight: var(--fw-semibold); }
-  .checks-roll { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; padding: var(--space-1) var(--card-pad) var(--space-3); color: var(--fg-muted); font-size: var(--text-meta); }
-  :global(.checks .box-row) { padding: var(--space-2) var(--card-pad); }
-  .check-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+  .checks-roll { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline); margin: 0; padding: var(--space-pair) var(--pad-inline) var(--space-3); color: var(--fg-muted); font-size: var(--text-meta); }
+  :global(.checks .box-row) { padding: var(--space-inline) var(--pad-inline); }
+  .check-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-3); }
   /* One column of names: every state cell at least as wide as the widest word, "in progress". */
   .check-row > :global(.state:first-child) { min-width: 6.75rem; }
   .check-name { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
@@ -237,7 +237,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
   @media (max-width: 47.99rem) {
     .check-ok .check-side { display: none; }
   }
-  .check-side { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+  .check-side { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .check-void { color: var(--fg-attention); font-weight: var(--fw-normal); }
-  .check-by { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); }
+  .check-by { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair); }
 </style>

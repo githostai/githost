@@ -149,7 +149,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: var(--space-3) var(--card-pad) var(--card-pad);
+    padding: var(--space-3) var(--pad-inline) var(--pad-inline);
     border: 1px solid var(--border-surface);
     border-radius: var(--radius-container);
     background: var(--bg-canvas);
@@ -157,9 +157,9 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   }
   .write-box.is-in-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
   /* Two tabs, underlined when chosen, as the repository's own tabs are. */
-  .write-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); border-bottom: 1px solid var(--border-muted); }
+  .write-tabs { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); border-bottom: 1px solid var(--border-muted); }
   .write-tab {
-    padding: var(--space-2) 0;
+    padding: var(--space-inline) 0;
     margin-bottom: -1px;
     border-bottom: 2px solid transparent;
     font-size: var(--text-sm);
@@ -185,13 +185,13 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   @media (hover: hover) and (pointer: fine) {
     .write-keys { display: inline; }
   }
-  .write-box-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
+  .write-box-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-inline) var(--space-3); }
   .write-when { flex: 1; min-width: 10rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .write-cancel { min-height: 32px; padding: 0 var(--space-2); border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+  .write-cancel { min-height: 32px; padding: 0 var(--space-inline); border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
   .write-cancel:hover { color: var(--fg-default); text-decoration: underline; }
   .write-tab small { font-size: inherit; font-weight: var(--fw-normal, 400); color: var(--fg-muted); }
-  .write-failed { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--bg-attention-subtle); font-size: var(--text-sm); }
-  .write-box.is-in-row { padding: var(--space-2) 0.875rem 0.875rem; border-color: var(--border-control); box-shadow: none; }
+  .write-failed { margin: 0; padding: var(--space-inline) var(--space-3); border-radius: var(--radius-control); background: var(--bg-attention-subtle); font-size: var(--text-sm); }
+  .write-box.is-in-row { padding: var(--space-inline) 0.875rem 0.875rem; border-color: var(--border-control); box-shadow: none; }
   @container status (max-width: 42rem) {
     .is-in-row .write-tab { min-height: 44px; display: inline-flex; align-items: center; gap: 0.35em; }
     .is-in-row .write-cancel { min-height: 44px; }

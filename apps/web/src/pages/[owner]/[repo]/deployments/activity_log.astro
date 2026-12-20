@@ -70,7 +70,7 @@ const title = environment === undefined ? "All deployments" : environment;
   /* Links in the cells are at least 24px tall (WCAG target size), also on the phone cards. */
   td :global(a), th :global(a) { display: inline-block; min-height: 1.5rem; line-height: 1.5rem; } /* global: reaches into the links components draw in the table, for a 24px target; waits for a variant (#392) */
   th { font-weight: normal; }
-  .status-text { margin-inline-start: var(--space-2); overflow-wrap: anywhere; }
-  .desc { display: block; margin-bottom: var(--space-1); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .status-text { margin-inline-start: var(--space-inline); overflow-wrap: anywhere; }
+  .desc { display: block; margin-bottom: var(--space-pair); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .how { display: block; }
 </style>

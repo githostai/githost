@@ -30,7 +30,7 @@ const { asks, labelledby } = Astro.props;
 <style>
   .ask-list { list-style: none; margin: 0; padding: 0; }
   .ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); }
-  .ask-body { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .ask-body { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .ask-body p { margin: 0; }
   .ask-words { white-space: pre-line; overflow-wrap: anywhere; }
   .ask-meta { font-size: var(--text-meta); color: var(--fg-muted); }

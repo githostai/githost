@@ -67,10 +67,10 @@ const brief = goal.body === null ? null : readmeHtml(goal.body);
 </details>}
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
-  .goal-plain { display: flex; gap: var(--space-2); align-items: baseline; margin: 0; }
+  .goal-plain { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; }
   .goal-line > summary {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     align-items: baseline;
     cursor: pointer;
     list-style: none;
@@ -79,7 +79,7 @@ const brief = goal.body === null ? null : readmeHtml(goal.body);
   .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .goal-sentence { min-width: 0; text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .goal-line[open] .goal-sentence { text-decoration: none; }
-  .goal-whole { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+  .goal-whole { display: flex; flex-direction: column; gap: var(--space-inline); margin-top: var(--space-inline); }
   .goal-whole p { margin: 0; }
   .goal-full { color: var(--fg-default); }
   .goal-meta { font-size: var(--text-meta); }
@@ -94,7 +94,7 @@ const brief = goal.body === null ? null : readmeHtml(goal.body);
     color: var(--fg-default);
   }
   /* Its headings are the brief's own, under the page's: no louder than its words. */
-  .goal-body :global(:is(h2, h3, h4, h5, h6)) { margin: var(--space-3) 0 var(--space-2); font-size: var(--text-sm); }
+  .goal-body :global(:is(h2, h3, h4, h5, h6)) { margin: var(--space-3) 0 var(--space-inline); font-size: var(--text-sm); }
   .goal-body :global(> :first-child) { margin-top: 0; }
   .goal-body :global(> :last-child) { margin-bottom: 0; }
 </style>

@@ -83,7 +83,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 24rem;
-    gap: var(--space-6);
+    gap: var(--gap-section);
     align-items: start;
   }
   .rp-sheet {
@@ -96,7 +96,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   }
   .rp-end {
     margin: 0;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
     border: 1px solid var(--border-surface); border-radius: var(--radius-container);
     background: var(--bg-canvas);
     font-size: var(--text-sm);
@@ -105,9 +105,9 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp-row {
     display: grid;
     grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-pair) var(--space-3);
     align-items: start;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
   }
   .rp-row + .rp-row {
     border-top: 1px solid var(--border-muted);
@@ -123,13 +123,13 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   .rp-title {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: var(--space-1) var(--space-2);
+    gap: var(--space-pair) var(--space-inline);
     font-size: var(--text-body);
   }
   .rp-title a {
@@ -173,7 +173,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp-open {
     display: inline-flex;
     align-items: baseline;
-    gap: var(--space-1);
+    gap: var(--space-pair);
     min-height: 24px;
     color: var(--fg-default);
     text-decoration: none;
@@ -206,7 +206,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   /* The side feed is narrow: the time goes under the sentence. */
   .rp-recent :global(.fe) { /* global: reaches into a feed entry's markup; waits for a variant (#392) */
     grid-template-columns: 1.5rem minmax(0, 1fr);
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-3) var(--gap-rows);
   }
   .rp-recent :global(.fe > .fe-when) { /* global: reaches into a feed entry's markup; waits for a variant (#392) */
     grid-column: 2;
@@ -220,7 +220,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   @media (max-width: 33.99rem) {
     .rp-row {
       grid-template-columns: 1.25rem minmax(0, 1fr);
-      padding: var(--space-3) var(--space-4);
+      padding: var(--space-3) var(--gap-rows);
     }
     .rp-side {
       grid-column: 2;

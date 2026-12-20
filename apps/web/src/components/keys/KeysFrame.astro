@@ -41,16 +41,16 @@ const who = !viewerCan(found.detail, "secrets:write")
   .key-name a:hover { text-decoration: underline; }
   .key-about { margin: 0; line-height: 1.5; }
   .key-meta { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); line-height: 1.5; text-wrap: pretty; }
-  .key-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--fg-muted); }
-  .key-who li { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .key-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--fg-muted); }
+  .key-who li { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .key-host { margin: 0; font-family: var(--font-mono); font-size: var(--text-md); overflow-wrap: anywhere; }
   .key-plain { margin: 0; line-height: 1.55; max-width: 38rem; text-wrap: pretty; }
-  .key-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .key-requests { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+  .key-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  .key-requests { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: grid; gap: var(--space-pair); }
   .key-requests code { font-size: var(--text-meta); overflow-wrap: anywhere; }
   /* Open, the choices say how it goes, and the line above them mustn’t say otherwise. */
   .key-more:not([open]) .key-open, .key-more[open] .key-shut { display: none; }
-  .key-more[open] { margin-block-end: var(--space-2); }
+  .key-more[open] { margin-block-end: var(--space-inline); }
   .key-more .key-how { margin-block-start: var(--space-3); }
   .key-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--fw-medium); min-height: 1.5rem; }
   .key-form .field > input:not([type="radio"]), .key-form .field > textarea { font-size: var(--text-body); min-height: var(--control-lg); }

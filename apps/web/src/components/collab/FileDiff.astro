@@ -197,7 +197,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   td.ln a { display: inline-flex; gap: 2px; align-items: baseline; justify-content: flex-end; min-width: 24px; min-height: 24px; color: inherit; text-decoration: none; }
   td.ln a .plus { visibility: hidden; color: var(--fg-accent); font-weight: var(--fw-semibold); }
   tr:hover td.ln a .plus, td.ln a:focus-visible .plus { visibility: visible; }
-  tr.note :global(.thread), tr.note :global(.flash) { margin: var(--space-2); white-space: normal; font-family: var(--font-sans); }
+  tr.note :global(.thread), tr.note :global(.flash) { margin: var(--space-inline); white-space: normal; font-family: var(--font-sans); }
   /* Threads and the comment form span the visible width of the diff (content.css caps a note at 75ch);
      sticky, so they stay in view while long lines scroll sideways under them. */
   .body { container-type: inline-size; }

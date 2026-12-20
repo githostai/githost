@@ -134,8 +134,8 @@ const swatch = line ? "line" : "rect";
     font-size: var(--text-xs);
     color: var(--fg-muted);
   }
-  .ic-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); color: var(--fg-default); font-size: var(--text-sm); }
-  .ic-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .ic-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); color: var(--fg-default); font-size: var(--text-sm); }
+  .ic-legend li { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .ic-key { display: inline-block; background: var(--c); }
   .ic-key-rect { width: 0.75rem; height: 0.75rem; border-radius: 2px; }
   .ic-key-line { width: 1rem; height: 2px; border-radius: 1px; }
@@ -144,7 +144,7 @@ const swatch = line ? "line" : "rect";
      its name, so many of them scroll sideways inside the sheet while the Y axis stays in view; the
      room above the plot is the top column's value's. */
   .ic-scroll { overflow-x: auto; }
-  .ic-vframe { min-width: calc(var(--cols) * 4rem + 2.5rem); padding-top: 1.25rem; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: var(--ic-height, 16rem) auto; column-gap: var(--space-2); }
+  .ic-vframe { min-width: calc(var(--cols) * 4rem + 2.5rem); padding-top: 1.25rem; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: var(--ic-height, 16rem) auto; column-gap: var(--space-inline); }
   .ic-y { position: sticky; left: 0; z-index: 1; min-width: 2rem; background: var(--ic-surface); }
   .ic-ytick { position: absolute; right: 0; transform: translateY(50%); line-height: 1; font-variant-numeric: tabular-nums; }
   .ic-plot { position: relative; border-bottom: 1px solid var(--border-default); }
@@ -163,7 +163,7 @@ const swatch = line ? "line" : "rect";
   .ic-dot { position: absolute; left: 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--ic-surface); transform: translate(-50%, 50%); }
   .ic-line .ic-col::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--border-default); opacity: 0; }
   .ic-line .ic-col:hover::before, .ic-line .ic-col:focus-visible::before { opacity: 1; }
-  .ic-x { display: flex; padding-top: var(--space-1); }
+  .ic-x { display: flex; padding-top: var(--space-pair); }
   .ic-xlabel { flex: 1 1 0; min-width: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
 
   /* Bars: a label, then the track; the gridlines and their ticks behind the tracks. */
@@ -173,7 +173,7 @@ const swatch = line ? "line" : "rect";
   .ic-vline:first-child { border-left-color: var(--border-default); }
   .ic-tick { position: absolute; top: 100%; transform: translateX(-50%); padding-top: 2px; font-variant-numeric: tabular-nums; }
   .ic-row { position: relative; display: grid; grid-template-columns: var(--lw) 1fr; align-items: center; min-height: 2rem; outline-offset: -2px; }
-  .ic-rlabel { padding-right: var(--space-2); color: var(--fg-default); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ic-rlabel { padding-right: var(--space-inline); color: var(--fg-default); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ic-track { position: relative; margin-right: 2.5rem; height: 100%; display: flex; align-items: center; }
   .ic-hstack { display: flex; height: min(24px, 70%); }
   .ic-hstack .ic-seg { flex-basis: 0; min-width: 0; background: var(--c); }
@@ -184,14 +184,14 @@ const swatch = line ? "line" : "rect";
   .ic-end { position: absolute; padding-left: 4px; color: var(--fg-default); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   /* One tooltip per X value: the values lead, the series' names follow, each keyed by a stroke. */
-  .ic-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 8rem; max-width: 16rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
+  .ic-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 8rem; max-width: 16rem; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
   .ic-tip-mid .ic-tip { left: 50%; transform: translateX(-50%); }
   .ic-tip-start .ic-tip { left: 0; }
   .ic-tip-end .ic-tip { right: 0; }
   .ic-tip-row { top: 100%; left: var(--lw); }
   .ic-col:hover .ic-tip, .ic-col:focus-visible .ic-tip, .ic-row:hover .ic-tip, .ic-row:focus-visible .ic-tip { display: grid; gap: 2px; }
   .ic-tip-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-  .ic-tip-line { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .ic-tip-line { display: flex; align-items: center; gap: var(--space-inline); white-space: nowrap; }
   .ic-tip-key { width: 0.75rem; height: 2px; border-radius: 1px; background: var(--c); flex: none; }
   .ic-col:hover .ic-seg, .ic-col:hover .ic-bar, .ic-row:hover .ic-seg, .ic-row:hover .ic-hbar,
   .ic-col:focus-visible .ic-seg, .ic-col:focus-visible .ic-bar, .ic-row:focus-visible .ic-seg, .ic-row:focus-visible .ic-hbar { filter: brightness(1.08) saturate(1.05); }

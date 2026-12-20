@@ -171,27 +171,27 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
      equal answers side by side, each named by its effect, then the note and the act. */
   /* Yours: a firmer edge than the conversation's sheets, and a head on the selected tone. */
   .review-form { position: relative; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
-  .rf-head { padding: var(--space-4) var(--card-pad) var(--space-3); margin-bottom: var(--space-3); background: var(--bg-subtle); border-bottom: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-1); }
+  .rf-head { padding: var(--gap-rows) var(--pad-inline) var(--space-3); margin-bottom: var(--space-3); background: var(--bg-subtle); border-bottom: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-pair); }
   .rf-title { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); letter-spacing: -0.012em; }
-  .rf-on { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); margin-left: var(--space-1); letter-spacing: 0; }
+  .rf-on { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); margin-left: var(--space-pair); letter-spacing: 0; }
   .rf-head:last-child { margin-bottom: 0; border-bottom: 0; }
   .rf-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-  .rf-form { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-1) var(--card-pad) var(--card-pad); }
+  .rf-form { display: flex; flex-direction: column; gap: var(--gap-rows); padding: var(--space-pair) var(--pad-inline) var(--pad-inline); }
   .rf-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-3); border: 0; padding: 0; margin: 0; min-width: 0; }
-  .rf-choice { --tone: var(--fg-default); --tint: var(--bg-neutral); position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon name" "icon what"; column-gap: var(--space-3); row-gap: 2px; align-items: start; align-content: start; padding: var(--space-3) var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); cursor: pointer; font-weight: var(--fw-normal); transition: border-color 120ms, background-color 120ms; }
+  .rf-choice { --tone: var(--fg-default); --tint: var(--bg-neutral); position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon name" "icon what"; column-gap: var(--space-3); row-gap: 2px; align-items: start; align-content: start; padding: var(--space-3) var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); cursor: pointer; font-weight: var(--fw-normal); transition: border-color 120ms, background-color 120ms; }
   .rf-approve { --tone: var(--fg-success); --tint: var(--bg-success-subtle); }
   .rf-feedback { --tone: var(--fg-accent); --tint: var(--bg-accent-subtle); }
   .rf-ask { --tone: var(--fg-default); --tint: var(--bg-neutral); }
   .rf-comment { --tone: var(--fg-default); --tint: var(--bg-neutral); }
   .rf-comment:has(input:checked) .rf-icon { color: var(--bg-canvas); }
   .rf-pending { margin: 0; font-size: var(--text-sm); }
-  .rf-discard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 0 var(--card-pad) var(--card-pad); margin-top: calc(-1 * var(--space-2)); }
+  .rf-discard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding: 0 var(--pad-inline) var(--pad-inline); margin-top: calc(-1 * var(--space-inline)); }
   .rf-discard .hint { margin: 0; }
   .rf-choice:hover { border-color: var(--border-control); background: var(--bg-subtle); }
   .rf-choice > input[type="radio"] { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
   .rf-choice:has(input:focus-visible) { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
   .rf-icon { grid-area: icon; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); color: var(--tone); background: var(--tint); }
-  .rf-name { grid-area: name; display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-medium); padding-top: 0.125rem; }
+  .rf-name { grid-area: name; display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); padding-top: 0.125rem; }
   .rf-what { grid-area: what; font-size: var(--text-meta); color: var(--fg-muted); }
   .rf-key { opacity: 0; transition: opacity 120ms; margin-left: auto; font: 500 var(--text-xs) / 1 var(--font-mono); color: var(--fg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-control); padding: 2px 5px; background: var(--bg-subtle); }
   /* The keys show while the review is in use (hover or focus), so at rest each card is a name and its effect. */
@@ -202,15 +202,15 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   /* The neutral choice fills with the text color, which is pale in dark: its glyph takes the canvas. */
   .rf-ask:has(input:checked) .rf-icon { color: var(--bg-canvas); }
   /* The name field gets a row of its own across the tile, at a control's height, so a name has room. */
-  .rf-who { grid-column: 2; position: relative; z-index: 1; width: 100%; min-height: var(--control-sm, 2rem); margin-top: var(--space-2); padding: var(--space-1) var(--space-2); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-default); background: var(--bg-canvas); }
+  .rf-who { grid-column: 2; position: relative; z-index: 1; width: 100%; min-height: var(--control-sm, 2rem); margin-top: var(--space-inline); padding: var(--space-pair) var(--space-inline); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-default); background: var(--bg-canvas); }
   /* Names are typed in mono; the prompt is words, in the body face. */
   .rf-who::placeholder { font-family: var(--font-sans); }
-  .rf-note, .rf-to { display: flex; flex-direction: column; gap: var(--space-1); }
+  .rf-note, .rf-to { display: flex; flex-direction: column; gap: var(--space-pair); }
   /* Whom the review reaches sits clear of the box's focus ring. */
-  .rf-note > :global(.reach) { margin-top: var(--space-2); }
+  .rf-note > :global(.reach) { margin-top: var(--space-inline); }
   .rf-note-l { font-size: var(--text-meta); }
-  .rf-note-l .hint { margin-left: var(--space-1); }
-  .rf-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+  .rf-note-l .hint { margin-left: var(--space-pair); }
+  .rf-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); }
   .rf-after { margin: 0; }
   /* The act sits at the right, as the conversation's own Comment and Close do, even when the hint wraps. */
   .rf-send { margin-left: auto; }
@@ -228,12 +228,12 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   /* Folded: your approval of this head stands, so the sheet is one quiet row, and "Review again" (a
      link-style summary at the row's right) opens the rest of it below the row. */
   .rf-folded { box-shadow: none; }
-  .rf-fold { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--card-pad); padding-right: calc(var(--card-pad) + 8rem); min-height: 3.5rem; }
+  .rf-fold { display: flex; align-items: center; gap: var(--space-3); padding: var(--pad-row); padding-right: calc(var(--pad-inline) + 8rem); min-height: 3.5rem; }
   .rf-fold-icon { flex: none; color: var(--fg-on-emphasis); background: var(--bg-success-emphasis); }
   .rf-fold-t { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); min-width: 0; overflow-wrap: anywhere; }
   .rf-fold-t a { font-size: var(--text-meta); }
   .rf-fold-at { font-weight: var(--fw-normal); color: var(--fg-muted); }
-  .rf-again-s { position: absolute; top: var(--space-3); right: calc(var(--card-pad) - var(--space-1)); display: inline-flex; align-items: center; min-height: 2rem; padding: 0 var(--space-1); list-style: none; cursor: pointer; color: var(--fg-accent); font-size: var(--text-sm); border-radius: var(--radius-control); }
+  .rf-again-s { position: absolute; top: var(--space-3); right: calc(var(--card-pad) - var(--space-1)); display: inline-flex; align-items: center; min-height: 2rem; padding: 0 var(--space-pair); list-style: none; cursor: pointer; color: var(--fg-accent); font-size: var(--text-sm); border-radius: var(--radius-control); }
   .rf-again-s::-webkit-details-marker { display: none; }
   .rf-again-s:hover { text-decoration: underline; }
   .rf-again-s:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
@@ -243,8 +243,8 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   @media (max-width: 47.99rem) {
     .rf-choices { grid-template-columns: minmax(0, 1fr); }
     /* Narrow: the summary drops under the sentence, in line with it. */
-    .rf-fold { padding-right: var(--card-pad); padding-bottom: 0; }
-    .rf-again-s { position: static; width: fit-content; margin: 0 var(--card-pad) var(--space-2) calc(var(--card-pad) + 2rem + var(--space-3) - var(--space-1)); }
+    .rf-fold { padding-right: var(--pad-inline); padding-bottom: 0; }
+    .rf-again-s { position: static; width: fit-content; margin: 0 var(--pad-inline) var(--space-inline) calc(var(--pad-inline) + 2rem + var(--space-3) - var(--space-pair)); }
   }
   @media (forced-colors: active) {
     .rf-choice:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }

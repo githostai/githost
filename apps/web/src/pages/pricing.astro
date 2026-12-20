@@ -81,7 +81,7 @@ const description =
   .pr-head h1 { margin: 0; font-family: var(--font-display); font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4.5rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; }
   .pr-lede { max-width: 52rem; margin: clamp(1rem, 2vw, 1.5rem) 0 0; font-size: clamp(1.125rem, 1rem + 0.5vw, 1.4375rem); line-height: 1.45; color: var(--fg-muted); text-wrap: pretty; }
   .pr-lede strong { font-weight: var(--fw-medium); color: var(--fg-default); }
-  .pr-all { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin: clamp(2rem, 4vw, 3rem) 0; padding: 1.25rem 1.5rem; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); color: var(--fg-default); font-size: 1.0625rem; line-height: 1.5; text-decoration: none; }
+  .pr-all { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); margin: clamp(2rem, 4vw, 3rem) 0; padding: 1.25rem 1.5rem; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); color: var(--fg-default); font-size: 1.0625rem; line-height: 1.5; text-decoration: none; }
   .pr-all strong { font-weight: var(--fw-semibold); }
   .pr-all:hover { border-color: var(--fg-muted); }
   .pr-all:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
@@ -91,17 +91,17 @@ const description =
   .pr-cta a:not(.btn) { color: var(--fg-default); font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
 
   /* Plans, where the operator sells some: the cards the front page used to carry. */
-  .plan-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space-6); margin: 0; padding: 0; list-style: none; }
-  .plan { display: flex; flex-direction: column; gap: var(--space-2); padding: 1.5rem; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
+  .plan-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--gap-section); margin: 0; padding: 0; list-style: none; }
+  .plan { display: flex; flex-direction: column; gap: var(--space-inline); padding: 1.5rem; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
   .plan-label { margin: 0; font-size: var(--text-md); font-weight: var(--fw-medium); }
   .plan-price { margin: 0; font-family: var(--font-display); font-size: 1.75rem; font-weight: 600; letter-spacing: -0.01em; }
   .plan-desc { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--fg-muted); }
-  .plan-ruled { margin: var(--space-2) 0 0; border-top: 1px solid var(--border-default); }
-  .plan-ruled div { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; font-size: var(--text-sm); }
+  .plan-ruled { margin: var(--space-inline) 0 0; border-top: 1px solid var(--border-default); }
+  .plan-ruled div { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-inline) 0; font-size: var(--text-sm); }
   .plan-ruled div + div { border-top: 1px solid var(--border-default); }
   .plan-ruled dt { color: var(--fg-muted); }
   .plan-ruled dd { margin: 0; font-weight: var(--fw-medium); }
-  div.plan-ruled { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding-top: var(--space-2); }
+  div.plan-ruled { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding-top: var(--space-inline); }
   .plan-link { font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-default); }
-  .plan-note { margin: var(--space-4) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .plan-note { margin: var(--gap-rows) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

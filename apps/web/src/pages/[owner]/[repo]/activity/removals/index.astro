@@ -80,12 +80,12 @@ if (Astro.request.method === "POST") {
 </Layout>
 <style>
   .rm { max-inline-size: 48rem; }
-  .rm-first { background: var(--bg-attention-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-container); padding: var(--space-3) var(--space-4); }
-  .rm-first h2 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
-  .rm-first p, .rm-first ul { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
-  .rm-first ul { padding-inline-start: var(--space-4); }
+  .rm-first { background: var(--bg-attention-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-container); padding: var(--space-3) var(--gap-rows); }
+  .rm-first h2 { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
+  .rm-first p, .rm-first ul { margin: 0 0 var(--space-inline); font-size: var(--text-sm); }
+  .rm-first ul { padding-inline-start: var(--gap-rows); }
   .rm-ask { display: grid; gap: var(--space-3); }
   .rm-ask input { max-inline-size: 32rem; }
   .rm-rule { margin: 0; font-size: var(--text-sm); }
-  .rm-foot { display: flex; gap: var(--space-2); justify-content: flex-end; }
+  .rm-foot { display: flex; gap: var(--space-inline); justify-content: flex-end; }
 </style>

@@ -58,8 +58,8 @@ const kind = by === undefined ? undefined : kindOf(by) === "agent" ? "agent" : "
   </div>
 </Layout>
 <style>
-  .ec-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+  .ec-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); align-items: start; }
   @media (min-width: 64rem) { .ec-both { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .ec-now { max-height: 24rem; overflow: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ec-now { max-height: 24rem; overflow: auto; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
   .ec-now:not(.ec-line) { min-height: 6rem; }
 </style>

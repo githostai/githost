@@ -57,16 +57,16 @@ const toNew = newBranch !== undefined;
   </Fragment>
 </Confirm>
 <style>
-  .restore-to { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-inline-size: 0; }
-  .restore-to legend { padding: 0; margin-block-end: var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-medium); }
-  .restore-opt { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); }
+  .restore-to { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); min-inline-size: 0; }
+  .restore-to legend { padding: 0; margin-block-end: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .restore-opt { display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-sm); }
   .restore-opt input { margin: 0; flex: none; }
   /* The name field belongs to "A new branch": indented under its words, and dimmed while the
      branch it would replace is the choice. */
-  .restore-name { display: block; padding-inline-start: calc(13px + var(--space-2)); /* spacing: the radio's width plus its gap, so the field starts under the words */ }
+  .restore-name { display: block; padding-inline-start: calc(13px + var(--space-inline)); /* spacing: the radio's width plus its gap, so the field starts under the words */ }
   .restore-name input { inline-size: 100%; max-inline-size: 28rem; }
-  .restore-hint { margin: 0; padding-inline-start: calc(13px + var(--space-2)); /* spacing: as the field */ font-size: var(--text-meta); color: var(--fg-muted); }
-  .restore-error { margin: 0; padding-inline-start: calc(13px + var(--space-2)); /* spacing: as the field */ font-size: var(--text-meta); color: var(--fg-danger); }
+  .restore-hint { margin: 0; padding-inline-start: calc(13px + var(--space-inline)); /* spacing: as the field */ font-size: var(--text-meta); color: var(--fg-muted); }
+  .restore-error { margin: 0; padding-inline-start: calc(13px + var(--space-inline)); /* spacing: as the field */ font-size: var(--text-meta); color: var(--fg-danger); }
   .restore-error :global(svg) { vertical-align: calc((1cap - 16px) / 2); }
   .restore-name input[aria-invalid="true"] { border-color: var(--border-danger); }
   .restore-to:has(input[value="here"]:checked) .restore-name input { opacity: 0.6; }

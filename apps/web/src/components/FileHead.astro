@@ -66,28 +66,28 @@ const codeHref = markdown ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(re
   /* The box's toolbar, on the canvas under the commit band: the views at the start, what the file is
      beside them, the file's own actions at the end, all on one middle and one line, so its height
      never changes. Sticky: 1px above the top (for the script to see it stick), that 1px padded. */
-  .fh { position: sticky; top: -1px; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-2) var(--space-4); min-height: var(--file-bar); padding: calc(var(--space-2) + 1px) var(--sheet-inset) var(--space-2); background: var(--bg-canvas); border-bottom: 1px solid var(--border-muted); }
+  .fh { position: sticky; top: -1px; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-inline) var(--gap-rows); min-height: var(--file-bar); padding: calc(var(--space-inline) + 1px) var(--pad-inline) var(--space-inline); background: var(--bg-canvas); border-bottom: 1px solid var(--border-muted); }
   .fh-views :global(ul) { flex-wrap: nowrap; }
   .fh-views :global(a) { min-height: var(--control-sm); padding-block: max(0px, calc((var(--control-sm) - 1lh) / 2)); font-size: var(--text-sm); white-space: nowrap; }
   .fh-meta { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--fg-muted); }
   /* The line is the views' size, so its baseline is theirs; the words in it are smaller. Centered on
      its own at its own size, it sat 0.64px off "Code". */
   .fh-meta > span { font-size: var(--text-meta); }
-  .fh-actions { display: flex; flex: none; align-items: center; gap: var(--space-2); margin-left: auto; }
+  .fh-actions { display: flex; flex: none; align-items: center; gap: var(--space-inline); margin-left: auto; }
   /* Whose file, once the page's header has scrolled away: the repository, then the file. It takes
      the meta's place, so the bar keeps its height. */
   .fh-where { display: none; flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
   .fh-where a { color: var(--fg-muted); }
-  .fh-where > span[aria-hidden] { margin: 0 var(--space-1); color: var(--fg-subtle); }
+  .fh-where > span[aria-hidden] { margin: 0 var(--space-pair); color: var(--fg-subtle); }
   .fh-file { font-weight: var(--fw-semibold); }
   .fh[data-stuck] .fh-where { display: block; }
   .fh[data-stuck] .fh-meta { display: none; }
   /* A phone's bar holds the views and the actions: what the file is shows in the page above it. */
   @media (max-width: 47.99rem) {
-    .fh { gap: var(--space-2); }
+    .fh { gap: var(--space-inline); }
     /* The views in words, so the bar holds them, Raw, the pencil and the outline. */
     .fh-views :global(svg) { display: none; }
-    .fh-actions { gap: var(--space-1); }
+    .fh-actions { gap: var(--space-pair); }
     .fh-actions > :global(.btn-invisible) { inline-size: var(--control-sm); padding-inline: 0; justify-content: center; }
     .fh-meta, .fh[data-stuck] .fh-where { display: none; }
   }

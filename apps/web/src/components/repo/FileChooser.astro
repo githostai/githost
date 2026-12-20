@@ -42,10 +42,10 @@ const { id, name, required = false, drag } = Astro.props;
   </template>
 </div>
 <style>
-  .up { display: flex; flex-direction: column; gap: var(--space-4); }
+  .up { display: flex; flex-direction: column; gap: var(--gap-rows); }
   /* The zone is the file input's target: the input covers it, unseen, so a drop or a click anywhere on
      it chooses files natively, and its focus shows on the zone. */
-  .up-zone { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); border: 1px dashed var(--border-control); border-radius: var(--radius-container); background: var(--bg-subtle); text-align: center; }
+  .up-zone { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-inline); padding: var(--gap-section) var(--gap-rows); border: 1px dashed var(--border-control); border-radius: var(--radius-container); background: var(--bg-subtle); text-align: center; }
   .up-zone[data-over] { border-color: var(--fg-accent); background: var(--bg-accent-subtle); }
   .up-zone:focus-within { outline: var(--focus-width) solid var(--focus-color); outline-offset: 2px; }
   .up-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -58,16 +58,16 @@ const { id, name, required = false, drag } = Astro.props;
   @media (hover: none) { .up-drag { display: none; } .up-choose { display: inline-block; } .up-choose::first-letter { text-transform: uppercase; } }
   .up-chosen { border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
   .up-list { list-style: none; margin: 0; padding: 0; }
-  .up-list li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--text-sm); color: var(--fg-muted); }
+  .up-list li { display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--text-sm); color: var(--fg-muted); }
   .up-list :global(svg) { flex: none; }
   .up-name { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; color: var(--fg-default); }
   .up-replaces { color: var(--fg-attention); }
   .up-size { white-space: nowrap; }
-  .up-sum { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); }
+  .up-sum { margin: 0; padding: var(--space-inline) var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); }
   .up-sum[data-over] { color: var(--fg-danger); }
   .up-over { color: var(--fg-danger); font-weight: var(--fw-semibold); }
   .up-list li[data-over] { background: var(--bg-danger-subtle); }
-  .up-progress { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .up-progress { display: inline-flex; align-items: center; gap: var(--space-inline); white-space: nowrap; }
   /* Drawn here, not left to the browser: its own bar is a grey line in dark. */
   .up-progress progress { appearance: none; width: 6rem; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--bg-neutral); }
   .up-progress progress::-webkit-progress-bar { background: var(--bg-neutral); }
@@ -78,8 +78,8 @@ const { id, name, required = false, drag } = Astro.props;
   /* On a phone the progress, and what a row says of its file, take their own line under the name. */
   .up-list li { flex-wrap: wrap; }
   @media (max-width: 47.99rem) {
-    .up-progress, .up-replaces, .up-over { order: 1; flex-basis: 100%; padding-left: calc(16px + var(--space-2)); }
+    .up-progress, .up-replaces, .up-over { order: 1; flex-basis: 100%; padding-left: calc(16px + var(--space-inline)); }
     .up-progress progress { flex: 1 1 auto; max-width: 12rem; }
   }
-  .up-sending { margin: 0; padding: 0 var(--space-3) var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); }
+  .up-sending { margin: 0; padding: 0 var(--space-3) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

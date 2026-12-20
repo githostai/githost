@@ -200,11 +200,11 @@ const boardData =
   .pj-board > * { min-width: 0; }
   /* Side by side where there's room, each column its own height, at least 14rem (five fit 1440). */
   /* A containing block too, so what's absolutely placed inside (a visually hidden name) is clipped with it. */
-  .pj-cols { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-2); }
+  .pj-cols { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-inline); }
   .pj-cols > .pj-slot { flex: 1 1 0; min-width: 14rem; }
-  .pj-col { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-2); background: var(--bg-subtle); border-radius: var(--radius-container); min-height: 6rem; }
+  .pj-col { display: grid; gap: var(--space-inline); align-content: start; padding: var(--space-inline); background: var(--bg-subtle); border-radius: var(--radius-container); min-height: 6rem; }
   /* The name, count and sums share a baseline; the padding centers one line of them in 32px, and the dot centers itself. */
-  .pj-col-h { display: flex; align-items: baseline; gap: var(--space-2); min-height: 32px; margin: 0; padding-block: calc((32px - 1lh) / 2); padding-inline-start: var(--head-inset); font-size: var(--text-md); font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: break-word; }
+  .pj-col-h { display: flex; align-items: baseline; gap: var(--space-inline); min-height: 32px; margin: 0; padding-block: calc((32px - 1lh) / 2); padding-inline-start: var(--head-inset); font-size: var(--text-md); font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: break-word; }
   /* The dot stands beside the name's first line, however many lines the name takes. */
   .pj-col-h > :global(.pj-dot) { align-self: flex-start; margin-block-start: calc((1lh - 10px) / 2); }
   /* Sums go on a line below when the name needs the room: the name keeps all but the dot's and the count's. */
@@ -212,17 +212,17 @@ const boardData =
   .pj-col-h:has(:global(.pj-sum)) .pj-col-name { max-width: calc(100% - 5rem); }
   .pj-col-name { min-width: 0; }
   /* The name and its menu on one line; the menu keeps to the name's first line when that wraps. */
-  .pj-col-top { display: flex; align-items: flex-start; gap: var(--space-1); min-width: 0; }
+  .pj-col-top { display: flex; align-items: flex-start; gap: var(--space-pair); min-width: 0; }
   .pj-col-top > .pj-col-h { flex: 1 1 auto; }
   .pj-count { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .pj-col-desc { margin: calc(-1 * var(--space-2)) 0 0; padding-inline: var(--head-inset); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pj-col-desc { margin: calc(-1 * var(--space-inline)) 0 0; padding-inline: var(--head-inset); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pj-col > p.small { margin: 0; padding-inline: var(--head-inset); }
-  .pj-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; align-content: start; }
+  .pj-list { display: grid; gap: var(--space-inline); margin: 0; padding: 0; list-style: none; align-content: start; }
   /* An empty list someone may write to: room to drop a card on. */
   .pj-list[data-pj-list]:empty { min-height: 2.5rem; }
-  .pj-gap { padding: var(--space-1) var(--head-inset); border-block: 1px dashed var(--border-default); }
+  .pj-gap { padding: var(--space-pair) var(--head-inset); border-block: 1px dashed var(--border-default); }
   /* Hidden columns: a quiet rail after the last, counted. */
-  .pj-cols > .pj-hidden { flex: 0 0 auto; min-width: 0; padding: var(--space-2) var(--space-1); display: grid; gap: var(--space-2); justify-items: start; }
+  .pj-cols > .pj-hidden { flex: 0 0 auto; min-width: 0; padding: var(--space-inline) var(--space-pair); display: grid; gap: var(--space-inline); justify-items: start; }
   .pj-after { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   /* Swimlanes: the heads and each lane share the lanes' columns (subgrid). Where the columns fit the
      room (design-head), the page scrolls: the column heads stick to the viewport's top, and every lane
@@ -233,12 +233,12 @@ const boardData =
   .pj-heads, .pj-lane { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
   /* Over the cards that scroll under them, and their menus (z-index 2). */
   .pj-heads { position: sticky; top: 0; z-index: 3; background: var(--bg-page); }
-  .pj-head { display: grid; align-content: start; gap: var(--space-1); padding: var(--space-2); background: var(--bg-subtle); border-radius: var(--radius-container) var(--radius-container) 0 0; }
+  .pj-head { display: grid; align-content: start; gap: var(--space-pair); padding: var(--space-inline); background: var(--bg-subtle); border-radius: var(--radius-container) var(--radius-container) 0 0; }
   .pj-head .pj-col-desc { margin: 0; }
-  .pj-lane-h { grid-column: 1 / -1; position: sticky; left: 0; justify-self: start; display: flex; align-items: center; min-height: 40px; margin: 0; padding: var(--space-2) var(--space-1) var(--space-1); font-size: var(--text-body); font-weight: var(--fw-semibold); }
+  .pj-lane-h { grid-column: 1 / -1; position: sticky; left: 0; justify-self: start; display: flex; align-items: center; min-height: 40px; margin: 0; padding: var(--space-inline) var(--space-pair) var(--space-pair); font-size: var(--text-body); font-weight: var(--fw-semibold); }
   .pj-lane { border-top: 1px solid var(--border-muted); }
   .pj-lane:first-of-type { border-top: 0; }
-  .pj-cell { display: grid; gap: var(--space-2); align-content: start; padding: 0 var(--space-2) var(--space-2); background: var(--bg-subtle); }
+  .pj-cell { display: grid; gap: var(--space-inline); align-content: start; padding: 0 var(--space-inline) var(--space-inline); background: var(--bg-subtle); }
   .pj-cell > p.small { margin: 0; padding-inline: var(--head-inset); }
   /* The column bands run through the lanes; the last lane's cells close them. */
   .pj-lane:last-child .pj-cell { border-radius: 0 0 var(--radius-container) var(--radius-container); }
@@ -264,24 +264,24 @@ const boardData =
     .pj-heads { display: none; }
     /* Who may write keeps the heads, for their menus: one row to scroll above the lanes, never one a lane.
        Positioned, so a limit's visually hidden words are clipped with it and never widen the page. */
-    .pj-heads.steered { position: relative; z-index: auto; display: flex; gap: var(--space-2); margin-inline: calc(-1 * var(--page-pad)); padding: 0 var(--page-pad) var(--space-2); overflow-x: auto; scrollbar-width: none; }
-    .pj-heads.steered .pj-head { flex: none; max-width: 80%; padding: var(--space-1) var(--space-2); border-radius: var(--radius-container); }
+    .pj-heads.steered { position: relative; z-index: auto; display: flex; gap: var(--space-inline); margin-inline: calc(-1 * var(--page-pad)); padding: 0 var(--page-pad) var(--space-inline); overflow-x: auto; scrollbar-width: none; }
+    .pj-heads.steered .pj-head { flex: none; max-width: 80%; padding: var(--space-pair) var(--space-inline); border-radius: var(--radius-container); }
     .pj-heads.steered .pj-col-desc { display: none; }
-    .pj-lane { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); }
+    .pj-lane { display: grid; gap: var(--space-inline); padding-bottom: var(--space-3); }
     .pj-lane-h { position: static; }
-    .pj-cell { padding: var(--space-2); border-radius: var(--radius-container) !important; }
+    .pj-cell { padding: var(--space-inline); border-radius: var(--radius-container) !important; }
     .pj-cell-empty { display: none; }
-    .pj-cell-h { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; font-weight: var(--fw-semibold); }
+    .pj-cell-h { display: flex; align-items: center; gap: var(--space-inline); min-height: 24px; font-weight: var(--fw-semibold); }
   }
   /* The column strip: a phone's way between columns. */
   .pj-jump { display: none; }
   @media (max-width: 719.98px) {
     .pj-jump { display: block; overflow-x: auto; margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); scrollbar-width: none; }
-    .pj-jump ul { display: flex; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-    .pj-jump a { display: inline-block; line-height: 24px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); color: var(--fg-muted); text-decoration: none; white-space: nowrap; font-size: var(--text-sm); }
+    .pj-jump ul { display: flex; gap: var(--space-pair); margin: 0; padding: 0; list-style: none; }
+    .pj-jump a { display: inline-block; line-height: 24px; padding: var(--space-pair) var(--space-3); border-radius: var(--radius-full); color: var(--fg-muted); text-decoration: none; white-space: nowrap; font-size: var(--text-sm); }
     .pj-jump a:hover { background: var(--bg-hover); color: var(--fg-default); }
     /* One column at a time, the next peeking in at the edge, snapping as it scrolls. */
-    .pj-cols { margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); scroll-snap-type: x mandatory; scroll-padding-inline: var(--page-pad); gap: var(--space-2); }
+    .pj-cols { margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); scroll-snap-type: x mandatory; scroll-padding-inline: var(--page-pad); gap: var(--space-inline); }
     .pj-cols > .pj-slot { flex: 0 0 86%; min-width: 0; scroll-snap-align: start; }
   }
 </style>

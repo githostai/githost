@@ -107,14 +107,14 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
   )}
 </section>
 <style>
-  .halt { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
+  .halt { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--gap-rows); }
   .halt p { margin: 0; }
   .halt-h { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .halt-p { max-width: 65ch; }
-  .halt-part { display: flex; flex-direction: column; gap: var(--space-1); }
+  .halt-part { display: flex; flex-direction: column; gap: var(--space-pair); }
   .halt-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-  .halt-agents { flex-direction: row; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+  .halt-agents { flex-direction: row; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); }
   .halt-where { color: var(--fg-muted); font-size: var(--text-meta); }
-  .halt-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .halt-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .halt-acts form { margin: 0; }
 </style>

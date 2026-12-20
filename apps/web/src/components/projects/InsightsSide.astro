@@ -37,13 +37,13 @@ const chartHref = (n: number) => `${here}?chart=${n > 0 ? String(n) : "status"}`
   )}
 </nav>
 <style>
-  .pjs-title { margin: 0 0 var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); font-weight: var(--fw-semibold); }
+  .pjs-title { margin: 0 0 var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); font-weight: var(--fw-semibold); }
   .pjs-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: 2px; }
-  .pjs-list a { display: block; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--fg-default); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pjs-list a { display: block; padding: var(--space-pair) var(--space-inline); border-radius: var(--radius-control); color: var(--fg-default); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pjs-list a:hover { background: var(--bg-hover); }
   .pjs-list a[aria-current="page"] { background: var(--bg-selected); font-weight: var(--fw-semibold); }
   .pjs-new { margin: 0; }
   @media (max-width: 47.99rem) {
-    .pjs-list { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+    .pjs-list { display: flex; flex-wrap: wrap; gap: var(--space-pair); }
   }
 </style>

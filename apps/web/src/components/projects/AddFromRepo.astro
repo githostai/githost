@@ -93,16 +93,16 @@ const stateHref = (state: string): string => {
 </Layout>
 <style>
   .pjr { max-width: 60rem; }
-  .pjr-find { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-3); }
-  .pjr-l { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .pjr-find { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline) var(--space-3); }
+  .pjr-l { display: grid; gap: var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
   .pjr-q { flex: 1 1 14rem; }
-  .pjr-recent { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; }
+  .pjr-recent { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); margin: 0; padding: 0; list-style: none; }
   .pjr-recent a { display: inline-flex; align-items: center; min-height: 32px; }
   .pjr-pick fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .pjr-pick legend { margin-bottom: var(--space-2); font-weight: var(--fw-semibold); }
+  .pjr-pick legend { margin-bottom: var(--space-inline); font-weight: var(--fw-semibold); }
   .pjr-rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-card, var(--radius-control)); }
   .pjr-rows li + li { border-top: 1px solid var(--border-default); }
-  .pjr-rows label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); cursor: pointer; overflow-wrap: anywhere; }
+  .pjr-rows label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); padding: var(--space-inline) var(--space-3); cursor: pointer; overflow-wrap: anywhere; }
   .pjr-rows label:hover { background: var(--bg-hover); }
   .pjr-is label { cursor: default; }
   .pjr-is label:hover { background: none; }

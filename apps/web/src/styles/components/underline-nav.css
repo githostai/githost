@@ -36,15 +36,15 @@
   margin: 0;
   padding: 0;
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .underline-nav a {
   position: relative;
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   min-height: 3rem;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   color: var(--fg-default);
   white-space: nowrap;
   /* A tall target with its words on one baseline: the padding puts their line in its middle.

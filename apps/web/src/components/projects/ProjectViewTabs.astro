@@ -380,7 +380,7 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
   }
 </script>
 <style>
-  .vt { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  .vt { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; }
   .vt-strip { flex: 1 1 auto; min-width: 0; }
   .vt-nav ul { align-items: stretch; }
   .vt-tab { position: relative; display: flex; align-items: stretch; }
@@ -388,32 +388,32 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
   .vt-drop-before::before, .vt-drop-after::after { content: ""; position: absolute; inset-block: var(--space-1); width: 2px; border-radius: 1px; background: var(--fg-accent); }
   .vt-drop-before::before { inset-inline-start: -1px; }
   .vt-drop-after::after { inset-inline-end: -1px; }
-  .vt-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: var(--space-1); border-radius: 50%; background: var(--fg-accent); align-self: center; flex: none; }
-  .vt-caret { display: inline-grid; place-items: center; min-width: 28px; margin-block: var(--space-1); margin-inline-start: calc(-1 * var(--space-1)); padding: 0 var(--space-1); border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; }
+  .vt-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: var(--space-pair); border-radius: 50%; background: var(--fg-accent); align-self: center; flex: none; }
+  .vt-caret { display: inline-grid; place-items: center; min-width: 28px; margin-block: var(--space-pair); margin-inline-start: calc(-1 * var(--space-pair)); padding: 0 var(--space-pair); border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; }
   .vt-caret:hover { background: var(--bg-hover); color: var(--fg-default); }
-  .vt-new { display: flex; align-items: center; padding-inline-start: var(--space-1); }
+  .vt-new { display: flex; align-items: center; padding-inline-start: var(--space-pair); }
   .vt-new .btn { color: var(--fg-muted); white-space: nowrap; }
   .vt-menu { min-width: 14rem; }
   .vt-menu form { margin: 0; }
-  .vt-menu-head { display: flex; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-1); padding: var(--space-1) var(--space-4) var(--space-2); border-bottom: 1px solid var(--border-muted); }
-  .vt-group { margin: 0; padding: var(--space-1) var(--space-4) 0; }
+  .vt-menu-head { display: flex; align-items: center; gap: var(--space-pair); margin: 0 0 var(--space-pair); padding: var(--space-pair) var(--gap-rows) var(--space-inline); border-bottom: 1px solid var(--border-muted); }
+  .vt-group { margin: 0; padding: var(--space-pair) var(--gap-rows) 0; }
   .vt-opt-now { margin-inline-start: auto; padding-inline-start: var(--space-3); }
   .vt-sort { max-height: min(28rem, 70vh); overflow-y: auto; }
   .vt-menu :global(.vt-check) { margin-inline-start: auto; color: var(--fg-muted); }
   .vt-layout { align-items: flex-start; }
   .vt-layout > span { display: grid; text-align: start; }
   .vt-layout-says { font-weight: normal; }
-  .vt-sep { height: 1px; margin: var(--space-1) 0; background: var(--border-muted); list-style: none; }
+  .vt-sep { height: 1px; margin: var(--space-pair) 0; background: var(--border-muted); list-style: none; }
   .vt-danger { color: var(--fg-danger); }
   .vt-danger :global(.octicon) { color: var(--fg-danger) !important; }
   .vt-form { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-3); }
-  .vt-form-body { display: grid; gap: var(--space-2); margin: 0; }
+  .vt-form-body { display: grid; gap: var(--space-inline); margin: 0; }
   .vt-label { margin: 0; font-weight: var(--fw-semibold); }
   .vt-note { margin: 0; }
   .vt-acts { display: flex; justify-content: flex-end; }
   @media (max-width: 719.98px) {
     .vt-new-words { display: none; }
     .vt-caret { min-width: 44px; }
-    .vt-strip { margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); }
+    .vt-strip { margin-inline: calc(-1 * var(--gap-rows)); padding-inline: var(--gap-rows); }
   }
 </style>

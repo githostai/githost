@@ -48,9 +48,9 @@ const word = (i: IssueDependency) => (i.state === "open" ? "Open" : i.state_reas
   </div>
 ))}
 <style>
-  .deps { display: flex; flex-direction: column; gap: var(--space-1); }
+  .deps { display: flex; flex-direction: column; gap: var(--space-pair); }
   .deps-h { margin: 0; font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-default); }
-  .dep { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--space-2); align-items: start; }
+  .dep { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--space-inline); align-items: start; }
   .dep-icon { display: inline-flex; margin-top: 0.3rem; }
   .dep-icon.open { color: var(--fg-success); }
   .dep-icon.done { color: var(--fg-done); }

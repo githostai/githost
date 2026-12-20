@@ -193,21 +193,21 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
 </Layout>
 <style>
   .pjw { max-width: 48rem; }
-  :global(.pjw-flash) { margin-bottom: var(--space-4); }
+  :global(.pjw-flash) { margin-bottom: var(--gap-rows); }
   .pjw-list { list-style: none; margin: 0; padding: 0; }
   /* A card's notice stands above it, in its own space. */
-  .pjw-entry { display: grid; gap: var(--space-2); }
+  .pjw-entry { display: grid; gap: var(--space-inline); }
   .pjw-item form { margin: 0; }
-  .pjw-body { display: grid; gap: var(--space-2); }
-  .pjw-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  .pjw-body { display: grid; gap: var(--space-inline); }
+  .pjw-head { display: flex; align-items: center; gap: var(--space-inline); flex-wrap: wrap; }
   .pjw-name { margin: 0; font-size: var(--text-md); }
   .pjw-when { margin: 0; }
-  .pjw-set { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  .pjw-set { display: flex; align-items: center; gap: var(--space-inline); flex-wrap: wrap; }
   .pjw-field { font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .pjw-set select { min-width: 12rem; }
-  .pjw-filter { display: grid; gap: var(--space-1); }
+  .pjw-filter { display: grid; gap: var(--space-pair); }
   .pjw-filter input { width: 100%; }
-  .pjw-adds { margin-top: var(--space-6); display: grid; gap: var(--space-3); }
+  .pjw-adds { margin-top: var(--gap-section); display: grid; gap: var(--space-3); }
   .pjw-adds form { margin: 0; }
   .pjw-adds-title { margin: 0; font-size: var(--text-lg); }
   .pjw-foot { flex-direction: row-reverse; justify-content: space-between; }

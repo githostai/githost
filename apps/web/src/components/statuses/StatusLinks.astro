@@ -65,7 +65,7 @@ const WORD = { open: "Open", closed: "Closed", merged: "Merged" } as const;
   .status-links { font-size: var(--text-sm); line-height: var(--lh-normal); }
   ul { list-style: none; margin: 0; padding: 0; }
   /* The whole row opens it, with room for a finger. */
-  a { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-1) 0; color: var(--fg-default); text-decoration: none; }
+  a { display: flex; align-items: flex-start; gap: var(--space-inline); padding: var(--space-pair) 0; color: var(--fg-default); text-decoration: none; }
   /* On the first line of what it marks. */
   a :global(.octicon) { flex: none; margin-top: calc((1lh - 16px) / 2); }
   a :global(.look-default) { color: var(--fg-muted); }
@@ -76,7 +76,7 @@ const WORD = { open: "Open", closed: "Closed", merged: "Merged" } as const;
   .title { font-weight: var(--fw-medium); }
   .name { color: var(--fg-muted); font-size: var(--text-meta); }
   a:is(:hover, :focus-visible) .title { color: var(--fg-accent); text-decoration: underline; }
-  summary { display: inline-flex; align-items: center; min-height: 24px; padding-inline-start: calc(16px + var(--space-2)); color: var(--fg-accent); font-weight: var(--fw-medium); cursor: pointer; list-style: none; }
+  summary { display: inline-flex; align-items: center; min-height: 24px; padding-inline-start: calc(16px + var(--space-inline)); color: var(--fg-accent); font-weight: var(--fw-medium); cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
   summary:hover { text-decoration: underline; }
   details:not([open]) .opened, details[open] .closed, .n-beside { display: none; }

@@ -229,14 +229,14 @@ const crumbs = path
   /* The project's head and the page under it: the same air as between the page's sections. */
   .project-head { margin-bottom: var(--space-5); }
   /* New since your last visit: a quiet label over the new changes, and a rule above the earlier ones. */
-  .since { margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-default); }
-  .since.earlier { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border-muted); color: var(--fg-muted); }
+  .since { margin: 0 0 var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .since.earlier { margin-top: var(--gap-rows); padding-top: var(--space-3); border-top: 1px solid var(--border-muted); color: var(--fg-muted); }
   .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
-  .pad { padding: var(--space-3) var(--sheet-inset) 0; margin: 0; }
-  .status-body { padding: var(--space-4) var(--sheet-inset); overflow-wrap: anywhere; margin: 0; white-space: normal; }
+  .pad { padding: var(--space-3) var(--pad-inline) 0; margin: 0; }
+  .status-body { padding: var(--pad-sheet); overflow-wrap: anywhere; margin: 0; white-space: normal; }
   /* The status document's own headings sit under the page's "Status": section labels at the body's
      size, not titles that outrank it (nested() gives them their outline level). */
-  .status-body :global(:is(h2, h3, h4, h5, h6)) { font-size: var(--text-md); line-height: 1.5; font-weight: var(--fw-semibold); margin: var(--space-4) 0 var(--space-1); padding: 0; border: 0; }
+  .status-body :global(:is(h2, h3, h4, h5, h6)) { font-size: var(--text-md); line-height: 1.5; font-weight: var(--fw-semibold); margin: var(--gap-rows) 0 var(--space-pair); padding: 0; border: 0; }
   .status-body :global(:is(h2, h3, h4, h5, h6):first-child) { margin-top: 0; }
   /* A reading measure: the box takes the column, the status's lines stay readable. */
   .status-body > :global(*) { max-width: 46rem; }
@@ -249,21 +249,21 @@ const crumbs = path
   }
   pre.status-body { white-space: pre-wrap; }
   .status-body.thin { max-height: 14rem !important; }
-  .plan { display: grid; gap: var(--space-2); }
+  .plan { display: grid; gap: var(--space-inline); }
   .plan-name { margin: 0; font-weight: var(--fw-semibold); }
   .plan-lede :global(p) { margin: 0; color: var(--fg-muted); }
-  .plan-parts { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); }
+  .plan-parts { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-inline); }
   .plan-parts li { min-height: 24px; }
     .status-body.long { max-height: 30rem; overflow: hidden; mask-image: linear-gradient(to bottom, #000 80%, transparent); }
-  .status-more { margin: 0; padding: 0 var(--sheet-inset) var(--space-4); }
+  .status-more { margin: 0; padding: 0 var(--pad-inline) var(--gap-rows); }
   @media (max-width: 47.99rem) { .status-body.long { max-height: 24rem; } }
   .projects, .notes { list-style: none; padding: 0; }
   .project { display: block; }
   .p-name :global(.dir-icon) { color: var(--fg-muted); }
-  .people { display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-  .p-status { margin: var(--space-1) 0 0; }
-  .p-plan { margin: var(--space-1) 0 0; }
-  .p-last { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+  .people { display: inline-flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); }
+  .p-status { margin: var(--space-pair) 0 0; }
+  .p-plan { margin: var(--space-pair) 0 0; }
+  .p-last { margin: var(--space-pair) 0 0; overflow-wrap: anywhere; }
   /* The file icon is the row's gutter, centered on the title's first line. An SVG's baseline in a
      grid differs between engines (WebKit puts it 9px off), so the icon hangs from the line's top. */
   .note { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-3); align-items: start; }
@@ -277,10 +277,10 @@ const crumbs = path
   .rec-list li { overflow-wrap: anywhere; }
   .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .p-status.clamp { -webkit-line-clamp: 2; line-clamp: 2; }
-  .more > summary { cursor: pointer; color: var(--fg-muted); padding-block: var(--space-1); }
+  .more > summary { cursor: pointer; color: var(--fg-muted); padding-block: var(--space-pair); }
   .more > .rec-list { margin-top: var(--space-3); }
-  .box-pad { padding: var(--space-4) var(--sheet-inset); }
-  .more-body { margin-top: var(--space-4); }
+  .box-pad { padding: var(--pad-sheet); }
+  .more-body { margin-top: var(--gap-rows); }
   /* Nothing for the side: the page is one column. */
   .cols.solo { grid-template-columns: minmax(0, 1fr); }
 </style>

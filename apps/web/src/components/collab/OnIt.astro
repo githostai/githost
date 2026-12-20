@@ -58,12 +58,12 @@ const lines = said.slice(0, SHOWN).map((x) => {
   </section>
 )}
 <style>
-  .on-it { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .on-it { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-pair); }
   .on-it-h { margin: 0; font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .on-it-rest { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .on-it-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); max-width: 48rem; }
   /* 1.75rem: room for a finger between one line and the next. */
-  .on-it-one > summary { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 1.75rem; border-radius: var(--radius-control); font-size: var(--text-meta); cursor: pointer; list-style: none; }
+  .on-it-one > summary { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; min-height: 1.75rem; border-radius: var(--radius-control); font-size: var(--text-meta); cursor: pointer; list-style: none; }
   .on-it-one > summary::-webkit-details-marker { display: none; }
   .on-it-one > summary:hover { background: var(--bg-hover); }
   .on-it-who { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
@@ -71,7 +71,7 @@ const lines = said.slice(0, SHOWN).map((x) => {
   .on-it-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Open, the whole status stands in for its cut line. */
   .on-it-one[open] .on-it-words { display: none; }
-  .on-it-whole { padding: 0 0 var(--space-2) calc(16px + var(--space-2)); }
+  .on-it-whole { padding: 0 0 var(--space-inline) calc(16px + var(--space-inline)); }
   .on-it-whole :is(.on-it-text, .on-it-page) { margin: 0; font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; text-wrap: pretty; }
-  .on-it-whole .on-it-page { margin-top: var(--space-1); font-size: var(--text-meta); }
+  .on-it-whole .on-it-page { margin-top: var(--space-pair); font-size: var(--text-meta); }
 </style>

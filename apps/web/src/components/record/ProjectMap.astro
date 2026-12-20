@@ -41,12 +41,12 @@ const { repo: name, projects, base: ref, id } = Astro.props;
 <style>
   .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
   .map h2 { margin: 0; }
-  .map-list { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-3); }
+  .map-list { list-style: none; margin: 0 0 var(--gap-rows); padding: 0; display: grid; gap: var(--space-3); }
   .map-list li { min-width: 0; overflow-wrap: anywhere; }
-  .map-list p { margin: var(--space-1) 0 0; }
+  .map-list p { margin: var(--space-pair) 0 0; }
   .map-name { font-weight: var(--fw-semibold); }
-  .map-name :global(.octicon) { margin-right: var(--space-2); position: relative; top: calc((16px - 1cap) / 2); color: var(--fg-muted); }
+  .map-name :global(.octicon) { margin-right: var(--space-inline); position: relative; top: calc((16px - 1cap) / 2); color: var(--fg-muted); }
   .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   /* The map's way out, set apart from the last project by a rule. */
-  .map-links { margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; column-gap: var(--space-4); row-gap: var(--space-1); }
+  .map-links { margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; column-gap: var(--gap-rows); row-gap: var(--space-pair); }
 </style>

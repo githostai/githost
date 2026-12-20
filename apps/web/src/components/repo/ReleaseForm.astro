@@ -131,27 +131,27 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
   for (const form of document.querySelectorAll<HTMLFormElement>("[data-release-form]")) releaseForm(form);
 </script>
 <style>
-  .rel-refs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-4); max-width: 44rem; }
+  .rel-refs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--gap-rows); max-width: 44rem; }
   .rel-kind { display: flex; flex-direction: column; gap: var(--space-3); }
-  .rel-kind .choice > span { display: flex; flex-direction: column; gap: var(--space-1); }
+  .rel-kind .choice > span { display: flex; flex-direction: column; gap: var(--space-pair); }
   .rel-acts { flex-wrap: wrap; }
-  .rel-state { display: flex; flex-direction: column; gap: var(--space-4); }
+  .rel-state { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .rel-state:not(:has(> :not(input))) { display: none; }
-  .rel-files { display: flex; flex-direction: column; gap: var(--space-2); }
+  .rel-files { display: flex; flex-direction: column; gap: var(--space-inline); }
   .rel-files h2 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .rel-have { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
-  .rel-have li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--text-sm); color: var(--fg-muted); }
+  .rel-have li { display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--text-sm); color: var(--fg-muted); }
   .rel-have li:last-child { border-bottom: 0; }
   .rel-have :global(svg) { flex: none; }
   .rel-file { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--fg-default); }
   .rel-have li:has(:checked) .rel-file { text-decoration: line-through; color: var(--fg-muted); }
   .rel-size { white-space: nowrap; }
-  .rel-off { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-sm); font-weight: var(--fw-normal); white-space: nowrap; }
+  .rel-off { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: var(--control-sm); font-weight: var(--fw-normal); white-space: nowrap; }
   .rel-noscript { display: none; margin: 0; }
   @media (scripting: none) { .rel-choose { display: none; } .rel-noscript { display: block; } }
-  .rel-theirs { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
+  .rel-theirs { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
   .rel-theirs p, .rel-theirs dl, .rel-theirs dd { margin: 0; }
   .rel-theirs dl { display: flex; flex-direction: column; gap: var(--space-3); }
   .rel-theirs dt { font-size: var(--text-sm); font-weight: var(--fw-semibold); }
-  .rel-theirs pre { margin: var(--space-1) 0 0; padding: var(--space-2) var(--space-3); max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-control); }
+  .rel-theirs pre { margin: var(--space-pair) 0 0; padding: var(--space-inline) var(--space-3); max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-control); }
 </style>

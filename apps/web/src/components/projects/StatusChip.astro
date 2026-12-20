@@ -27,9 +27,9 @@ const { status, href, canWrite } = Astro.props;
   <a class="btn btn-sm sc-add" href={`${href}#new`}><Icon name="plus" />Add status</a>
 ) : null}
 <style>
-  .sc { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: 0 var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); color: var(--fg-default); text-decoration: none; white-space: nowrap; }
+  .sc { display: inline-flex; align-items: center; gap: var(--space-inline); min-height: 28px; padding: 0 var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); color: var(--fg-default); text-decoration: none; white-space: nowrap; }
   .sc:hover { background: var(--bg-hover); text-decoration: none; }
-  .sc-none { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: var(--fw-semibold); }
+  .sc-none { display: inline-flex; align-items: center; gap: var(--space-pair); font-weight: var(--fw-semibold); }
   .sc-date { font-variant-numeric: tabular-nums; }
   @media (pointer: coarse) { .sc, .sc-add { min-height: 44px; } }
 </style>

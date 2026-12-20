@@ -89,12 +89,12 @@ const branch = found.detail.defaultBranch === null ? null : refName(found.detail
 </Layout>
 <style>
   .fk-sheet { display: flex; flex-direction: column; gap: var(--space-3); max-width: 42rem; }
-  .fk-name { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
+  .fk-name { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); }
   .fk-name > .field { flex: 1 1 12rem; min-width: 0; }
   .fk-name select, .fk-name input { width: 100%; }
-  .fk-slash { padding-bottom: var(--space-2); color: var(--fg-muted); font-size: var(--text-lg); }
+  .fk-slash { padding-bottom: var(--space-inline); color: var(--fg-muted); font-size: var(--text-lg); }
   /* Stacked on a phone, the two fields read top to bottom: no slash left hanging at a line's end. */
   @media (max-width: 30rem) { .fk-slash { display: none; } }
-  .fk-check { display: flex; gap: var(--space-2); align-items: baseline; }
+  .fk-check { display: flex; gap: var(--space-inline); align-items: baseline; }
   .fk-check-d { display: block; }
 </style>

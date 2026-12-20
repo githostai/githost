@@ -19,7 +19,9 @@ import { join, relative } from "node:path";
 const ROOT = new URL("../../", import.meta.url).pathname;
 const SRC = join(ROOT, "apps/web/src");
 const LEVELS = [
+  "--space-pair",
   "--space-inline",
+  "--space-parts",
   "--pad-inline",
   "--pad-row",
   "--pad-sheet",
@@ -142,8 +144,10 @@ export function scan(): Flag[] {
               }
               pos += decl.length + 1;
             }
-            // Keep offsets stable: blank the block out with spaces of the same length.
-            return all.replace(/[^\n]/g, " ");
+            // Keep offsets stable: blank the block out with spaces of the same length. A `;` stays where
+            // it opened, so no later prelude is searched for across everything already read (which
+            // made a long stylesheet take minutes).
+            return all.replace(/[^\n]/g, (c) => (c === "{" ? ";" : " "));
           },
         );
         if (next === src) break;

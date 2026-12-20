@@ -253,22 +253,22 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
 </Layout>
 <style>
   .pfs { max-width: 48rem; }
-  :global(.pfs-flash) { margin-bottom: var(--space-4); }
-  .pfs-row { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+  :global(.pfs-flash) { margin-bottom: var(--gap-rows); }
+  .pfs-row { flex-wrap: wrap; gap: var(--space-inline) var(--space-3); }
   .pfs-row .set-row-side { flex-wrap: wrap; }
-  .pfs-name { display: flex; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
-  .pfs-move { display: flex; gap: var(--space-1); margin: 0; }
+  .pfs-name { display: flex; align-items: center; gap: var(--space-inline); overflow-wrap: anywhere; }
+  .pfs-move { display: flex; gap: var(--space-pair); margin: 0; }
   .pfs-up :global(svg) { transform: rotate(180deg); }
-  .pfs-edit { display: grid; gap: var(--space-3); margin: 0; padding: var(--space-4) var(--card-pad); }
+  .pfs-edit { display: grid; gap: var(--space-3); margin: 0; padding: var(--pad-sheet); }
   .pfs-add { border-top: 1px solid var(--border-default); background: var(--bg-subtle); }
   .pfs-add-h { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); }
-  .pfs-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .pfs-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .pfs-two { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: var(--space-3); max-width: 24rem; }
   .pfs-short input { max-width: 6rem; }
   .pfs-break { background: var(--bg-subtle); }
   .pfs-break form { margin: 0; }
   .pfs-foot { justify-content: space-between; }
   .pfs-foot form { margin: 0; }
-  .pfs-length { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+  .pfs-length { display: flex; align-items: center; gap: var(--space-inline); font-size: var(--text-sm); }
   .pfs-length input { width: 4.5rem; }
 </style>

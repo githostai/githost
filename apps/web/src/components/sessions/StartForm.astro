@@ -162,11 +162,11 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-said:focus { outline: 2px solid var(--focus-color); outline-offset: 2px; }
   .sf-why { color: var(--fg-danger); font-size: var(--text-sm); }
   .sf-plain, .sf-kept { margin: 0; }
-  .sf-kept { margin-top: var(--space-2); }
+  .sf-kept { margin-top: var(--space-inline); }
   .sf-goal > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
-  .sf-goal[open] > summary { margin-bottom: var(--space-2); }
+  .sf-goal[open] > summary { margin-bottom: var(--space-inline); }
   .sf-detail { color: var(--fg-muted); font-size: var(--text-sm); }
-  .sf-amount { display: flex; align-items: center; gap: var(--space-1); max-width: 12rem; }
+  .sf-amount { display: flex; align-items: center; gap: var(--space-pair); max-width: 12rem; }
   .sf-amount > input { flex: 1; min-width: 0; }
   .sf-foot { flex-wrap: wrap; }
   .sf-on { margin-right: auto; color: var(--fg-muted); font-size: var(--text-sm); }

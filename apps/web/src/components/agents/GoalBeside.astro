@@ -84,8 +84,8 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
 </details>
 )}
 <style>
-  .gl { max-width: 40rem; margin-top: var(--space-2); font-size: var(--text-sm); line-height: 1.4; color: var(--fg-muted); }
-  .gl > summary { display: flex; gap: var(--space-2); align-items: center; width: fit-content; max-width: 100%; min-height: 24px; cursor: pointer; list-style: none; }
+  .gl { max-width: 40rem; margin-top: var(--space-inline); font-size: var(--text-sm); line-height: 1.4; color: var(--fg-muted); }
+  .gl > summary { display: flex; gap: var(--space-inline); align-items: center; width: fit-content; max-width: 100%; min-height: 24px; cursor: pointer; list-style: none; }
   .gl > summary::-webkit-details-marker { display: none; }
   /* The target is its mark: no disclosure triangle beside it. */
   .gl > summary::before { content: none; }
@@ -98,7 +98,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   .gl[open] > summary .gl-title { display: inline; }
   .gl[open] > summary > :global(.octicon) { color: var(--fg-default); }
   .gl-asks > summary > :global(.octicon) { color: var(--fg-accent) !important; }
-  .gl-open { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
+  .gl-open { display: flex; flex-direction: column; gap: var(--space-inline); margin-top: var(--space-pair); }
   .gl-open p { margin: 0; }
   .gl-sentence { font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .gl-by { font-size: var(--text-meta); overflow-wrap: anywhere; }

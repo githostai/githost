@@ -119,10 +119,10 @@ const summary =
 </figure>
 <style>
   .bu { --bu-surface: var(--bg-canvas); margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); font-size: var(--text-xs); color: var(--fg-muted); }
-  .bu-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); color: var(--fg-default); font-size: var(--text-sm); }
-  .bu-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .bu-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); color: var(--fg-default); font-size: var(--text-sm); }
+  .bu-legend li { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .bu-key { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 2px; background: var(--c); }
-  .bu-frame { padding-top: var(--space-2); display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: var(--bu-height, 16rem) auto; column-gap: var(--space-2); }
+  .bu-frame { padding-top: var(--space-inline); display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: var(--bu-height, 16rem) auto; column-gap: var(--space-inline); }
   .bu-y { position: relative; min-width: 2rem; }
   .bu-ytick { position: absolute; right: 0; transform: translateY(50%); line-height: 1; font-variant-numeric: tabular-nums; }
   .bu-plot { position: relative; border-bottom: 1px solid var(--border-default); }
@@ -130,7 +130,7 @@ const summary =
   .bu-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .bu-svg polygon { fill: var(--c); fill-opacity: 0.22; stroke: none; }
   .bu-svg polyline { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-  .bu-since-room { padding-top: var(--space-6); }
+  .bu-since-room { padding-top: var(--gap-section); }
   .bu-since { position: absolute; top: calc(-1 * var(--space-4)); bottom: 0; border-left: 1.5px dashed var(--fg-muted); }
   .bu-since-name { position: absolute; top: 0; left: var(--space-1); line-height: 1; white-space: nowrap; color: var(--fg-default); }
   .bu-since-left .bu-since-name { left: auto; right: var(--space-2); }
@@ -141,13 +141,13 @@ const summary =
   .bu-x { position: relative; height: 1.5rem; }
   .bu-xlabel { position: absolute; top: var(--space-1); transform: translateX(-50%); white-space: nowrap; }
   .bu-xlabel:last-child { transform: translateX(-100%); }
-  .bu-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 9rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
+  .bu-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 9rem; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
   .bu-tip-mid .bu-tip { left: 50%; transform: translateX(-50%); }
   .bu-tip-start .bu-tip { left: 50%; }
   .bu-tip-end .bu-tip { right: 50%; }
   .bu-col:hover .bu-tip { display: grid; gap: 2px; }
   .bu-tip-title { font-weight: var(--fw-semibold); }
-  .bu-tip-line { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .bu-tip-line { display: flex; align-items: center; gap: var(--space-inline); white-space: nowrap; }
   .bu-tip-key { width: 0.75rem; height: 2px; border-radius: 1px; background: var(--c); flex: none; }
   .bu-tip-total { padding-top: 2px; margin-top: 2px; border-top: 1px solid var(--border-muted); }
   @media (max-width: 47.99rem) {

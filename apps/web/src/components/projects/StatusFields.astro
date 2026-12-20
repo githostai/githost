@@ -36,9 +36,9 @@ const id = `sf-${u === undefined ? "new" : String(u.id)}`;
 </div>
 <style>
   .sf-label { font-weight: var(--fw-semibold); }
-  .sf-status { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; border: 0; }
-  .sf-status legend { margin-bottom: var(--space-1); padding: 0; }
-  .sf-status label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 28px; cursor: pointer; }
+  .sf-status { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); margin: 0; padding: 0; border: 0; }
+  .sf-status legend { margin-bottom: var(--space-pair); padding: 0; }
+  .sf-status label { display: inline-flex; align-items: center; gap: var(--space-inline); min-height: 28px; cursor: pointer; }
   .sf-status input { margin: 0; }
   .sf-dates { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .sf-dates .field { min-width: 10rem; }

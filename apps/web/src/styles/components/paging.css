@@ -4,7 +4,7 @@
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 /* Each way on is at the side it goes to: back at the left, on at the right, alone or together. */
 .pager {
@@ -29,12 +29,12 @@
    32px squares that take the hover fill. A disabled end keeps its place so the numbers don't shift. */
 .pagination.pages {
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .pg-nums {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -45,7 +45,7 @@
   justify-content: center;
   min-width: var(--control-md);
   min-height: var(--control-md);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   font-size: var(--text-sm);
@@ -75,16 +75,16 @@
   cursor: default;
 }
 .pg-step:first-child {
-  margin-right: var(--space-2);
+  margin-right: var(--space-inline);
 }
 .pg-step:last-child {
-  margin-left: var(--space-2);
+  margin-left: var(--space-inline);
 }
 /* A phone keeps every number and shows Previous and Next as their chevrons (the word is
    still each one's name, in its sr-only twin), so the row fits 390 on one line. */
 @media (max-width: 543.98px) {
   .pg-step {
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-inline);
   }
   .pg-word {
     display: none;
@@ -108,8 +108,8 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: center;
-  column-gap: var(--space-2);
-  padding: var(--space-2) var(--card-pad);
+  column-gap: var(--space-inline);
+  padding: var(--space-inline) var(--pad-inline);
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -159,11 +159,11 @@ tr.more-row > td {
 }
 .more-rail {
   position: relative;
-  margin: var(--space-2) 0;
+  margin: var(--space-inline) 0;
 }
 .more-rail > .more-in {
   position: relative;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-inline) var(--space-3);
   border: 1px dashed var(--border-default);
   border-radius: var(--radius-container);
   background: var(--bg-canvas);
@@ -181,13 +181,13 @@ tr.more-row > td {
    the note under it says how much of the list is shown. */
 .menu-filter {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   margin: 0;
 }
 .menu-filter-row {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   min-width: 0;
 }
 .menu-filter-row > .octicon {

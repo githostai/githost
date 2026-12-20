@@ -135,7 +135,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     font-size: var(--text-sm);
   }
   .at-top {
-    padding: var(--space-1) var(--pad-inline);
+    padding: var(--space-pair) var(--pad-inline);
     /* The figures go under the row by the list's own width, not the window's: the same tree is a page and a sidebar. */
     container-type: inline-size;
   }
@@ -168,8 +168,8 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     display: grid;
     grid-template-columns: var(--mark) minmax(0, 1fr) auto;
     grid-template-areas: "mark who fig" ". on on";
-    column-gap: var(--space-2);
-    padding: var(--row-top) 0 var(--space-2);
+    column-gap: var(--space-inline);
+    padding: var(--row-top) 0 var(--space-inline);
   }
   .at-row p { margin: 0; }
   /* A starter's own line, from its mark down to where its agents' guide begins, so the join is unbroken. */
@@ -204,7 +204,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    column-gap: var(--space-2);
+    column-gap: var(--space-inline);
     min-width: 0;
     line-height: var(--line1);
   }
@@ -255,7 +255,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
   .at-why.at-chosen { color: inherit; }
   .at-full .at-on { display: block; overflow: visible; font-size: var(--text-sm); }
   /* "started N": where the page doesn't hold the agents one started, a last branch leads to them. */
-  .at-more { padding: var(--row-top) 0 var(--space-2); line-height: var(--line1); font-size: var(--text-meta); }
+  .at-more { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); }
   .at-more a { color: var(--fg-accent); }
   @container (max-width: 18rem) {
     .at-row {

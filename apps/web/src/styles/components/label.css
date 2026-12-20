@@ -5,9 +5,9 @@
   --b: var(--border-default);
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   max-width: 100%;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   min-height: 1.25rem;
   border: 1px solid var(--b);
   border-radius: var(--radius-full);
@@ -90,7 +90,7 @@
 .state.state-sm {
   border-radius: var(--radius-full);
   min-height: 1.25rem;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   font-size: var(--text-xs);
   line-height: 1.125rem;
   color: var(--c);
@@ -126,7 +126,7 @@
   color: var(--fg-muted);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-full);
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-pair);
   white-space: nowrap;
 }
 

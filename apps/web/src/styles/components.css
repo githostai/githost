@@ -14,7 +14,7 @@
   overflow: clip;
 }
 .list > li {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--gap-rows);
   border-bottom: 1px solid var(--border-muted);
 }
 .list > li:last-child {
@@ -29,7 +29,7 @@ label {
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .hint {
   color: var(--fg-muted);
@@ -51,7 +51,7 @@ select {
   background: var(--bg-canvas);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-pair) var(--space-3);
   min-height: var(--control-md);
   width: 100%;
 }
@@ -108,7 +108,7 @@ input.mono {
 }
 textarea {
   min-height: 6rem;
-  padding-block: var(--space-2);
+  padding-block: var(--space-inline);
   resize: vertical;
   line-height: var(--lh-normal);
 }
@@ -124,7 +124,7 @@ input[readonly] {
 }
 .input-group {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .input-group .input {
   flex: 1;
@@ -133,7 +133,7 @@ input[readonly] {
 .clone-url {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   min-width: 0;
 }
 .clone-label {
@@ -159,14 +159,14 @@ legend {
   font-weight: var(--fw-medium);
   font-size: var(--text-sm);
   padding: 0;
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-pair);
 }
 /* A check or radio and its words: the words (a name, a hint) share a baseline, and the box centers on
    the capitals of their first line, however many lines a hint under them takes. */
 .choice {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   font-weight: var(--fw-normal);
   min-height: 24px;
 }
@@ -285,7 +285,7 @@ legend {
 dl.facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-inline) var(--gap-rows);
   margin: 0;
   /* Baselines, so a smaller monospace value (a login, a URL) lines up with its label. */
   align-items: baseline;
@@ -343,7 +343,7 @@ dl.summary dd::before {
 @media (max-width: 39.99rem) {
   dl.summary {
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   dl.summary > div {
     display: grid;
@@ -359,7 +359,7 @@ dl.summary dd::before {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--radius-full);
-  margin-right: var(--space-1);
+  margin-right: var(--space-pair);
   background: var(--fg-muted);
   vertical-align: 0.05em;
 }

@@ -27,14 +27,14 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--page-pad, 1.25rem);
+  padding: var(--space-inline) var(--page-pad, 1.25rem);
   border-bottom: 1px solid var(--border-muted);
   background: var(--bg-canvas);
 }
 .mc-back {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   color: var(--fg-default);
   text-decoration: none;
   font-weight: var(--fw-medium);
@@ -111,7 +111,7 @@
 }
 .mc-note {
   margin: 0;
-  padding: var(--space-1) var(--page-pad, 1.25rem) var(--space-2)
+  padding: var(--space-pair) var(--page-pad, 1.25rem) var(--space-inline)
     calc(var(--page-pad, 1.25rem) + 36px);
   font-size: var(--text-sm);
   color: var(--fg-muted);
@@ -137,7 +137,7 @@
 }
 .mc-tree {
   border-right: 1px solid var(--border-muted);
-  padding: var(--space-4) var(--space-3) var(--space-6) 0;
+  padding: var(--gap-rows) var(--space-3) var(--gap-section) 0;
   font-size: var(--text-sm);
   min-width: 0;
 }
@@ -145,8 +145,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2) var(--space-1);
+  gap: var(--space-inline);
+  margin: 0 0 var(--space-inline) var(--space-pair);
 }
 .mc-tree-h .btn {
   display: inline-flex;
@@ -259,11 +259,11 @@
 .mc-cut {
   color: var(--fg-muted);
   font-size: var(--text-xs);
-  margin: var(--space-2) var(--space-1) 0;
+  margin: var(--space-inline) var(--space-pair) 0;
 }
 
 .mc-view {
-  padding: var(--space-6) 0 var(--space-8) var(--space-6);
+  padding: var(--gap-section) 0 var(--space-8) var(--gap-section);
   min-width: 0;
 }
 .mc-lately h2,
@@ -273,13 +273,13 @@
   letter-spacing: var(--tracking-tight);
 }
 .mc-h2 {
-  margin-top: var(--space-6) !important;
+  margin-top: var(--gap-section) !important;
   margin-bottom: var(--space-3) !important;
 }
 .mc-lede {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  margin: var(--space-1) 0 var(--space-3);
+  margin: var(--space-pair) 0 var(--space-3);
 }
 .mc-sheet {
   background: var(--bg-canvas);
@@ -294,7 +294,7 @@
   grid-template-columns: 1.25rem minmax(0, 1fr) auto 4.5rem 1.75rem;
   align-items: center;
   gap: var(--space-3);
-  padding: 0.375rem var(--space-4) 0.375rem 1.125rem;
+  padding: 0.375rem var(--gap-rows) 0.375rem 1.125rem;
 }
 .mc-changes li + li {
   border-top: 1px solid var(--border-muted);
@@ -348,13 +348,13 @@
 .mc-facts {
   margin: 0;
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   font-size: var(--text-sm);
 }
 .mc-facts div {
   display: grid;
   grid-template-columns: 10rem 1fr;
-  gap: var(--space-4);
+  gap: var(--gap-rows);
 }
 .mc-facts dt {
   color: var(--fg-muted);
@@ -423,7 +423,7 @@
   /* Ends above the fold and the shell bar, so following keeps the newest line in sight. */
   max-height: max(12rem, calc(100dvh - 24rem));
   overflow: auto;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
 }
 .mc-ll {
   display: block;
@@ -433,12 +433,12 @@
   background: var(--bg-success-subtle);
 }
 .mc-tail {
-  margin-top: var(--space-2);
+  margin-top: var(--space-inline);
   font-size: var(--text-xs);
   color: var(--fg-muted);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .mc-skip,
 .mc-binary,
@@ -454,7 +454,7 @@
 .mc-img {
   display: block;
   max-width: 100%;
-  margin-top: var(--space-4);
+  margin-top: var(--gap-rows);
   border-radius: var(--radius-control);
 }
 
@@ -468,9 +468,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   text-align: center;
-  padding: var(--space-6);
+  padding: var(--gap-section);
 }
 .mc-drop-file {
   display: flex;
@@ -502,7 +502,7 @@
   background: var(--bg-overlay);
   box-shadow: var(--shadow-overlay);
   border-radius: var(--radius-container);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--gap-rows);
   font-size: var(--text-sm);
   display: flex;
   gap: var(--space-3);
@@ -547,7 +547,7 @@
 .mc-dock-t {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   font-weight: var(--fw-medium);
 }
 .mc-dock-k {
@@ -560,7 +560,7 @@
   position: sticky;
   bottom: 0;
   z-index: 1;
-  padding: var(--space-2) var(--page-pad, 1.25rem) var(--space-3);
+  padding: var(--space-inline) var(--page-pad, 1.25rem) var(--space-3);
   border-top: 1px solid var(--border-muted);
   background: var(--bg-canvas);
 }
@@ -568,7 +568,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: var(--space-4) var(--page-pad, 1.25rem) var(--space-5);
+  padding: var(--gap-rows) var(--page-pad, 1.25rem) var(--space-5);
 }
 .mc-term {
   background: var(--bg-inset);
@@ -584,7 +584,7 @@
 .mc-term-h {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   padding: 0.375rem 0.5rem 0.375rem 0.875rem;
   border-bottom: 1px solid var(--border-muted);
   font-size: var(--text-xs);
@@ -639,7 +639,7 @@
 }
 .mc-xterm {
   flex: 1;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-inline) var(--space-3);
   min-height: 12rem;
 }
 /* Beside the files it takes less than half the screen, so the file it was opened next to can be read. */
@@ -654,7 +654,7 @@
   background: transparent !important;
 }
 .mc-term-state {
-  margin: var(--space-2) var(--space-3) 0;
+  margin: var(--space-inline) var(--space-3) 0;
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -662,7 +662,7 @@
   margin: 0;
   font-size: var(--text-xs);
   color: var(--fg-muted);
-  padding: var(--space-2) 0.875rem;
+  padding: var(--space-inline) 0.875rem;
   border-top: 1px solid var(--border-muted);
 }
 .mc-keys {
@@ -673,7 +673,7 @@
     display: flex;
     gap: 0.375rem;
     overflow-x: auto;
-    padding: var(--space-2);
+    padding: var(--space-inline);
     border-top: 1px solid var(--border-muted);
     background: var(--bg-canvas);
   }
@@ -699,7 +699,7 @@
   }
   .mc-strip {
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .mc-slash {
     display: none;
@@ -725,13 +725,13 @@
     padding-right: 0;
     order: 2;
     border-top: 1px solid var(--border-muted);
-    padding-top: var(--space-4);
+    padding-top: var(--gap-rows);
   }
   .mc-file-open .mc-tree {
     display: none;
   }
   .mc-view {
-    padding: var(--space-4) 0 var(--space-6);
+    padding: var(--gap-rows) 0 var(--gap-section);
   }
   .mc-fback {
     display: block;
@@ -790,7 +790,7 @@
     display: none;
   }
   .mc-shellpage {
-    padding: var(--space-1) var(--space-2) var(--space-4);
+    padding: var(--space-pair) var(--space-inline) var(--gap-rows);
   }
   .mc-drop {
     min-height: 12rem;
@@ -820,7 +820,7 @@
 }
 .mc-acts {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   margin-top: var(--space-3);
   flex-wrap: wrap;
   justify-content: center;
@@ -833,7 +833,7 @@
   /* The track reads as a bar from the first second, in light and dark. */
   background: color-mix(in oklab, var(--border-control) 45%, transparent);
   overflow: hidden;
-  margin-top: var(--space-2);
+  margin-top: var(--space-inline);
 }
 .mc-wbar span {
   display: block;
@@ -849,9 +849,9 @@
 .mc-wsteps {
   list-style: none;
   padding: 0;
-  margin: var(--space-2) 0 0;
+  margin: var(--space-inline) 0 0;
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   text-align: left;
   color: var(--fg-muted);
 }
@@ -878,7 +878,7 @@
 /* Who a shell acts as: quiet, but always there where the shell opens. */
 .mc-term-as {
   margin: 0;
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-pair) var(--space-3);
   font-size: var(--text-xs);
   color: var(--fg-muted);
   border-bottom: 1px solid var(--border-muted);

@@ -85,7 +85,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     font-family: var(--font-display);
     font-size: var(--text-2xl);
     line-height: 1.2;
-    margin: 0 0 var(--space-2);
+    margin: 0 0 var(--space-inline);
   }
   .cl-lede {
     color: var(--fg-muted);
@@ -116,7 +116,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     align-self: start;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
     margin: 0;
     font-weight: 400;
     font-size: var(--text-sm);
@@ -212,7 +212,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
   .cl-began {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
     margin: 0;
     font-size: var(--text-sm);
   }
@@ -235,7 +235,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
   @media (max-width: 47.5rem) {
     .cl-head {
       margin-left: 0;
-      margin-bottom: var(--space-6);
+      margin-bottom: var(--gap-section);
     }
     .cl-days::before,
     .cl-day-head::after {
@@ -250,7 +250,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
       z-index: 1;
       flex-direction: row;
       align-items: baseline;
-      gap: var(--space-1);
+      gap: var(--space-pair);
       margin-inline: calc(-1 * var(--page-pad));
       padding: var(--space-3) var(--page-pad);
       margin-bottom: var(--space-5);

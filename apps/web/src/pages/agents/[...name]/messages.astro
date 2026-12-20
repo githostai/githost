@@ -78,25 +78,25 @@ const note = flash(Astro.url);
   </div>
 </ProfileLayout>
 <style>
-  .ex { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; max-width: 52rem; }
+  .ex { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; max-width: 52rem; }
   .ex-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
   .ex-page { margin: 0; font-size: var(--text-sm); }
   .ex-empty { margin: 0; color: var(--fg-muted); }
-  .ex-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+  .ex-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-rows); }
   .ex-item { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--space-3); align-items: start; scroll-margin-block: var(--space-8); }
-  .ex-mark { padding-top: var(--space-2); display: flex; justify-content: center; }
+  .ex-mark { padding-top: var(--space-inline); display: flex; justify-content: center; }
   .ex-card { min-width: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
-  .ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3); padding: var(--space-2) var(--card-pad); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); }
+  .ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3); padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); }
   .is-mine .ex-head { background: var(--bg-subtle); }
   .ex-via, .ex-when { color: var(--fg-muted); }
   .ex-when { font-size: var(--text-meta); white-space: nowrap; }
-  .ex-words { padding: var(--space-3) var(--card-pad); min-width: 0; overflow-wrap: anywhere; }
-  .ex-heard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0; padding: 0 var(--card-pad) var(--space-3); font-size: var(--text-meta); }
+  .ex-words { padding: var(--pad-row); min-width: 0; overflow-wrap: anywhere; }
+  .ex-heard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-3); font-size: var(--text-meta); }
   .ex-heard :global(svg) { color: var(--fg-success); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .ex-heard.is-not { font-weight: var(--fw-medium); }
   .ex-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
   @media (max-width: 47.99rem) {
-    .ex-item { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-2); }
+    .ex-item { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-inline); }
     .ex-mark :global(.mark) { width: 28px; height: 28px; } /* global: reaches into IdentityMark, for a size its prop doesn't offer; waits for a variant (#392) */
   }
 </style>

@@ -14,7 +14,7 @@
 }
 /* Padded: a sheet that holds one item of its own (a card), not rows. */
 .sheet.padded {
-  padding: var(--space-4) var(--card-pad);
+  padding: var(--pad-sheet);
 }
 /* Tone: the edge mixed toward a role, for a sheet whose state is the point (ready to merge). */
 .sheet.tone-success {
@@ -31,13 +31,13 @@
 }
 .sheet-group-h {
   margin: 0;
-  padding: var(--space-3) var(--card-pad) 0;
+  padding: var(--space-3) var(--pad-inline) 0;
   font-size: var(--text-meta);
   font-weight: var(--fw-semibold);
   color: var(--fg-muted);
 }
 .sheet-group > .sheet-rows {
-  padding-bottom: var(--space-1);
+  padding-bottom: var(--space-pair);
 }
 /* A stack of separate sheets (cards), each its own surface. */
 .sheet-stack {

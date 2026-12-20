@@ -79,9 +79,9 @@ const several = new Set(done.map((d) => d.repo)).size > 1;
   <p class="as-yours">Agents can work in your repository too. <a href={`${settingsPath("agents")}?new=1`}>Start one on githost</a></p>
 </div>
 <style>
-  .as { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; max-width: 52rem; }
-  .as-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4); align-items: start; }
-  .as-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .as { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; max-width: 52rem; }
+  .as-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--gap-rows); align-items: start; }
+  .as-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .as h1 { margin: 0; font-size: var(--text-title); line-height: 1.2; overflow-wrap: anywhere; }
   .as h1 :global(.label) { font-size: var(--text-xs); }
   .as p { margin: 0; overflow-wrap: anywhere; }
@@ -90,14 +90,14 @@ const several = new Set(done.map((d) => d.repo)).size > 1;
   .as-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
   .as h2 { margin: 0; font-size: var(--text-md); }
   .as-said, .as-done { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .as-said { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--card-pad); }
+  .as-said { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--pad-inline); }
   .as-done, .as-repos { list-style: none; margin: 0; padding: 0; }
-  .as-done li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--card-pad); }
+  .as-done li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); padding: var(--pad-row); }
   .as-done li + li { border-top: 1px solid var(--border-muted); }
   .as-done li > :global(svg) { margin-top: 0.2em; color: var(--fg-done); }
   .as-done a { overflow-wrap: anywhere; }
   .as-done div > a { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .as-repos { display: flex; flex-direction: column; gap: var(--space-1); }
+  .as-repos { display: flex; flex-direction: column; gap: var(--space-pair); }
   .as-none, .as-yours { color: var(--fg-muted); }
   .as-yours { font-size: var(--text-sm); }
 </style>

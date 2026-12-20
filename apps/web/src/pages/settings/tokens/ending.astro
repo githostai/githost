@@ -156,11 +156,11 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
 </script>
 <style>
   .ending-ask { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
-  .ending-note { margin: var(--space-1) 0 0; font-size: var(--text-meta); color: var(--fg-muted); }
+  .ending-note { margin: var(--space-pair) 0 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .ending-row { min-height: 2.75rem; cursor: pointer; }
   .ending-row:has(input:disabled) { cursor: default; }
   .ending-row:hover:not(:has(input:disabled)) { background: var(--bg-hover); }
-  .ending-pick { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .ending-pick { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .ending-pick input { flex: none; }
   .ending-facts { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .ending-warn { font-size: var(--text-sm); color: var(--fg-default); }
@@ -168,7 +168,7 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
      in the label that ticks it). */
   .ending-made { font-size: var(--text-sm); }
   .ending-more { border-top: 1px solid var(--border-muted); }
-  .ending-more > summary { display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--card-pad); font-size: var(--text-sm); font-weight: var(--fw-medium); cursor: pointer; }
+  .ending-more > summary { display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--pad-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); cursor: pointer; }
   .ending-more > summary::before { content: "▸"; width: var(--space-4); color: var(--fg-muted); }
   .ending-more[open] > summary::before { content: "▾"; }
   .ending-more[open] > summary { border-bottom: 1px solid var(--border-muted); }
@@ -176,7 +176,7 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
     .ending-facts { text-align: right; align-items: flex-end; }
   }
   @media (width < 34rem) {
-    .ending-more > summary { padding-inline: var(--space-4); }
-    .ending-facts { padding-left: calc(1rem + var(--space-2)); }
+    .ending-more > summary { padding-inline: var(--gap-rows); }
+    .ending-facts { padding-left: calc(1rem + var(--space-inline)); }
   }
 </style>
