@@ -1,4 +1,4 @@
-// A repository's export (design/export-restore.md; parity B-1..B-5): every table classified, the
+// A repository's export (parity B-1..B-5): every table classified, the
 // snapshot's moment held while writes go on, the people its rows name, and its objects by path,
 // all through RepoService as api calls it.
 import { remapRow } from "../src/export/restore-remap.ts";

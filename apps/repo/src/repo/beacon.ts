@@ -1,4 +1,4 @@
-// The public-visibility beacon (program notebooks/edge-cache.md, "Decision A as built"): whether a
+// The public-visibility beacon: whether a
 // stranger may read `owner/name`, answered from Workers Caching so a popular public repository's
 // strangers reach no Durable Object. `Beacon` is repo's one cache-enabled entrypoint
 // (config/workers.ts `cached`); RepoService, the default, stays uncached and forwards

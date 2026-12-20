@@ -158,7 +158,8 @@ const TENANT_ROUTES: readonly Route[] = [
     // accounts they name, each counted once (1 read; 2 written the first time this Tenant hears of it).
     rows: {
       read: 2,
-      written: 0,
+      // The day's check of the names, queued with the first (audit-names.ts).
+      written: 4,
       each: { read: 2, written: 6, most: 2 * AUDIT_COPIES },
     },
   },

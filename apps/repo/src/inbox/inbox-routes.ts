@@ -1,10 +1,10 @@
-// Every route the Inbox Domain serves (program design/inbox.md, "Routes"). Paths are within the
+// Every route the Inbox Domain serves. Paths are within the
 // Inbox's object, `i<accountId>`. "Principal" is the owner: principal claims whose account is this
 // Inbox's (the edge checks it). Request routes make no outside call but the device test and the role checks of GET /watches and GET /mutes: all
 // other outside work runs on the queue, behind marks.
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`, system-design.md's claims; 401
+// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A front (mcp, api, web, git) calls a principal's route with its service claim for `inbox` on the

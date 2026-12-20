@@ -1,4 +1,4 @@
-// SessionDomain (design/mcp.md, "SessionDomain"): opened at a connector's initialize (an agent gets
+// SessionDomain: opened at a connector's initialize (an agent gets
 // none), read by each request that names it, 404 to a principal who didn't open it, and deleted by
 // its alarm once idle for 30 days. Through mcp's service and directly through its client.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";

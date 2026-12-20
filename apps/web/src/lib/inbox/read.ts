@@ -28,7 +28,6 @@ import { people } from "../repo/collab";
 import { readyFor, readyTier, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
 import { onTenant } from "../account/on-tenant";
-import { plain } from "../record";
 
 import type { Services } from "../services/request";
 
@@ -106,6 +105,17 @@ export function actOf(t: Thread): string {
     if (named !== undefined) return localOf(named.url);
   }
   return page;
+}
+
+/** A Markdown line as plain words: list markers, emphasis and code ticks dropped. */
+function plain(line: string): string {
+  return line
+    .replace(/^\s*(?:[-*+]|\d+\.|>)\s+/, "")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?=$|[^\w*])/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
 }
 
 /** Markdown as words for one line: plain()'s pass, then what a cut line leaves unpaired. */

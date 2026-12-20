@@ -34,9 +34,9 @@ const HEADERS = [
 /**
  * The header the egress states, beside api's RFC 9530 `Content-Digest`, the digest of the body as
  * it reached the engine: `sha-256=:…:`, in the same form. Three answers have reached a backup's
- * Container at their full length with other content (program notebook port-backup-auth.md, "The lost
- * start"; the 2026-12-17 09:17 run), which its client can't place from its own end. Equal to api's
- * and not to what arrived: between the engine and the Container. Unequal to api's: in api.
+ * Container at their full length with other content (the 2026-12-17 09:17 run), which its client
+ * can't place from its own end. Equal to api's and not to what arrived: between the engine and the
+ * Container. Unequal to api's: in api.
  */
 const EGRESS_DIGEST = "x-egress-digest";
 
@@ -70,7 +70,7 @@ async function apiEgress(
   }
   headers.set("authorization", "Bearer " + (await access.seal()));
   // The answer keeps the length api gave it, which the Container's client holds the body to: a short
-  // body fails as one (program notebook port-backup-auth.md, "The lost start").
+  // body fails as one.
   headers.set("accept-encoding", "identity");
   const answer = await access.ApiService.fetch(
     new Request(new URL(url.pathname + url.search, access.origin), {

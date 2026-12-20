@@ -1,4 +1,4 @@
-// The git Worker (program system-design.md): smart HTTP, as unmodified git clients speak it. It
+// The git Worker: smart HTTP, as unmodified git clients speak it. It
 // owns the protocol (pkt-lines, v0 and v2, negotiation, side-band, report-status) and asks repo
 // for structured data and pack bytes. A credential becomes a seal at auth; whom each call serves
 // rides to repo in git's own service claim. git holds no storage, and one secret: SERVICE_KEYS.

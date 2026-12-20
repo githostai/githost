@@ -313,7 +313,7 @@ for (const c of CASES) {
           );
           strictEqual(b.env[c], undefined, `${spec.role} still binds ${c}`);
         }
-        // Its cached entrypoints, and only those, have Workers Caching on (edge-cache.md).
+        // Its cached entrypoints, and only those, have Workers Caching on.
         for (const e of spec.cached ?? [])
           deepStrictEqual(
             b.exports[e],

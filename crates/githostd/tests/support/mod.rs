@@ -565,7 +565,10 @@ fn handle(
             return json(rq, 401, serde_json::json!({"error": "runner token"}));
         }
         let header = |k: &str| {
-            let h = rq.headers().iter().find(|h| h.field.to_string().eq_ignore_ascii_case(k));
+            let h = rq
+                .headers()
+                .iter()
+                .find(|h| h.field.to_string().eq_ignore_ascii_case(k));
             h.map(|h| h.value.to_string())
         };
         let (m, cv) = &**st;
@@ -578,7 +581,8 @@ fn handle(
                 return json(rq, 200, serde_json::json!({"names": names, "cursor": null}));
             }
             "GET" => {
-                while name.starts_with("pack-") && g.disk_hold.as_ref().is_some_and(|p| p.exists()) {
+                while name.starts_with("pack-") && g.disk_hold.as_ref().is_some_and(|p| p.exists())
+                {
                     g = cv.wait(g).unwrap();
                 }
                 let Some((b, v)) = g.disk.get(name).cloned() else {
@@ -591,7 +595,8 @@ fn handle(
             }
             "PUT" => {
                 let lost = (header("if-none-match").is_some() && version.is_some())
-                    || header("if-match").is_some_and(|t| Some(t) != version.map(|v| v.to_string()));
+                    || header("if-match")
+                        .is_some_and(|t| Some(t) != version.map(|v| v.to_string()));
                 if lost {
                     drop(g);
                     return respond(rq, 412, "text/plain", vec![]);
