@@ -3042,6 +3042,25 @@ function selectEverSubscribed(
     .map((r) => r.accountId);
 }
 
+/** Of `accounts`, those the issue ever subscribed, and whether each still is: one who unsubscribed isn't. */
+function selectSubscriptionsOf(
+  sql: SqlStorage,
+  number: number,
+  accounts: readonly number[],
+): Map<number, boolean> {
+  return new Map(
+    sql
+      .exec<{ accountId: number; subscribed: number }>(
+        "SELECT account_id AS accountId, subscribed FROM issue_subscriptions WHERE number = ? " +
+          "AND account_id IN (SELECT value FROM json_each(?))",
+        number,
+        JSON.stringify(accounts),
+      )
+      .toArray()
+      .map((r) => [r.accountId, r.subscribed === 1]),
+  );
+}
+
 /** Of `accounts`, those the issue has ever subscribed. */
 function selectSubscribedOf(
   sql: SqlStorage,
@@ -4020,6 +4039,7 @@ export {
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
+  selectSubscriptionsOf,
   insertMentionsHeard,
   withMentioned,
   withMentionedPage,
