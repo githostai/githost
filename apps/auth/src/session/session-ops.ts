@@ -3435,13 +3435,28 @@ async function tellStop(
       endOverdue(context, session, now, why);
       return true;
     });
-    if (ended && context.entity.type === "Bot")
-      await tellStopUnconfirmed(
-        { context, rid: crypto.randomUUID() },
-        context.entity,
-        { moment: "ended", why: "stopped", until: null, detail: why },
-        now,
-      );
+    if (ended && context.entity.type === "Bot") {
+      const access = { context, rid: crypto.randomUUID() };
+      // Left on a computer that's gone: its stop still waits there, and githostd keeps the folder when
+      // it comes back, but its token has ended, so nothing it hadn't pushed reaches githost. Its person
+      // hears where that work is, as a computer's removal says it (githost#245).
+      if (message.endsAt !== undefined)
+        await tellAbout(
+          access,
+          context.entity,
+          personOf(context, context.entity),
+          lostLeftLine(context.entity, session),
+          "unsaved",
+          now,
+        );
+      else
+        await tellStopUnconfirmed(
+          access,
+          context.entity,
+          { moment: "ended", why: "stopped", until: null, detail: why },
+          now,
+        );
+    }
     return;
   }
   const attempt = message.attempt ?? 0;
@@ -5321,6 +5336,20 @@ function leftLine(
     (folderLost
       ? ", and its folder couldn't be saved, so that work may be lost"
       : ": it's only in the agent's folder where it ran")
+  );
+}
+
+/** A session left on a computer that didn't come back within a day (leaveLost), as its person reads it. */
+function lostLeftLine(agent: Account.BotDef, session: Session.Val): string {
+  const computer =
+    LOST_WHY.exec(session.wakeRefused ?? "")?.[1] ?? "its old computer";
+  return (
+    agent.login +
+    "'s session on " +
+    computer +
+    " ended without pushing what it hadn't pushed, since " +
+    computer +
+    " didn't come back within a day: that work is only in the agent's folder there"
   );
 }
 

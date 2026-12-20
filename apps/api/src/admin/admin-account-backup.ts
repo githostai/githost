@@ -159,6 +159,9 @@ async function settingsOf(
     ),
   ]);
   return {
+    // An organization's base role, which its restore sets as it makes it: "none" where it has none.
+    // A person's line keeps null.
+    ...(kept.base === null ? {} : { baseRole: kept.base }),
     limits: {
       caps: Object.fromEntries(
         Object.entries(caps).flatMap(([name, { changed }]) =>
@@ -193,7 +196,7 @@ async function getAdminAccount(
     siteAdmin: a.siteAdmin,
     revoked: a.revokedAt !== null,
     createdAt: a.createdAt,
-    // An organization's base role is its Tenant's, which answers a non-member administrator null.
+    // An organization's is its Tenant's (settingsOf); a person or an agent has none.
     baseRole: null,
   };
   if (a.type === "User") {
@@ -220,6 +223,7 @@ async function getAdminAccount(
   if (a.type === "Organization")
     return json({
       ...base,
+      baseRole: "none",
       owner: null,
       rateLimit: null,
       identities: [],

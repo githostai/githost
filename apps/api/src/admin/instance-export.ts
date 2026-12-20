@@ -105,6 +105,8 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ],
   // Each owner's statuses (admin/admin-statuses.ts), a page at a time.
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
+  // Each owner's audit log and the names it kept (admin/admin-audit.ts), a page at a time.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/audit(/names)?$")],
   // Every Project on the instance (admin/admin-projects.ts), by its id: its export, and nothing else of it.
   ["GET", /^\/api\/admin\/projects$/],
   ["POST", new RegExp("^" + PROJECT_EXPORT + "$")],

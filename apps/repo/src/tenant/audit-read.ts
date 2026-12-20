@@ -17,7 +17,7 @@ import { namedByIdsWithProjects } from "@githost/directory/read";
 import * as ReachSql from "./reach/reach-sql.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import type * as Tenant from "./tenant.ts";
-import { contract, intParam } from "./tenant-parse.ts";
+import { contract, intParam, requiredIntParam } from "./tenant-parse.ts";
 
 /** A filter's word: a `what` or a `why`, which are short fixed words. */
 const WORD = /^[a-z][a-z-]{0,39}$/;
@@ -37,12 +37,14 @@ async function list(
   url: URL,
 ): Promise<Audit.Page> {
   if (!TenantAuth.isSiteAdmin(access)) TenantAuth.requireOwner(access, "read");
-  const before = intParam(url, "before", 0);
+  // Any seq: one a restore put back is below zero (audit-backup-ops.ts). Absent: from the newest.
+  const before = url.searchParams.has("before")
+    ? requiredIntParam(url, "before")
+    : undefined;
   const limit = intParam(url, "limit", AuditSql.MAX_PAGE);
-  if (before < 0) return contract("before is a seq, at least 1");
   if (limit < 1) return contract("limit is at least 1");
   const page = AuditSql.selectPage(access.context.sql, {
-    before: before === 0 ? undefined : before,
+    before,
     limit,
     what: wordParam(url, "what"),
     why: wordParam(url, "why"),
