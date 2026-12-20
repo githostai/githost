@@ -33,7 +33,7 @@ if (Astro.request.method === "POST") {
     </div>
     <div class="set-sheet">
       {repo.protected.length === 0 ? (
-        <p class="set-empty"><Icon name="shield-lock" /> No protected branches. Anyone with write access can push to any branch they're allowed.</p>
+        <p class="set-empty"><Icon name="shield-lock" /> No protected branches. Changes land on every branch without a review or a check.</p>
       ) : (
         <ul class="set-rows" aria-labelledby="prot-h">
           {repo.protected.map((p) => (
@@ -72,10 +72,10 @@ if (Astro.request.method === "POST") {
     display: flex;
     flex-wrap: wrap;
     align-items: end;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   .bp-add .field { flex: 1 1 16rem; }
-  .bp-hint { flex-basis: 100%; margin-top: calc(-1 * var(--space-2)); }
+  .bp-hint { flex-basis: 100%; margin-top: calc(-1 * var(--space-inline)); }
   .bp-ref {
     font-family: var(--font-mono);
     font-size: var(--text-body);

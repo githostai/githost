@@ -80,7 +80,11 @@ export function feedRows(events: GitEvent[]): FeedRow[] {
   return out;
 }
 
-/** Whom each agent acts for, from the pushes in view ("acceptance", the built-in owner, says nothing). */
+/**
+ * Whom each agent acts for: from its pushes in view ("acceptance", the built-in owner, says nothing), else the
+ * owner its login starts with. Only a push says it, so without the login an agent that only commented or
+ * reviewed would be named in full beside others named short.
+ */
 export function ownersIn(events: GitEvent[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const e of events) {
@@ -93,6 +97,10 @@ export function ownersIn(events: GitEvent[]): Map<string, string> {
       !m.has(e.agent)
     )
       m.set(e.agent, login);
+  }
+  for (const { agent } of events) {
+    const slash = agent.indexOf("/");
+    if (slash > 0 && !m.has(agent)) m.set(agent, agent.slice(0, slash));
   }
   return m;
 }

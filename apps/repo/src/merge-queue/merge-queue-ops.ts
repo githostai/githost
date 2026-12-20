@@ -944,10 +944,11 @@ function tick(
     // One timeout a tick: its removal rebuilds every group behind it, each judged again on its own
     // checks once rebuilt.
     let timedOut = false;
-    for (const listed of MergeQueueSql.selectBase(sql, base)) {
+    // Each removal requeues the groups behind it, so the queue is read again after one: each entry is
+    // judged as it stands now.
+    let current = MergeQueueSql.selectBase(sql, base);
+    for (const listed of current) {
       if (removed >= TICK_PAGE) break;
-      // Each removal requeues the groups behind it, so judge each entry as it stands now.
-      const current = MergeQueueSql.selectBase(sql, base);
       const i = current.findIndex((x) => x.number === listed.number);
       const e = current[i];
       if (e === undefined) continue;
@@ -975,6 +976,7 @@ function tick(
               : null;
       if (removal !== null) {
         remove(access, path, e.number, removal, now);
+        current = MergeQueueSql.selectBase(sql, base);
         removed += 1;
         if (removal.code === "CI_TIMEOUT") timedOut = true;
       }

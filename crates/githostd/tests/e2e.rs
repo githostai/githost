@@ -153,7 +153,7 @@ fn start_program(
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("CLAUDECODE", "1")
         .env("CLAUDE_CODE_SESSION_ID", "the-outer-session")
-        .stdout(Stdio::null())
+        .stdout(std::fs::File::create(home.join("runner.out")).unwrap())
         .stderr(std::fs::File::create(home.join("runner.log")).unwrap())
         .spawn()
         .unwrap();
@@ -626,7 +626,7 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
     let fake = Fake::start();
     fake.agent("ivy", "unused-until-minted");
     let url = fake.repo("work");
-    let r = start_program(&link, home(), &fake, json!({}), json!({}));
+    let mut r = start_program(&link, home(), &fake, json!({}), json!({}));
     std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
     std::fs::write(
         r.home.join("agents/ivy/.fake-claude.json"),
@@ -693,6 +693,15 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         String::from_utf8_lossy(&out.stdout).contains("password="),
         "{helper}: {}",
         out.status
+    );
+
+    // Ctrl-C ends the runner, not ivy, and it says so as it goes.
+    unsafe { libc::kill(r.child.id() as i32, libc::SIGINT) };
+    assert!(r.child.wait().unwrap().success());
+    let said = std::fs::read_to_string(r.home.join("runner.out")).unwrap();
+    assert!(
+        said.contains("1 agent is still running on this computer: ivy."),
+        "{said}"
     );
     drop(r);
     std::fs::remove_dir_all(&brew).unwrap();

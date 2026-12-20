@@ -14,7 +14,8 @@
 //   invitation, a goal handed over): it stands while something is unread.
 //
 // Done puts all of it away: only something asked since (a facet newer than `done`) is ready again.
-// A review put away stays away when its author answers: that's news in the conversation, not a new ask.
+// A review put away, not given, stays away when its author answers: that's news in the conversation, not a new
+// ask. One they gave, short of an approval, is asked again by that answer (slots-ops.ts answered).
 // Messages are a conversation of their own, never a line here.
 import { wakes } from "@githost/github-shapes/notifications";
 import { APPROVAL } from "../inbox-json.ts";

@@ -49,16 +49,16 @@ const by = (id: number | null) => href.with({ sliceBy: id === saved ? undefined 
 </nav>
 <style>
   .pj-slice { min-width: 0; }
-  .pj-slice :global(.pj-slice-h) { margin: 0 0 var(--space-1); padding-inline: var(--space-2); color: var(--fg-muted); font-weight: var(--fw-semibold); }
+  .pj-slice :global(.pj-slice-h) { margin: 0 0 var(--space-pair); padding-inline: var(--space-inline); color: var(--fg-muted); font-weight: var(--fw-semibold); }
   .pj-slice :global(.pj-slice-menu) { max-height: min(28rem, 70vh); overflow-y: auto; }
-  .pj-slice :global(.pj-slice-menu a) { justify-content: space-between; gap: var(--space-2); min-height: 32px; border: 0; }
-  .pj-slice-sep { height: 1px; margin: var(--space-1) 0; background: var(--border-default); }
-  .pj-slice > ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-  .pj-slice > ul a { display: flex; align-items: center; min-height: 32px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--fg-default); font-size: var(--text-sm); text-decoration: none; }
+  .pj-slice :global(.pj-slice-menu a) { justify-content: space-between; gap: var(--space-inline); min-height: 32px; border: 0; }
+  .pj-slice-sep { height: 1px; margin: var(--space-pair) 0; background: var(--border-default); }
+  .pj-slice > ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; } /* spacing: between targets in a list, so each one's ground stands alone */
+  .pj-slice > ul a { display: flex; align-items: center; min-height: 32px; padding: var(--space-pair) var(--space-inline); border-radius: var(--radius-control); color: var(--fg-default); font-size: var(--text-sm); text-decoration: none; }
   .pj-slice > ul a:hover { background: var(--bg-hover); }
   .pj-slice > ul a[aria-current] { background: var(--bg-hover); font-weight: var(--fw-semibold); }
   @media (max-width: 719.98px) {
-    .pj-slice > ul { display: flex; overflow-x: auto; padding-block-end: var(--space-1); }
+    .pj-slice > ul { display: flex; overflow-x: auto; padding-block-end: var(--space-pair); }
     .pj-slice > ul li { flex: none; max-width: 80vw; }
     .pj-slice > ul a { min-height: 44px; border: 1px solid var(--border-default); }
   }

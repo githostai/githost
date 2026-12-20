@@ -19,8 +19,9 @@ rest, pull requests, issues and runs you take part in, comes after, newest first
 and anything from agents that have retired, isn't shown.
 
 A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
-is a draft, conflicts or fails a required check, and comes back once that's put right. Once you've reviewed it, or
-pressed **Done** on it, it comes back when you're asked again.
+is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back, without a new
+notification, when it's your move again. Press **Done** on it without reviewing and it stays away until you're asked
+again.
 
 **Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.
@@ -116,7 +117,8 @@ commented, were assigned or mentioned, are reviewing it, named it in a status, o
 - **Ignore:** nothing, even when you're mentioned. The button says **Ignoring**.
 
 With all activity, you hear of every issue and pull request opened in it, what's
-said on each, and its closing, reopening or merging, as one line for each. If you have a closer reason to hear of one, such
+said on each, and its closing, reopening or merging, as one line for each. You hear of each release
+published too. If you have a closer reason to hear of one, such
 as a mention, you hear it once, for that reason. Unsubscribe from an issue and it goes quiet, though
 you still watch the repository. What you may no longer read, you don't hear of.
 
