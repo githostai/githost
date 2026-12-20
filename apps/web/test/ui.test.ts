@@ -759,6 +759,9 @@ void describe("server rendering", () => {
       const scout = await (await get(`/agents/acceptance/scout${path}`)).text();
       assert.doesNotMatch(scout, /hopper\/diary|keeper/, path);
       assert.doesNotMatch(scout, /<select id="start-role"(?![^>]* disabled)/);
+      // Its model line, where the form has one, says what it last ran on, and not that a role gave it.
+      assert.doesNotMatch(scout, /from its role/);
+      assert.doesNotMatch(scout, /<span data-ro-role(?![^>]* hidden)/);
     }
     assert.match(start, /name="program"[^>]*value="acceptance\/atlas"/);
     // As a goal is typed: a repository's roles, and one without any or unreadable alike to the form.

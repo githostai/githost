@@ -63,7 +63,7 @@ import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
-import { nextRunsOn, nextWithoutRole, postedRunsOn } from "../../lib/runs-on";
+import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, personCutOff, personRead, personRepoRows, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
@@ -360,7 +360,7 @@ const whereNext = markedIn(whereShown, place);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOnOf = [sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true] as const;
-const runsOn = nextRunsOn(...runsOnOf);
+const runsOn = a?.role == null ? roleUnsaid(nextRunsOn(...runsOnOf)) : nextRunsOn(...runsOnOf);
 const startShown = startRefused !== null && !startRefused.started ? startRefused : null;
 // The roles the form offers: those read for what was sent, else those of the repository sent, else those where its
 // last role came from, else the first of its repositories that has any (lib/account/roles.ts, at most 3).

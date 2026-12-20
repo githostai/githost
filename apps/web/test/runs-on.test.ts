@@ -11,6 +11,7 @@ import {
   nextWithoutRole,
   withRole,
   fromRoleWords,
+  roleUnsaid,
   postedRunsOn,
   runsOnWords,
   pickedWords,
@@ -176,6 +177,10 @@ void test("a picked role gives what its file names; what was chosen for the agen
     modelFrom: "role",
     effortFrom: "role",
   } as const;
+  // To someone who isn't told of its role: what it last ran on, and not where that's from.
+  const quiet = roleUnsaid(nextRunsOn(none, ran, false));
+  assert.equal(runsOnWords(quiet), "Haiku 5.5, high effort");
+  assert.equal(fromRoleWords(quiet), "");
   // What its last role gave is gone with that role.
   const base = nextWithoutRole(none, ran, false);
   assert.equal(runsOnWords(base), "Opus 5.5, medium effort");

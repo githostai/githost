@@ -118,6 +118,12 @@ export function withRole(
       };
 }
 
+/** The same, saying nothing of a role: for a viewer who can't read its repository, who isn't told it has one. */
+export const roleUnsaid = (next: NextRunsOn): NextRunsOn => ({
+  model: { ...next.model, role: false },
+  effort: { ...next.effort, role: false },
+});
+
 /** Where the line's words come from, when that's the role: "from its role". */
 export const fromRoleWords = (next: NextRunsOn): string =>
   next.model.role && next.effort.role

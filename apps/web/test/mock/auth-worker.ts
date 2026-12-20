@@ -348,7 +348,13 @@ function sessions(): Record<
   });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
   // In a role from a repository ada can't read.
-  const s5 = waiting("s5", { guide: guide("keeper", "hopper/diary") });
+  const s5 = waiting("s5", {
+    guide: guide("keeper", "hopper/diary"),
+    model: "claude-sonnet-5-5",
+    effort: "high",
+    modelFrom: "role",
+    effortFrom: "role",
+  });
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
