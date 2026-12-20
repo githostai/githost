@@ -306,7 +306,9 @@ try {
     // What its person does: Restart… beside the line, then the question it opens, as a browser posts it.
     const page = await html(`/agents/${login}`);
     check("its page offers Restart…", />\s*Restart…\s*</.test(page));
-    const asked = await html(`/agents/${login}/sessions?confirm=renew`);
+    const link = /<a\b[^>]*href="([^"]*)"[^>]*>\s*Restart…/.exec(page)?.[1];
+    const asked =
+      link === undefined ? "" : await html(decode(link).replace(/#.*$/, ""));
     const form =
       /<form[^>]*>(?:(?!<\/form>)[\s\S])*?value="renew"[\s\S]*?<\/form>/.exec(
         asked,
@@ -334,7 +336,8 @@ try {
     posted.set("message", "RUN sleep 20");
     const before = printed();
     const old = String(field(await sessionOf(login), "id"));
-    const res = await fetch(`${BASE}/agents/${login}/sessions`, {
+    const to = decode(/<form\b[^>]*action="([^"]*)"/.exec(form)?.[1] ?? "");
+    const res = await fetch(BASE + to, {
       method: "POST",
       redirect: "manual",
       headers: {
