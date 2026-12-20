@@ -20,6 +20,17 @@ const GONE_WRONG: ReadonlySet<InboxClient.AskKind> = new Set([
   "build",
 ]);
 
+/** The kinds Home asks the Inbox for: everything asked by name, so what's gone wrong can't use up its few. */
+const ASKED: readonly InboxClient.AskKind[] = [
+  "review",
+  "approval",
+  "key",
+  "invitation",
+  "assigned",
+  "mention",
+  "ask",
+];
+
 /** One thing asked of the person, as Home says it. */
 export interface ReadyLine {
   readonly kind: InboxClient.AskKind;
@@ -50,7 +61,7 @@ export async function readReady(s: Services): Promise<Ready> {
     return InboxClient.ready(
       { InboxDomain: e.InboxDomain, token: on ?? undefined },
       { accountId },
-      { limit: READY_SHOWN + 1 },
+      { limit: READY_SHOWN + 1, kinds: ASKED },
     );
   });
   return readyOf(answer);
