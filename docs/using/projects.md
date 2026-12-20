@@ -157,8 +157,8 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 - Drag a bar to move it, or use the keyboard.
 - Choose **Month**, **Quarter** or **Year** to see more or less at once, and **Today** to come back.
 
-An open issue or pull request whose target date has passed says how late it is, such as "3 days late", beside its
-number. Closed and merged work is never late.
+Open work whose target date has passed says how late it is, such as "3 days late": an open issue, a pull request
+ready for review, or a draft. Closed and merged work is never late, nor a draft pull request.
 
 ### Insights
 

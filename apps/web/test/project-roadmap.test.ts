@@ -25,6 +25,8 @@ const item = (over: Partial<RowFacts>): RowFacts => ({
   target: null,
   dates: {},
   state: "open",
+  type: "Issue",
+  draft: false,
   ...over,
 });
 const read = (
@@ -121,7 +123,7 @@ void test("a row's name says its dates in words", () => {
   );
 });
 
-void test("an open item past its end date says how late it is; nothing else is late", () => {
+void test("open work past its end date says how late it is; nothing else is late", () => {
   const today = dayOf("2026-12-20");
   const ended = (target: string) =>
     daysOf({ date: "2026-09-01" }, { date: target });
@@ -132,13 +134,34 @@ void test("an open item past its end date says how late it is; nothing else is l
   assert.equal(lateOf(item({}), ended("2026-10-20"), today), "2 months late");
   // Due today isn't late yet.
   assert.equal(lateOf(item({}), ended("2026-12-20"), today), undefined);
-  // Closed or merged, a draft, and no end date are never late.
+  // A Project's draft issue is planned work: late like an issue. A ready pull request is late too.
+  assert.equal(
+    lateOf(
+      item({ type: "DraftIssue", state: null }),
+      ended("2026-12-17"),
+      today,
+    ),
+    "3 days late",
+  );
+  assert.equal(
+    lateOf(item({ type: "PullRequest" }), ended("2026-12-17"), today),
+    "3 days late",
+  );
+  // Closed or merged, a draft pull request, a redacted item and no end date are never late.
   assert.equal(
     lateOf(item({ state: "closed" }), ended("2026-12-01"), today),
     undefined,
   );
   assert.equal(
-    lateOf(item({ state: null }), ended("2026-12-01"), today),
+    lateOf(
+      item({ type: "PullRequest", draft: true }),
+      ended("2026-12-01"),
+      today,
+    ),
+    undefined,
+  );
+  assert.equal(
+    lateOf(item({ type: "Redacted", state: null }), ended("2026-12-01"), today),
     undefined,
   );
   assert.equal(

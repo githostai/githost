@@ -29,7 +29,7 @@ export type DateValue = Projects.RoadmapEnd;
 /** What the model reads of a row; the layout's rows are whole RoadmapRows. */
 export type RowFacts = Pick<
   Projects.RoadmapRow,
-  "itemId" | "title" | "start" | "target" | "dates" | "state"
+  "itemId" | "title" | "start" | "target" | "dates" | "state" | "type" | "draft"
 >;
 export type GroupOf<R extends RowFacts> = Pick<
   Projects.RoadmapGroup,
@@ -192,18 +192,21 @@ export function labelOf(
 }
 
 /**
- * How late an item is, in words, or undefined: only an open issue or pull request whose end date (its target,
- * or the last day of its target iteration) is before today. A closed or merged item is never late, nor one
- * with no end date, nor a draft (its state is null: nothing says whether it's still to do). Days for the
- * first two weeks, then weeks up to two months, then months, so a long-late item reads quietly.
+ * How late an item is, in words, or undefined: an open issue, a ready pull request or a Project's draft issue
+ * (planned work like any other) whose end date (its target, or the last day of its target iteration) is
+ * before today. A closed or merged item is never late, nor a draft pull request (not ready yet, by its own
+ * account), nor one with no end date. Days for the first two weeks, then weeks up to two months, then
+ * months, so a long-late item reads quietly.
  */
 export function lateOf(
-  item: Pick<RowFacts, "state">,
+  item: Pick<RowFacts, "state" | "type" | "draft">,
   d: Days | undefined,
   today: number,
 ): string | undefined {
-  if (item.state !== "open" || d === undefined || d.has === "start")
-    return undefined;
+  const planned =
+    item.type === "DraftIssue" ||
+    (item.state === "open" && !(item.type === "PullRequest" && item.draft));
+  if (!planned || d === undefined || d.has === "start") return undefined;
   const n = today - d.e;
   if (n <= 0) return undefined;
   const [k, unit] =
