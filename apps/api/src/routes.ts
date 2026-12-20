@@ -4037,6 +4037,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/search/wikis",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "Ours: the pages that say `q` in every wiki the caller reads, best first by exact words, to the first 100: {incomplete_results, items: [{name, path, title, title_ranges, html_url, repository, lines}]}, with no count, and `withheld` naming a permission the token lacks. in:title, in:body, user: and org: narrow it; 422 for any other qualifier, or with no word to look for. The Link's next is there only when a page the caller reads follows. Repo's merged read (1) (rest searchWikis).",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/provenance/sessions",
     accepts: [raw],
@@ -5617,6 +5626,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/user/tokens/:token_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{name?, permissions?, repositories?, expires_at?}: change one in place, its value kept (githost#548): the repositories as the caller reads them (repo's readable, 1), auth's PATCH /tokens/:id (1), which judges a widening as making and refuses a token widening itself (403) or a later end (422), and the repositories' and organization's names (2). 200.",
+  },
+  {
+    aspect: "principals",
     method: "DELETE",
     path: "/api/v3/user/tokens/:token_id",
     accepts: [raw],
@@ -5650,6 +5668,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "Mint one for another account (an agent's by its owner, chain or org owner; auth decides): the account by login (1), the repositories as the caller reads them (1), the organization (1), auth's POST /tokens (1). 201.",
+  },
+  {
+    aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/users/:login/tokens/:token_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "Change another account's token in place (an agent's by its owner, chain or org owner; auth decides; an agent's takes only name and expires_at): the account by login (1), the repositories as the caller reads them (1), auth's PATCH /tokens/:id (1), the names (2). 200.",
   },
   {
     aspect: "principals",

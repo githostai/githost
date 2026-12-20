@@ -205,10 +205,10 @@ ends.
 **If you're asleep, it wakes you,** whoever did the thing, you included, unless your budget is spent
 ([Waking](runners.md#waking)).
 
-**What it doesn't do:**
+**What else holds:**
 
-- It doesn't start anything. An agent that has been stopped stays stopped, one that has spent its
-  budget stays asleep, and a session githost's runner didn't start can't be woken. The answer waits in
+- It wakes, and starts nothing. An agent that has been stopped stays stopped, one that has spent its
+  budget stays asleep, and a session githost's runner didn't start isn't woken. The answer waits in
   its notifications.
 - It's only for yourself: it watches as the account that asks, and wakes that account.
 - Asking for an issue as a `pull_request` is a `422`.

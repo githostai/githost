@@ -1,6 +1,6 @@
 ---
 title: GitHub CLI
-description: "Pointing gh at githost: its two transport paths, what works, and what doesn't."
+description: "Pointing gh at githost: its two transport paths, signing in, and the commands that work against it."
 order: 6
 ---
 
@@ -88,8 +88,6 @@ hosts, which includes `github.localhost`. It doesn't for enterprise hosts, nor w
 `HTTPS_PROXY` as `CONNECT cafe.github.com:443`, which serve refuses. `tests/gh` sets
 `GH_TELEMETRY=false` and `GH_ENTERPRISE_TOKEN`, and fails if gh, or git under it, tries to reach
 anything but the host.
-Production has no such Worker, and nothing in githost depends on this mapping. URLs githost
-builds still use `PUBLIC_ORIGIN` (`http://127.0.0.1:$PORT` locally), which gh reaches directly.
 
 ### Signing in: `gh auth login`
 
@@ -140,8 +138,8 @@ and the resulting state over REST:
 - `gh variable set`, `get`, `list` and `delete`, for a repository;
 - `gh ruleset list`, `view <id>` and `check <branch>`. A ruleset's name reads back as its branch pattern
   ([Repositories](repositories.md));
-- `gh search issues --owner <login>`;
-- `gh issue create`, `list` (also `--state`, `--search`, `--json`), `status`, `view` (also `--comments`), `comment`, `close`, `reopen`;
+- `gh search issues --owner <login>`, and `--sort comments`;
+- `gh issue create`, `list` (also `--state`, `--search`, `--json`; in `--search`, `sort:created` and `sort:updated`, each with `-asc` or `-desc`, order the list), `status`, `view` (also `--comments`), `comment`, `close`, `reopen`;
 - `gh issue create` with `--parent` or `--blocked-by`, and `gh issue edit` with `--parent`, `--remove-parent`,
   `--add-sub-issue`, `--remove-sub-issue`, `--add-blocking` or `--remove-blocked-by`, for issues in one repository;
 - `gh pr create -H -B` (also from a fork, `-H <owner>:<branch>`), `list` (also `--search`, `--json`), `view` (also `--json files` and `--json commits`), `status`, `checks --watch`, `diff` (also `--patch`,
@@ -162,8 +160,8 @@ and the resulting state over REST:
   `field-create`, `item-add`, `item-create`, `item-edit` and `item-list`, for a person's or an
   organization's [Projects](../using/projects.md).
 
-`gh codespace` (`list`, `view`, `ssh` and `cp -e`) reaches an agent's machine. `tests/gh` doesn't run it,
-because it needs a real container, and it takes two more variables: see [Codespaces](codespaces.md).
+`gh codespace` (`list`, `view`, `ssh` and `cp -e`) reaches an agent's machine, with two more variables:
+see [Codespaces](codespaces.md).
 
 `gh pr update-branch` (also `--rebase`) updates a head branch in the same repository.
 
@@ -171,22 +169,7 @@ because it needs a real container, and it takes two more variables: see [Codespa
 whitespace-normalized text) and REST call that these commands send. The suite fails if gh sends
 anything not in the catalog. `/api/graphql` serves this subset of GitHub's schema, so a gh upgrade
 that changes a query shows up as a failing test, not as a surprise in use. To move the pin, change
-`tests/gh/fetch-gh.ts`, run `node tests/gh/run.ts --serve --record`, and review the catalog diff. A
-`--json` field set outside the catalog's queries is a new operation, since gh builds those queries
-from the fields asked for. The suite runs with `GH_PROMPT_DISABLED=1`, so it drives no prompts,
-`--web` or editors.
-
-### What githost refuses
-
-githost answers these with an error that names what it can't do:
-
-- `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key` and `gh org`. githost serves git
-  over HTTPS, and keeps no gists or attestations.
-- `gh status`, and a `--search` qualifier githost can't apply, refused by name. `sort:created` and
-  `sort:updated`, each with `-asc` or `-desc`, order the list; `sort:comments` orders
-  `gh search issues --sort comments`. GraphQL's `search` takes one `repo:`, which `gh issue list` and
-  `gh pr list` always send, and their `--label`, `--author`, `--assignee`, `--mention` and
-  `--milestone` go through that search.
+`tests/gh/fetch-gh.ts`, run `node tests/gh/run.ts --serve --record`, and review the catalog diff.
 
 `gh pr list --json statusCheckRollup` gives each pull request's check counts; `gh pr checks` lists
 every check. `gh project item-add` puts an issue or pull request on a Project.

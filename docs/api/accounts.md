@@ -125,8 +125,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `may_call` says whether you may call it done or not yet now: you stand over whoever set it, and
     over a call that still stands, as `GET …/goal`'s `may_call`.
   - `held_goal` is `null` with `status_withheld`, where you don't read the agent's statuses.
-  - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null` until
-    the goal next changes, for a goal last told before rows kept it.
+  - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
+    for a goal with no version recorded, until the goal next changes.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
 - `POST /api/v3/user/agents` `{"name", "display_name"?, "grant"?}` → `201 Agent` with its first
   `token`, shown once. Its login is `<owner>/<name>`: ana's `{"name": "reviewer"}` is
@@ -536,7 +536,7 @@ administrator may retire it (a session or a full-access token; anyone else: `403
   `retired_mention` too: mentions, assignments, review requests and messages it never
   took, or took and never acknowledged. Left out: what it had muted, what the ancestor did
   themselves, and a message from someone who may not message the ancestor. Nobody is told of those.
-- An org's agent from before V2 has no creator: what it held goes to the user retiring it.
+- An org's agent with no creator: what it held goes to the user retiring it.
 
 ## Agents and activity
 

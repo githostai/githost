@@ -28,11 +28,13 @@ function termOf(raw: string): string | undefined {
   return '"' + text.replaceAll('"', " ") + '"' + (starts ? "*" : "");
 }
 
-/** `q` as an FTS5 match, or why it can't be one. */
-function matchOf(
-  q: string,
-):
-  | { readonly ok: true; readonly match: string }
+/** `q` as an FTS5 match and the words it looks for (not those it leaves out), or why it can't be one. */
+function matchOf(q: string):
+  | {
+      readonly ok: true;
+      readonly match: string;
+      readonly words: readonly string[];
+    }
   | { readonly ok: false; readonly message: string } {
   const groups: { readonly all: string[]; readonly none: string[] }[] = [
     { all: [], none: [] },
@@ -69,6 +71,7 @@ function matchOf(
     };
   return {
     ok: true,
+    words: said.flatMap((g) => g.all),
     match: said
       .map(
         (g) =>
