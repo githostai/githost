@@ -6,6 +6,7 @@ import type { Ingest } from "@githost/repo/tenant";
 import migration0001 from "../../migrations/stream/0001-initial.sql";
 import migration0002 from "../../migrations/stream/0002-grant-seq.sql";
 import migration0003 from "../../migrations/stream/0003-epoch.sql";
+import migration0004 from "../../migrations/stream/0004-no-due.sql";
 import * as Stream from "./stream.ts";
 
 /** The stream aspect's migrations, spread into the Domain's list. Append only. */
@@ -13,46 +14,46 @@ const streamMigrations: readonly Migration[] = [
   { aspect: "stream", version: 1, name: "initial", sql: migration0001 },
   { aspect: "stream", version: 2, name: "grant-seq", sql: migration0002 },
   { aspect: "stream", version: 3, name: "epoch", sql: migration0003 },
+  { aspect: "stream", version: 4, name: "no-due", sql: migration0004 },
 ];
 
+/** The last seq given out: the newest event held, or, once all were acked, the last of those. */
+const LAST_SEQ =
+  "max(lastSeq, coalesce((SELECT max(seq) FROM StreamEvent), 0))";
+
 function selectCursor(sql: SqlStorage): Stream.Cursor {
-  const row = sql
+  return sql
     .exec<{
       lastSeq: number;
       acked: number;
-      dueAt: number | null;
       grantSeq: number | null;
       epoch: number;
     }>(
-      "SELECT lastSeq, acked, dueAt, grantSeq, epoch FROM StreamCursor WHERE id = 1",
+      "SELECT " +
+        LAST_SEQ +
+        " AS lastSeq, acked, grantSeq, epoch FROM StreamCursor WHERE id = 1",
     )
     .one();
-  return {
-    lastSeq: row.lastSeq,
-    acked: row.acked,
-    dueAt: row.dueAt,
-    grantSeq: row.grantSeq,
-    epoch: row.epoch,
-  };
 }
 
-/** Number `fact` and keep it: its seq. */
+/** Number `fact` and keep it: its seq. One row written, and the cursor's too for a grant. */
 function appendEvent(sql: SqlStorage, fact: Stream.Fact, at: number): number {
-  const { lastSeq } = sql
-    .exec<{ lastSeq: number }>(
-      "UPDATE StreamCursor SET lastSeq = lastSeq + 1" +
-        (fact.type === "account/grant" ? ", grantSeq = lastSeq + 1" : "") +
-        " WHERE id = 1 RETURNING lastSeq",
-    )
-    .one();
+  const seq = selectCursor(sql).lastSeq + 1;
   sql
     .exec(
       "INSERT INTO StreamEvent (seq, event) VALUES (?, ?) RETURNING seq",
-      lastSeq,
-      JSON.stringify({ ...fact, seq: lastSeq, at }),
+      seq,
+      JSON.stringify({ ...fact, seq, at }),
     )
     .one();
-  return lastSeq;
+  if (fact.type === "account/grant")
+    sql
+      .exec(
+        "UPDATE StreamCursor SET grantSeq = ? WHERE id = 1 RETURNING id",
+        seq,
+      )
+      .one();
+  return seq;
 }
 
 /** The events after `acked`, in seq order, at most MAX_DELIVER. */
@@ -125,7 +126,11 @@ function parseEvent(text: string): Ingest.AccountEvent {
 function ackThrough(sql: SqlStorage, acked: number): number {
   const row = sql
     .exec<{ acked: number }>(
-      "UPDATE StreamCursor SET acked = max(acked, min(?, lastSeq)) WHERE id = 1 RETURNING acked",
+      "UPDATE StreamCursor SET acked = max(acked, min(?, " +
+        LAST_SEQ +
+        ")), lastSeq = " +
+        LAST_SEQ +
+        " WHERE id = 1 RETURNING acked",
       acked,
     )
     .one();
@@ -153,13 +158,6 @@ function selectOldestSeq(sql: SqlStorage): number | undefined {
     .toArray()[0]?.seq;
 }
 
-/** Set (or clear, with null) when the queued delivery is due. */
-function setDue(sql: SqlStorage, dueAt: number | null): void {
-  sql
-    .exec("UPDATE StreamCursor SET dueAt = ? WHERE id = 1 RETURNING id", dueAt)
-    .one();
-}
-
 export {
   ackThrough,
   appendEvent,
@@ -167,7 +165,6 @@ export {
   selectEvent,
   selectOldestSeq,
   selectPending,
-  setDue,
   startEpoch,
   streamMigrations as migrations,
 };

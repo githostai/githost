@@ -14,11 +14,10 @@ type StreamFact = Ingest.AccountEvent extends infer E
     : never
   : never;
 
-/** The cursor: the last seq given out, the last acked, and when the queued delivery is due. */
+/** The cursor: the last seq given out, and the last acked. */
 interface StreamCursor {
   readonly lastSeq: number;
   readonly acked: number;
-  readonly dueAt: number | null;
   /** The newest grant recorded, whether or not it was acked; null when none has been since it was kept. */
   readonly grantSeq: number | null;
   /** Which run of the stream this is: 0, or when it was last started over, in ms (start-over-ops.ts). */
