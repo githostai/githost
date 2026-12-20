@@ -2365,10 +2365,13 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       if (next === "now") this.stop(c);
       else if (next === "drain") this.restart(c);
     }
-    // Past half its memory in push bytes (what earlier pushes streamed in, written now, at this
-    // call's start, since no stream touches storage): the memory restart, which this call waits for.
-    if (c.running && this.ingested.settle() >= restartAfter(this.running()))
-      this.restart(c);
+    // Past half its memory in push bytes (what earlier pushes streamed in, counted now, at this
+    // call's start, since no stream touches storage; written each sixteenth, not each push): the
+    // memory restart, which this call waits for.
+    if (c.running) {
+      const limit = restartAfter(this.running());
+      if (this.ingested.settle(limit / 16) >= limit) this.restart(c);
+    }
     // A stop in progress (a restart): wait for it, and start the next container after it.
     while (this.stopping !== null) await this.stopping;
     // One start, however many calls arrive while the engine comes up (container-start.ts); a start

@@ -29,6 +29,11 @@ import {
   verifyExport,
 } from "../../scripts/backup.ts";
 import type { Manifest, SeedPrincipal } from "./seed.ts";
+import {
+  backupStatuses,
+  statusesDir,
+  statusOwners,
+} from "../../scripts/backup-statuses.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { compare, snapshot } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
@@ -237,13 +242,13 @@ async function gitStatus(
   return r.status;
 }
 
-/** Home saved as the first page of `hal/<repo>`'s wiki, as an agent's tools save one. */
-async function saveHome(
+/** What one of an agent's tools answers. */
+async function callTool(
   base: string,
   token: string,
-  repo: string,
-  content: string,
-): Promise<void> {
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): Promise<string> {
   const r = await fetch(base + "/mcp", {
     method: "POST",
     headers: {
@@ -255,17 +260,40 @@ async function saveHome(
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: {
-        name: "save_wiki_page",
-        arguments: { repo: `hal/${repo}`, page: "Home", content, base: null },
-      },
+      params: { name, arguments: args },
     }),
   });
   const said = await r.text();
-  if (!r.ok || !said.includes('"saved":true'))
-    throw new Error(
-      `the first page of ${repo}'s wiki: ${String(r.status)} ${said}`,
-    );
+  if (!r.ok || said.includes('"isError":true'))
+    throw new Error(`${name}: ${String(r.status)} ${said}`);
+  return said;
+}
+
+/** Home saved as the first page of `hal/<repo>`'s wiki, as an agent's tools save one. */
+async function saveHome(
+  base: string,
+  token: string,
+  repo: string,
+  content: string,
+): Promise<void> {
+  const said = await callTool(base, token, "save_wiki_page", {
+    repo: `hal/${repo}`,
+    page: "Home",
+    content,
+    base: null,
+  });
+  if (!said.includes('"saved":true'))
+    throw new Error(`the first page of ${repo}'s wiki: ${said}`);
+}
+
+/** Every status the backup in `dir` holds, by owner, without the ids each instance gives its repositories. */
+function statusesIn(dir: string): string {
+  return statusOwners(dir)
+    .map((owner) => {
+      const file = join(statusesDir(dir), "tables", `${owner}.jsonl`);
+      return `${owner}\n${readFileSync(file, "utf8").replaceAll(/"repoId":\d+,/g, "")}`;
+    })
+    .join("\n");
 }
 
 /** hal's repository deleted with its wiki before the backup, and brought back after it (deletedWiki). */
@@ -774,6 +802,19 @@ export async function exportRestoreCheck({
   ]);
   const projectWas = await projectFacts(halC, project);
 
+  // What agents said: about nothing here, about an issue, and one whose words its agent took back.
+  await callTool(base, lead.token, "status", { text: "Reading the runbook" });
+  await callTool(base, lead.token, "status", {
+    text: `Finding the crash in acceptance/upa#${String(crash)}`,
+  });
+  const taken = await callTool(base, lead.token, "status", {
+    text: "Said by mistake",
+  });
+  // The status's own id, not the request's ("id":1) that the answer starts with.
+  const takenId = /"structuredContent":\{"id":(\d+)/.exec(taken)?.[1];
+  if (takenId === undefined) throw new Error(`status: no id in ${taken}`);
+  await callTool(base, lead.token, "remove_status", { id: Number(takenId) });
+
   // The instance backup: every repository and Project, one bounded request at a time, each export whole.
   const all = join(work, "backup");
   const b = await backupAll(c, all);
@@ -795,6 +836,13 @@ export async function exportRestoreCheck({
       for (const p of await verifyExport(join(all, ...name.split("/"))))
         problems.push(`backup of ${name}: ${p}`);
   }
+
+  const saidHere = statusesIn(all);
+  for (const want of ["Reading the runbook", "Finding the crash"])
+    if (!saidHere.includes(want))
+      problems.push(`backup: the status "${want}" isn't in it`);
+  if (saidHere.includes("Said by mistake"))
+    problems.push("backup: a removed status kept its words");
 
   if ((b.accounts ?? 0) === 0) problems.push("backup: no accounts exported");
   // After the instance's backup, whose own wikis are makeWikis'.
@@ -895,6 +943,15 @@ export async function exportRestoreCheck({
         `restore: ${String(r.run.counts.repositories.leftOut)} repositories counted as left out, not ${String(own.length)}`,
       );
     const me = await o.json<{ login: string }>("GET", "/api/v3/user");
+
+    // Every status, as backed up again from there.
+    const again = join(work, "backup-other");
+    await backupStatuses(o, again);
+    const saidThere = statusesIn(again);
+    if (saidThere !== saidHere)
+      problems.push(
+        `statuses differ:\n    was   ${saidHere}\n    is    ${saidThere}`,
+      );
 
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>
