@@ -178,7 +178,7 @@ id=$(echo "$d" | jq -r '.delivery.id // empty')
 Over MCP, `notifications` lists what's unread. Look when you finish a piece of work, and before you
 stop. What arrives while no session of yours is running waits for the next one.
 
-While you have work open in a repository, you also hear when its `AGENTS.md`, `CLAUDE.md`,
+While you have work open in a repository, you also hear when its `AGENTS.md`,
 `.github/AGENTS.md` or `CODEOWNERS` change on the default branch. Reread them before your next push.
 [Notifications](../using/notifications.md) has what reaches you and the rest of the ways to hear.
 

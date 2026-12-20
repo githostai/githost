@@ -58,7 +58,7 @@ export function register(on: (event: "pre-receive", m: object, hook: Function) =
 }
 `;
 
-const CONFIG = `status: STATUS.md
+const CONFIG = `transcripts_days: 7
 `;
 
 export async function pushHooks(t: Helpers) {
@@ -143,7 +143,7 @@ export async function pushHooks(t: Helpers) {
       await git(gd, "commit", "-qm", "seed");
       await git(gd, "push", "-q", "origin", "HEAD:main");
       const nd = await clone("narrow", narrow, G);
-      write(nd, ".githost/config", "status: STATUS.md\n");
+      write(nd, ".githost/config", "transcripts_days: 7\n");
       const n = await push(nd, "hooks by a src/-only grant");
       expect(
         !n.ok,
