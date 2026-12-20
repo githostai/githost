@@ -1236,7 +1236,10 @@ export async function projectWrite(
 }
 
 /** Check the next owners whose items this page hasn't shown (POST /owners/check), saying what's left. */
-async function checkOwners(s: Services, projectId: number): Promise<Outcome> {
+export async function checkOwners(
+  s: Services,
+  projectId: number,
+): Promise<Outcome> {
   const { left } = await onProject(s, "project owners check", (a) =>
     ProjectsClient.checkOwners(a, projectId),
   );

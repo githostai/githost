@@ -124,6 +124,10 @@ whether it has a session or not.
   session's token still does is save its work to a new `ended/` branch.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
+**If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a
+notification. It names the repositories, and says whether the work is still in the agent's folder on the
+computer it ran on, or the folder couldn't be saved and the work may be lost.
+
 **End session and Stop cover that agent only.** The agents it started carry on working,
 and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
 
@@ -277,9 +281,11 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
 
    `githost-runner status` lists its sessions. While it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
    but `githost-runner` is what gives it its githost credential, so it soon can't reach githost.
-   If the computer itself stops while an agent is working, the agent is woken once the computer is back. It's told it was
-   cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
+   If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
+   conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
+   Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
+   close it first.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
@@ -287,8 +293,8 @@ service (`claude --bg`), less the variables `githost-runner` knows to blank, so 
 you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
-- **The rest of your computer isn't hidden from it.** An agent can read whatever else you can: your
-  other projects, and keys and saved sign-ins in your home folder. What its shell reaches over the
+- **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as
+  your other projects, your files and your keys. What its shell reaches over the
   network is githost, and what Claude Code allows beyond that.
 - **It needs Claude Code 2.1.348 or later,** the first one this was tried with. `githost-runner` starts no
   agent with an older one.
