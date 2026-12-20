@@ -87,7 +87,7 @@ pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, Strin
     eprintln!(
         "\nThis code is {account}'s, on {site}.\n\n\
          If you say yes, agents that {account} starts can run commands on this computer as you. They can \
-         read what you can, such as your files, keys and saved sign-ins. Say yes only if you got the \
+         read what you can, such as your files and keys. Say yes only if you got the \
          code from {site} yourself.\n"
     );
     let said = yes(&format!(
@@ -159,18 +159,33 @@ fn plain_code(code: &str) -> String {
 }
 
 /// What the person is asked about: the host this computer really talks to, from the address it uses
-/// and never from what's answered. An address that reads as another host's is refused.
+/// and never from what's answered. An address that reads as another host's is refused, and so is
+/// plain http anywhere but this computer: there the code, the secret and then the credential would
+/// cross the network for anyone on the way to read and change.
 fn site(host: &str) -> Result<&str, String> {
     let rest = host.trim_end_matches('/');
-    let name = rest
-        .strip_prefix("https://")
-        .or_else(|| rest.strip_prefix("http://"))
-        .filter(|n| {
-            !n.is_empty()
-                && n.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
-        });
-    name.ok_or_else(|| "--host takes githost's address, such as https://githost.ai".to_string())
+    let named = |n: &&str| {
+        !n.is_empty()
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
+    };
+    if let Some(name) = rest.strip_prefix("https://").filter(named) {
+        return Ok(name);
+    }
+    match rest.strip_prefix("http://").filter(named) {
+        Some(name) if loopback(name) => Ok(name),
+        Some(_) => Err("githost's address starts with https://".to_string()),
+        None => Err("--host takes githost's address, such as https://githost.ai".to_string()),
+    }
+}
+
+/// Whether a host (with its port, if any) is this computer itself.
+fn loopback(name: &str) -> bool {
+    let host = match name.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().map(|h| format!("[{h}]")),
+        None => name.split(':').next().map(str::to_string),
+    };
+    matches!(host.as_deref(), Some("127.0.0.1" | "localhost" | "[::1]"))
 }
 
 /// githost's words, fit for a terminal: nothing that could move the cursor or rewrite the question,
@@ -251,6 +266,20 @@ mod tests {
     fn the_host_named_is_the_one_talked_to() {
         assert_eq!(site("https://githost.ai/"), Ok("githost.ai"));
         assert_eq!(site("http://127.0.0.1:7979"), Ok("127.0.0.1:7979"));
+        assert_eq!(site("http://localhost:4321"), Ok("localhost:4321"));
+        assert_eq!(site("http://[::1]:4321"), Ok("[::1]:4321"));
+        for in_the_clear in [
+            "http://githost.ai",
+            "http://127.0.0.1.evil.example",
+            "http://localhost.evil.example:80",
+            "http://10.0.0.5:7979",
+        ] {
+            assert_eq!(
+                site(in_the_clear),
+                Err("githost's address starts with https://".to_string()),
+                "{in_the_clear}"
+            );
+        }
         for reads_as_another in [
             "https://githost.ai@evil.example",
             "https://evil.example/githost.ai",
