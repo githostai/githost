@@ -86,7 +86,7 @@ export interface BurnupPage {
   /** The date fields' days: a custom range's as asked for (empty: everything on that side), else the days drawn. */
   readonly from: string;
   readonly to: string;
-  /** Whether the chart drawn differs from the one saved, or from the Project's own Burn up. */
+  /** Whether the chart drawn differs from the saved one it is (never the Project's own Burn up). */
   readonly changed: boolean;
 }
 
@@ -155,22 +155,10 @@ function overTime(read: Burnup, base: string): BurnupPage {
     here: `${base}/insights`,
     from: day(c.from, read.from),
     to: day(c.to, read.to),
-    changed: !sameChart(
-      c,
-      read.charts.find((s) => s.number === c.number) ?? BURN_UP,
-    ),
+    // The Project's own Burn up is looked at over any range without being saved: New chart saves one.
+    changed: read.charts.some((s) => s.number === c.number && !sameChart(c, s)),
   };
 }
-
-/** The Project's own Burn up, which nothing saves: what a change to it is a change from. */
-const BURN_UP: ChartDrawn = {
-  kind: "time",
-  range: "2w",
-  from: null,
-  to: null,
-  sumField: null,
-  filter: null,
-};
 
 /** Whether two charts draw the same thing; a custom range's days are compared, as its fields hold them. */
 function sameChart(a: ChartDrawn, b: ChartDrawn): boolean {
