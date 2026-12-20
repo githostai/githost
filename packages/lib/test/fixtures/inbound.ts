@@ -177,6 +177,18 @@ const INBOUND_FIXTURES: readonly InboundFixture[] = [
     accepted: true,
   },
   {
+    name: "a stopping move that says who asked its runner to stop (githost#245)",
+    queue: Inbound.SESSION_MOVED_QUEUE,
+    message: { ...moved, state: "stopping", by: ACCOUNTS.person },
+    accepted: true,
+  },
+  {
+    name: "a move whose asker isn't an account id",
+    queue: Inbound.SESSION_MOVED_QUEUE,
+    message: { ...moved, state: "stopping", by: "mona" },
+    accepted: false,
+  },
+  {
     name: "a move without its seq is refused: order can't be kept without it",
     queue: Inbound.SESSION_MOVED_QUEUE,
     message: { ...moved, seq: 0 },

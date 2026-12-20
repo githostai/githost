@@ -41,6 +41,10 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
     kind: "must-not-be-lost",
     why: "Queued once, at the owner's wake after agents/0013 and 0014: nothing else has an agent at rest tell its home its run and spend, or that it retired long ago. One call per agent, RETELL_PAGE a message; AgentsRetell keeps the cursor, and the receiver queues its own successor. An agent that can't answer now gets a message of its own, which throws until it does; asking again is harmless.",
     cost: AgentsRetellOps.RETELL_PAGE,
+    // A page of RETELL_PAGE (8): measured at 14 read and 3 written where each refused, being gone
+    // (agents-making-agents.test.ts). One that can't answer now gets a message of its own, 2 rows with
+    // the queue's index, so a page where none answers writes about 19.
+    rows: { read: 40, written: 24 },
   },
   "agents/member-left": {
     kind: "must-not-be-lost",

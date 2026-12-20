@@ -25,6 +25,8 @@ interface CredentialEndingNoticeMessage {
   readonly type: "credential/ending-notice";
   readonly endsAt: number;
   readonly warning: Credential.EndingWarning;
+  /** A later page of the same notice: its agents are marked told, and nobody is told again. */
+  readonly quiet?: true | undefined;
 }
 
 /** A person's press to carry agents on: the next of them (ending-ops.ts carryStep). */
@@ -54,16 +56,27 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the press that marked the agents (EndingAgent's until), which nothing else carries on. The receiver never throws, and queues its own successor while any is marked.",
     cost: EndingOps.CARRY_COST,
+    // A page of CARRY_PAGE (8): measured at 18 read and 10 written where each refused
+    // (token-rows.test.ts), a row marked each and the next page queued. One carried on deletes its row
+    // with its two index entries instead, so a page of those writes about 3 each.
+    rows: { read: 40, written: 32 },
   },
   "credential/ending": {
     kind: "must-not-be-lost",
     why: "Nothing else tells a person that an agent's tokens are about to run out. TokenEndingWake keeps its time and generation; the receiver never throws, and queues its own successor until the tokens end.",
     cost: EndingOps.WAKE_COST,
+    // Measured at 13 read and 4 written with one live token beside 60 ended (token-rows.test.ts). When
+    // its tokens were last used reads one row more for each live token past the first, so an agent
+    // near the tokens cap (500, or as raised, 5,000) would go over: a few is what agents hold.
+    rows: { read: 40, written: 8 },
   },
   "credential/ending-notice": {
     kind: "must-not-be-lost",
-    why: "Queued with the first of a group's EndingAgent rows, which the later ones count on: without it, none of the group is told of. Local writes only; its delivery is notice/page's.",
+    why: "Queued with the first of a group's EndingAgent rows, which the later ones count on: without it, none of the group is told of. Local writes only; its delivery is notice/page's. TELL_PAGE (200) agents a message, and it queues the next while a page comes back full.",
     cost: 0,
+    // A full page, measured at 1,208 read and 407 written (token-rows.test.ts): about 6 read and 2
+    // written for each agent marked told, by the ending index, then the notice and the next page queued.
+    rows: { read: 1_450, written: 490 },
   },
 };
 
@@ -84,7 +97,13 @@ async function receiveCredentialMessage(
       await EndingOps.wake(context, message.generation, now);
       return;
     case "credential/ending-notice":
-      EndingOps.tell(context, message.endsAt, message.warning, now);
+      EndingOps.tell(
+        context,
+        message.endsAt,
+        message.warning,
+        now,
+        message.quiet === true,
+      );
       return;
     default:
       return Queue.unknownMessage(message);

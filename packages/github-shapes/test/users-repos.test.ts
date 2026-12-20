@@ -12,6 +12,7 @@ const facts: RepoFacts = {
   name: "cat",
   visibility: "private",
   description: null,
+  topics: [],
   homepage: null,
   defaultBranch: "refs/heads/main",
   parentId: null,

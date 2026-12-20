@@ -1446,6 +1446,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   visibility: "public",
   createdAt: 0,
   description: null,
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: 0,
