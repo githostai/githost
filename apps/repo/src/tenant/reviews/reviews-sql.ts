@@ -498,19 +498,17 @@ function reviewsWhere(q: ReviewFilters): {
   const where: string[] = [];
   const args: (number | string)[] = [];
   if (q.match !== null) {
+    // Asked of each entry the page reads: a search with more words found than namedKeys reads walks
+    // its order (#489), so the index is looked into a row at a time, never read whole.
     where.push(
-      "v.rowid IN (SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH ?)",
+      "EXISTS (SELECT 1 FROM reviews_fts WHERE reviews_fts MATCH ? AND rowid = v.rowid)",
     );
     args.push(q.match);
   }
   if (q.state === "open") where.push("v.state = 'open'");
   if (q.state === "closed") where.push("v.state IN ('closed', 'merged')");
   if (q.repoId !== null) {
-    // An author's open pull requests are few, and reviews_author_open finds them: the + keeps SQLite
-    // from walking all of the repository's instead (reviews_repo_updated).
-    const author = q.authorId ?? q.narrow.authorId;
-    const few = author !== undefined && q.kind === "pull" && q.state === "open";
-    where.push(few ? "+v.repo_id = ?" : "v.repo_id = ?");
+    where.push("v.repo_id = ?");
     args.push(q.repoId);
   }
   if (q.kind === "issue") where.push("v.kind = 'issue'");
@@ -809,27 +807,137 @@ function pastKeyset(
 const WALK = 500;
 
 /**
- * How far a page's statement walks its order: WALK; -1 where it walks unbounded (words, which a walk
- * that stopped would miss); null where a filter has an index of its own that finds its few entries
- * (a type across repositories, a parent) or one person's list is read from their own rows.
+ * How far a page's statement walks its order: WALK, but for one person's waiting list, read from their
+ * own rows. A search whose own index names few entries is read from those instead (namedKeys).
  */
 function walkOf(q: ReviewPage): number | null {
-  if (q.order === "waiting" && personOf(q) !== null) return null;
-  if (q.narrow.parent !== undefined || q.narrow.hasParent === true) return null;
-  // An author's open pull requests are few, and reviews_author_open finds them.
-  if (
-    (q.authorId ?? q.narrow.authorId) !== undefined &&
-    q.kind === "pull" &&
-    q.state === "open"
-  )
-    return null;
-  if (q.match === null && (q.repoId !== null || q.narrow.type === undefined))
-    return WALK;
-  return ORDERS[q.order].column === "updated_at" &&
-    q.kind === null &&
-    q.repoId !== null
-    ? -1
-    : null;
+  return q.order === "waiting" && personOf(q) !== null ? null : WALK;
+}
+
+/** The most entries a search's own index may name for a page to be read from them alone (#489). */
+const FEW = 1000;
+
+/**
+ * The entries a search's own index names, where it has one its order's walk can't use: its words
+ * (reviews_fts), a parent's or a repository's sub-issues, an author's open pull requests, or a type
+ * across repositories (reviews_type). Undefined where it has none.
+ */
+function namedBy(
+  q: ReviewFilters,
+):
+  | { readonly select: string; readonly args: readonly (number | string)[] }
+  | undefined {
+  const n = q.narrow;
+  if (q.match !== null)
+    return {
+      select: "SELECT rowid AS id FROM reviews_fts WHERE reviews_fts MATCH ?",
+      args: [q.match],
+    };
+  // A parent's sub-issues, or a repository's sub-issues (reviews_parent).
+  if (q.repoId !== null && n.parent !== undefined)
+    return {
+      select:
+        "SELECT rowid AS id FROM reviews WHERE repo_id = ? AND parent = ?",
+      args: [q.repoId, n.parent],
+    };
+  if (q.repoId !== null && n.hasParent === true)
+    return {
+      select:
+        "SELECT rowid AS id FROM reviews WHERE repo_id = ? AND parent IS NOT NULL",
+      args: [q.repoId],
+    };
+  // An author's open pull requests (reviews_author_open).
+  const author = q.authorId ?? n.authorId;
+  if (author !== undefined && q.kind === "pull" && q.state === "open")
+    return {
+      select:
+        "SELECT rowid AS id FROM reviews WHERE author_id = ? AND kind = 'pull' AND state = 'open'",
+      args: [author],
+    };
+  if (q.repoId === null && n.type !== undefined)
+    return {
+      select:
+        "SELECT rowid AS id FROM reviews WHERE type_id IN (SELECT type_id FROM issue_types WHERE name = ? COLLATE NOCASE)",
+      args: [n.type],
+    };
+  return undefined;
+}
+
+/** An order's comparison of two entries' places in it. */
+const ORDERED: Readonly<
+  Record<
+    Exclude<ReviewOrder, "waiting">,
+    (a: ReviewUpdated, b: ReviewUpdated) => number
+  >
+> = {
+  updated: (a, b) => newestFirst(a, b),
+  "updated-asc": (a, b) => newestFirst(b, a),
+  "created-desc": (a, b) => b.number - a.number,
+  "created-asc": (a, b) => a.number - b.number,
+};
+
+/**
+ * A search whose own index (namedBy) names at most FEW entries: those that match its filters on
+ * repositories the reader sees, in the page's order past `after`, read from them alone and sorted
+ * here, as personUpdated sorts (a sort in SQL is billed as its rows read again). Undefined when the
+ * index names more, so the page walks its order instead, or the search has no such index.
+ */
+function namedKeys(
+  sql: SqlStorage,
+  q: ReviewFilters & {
+    readonly order: ReviewOrder;
+    readonly after: ReviewKeyset | null;
+    readonly rank: ReachSql.RankSql;
+    readonly granted: readonly number[] | null;
+  },
+): ReviewUpdated[] | undefined {
+  const { order } = q;
+  if (order === "waiting") return undefined;
+  const named = namedBy(q);
+  if (named === undefined) return undefined;
+  const { where, args } = reviewsWhere({ ...q, match: null });
+  if (q.repoId === null) {
+    where.push(
+      "COALESCE((SELECT " +
+        q.rank.sql +
+        " FROM repos AS r WHERE r.repo_id = v.repo_id), 0) > 0",
+    );
+    args.push(...q.rank.args);
+    if (q.granted !== null) {
+      where.push("v.repo_id IN (SELECT value FROM json_each(?))");
+      args.push(JSON.stringify(q.granted));
+    }
+  }
+  // Each entry the index names, at most FEW + 1, and whether it matches: more than FEW is too many.
+  const rows = sql
+    .exec<ReviewUpdated & { readonly keep: number }>(
+      "SELECT v.repo_id AS repoId, v.number, v.updated_at AS updatedAt, " +
+        (where.length === 0
+          ? "1"
+          : "CASE WHEN " + where.join(" AND ") + " THEN 1 ELSE 0 END") +
+        " AS keep " +
+        `FROM (${named.select} LIMIT ?) AS f CROSS JOIN reviews AS v ON v.rowid = f.id`,
+      ...args,
+      ...named.args,
+      FEW + 1,
+    )
+    .toArray();
+  if (rows.length > FEW) return undefined;
+  const before = ORDERED[order];
+  const after = q.after;
+  const from: ReviewUpdated | null =
+    after === null
+      ? null
+      : {
+          repoId: after.repoId,
+          number: after.number,
+          updatedAt: ORDERS[order].column === "updated_at" ? after.key : 0,
+        };
+  return rows
+    .filter((r) => r.keep === 1)
+    .map(({ repoId, number, updatedAt }) => ({ repoId, number, updatedAt }))
+    .filter((k) => from === null || before(from, k) < 0)
+    .sort(before);
 }
 
 /**
@@ -1109,7 +1217,7 @@ function reviewsCount(
   }
   // The walk's first cap + 1 rows, read where they are, and those of them that match: more walked than
   // cap is a walk cut short, so the count says "at least".
-  const walk = walkSelect(page, "*");
+  const walk = walkSelect(page, "v.rowid AS rowid, v.*");
   const row = sql
     .exec<{ readonly walked: number; readonly n: number }>(
       "SELECT COUNT(*) AS walked, COUNT(CASE WHEN " +
@@ -1261,6 +1369,7 @@ export {
   pruneClosed,
   pullsOnly,
   reviewsCount,
+  namedKeys,
   walkEnd,
   walkOf,
   WALK,

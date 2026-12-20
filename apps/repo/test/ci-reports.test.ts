@@ -15,8 +15,12 @@ import * as CiSql from "../src/ci/ci-sql.ts";
 import { allows } from "../src/repo/can.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import {
+  A,
+  ZERO,
   drive,
   eventTypes,
+  jobsNow,
+  pushed,
   registered,
   reportSeal,
   runNow,
@@ -26,6 +30,8 @@ import {
   world,
 } from "./fixtures/ci-world.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { workflow } from "./fixtures/planner-fake.ts";
+import { rowsOf } from "./rows-of.ts";
 
 describe("a job's reports", () => {
   it("rolls a run up from its jobs: worst first, skipped when all were, else in progress once any left the queue", () => {
@@ -580,5 +586,39 @@ describe("a job's reports", () => {
     expect(await annotated(r.test)).toEqual([
       { title: "The runner stopped answering" },
     ]);
+  });
+
+  it("reads its run's jobs only when the run's state can move: a step or a start in a going run reads the same at 8 jobs and 64", async () => {
+    const at = async (n: number) => {
+      const w = await world();
+      w.places = n;
+      w.files = [
+        workflow({
+          jobs: Object.fromEntries(
+            Array.from({ length: n }, (_, i) => ["j" + String(i), {}]),
+          ),
+        }),
+      ];
+      await pushed(w, "refs/heads/main", ZERO, A);
+      await drive(w);
+      const jobs = await jobsNow(w);
+      const [one, two] = [jobs["j0"]?.id, jobs["j1"]?.id];
+      if (one === undefined || two === undefined) throw new Error("jobs");
+      const steps = [{ number: 1, name: "Set up job", status: "in_progress" }];
+      // The first start moves the run out of the queue: its jobs are read.
+      await says(w, one, { status: "in_progress", steps });
+      const next = [
+        { ...steps[0], status: "completed", conclusion: "success" },
+      ];
+      const step = await rowsOf(w.stub, () =>
+        says(w, one, { status: "in_progress", steps: next }),
+      );
+      const start = await rowsOf(w.stub, () =>
+        says(w, two, { status: "in_progress", steps }),
+      );
+      return { step: step.read, start: start.read };
+    };
+    const [small, large] = [await at(8), await at(64)];
+    expect(large).toEqual(small);
   });
 });

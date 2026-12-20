@@ -822,6 +822,8 @@ function commitStates(
             .one().n;
     const pending = byRank.get(1) ?? 0;
     const total = failing + pending + (byRank.get(2) ?? 0);
+    // Each check run and status counted is an item: one commit's at most, MAX_COMBINED commits.
+    countItems(total);
     const state: Ci.StatusState | null =
       total === 0
         ? null
@@ -1563,6 +1565,8 @@ type SuiteRow = {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly checks: number;
+  /** Every check run of the suite read to find those that count, reruns' older ones included. */
+  readonly walked: number;
   readonly open: number;
   readonly running: number;
   readonly conclusions: string | null;
@@ -1609,11 +1613,13 @@ function fromSuiteRow(repoId: number, r: SuiteRow): Ci.SuiteVal {
 const SUITE_SELECT =
   "SELECT s.suite_id AS suiteId, s.head_oid AS headOid, s.head_branch AS headBranch, " +
   "s.creator_id AS creatorId, s.creator_owner_id AS creatorOwnerId, s.run_id AS runId, " +
-  "s.created_at AS createdAt, s.updated_at AS updatedAt, COUNT(c.check_id) AS checks, " +
-  "COALESCE(SUM(c.status != 'completed'), 0) AS open, COALESCE(SUM(c.status = 'in_progress'), 0) AS running, " +
-  "group_concat(DISTINCT c.conclusion) AS conclusions " +
-  "FROM ci_suites s LEFT JOIN (ci_checks c JOIN ci_check_latest l ON l.check_id = c.check_id) " +
-  "ON c.suite_id = s.suite_id ";
+  "s.created_at AS createdAt, s.updated_at AS updatedAt, COUNT(l.check_id) AS checks, " +
+  "COUNT(c.check_id) AS walked, " +
+  "COALESCE(SUM(l.check_id IS NOT NULL AND c.status != 'completed'), 0) AS open, " +
+  "COALESCE(SUM(l.check_id IS NOT NULL AND c.status = 'in_progress'), 0) AS running, " +
+  "group_concat(DISTINCT CASE WHEN l.check_id IS NOT NULL THEN c.conclusion END) AS conclusions " +
+  "FROM ci_suites s LEFT JOIN ci_checks c ON c.suite_id = s.suite_id " +
+  "LEFT JOIN ci_check_latest l ON l.head_oid = c.head_oid AND l.name = c.name AND l.check_id = c.check_id ";
 
 /** Suite `suiteId`, with its status, conclusion and check count from its checks; undefined if none. */
 function selectSuite(
@@ -1633,21 +1639,25 @@ function selectSuite(
 /** Most suites one commit's read answers (GitHub's page). */
 const MAX_COMMIT_SUITES = 100;
 
-/** The suites at commit `oid`, oldest first, at most MAX_COMMIT_SUITES (ci_suites_head's range). */
+/**
+ * The suites at commit `oid`, oldest first, at most MAX_COMMIT_SUITES (ci_suites_head's range), each
+ * with what its check runs add up to: an item for each of them, one commit's at most.
+ */
 function selectCommitSuites(
   sql: SqlStorage,
   repoId: number,
   oid: Repo.Oid,
 ): Ci.SuiteVal[] {
-  return sql
+  const rows = sql
     .exec<SuiteRow>(
       SUITE_SELECT +
         "WHERE s.head_oid = ? GROUP BY s.suite_id ORDER BY s.suite_id LIMIT ?",
       oid,
       MAX_COMMIT_SUITES,
     )
-    .toArray()
-    .map((r) => fromSuiteRow(repoId, r));
+    .toArray();
+  countItems(rows.reduce((n, r) => n + r.walked, 0));
+  return rows.map((r) => fromSuiteRow(repoId, r));
 }
 
 /** Most check runs one page of a suite's answers (GitHub's page). */

@@ -122,6 +122,7 @@ export async function agentsSaid(
     reads,
     unread,
   }: Pick<Awaited<ReturnType<typeof readsOf>>, "reads" | "unread">,
+  viewer: string | null,
 ): Promise<AgentsSaid> {
   const pages = await Promise.all(
     reads.map(async ({ tenantId, creatorId, entitled }) => {
@@ -135,7 +136,10 @@ export async function agentsSaid(
       };
     }),
   );
-  const led = ledOf(pages.flatMap((p) => p.page?.led ?? []));
+  const led = ledOf(
+    pages.flatMap((p) => p.page?.led ?? []),
+    viewer,
+  );
   // Those who spoke last, then whoever of the led ones spoke before them.
   const byId = new Map<number, AgentSaid>();
   for (const a of [

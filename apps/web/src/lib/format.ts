@@ -966,3 +966,10 @@ export const projectHref = (p: {
   readonly number: number;
 }): string =>
   `/${p.ownerType === "Organization" ? "orgs" : "users"}/${encodeURIComponent(p.ownerLogin)}/projects/${p.number}`;
+
+/** Who did something, as its reader reads it: "you" where it was them, else their login. */
+export function whoDid(login: string, viewer: string | null): string {
+  return viewer !== null && login.toLowerCase() === viewer.toLowerCase()
+    ? "you"
+    : login;
+}

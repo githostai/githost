@@ -1,13 +1,13 @@
 # Russh
 
-[![Crate](https://img.shields.io/crates/v/russh.svg)](https://crates.io/crates/russh) 
+[![Crate](https://img.shields.io/crates/v/russh.svg)](https://crates.io/crates/russh)
 [![Docs](https://docs.rs/russh/badge.svg)](https://docs.rs/russh)
 
 A low-level, `async` SSH 2.0 client and server library for Rust / Tokio.
 
-Russh gives you direct access to the SSH protocol: channels, authentication, key exchange, port and socket forwarding.  It is written in safe Rust, uses async traits, and supports a broad range of algorithms for wide scale interoperability with real-world servers and clients.
+Russh gives you direct access to the SSH protocol: channels, authentication, key exchange, port and socket forwarding. It is written in safe Rust, uses async traits, and supports a broad range of algorithms for wide scale interoperability with real-world servers and clients.
 
-- **Async-native** - integrates directly with Tokio,  `AsyncRead`/`AsyncWrite` channels
+- **Async-native** - integrates directly with Tokio, `AsyncRead`/`AsyncWrite` channels
 - **Broad interoperability** - safe algorithms by default, with opt-in support for legacy ones
 - **Safety-focused** - panics, `unwrap`/`expect` and unchecked indexing are denied by default
 
@@ -49,7 +49,7 @@ Russh aims for broad interoperability, so it supports both algorithms currently 
 
 ### Key exchange
 
-* Tagged with the corresponding crate feature 
+- Tagged with the corresponding crate feature
 
 **Recommended**
 
@@ -86,7 +86,7 @@ Russh aims for broad interoperability, so it supports both algorithms currently 
 
 ### MACs
 
-* Only compiled with `cipher-aes-ctr` or `cipher-aes-cbc` (other ciphers do not need a MAC)
+- Only compiled with `cipher-aes-ctr` or `cipher-aes-cbc` (other ciphers do not need a MAC)
 
 **Recommended**
 
@@ -143,7 +143,7 @@ Russh aims for broad interoperability, so it supports both algorithms currently 
 
 ## Safety
 
-Russh is built to withstand malicious/misbehaving peers. 
+Russh is built to withstand malicious/misbehaving peers.
 
 - `deny(clippy::unwrap_used)`
 - `deny(clippy::expect_used)`
@@ -202,7 +202,7 @@ Exceptions are reviewed and justified manually.
 
 ## History
 
-Russh began as a fork of [Thrussh](https://nest.pijul.com/pijul/thrussh) by Pierre-Étienne Meunier, originally extended to provide the SSH backend for [Warpgate](https://github.com/warp-tech/warpgate). 
+Russh began as a fork of [Thrussh](https://nest.pijul.com/pijul/thrussh) by Pierre-Étienne Meunier, originally extended to provide the SSH backend for [Warpgate](https://github.com/warp-tech/warpgate).
 
 It has since been substantially reworked, and is maintained independently. Russh prioritises safety-by-default and broad algorithm interoperability.
 Thanks to Pierre-Étienne and the Thrussh contributors for the original foundation.

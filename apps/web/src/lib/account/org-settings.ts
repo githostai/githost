@@ -476,6 +476,25 @@ export async function grantTeamRepo(
   );
 }
 
+/** Takes the org's repository `repo` (its name) from the team `slug`: what the team gave its people there goes. */
+export async function removeTeamRepo(
+  s: Services,
+  org: OrgRef,
+  slug: string,
+  repo: string,
+): Promise<void> {
+  s.budget.spend("directory repo by name");
+  const [team, found] = await Promise.all([
+    teamOf(s, org, slug),
+    s.directory().then((d) => repoByName(d, org.login, repo)),
+  ]);
+  if (found === undefined || found.ownerId !== org.id)
+    throw refused(`${org.login} has no repository ${repo}`);
+  await onTenant(s, "tenant delete team grant", (t) =>
+    Tenant.deleteTeamGrant(t, { tenantId: org.id }, team, found.id),
+  );
+}
+
 /** A repository a team is given, and its role there in GitHub's words ("Write"). */
 export interface TeamRepoRow {
   readonly name: string;
