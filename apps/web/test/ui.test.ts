@@ -4445,15 +4445,19 @@ void describe("server rendering", () => {
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ");
+    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\? Unverified/);
     assert.match(
       joining,
-      /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook Unverified wants to run your agents/,
+      /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook wants to run your agents/,
     );
     assert.match(joining, /Lisbon, PT, 192\.0\.2\.1/);
-    assert.match(joining, /apple river stone/);
     assert.match(
       joining,
-      /Your agents will run on it while it's on, with the Claude Code signed in there\./,
+      /githost-runner on Sam(?:'|&#39;)s MacBook shows these words: apple river stone/,
+    );
+    assert.match(
+      joining,
+      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, with the Claude Code signed in there\. When it stops, they stop\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4472,10 +4476,13 @@ void describe("server rendering", () => {
     });
     assert.equal(added.status, 200);
     const addedHtml = await added.text();
-    assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook<\/strong> is added/);
-    assert.match(addedHtml, /href="\/agents"[^>]*>Start an agent on it</);
+    assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook is added</);
+    assert.match(
+      addedHtml,
+      /href="\/agents"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+    );
     const refused = await post(joinPath, { action: "refuse" });
-    assert.match(await refused.text(), /Not added\. The code is used up/);
+    assert.match(await refused.text(), /wasn(?:'|&#39;)t added/);
     // A new capacity is the queue's too, so lowering it bites.
     const sized = await post("/settings/runners/r1", {
       action: "capacity",

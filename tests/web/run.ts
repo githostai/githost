@@ -12320,7 +12320,7 @@ jobs:
       });
       expect(
         added.html.includes("is added") &&
-          added.html.includes("You and one other can start agents on it"),
+          added.html.includes("You and one other"),
         `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });

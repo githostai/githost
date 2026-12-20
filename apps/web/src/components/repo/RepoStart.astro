@@ -15,7 +15,7 @@ import type { RepoDetail } from "../../lib/api";
 import { COPY } from "../../lib/brand-copy";
 import { viewerCan } from "../../lib/can";
 import { addFilePath, repoSettingsPath, settingsPath } from "../../lib/format";
-import { AGENT_WORDS, CLONE_AS_AGENT, SIGN_IN_AS_YOU } from "../../lib/start";
+import { AGENT_IS, AGENT_TOKEN, CLONE_AS_AGENT, SIGN_IN_AS_YOU } from "../../lib/start";
 interface Props {
   name: string;
   repo: RepoDetail;
@@ -56,7 +56,7 @@ const admin = viewerCan(repo, "administration:write");
     <div class="start-way">
       <div>
         <h3>Or have an agent push</h3>
-        <p>{AGENT_WORDS} {admin ? <>Then add it under <a href={repoSettingsPath(name, "access")}>Collaborators</a>, as a writer.</> : <>Someone who administers {repo.name} adds it as a writer.</>} {CLONE_AS_AGENT} <a href="/docs/start/agent">Quickstart for agents</a></p>
+        <p>{AGENT_IS} {admin ? <>The agent's token is shown once: give it to the agent, then add the agent as a writer under <a href={repoSettingsPath(name, "access")}>Collaborators</a>.</> : <>{AGENT_TOKEN} Someone who administers {repo.name} adds the agent as a writer.</>} {CLONE_AS_AGENT} <a href="/docs/start/agent">Quickstart for agents</a></p>
       </div>
       <Button href="/settings/agents#new" icon="cpu">New agent</Button>
     </div>
