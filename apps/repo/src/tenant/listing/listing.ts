@@ -338,7 +338,8 @@ interface ListingStartableBody {
 /**
  * How a mod's start of one agent would go now. `unseen`: the reader couldn't start it by hand, so
  * nothing more is said, the same whether it's stopped, retired or not here at all. `lander`: whoever
- * put register.ts in place couldn't start it by hand (or, an agent, has a grant that starts none).
+ * put register.ts in place couldn't start it by hand. An agent lander's own switch to start agents
+ * isn't judged here: auth asks it when a hook starts one.
  */
 type ListingStartableState =
   | "could"
