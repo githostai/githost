@@ -153,18 +153,18 @@ const enabled = types.filter((t) => t.isEnabled).length;
   </div>
 </SettingsLayout>
 <style>
-  .it-head { display: flex; flex-direction: column; gap: var(--space-1); padding-inline: var(--head-inset); }
+  .it-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
   .it-back a { color: var(--fg-muted); text-decoration: none; }
   .it-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   .it-h { margin: 0; font-size: var(--text-lg); }
   .it-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-  .it-name { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  .it-name { display: flex; align-items: center; gap: var(--space-inline); flex-wrap: wrap; }
   .it-off-name { color: var(--fg-muted); }
   /* Name and color side by side where there's room; the description under them, full width. */
-  .it-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-3); }
+  .it-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-parts); }
   .it-edit { border-top: 1px solid var(--border-muted); }
-  .it-confirm { padding: 0 var(--card-pad) var(--space-4); }
-  .it-dot { inline-size: 0.75rem; block-size: 0.75rem; border-radius: 50%; border: 1px solid var(--border-default); background: transparent; flex: none; }
+  .it-confirm { padding: 0 var(--pad-inline) var(--gap-rows); }
+  .it-dot { inline-size: 0.75rem; block-size: 0.75rem; border-radius: var(--radius-full); border: 1px solid var(--border-default); background: transparent; flex: none; }
   .it-dot[data-color="gray"] { background: var(--fg-muted); }
   .it-dot[data-color="blue"] { background: var(--fg-accent); }
   .it-dot[data-color="green"] { background: var(--fg-success); }

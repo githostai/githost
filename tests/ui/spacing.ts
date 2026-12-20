@@ -19,12 +19,19 @@ import { join, relative } from "node:path";
 const ROOT = new URL("../../", import.meta.url).pathname;
 const SRC = join(ROOT, "apps/web/src");
 const LEVELS = [
+  "--space-line",
+  "--space-pair",
   "--space-inline",
+  "--space-parts",
   "--pad-inline",
   "--pad-row",
   "--pad-sheet",
   "--gap-rows",
+  "--gap-columns",
   "--gap-section",
+  // Where the content starts: the page's edge, and a head lined up with the sheet under it.
+  "--page-pad",
+  "--head-inset",
 ];
 const RADII = ["--radius-control", "--radius-container", "--radius-full"];
 const PROP =
@@ -93,6 +100,7 @@ export function scan(): Flag[] {
   const flags: Flag[] = [];
   for (const path of files(SRC)) {
     for (const { code, offset, text } of css(path)) {
+      const lines = text.split("\n");
       // Walk innermost blocks: a block's selector (or prelude) is what's between the last `;`, `{`
       // or `}` and its `{`. Comments are kept for reasons, dropped from declarations.
       const re = /([^{};]*)\{([^{}]*)\}/g;
@@ -106,21 +114,18 @@ export function scan(): Flag[] {
             const ruleExempt = /spacing:/.test(prelude);
             let pos = at + prelude.length + 1;
             for (const decl of body.split(";")) {
-              const blank = decl.replace(
-                /\/\*(?![\s\S]*spacing:)[\s\S]*?\*\//g,
-                (c: string) => " ".repeat(c.length),
+              // Comments out, at the same length, so offsets hold; a reason is read from the source below.
+              const blank = decl.replace(/\/\*[\s\S]*?\*\//g, (c: string) =>
+                " ".repeat(c.length),
               );
-              const m =
-                /^\s*(?:\/\*[\s\S]*?\*\/\s*)*([\w-]+)\s*:\s*([\s\S]*?)\s*$/.exec(
-                  blank,
-                );
+              const m = /^\s*([\w-]+)\s*:([\s\S]*)$/.exec(blank);
               const prop = m?.[1],
                 raw = m?.[2];
               if (prop !== undefined && raw !== undefined && PROP.test(prop)) {
-                const value = raw.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+                const value = raw.trim();
                 const abs = offset + pos + blank.indexOf(prop);
                 const line = lineOf(text, abs);
-                const lineText = text.split("\n")[line - 1] ?? "";
+                const lineText = lines[line - 1] ?? "";
                 const exempt =
                   ruleExempt ||
                   /spacing:/.test(lineText) ||
@@ -142,8 +147,10 @@ export function scan(): Flag[] {
               }
               pos += decl.length + 1;
             }
-            // Keep offsets stable: blank the block out with spaces of the same length.
-            return all.replace(/[^\n]/g, " ");
+            // Keep offsets stable: blank the block out with spaces of the same length. A `;` stays where
+            // it opened, so no later prelude is searched for across everything already read (which
+            // made a long stylesheet take minutes).
+            return all.replace(/[^\n]/g, (c) => (c === "{" ? ";" : " "));
           },
         );
         if (next === src) break;

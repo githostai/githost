@@ -5,7 +5,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   flex-wrap: wrap;
 }
 .sec-head h2 {
@@ -17,13 +17,13 @@
 .sec-acts {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-parts);
 }
 .sec-acts form {
   margin: 0;
 }
 .sec-sub {
-  margin: calc(-1 * var(--space-2)) 0 0;
+  margin: calc(-1 * var(--space-inline)) 0 0;
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
