@@ -70,10 +70,11 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "A batch of ≤100 events from one stream, in increasing seq order, applied in one transaction. Answers {acked, refused}. Recipients are computed here; the send runs on the next alarm turn.",
     // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
-    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers.
+    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers, and up to
+    // RETIRED_AT_ONCE (4) of its rows here: 84 and 45 in all, with the rest queued.
     rows: {
-      read: 43,
-      written: 20,
+      read: 78,
+      written: 42,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },

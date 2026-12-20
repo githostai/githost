@@ -43,6 +43,7 @@ type ReachMessage =
   | AccessSetOps.MadeCopyMessage
   | AccessSetOps.LimitedMessage
   | AccessSetOps.MovedMessage
+  | AccessSetOps.RetiredMessage
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
   | ReachToldOps.ToldMessage;
@@ -98,6 +99,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued as an agent's chain changes, one other Tenant it has a place at a message: lost, what's withdrawn there from its new maker wouldn't reach it until its next request there names its makers. A failed call throws, and the drain tries it again. Told twice, it changes nothing.",
     cost: 1,
     rows: { read: 600, written: 420 },
+  },
+  "reach/retired": {
+    kind: "must-not-be-lost",
+    why: "Queued as an agent's retirement arrives, one page of its rows a message: they give it nothing, since it stays retired, but a repository would go on listing it as a collaborator. The rows and the next page are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry.
+    rows: { read: 600, written: 450 },
   },
   "reach/owners": {
     kind: "must-not-be-lost",
@@ -156,6 +164,9 @@ async function receiveReachMessage(
       return;
     case "reach/moved":
       await AccessSetOps.movedStep(access.context, message, Date.now());
+      return;
+    case "reach/retired":
+      AccessSetOps.retiredStep(access.context, message);
       return;
     case "reach/owners":
       await OwnersOps.tellQueued(access.context, Date.now());

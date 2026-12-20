@@ -95,7 +95,7 @@ const used = (act: () => Promise<unknown>): Promise<Rows> =>
   rowsOf(stub(), act);
 
 const KINDS =
-  "('reach/withdrawn', 'reach/limited', 'reach/made-copy', 'reach/moved')";
+  "('reach/withdrawn', 'reach/limited', 'reach/made-copy', 'reach/moved', 'reach/retired')";
 
 /** Run what's queued about agents' rows until none is left: the most rows one message of each type took. */
 async function drained(): Promise<Map<string, Rows>> {
@@ -356,4 +356,46 @@ it("an agent that moves, or leaves", async () => {
     (await drained()).get("reach/withdrawn"),
     message("reach/withdrawn"),
   );
+});
+
+it("an agent that retires, with more than a page of repositories", async () => {
+  const seal = await service("auth", "replication");
+  const { rows } =
+    TENANT_ROUTES.find((r) => r.path === "/replication/deliver") ?? {};
+  if (rows?.each === undefined) throw new Error("a delivery declares no rows");
+  within(
+    "POST deliver, retired",
+    await used(() =>
+      ok(seal, "POST", "/replication/deliver", {
+        stream: { kind: "account", id: AGENT },
+        events: [{ type: "account/retired", seq: 1, at: 5, accountId: AGENT }],
+      }),
+    ),
+    {
+      read: rows.read + rows.each.read,
+      written: rows.written + rows.each.written,
+    },
+  );
+  within(
+    "reach/retired",
+    (await drained()).get("reach/retired"),
+    message("reach/retired"),
+  );
+  const left = await runInDurableObject(
+    stub(),
+    (_: TenantDomain, state: DurableObjectState) =>
+      state.storage.sql
+        .exec(
+          "SELECT (SELECT COUNT(*) FROM access WHERE account_id = ?1) AS own, " +
+            '(SELECT COUNT(*) FROM agent_all WHERE account_id = ?1) AS "all", ' +
+            "(SELECT COUNT(*) FROM access WHERE account_id != ?1) AS others",
+          AGENT,
+        )
+        .one(),
+  );
+  expect(left).toEqual({
+    own: 0,
+    all: 0,
+    others: LINE.length - 1 + MANY.length,
+  });
 });

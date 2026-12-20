@@ -106,6 +106,22 @@ function deleteAgentAll(
     .toArray()[0];
 }
 
+/** Delete up to `limit` of an agent's collaborator rows here; how many went. */
+function deleteAccessOf(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+): number {
+  return sql
+    .exec(
+      "DELETE FROM access WHERE account_id = ?1 AND repo_id IN " +
+        "(SELECT repo_id FROM access WHERE account_id = ?1 ORDER BY repo_id LIMIT ?2) RETURNING repo_id",
+      accountId,
+      limit,
+    )
+    .toArray().length;
+}
+
 /** Lower an "all of" row to `role` (it was higher). */
 function lowerAgentAll(
   sql: SqlStorage,
@@ -390,6 +406,7 @@ export type { AgentAllRow, BelowRow, WithdrawalRow };
 export {
   accessBelow,
   allBelow,
+  deleteAccessOf,
   deleteAgentAll,
   deleteWithdrawal,
   fillPath,

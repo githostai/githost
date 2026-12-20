@@ -173,7 +173,7 @@ function turn(): Promise<number> {
       await instance.alarm();
       return state.storage.sql
         .exec(
-          "SELECT 1 FROM actor_queue WHERE type IN ('reach/withdrawn', 'reach/made-copy', 'reach/limited', 'reach/moved')",
+          "SELECT 1 FROM actor_queue WHERE type IN ('reach/withdrawn', 'reach/made-copy', 'reach/limited', 'reach/moved', 'reach/retired')",
         )
         .toArray().length;
     },

@@ -1360,19 +1360,57 @@ function copyLike(
   };
 }
 
+/** The rows a retired agent had here past the first RETIRED_AT_ONCE, a page a message (retiredStep). */
+interface RetiredMessage {
+  readonly type: "reach/retired";
+  readonly accountId: number;
+  readonly at: number;
+}
+
+/** Repositories a retiring agent leaves as the news arrives: most have no more, and a delivery stays small. */
+const RETIRED_AT_ONCE = 4;
+
 /**
  * An agent retired at its home: its rows here go (MECHANISMS.md §1, a deleted agent's rows leave),
- * audited as the retirement. What it made keeps its own rows; they answer to its creator now.
+ * audited as the retirement: the first few now, the rest queued. It stays retired, so a row that waits
+ * gives it nothing. What it made keeps its own rows; they answer to its creator now.
  */
 function retired(context: Tenant.Context, accountId: number, at: number): void {
+  retirePage(
+    context,
+    { type: "reach/retired", accountId, at },
+    RETIRED_AT_ONCE,
+  );
+}
+
+/** `reach/retired`: the next page of them. */
+function retiredStep(context: Tenant.Context, m: RetiredMessage): void {
+  retirePage(context, m, CASCADE_PAGE);
+}
+
+function retirePage(
+  context: Tenant.Context,
+  m: RetiredMessage,
+  limit: number,
+): void {
   const { sql } = context;
-  AuditActs.following(context, at, "agent-retired", () => {
-    sql.exec("DELETE FROM access WHERE account_id = ?", accountId);
-    AccessSetSql.deleteAgentAll(sql, accountId);
+  AuditActs.following(context, m.at, "agent-retired", () => {
+    AccessSetSql.deleteAgentAll(sql, m.accountId);
+    if (AccessSetSql.deleteAccessOf(sql, m.accountId, limit) === limit)
+      QueueSql.enqueue(sql, m, {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: Date.now(),
+      });
   });
 }
 
-export type { LimitedMessage, MadeCopyMessage, MovedMessage, WithdrawnMessage };
+export type {
+  LimitedMessage,
+  MadeCopyMessage,
+  MovedMessage,
+  RetiredMessage,
+  WithdrawnMessage,
+};
 export {
   PATHS_PAGE,
   cascadeFrom,
@@ -1392,6 +1430,7 @@ export {
   pathOf,
   regranted,
   retired,
+  retiredStep,
   step,
   withdrawBelow,
   withdrawn,
