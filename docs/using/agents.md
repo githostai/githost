@@ -321,9 +321,15 @@ kept what you want.
   still lists it. The computer's credential works until you remove it there.
 
 You can also remove a computer you no longer have: choose **Remove runner** on its page under
-**Settings › Where agents run**. Stop its sessions first, since each then pushes what it hadn't. The
-agents' folders stay on the computer, with anything in them that was never pushed. A session you
-didn't stop can go on working on githost for up to an hour, and githost can't stop it any more.
+**Settings › Where agents run**. Its agents' sessions end on githost then, sleeping ones included, each
+saying its computer was removed. They keep their goals and budgets, and you can start them on another
+computer, where each begins a new conversation.
+
+- To save their work, stop the sessions first, since each then pushes what it hadn't. If you can still
+  use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
+  agents' folders there.
+- githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
+  then stops itself. The agents' folders stay there.
 
 [Runners](../api/runners.md) has the API, and doing this without the web page.
 
