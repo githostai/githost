@@ -264,21 +264,22 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             Err(e) => eprintln!("githost-runner: it may still start when you sign in: {e}"),
         }
     }
-    match githostd::trust::untrust(
-        &githostd::trust::state_file(),
-        &root.canonicalize().unwrap_or(root.clone()),
-    ) {
-        Ok(githostd::trust::Outcome::Trusted { backup }) => println!(
-            "Claude Code no longer trusts {} or the folders in it (in {}; the file as it was is in {})",
+    let state = githostd::trust::state_file();
+    match githostd::trust::untrust(&state, &root.canonicalize().unwrap_or(root.clone())) {
+        Ok(githostd::trust::Outcome::Trusted { .. }) => println!(
+            "Claude Code no longer trusts {} or the folders in it (in {})",
             root.display(),
-            githostd::trust::state_file().display(),
-            backup.display()
+            state.display()
         ),
         Ok(githostd::trust::Outcome::Already) => {}
         Err(e) => eprintln!(
             "githost-runner: couldn't take back Claude Code's trust of {}: {e}",
             root.display()
         ),
+    }
+    // Its copy of the person's file goes too, unless that file no longer reads.
+    if let Err(e) = githostd::trust::drop_backup(&state) {
+        eprintln!("githost-runner: {e}");
     }
     for f in ["runner-token", "config.json", "state.json"] {
         let _ = std::fs::remove_file(home.join(f));

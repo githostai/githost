@@ -41,6 +41,8 @@ import * as Reach from "../tenant/reach/reach.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
+/** The most reactions on those one step clears. */
+const SWEEP_ATTACHED = 500;
 /** Comments a thread read returns. */
 const THREAD_COMMENTS = 100;
 
@@ -2902,6 +2904,7 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
       context.sql,
       before,
       SWEEP_PAGE,
+      SWEEP_ATTACHED,
     );
     const swept = sweepVersions(context.sql, PullsSql.VERSIONS_TABLE, now, {
       page: SWEEP_PAGE,

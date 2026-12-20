@@ -20,6 +20,7 @@ const RESERVED: &[&str] = &[
     "TMPDIR",
     "ANTHROPIC_BASE_URL",
     "DISABLE_AUTOUPDATER",
+    "DISABLE_UPDATES",
 ];
 
 /// The secrets `take` read, by name, in the order named.

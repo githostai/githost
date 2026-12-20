@@ -195,7 +195,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1).",
-    rows: { read: 20, written: 0 },
+    // An update is its row and whether its tip is kept, its act, and the pull request at its commit (2).
+    rows: { read: 20, written: 0, each: { read: 5, written: 0, most: 1000 } },
   },
   {
     aspect: "refs",
@@ -223,8 +224,9 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, COLLAB],
     subrequests: 1,
     summary:
-      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) with the total, `?protected=true|false` only those.",
-    rows: { read: 10, written: 0 },
+      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those.",
+    // A branch a row, and one more to know whether another page follows.
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
   {
     aspect: "refs",

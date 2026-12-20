@@ -252,24 +252,11 @@ brew install githostai/tap/githost-runner
 
 It's tried on a Mac with Apple silicon, and on Ubuntu with an Intel or AMD processor. Elsewhere:
 
-- **Ubuntu 24.04 and later** need the step below first, or no agent starts.
+- **Ubuntu 24.04 and later:** agents don't work there yet. Ubuntu stops Claude Code's sandbox from running their
+  commands, and we haven't found the setting that lets it without turning off that protection for the whole computer.
 - **A Mac with an Intel processor, or Linux on Arm:** the program starts there, but no agent has run with it.
 - **Windows:** only in WSL 2, where it hasn't been tried.
 - **Behind a company's proxy:** it hasn't been tried.
-
-**On Ubuntu 24.04 and later,** let Claude Code's sandbox start. Ubuntu stops it until a profile allows the copy of bubblewrap
-that Homebrew installed:
-
-```sh
-sudo tee /etc/apparmor.d/homebrew-bwrap > /dev/null <<EOF
-abi <abi/4.0>,
-include <tunables/global>
-profile homebrew-bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {
-  userns,
-}
-EOF
-sudo systemctl reload apparmor
-```
 
 Homebrew checks the download against the sum in its formula. To check for yourself that githost built it, get an archive from
 [the release](https://github.com/githostai/githost/releases) and ask GitHub which workflow and commit made it:
@@ -358,6 +345,9 @@ the old version goes on running. It never updates itself. Sessions that were
 already running keep the old one's limits until they next start, so stop those too if an update is about what an
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
 else to do.
+
+Agents use the Claude Code installed on the computer, and never update it. If you don't use it there yourself, run
+`claude update` now and then.
 
 ### Take a computer off githost
 
@@ -747,6 +737,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   They read its messages from then on, and the transcripts of conversations it starts afresh from then
   on, not the ones before: if its session goes on with an earlier conversation, renew it to have one you
   can read. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
+  Adopting an agent ends none of its tokens, since it may be running on one. The answer lists the ones that
+  work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
+  one, replace the agent's token.
 
 ## Related
 

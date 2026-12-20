@@ -191,21 +191,16 @@
 .nt-row .n-actions .btn-invisible:is(:hover, :focus-visible) {
   color: var(--fg-default);
 }
-/* Narrow: a line with something to do has its buttons, in words, on a line under it, and its text
-   the whole width. Any other keeps Done and Mute at its end as their icons alone (each named for a
-   screen reader by its label), so it isn't a line taller for them. */
+/* Narrow: every line has its buttons, in words, on a line under it, and its text the whole width. */
 @media (max-width: 599.98px) {
   .nt-row {
     padding: var(--pad-row);
     gap: var(--space-pair) var(--space-inline);
   }
-  .nt-row:has(.n-ask) > :is(.n-body, .n-actions) {
+  .nt-row > :is(.n-body, .n-actions) {
     grid-column: 2 / -1;
   }
-  .nt-row:has(.n-ask) > .n-actions {
+  .nt-row > .n-actions {
     flex-wrap: wrap;
-  }
-  .nt-row:not(:has(.n-ask)) .n-act-words {
-    display: none;
   }
 }
