@@ -435,6 +435,7 @@ function segmentsOf(path: string): string[] | undefined {
 const UNDER_USER = new Set([
   "sessions",
   "goal",
+  "bio",
   "statuses",
   "timeline",
   "tokens",

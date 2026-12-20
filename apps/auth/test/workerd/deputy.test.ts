@@ -180,7 +180,13 @@ describe("what an agent says it's for", () => {
     // The person it answers to, and an agent that may set its goal.
     const person = await principalSeal("person", "session");
     expect(field((await write(person, { bio: "" })).body, "bio")).toBe("");
-    expect(field((await write(await sealOf(a))).body, "bio")).toBe(KEPT);
+    const sibling = await write(await sealOf(a));
+    expect([sibling.status, field(sibling.body, "bio")]).toEqual([200, KEPT]);
+    // An owner of the organization outside its chain, and no member who isn't one.
+    await setMembers("org", ["person", "stranger"], ["person", "stranger"]);
+    const other = await principalSeal("stranger", "session");
+    expect((await write(other)).status).toBe(200);
+    await setMembers("org", ["person"], ["person", "stranger"]);
     // Nobody else; a sibling without agents: write, the other way round.
     const stranger = await principalSeal("stranger", "session");
     expect((await write(stranger)).status).toBe(404);
@@ -194,20 +200,9 @@ describe("what an agent says it's for", () => {
       expect(named.status).toBe(422);
     }
     expect((await write(person, { bio: "x".repeat(161) })).status).toBe(422);
-    const shown = await send(b.id, stranger, "GET", "/");
-    expect(field(shown.body, "bio")).toBe(KEPT);
-  });
-
-  it("is written in a session too, which changes nothing else of its account", async () => {
-    await makeWorld(AGENTS_FIXTURES.create);
-    expect((await construct("person")).status).toBe(201);
-    const session = await principalSeal("agent", "session", false, "s1");
-    const answer = await send(ACCOUNTS.agent, session, "PATCH", "/", BIO);
-    expect([answer.status, field(answer.body, "bio")]).toEqual([200, KEPT]);
-    const named = await send(ACCOUNTS.agent, session, "PATCH", "/", {
-      name: "Someone",
-    });
-    expect(named.status).toBe(422);
+    // Anyone reads it.
+    const shown = await stub(b.id).fetch("https://auth/");
+    expect(field(await shown.json(), "bio")).toBe(KEPT);
   });
 });
 

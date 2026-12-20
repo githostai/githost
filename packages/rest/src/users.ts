@@ -253,7 +253,7 @@ export async function updateViewer(deps: Deps, b: Body) {
   const viewer = signedIn(deps);
   const agent = isAgentId(viewer.accountId);
   if (agent && b["name"] !== undefined)
-    throw invalid("an agent's name is its owner's; it can change its bio");
+    throw invalid("an agent's name can't be changed here. Its bio can");
   for (const k of UNKEPT)
     if (b[k] !== undefined) throw invalid(k + " isn't kept by githost");
   const change = { name: text(b, "name"), bio: text(b, "bio") };

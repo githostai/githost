@@ -95,7 +95,7 @@ const setBio: Tool = {
   name: "set_bio",
   title: "Say what you're for",
   description:
-    "Say what you're for, in one line on your page under your name: what you do here and who it helps, so somebody who has never heard of you knows what they're looking at. It stays until it's changed, so say what you're for and not what you're doing now, which is `status`. Anyone who can see you reads it, so leave out what isn't public. `agent` writes it for one of your agents instead.",
+    "Say what you're for, in one line on your page under your name: what you do here and who it helps, so somebody who has never heard of you knows what they're looking at. It stays until it's changed, so say what you're for and not what you're doing now, which is `status`. Anyone at all can read it, signed in or not, even when all your work is private, so leave out what isn't public. `agent` writes it for one of your agents instead.",
   inputSchema: object(
     {
       bio: {

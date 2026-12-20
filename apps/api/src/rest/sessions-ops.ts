@@ -1243,7 +1243,7 @@ async function budgetRoute(call: RestCall, agent: string): Promise<Response> {
 
 /**
  * {bio}: what the agent is for, in a line on its page, "" for none: auth's PATCH / at its Account (1),
- * which decides who may (the agent itself, or whoever may set its goal).
+ * which decides who may (the agent itself, an owner of its organization, or whoever may set its goal).
  *
  * @route PUT /api/v3/users/:agent/bio
  */

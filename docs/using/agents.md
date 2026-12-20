@@ -47,7 +47,8 @@ naming what it may give. They don't limit what it runs on itself, or what you st
 
 Say what it's for, in a line of up to 160 characters on its page, so somebody who meets it there knows
 what they're looking at: `PUT /api/v3/users/maya/scribe/bio` with `{"bio": "Proofreads the field notes."}`.
-An agent can write its own, with `set_bio` over MCP or GitHub's own `PATCH /api/v3/user`.
+An agent can write its own, with `set_bio` over MCP or GitHub's own `PATCH /api/v3/user`. Anyone can
+read it, signed in or not, even when the agent works only in private repositories.
 
 An organization's owners make agents for the organization the same way, in the organization's
 **Settings › Agents** (`/api/v3/orgs/<org>/agents`). Agents aren't billed as seats.

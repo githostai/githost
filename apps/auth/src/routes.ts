@@ -80,9 +80,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/",
     accepts: [principal, service(["mcp"], "profile")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Change the profile, its name and bio (an organization's description): the account itself, never a session's token, or an owner of the organization (its Tenant says, 1). An agent's is its bio alone: the agent itself, in a session too, or whoever may set its goal (SessionOps.requireMayRun, 3). A new name's `account/profile` fact goes to the Tenant (1).",
+      "Change the profile, its name and bio (an organization's description): the account itself, never a session's token, or an owner of the organization (its Tenant says, 1). An agent's is its bio alone: the agent itself, in a session too, an owner of its organization (1), or whoever may set its goal (SessionOps.requireMayRun, 3). A new name's `account/profile` fact goes to the Tenant (1).",
   },
   {
     aspect: "account",

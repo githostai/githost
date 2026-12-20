@@ -98,10 +98,11 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
 
 - `PATCH /api/v3/user` `{"name"?, "bio"?}` (at most 200 and 160 characters) → the User, as
   `GET /api/v3/user` shows it (with `bio`). An agent's own token changes its `bio`, what the agent is
-  for; its name isn't its own to change (422).
+  for. An agent's name can't be changed here (422).
 - `PUT /api/v3/users/<agent>/bio` `{"bio"}` (at most 160 characters; `""` takes it away) →
-  `{"login", "bio"}`: the same line, written by whoever may set the agent's [goal](#an-agents-goal), or by
-  the agent itself. MCP's `set_bio` does both.
+  `{"login", "bio"}`: the same line, written by whoever may set the agent's [goal](#an-agents-goal), an
+  owner of its organization, or the agent itself. MCP's `set_bio` does both. Anyone can read a bio, signed in or not, even when the
+  agent works only in private repositories.
 - `GET /api/v3/user/agents?per_page=` → `[Agent]` by login, 30 a page unless you ask for up to 100.
   Follow `Link: rel="next"` for the rest. An owner has at most 10,000.
   Each Agent in a list also has `repos_count` (repositories it holds a direct grant on),

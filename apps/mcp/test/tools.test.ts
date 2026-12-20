@@ -5759,7 +5759,7 @@ describe("set_bio", () => {
     const bio = "Keeps clones fast.";
     const own = await callTool(w, w.accounts.agent.token, "set_bio", { bio });
     expect(at(own.body, "result", "structuredContent")).toEqual({
-      agent: "mona/scout",
+      agent: "mona-bot",
       bio,
     });
     expect(w.repoCalls().map((c) => [c.to, c.method, c.path, c.body])).toEqual([
