@@ -39,10 +39,8 @@ async function postAdd(
   id: string,
   request: Request,
 ): Promise<Response> {
-  const { words } = await bodyOf(request);
-  return AccountOps.json(
-    await JoinOps.add(access, id, textOf(words), Date.now()),
-  );
+  const yes = JoinOps.parseAdd(await bodyOf(request));
+  return AccountOps.json(await JoinOps.add(access, id, yes, Date.now()));
 }
 
 /** POST /joins/:id/refuse. */
