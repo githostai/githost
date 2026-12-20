@@ -380,7 +380,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             0,
             context.entity.capacity -
               JobsSql.busy(context.sql) -
-              JobsSql.countWaiting(context.sql),
+              JobsSql.countWaiting(context.sql, context.entity.capacity),
           ),
         };
         return json(placement);
