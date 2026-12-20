@@ -1,4 +1,4 @@
-// The Actions pages' reads on repo's CI client (plat-actors' ci-runs), as the pages render them:
+// The Actions pages' reads on repo's CI client, as the pages render them:
 // repo's runs and jobs carry people as account ids, so a page names everyone it shows in one
 // directory batch, then maps repo's values onto the GitHub-shaped CiRun and CiJob it already
 // draws. What repo doesn't answer is rendered absent.

@@ -10,7 +10,7 @@
 //   the list says online, while this object, which a start asks, knows better.
 //
 // The message says how things stand when it's sent, TELL_MS after it was queued, so a githostd that
-// restarts tells nothing either.
+// restarts tells nothing either. One that starts and shuts down within that time tells offline again.
 //
 // - await ports.sendLink: one queue send.
 //
@@ -53,7 +53,14 @@ async function receiveToldMessage(
   const at = since ?? context.entity.leftAt;
   if (at === null) return;
   const online = since !== undefined;
-  if (RunnerSql.selectLinkTold(context.sql) === online) return;
+  // A shutdown is told though offline was the last thing told: a computer gone again before its owner
+  // heard it was back had called as it started, and the Account has it online for that call until it
+  // hears of this later leaving.
+  if (
+    RunnerSql.selectLinkTold(context.sql) === online &&
+    (online || context.entity.leftHow !== "shutdown")
+  )
+    return;
   // Dropped, and within the grace: `link/lost` tells it if it stays away.
   if (
     !online &&

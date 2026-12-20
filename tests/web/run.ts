@@ -4307,11 +4307,13 @@ jobs:
           `${path}: ${current} not current`,
         );
         // General has the About form (admins); Access and Branches change only through their own steps.
-        // Branches has "Add a rule" (it opens a rule's page, branches/[...pattern].astro).
+        // Branches has "Add a rule" (it opens a rule's page, branches/[...pattern].astro). Read past the
+        // side nav: the header above it has Watch's form.
         if (current === "Collaborators")
           expect(
             !/<form[^>]*method="post"/i.test(
-              r.html.split('id="main"')[1] ?? "",
+              r.html.split('aria-label="Repository settings"')[1] ??
+                '<form method="post"',
             ),
             `${path}: settings page has a form`,
           );
@@ -8357,6 +8359,52 @@ jobs:
   );
 
   await check(
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)",
+    async () => {
+      await brd();
+      const page = "/acceptance/brd/issues";
+      const now = (html: string) =>
+        /name="hears" value="(\w+)"[^>]*aria-current="true"/.exec(html)?.[1] ??
+        "none";
+      const set = async (hears: string) => {
+        const r = await b.post("/acceptance/brd/subscription", {
+          hears,
+          back: page,
+        });
+        expect(
+          r.status === 303 && r.location === page,
+          `${hears}: ${r.status} ${r.location}`,
+        );
+        return b.get(page);
+      };
+      const before = await b.get(page);
+      expect(now(before.html) === "participating", now(before.html));
+      const all = await set("all");
+      expect(now(all.html) === "all", `watching: ${now(all.html)}`);
+      const v = await audit(page, all.html);
+      expect(v.length === 0, v.join("\n    "));
+      // The Inbox hears of it from the repository's stream, a moment after.
+      let list = await b.get("/settings/watching");
+      for (let i = 0; i < 50 && !list.html.includes("unwatch-repo"); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        list = await b.get("/settings/watching");
+      }
+      expect(
+        list.html.includes("unwatch-repo") &&
+          list.html.includes("acceptance/brd"),
+        "Settings › Watching lists the repository",
+      );
+      const lv = await audit("/settings/watching", list.html);
+      expect(lv.length === 0, lv.join("\n    "));
+      // Ignoring ends the watch, and participating ends the ignoring.
+      const off = await set("ignore");
+      expect(now(off.html) === "ignore", `ignoring: ${now(off.html)}`);
+      const back = await set("participating");
+      expect(now(back.html) === "participating", now(back.html));
+    },
+  );
+
+  await check(
     "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch",
     async () => {
       await brd();
@@ -11273,6 +11321,20 @@ jobs:
             text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
           },
         });
+      // One the second closes, saying how.
+      const lamp = await api<{ number: number }>("POST", `${A}/issues`, {
+        ...ada$,
+        body: { title: "The lamp goes out" },
+      });
+      const asSecond = { auth: `Bearer ${second.token}` };
+      await api("POST", `${A}/issues/${String(lamp.number)}/comments`, {
+        ...asSecond,
+        body: { body: "It stays lit **all night** now." },
+      });
+      await api("PATCH", `${A}/issues/${String(lamp.number)}`, {
+        ...asSecond,
+        body: { state: "closed" },
+      });
       const page = `${R}/agents`;
       const member = await b.get(page);
       expect(member.status === 200, `member: ${member.status}`);
@@ -11285,6 +11347,11 @@ jobs:
         member.html.includes("Done today") &&
           member.html.includes("Keep watch"),
         "what an agent got merged isn't on it",
+      );
+      expect(
+        member.html.includes("The lamp goes out") &&
+          member.html.includes("It stays lit all night now."),
+        "what an agent closed isn't on it in its own words",
       );
       const stranger = await browser().get(page);
       expect(stranger.status === 200, `stranger: ${stranger.status}`);

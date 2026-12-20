@@ -346,6 +346,13 @@ interface ItemVal {
   readonly archivedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /**
+   * When its Status last really changed (to none included), whoever or whatever set it, or its issue
+   * or pull request last closed or reopened. Null when neither has happened since it was added, or
+   * since githost began keeping this. A change of place in the order isn't one, nor is an option of
+   * Status being deleted.
+   */
+  readonly movedAt: number | null;
   readonly values: readonly ItemValue[];
 }
 
@@ -892,13 +899,16 @@ function itemStateOf(c: StoredContent): ItemState {
     : "completed";
 }
 
-/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, and everything). */
-const BURNUP_RANGES = ["2w", "1m", "3m", "max"] as const;
+/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, everything, and a custom one). */
+const BURNUP_RANGES = ["2w", "1m", "3m", "max", "custom"] as const;
 type BurnupRange = (typeof BURNUP_RANGES)[number];
 
 /** GET /insights/burnup. */
 interface BurnupQuery {
   readonly range: BurnupRange;
+  /** A custom range's first moment (null: the first item's add) and last (null: now); else null. */
+  readonly from: number | null;
+  readonly to: number | null;
   /** A view's filter; null: none. */
   readonly filter: string | null;
 }
