@@ -182,6 +182,9 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     uploader_id: "account",
     uploader_owner_id: "account",
   },
+  // The outside images' bytes held (githost#488). Restore drops the images still uploading, so the
+  // count it carries may stand above theirs by what was in flight: it errs toward refusing.
+  images_allowance: {},
 
   // Deployments: what was deployed where, how each went, and the environments.
   environments: { repo_id: "repo" },

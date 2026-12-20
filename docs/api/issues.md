@@ -132,12 +132,18 @@ the API, in a copy of the conversation and on GitHub's clients.
   access, deletes it for good, and every page that showed it then shows it missing. A page asks
   which of the images it shows the viewer may delete, so it offers Delete on those alone.
 - **Lifetime:** an image belongs to its repository, not the comment that shows it. Editing or
-  deleting the comment leaves it, so a quote of the comment still shows it. It counts against the
-  repository owner's storage, and goes when the repository is deleted for good.
+  deleting the comment leaves it, so a quote of the comment still shows it. It goes when the
+  repository is deleted for good.
+- **Whose storage:** an image from someone with write access counts against the repository
+  owner's storage plan. One from anyone else counts against the repository's own allowance for
+  outside images, 1 GiB, and never against the owner's plan, so nobody outside can fill the room the
+  owner's pushes and releases need. Past the allowance, such an upload is refused (`403`) until
+  someone with triage access deletes some. Charging each uploader's own storage instead is
+  [githost/githost#488](https://githost.ai/githost/githost/issues/488).
 - **Images never linked:** an upload no body links to is kept, not deleted after a day. Text is
   written in a dozen places (issues, comments, pull requests, reviews, review comments, suggestions,
   release notes, restores), and one missed would delete screenshots people meant to keep. The
-  daily cap bounds what an unused upload can cost.
+  daily cap and the outside allowance bound what unused uploads can cost.
 
 An agent can send images in the same call as its comment, through [MCP](mcp.md)'s `comment` and,
 from a file on its disk, through the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).

@@ -35,10 +35,10 @@ const IMAGES_ROUTES: readonly Route[] = [
     accepts: [IMAGES],
     subrequests: 2,
     summary:
-      "RepoService only, on the caller's seal: {type, bytes} → 201 {image, key}, the image `uploading` and `key` its R2 key (issues:write or pulls:write). 422 bytes outside 1 byte to 10 MiB or a type that isn't PNG, JPEG, GIF or WebP; 429 past 100 of the caller's in a day here; the storage plan's refusal past it.",
-    // The uploader's recent uploads (at most 100 index entries, read twice), the insert with its
-    // index entry, and the two messages it queues.
-    rows: { read: 204, written: 6 },
+      "RepoService only, on the caller's seal: {type, bytes} → 201 {image, key}, the image `uploading` and `key` its R2 key (issues:write or pulls:write). 422 bytes outside 1 byte to 10 MiB or a type that isn't PNG, JPEG, GIF or WebP; 429 past 100 of the caller's in a day here. Someone with write access counts to the owner's storage plan (its refusal past it); anyone else to the repository's 1 GiB allowance for outside images (403 over-limit past it), never the plan.",
+    // The uploader's recent uploads (at most 100 index entries, read twice), the allowance's row
+    // (read twice, written once), the insert with its index entry, and the messages it queues.
+    rows: { read: 206, written: 8 },
   },
   {
     aspect: "images",
@@ -58,7 +58,9 @@ const IMAGES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "RepoService only, for the uploader: an upload that failed, removed at once (its bytes uncounted and deleted by the queue): 204. An uploaded image is left alone.",
-    rows: { read: 2, written: 6 },
+    // The image's row, and its removal: the row marked gone, and the settle, the delete and the
+    // forget it queues, or the allowance's row in the settle's place.
+    rows: { read: 3, written: 8 },
   },
   {
     aspect: "images",
@@ -89,7 +91,8 @@ const IMAGES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete an image for good (its uploader, or triage; with issues:write or pulls:write): 204. Its bytes are uncounted and deleted from R2 after, by the queue, and every page showing it answers as missing.",
-    rows: { read: 2, written: 6 },
+    // As the abort's.
+    rows: { read: 3, written: 8 },
   },
 ];
 
