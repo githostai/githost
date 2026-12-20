@@ -23,11 +23,15 @@ const MAKER = 2 ** 40 + 7001;
 const CHILD = 2 ** 40 + 7002;
 const THIRD = 2 ** 40 + 7003;
 const FOURTH = 2 ** 40 + 7004;
+/** A plain member, and the organization's agent they made. */
+const PLAIN = 7105;
+const THEIR_AGENT = 2 ** 40 + 7005;
 const CHAINS = new Map<number, readonly number[]>([
   [MAKER, [PERSON]],
   [CHILD, [MAKER, PERSON]],
   [THIRD, [CHILD, MAKER, PERSON]],
   [FOURTH, [THIRD, CHILD, MAKER, PERSON]],
+  [THEIR_AGENT, [PLAIN]],
 ]);
 const [R1, R2, R3] = [7501, 7502, 7503] as const;
 
@@ -502,6 +506,42 @@ describe("a role given by hand to an organization's agent", () => {
       `INSERT INTO agent_homes (account_id, home_id) VALUES (${String(THEIRS)}, ${String(STRANGER)})`,
     );
     await expect(give(THEIRS, R3, "read")).rejects.toThrow(/422 .*invite-them/);
+  });
+});
+
+describe("a role an administrator raises", () => {
+  it("is worth what the person at the top of the agent's chain has, and ends with theirs", async () => {
+    await addAccount(env.directory, { id: PLAIN, login: "hubot" });
+    await ok(await owner(), "PUT", "/reach/base", { base: null });
+    await put(
+      `INSERT INTO members (account_id, role) VALUES (${String(PLAIN)}, 'member')`,
+    );
+    await give(PLAIN, R1, "read");
+    await made(THEIR_AGENT, grantOf("all"));
+    await give(THEIR_AGENT, R1, "write");
+    expect(
+      await rows(
+        `SELECT role FROM access WHERE account_id = ${String(THEIR_AGENT)} AND repo_id = ${String(R1)}`,
+      ),
+    ).toEqual([{ role: "write" }]);
+    expect(await role(THEIR_AGENT, R1)).toBe("read");
+    await takeOff(PLAIN, R1);
+    expect(await role(THEIR_AGENT, R1)).toBe(null);
+  });
+
+  it("above the agent that made it, comes down with that agent's", async () => {
+    await made(MAKER, grantOf("all"));
+    await made(CHILD, grantOf("all"));
+    await give(MAKER, R1, "triage");
+    await drain();
+    await give(CHILD, R1, "write");
+    expect(await role(CHILD, R1)).toBe("write");
+    await give(MAKER, R1, "read");
+    // From the next request, and once the rows below have been gone through.
+    expect(await role(CHILD, R1)).toBe("read");
+    await drain();
+    expect(await role(CHILD, R1)).toBe("read");
+    expect(await role(MAKER, R1)).toBe("read");
   });
 });
 
