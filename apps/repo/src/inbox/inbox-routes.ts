@@ -139,7 +139,8 @@ const INBOX_ROUTES: readonly Route[] = [
     path: "/threads/count",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
-    summary: 'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
+    summary:
+      'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
     rows: { read: 10, written: 0 },
   },
   {
@@ -239,6 +240,16 @@ const INBOX_ROUTES: readonly Route[] = [
       written: 8,
       each: { read: 12, written: 3, most: DELIVERY_LINES },
     },
+  },
+  {
+    aspect: "slots",
+    method: "GET",
+    path: "/ready",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 0,
+    summary:
+      "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts): gone wrong first (the account's own notices, a failed build), then what asks them by name (a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes), the longest waiting first. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
+    rows: { read: 60, written: 0 },
   },
   {
     aspect: "slots",
