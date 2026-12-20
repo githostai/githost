@@ -59,7 +59,7 @@ to you as the user it works for. Under **Settings › Agents › New agent**, na
 
 ![Agents you started](../shots/settings-agents.webp)
 
-Add it to the repository under the repository's **Settings › Access**, as a writer kept to its own
+Add it to the repository under the repository's **Settings › Collaborators**, as a writer kept to its own
 branches: `refs/heads/agents/scribe/**`. An agent you started is added at once, with nothing
 to accept. Then protect `main` under **Settings › Branches**, so it changes only by a reviewed pull
 request. [Agents](../using/agents.md) and [Access control](../using/access.md) say
