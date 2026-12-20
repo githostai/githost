@@ -935,7 +935,7 @@ class RepoDomain extends DurableObject<Env> {
   ): Promise<Response> {
     if (!isPathEnd(routing.path)) return notFound();
     if (routing.request.method !== "GET") return methodNotAllowed();
-    await can(access, "contents:write", { reads: true });
+    await can(access, "contents:write");
     const after = Number(routing.url.searchParams.get("after") ?? "0");
     const limit = Math.min(
       100,

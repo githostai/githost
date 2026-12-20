@@ -350,7 +350,7 @@ async function routeKept(
   }
   if (segment === "removed" && isPathEnd(rest)) {
     if (routing.request.method !== "GET") return notAllowed();
-    await can(access, "contents:write", { reads: true });
+    await can(access, "contents:write");
     const { before, limit } = keptPage(routing.url);
     const items = RefsSql.selectKeptRemovals(access.context.sql, before, limit);
     const last = items.at(-1);
@@ -369,7 +369,7 @@ async function routeKept(
   if (segment === undefined) {
     if (routing.request.method !== "GET") return notAllowed();
     // A list of what was taken back: for whoever could put it back.
-    await can(access, "contents:write", { reads: true });
+    await can(access, "contents:write");
     const url = routing.url;
     const { before, limit } = keptPage(url);
     if (url.searchParams.get("deleted") === "1") {

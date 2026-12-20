@@ -840,12 +840,12 @@ describe("can: a stopped agent", () => {
   it("reads nothing, and saves its work to its own new ended/ branch", async () => {
     expect(await ask("contents:read")).toEqual(refused(403, "agent-stopped"));
     expect(await ask("issues:read")).toEqual(refused(403, "agent-stopped"));
-    // Asked with no ref, as receive-pack's advertisement is: the push names each ref next.
-    expect(await ask("contents:write")).toMatchObject({ ok: true });
-    // A read that takes a writer isn't that: the kept tips, the events as recorded.
-    expect(await ask("contents:write", { reads: true })).toEqual(
-      refused(403, "agent-stopped"),
-    );
+    // Receive-pack's advertisement and a push's start name no ref yet, and each ref is asked next.
+    expect(await ask("contents:write", { namesRefs: true })).toMatchObject({
+      ok: true,
+    });
+    // Anything else that names none isn't a save: the kept tips, a wiki, an import.
+    expect(await ask("contents:write")).toEqual(refused(403, "agent-stopped"));
     expect(
       await ask(
         "contents:write",

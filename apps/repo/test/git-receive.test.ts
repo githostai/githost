@@ -5097,8 +5097,13 @@ describe("a stopped agent's push", () => {
 
   it("pushes nowhere else, proposals included; running, it does, and that starts both", async () => {
     const r = await registered();
-    const { engine } = fakeEngine((h) => stored(h));
-    for (const ref of ["refs/heads/topic", "refs/for/main", "refs/tags/v1"])
+    const { engine, calls } = fakeEngine((h) => stored(h));
+    for (const ref of [
+      "refs/heads/topic",
+      "refs/for/main",
+      "refs/tags/v1",
+      "refs/heads/ended/other/20261215T2315Z",
+    ])
       expect(
         await push(
           await pushClaim(stopped),
@@ -5112,11 +5117,27 @@ describe("a stopped agent's push", () => {
           refs: [
             {
               ref,
-              error: expect.stringContaining("mona stopped you") as unknown,
+              error: expect.stringContaining(
+                ref.includes("ended/other/") ? "ended/" : "mona stopped you",
+              ) as unknown,
             },
           ],
         },
       });
+    // It may begin a push, but nothing of one that names such a ref is sent on, held or written.
+    expect(calls).toEqual([]);
+    expect(r.tenant.reserved).toEqual([]);
+    expect(
+      await sql(r.repoId, (q) =>
+        q
+          .exec<{ n: number }>(
+            "SELECT (SELECT count(*) FROM refs) + (SELECT count(*) FROM packs) + " +
+              "(SELECT count(*) FROM receives) + (SELECT count(*) FROM repo_events " +
+              "WHERE type = 'refs.pushed') AS n",
+          )
+          .one(),
+      ),
+    ).toEqual({ n: 0 });
     expect(await started(r.repoId)).toEqual([]);
     expect(
       await push(

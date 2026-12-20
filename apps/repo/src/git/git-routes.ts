@@ -329,7 +329,9 @@ async function refs(
   const push = req.service === "receive-pack";
   try {
     requireService(opened(access), push ? GIT_PUSH : GIT_FETCH);
-    await allows(access, push ? "contents:write" : "contents:read");
+    await allows(access, push ? "contents:write" : "contents:read", {
+      namesRefs: push,
+    });
   } catch (error) {
     const refusal = refusalOf(error, anonymous(access));
     if (refusal === undefined) throw error;

@@ -393,7 +393,7 @@ async function openReceive(
   let act;
   let choosesDefault;
   try {
-    const answer = await can(once, "contents:write");
+    const answer = await can(once, "contents:write", { namesRefs: true });
     paths = answer.paths;
     admin = answer.role === "admin";
     act = answer.act;
