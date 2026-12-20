@@ -2,25 +2,34 @@
 // next, on a repository holding ITEMS of each thing: whether a deep page costs more than the first
 // (githost/githost#220).
 //
-//   node tests/system/rows-pages.ts
+//   node tests/system/rows-pages.ts [items]
+//
+// `items` is how many of each thing the lists hold (60 when not given, at least 20). Run it at two sizes to
+// see whether a first page costs more as its list grows.
 //
 // In the rows world (rows-world.ts). Each page is asked for alone, once its first has warmed the
 // objects, and its rows are everything it caused. Prints a Markdown table: a list a line, the rows read at
 // each page, what each skipped row costs, the same last page reached by its links, and what the Link
-// header's next page carries.
+// header's next page carries. Under the table, what each first page's rows went on: its uses, and their
+// costliest statements.
 // What it couldn't make or read is listed under it, and the rest goes on.
 import {
   actionsQuiet,
   causedUses,
   field,
   readWindow,
+  statementName,
   traceNow,
+  useKey,
   wholeRows,
+  type Use,
 } from "./rows.ts";
 import { startWorld } from "./rows-world.ts";
 
 /** How many of each thing the lists hold. */
-const ITEMS = 60;
+const ITEMS = Number(process.argv[2] ?? 60);
+if (!Number.isInteger(ITEMS) || ITEMS < 20)
+  throw new Error("items is a whole number, 20 or more");
 const PER_PAGE = 2;
 /** The last is the list's last full page. */
 const PAGES = [1, 2, 10, ITEMS / PER_PAGE] as const;
@@ -77,6 +86,12 @@ function itemsIn(json: unknown): number {
   const list: unknown = Object.values(json).find((v) => Array.isArray(v));
   return Array.isArray(list) ? list.length : 0;
 }
+
+/** A use's rows and its costliest statements', a line each. */
+const whereSpent = (u: Use): string[] => [
+  `  ${String(u.read)} ${useKey(u)}`,
+  ...u.top.map((s) => `    ${String(s.read)} ${statementName(s)}`),
+];
 
 try {
   const sha = String(
@@ -218,6 +233,7 @@ try {
     ["notifications", "/api/v3/notifications?all=true", reader.token],
   ];
   const lines: string[] = [];
+  const spent: string[] = [];
   for (const [name, path, token] of lists) {
     const at = (page: number): string =>
       `${path}${path.includes("?") ? "&" : "?"}per_page=${String(PER_PAGE)}&page=${String(page)}`;
@@ -236,14 +252,16 @@ try {
     /** A page asked for alone: the rows it caused, and how many items if it wasn't full. */
     const cost = async (
       url: string,
-    ): Promise<{ read: number; cell: string }> => {
+    ): Promise<{ read: number; cell: string; uses: readonly Use[] }> => {
       await actionsQuiet(base);
       const since = await traceNow(base);
       const { got } = await page(url);
       await actionsQuiet(base);
-      const { read } = wholeRows(causedUses(await readWindow(base, since)));
+      const uses = causedUses(await readWindow(base, since));
+      const { read } = wholeRows(uses);
       return {
         read,
+        uses,
         cell: `${String(read)}${got === PER_PAGE ? "" : ` (${String(got)} items)`}`,
       };
     };
@@ -259,7 +277,8 @@ try {
       const cells: string[] = [];
       const reads: number[] = [];
       for (const n of PAGES) {
-        const { read, cell } = await cost(at(n));
+        const { read, cell, uses } = await cost(at(n));
+        if (n === 1) spent.push(`${name}:`, ...uses.flatMap(whereSpent));
         reads.push(read);
         cells.push(cell);
       }
@@ -281,6 +300,7 @@ try {
   console.log(
     `rows read a page, ${String(PER_PAGE)} a page, of ${String(ITEMS)} each:\n\n| List | ${PAGES.map((p) => `page ${String(p)}`).join(" | ")} | last page, by links | Link's next | rows per row skipped |\n|---|${"--:|".repeat(PAGES.length + 1)}---|--:|\n${lines.join("\n")}`,
   );
+  console.log(`\nwhat a first page's rows went on:\n\n${spent.join("\n")}`);
   if (problems.length > 0)
     console.log(`\nnot measured as meant:\n${problems.join("\n")}`);
 } finally {

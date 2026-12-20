@@ -2,7 +2,7 @@
 // role on it, each source with its role and a team by slug), a page by login, named through the
 // directory, in lib/people.ts's groups. Someone outside the owning org who can't write sees direct
 // grants and the owner only (`trimmed`); someone who reads only because the repository is public
-// is refused the list (403) and sees the owner alone, as main showed them.
+// is refused the list (403) and sees the owner alone.
 //
 // Bounds, in subrequests: 2 (the Tenant's people, the directory's names), or 1 when the Tenant
 // refuses the list.

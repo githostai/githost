@@ -310,15 +310,16 @@ describe("making a person's full-access token", () => {
 });
 
 describe("ending a person's credentials", () => {
-  /** DELETE /credentials at `account`, on `as`'s session seal. */
+  /** DELETE /credentials at `account`, on `as`'s seal: a web session's, or a token's. */
   async function endAll(
     account: "person" | "agent",
     as: "person" | "admin" | "stranger",
+    token: "session" | "full" | "fine-grained" = "session",
   ): Promise<Response> {
     return await stubOf(account).fetch("https://auth/credentials", {
       method: "DELETE",
       headers: {
-        Authorization: "Bearer " + (await principalSeal(as, "session")),
+        Authorization: "Bearer " + (await principalSeal(as, token)),
       },
     });
   }
@@ -383,6 +384,17 @@ describe("ending a person's credentials", () => {
     const refused = await endAll("person", "stranger");
     expect(refused.status).toBe(403);
     expect((await verify(token, ["repo"])).status).toBe(200);
+  });
+
+  it("takes a full credential: a fine-grained token, the person's or an administrator's, ends nothing", async () => {
+    await world();
+    const [token, session] = await signedIn();
+    for (const as of ["person", "admin"] as const)
+      expect((await endAll("person", as, "fine-grained")).status).toBe(403);
+    expect((await verify(token, ["repo"])).status).toBe(200);
+    expect((await verify(session, ["auth"])).status).toBe(200);
+    expect((await endAll("person", "person", "full")).status).toBe(200);
+    expect((await verify(token, ["repo"])).status).toBe(401);
   });
 
   it("an agent's end at its tokens, not here", async () => {

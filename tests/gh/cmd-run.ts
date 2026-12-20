@@ -1,5 +1,6 @@
-// tests/gh: gh run list / view / view --log / watch / rerun, on githost's CI (docs/using/ci.md).
-import { mkdirSync, writeFileSync } from "node:fs";
+// tests/gh: gh run list / view / view --log / watch / rerun / cancel / delete / download, gh workflow and gh
+// cache, on githost's CI (docs/using/ci.md).
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GhCtx } from "./types.ts";
 
@@ -145,6 +146,142 @@ export default async function run(t: GhCtx) {
     }, "attempt 2 completed");
     eq(r.conclusion, "success", "attempt 2");
   });
+  // Two workflows a person starts: one that keeps an artifact and a cache, one that runs until it's stopped.
+  const flow = (named: string, steps: string): string =>
+    `name: ${named}\non:\n  workflow_dispatch:\n    inputs:\n      word:\n        default: none\njobs:\n  job:\n    runs-on: ubuntu-latest\n    steps:\n${steps}`;
+  writeFileSync(
+    join(dir, ".github/workflows/quick.yml"),
+    flow(
+      "quick",
+      '      - uses: actions/cache@v4\n        with:\n          path: deps\n          key: kept-key\n      - run: mkdir -p deps out && echo kept > deps/v && echo "word ${{ inputs.word }}" > out/a.txt\n      - uses: actions/upload-artifact@v4\n        with:\n          name: out\n          path: out\n',
+    ),
+  );
+  writeFileSync(
+    join(dir, ".github/workflows/slow.yml"),
+    flow("slow", "      - run: sleep 300\n"),
+  );
+  gina.git(["add", "."], dir);
+  gina.git(["commit", "-qm", "workflows"], dir);
+  gina.git(["push", "-q", `http://github.localhost/${full}.git`, "main"], dir);
+  const at = ["-R", full];
+  const newest = async (file: string): Promise<WorkflowRun | undefined> =>
+    (
+      await rest<{ workflow_runs: WorkflowRun[] }>(
+        `repos/${full}/actions/workflows/${file}/runs`,
+      )
+    ).workflow_runs.at(0);
+  const stateOf = async (file: string): Promise<string> =>
+    (await rest<{ state: string }>(`repos/${full}/actions/workflows/${file}`))
+      .state;
+  await check("gh workflow list, view, disable, enable", async () => {
+    await until(async () => {
+      const l = (await gina.gh(["workflow", "list", ...at])).stdout;
+      return l.includes("quick") && l.includes("slow") ? l : undefined;
+    }, "both workflows listed");
+    const v = await gina.gh(["workflow", "view", "quick.yml", ...at, "--yaml"]);
+    expect(v.stdout.includes("upload-artifact"), `view:\n${v.stdout}`);
+    await gina.gh(["workflow", "disable", "slow.yml", ...at]);
+    eq(await stateOf("slow.yml"), "disabled_manually", "disabled");
+    await gina.gh(["workflow", "enable", "slow.yml", ...at]);
+    eq(await stateOf("slow.yml"), "active", "enabled");
+  });
+  await check("gh workflow run, gh run cancel", async () => {
+    await gina.gh(["workflow", "run", "slow.yml", ...at]);
+    const going = await until(async () => {
+      const x = await newest("slow.yml");
+      return x?.status === "in_progress" ? x : undefined;
+    }, "the slow run going");
+    await gina.gh(["run", "cancel", String(going.id), ...at]);
+    const over = await until(async () => {
+      const x = await newest("slow.yml");
+      return x?.status === "completed" ? x : undefined;
+    }, "the slow run over");
+    eq(over.conclusion, "cancelled", "conclusion");
+  });
+  await check(
+    "gh run delete: refused while the run is going, which goes on; then gone",
+    async () => {
+      await gina.gh(["workflow", "run", "slow.yml", ...at]);
+      const going = await until(async () => {
+        const x = await newest("slow.yml");
+        return x?.status === "in_progress" ? x : undefined;
+      }, "the slow run going again");
+      const id = String(going.id);
+      const no = await gina.gh(["run", "delete", id, ...at], { ok: false });
+      expect(
+        no.code !== 0 && (no.stdout + no.stderr).includes("hasn't finished"),
+        `delete, still going:\n${no.stdout}${no.stderr}`,
+      );
+      eq(
+        (await rest<WorkflowRun>(`repos/${full}/actions/runs/${id}`)).status,
+        "in_progress",
+        "the refused run's status",
+      );
+      await gina.gh(["run", "cancel", id, ...at]);
+      await until(async () => {
+        const x = await newest("slow.yml");
+        return x?.status === "completed" ? x : undefined;
+      }, "the slow run over again");
+      const by = await olga.gh(["run", "delete", id, ...at], { ok: false });
+      expect(by.code !== 0, `an outsider's delete: ${by.stdout}`);
+      await gina.gh(["run", "delete", id, ...at]);
+      const gone = await gina.gh(["run", "view", id, ...at], { ok: false });
+      expect(gone.code !== 0, `view, deleted:\n${gone.stdout}`);
+      const left = JSON.parse(
+        (await gina.gh(["run", "list", ...at, "--json", "databaseId"])).stdout,
+      ) as readonly { readonly databaseId: number }[];
+      expect(
+        left.length > 0 && left.every((x) => x.databaseId !== going.id),
+        `list, deleted:\n${JSON.stringify(left)}`,
+      );
+    },
+  );
+  await check(
+    "gh workflow run -f, gh run download, gh cache list and delete",
+    async () => {
+      await gina.gh([
+        "workflow",
+        "run",
+        "quick.yml",
+        ...at,
+        "--ref",
+        "main",
+        "-f",
+        "word=hello",
+      ]);
+      const done = await until(async () => {
+        const x = await newest("quick.yml");
+        return x?.status === "completed" ? x : undefined;
+      }, "the quick run over");
+      eq(done.conclusion, "success", "conclusion");
+      const into = join(tmp, `down-${name}`);
+      mkdirSync(into);
+      await gina.gh([
+        "run",
+        "download",
+        String(done.id),
+        ...at,
+        "--name",
+        "out",
+        "--dir",
+        into,
+      ]);
+      eq(
+        readFileSync(join(into, "a.txt"), "utf8"),
+        "word hello\n",
+        "the artifact's file, with the input gh sent",
+      );
+      const l = await gina.gh(["cache", "list", ...at]);
+      expect(l.stdout.includes("kept-key"), `cache list:\n${l.stdout}`);
+      await gina.gh(["cache", "delete", "kept-key", ...at]);
+      eq(
+        (await rest<{ total_count: number }>(`repos/${full}/actions/caches`))
+          .total_count,
+        0,
+        "caches left",
+      );
+    },
+  );
   await check("gh run: an outsider sees no runs", async () => {
     const r = await olga.gh(["run", "list", "-R", full], { ok: false });
     expect(r.code !== 0, `outsider: ${r.stdout}`);

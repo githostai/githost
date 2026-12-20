@@ -10,8 +10,8 @@
 // 2. A setup it accepts gets as far as the account and no further: `cf` here points at a port
 //    nothing answers on, so it fails there, having written nothing to the secrets folder.
 // 3. The unit tests of its modules (scripts/selfhost/*.test.ts): deploy order, DNS, image
-//    builds, the version check, zones, the secrets folder; and `pnpm
-//    backup`'s (tests/backup/*.test.ts): where an export keeps its objects, and its client's limits.
+//    builds, the version check, zones, the secrets folder; a trial's sign-in provider
+//    (scripts/trial); and `pnpm backup`'s (tests/backup/*.test.ts): where an export keeps its objects, and its client's limits.
 // 4. Image tags, and the images workflow against every image a Worker's resources name.
 //
 // What it doesn't prove: the deploy itself, which reads a real account from its first step.
@@ -266,13 +266,15 @@ await check(
   "the unit tests of pnpm selfhost's modules and pnpm backup's",
   () => {
     // node passes a pattern that matches no file, so a folder that moved would go untested.
-    const files = ["scripts/selfhost/*.test.ts", "tests/backup/*.test.ts"].map(
-      (pattern) => {
-        const found = globSync(pattern, { cwd: root });
-        assert(found.length > 0, `no test file matches ${pattern}`);
-        return found;
-      },
-    );
+    const files = [
+      "scripts/selfhost/*.test.ts",
+      "scripts/trial/*.test.ts",
+      "tests/backup/*.test.ts",
+    ].map((pattern) => {
+      const found = globSync(pattern, { cwd: root });
+      assert(found.length > 0, `no test file matches ${pattern}`);
+      return found;
+    });
     try {
       execFileSync(
         process.execPath,

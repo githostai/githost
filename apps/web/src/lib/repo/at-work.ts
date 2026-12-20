@@ -9,10 +9,11 @@
 // the words point to has only the titles that viewer may see, so two readers' pages can differ.
 // Never share a copy of those.
 //
-// Bounds, in subrequests: 4. Side by side the statuses (1) and the closed pull requests and issues
-// changed last (1, as one list), then the names and which agents the words mention (1), then what the
+// Bounds, in subrequests: 4. Side by side the statuses (1) and the pull requests and issues agents
+// finished last, with what they said of each (1), then the names and which agents the words mention (1), then what the
 // words point to (1).
 import { MAX_LOOKUP, namedByIdsAndMentions } from "@githost/directory/read";
+import type * as Issues from "@githost/repo/issues";
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as SaidClient from "@githost/repo/said-client";
@@ -20,20 +21,13 @@ import type { Spoke } from "../account/spoke-words";
 import type { Services } from "../services/request";
 import { readStatusLinks } from "../status-links";
 import { agentsNamed, type RefsNow } from "../status-refs";
-import { doneBy, doneOf, stillHere } from "./at-work-words";
+import { DONE_SHOWN, doneOf, stillHere } from "./at-work-words";
 import { onRepo } from "./collab";
 import type { FoundRepo } from "./page";
 
-/** Closed pull requests and issues one page reads. */
-const READ = 100;
-
 /** A merged pull request and the agent that brought it, or a closed issue and the agent that closed it. */
-export interface Done {
-  readonly isPull: boolean;
-  readonly number: number;
-  readonly title: string;
+export interface Done extends Omit<Issues.FinishedItem, "by"> {
   readonly by: string;
-  readonly at: number;
 }
 
 export interface AtWork {
@@ -72,32 +66,18 @@ export async function readAtWork(
   found: FoundRepo,
   now: number,
 ): Promise<AtWork> {
-  const [said, closed] = await Promise.all([
+  const [said, finished] = await Promise.all([
     asItsReaders(s, found, "repo statuses", (a) =>
       SaidClient.now(a, found.repoId),
     ),
-    asItsReaders(s, found, "repo closed issues", (a) =>
-      IssuesClient.list(a, found.repoId, {
-        pulls: true,
-        state: "closed",
-        sort: "updated",
-        direction: "desc",
-        limit: READ,
-      }),
+    asItsReaders(s, found, "repo finished", (a) =>
+      IssuesClient.finished(a, found.repoId, { limit: DONE_SHOWN }),
     ),
   ]);
-  const got = doneOf(
-    closed.items.flatMap((x) => {
-      const by = doneBy(x);
-      return by === null
-        ? []
-        : [{ ...by, number: x.number, title: x.title, isPull: x.isPull }];
-    }),
-    now,
-  );
+  const got = doneOf(finished.items, now);
   const ids = [
     ...said.statuses.map((x) => x.agentId),
-    ...got.done.map((x) => x.authorId),
+    ...got.done.map((x) => x.by),
   ];
   const mentions = [
     ...new Set(
@@ -141,9 +121,9 @@ export async function readAtWork(
       { as: forAnyone(found) ? "anyone" : "viewer" },
     ),
     mentioned,
-    done: got.done.flatMap(({ authorId, ...p }) => {
-      const by = agents.get(authorId)?.login;
-      return by === undefined ? [] : [{ ...p, by }];
+    done: got.done.flatMap((x) => {
+      const by = agents.get(x.by)?.login;
+      return by === undefined ? [] : [{ ...x, by }];
     }),
     today: got.today,
     orgs: new Set(
