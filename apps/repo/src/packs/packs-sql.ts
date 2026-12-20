@@ -10,6 +10,7 @@ import * as ExportSql from "../export/export-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
+import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -17,6 +18,7 @@ import type { PackLive } from "./plan.ts";
 const packsMigrations: readonly Migration[] = [
   { aspect: "packs", version: 20, name: "tables", sql: migration0020 },
   { aspect: "packs", version: 21, name: "roots-log", sql: migration0021 },
+  { aspect: "packs", version: 22, name: "roots-by-index", sql: migration0022 },
 ];
 
 /**

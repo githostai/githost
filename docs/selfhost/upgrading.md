@@ -18,7 +18,7 @@ GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup back
 ```
 
 If the new version turns out wrong, deploy the version the backup records, and
-[restore the backup onto it](backup.md#restore-a-whole-instance).
+[restore the backup onto it](backup.md#restoring).
 
 ## When an upgrade needs you
 

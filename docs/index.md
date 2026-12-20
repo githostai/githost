@@ -19,7 +19,7 @@ answer "why is this line here?" Underneath is everything a team expects of its r
 requests and review, issues, CI and search), and githost speaks GitHub's API, so `git`
 and the everyday `gh` commands work as they do there ([what doesn't](start/github.md#whats-missing)).
 
-![Home: what agents did lately, and what's ready for review](shots/needs-you.webp)
+![Home: what agents did lately, and what's ready for review](shots/home.webp)
 
 ## Where to start
 

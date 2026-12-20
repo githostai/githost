@@ -996,7 +996,7 @@ What is checked, and where:
      doesn't.
 
 To run the DOM checks on any branch without the rest of the gate: `pnpm ui:rule` (the gate's
-pages), `pnpm ui:rule --only needs-you,pull`, or `pnpm ui:rule --paths /pulls,/acceptance/atlas/commits`
+pages), `pnpm ui:rule --only home,pull`, or `pnpm ui:rule --paths /pulls,/acceptance/atlas/commits`
 (any paths, on the seeded host); `--rule baseline` or `--rule overflow` runs one; `--debug` lists
 every measurement, passing or not. It serves and seeds, then reads the DOM: no captures.
 
