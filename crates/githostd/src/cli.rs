@@ -55,6 +55,12 @@ struct Command {
     words: usize,
 }
 
+/// What `githost-runner` alone does: run, until it's stopped.
+const RUNS: &str = "let agents work on this computer while it runs";
+const RUNS_MORE: &str = "Agents from githost work on this computer while githost-runner runs, however you run \
+                         it. When it stops (Ctrl-C, or any other way it ends), the agents at work here stop \
+                         with it, each keeping its conversation and its folder. Run it again to carry on.";
+
 const COMMANDS: &[Command] = &[
     Command {
         name: "join",
@@ -68,17 +74,6 @@ const COMMANDS: &[Command] = &[
         values: &["--host"],
         flags: &["--no-trust"],
         words: 1,
-    },
-    Command {
-        name: "run",
-        takes: "",
-        says: "let agents work on this computer while it runs",
-        more: "Agents from githost work on this computer while githost-runner runs, however you run it. \
-               When it stops (Ctrl-C, or any other way it ends), the agents at work here stop with it, each \
-               keeping its conversation and its folder. Run it again to carry on.",
-        values: &[],
-        flags: &[],
-        words: 0,
     },
     Command {
         name: "status",
@@ -120,16 +115,15 @@ fn help() -> String {
         .map(|c| c.name.len() + c.takes.len())
         .max()
         .unwrap_or(0);
-    let list: String = COMMANDS
-        .iter()
-        .map(|c| {
+    let list: String = std::iter::once(format!("  githost-runner {:<wide$}   {RUNS}\n", ""))
+        .chain(COMMANDS.iter().map(|c| {
             let shown = format!("{}{}", c.name, c.takes);
             format!("  githost-runner {shown:<wide$}   {}\n", c.says)
-        })
+        }))
         .collect();
     format!(
         "githost-runner runs your githost agents on this computer, with the Claude Code signed in here.\n\n\
-         {list}\n\
+         {list}\n{RUNS_MORE}\n\n\
          `githost-runner <command> --help` says more about one, and `githost-runner --version` which version \
          this is.\nGuide: {GUIDE}"
     )
@@ -157,7 +151,7 @@ fn help_of(c: &Command) -> String {
 pub fn read(args: &[String]) -> Result<Typed, String> {
     let named = |a: &String| COMMANDS.iter().find(|c| c.name == a);
     let only = |asked| Ok(Typed { asked, home: None });
-    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
         return only(Asked::Help(
             args.iter().find_map(named).map_or_else(help, help_of),
         ));
@@ -204,11 +198,20 @@ pub fn read(args: &[String]) -> Result<Typed, String> {
         return only(Asked::Version);
     }
     if words.is_empty() {
-        return Err(
-            "say what to do first, such as `githost-runner status`. `githost-runner --help` lists \
-                    the commands. Nothing was done"
-                .into(),
-        );
+        if let Some(u) = flags
+            .first()
+            .cloned()
+            .or(host.map(|_| "--host".to_string()))
+        {
+            return Err(format!(
+                "`githost-runner` doesn't take `{u}`. `githost-runner --help` says what it takes. \
+                 Nothing was done"
+            ));
+        }
+        return Ok(Typed {
+            asked: Asked::Run,
+            home: home.map(PathBuf::from),
+        });
     }
 
     let name = words.remove(0);
@@ -242,7 +245,6 @@ pub fn read(args: &[String]) -> Result<Typed, String> {
             host,
             trust: !has("--no-trust"),
         },
-        "run" => Asked::Run,
         "status" => Asked::Status,
         "leave" => Asked::Leave {
             saving: !has("--without-saving"),
@@ -289,7 +291,7 @@ mod tests {
                 );
             }
         }
-        for line in ["", "--help", "-h", "help", "nonsense --help"] {
+        for line in ["--help", "-h", "help", "nonsense --help"] {
             let Ok(Typed {
                 asked: Asked::Help(said),
                 ..
@@ -299,6 +301,7 @@ mod tests {
             };
             assert!(said.contains(GUIDE), "{line}: {said}");
             assert!(COMMANDS.iter().all(|c| said.contains(c.says)), "{said}");
+            assert!(said.contains(RUNS), "{said}");
             assert!(
                 !INTERNAL
                     .iter()
@@ -318,14 +321,15 @@ mod tests {
             "leave --home --without-saving",
             "leave --home=",
             "leave --home /a --home /b",
-            "run --host https://x",
+            "--host https://x",
+            "--home /h --no-trust",
+            "run",
             "start",
             "stop",
             "trust --yes",
             "join 7QK2-M4XD-9TWH --yes",
             "join 7QK2 M4XD",
             "join 7QK2-M4XD-9TWH --host",
-            "--home /x",
             "--version now",
             "nonsense",
         ] {
@@ -350,7 +354,8 @@ mod tests {
                 Some("/h"),
             ),
             ("--home /h status", Asked::Status, Some("/h")),
-            ("run --home=/h", Asked::Run, Some("/h")),
+            ("", Asked::Run, None),
+            ("--home=/h", Asked::Run, Some("/h")),
             ("trust", Asked::Trust, None),
             ("leave", Asked::Leave { saving: true }, None),
             (

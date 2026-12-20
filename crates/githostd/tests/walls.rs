@@ -597,7 +597,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -608,13 +611,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             .unwrap()
             .success()
     );
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     // Another agent, there first, with a file in each of its places.
     let notes = word("another-agents-file");
@@ -1393,7 +1390,10 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -1405,13 +1405,7 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
             .success()
     );
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     let work = home.join("agents/works");
     let bash = |command: &str| {
@@ -1720,11 +1714,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     let run = |cmd: &str| {
         let mut x = as_them(Path::new(&built));
-        x.args([cmd, "--home"]).arg(&home);
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home);
         x
     };
     assert!(run("trust").status().unwrap().success());
-    c.githostd = Some(run("run").spawn().unwrap());
+    c.githostd = Some(run("").spawn().unwrap());
 
     // It tries to update Claude Code itself, then stays long enough for the updater to have.
     let bash = |command: &str| {

@@ -340,7 +340,7 @@ impl State {
         Some(format!(
             "{are} still running on this computer: {names}. githost-runner couldn't stop {them}. {they} going, \
              and spending, without githost-runner, and githost can't stop {them} while githost-runner is \
-             stopped. To end {them}, run `githost-runner run` and stop {each} from its page on githost. Or run \
+             stopped. To end {them}, run `githost-runner` and stop {each} from its page on githost. Or run \
              `githost-runner leave`, which also takes this computer off githost."
         ))
     }

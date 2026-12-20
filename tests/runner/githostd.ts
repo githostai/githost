@@ -519,7 +519,7 @@ async function main(): Promise<void> {
   mkdirSync(dirname(ranAs), { recursive: true });
   symlinkSync(githostd, ranAs);
   const startGithostd = (): ChildProcess => {
-    const proc = spawn(ranAs, ["run", "--home", home], {
+    const proc = spawn(ranAs, ["--home", home], {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const COMMANDS: [&str; 5] = ["join", "run", "status", "leave", "trust"];
+const COMMANDS: [&str; 4] = ["join", "status", "leave", "trust"];
 
 struct Person(PathBuf);
 
@@ -121,8 +121,8 @@ fn asking_or_mistyping_changes_nothing() {
 fn before_joining_it_says_how_to() {
     let p = Person::new("before");
     let before = p.files();
-    for c in ["status", "run", "leave", "join"] {
-        let o = p.types(&[c]);
+    for c in [&["status"][..], &[], &["leave"], &["join"]] {
+        let o = p.types(c);
         let said = String::from_utf8_lossy(&o.stderr);
         assert!(!o.status.success(), "{c}: {o:?}");
         assert!(said.contains("githost-runner join <code>"), "{c}: {said}");

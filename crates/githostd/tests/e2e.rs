@@ -153,7 +153,7 @@ fn start_program(
         run.env("HOME", person);
     }
     let child = run
-        .args(["run", "--home"])
+        .arg("--home")
         .arg(&home)
         .env("PATH", path)
         // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.

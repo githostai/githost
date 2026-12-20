@@ -493,7 +493,7 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
         println!();
         run(home.to_path_buf(), false);
     } else {
-        println!("Then run it: githost-runner run");
+        println!("Then run it: githost-runner");
     }
 }
 
@@ -535,7 +535,7 @@ fn said_stopped(home: &std::path::Path) {
         Some(said) => println!("\n{said}"),
         None => println!(
             "githost-runner stopped. Agents can't work on this computer until you run \
-             `githost-runner run` again; those that were at work here carry on then."
+             `githost-runner` again; those that were at work here carry on then."
         ),
     }
 }

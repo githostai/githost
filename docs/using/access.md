@@ -244,7 +244,7 @@ every one, and ends the live ones itself, except these:
 
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
   computer. Its owner hears at once, in their Inbox, which computer it is and where its key was found.
-  The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner run`, then
+  The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
   **Settings › Runners**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
