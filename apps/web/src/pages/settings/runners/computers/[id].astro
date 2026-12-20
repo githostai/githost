@@ -88,13 +88,16 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
   .tr-h { margin: 0; font-size: var(--text-title); overflow-wrap: anywhere; }
   .tr-d { margin: 0; color: var(--fg-muted); }
-  .tr-facts { margin: 0; }
+  /* The stack spaces the parts apart: none of them sets its own top margin. */
+  .tr-facts { margin-inline: 0; margin-bottom: 0; }
   .tr-facts > div { padding: var(--pad-sheet); }
   .tr-facts > div + div { border-top: 1px solid var(--border-muted); }
   .tr-facts dt { font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   .tr-facts dd { margin: var(--space-inline) 0 0; }
   .tr-facts p { margin: 0; }
   .tr-facts p + p { margin-top: var(--space-inline); }
-  .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); margin: 0; }
-  .tr-after { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); margin-bottom: 0; }
+  /* The answer in force, beside the other: neither leans, but the person can see which they gave. */
+  .tr-choose [aria-pressed="true"] { border-color: var(--fg-default); font-weight: var(--fw-semibold); }
+  .tr-choose + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

@@ -131,7 +131,7 @@ const note = flash(Astro.url);
 // here: for a person's own agent it's theirs; for anyone else the page itself says whether it's theirs.
 const keptThere = onMachine(s.runner) && deleted === null && first !== null && first.rows.length === 0;
 const machinePage = `/settings/runners/computers/${encodeURIComponent(s.runner.slice(s.runner.indexOf(":") + 1))}`;
-const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null;
+const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && !keptThere;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---

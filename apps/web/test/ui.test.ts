@@ -5090,6 +5090,8 @@ void describe("server rendering", () => {
       there,
       /<a[^>]*href="\/settings\/runners\/computers\/0b5e2a4c"[^>]*>Choose whether it comes to githost<\/a>/,
     );
+    // Nothing has come, so there's nothing to delete.
+    assert.doesNotMatch(there, /Delete this transcript/);
     // Just funded and resumed (the Fund form's redirect says when), scout reads Working, in its
     // header and its session's row, never Out of budget beside a Wake; an old one doesn't.
     const stateOf = (html: string): string =>

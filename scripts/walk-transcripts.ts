@@ -172,6 +172,10 @@ export default async function walk(w: Walk): Promise<void> {
     ),
     said.slice(0, 1500),
   );
+  check(
+    "with nothing to delete, no Delete",
+    !said.includes("Delete this transcript"),
+  );
   await four("session-kept");
   await page
     .getByRole("link", { name: "Choose whether it comes to githost" })
@@ -222,6 +226,12 @@ export default async function walk(w: Walk): Promise<void> {
     (await main()).includes(
       `Transcripts from ${COMPUTER} go to githost, with the earlier conversations kept on it.`,
     ),
+  );
+  check(
+    "the answer in force is marked",
+    (await page
+      .getByRole("button", { name: "Keep them on githost" })
+      .getAttribute("aria-pressed")) === "true",
   );
   await four("computer-yes");
   await b.s.shipper.ship(b.s.id);
