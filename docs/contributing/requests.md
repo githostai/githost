@@ -1,7 +1,7 @@
 ---
 title: Serving a request
 description: "For contributors: what every request passes through, and how to add a route, a page, a cache or a gh command without making a request's cost grow."
-order: 8
+order: 13
 ---
 
 # Serving a request
@@ -91,7 +91,7 @@ So it takes two releases: the first reads both shapes and writes the old one, an
 
 When a `gh` command fails here, it has nearly always asked something githost can't answer yet. [The `gh` page](../api/gh.md) lists what works.
 
-1. **Run it and see what it asks,** since neither the command nor GitHub's documentation tells you. One command can mix REST and GraphQL. `node tests/gh/run.ts --serve --only issue` drives a real, pinned `gh`, and `GH_DEBUG=api` prints each request. `gh` also asks which fields exist and builds its next query from the answer, so run it again after each fix.
+1. **Run it and see what it asks,** since neither the command nor GitHub's documentation tells you. One command can mix REST and GraphQL. `node tests/gh/run.ts --serve --only issue` drives a real, pinned `gh`, and `GH_DEBUG=api` prints each request. `gh` also asks which fields exist and builds its next query from the answer, so run it again after each fix. `gh` treats the suite's `github.localhost` as github.com and any other host as Enterprise, and can ask each something different, so try the command against a real host too, with `GH_HOST` and `GH_ENTERPRISE_TOKEN`.
 2. **Answer within the fixed cost.** githost adds up a GraphQL query's calls before it makes any, and refuses one that costs more than `GRAPHQL_SUBREQUESTS` (`apps/api/src/routes.ts`). `graphql-sources.ts` says which read answers each field and what it costs, and `graphql-plan.ts` adds them up. A field that needs a read of its own is refused inside a list, so have the list's read bring it for every item. Look for a read the query already makes before you add one.
 3. **Each field is answered by the route a REST client would call,** with that route's check. GraphQL grants nothing of its own.
 4. **Refuse by name what you can't apply.** A search that ignores a filter returns the wrong list, and nobody can tell.
