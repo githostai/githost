@@ -18,12 +18,14 @@ import { openBox } from "@githost/lib/sealed-box";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import { sealValue } from "../src/ci/secret-seal.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
-import type * as Keys from "../src/keys/keys.ts";
+import * as Keys from "../src/keys/keys.ts";
 import type { KeysDomain } from "../src/keys/keys-domain.ts";
+import { KEYS_ROUTES } from "../src/keys/keys-routes.ts";
 import { handleRepoService } from "../src/service.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const OWNER = 4701;
@@ -3821,5 +3823,125 @@ describe("a key an agent saved", () => {
       before: null,
       after: { savedBy: saver.id, saverHome: OWNER },
     });
+  });
+});
+
+describe("what a backup's export and restore of keys read and write, small and at their caps (githost#220)", () => {
+  const claim = (purpose: string) =>
+    testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose, for: OWNER },
+    });
+  const write = {
+    tenantId: OWNER,
+    generation: 0,
+    actor: actorFor(OWNER),
+  };
+  const DECLARED = new Map(
+    KEYS_ROUTES.map((r) => [r.method + " " + r.path, r.rows]),
+  );
+  /** A route's rows, measured: within what it declares. */
+  function within(
+    route: string,
+    used: { readonly read: number; readonly written: number },
+  ): void {
+    const declared = DECLARED.get(route);
+    expect(declared, route + " declares its rows").toBeDefined();
+    expect(used.read, route + " read").toBeLessThanOrEqual(declared?.read ?? 0);
+    expect(used.written, route + " written").toBeLessThanOrEqual(
+      declared?.written ?? 0,
+    );
+  }
+  /** `keys` keys like `template`, numbered from 1; `given` givings to agents of the first keys, 100 a key at most. */
+  function exportOf(
+    template: Keys.ExportedKey<number>,
+    keys: number,
+    given: number,
+  ) {
+    return {
+      keys: Array.from({ length: keys }, (_, i) => ({
+        ...template,
+        number: i + 1,
+        name: "KEY_" + String(i + 1),
+        workflows: null,
+      })),
+      users: Array.from(
+        { length: given },
+        (_, i): Keys.ExportedUser<number> => ({
+          number: Math.floor(i / Keys.MAX_USERS) + 1,
+          agent: 2 ** 40 + 9000 + (i % Keys.MAX_USERS),
+          from: null,
+          owner: OWNER,
+          givenBy: OWNER,
+          givenAt: 1_797_000_000_000 + i,
+          until: null,
+          mayPassOn: false,
+        }),
+      ),
+      used: Array.from({ length: given }, (_, i): Keys.ExportedUse<number> => ({
+        number: (i % keys) + 1,
+        by: { kind: "job", id: 1 + i },
+        hour: 1_797_000_000_000 - (1_797_000_000_000 % 3_600_000),
+        host: HOST,
+        call: "deploy",
+        sent: 1,
+        refused: 0,
+        lastAt: 1_797_000_000_000,
+        lastSentAt: 1_797_000_000_000,
+        why: null,
+      })),
+    };
+  }
+  async function measured(keys: number, given: number) {
+    const source = await makeRepo();
+    await save(source);
+    const exportToken = await claim("keys-export");
+    const [template] = (
+      await ok(
+        call<Keys.ExportedKeys<number>>(
+          keysOf(source),
+          exportToken,
+          "GET",
+          "/export/keys",
+        ),
+      )
+    ).keys;
+    if (template === undefined) throw new Error("no key to copy");
+    const out = exportOf(template, keys, given);
+    const into = await makeRepo();
+    const stub = keysOf(into) as DurableObjectStub;
+    const token = await claim("keys-restore");
+    const post = (path: string, body: unknown) =>
+      ownRowsOf(stub, () => ok(call(stub, token, "POST", path, body)));
+    const get = (path: string) =>
+      ownRowsOf(stub, () => ok(call(stub, exportToken, "GET", path)));
+    const restoreKeys = await post("/restore/keys", {
+      ...write,
+      source,
+      keys: out.keys,
+    });
+    const restoreUsers = await post("/restore/users", {
+      ...write,
+      users: out.users,
+    });
+    const restoreUsed = await post("/restore/used", { used: out.used });
+    return {
+      "POST /restore/keys": restoreKeys,
+      "POST /restore/users": restoreUsers,
+      "POST /restore/used": restoreUsed,
+      "GET /export/keys": await get("/export/keys"),
+      "GET /export/users": await get("/export/users"),
+      "GET /export/used": await get("/export/used"),
+    };
+  }
+
+  it("each stays within what it declares with a few keys, and with the most keys, givings and use a page holds", async () => {
+    const few = await measured(10, 50);
+    // MAX_KEYS keys; a full page of givings, MAX_USERS to each of its keys; a full page of use.
+    const most = await measured(Keys.MAX_KEYS, Keys.EXPORT_PAGE);
+    console.log("keys backup rows: " + JSON.stringify({ few, most }));
+    for (const [route, used] of Object.entries(few)) within(route, used);
+    for (const [route, used] of Object.entries(most)) within(route, used);
   });
 });

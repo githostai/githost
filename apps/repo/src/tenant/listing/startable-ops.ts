@@ -1,9 +1,8 @@
 // POST /agents/startable (docs/contributing/mods.md, "Starting and waking agents"): whether a mod's
 // start of these agents would be refused now, from what their home keeps already (each listing row's
-// stop and budget, the chain, the members, the lander's grant), so one call answers for all of them.
+// stop and budget, the chain, the members), so one call answers for all of them.
 // auth asks it all again at the agent when a hook starts it (session-ops.ts modStart) and has the last
 // word: this can be a few seconds behind it. Local SQL only.
-import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -65,25 +64,10 @@ function standsOver(
   };
 }
 
-/** Whether an agent's grant lets it start agents, as auth's requireAgentsWrite: no grant limits nothing. */
-function grantStarts(sql: SqlStorage, agentId: number, now: number): boolean {
-  const text = ReachSql.selectGrant(sql, agentId)?.limits ?? null;
-  if (text === null) return true;
-  const limits: unknown = JSON.parse(text);
-  if (!isRecord(limits)) return false;
-  const { scopes, expiresAt } = limits;
-  return (
-    (typeof expiresAt !== "number" || expiresAt > now) &&
-    isRecord(scopes) &&
-    scopes["agents"] === "write"
-  );
-}
-
 /** How a start of each agent would go, for its reader. */
 function startable(
   access: Tenant.ContextAccess,
   { lander, reader, agents }: Listing.StartableBody,
-  now: number,
 ): Listing.StartableAnswer {
   const { sql } = access.context;
   if (reader === null) return { states: agents.map(() => "unseen") };
@@ -93,7 +77,6 @@ function startable(
     if (!rows.has(id)) rows.set(id, ListingSql.select(sql, id));
     return rows.get(id);
   };
-  let landerStarts: boolean | undefined;
   const stateOf = (id: number): Listing.StartableState => {
     // Not an agent this home keeps: the same answer as one the reader can't start.
     if (!isAgentId(id) || DirectorySql.selectAccount(sql, id) === undefined)
@@ -101,12 +84,8 @@ function startable(
     const chain = DirectorySql.selectChain(sql, id) ?? [];
     if (!over(reader, chain)) return "unseen";
     if (!over(lander, chain)) return "lander";
-    // A lander's grant is told only to the lander: an agent between them in the chain couldn't read
-    // it otherwise. auth refuses such a start anyway, when a hook asks.
-    if (lander.kind === "agent" && reader.id === lander.id) {
-      landerStarts ??= grantStarts(sql, lander.id, now);
-      if (!landerStarts) return "lander";
-    }
+    // Whether an agent lander may start agents at all (its switch, at auth) isn't judged here: auth
+    // asks it when a hook starts one (githost#530), and the Tenant keeps no copy of it.
     const row = rowOf(id);
     if (row === undefined || row.revokedAt !== null) return "retired";
     if (row.stop !== null) return "stopped";

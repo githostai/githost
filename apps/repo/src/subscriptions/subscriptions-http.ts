@@ -1,6 +1,7 @@
 // The subscriptions aspect's HTTP surface: can() once at the edge (metadata:read: whoever sees the
 // repository may watch it), then SubscriptionsOps.
 import { skipParam } from "@githost/lib/page-skip";
+import { countItems } from "@githost/lib/row-meter-part";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
@@ -26,14 +27,18 @@ async function routeSubscriptions(
   requireAccepted(route, openedOf(access));
   const now = Date.now();
   const answer = await can(access, "metadata:read");
-  if (route.path === "/subscribers")
+  if (route.path === "/subscribers") {
+    const skip = skipParam(url);
+    // A numbered page passes over `skip` watchers, a row each (the route's `each`).
+    countItems(skip);
     return json(
       await SubscriptionsOps.list(access, {
         after: Parse.queryInt(url, "after") ?? 0,
         limit: Parse.queryLimit(url, Subscriptions.MAX_PAGE),
-        skip: skipParam(url),
+        skip,
       }),
     );
+  }
   const acting = actingOf(access, answer);
   if (route.method === "GET")
     return json(SubscriptionsOps.read(access, acting));
