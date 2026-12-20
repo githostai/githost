@@ -1524,8 +1524,18 @@ try {
           }),
         );
       }, text);
+    const top = () =>
+      page
+        .locator(".pj-table-wrap")
+        .evaluate((t) => Math.round(t.getBoundingClientRect().top));
+    const stood = await top();
     await paste("low");
     await settle(/Set Priority to Low on 3 items/);
+    check(
+      "the answer shows without moving the table",
+      (await top()) === stood,
+      [stood, await top()],
+    );
     const pasted = await priorities();
     check(
       "a pasted name sets the three chosen cells, in one write",
@@ -1617,6 +1627,28 @@ try {
       await p.keyboard.press("Shift+ArrowDown");
     };
     await four("keys-cells", table, session, choose);
+    // Scrolled sideways on a phone, each row still says which item it is.
+    const phone = await context(session, { width: 390, touch: true });
+    await phone.page.goto(BASE + table);
+    await phone.page.waitForLoadState("load");
+    const kept = await phone.page.locator(".pj-table-wrap").evaluate((t) => {
+      t.scrollLeft = t.scrollWidth;
+      const title = t.querySelector(".pj-row .pj-t-title");
+      return [
+        t.scrollLeft,
+        Math.round(
+          (title?.getBoundingClientRect().left ?? -1) -
+            t.getBoundingClientRect().left,
+        ),
+      ];
+    });
+    check(
+      "on a phone the title stays as the table scrolls sideways",
+      kept[0]! > 0 && kept[1]! >= 0 && kept[1]! <= 2,
+      kept,
+    );
+    await picture(phone.page, "keys-sideways.phone-light");
+    await phone.ctx.close();
     let turn = 0;
     await four("keys-said", table, session, async (p) => {
       await choose(p);
@@ -1985,7 +2017,7 @@ try {
     });
   });
 
-  // Status updates: posted from the header's Add status, shown beside the title, edited and deleted.
+  // Status updates: posted from the header's Add status update, shown beside the title, edited and deleted.
   await section("status", async () => {
     const view = main.path + "/views/1";
     const updates = main.path + "/updates";
@@ -1993,9 +2025,9 @@ try {
     await page.waitForLoadState("load");
     const add = page
       .locator(".pj-head")
-      .getByRole("link", { name: "Add status" });
+      .getByRole("link", { name: "Add status update" });
     check(
-      "a Project with no update offers its writer Add status",
+      "a Project with no update offers its writer Add status update",
       await add.isVisible(),
     );
     await add.click();
