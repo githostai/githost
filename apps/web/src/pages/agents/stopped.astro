@@ -85,60 +85,61 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
       { label: "Not running", href: stoppedHref(org?.org ?? null), current: true },
     ]} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {page === null ? (
-      <p class="st-note">Only those who answer for {owner.login}'s agents see which of them are running.</p>
-    ) : none ? (
-      <Blankslate icon="cpu" title={org === null && agent !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
-        {org !== null ? `${org.org} has no agents. ` : agent !== null ? "" : "You have no agents of your own. "}One that stops, fails or runs out of budget is listed here.
-      </Blankslate>
-    ) : page.rows.length === 0 && at.after === null && page.next === null ? (
-      <Blankslate icon="check-circle" title="Every agent is running" level={2}>
-        None of {whose} has stopped, failed or run out of budget. <a href={allHref}>All agents</a> lists them all.
-      </Blankslate>
-    ) : page.rows.length === 0 ? (
-      <p class="st-note">All {page.scanned} agents on this page are running.{page.next !== null && <> <a href={links.next}>Next</a> has more.</>}</p>
-    ) : (
-      <ul class="sheet">
-        {page.rows.map((r) => {
-          const why = whyWords(r.now, r);
-          const said = r.now?.detail ?? null;
-          const words = said === null ? null : firstLine(said);
-          const short = agentShown(r.login, owner.login);
-          return (
-            <li class="item-row roomy st-row">
-              <IdentityMark name={r.login} kind="agent" size={32} />
-              <div class="st-main">
-                <p class="st-who">
-                  <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
-                  <span class:list={["st-why", { "st-failed": r.now?.moment === "failed" }]}>{why}</span>
-                  {r.now !== null && <Time at={r.now.at} />}
-                </p>
-                {words !== null && (
-                  words.more ? (
-                    <details class="st-words">
-                      <summary><span class="st-line">{words.line}</span></summary>
-                      <pre>{said}</pre>
-                    </details>
-                  ) : <p class="st-words"><span class="st-line">{words.line}</span></p>
-                )}
-                {r.on !== null && <p class="st-on">Its goal: {goalHref(r.on) !== null ? <a href={goalHref(r.on)!}>{goalWords(r.on)}</a> : <q>{goalWords(r.on)}</q>}</p>}
-              </div>
-              <div class="st-act">
-                {r.session.state === "exhausted" ? (
-                  r.mayStart && <Button size="sm" href={sessionsPath(r.login, { fund: "1" })}>Fund…</Button>
-                ) : r.mayStart && !r.creatorLeft ? (
-                  <form method="post" action={here}>
-                    <input type="hidden" name="agent" value={r.login} />
-                    <Button size="sm" type="submit" name="action" value="restart" icon="play" aria-label={`Restart ${short}`}>Restart</Button>
-                  </form>
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    )}
-    <Pagination label="Agents pages" previous={links.previous} following={links.next} />
+    <Pagination label="Agents pages" previous={links.previous} following={links.next}>
+      {page === null ? (
+        <p class="st-note">Only those who answer for {owner.login}'s agents see which of them are running.</p>
+      ) : none ? (
+        <Blankslate icon="cpu" title={org === null && agent !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
+          {org !== null ? `${org.org} has no agents. ` : agent !== null ? "" : "You have no agents of your own. "}One that stops, fails or runs out of budget is listed here.
+        </Blankslate>
+      ) : page.rows.length === 0 && at.after === null && page.next === null ? (
+        <Blankslate icon="check-circle" title="Every agent is running" level={2}>
+          None of {whose} has stopped, failed or run out of budget. <a href={allHref}>All agents</a> lists them all.
+        </Blankslate>
+      ) : page.rows.length === 0 ? (
+        <p class="st-note">All {page.scanned} agents on this page are running.{page.next !== null && <> <a href={links.next}>Next</a> has more.</>}</p>
+      ) : (
+        <ul class="sheet">
+          {page.rows.map((r) => {
+            const why = whyWords(r.now, r);
+            const said = r.now?.detail ?? null;
+            const words = said === null ? null : firstLine(said);
+            const short = agentShown(r.login, owner.login);
+            return (
+              <li class="item-row roomy st-row">
+                <IdentityMark name={r.login} kind="agent" size={32} />
+                <div class="st-main">
+                  <p class="st-who">
+                    <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
+                    <span class:list={["st-why", { "st-failed": r.now?.moment === "failed" }]}>{why}</span>
+                    {r.now !== null && <Time at={r.now.at} />}
+                  </p>
+                  {words !== null && (
+                    words.more ? (
+                      <details class="st-words">
+                        <summary><span class="st-line">{words.line}</span></summary>
+                        <pre>{said}</pre>
+                      </details>
+                    ) : <p class="st-words"><span class="st-line">{words.line}</span></p>
+                  )}
+                  {r.on !== null && <p class="st-on">Its goal: {goalHref(r.on) !== null ? <a href={goalHref(r.on)!}>{goalWords(r.on)}</a> : <q>{goalWords(r.on)}</q>}</p>}
+                </div>
+                <div class="st-act">
+                  {r.session.state === "exhausted" ? (
+                    r.mayStart && <Button size="sm" href={sessionsPath(r.login, { fund: "1" })}>Fund…</Button>
+                  ) : r.mayStart && !r.creatorLeft ? (
+                    <form method="post" action={here}>
+                      <input type="hidden" name="agent" value={r.login} />
+                      <Button size="sm" type="submit" name="action" value="restart" icon="play" aria-label={`Restart ${short}`}>Restart</Button>
+                    </form>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Pagination>
     {page !== null && page.rows.some((r) => r.mayStart && r.session.state !== "exhausted" && !r.creatorLeft) && (
       <p class="st-foot">Restart starts it again on the goal it had, going on from its last conversation where its runner still holds it.</p>
     )}

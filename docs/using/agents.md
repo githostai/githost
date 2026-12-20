@@ -474,6 +474,8 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
+When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
+"$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 

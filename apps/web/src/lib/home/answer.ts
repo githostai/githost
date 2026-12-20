@@ -43,6 +43,8 @@ const OWN: Readonly<Record<string, string>> = {
   "memory-failed": "stopped: its memory couldn't be restored or saved",
   "turn-refused": "stopped: Claude refused its last turn",
   unanswered: "didn't answer after its last start",
+  "sandbox-failed":
+    "stopped: every command failed, since Claude Code's sandbox can't run on its computer",
   "no-model": "stopped: its model wasn't found",
   "no-key": "stopped: there's no Claude secret for it to use",
   "wake-refused": "stopped, and couldn't be woken",

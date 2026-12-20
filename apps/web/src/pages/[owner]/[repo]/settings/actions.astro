@@ -164,40 +164,41 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
         <p class="set-count">{count(variables.totalCount, "variable")}</p>
         <Button size="sm" class="av-new" href={`${withQ({ set: "variable" })}#set`}>New variable</Button>
       </div>
-      <div class="set-sheet">
-        {variables.variables.length === 0 ? (
-          <p class="set-empty"><Icon name="gear" /> {variables.totalCount > 0 ? "No variables on this page." : "No variables. Add settings that aren't secret, such as a region or a URL."}</p>
-        ) : (
-          <ul class="set-rows" aria-labelledby="variables-h">
-            {variables.variables.map((x) => (
-              <li>
-                <div class="set-row">
-                  <div class="set-who">
-                    <span class="set-icon" aria-hidden="true"><Icon name="gear" /></span>
-                    <div class="set-row-main">
-                      <p class="set-row-h av-key">{x.name}</p>
-                      <p class="set-row-d av-value">{x.value === "" ? "empty" : <span class="mono">{x.value.slice(0, 200)}</span>}</p>
+      <Pagination label="Variable pages" page={page} last={last} href={(n) => withParam(new URL(here, Astro.url), "page", n, "variables-h")}>
+        <div class="set-sheet">
+          {variables.variables.length === 0 ? (
+            <p class="set-empty"><Icon name="gear" /> {variables.totalCount > 0 ? "No variables on this page." : "No variables. Add settings that aren't secret, such as a region or a URL."}</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="variables-h">
+              {variables.variables.map((x) => (
+                <li>
+                  <div class="set-row">
+                    <div class="set-who">
+                      <span class="set-icon" aria-hidden="true"><Icon name="gear" /></span>
+                      <div class="set-row-main">
+                        <p class="set-row-h av-key">{x.name}</p>
+                        <p class="set-row-d av-value">{x.value === "" ? "empty" : <span class="mono">{x.value.slice(0, 200)}</span>}</p>
+                      </div>
                     </div>
+                    {!confirming("variable", x.name) && (
+                      <div class="set-row-side">
+                        <Button size="sm" href={`${withQ({ set: "variable", name: x.name })}#set`} aria-label={`Update ${x.name}`}>Update…</Button>
+                        <Button size="sm" href={`${withQ({ confirm: "variable", name: x.name })}#delete`} aria-label={`Delete ${x.name}`}>Delete…</Button>
+                      </div>
+                    )}
                   </div>
-                  {!confirming("variable", x.name) && (
-                    <div class="set-row-side">
-                      <Button size="sm" href={`${withQ({ set: "variable", name: x.name })}#set`} aria-label={`Update ${x.name}`}>Update…</Button>
-                      <Button size="sm" href={`${withQ({ confirm: "variable", name: x.name })}#delete`} aria-label={`Delete ${x.name}`}>Delete…</Button>
-                    </div>
+                  {confirming("variable", x.name) && (
+                    <Confirm id="delete" title={`Delete ${x.name}?`} action={back} value="delete" confirm={`Delete ${x.name}`} cancel={back}>
+                      Workflows that read it get an empty value from their next run.
+                      <Fragment slot="fields"><input type="hidden" name="kind" value="variable" /><input type="hidden" name="name" value={x.name} /></Fragment>
+                    </Confirm>
                   )}
-                </div>
-                {confirming("variable", x.name) && (
-                  <Confirm id="delete" title={`Delete ${x.name}?`} action={back} value="delete" confirm={`Delete ${x.name}`} cancel={back}>
-                    Workflows that read it get an empty value from their next run.
-                    <Fragment slot="fields"><input type="hidden" name="kind" value="variable" /><input type="hidden" name="name" value={x.name} /></Fragment>
-                  </Confirm>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <Pagination label="Variable pages" page={page} last={last} href={(n) => withParam(new URL(here, Astro.url), "page", n, "variables-h")} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Pagination>
     </section>
 
     {target !== undefined && (
