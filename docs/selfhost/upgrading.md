@@ -18,8 +18,8 @@ yours first. Read what's changed since your version in the
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup backup ./backups
 ```
 
-If the new version turns out wrong, deploy the version the backup records, and
-[restore the backup onto it](backup.md#restoring).
+If the new version damages what's stored, the way back is a fresh instance at the version the backup records, with the
+backup [restored onto it](backup.md#on-a-bad-day), not a restore onto this one.
 
 ## When an upgrade needs you
 
