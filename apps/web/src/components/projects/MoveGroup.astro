@@ -57,8 +57,10 @@ const what = (() => {
 ))}
 <style>
   .pj-move { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin-inline-start: var(--space-parts); font-weight: var(--fw-normal); font-size: var(--text-sm); }
-  /* An option's words can be longer than a phone is wide: the picker stays inside the screen. */
-  .pj-move select { max-width: min(100%, calc(100vw - 6rem)); }
+  /* The heading is as wide as the table, which can be wider than a phone: the form keeps to the
+     screen, so the picker wraps under its line rather than running off the edge. */
+  .pj-move { max-width: calc(100vw - 5rem); }
+  .pj-move select { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
   .pj-move-open { margin-inline-start: var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); white-space: nowrap; }
   .pj-move-open :global(.octicon) { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
   .pj-move-open:hover { color: var(--fg-accent); }
