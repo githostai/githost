@@ -7,17 +7,18 @@
 // Each entry comes with the names it needs, so no reader shows a number where GitHub shows a name:
 // the names audit_names kept as they were then, and for what it never heard a name for (an agent,
 // someone who was never a member here, a team) the name as now: accounts and agents in one directory
-// read for the page (≤ 3 ids an entry, under MAX_NAMED), teams from this Tenant's own table.
+// read for the page (≤ 3 ids an entry, under MAX_NAMED), teams from this Tenant's own table, and a
+// Project by its title as now, in the same directory read (≤ 1 an entry, under MAX_PROJECTS_PAGE).
 //
 // Bounds, in subrequests: 1 (the directory, once a page, only when a name is missing).
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { reads } from "@githost/directory/d1";
-import { namedByIds } from "@githost/directory/read";
+import { namedByIdsWithProjects } from "@githost/directory/read";
 import * as ReachSql from "./reach/reach-sql.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import type * as Tenant from "./tenant.ts";
-import { contract, intParam } from "./tenant-parse.ts";
+import { contract, intParam, requiredIntParam } from "./tenant-parse.ts";
 
 /** A filter's word: a `what` or a `why`, which are short fixed words. */
 const WORD = /^[a-z][a-z-]{0,39}$/;
@@ -37,12 +38,14 @@ async function list(
   url: URL,
 ): Promise<Audit.Page> {
   if (!TenantAuth.isSiteAdmin(access)) TenantAuth.requireOwner(access, "read");
-  const before = intParam(url, "before", 0);
+  // Any seq: one a restore put back is below zero (audit-backup-ops.ts). Absent: from the newest.
+  const before = url.searchParams.has("before")
+    ? requiredIntParam(url, "before")
+    : undefined;
   const limit = intParam(url, "limit", AuditSql.MAX_PAGE);
-  if (before < 0) return contract("before is a seq, at least 1");
   if (limit < 1) return contract("limit is at least 1");
   const page = AuditSql.selectPage(access.context.sql, {
-    before: before === 0 ? undefined : before,
+    before,
     limit,
     what: wordParam(url, "what"),
     why: wordParam(url, "why"),
@@ -50,27 +53,34 @@ async function list(
   return { ...page, entries: await named(access.context, page.entries) };
 }
 
-/** `entries` with every account, agent and team they name given a name, as far as one exists. */
+/** `entries` with every account, agent, team and Project they name given a name, as far as one exists. */
 async function named(
   context: Tenant.Context,
   entries: readonly Audit.Listed[],
 ): Promise<Audit.Listed[]> {
   const unnamed = new Set<number>();
   const teams = new Set<number>();
+  const projects = new Set<number>();
   for (const l of entries) {
+    const p = projectOf(l.entry);
+    if (p !== undefined) projects.add(p);
     for (const id of AuditSql.accountIds(l.entry))
       if (!l.names.some((n) => n.id === id)) unnamed.add(id);
     for (const id of AuditSql.teamIds(l.entry))
       if (!l.teams.some((n) => n.id === id)) teams.add(id);
   }
   const now = new Map<number, string>();
-  if (unnamed.size > 0) {
+  let titles = new Map<number, string>();
+  if (unnamed.size > 0 || projects.size > 0) {
     try {
-      const found = await namedByIds(reads(context.env.directory), [
-        ...unnamed,
-      ]);
+      const found = await namedByIdsWithProjects(
+        reads(context.env.directory),
+        [...unnamed],
+        [...projects],
+      );
       for (const [id, a] of found.accounts) now.set(id, a.login);
       for (const [id, a] of found.agents) now.set(id, a.login);
+      titles = found.projects;
     } catch (e) {
       // A page without some names beats no page: those read as their numbers.
       console.error("audit: the directory read for names failed", e);
@@ -104,7 +114,19 @@ async function named(
           : [{ id, name }];
       }),
     ].filter((n, i, all) => all.findIndex((m) => m.id === n.id) === i),
+    projects: ((id) => {
+      const title = id === undefined ? undefined : titles.get(id);
+      return id === undefined || title === undefined
+        ? []
+        : [{ id, name: title }];
+    })(projectOf(l.entry)),
   }));
+}
+
+/** The Project an entry is on, by id. */
+function projectOf(entry: Audit.Entry): number | undefined {
+  const id = entry.on.kind === "project" ? Number(entry.on.id) : NaN;
+  return Number.isSafeInteger(id) ? id : undefined;
 }
 
 export { list };

@@ -13,6 +13,9 @@
  * (lib/projects/pick.ts, read from /-/read/pick). Choosing one adds it. Without JavaScript the field
  * takes `owner/repo#12` as typed.
  *
+ * Below it, "Add from a repository…" lists a repository's issues to tick, and "Create new issue…"
+ * opens one in a repository you choose (lib/projects/new-issue.ts), taking the typed title along.
+ *
  * @example <AddItem action={moves.action} where="Todo" presets={[{ fieldId: 3, key: "f75ad846" }]} />
  */
 import type { KeySet } from "../../lib/projects/moves";
@@ -48,7 +51,11 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
     <button type="submit" class="btn btn-sm pj-add-go">Add</button>
     <ul id={`${id}-list`} class="pj-pick" role="listbox" aria-label="Choices" hidden></ul>
     <p id={`${id}-said`} class="pj-pick-said small" aria-live="polite"></p>
-    <a class="pj-add-more small" href={`${viewPath}/add${presets.length === 0 ? "" : "?" + new URLSearchParams(presets.map((p) => ["v", keySetText(p)])).toString()}`}>Add from a repository…</a>
+    <span class="pj-add-more small">
+      <a href={`${viewPath}/add${presets.length === 0 ? "" : "?" + new URLSearchParams(presets.map((p) => ["v", keySetText(p)])).toString()}`}>Add from a repository…</a>
+      {/* GitHub's "Create new issue": the typed title and this place's values go along to its page. */}
+      <button type="submit" class="pj-add-new" formaction={`${viewPath}/new`} formmethod="get" formnovalidate>Create new issue…</button>
+    </span>
   </form>
 </details>
 <script>
@@ -207,28 +214,31 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
 </script>
 <style>
   .pj-add { min-width: 0; }
-  .pj-add-s { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: var(--space-1) var(--head-inset); border-radius: var(--radius-control); color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; list-style: none; }
+  .pj-add-s { display: flex; align-items: center; gap: var(--space-inline); min-height: 32px; padding: var(--space-pair) var(--head-inset); border-radius: var(--radius-control); color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; list-style: none; }
   /* A control, marked by its +: the disclosure chevron (components.css) goes. */
   .pj-add-s::-webkit-details-marker { display: none; }
   .pj-add-s::before { content: none; display: none; }
   .pj-add-s:hover { background: var(--bg-hover); color: var(--fg-default); }
   .pj-add-s > :global(.octicon) { transition: rotate 0.12s ease-out; }
   /* Open: the field in the button's place, the button its + turned ✕ at the start of the line. */
-  .pj-add[open] { display: flex; align-items: center; gap: var(--space-1); }
-  .pj-add[open] > .pj-add-s { flex: none; justify-content: center; min-width: 32px; padding-inline: var(--space-1); color: var(--fg-default); }
+  .pj-add[open] { display: flex; align-items: center; gap: var(--space-pair); }
+  .pj-add[open] > .pj-add-s { flex: none; justify-content: center; min-width: 32px; padding-inline: var(--space-pair); color: var(--fg-default); }
   .pj-add[open] > .pj-add-s > :global(.octicon) { rotate: 45deg; }
   .pj-add[open] .pj-add-l { display: none; }
   .pj-add:not([open]) .pj-add-x { display: none; }
-  .pj-add-f { display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-2); margin: 0; min-width: 0; }
+  .pj-add-f { display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-inline); margin: 0; min-width: 0; }
   /* The choices below the field, in the column's own flow, so a column's scrolling never clips them. */
-  .pj-pick { flex: 1 1 100%; max-height: 18rem; overflow-y: auto; margin: 0; padding: var(--space-1); list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay, var(--bg-canvas)); box-shadow: var(--shadow-card); }
-  .pj-pick :global(li) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); padding: 6px var(--space-2); border-radius: var(--radius-control); font-size: var(--text-sm); overflow-wrap: anywhere; cursor: pointer; }
+  .pj-pick { flex: 1 1 100%; max-height: 18rem; overflow-y: auto; margin: 0; padding: var(--space-pair); list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay, var(--bg-canvas)); box-shadow: var(--shadow-card); }
+  .pj-pick :global(li) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); padding: 6px var(--space-inline); border-radius: var(--radius-control); font-size: var(--text-sm); overflow-wrap: anywhere; cursor: pointer; } /* spacing: a target or a chip around one line, without a taller line */
   .pj-pick :global(li[aria-selected="true"]), .pj-pick :global(li:hover) { background: var(--bg-selected); }
   .pj-pick :global(.pj-pick-n) { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
   .pj-pick :global(.pj-pick-t) { flex: 1; min-width: 0; }
   .pj-pick :global(.pj-pick-w) { color: var(--fg-muted); font-size: var(--text-meta); }
-  .pj-add-more { flex: 1 1 100%; color: var(--fg-muted); }
-  @media (pointer: coarse) { .pj-add-more { display: inline-flex; align-items: center; min-height: 44px; } }
+  .pj-add-more { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 0 var(--space-parts); color: var(--fg-muted); }
+  /* A link and a button that read as two links: both go to a page beside the view. */
+  .pj-add-new { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; cursor: pointer; }
+  .pj-add-new:hover { text-decoration: underline; }
+  @media (pointer: coarse) { .pj-add-more > * { display: inline-flex; align-items: center; min-height: 44px; } }
   .pj-pick-said { flex: 1 1 100%; margin: 0; color: var(--fg-muted); }
   .pj-pick-said:empty { display: none; }
   @media (pointer: coarse) { .pj-pick :global(li) { min-height: 44px; align-items: center; } }

@@ -4,7 +4,7 @@
 .who {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   min-width: 0;
   max-width: 100%;
 }
@@ -13,6 +13,7 @@
      baseline is its letter's, the grid's one item). Its height doesn't count toward the line's, so it
      never makes a taller line of its own. */
   align-self: baseline;
+  /* spacing: takes the mark's height out of the line's */
   margin-block: calc(
     var(--size) / -2
   ); /* spacing: takes the mark's height out of the line's */
@@ -29,7 +30,7 @@
   font-size: inherit;
   position: relative;
   top: calc((var(--size) - 1cap) / 2);
-  margin-block: calc(1cap - var(--size)) 0;
+  margin-block: calc(1cap - var(--size)) 0; /* spacing: centers on its line, whatever the type's size */
 }
 .who > .mark.critter .critter-l {
   display: none;
@@ -53,8 +54,8 @@
   /* A 24px target (WCAG 2.5.8) without a taller line: the padding grows what takes the click (21px
      to 25px), the margin gives the room back. No more than that: it would crowd a neighbor's own
      target (an issue label above a meta line). */
-  padding-block: 0.125rem;
-  margin-block: -0.125rem;
+  padding-block: 0.125rem; /* spacing: a target or a chip around one line, without a taller line */
+  margin-block: -0.125rem; /* spacing: gives back the room its target's padding takes */
 }
 /* An agent ("geo/migration-planner-…", with or without "for ines" after it): its full name is who did
    it, so where the line runs out the name wraps inside its place in the row instead of ending in an
@@ -67,10 +68,10 @@
 /* The kind after a name ("agent"): a quiet tag with its chip, lighter than the name it qualifies. */
 .who > .kind-label {
   align-items: center;
-  gap: 3px;
+  gap: 3px; /* spacing: parts of one drawn control */
   border-color: transparent;
   background: var(--bg-neutral);
-  color: var(--fg-agent); /* the kind's ink */
+  color: var(--fg-muted); /* a kind isn't a state: neutral, as every Label */
   font-weight: var(--fw-medium);
   border-radius: var(--radius-full);
 }
@@ -83,6 +84,7 @@
   height: var(--size);
   /* A tile's corner is barely there at any size: 2px at 20, never past 4px (a big tile with a
      round corner read as an app icon, not an identity). */
+  /* spacing: an identity mark's drawn shape */
   border-radius: min(
     calc(var(--size) / 10),
     4px
@@ -126,6 +128,7 @@
 }
 .mark.org {
   /* Organizations: a tile in their own identity tone like an agent's, with a softer corner. */
+  /* spacing: an identity mark's drawn shape */
   border-radius: min(
     calc(var(--size) / 5),
     10px
@@ -141,7 +144,7 @@
   color: transparent;
 }
 .mark.critter.square {
-  border-radius: calc(var(--size) * 0.24);
+  border-radius: calc(var(--size) * 0.24); /* spacing: a corner on one line of text or a mark, too small for a control's */
 } /* spacing: the kit's slab (rx 24 of 100) */
 .mark.critter svg {
   position: absolute;
@@ -175,14 +178,6 @@
 }
 [data-scheme="dark"] .mark.critter .cr-night {
   display: block;
-}
-
-/* A profile's kind label (ProfileLayout) in its kind's ink. */
-.kind-agent {
-  color: var(--fg-agent);
-}
-.kind-user {
-  color: var(--fg-person);
 }
 
 /* Who `truncate`: one line that can shrink in a flex row, a long name ending in an ellipsis. */

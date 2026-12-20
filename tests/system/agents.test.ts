@@ -454,8 +454,7 @@ void describe("an agent makes, runs and retires another", () => {
     };
     const seen = await row();
     strictEqual(field(seen, "role_name"), "write", JSON.stringify(seen));
-    strictEqual(field(list(seen, "sources")[0], "kind"), "maker");
-    strictEqual(field(list(seen, "sources")[0], "maker"), LEAD);
+    strictEqual(field(list(seen, "sources")[0], "kind"), "direct");
     const its = `${path}/${encodeURIComponent(WORKER)}`;
     await rest("DELETE", its, person);
     strictEqual(await row(), undefined);

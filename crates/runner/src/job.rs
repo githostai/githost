@@ -80,7 +80,7 @@ pub struct Plan {
 /// The job's reports. One is sent when what it says changes: a step starts or ends, the job ends.
 /// Between them the last is said again every `every` (`said_again`), so githost knows the runner is
 /// there (its pump ends a job it hasn't heard from in 15 minutes); for a report that changes
-/// nothing githost writes only that it heard, at most once in 5 minutes (MECHANISMS.md §7). Not past
+/// nothing githost writes only that it heard, at most once in 5 minutes (docs/contributing/runners.md). Not past
 /// the job's own time, so that work which never ends doesn't keep its container.
 ///
 /// Said again isn't progress. The runner's own work beats `pulse` (the job's thread at each turn of
@@ -1590,8 +1590,10 @@ impl Runner<'_> {
                 let got = self
                     .env
                     .gw
-                    .cache_download(h.id, &zip)
+                    .cache_read(&h)
                     .map_err(|e| e.to_string())
+                    // The whole of it is here, and checked, before any of it is put back.
+                    .and_then(|mut from| std::fs::File::create(&zip).and_then(|mut f| std::io::copy(&mut from, &mut f)).map_err(|e| e.to_string()))
                     // Entries hold paths under the job's directory (the workspace, ~, RUNNER_TEMP): back there.
                     .and_then(|_| artifact::unzip(&zip, &self.root, &self.reports.pulse));
                 std::fs::remove_file(&zip).ok();
@@ -1701,13 +1703,22 @@ impl Runner<'_> {
         for a in &chosen {
             let zip = self.root.join("tmp").join(format!("download-{}.zip", a.id));
             let t = Instant::now();
-            self.env.gw.artifact_download(a.id, &zip).map_err(|e| format!("downloading artifact {}: {e}", a.name))?;
-            if !a.digest.is_empty() {
-                let got = artifact::sha256_file(&zip, &self.reports.pulse)?;
-                if got != a.digest {
-                    std::fs::remove_file(&zip).ok();
-                    return Err(format!("artifact {} is corrupt: expected {}, got {got}", a.name, a.digest));
+            // One that arrives changed (githost/githost#423) is fetched again: four tries in all.
+            for left in (0..4).rev() {
+                self.env.gw.artifact_download(a.id, &zip).map_err(|e| format!("downloading artifact {}: {e}", a.name))?;
+                if a.digest.is_empty() {
+                    break;
                 }
+                let got = artifact::sha256_file(&zip, &self.reports.pulse)?;
+                if got == a.digest {
+                    break;
+                }
+                let why = format!("artifact {} is corrupt: expected {}, got {got}", a.name, a.digest);
+                if left == 0 {
+                    std::fs::remove_file(&zip).ok();
+                    return Err(why);
+                }
+                self.line(&format!("##[warning]{why}. Downloading it again."));
             }
             let target = if name.is_some() || merge { dest.clone() } else { dest.join(&a.name) };
             let n = artifact::unzip(&zip, &target, &self.reports.pulse);

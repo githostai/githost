@@ -25,7 +25,7 @@ import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { actionsPath, ciState, ciWord, runTitle, commitPath, ms, runPath, took as tookOf, DIDNT_START, repoParam, repoSettingsPath } from "../../../../lib/format";
-import { flash, load } from "../../../../lib/page";
+import { flash, load, loadFound } from "../../../../lib/page";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
 import { withParam } from "../../../../lib/paging";
@@ -50,7 +50,7 @@ if (found instanceof Response) return found;
 const repo = found.detail;
 const STATUSES: readonly NonNullable<RunsAsk["status"]>[] = ["in_progress", "queued", "success", "failure", "cancelled"];
 const status = STATUSES.find((v) => v === filter.status);
-const data = await load(Astro, () =>
+const data = await loadFound(Astro, "This repository's workflow runs", () =>
   runsPage(Astro.locals.services, found.repoId, { workflow: filter.workflow, status, branch: filter.branch !== "" ? filter.branch : undefined, actor: filter.actor !== "" ? filter.actor : undefined, cursor, limit: PER_PAGE }, wfCursor),
 );
 if (data instanceof Response) return data;
@@ -158,13 +158,13 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
           return (
             <ListRow kind="run" class="run-row" look={{ ...lookOf(shownSt, "run"), word: held ? "not yet approved" : ciWord(st) }} state={shownSt} href={runPath(name, r.id)} title={runTitle(r)} whyTone={why?.tone} whyIcon={why?.icon}>
               <Fragment slot="meta">
-                {runTitle(r) !== `${r.name} #${r.run_number}` && <><span>{r.name} #{r.run_number}</span><span class="sep" aria-hidden="true">·</span></>}
-                <span>{r.event.replace(/_/g, " ")}</span><span class="sep" aria-hidden="true">·</span>
-                <Ref name={r.head_branch} href={at({ branch: r.head_branch })} /><span class="sep" aria-hidden="true">·</span>
-                <Oid oid={r.head_sha} href={commitPath(name, r.head_sha)} /><span class="sep" aria-hidden="true">·</span>
+                {runTitle(r) !== `${r.name} #${r.run_number}` && <span>{r.name} #{r.run_number}</span>}
+                <span>{r.event.replace(/_/g, " ")}</span>
+                <Ref name={r.head_branch} href={at({ branch: r.head_branch })} />
+                <Oid oid={r.head_sha} href={commitPath(name, r.head_sha)} />
                 <Who name={r.actor.login} kind={r.actor.type === "Bot" ? "Bot" : "User"} size={16} />
-                {started && <><span class="sep" aria-hidden="true">·</span><Time at={started} /></>}
-                {r.run_attempt > 1 && <><span class="sep" aria-hidden="true">·</span><span>attempt {r.run_attempt}</span></>}
+                {started && <Time at={started} />}
+                {r.run_attempt > 1 && <span>attempt {r.run_attempt}</span>}
               </Fragment>
               {why && <Fragment slot="why">{why.text}</Fragment>}
               {/* The side says what the time is: canceled says so in words beside its glyph, and a
@@ -183,22 +183,22 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
 </Layout>
 <style>
   /* The workflows down the left, the runs beside them; one column on narrow screens. */
-  .actions { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+  .actions { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--gap-section); align-items: start; }
   @media (max-width: 63.99rem) { .actions { grid-template-columns: minmax(0, 1fr); } }
-  .wf-h { margin: 0 0 var(--space-2); padding: 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
-  .wf-more { margin: var(--space-3) 0 0; padding: 0 var(--space-3); }
+  .wf-h { margin: 0 0 var(--space-inline); padding: 0 var(--space-3) /* spacing: in line with the words of the links under it, which are controls */; font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
+  .wf-more { margin: var(--space-parts) 0 0; padding: 0 var(--space-3) /* spacing: in line with the words of the links under it, which are controls */; }
   .wf-more a { color: var(--fg-muted); }
-  .wf-nav .nav-list a { min-height: 2.25rem; font-weight: var(--fw-normal); gap: var(--space-2); }
+  .wf-nav .nav-list a { min-height: 2.25rem; font-weight: var(--fw-normal); gap: var(--space-inline); }
   .wf-nav .nav-list a[aria-current="page"] { font-weight: var(--fw-medium); }
   .wf-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A workflow's name and its file (mono, smaller) on one baseline, the line centered in the row by
      padding: centered boxes of two fonts met only by chance, 0.67px apart in Safari. */
-  .wf-nav .nav-list a:has(.wf-file) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); }
+  .wf-nav .nav-list a:has(.wf-file) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); } /* spacing: centers on its line, whatever the type's size */
   /* The notice's own amber, over the list's muted icons (shell.css .nav-list a .octicon). */
   .wf-idle { align-self: center; display: inline-flex; }
   .wf-nav .nav-list a .wf-idle :global(.octicon) { color: var(--fg-attention); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .wf-file { margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
-  .run-search { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--space-2); }
+  .run-search { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--space-inline); }
   /* The fields as tall as the Filter button beside them (a small button: 28px). */
   /* 9rem each beside the tabs; on a phone, see below. */
   .run-search .input { flex: 1 1 6rem; width: auto; max-width: 9rem; min-width: 0; height: var(--control-sm); min-height: var(--control-sm); padding-block: 0; font-size: var(--text-sm); }
@@ -208,6 +208,6 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
     .run-search .input { max-width: none; }
     .run-search #f-branch { flex-basis: 100%; }
   }
-  .took { display: inline-flex; align-items: baseline; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .took { display: inline-flex; align-items: baseline; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .took :global(svg) { color: var(--fg-subtle); } /* global: an icon this page draws (Icon's svg carries no scope) */
 </style>

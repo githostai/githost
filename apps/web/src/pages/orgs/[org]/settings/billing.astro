@@ -5,6 +5,7 @@
 // billing on, its subscription, through Stripe Checkout or the customer portal. Without plans it's Usage.
 // Subrequests: the org, the switches, its plan, its machine time and, with billing, its subscription
 // (lib/account/billing.ts); a billing action adds Stripe's redirect.
+import PageHeader from "../../../../components/PageHeader.astro";
 import BillingBox from "../../../../components/BillingBox.astro";
 import Flash from "../../../../components/Flash.astro";
 import MachineTime from "../../../../components/MachineTime.astro";
@@ -45,19 +46,13 @@ const note = flash(Astro.url) ?? checkoutNote(Astro.url);
 const title = on.plans ? "Billing and plans" : "Usage";
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={title} current="billing">
+  <PageHeader title={title}>
+    <Fragment slot="description">{on.plans && "CI minutes, storage and cloud machines. This plan doesn’t pay for agents’ Claude usage. "}Each agent spends from its own budget, shown on its page, and what went on an issue is on the issue and on its repository’s project.</Fragment>
+  </PageHeader>
   <div class="stack-lg">
-    <div class="ob-head">
-      <h1 class="ob-h">{title}</h1>
-      <p class="ob-d">{on.plans && "CI minutes, storage and cloud machines. This plan doesn’t pay for agents’ Claude usage. "}Each agent spends from its own budget, shown on its page, and what went on an issue is on the issue and on its repository’s project.</p>
-    </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
     {plan && <PlanUsage plan={plan} level={2} id="plan" />}
     {billing && <BillingBox billing={billing} action={here} level={2} org />}
     {machines && <MachineTime time={machines} org />}
   </div>
 </SettingsLayout>
-<style>
-  .ob-head { display: flex; flex-direction: column; gap: var(--space-1); padding-inline: var(--head-inset); }
-  .ob-h { margin: 0; font-size: var(--text-lg); }
-  .ob-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-</style>

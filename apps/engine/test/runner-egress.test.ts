@@ -43,6 +43,8 @@ before(async () => {
       });
       if (req.url?.endsWith("/zip") === true)
         res.writeHead(302, { location: "https://elsewhere.example/zip" }).end();
+      else if (req.headers.range !== undefined)
+        res.writeHead(206, { "content-range": "bytes 1-3/6" }).end("nsw");
       else res.writeHead(200, { "x-from": "origin" }).end("answer");
     });
   });
@@ -326,6 +328,16 @@ void describe("JobEgress", () => {
     ])
       assert.equal(h[dropped], undefined, dropped);
     assert.equal(seen.at(-1)?.body, "twelve bytes");
+  });
+
+  void it("asks for the part of a cache entry a job asks for, and answers with it", async () => {
+    const r = await call("GET", `${OWN}/caches/9`, {
+      headers: { range: "bytes=1-3" },
+    });
+    assert.equal(seen.at(-1)?.headers.range, "bytes=1-3");
+    assert.equal(r.status, 206);
+    assert.equal(new Headers(r.headers).get("content-range"), "bytes 1-3/6");
+    assert.equal(r.body, "nsw");
   });
 
   void it("hands a redirect back instead of following it", async () => {

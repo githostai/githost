@@ -94,7 +94,7 @@ const crumbs = [
                       )}
                     </div>
                     {removing === c && (
-                      <Confirm id="remove" title={`Remove ${c.person.login}?`} action={here} value="remove" confirm="Yes, remove this role" cancel={here}>
+                      <Confirm id="remove" title={`Remove ${c.person.login}?`} action={here} value="remove" confirm={`Remove ${c.person.login}`} cancel={here}>
                         {c.person.login} loses the role given here at once. {org ? "What membership, or a public Project, gives stays." : "A public Project stays readable."}
                         <input slot="fields" type="hidden" name="login" value={c.person.login} />
                       </Confirm>
@@ -132,9 +132,9 @@ const crumbs = [
 </Layout>
 <style>
   .pja { max-width: 48rem; }
-  :global(.pja-flash) { margin-bottom: var(--space-4); }
-  .pja-row { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-  .pja-side, .pja-change { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+  :global(.pja-flash) { margin-bottom: var(--gap-rows); }
+  .pja-row { flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); }
+  .pja-side, .pja-change { display: flex; align-items: center; gap: var(--space-inline); margin: 0; }
   .pja-side { flex-wrap: wrap; }
   .pja-change select { width: auto; min-width: 7rem; }
 </style>

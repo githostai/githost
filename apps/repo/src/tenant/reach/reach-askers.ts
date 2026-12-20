@@ -13,7 +13,7 @@ interface RoleAsker {
 
 /**
  * The repositories that may hold this Tenant's answers, by repository id: the Tenant's memory, never
- * a row (MECHANISMS.md §0). Only repositories asking within the last 2 × ROLE_HELD_MS are in it, so
+ * a row (the wiki's What-githost-may-cost, rule 2). Only repositories asking within the last 2 × ROLE_HELD_MS are in it, so
  * it holds the Tenant's active repositories and no more.
  */
 type RoleAskers = Map<number, RoleAsker>;

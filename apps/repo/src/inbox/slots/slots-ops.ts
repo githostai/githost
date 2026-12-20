@@ -412,23 +412,41 @@ function noteAsk(
 /** The facets that say something is asked of the principal until it's answered or withdrawn: "1" or "0". */
 const STANDING: ReadonlySet<string> = new Set(["review", "assigned"]);
 
+/** In `now`, the tag of a review nobody asked for by name: the author's answer to theirs asks it (answered). */
+const BY_ANSWER = "answer";
+
 /**
  * Whether `value` asks again for what the principal put away with Done (at `done`). Withdrawn and asked
  * again before it settled, it would compare the same and say nothing, while what's ready shows it
- * (asks.ts): put away, it's a new ask, and rings as one. Without a Done it stays silent.
+ * (asks.ts): put away, it's a new ask, and rings as one. Without a Done it stays silent. Asked by name
+ * of what only the author's answer asked so far, it rings too: that one never did.
  */
 const askedAnew = (
   k: string,
   value: string,
   v: number,
   seen: Held[string] | undefined,
+  now: Held[string] | undefined,
   done: number,
 ): boolean =>
   STANDING.has(k) &&
   value === "1" &&
   seen?.[0] === "1" &&
-  seen[1] <= done &&
-  v > done;
+  v > done &&
+  (seen[1] <= done || now?.[2] === BY_ANSWER);
+
+/**
+ * The author's answer asks for the review again: whoever was asked for one gave it, and the pull
+ * request has waited on its reviewers since (NotifyRecord.recordTurn, which tells them only where
+ * theirs wasn't an approval). From there it's a review asked for like any other (asks.ts), so Done and
+ * whose move it is work as they do for one. Held as seen: the answer had its own notification.
+ */
+function answered(seen: Held, now: Held): void {
+  const { review, turn } = now;
+  if (review?.[0] !== "0" || turn?.[0] !== "1" || turn[1] <= review[1]) return;
+  now.review = ["1", turn[1], BY_ANSWER];
+  seen.review = ["1", turn[1], "r"];
+}
 
 /**
  * Fold a delivery into its slot (the principal's own repository notification, or a subject with no
@@ -461,7 +479,7 @@ function deliverSlot(
     }
     const n0 = now[k];
     if (n0 === undefined || n0[1] < st.v) {
-      if (askedAnew(k, value, st.v, seen[k], row?.askDone ?? 0))
+      if (askedAnew(k, value, st.v, seen[k], n0, row?.askDone ?? 0))
         seen[k] = ["0", st.v - 1, "r"];
       now[k] = [value, st.v, reason];
       moved = true;
@@ -563,13 +581,16 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const now = SlotsSql.heldOf(row.now);
   for (const [k, n] of Object.entries(now))
     if (n[1] <= st.v) seen[k] = [n[0], n[1], "r"];
-  for (const [k, value] of Object.entries(st.now)) {
+  for (const [k, to] of Object.entries(st.now)) {
     const s0 = seen[k];
-    if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
     const n0 = now[k];
+    // A review nobody asked them for answers no request, so its author's answer asks nothing of them.
+    const value = k === "review" && n0 === undefined ? "" : to;
+    if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
     if (n0 === undefined || n0[1] < st.v)
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
+  answered(seen, now);
   const open = differing(seen, now).length > 0;
   SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
   if (open) return;
@@ -689,7 +710,9 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     now[k] = [value, st.v, row.reason];
     moved = true;
   }
-  if (moved) SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
+  if (!moved) return;
+  answered(seen, now);
+  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
 }
 
 /** The pushes waiting for an unread line say what it says now. */
@@ -1538,13 +1561,19 @@ const startsTurn = (r: SlotsSql.ReadyRow): boolean =>
  */
 const FRESH_MS = 60_000;
 
-/** How many are ready within the scope and in no session's hands. */
+/**
+ * How far a count of what's ready goes: one delivery's lines and the next one's. Past that a reader
+ * learns only that the next delivery is full, and counting further would read the whole backlog.
+ */
+const COUNTED = 2 * DELIVERY_LINES;
+
+/** How many are ready within the scope and in no session's hands, counted to COUNTED at most. */
 const countReady = (
   context: Ctx.Context,
   t: number,
   scope: Inbox.Scope | null,
 ): ReturnType<typeof SlotsSql.countReady> =>
-  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope);
+  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope, COUNTED);
 
 /** A waiting line the Tenants were asked about: what it held then, and the answers. */
 interface Cleared {
@@ -1696,7 +1725,7 @@ function hand(
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = countReady(context, t, scope);
-    const more = count.all - (all ? 0 : count.waits) - rows.length;
+    const more = Math.max(0, count.all - (all ? 0 : count.waits) - rows.length);
     const leaseUntil = t + LEASE_MS;
     const threads: Inbox.Thread[] = [];
     // The id names only what's said: an acknowledgment of it hears nothing else.

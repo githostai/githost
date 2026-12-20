@@ -1,4 +1,4 @@
-// A job's log (program design/ci.md, "Logs"). The runner uploads it whole when the job ends, under a
+// A job's log. The runner uploads it whole when the job ends, under a
 // `log` grant this Domain mints for that one key; RepoService's log upload (ci-service.ts)
 // carries the bytes to EngineService, then records here the size the engine answered. A read takes one
 // bounded range from the engine at a time, cut at a character, and names where the next starts, so

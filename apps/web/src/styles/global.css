@@ -8,6 +8,7 @@
 @import "./components/label.css";
 @import "./components/counter.css";
 @import "./components/underline-nav.css";
+@import "./components/view-tabs.css";
 @import "./components/list-state.css";
 @import "./components/sub-nav.css";
 @import "./components/flash.css";
@@ -34,3 +35,4 @@
 @import "./components/branch-picker.css";
 @import "./components/paging.css";
 @import "./components/convert.css";
+@import "./components/notice-row.css";

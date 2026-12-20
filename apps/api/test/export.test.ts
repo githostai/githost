@@ -141,8 +141,27 @@ describe("export", () => {
         unnamed: [2 ** 40 + 999_999],
         next: null,
       });
+      expect((await get("/invitations")).body).toEqual({
+        invitations: [
+          {
+            login: "mona/scout",
+            role: "write",
+            refs: null,
+            paths: ["docs/"],
+            by: "mona",
+            createdAt: 1,
+            expiresAt: 2,
+          },
+        ],
+        unnamed: [9999],
+        next: null,
+      });
+      expect((await get("/makers")).body).toEqual({
+        agents: ["mona/scout"],
+        unnamed: [2 ** 40 + 999_999],
+      });
       const asked = w.sent.filter((s) => s.to === "tenant");
-      expect(asked).toHaveLength(5);
+      expect(asked).toHaveLength(7);
       for (const s of asked) expect(await claimAt(s, "repo")).toEqual(claim);
       expect((await get("/teams?after=x")).status).toBe(400);
     }
@@ -157,6 +176,30 @@ describe("export", () => {
       ).status,
     ).toBe(401);
     expect(w.sent.filter((s) => s.to === "tenant")).toEqual([]);
+  });
+
+  it("says who had access to a deleted repository to a backup alone, and tells the Tenant it's deleted", async () => {
+    const world = () =>
+      fakeWorld({
+        repos: [{ id: 777, owner_id: 1, name: "gone", deleted_at: 5 }],
+      });
+    const at = (name: string) =>
+      `/api/repos/acceptance/${name}/export/${ID}/collaborators`;
+    const w = world();
+    const auth = "Bearer " + w.accounts.admin.token;
+    for (const name of ["gone", "pin"])
+      await call(w, "GET", at(name), { auth });
+    expect(
+      w.sent
+        .filter((s) => s.to === "tenant")
+        .map((s) => s.path.includes("deleted=true")),
+    ).toEqual([true, false]);
+    const p = world();
+    const person = "Bearer " + p.accounts.person.token;
+    expect((await call(p, "GET", at("gone"), { auth: person })).status).toBe(
+      404,
+    );
+    expect(p.sent.filter((s) => s.to === "tenant")).toEqual([]);
   });
 
   it("takes a site administrator's export on S(api, admin) acting for them, and anyone else's on their own seal; a restore on their own token is refused", async () => {

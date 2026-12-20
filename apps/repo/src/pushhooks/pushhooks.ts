@@ -130,12 +130,24 @@ interface Scheduled {
   } | null;
 }
 
+/** One hook that starts a named agent, and how that start stands now for its reader (githost#476). */
+interface HookStart {
+  readonly hook: string;
+  readonly agent: string;
+  /** Whether githost could say: false where the reader couldn't start the agent by hand, or it wasn't asked. */
+  readonly checked: boolean;
+  /** Why its start would be refused now, a clause after "won't start <agent>: "; null: it wouldn't be, or not checked. */
+  readonly problem: string | null;
+}
+
 /** How the registered register.ts landed, for its readers: names, never a credential. */
 interface Landed {
   readonly by: string | null;
   readonly pull: number | null;
   /** Why the credential it landed with starts no agent; null: it could, or no hook here starts one. */
   readonly startProblem: string | null;
+  /** Each hook that starts a named agent, and whether that start would be refused now, for this reader. */
+  readonly starts: readonly HookStart[];
 }
 
 /**
@@ -156,6 +168,7 @@ interface Listing {
 }
 
 export type {
+  HookStart,
   Landed,
   Landing,
   Listing,

@@ -50,8 +50,12 @@ async function* repositories(): AsyncGenerator<string> {
       throw new Error(
         `listing repositories answered ${String(r.status)}: is the token the instance admin's?`,
       );
-    for (const repo of (await r.json()) as { full_name: string }[])
-      yield repo.full_name;
+    for (const repo of (await r.json()) as {
+      full_name: string;
+      deletedAt: number | null;
+    }[])
+      // One deleted answers nobody but a backup.
+      if (repo.deletedAt === null) yield repo.full_name;
     const next = /<([^>]+)>;\s*rel="next"/.exec(
       r.headers.get("link") ?? "",
     )?.[1];

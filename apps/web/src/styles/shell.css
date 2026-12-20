@@ -23,15 +23,15 @@
   padding: 0 var(--page-pad);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   min-height: 3.5rem;
 }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   min-height: var(--control-md);
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-pair);
   font-size: var(--text-md);
   font-weight: var(--fw-semibold);
   color: var(--fg-default);
@@ -106,7 +106,7 @@
    bottom border (overlapping it, as the repository tabs' bar sits on theirs), the item's full
    width. No background, current or hovered. Hover: a --border-default bar in the same place. */
 .sections {
-  margin-left: var(--space-3);
+  margin-left: var(--space-parts);
   min-width: 0;
   align-self: stretch;
 }
@@ -115,7 +115,7 @@
   margin: 0;
   padding: 0;
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   height: 100%;
 }
 .sections li {
@@ -126,7 +126,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 3.5rem;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   color: var(--fg-default);
   font-weight: var(--fw-medium);
   white-space: nowrap;
@@ -158,14 +158,14 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 /* Signed out: Sign in, then Get started, their words on one baseline (a scoped search's icon, beside
    them, centers with the group). */
 .app-header-tools > .signed-out {
   display: flex;
   align-items: baseline;
-  gap: var(--space-4);
+  gap: var(--gap-rows);
 }
 /* Phones, signed out, beside a repository's search: no room for Docs, which the foot of every page has. */
 @media (max-width: 25.99rem) {
@@ -179,7 +179,7 @@
     display: none;
   }
   .app-header-tools > .signed-out {
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
 }
 /* The docs' header: the fallback's Sign in alone and the island's Sign in and Get started take the
@@ -205,7 +205,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   min-width: var(--header-account);
 }
 :root {
@@ -218,10 +218,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 2px; /* spacing: parts of one drawn control */
   min-width: var(--control-md);
   height: var(--control-md);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
   background: transparent;
@@ -256,8 +256,8 @@ summary.avatar-btn {
 /* Every dropdown trigger: its caret 12px in from the right edge and 8px from the label, as a
    select's chevron (components.css). */
 .has-caret {
-  gap: var(--space-2);
-  padding-right: var(--space-3);
+  gap: var(--space-inline);
+  padding-right: var(--space-3) /* spacing: a control's own padding */;
 }
 
 /* Search: a field at md and up; an icon link below. */
@@ -276,7 +276,7 @@ summary.avatar-btn {
 .app-header .search input {
   width: 100%;
   height: var(--control-md);
-  padding: 0 var(--space-7) 0 var(--space-6);
+  padding: 0 var(--space-7) 0 var(--gap-section); /* spacing: room for the control set over it */
   font: inherit;
   color: var(--fg-default);
   background: var(--bg-canvas);
@@ -310,10 +310,10 @@ summary.avatar-btn {
   left: calc(var(--space-2) + 20px);
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 2px; /* spacing: parts of one drawn control */
   max-width: 9rem;
   height: 20px;
-  padding: 0 3px 0 6px;
+  padding: 0 3px 0 6px; /* spacing: a target or a chip around one line, without a taller line */
   border: 1px solid var(--border-default);
   background: var(--bg-subtle);
   color: var(--fg-default);
@@ -347,7 +347,7 @@ summary.avatar-btn {
   display: none;
 }
 .app-header .search.scoped input[type="search"] {
-  padding-left: calc(var(--space-6) + 30px + var(--scope-ch, 6) * 0.62em);
+  padding-left: calc(var(--gap-section) + 30px + var(--scope-ch, 6) * 0.62em); /* spacing: computed from what it's drawn beside */
 }
 
 /* The unread dot: inside the button, 8px, 5px in from its top and right edges (4px from the padding
@@ -448,7 +448,7 @@ summary.avatar-btn {
 .pop-panel[popover] {
   position: fixed;
   inset: auto;
-  margin: var(--space-1) 0 0;
+  margin: var(--space-pair) 0 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -486,7 +486,7 @@ summary.avatar-btn {
   width: max-content;
   min-width: 12rem;
   max-width: min(20rem, calc(100vw - 2 * var(--space-4)));
-  padding: var(--space-2) 0;
+  padding: var(--space-inline) 0;
 }
 .menu-panel.menu-wide {
   max-width: min(24rem, calc(100vw - 2rem));
@@ -494,16 +494,16 @@ summary.avatar-btn {
 .menu-list {
   list-style: none;
   margin: 0;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
 }
 .menu-list a,
 .menu-item {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   width: 100%;
   min-height: var(--control-md);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-pair) var(--space-inline);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
@@ -513,14 +513,14 @@ summary.avatar-btn {
   cursor: pointer;
   /* A tall target with its words on one baseline: the padding puts their line in its middle.
      No wrapping: a phone keeps the icon, words and count on one line. */
-  padding-block: max(0px, calc((var(--control-md) - 1lh) / 2));
+  padding-block: max(0px, calc((var(--control-md) - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
 }
 .menu-list a > :where(svg),
 .menu-item > :where(svg) {
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(1cap - 16px);
+  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
 .menu-list a .octicon,
@@ -540,9 +540,9 @@ summary.avatar-btn {
 .menu-head {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-4) var(--space-2);
-  margin-bottom: var(--space-2);
+  gap: var(--space-inline);
+  padding: var(--space-pair) var(--gap-rows) var(--space-inline);
+  margin-bottom: var(--space-inline);
   border-bottom: 1px solid var(--border-muted);
 }
 .menu-head > div {
@@ -559,21 +559,21 @@ summary.avatar-btn {
   font-size: var(--text-xs);
 }
 .menu-foot {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-2) 0;
+  margin-top: var(--space-inline);
+  padding: var(--space-inline) var(--space-inline) 0;
   border-top: 1px solid var(--border-muted);
 }
 .menu-note {
-  padding: var(--space-1) var(--space-4);
+  padding: var(--space-pair) var(--gap-rows);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   width: 18rem;
   max-width: 100%;
 }
 .menu-note pre {
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--space-inline);
   background: var(--bg-subtle);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-control);
@@ -598,7 +598,7 @@ summary.avatar-btn {
   height: 100dvh;
   max-height: none;
   margin: 0;
-  padding: var(--space-4) var(--space-2);
+  padding: var(--gap-rows) var(--space-inline);
   color: var(--fg-default);
   background: var(--bg-overlay);
   border: 0;
@@ -623,7 +623,7 @@ html:has(.drawer[open]) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-2) var(--space-3);
+  padding: 0 var(--space-inline) var(--space-parts);
 }
 .nav-list {
   list-style: none;
@@ -634,9 +634,9 @@ html:has(.drawer[open]) {
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   min-height: 2.75rem;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-3) /* spacing: a control's own padding */;
   border-radius: var(--radius-control);
   color: var(--fg-default);
   font-weight: var(--fw-medium);
@@ -668,7 +668,7 @@ html:has(.drawer[open]) {
   font-weight: var(--fw-medium);
   /* No rule and no extra room: the mark and the section's name read as one group. */
   /* The brand's own padding is in the header's gap, so take it back: mark to name is the brand's gap. */
-  margin-left: calc(-1 * var(--space-1));
+  margin-left: calc(-1 * var(--space-pair));
 }
 
 @media (max-width: 63.24rem) {
@@ -707,7 +707,7 @@ html:has(.drawer[open]) {
     display: inline-flex;
   }
   .app-header-inner {
-    padding-block: var(--space-2);
+    padding-block: var(--space-inline);
   }
   /* Signed out, Docs is a section link the bar's full height (its bar on the bottom border): no
      padding around it, so the bar is as tall as the signed-in one and the docs' swap moves nothing. */
@@ -729,22 +729,22 @@ html:has(.drawer[open]) {
 .repo-header-inner {
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: var(--space-4) var(--page-pad) 0;
+  padding: var(--gap-rows) var(--page-pad) 0;
 }
 /* Plans: the owner is over its plan (RepoHeader). One attention line under the title row, not a
    banner. Here, not in a scoped <style>: scoping would stamp an
    attribute on every element of the header. */
 .repo-forked {
-  margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+  margin: calc(-1 * var(--space-inline)) 0 var(--space-parts);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .repo-plan-over {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   align-items: baseline;
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-parts);
   color: var(--fg-attention);
 }
 /* Rows of text beside labels and counts sit on one baseline, so the row reads as one line
@@ -753,7 +753,7 @@ html:has(.drawer[open]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   align-self: center;
   margin-left: auto;
 }
@@ -769,7 +769,7 @@ html:has(.drawer[open]) {
 .repo-fork-n {
   display: inline-flex;
   align-items: center;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   border: 1px solid var(--border-default);
   border-inline-start: 0;
   border-start-end-radius: var(--radius-control);
@@ -786,14 +786,14 @@ html:has(.drawer[open]) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
+  margin-bottom: var(--space-parts);
 }
 .repo-title {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 0 var(--space-1);
+  gap: 0 var(--space-pair);
   margin: 0;
   font-size: var(--text-lg);
   font-weight: var(--fw-normal);
@@ -804,7 +804,7 @@ html:has(.drawer[open]) {
 .repo-icon {
   align-self: center;
   color: var(--fg-muted);
-  margin-right: var(--space-1);
+  margin-right: var(--space-pair);
   flex-shrink: 0;
 }
 .repo-owner {
@@ -819,21 +819,21 @@ html:has(.drawer[open]) {
 }
 .repo-labels {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   flex-wrap: wrap;
 }
 .clone-panel {
-  padding: var(--space-1) var(--space-4) var(--space-2);
+  padding: var(--space-pair) var(--gap-rows) var(--space-inline);
   width: 22rem;
   max-width: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .clone-panel .menu-title {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .clone-panel .hint code {
   overflow-wrap: anywhere;
@@ -843,12 +843,12 @@ html:has(.drawer[open]) {
 }
 /* The downloads: the menu's own rows under a rule, each an action with its icon. */
 .clone-dl {
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
+  margin-top: var(--space-inline);
+  padding-top: var(--space-inline);
   border-top: 1px solid var(--border-muted);
 }
 .repo-tabs {
-  margin-bottom: -1px;
+  margin-bottom: -1px; /* spacing: overlaps the border beside it */
 }
 
 /* ---- Page frame */
@@ -859,7 +859,7 @@ main {
   width: 100%;
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: var(--space-5) var(--page-pad) var(--space-8);
+  padding: var(--space-5) var(--page-pad) var(--space-8); /* spacing: sets a page's parts apart, farther than its sections */
 }
 .page.narrow {
   max-width: 34rem;
@@ -874,10 +874,10 @@ main:focus {
 .agent-line {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   margin: 0;
   /* The band is the window's width; its words start on the page's left edge, with the logo above. */
-  padding: var(--space-1)
+  padding: var(--space-pair)
     calc(max(0px, (100% - var(--page-max)) / 2) + var(--page-pad));
   border-bottom: 1px solid var(--border-muted);
   background: var(--bg-accent-subtle);
@@ -888,22 +888,22 @@ main:focus {
   color: var(--fg-default);
 }
 .page > .archived-banner {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--gap-rows);
 }
 /* The Code tab's views (Files, Branches, Tags…) are tabs too: they move between pages. A second,
    quieter strip under the repository's tabs, flush on its own divider: shorter tabs in muted words,
    the current one in ink with the underline. Components own no outer margin; the layout puts the
    Code tabs in .page (not a stack), so it gives the space below them. */
 .page > .code-nav {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--gap-rows);
   border-bottom: 1px solid var(--border-muted);
 }
 .code-nav .underline-nav ul {
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .code-nav .underline-nav a {
   min-height: 2.5rem;
-  padding-block: max(0px, calc((2.5rem - 1lh) / 2));
+  padding-block: max(0px, calc((2.5rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -914,11 +914,11 @@ main:focus {
 
 .breadcrumbs ol {
   list-style: none;
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--space-inline);
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -928,7 +928,7 @@ main:focus {
 }
 .breadcrumbs li + li::before {
   content: "/";
-  margin-right: var(--space-1);
+  margin-right: var(--space-pair);
   color: var(--fg-muted);
 }
 
@@ -938,8 +938,8 @@ main:focus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-4);
+  gap: var(--space-inline) var(--space-parts);
+  margin-bottom: var(--gap-rows);
 }
 .page-header.word-actions {
   align-items: baseline;
@@ -948,14 +948,14 @@ main:focus {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
   min-width: 0;
   flex: 1 1 auto;
 }
 .page-header-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   margin-left: auto;
 }
 .page-header-desc,
@@ -976,9 +976,21 @@ main:focus {
     margin-left: 0;
   }
 }
+/* The tab names the page, so its h1 isn't drawn: what's left, a line and the actions, share one row. */
+.page-header > .page-header-title:has(> h1.sr-only:only-child) {
+  display: contents;
+}
+.page-header-title:has(> h1.sr-only:only-child) ~ .page-header-desc {
+  order: -1;
+  flex: 1 1 16rem;
+}
 /* A header that shows nothing (the tab names the page, and there's no more to say) takes no room. */
 .page-header:has(> .page-header-title:only-child > h1.sr-only:only-child) {
   margin-bottom: 0;
+}
+/* Nor does the space a stack puts before what follows it: that's first on the page. */
+.page-header:has(> .page-header-title:only-child > h1.sr-only:only-child) + * {
+  margin-top: 0;
 }
 .pagehead .sub {
   flex-basis: auto;
@@ -989,8 +1001,8 @@ main:focus {
   align-items: baseline;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin-bottom: var(--space-3);
+  gap: var(--space-pair) var(--gap-rows);
+  margin-bottom: var(--space-parts);
 }
 
 /* ---- Footer */
@@ -1002,15 +1014,16 @@ main:focus {
 .app-footer-inner {
   max-width: var(--page-max);
   margin: 0 auto;
+  /* spacing: the page's foot, the same from its rule as the page's top is from the header */
   padding: var(--space-5) var(--page-pad);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-2) var(--space-5);
+  gap: var(--space-inline) var(--gap-columns);
 }
 .app-footer-links {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--gap-rows);
 }
 .app-footer a {
   color: var(--fg-muted);
@@ -1049,7 +1062,7 @@ main:focus {
   }
   .page > .code-pick {
     display: inline-block;
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--gap-rows);
   }
   .repo-tabs .underline-nav a > :where(svg) {
     display: none;

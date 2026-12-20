@@ -1,9 +1,10 @@
 ---
 /**
- * Insights' default chart, GitHub's burn-up: how many of a Project's items were open, completed, not
- * planned or closed on each day of a range (2 weeks, a month, 3 months, everything, or two days), through a
- * filter like a view's, with the saved charts beside it (InsightsSide). Its range and filter are
- * the URL's (lib/projects/project-insights.ts burnupPage). It says where the Project's kept history
+ * A chart over time on Insights: the default, GitHub's burn-up, or a saved one. How many of a Project's items were open, completed, not
+ * planned or closed on each day of a range (2 weeks, a month, 3 months, everything, or two days), or a
+ * number field of theirs summed, through a filter like a view's, with the saved charts beside it
+ * (InsightsSide). Changes to it are the URL's until a writer saves them (lib/projects/project-insights.ts
+ * insightsPage). It says where the Project's kept history
  * starts, and who can't see what.
  *
  * @example <ProjectBurnup page={page} url={Astro.url} />
@@ -13,11 +14,13 @@ import Blankslate from "../Blankslate.astro";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import PageHeader from "../PageHeader.astro";
+import ChartHead from "./ChartHead.astro";
+import ChartUnsaved from "./ChartUnsaved.astro";
 import BurnupChart from "./BurnupChart.astro";
 import InsightsSide from "./InsightsSide.astro";
 import type { BurnupRange } from "@githost/repo/projects";
 import type { BurnupPage } from "../../lib/projects/project-insights";
-import { numberText } from "../../lib/projects/insights-chart";
+import { goesAcross, numberText } from "../../lib/projects/insights-chart";
 import { flash } from "../../lib/page";
 import { dateValue, dayOf, momentDay, momentOn, orgPath, profilePath } from "../../lib/format";
 
@@ -26,13 +29,17 @@ interface Props {
   url: URL;
 }
 const { page, url } = Astro.props;
-const { read, base, here } = page;
-const { project, role, charts, fields, points } = read;
+const { read, base, here, changed } = page;
+const { project, role, chart, charts, fields, points } = read;
 const writer = role !== "read";
 const owner = project.ownerLogin;
 const ownerHref = project.ownerType === "Organization" ? orgPath(owner) : profilePath(owner);
 const note = flash(url);
-const filter = url.searchParams.get("filter") ?? "";
+const filter = chart.filter ?? "";
+const saved = chart.number > 0;
+const back = saved ? `${here}?chart=${String(chart.number)}` : here;
+const numbers = fields.filter((f) => f.dataType === "NUMBER");
+const sumName = numbers.find((f) => f.fieldId === chart.sumField)?.name;
 const RANGES: readonly [BurnupRange, string][] = [
   ["2w", "2 weeks"],
   ["1m", "1 month"],
@@ -40,7 +47,7 @@ const RANGES: readonly [BurnupRange, string][] = [
   ["max", "Max"],
   ["custom", "Custom"],
 ];
-const rangeName = RANGES.find(([r]) => r === read.range)?.[1] ?? "";
+const rangeName = RANGES.find(([r]) => r === chart.range)?.[1] ?? "";
 const today = dateValue(Date.now());
 const status = fields.find((f) => f.name === "Status" && f.dataType === "SINGLE_SELECT");
 const empty = points.every((p) => p.open + p.completed + p.notPlanned + p.closed === 0);
@@ -48,8 +55,8 @@ const empty = points.every((p) => p.open + p.completed + p.notPlanned + p.closed
 const starts = (empty ? momentOn(page.from, "12:00:00.000") : undefined) ?? read.from;
 // Cut short (MAX_STATE_ROWS), it's named by its first point, whatever range was asked for.
 const cutTo = read.cut === null ? undefined : points[0]?.at;
-const span = cutTo !== undefined ? (read.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : read.range === "max" ? "since the first was added" : read.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
-const subtitle = `Items by state, ${span}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
+const span = cutTo !== undefined ? (chart.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : chart.range === "max" ? "since the first was added" : chart.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
+const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by state, ${span}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
 // Where the kept history starts inside the range: before it, a reopen and close isn't seen.
 const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
 ---
@@ -58,23 +65,35 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
     <PageHeader title="Insights" description={`Charts of ${project.title}'s items.`} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} class="pjb-flash">{note.text}</Flash>}
     <div class="pjb-grid">
-      <InsightsSide here={here} charts={charts} current="burnup" writer={writer} statusField={status?.fieldId} />
+      <InsightsSide here={here} charts={charts} current={saved ? chart.number : "burnup"} writer={writer} statusField={status?.fieldId} />
 
       <section class="pjb-main" aria-labelledby="bu-title">
-        <div>
-          <h2 id="bu-title" class="pjb-title">Burn up</h2>
-          <p class="pjb-sub small muted">{subtitle}</p>
-        </div>
+        <ChartHead id="bu-title" chart={chart} subtitle={subtitle} here={here} writer={writer} url={url} />
 
-        <form method="get" action={here} class="pjb-config" aria-label="Range and filter">
+        <form method="get" action={here} class="pjb-config" aria-label="Configure the chart">
+          {saved && <input type="hidden" name="chart" value={String(chart.number)} />}
           <div class="pjb-filter">
             <label for="pjb-filter" class="pjb-label">Filter</label>
             <input id="pjb-filter" name="filter" type="search" value={filter} placeholder="Filter by keyword or by field" />
           </div>
-          <div class="pjb-range">
+          <div class="pjb-set">
+            <label for="pjb-x" class="pjb-label">X-axis</label>
+            <select id="pjb-x" name="xField">
+              <option value="time" selected>Time</option>
+              {fields.filter(goesAcross).map((f) => <option value={String(f.fieldId)}>{f.name}</option>)}
+            </select>
+          </div>
+          <div class="pjb-set">
+            <label for="pjb-y" class="pjb-label">Y-axis</label>
+            <select id="pjb-y" name="sumField">
+              <option value="none" selected={chart.sumField === null}>Count of items</option>
+              {numbers.map((f) => <option value={String(f.fieldId)} selected={f.fieldId === chart.sumField}>Sum of {f.name}</option>)}
+            </select>
+          </div>
+          <div class="pjb-set">
             <label for="pjb-range" class="pjb-label">Range</label>
             <select id="pjb-range" name="range">
-              {RANGES.map(([r, name]) => <option value={r} selected={r === read.range}>{name}</option>)}
+              {RANGES.map(([r, name]) => <option value={r} selected={r === chart.range}>{name}</option>)}
             </select>
           </div>
           {/* Shown while Custom is chosen, by CSS alone; either day may be left empty. */}
@@ -89,6 +108,23 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
           <div class="pjb-apply"><Button type="submit">Apply</Button></div>
         </form>
 
+        {changed && (
+          <ChartUnsaved
+            chart={chart}
+            here={here}
+            writer={writer}
+            back={back}
+            fields={{
+              xField: "time",
+              range: chart.range,
+              from: chart.range === "custom" ? page.from : "",
+              to: chart.range === "custom" ? page.to : "",
+              sumField: chart.sumField === null ? "" : String(chart.sumField),
+              filter,
+            }}
+          />
+        )}
+
         {read.filterErrors.length > 0 && (
           <p class="small muted pjb-note">Left out of the filter: {read.filterErrors.map((e) => `${e.qualifier} (${e.message})`).join("; ")}.</p>
         )}
@@ -96,8 +132,10 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
         <div class="pjb-sheet">
           {points.length === 0 ? (
             <Blankslate icon="pulse" title="These days are too far back" bare>This Project has had more changes since then than one chart reads. It can be drawn from {dayOf(read.from)} on.</Blankslate>
-          ) : empty && read.range === "custom" && filter === "" && read.unread === 0 ? (
+          ) : empty && chart.range === "custom" && filter === "" && read.unread === 0 ? (
             <Blankslate icon="pulse" title="Nothing to chart" bare>This Project had no items yet on these days.</Blankslate>
+          ) : empty && read.total > 0 && sumName !== undefined ? (
+            <Blankslate icon="pulse" title="Nothing to chart" bare>None of these items has a number in {sumName}.</Blankslate>
           ) : empty ? (
             <Blankslate icon="pulse" title="Nothing to chart" bare>
               {filter === "" ? (read.unread > 0 ? "None of this Project's items are in repositories you can read." : "This Project has no items yet. Add some and they're counted here from the day they're added.") : "No item matches the filter."}
@@ -105,8 +143,9 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
           ) : (
             <BurnupChart points={points} labelledby="bu-title" since={beganInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
-          {cutTo !== undefined && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(cutTo)}.</p>}
+          {cutTo !== undefined && <p class="small muted pjb-note">Days before {momentDay(cutTo)} can't be shown yet.</p>}
           {beganInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
+          {sumName !== undefined && !empty && <p class="small muted pjb-note">Each item counts for its {sumName} as it is now, on every day.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
           <p class="small muted pjb-note">Archived and deleted items aren't counted, on any day.</p>
         </div>
@@ -116,7 +155,7 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
             <summary>Show the data as a table</summary>
             <div class="table-wrap pjb-scroll">
               <table class="data">
-                <caption class="sr-only">Burn up: {subtitle}</caption>
+                <caption class="sr-only">{chart.name}: {subtitle}</caption>
                 <thead>
                   <tr>
                     <th scope="col">{read.step === "week" ? "Week to" : "Day"}</th>
@@ -156,27 +195,27 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
   });
 </script>
 <style>
-  :global(.pjb-flash) { margin-bottom: var(--space-4); }
-  .pjb-grid { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: var(--space-6); align-items: start; }
-  .pjb-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
-  .pjb-title { margin: 0; font-size: var(--text-lg); }
-  .pjb-sub { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
-  .pjb-config { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; margin: 0; }
-  .pjb-filter { display: grid; gap: var(--space-1); flex: 1 1 16rem; min-width: 0; }
-  .pjb-range { display: grid; gap: var(--space-1); flex: 0 1 10rem; }
-  .pjb-day { display: none; gap: var(--space-1); flex: 0 1 10rem; }
+  :global(.pjb-flash) { margin-bottom: var(--gap-rows); }
+  .pjb-grid { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: var(--gap-section); align-items: start; }
+  .pjb-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); min-width: 0; }
+  .pjb-config { display: flex; flex-wrap: wrap; gap: var(--space-parts); align-items: flex-end; margin: 0; }
+  .pjb-filter { display: grid; gap: var(--space-pair); flex: 1 1 100%; min-width: 0; }
+  .pjb-set { display: grid; gap: var(--space-pair); flex: 1 1 9rem; min-width: 0; }
+  .pjb-set select { width: 100%; }
+  .pjb-day { display: none; gap: var(--space-pair); flex: 1 1 9rem; }
   .pjb-config:has(option[value="custom"]:checked) .pjb-day { display: grid; }
+  /* A date field is a pixel taller than a select by itself: all of them the same, so they line up. */
+  .pjb-config :is(input, select) { height: var(--control-md); }
   .pjb-label { font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .pjb-note { margin: 0; }
-  .pjb-sheet { padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .pjb-sheet { padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); }
   .pjb-table summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-accent); }
-  .pjb-scroll { margin-top: var(--space-2); }
+  .pjb-scroll { margin-top: var(--space-inline); }
   .pjb-table th[scope="row"] { white-space: nowrap; }
   .pjb-table .num { text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 47.99rem) {
-    .pjb-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-    .pjb-sheet { padding: var(--space-3); }
-    .pjb-range, .pjb-day { flex: 1 1 8rem; }
-    .pjb-config:has(option[value="custom"]:checked) .pjb-range { flex-basis: 100%; }
+    .pjb-grid { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); }
+    .pjb-sheet { padding: var(--space-parts); }
+    .pjb-set, .pjb-day { flex: 1 1 8rem; }
   }
 </style>

@@ -123,7 +123,7 @@ const visibility = project.public ? "public" : "private";
                   <div class="set-row">
                     <div class="set-row-main">
                       <p class="set-row-h">{f.name}</p>
-                      <p class="set-row-d">{kindName(f.dataType)}{f.dataType === "SINGLE_SELECT" ? ` · ${many(f.options.length, "option")}` : f.iteration !== null ? ` · ${many(f.iteration.iterations.length, "iteration")}` : ""}</p>
+                      <p class="set-row-d">{kindName(f.dataType)}{f.dataType === "SINGLE_SELECT" || f.dataType === "MULTI_SELECT" ? ` · ${many(f.options.length, "option")}` : f.iteration !== null ? ` · ${many(f.iteration.iterations.length, "iteration")}` : ""}</p>
                     </div>
                     <div class="set-row-side"><Button size="sm" href={fieldPath(base, f.fieldId)} aria-label={`Edit the field ${f.name}`}>Edit</Button></div>
                   </div>
@@ -217,7 +217,7 @@ const visibility = project.public ? "public" : "private";
                     {confirm !== "delete" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=delete#danger`}>Delete this Project…</Button></div>}
                   </div>
                   {confirm === "delete" && (
-                    <Confirm id="delete" title={`Delete ${project.title}?`} action={here} value="delete" confirm="Delete this Project" cancel={`${here}#danger`}>
+                    <Confirm id="delete" title={`Delete ${project.title}?`} action={here} value="delete" confirm={`Delete ${project.title}`} cancel={`${here}#danger`}>
                       This deletes {project.title}, its views, fields, values and drafts, at once and for good. Its issues and pull requests stay in their repositories.
                       <Fragment slot="fields">
                         <input type="hidden" name="expect" value={project.title} />
@@ -239,7 +239,7 @@ const visibility = project.public ? "public" : "private";
 </Layout>
 <style>
   .pjs { max-width: 48rem; }
-  :global(.pjs-flash) { margin-bottom: var(--space-4); }
+  :global(.pjs-flash) { margin-bottom: var(--gap-rows); }
   .pjs-facts { font-size: var(--text-sm); align-items: baseline; }
   .pjs-only { margin: 0; }
   .pjs-readme { min-height: 12rem; resize: vertical; }

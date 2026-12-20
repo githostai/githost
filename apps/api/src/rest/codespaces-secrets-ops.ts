@@ -5,7 +5,7 @@
 //
 // Who may is decided where the secrets' owner is: auth for an account's (POST /codespaces/claim, which also
 // signs the claim the account's keys object takes), Repo for a repository's. githost's additions:
-// - `held_back` (MECHANISMS.md §9): null, or `{hosts, headers?, calls?}` (lib's KeyPlace, snake_case). A held-back
+// - `held_back` (the wiki's How-an-agent-uses-a-key-it-never-sees): null, or `{hosts, headers?, calls?}` (lib's KeyPlace, snake_case). A held-back
 //   secret never enters a machine: the machine sees a stand-in, and the egress puts the value in only toward
 //   those hosts. `headers` absent: the model login's own header, else `authorization` as a bearer token; `calls`
 //   absent: any call there.
@@ -72,6 +72,27 @@ function paged(
 ): Response {
   const link = linkHeader(call.url, new URL(call.url).origin, p, false, total);
   return json(body, 200, link === undefined ? {} : { Link: link });
+}
+
+/** A page of the repositories selected, as GitHub answers them: the directory's rows (1). */
+async function repositoriesPage(
+  call: RestCall,
+  p: { page: number; perPage: number },
+  r: Codespaces.Selected,
+): Promise<Response> {
+  const repos = await reposByIds(reads(call.env.directory), r.repoIds);
+  const origin = new URL(call.url).origin;
+  return paged(call, p, r.totalCount, {
+    total_count: r.totalCount,
+    repositories: [...repos.values()].map((x) => ({
+      id: x.id,
+      name: x.name,
+      full_name: x.owner + "/" + x.name,
+      owner: { login: x.owner, id: x.ownerId, type: x.ownerType },
+      html_url: origin + "/" + x.owner + "/" + x.name,
+      url: origin + "/api/v3/repos/" + x.owner + "/" + x.name,
+    })),
+  });
 }
 
 /** GitHub's shape of a secret at an account's level, and githost's `held_back` (and, a person's, `agents`). */
@@ -167,7 +188,7 @@ function valueIn(
       return invalid("encrypted_value and key_id must be strings");
     return { encrypted, keyId };
   }
-  // GitHub's PUT only: a value in clear is refused (MECHANISMS.md §9).
+  // GitHub's PUT only: a value in clear is refused (the wiki's How-an-agent-uses-a-key-it-never-sees).
   if (body["value"] !== undefined)
     return invalid(
       "send encrypted_value and key_id: the value sealed to codespaces/secrets/public-key, as gh secret set does",
@@ -333,19 +354,7 @@ async function accountRoute(
         p.perPage,
         (p.page - 1) * p.perPage,
       );
-      const repos = await reposByIds(reads(call.env.directory), r.repoIds);
-      const origin = new URL(call.url).origin;
-      return paged(call, p, r.totalCount, {
-        total_count: r.totalCount,
-        repositories: [...repos.values()].map((x) => ({
-          id: x.id,
-          name: x.name,
-          full_name: x.owner + "/" + x.name,
-          owner: { login: x.owner, id: x.ownerId, type: x.ownerType },
-          html_url: origin + "/" + x.owner + "/" + x.name,
-          url: origin + "/api/v3/repos/" + x.owner + "/" + x.name,
-        })),
-      });
+      return await repositoriesPage(call, p, r);
     }
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
@@ -485,4 +494,13 @@ async function repoRoute(
   return done.created ? json({}, 201) : noContent();
 }
 
-export { accountRoute, repoRoute };
+export {
+  VISIBILITIES,
+  accountRoute,
+  idsOf,
+  isId,
+  pageOf,
+  paged,
+  repoRoute,
+  repositoriesPage,
+};

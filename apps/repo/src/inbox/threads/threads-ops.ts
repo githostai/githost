@@ -73,8 +73,12 @@ function deliverIn(
     delivery.watch === null
       ? delivery
       : { ...delivery, event: delivery.event + "#" + delivery.watch.watchId };
-  if (ThreadsSql.seenHas(sql, d.event)) return;
-  ThreadsSql.seenAdd(sql, d.event, t);
+  // A message has one version and a slot of its own, kept far longer than an event is remembered: one
+  // that comes again changes nothing there, so its event isn't written down too.
+  if (d.subject.type !== "Message") {
+    if (ThreadsSql.seenHas(sql, d.event)) return;
+    ThreadsSql.seenAdd(sql, d.event, t);
+  }
   RetentionOps.arm(context, t);
   if (d.involved !== null && d.repo !== null)
     InvolvedSql.keep(sql, d.repo.repoId, d.involved);
@@ -102,7 +106,17 @@ function deliverIn(
     return;
   }
   // An account notice is its own thread, keyed by its event; one that names its cause (`id`) folds
-  // with the others of that cause into one (foldNotice).
+  // with the others of that cause into one (foldNotice), and one that says its cause is over settles
+  // that line, if there is one (settleNotice).
+  if (d.subject.id !== undefined && d.settled === true) {
+    ThreadsSql.settleNotice(sql, {
+      key: "account|" + d.subject.type + "|" + d.subject.id,
+      title: d.subject.title,
+      url: d.subject.url,
+      at: d.at,
+    });
+    return;
+  }
   if (d.subject.id !== undefined) {
     ThreadsSql.foldNotice(sql, {
       key: "account|" + d.subject.type + "|" + d.subject.id,

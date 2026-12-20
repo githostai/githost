@@ -780,11 +780,11 @@ function tenantHandler(
         paths: null,
         limitedBy: { accountId: MONA, role: "write" },
       },
-      // Two helper made, with no role of their own: its role. The second retired at its home.
+      // Two helper made, each with a role of its own. The second has retired.
       ...[AGENT + 1, AGENT + 2].map((accountId): Reach.Person => ({
         accountId,
         role: "write",
-        sources: [{ kind: "maker", maker: AGENT, role: "write" }],
+        sources: [{ kind: "direct", role: "write" }],
         refs: null,
         paths: null,
         limitedBy: null,
@@ -978,7 +978,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 2,
       openIssues: 3,
       inside: true,
-      record: false,
       usage: null,
     },
   ],
@@ -991,7 +990,6 @@ const repoViews = new Map<number, Repo.View>([
       protectedRefs: [],
       openPulls: 0,
       inside: true,
-      record: false,
       usage: null,
     },
   ],
@@ -1005,7 +1003,6 @@ const repoViews = new Map<number, Repo.View>([
       protectedRefs: [],
       openPulls: 0,
       inside: true,
-      record: false,
       usage: null,
     },
   ],
@@ -1494,7 +1491,7 @@ function ci(
     const per = Number(asked["per_page"] ?? 100);
     return {
       items: all.slice((page - 1) * per, page * per),
-      total: all.length,
+      more: page * per < all.length,
     };
   }
   if (path.startsWith("/protection/")) {

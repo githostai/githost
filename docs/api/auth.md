@@ -34,11 +34,12 @@ match the host (CSRF protection); bearer/basic requests are not subject to this.
 Puts back a person or an agent from a [backup](../selfhost/backup.md), by the name
 `GET /api/admin/accounts/:name` exported it under: a person's login, or an agent's `owner/name` as one
 segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool, "restore"?: {"creator",
-"grant"}, "placeholder"?: bool}` → `201 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made
+"grant"}, "placeholder"?: bool, "createdAt"?: ms}` → `201 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made
 under its owner, a person or an organization here (`422` otherwise), with its creator by login and its
 grant to come, which `PUT /api/admin/accounts/:name/grant` sets once its repositories are back. Its token
 is shown once unless `"token": false`, and the instance's own restore never gets one. `409` when the name is
-taken. Making agents for tests is `POST /acceptance/agents`.
+taken. `createdAt` is when the account was made on the instance the backup came from, never ahead; only
+the instance's own restore may give it (`403` otherwise). Making agents for tests is `POST /acceptance/agents`.
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
@@ -54,12 +55,11 @@ An agent owned by a user has that user as its creator and chain ([Agents that ma
 
 `{"grant": {"permissions", "repositories": "all" | ["owner/name", …], "refs"?, "expires_at"?}}` → `200 {"login", "grant"}`: sets a restored agent's grant, once its repositories are back. Only while the agent still has the restore's empty grant (no access): once it's set it's the owner's to change ([below](#managing-an-organizations-agents)), and this is `409` `grant-set`. The grant is required (`422` for `null`) and every repository must exist here, or it's `422` naming why, and nothing changes. Its creator's grant doesn't bound it. Full credentials only.
 
-### `GET /api/admin/repos?after=<name>&limit=500` (admin)
+### `GET /api/admin/repos?after=<id>&limit=500` (admin)
 
-Every repository on the instance, by name, from the directory (what `pnpm backup` pages through):
-rows with `role` `admin`, `updatedAt` the last push, and `refs`,
-`openReviews` and `lastPush` empty (each org's or user's own list has them), and `Link:
-rel="next"` when the page is full. One D1 query.
+Every repository on the instance, by id, from the directory's primary (what `pnpm backup` pages through), those
+that were deleted and can still be undeleted among them. `200` `[{"name", "full_name", "id", "createdAt", "deletedAt"}]`:
+`deletedAt` is when it was deleted, or `null` for one that's there. `Link: rel="next"` when the page is full. One D1 query.
 
 ### `GET /api/admin/export/accounts?after=<login>&limit=500` (admin)
 
@@ -103,10 +103,10 @@ in `Link`.
 A retired account keeps its membership and is listed with `"retired": true`: its login may be someone else's by
 now, so go by `id`. `login` is `null` for an account the directory has no name for, as while it's being deleted.
 
-- `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin"}` →
+- `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin", "createdAt"?: ms}` →
   `201 {"login", "id", "type", "baseRole"}`. The organization has no owner until its members are restored;
   `POST /api/v3/admin/organizations` makes one that's yours. `baseRole` is `read` unless given. `409` for
-  a login taken.
+  a login taken. `createdAt`, as above, is the instance's own restore's alone.
 - `POST /api/admin/orgs/:org/teams` `{"name", "slug"}` → `201 {"slug", "name"}`. `409` for a slug taken.
 - `PUT /api/admin/orgs/:org/teams/:slug/members/:login` `{"role"?}` → `{"slug", "login", "role"}`. With no
   `role`, adds a member or leaves the role they have. `422` for someone who isn't the organization's.
@@ -333,7 +333,8 @@ organization, and nothing else that manages an account:
   of this: the agents it makes go on after it. The grant may include `"agents": "write"`, so the agent
   can make agents too ([Agents that make agents](accounts.md#agents-that-make-agents)): the token has
   that for the organization.
-- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, up to maintain, on a repository it names. It
+- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, on a repository it names: at most the role the
+  agent's grant gives (`422` otherwise), and never admin. It
   needs `metadata: read`. A person, another owner's agent and anyone who is an admin there are `403`.
 - `POST /api/v3/agents/:org/:name/token` → `201` with one new `"token"`, shown once. Every token the
   agent had ends, with the web sessions and connected apps they opened; its grant, its roles and the

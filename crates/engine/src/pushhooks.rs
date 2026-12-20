@@ -700,7 +700,7 @@ mod tests {
     fn githost_changes_on_the_default_branch() {
         let r = Repo::new("pushhooks-githost");
         let base = r.commit("a.md", "a", "base");
-        r.write(".githost/config", "status: STATUS.md\n");
+        r.write(".githost/config", "transcripts_days: 7\n");
         let only = r.commit(".githost/register.ts", "export function register(on: any): void { on(\"push\", (_$: unknown, e: { ref: string }) => undefined); }\n", "hooks");
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
         let db = Both { live: &live, new: None };
@@ -709,7 +709,7 @@ mod tests {
         let reg = g.register.unwrap();
         assert!(reg.error.is_none(), "{:?}", reg.error);
         assert!(reg.source.unwrap().starts_with("export function register(on: any)"));
-        assert_eq!(g.config.unwrap()["keys"]["status"], "STATUS.md");
+        assert_eq!(g.config.unwrap()["keys"]["transcripts_days"], "7");
         let both = r.commit("b.md", "b", "other");
         assert!(githost(db, "refs/heads/main", Some(only), Some(both)).is_none(), "unchanged .githost/: nothing");
         r.write(".githost/register.ts", &"x".repeat(REGISTER_MAX as usize + 1));

@@ -3,6 +3,7 @@
 import { requireReportFor } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
+import { countItems } from "@githost/lib/row-meter-part";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf, writerOrJob } from "../issues/issues-http.ts";
@@ -10,7 +11,6 @@ import * as Parse from "../issues/issues-parse.ts";
 import { actingOf } from "../repo/acting.ts";
 import { allows, can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
-import { countItems } from "@githost/lib/row-meter-part";
 import { MAX_PAGE } from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";
@@ -518,6 +518,10 @@ async function routeCi(
         100,
       );
       const page = Math.max(Parse.queryInt(url, "page") ?? 1, 1);
+      const before = Parse.queryInt(url, "cursor");
+      const total = Parse.queryInt(url, "total");
+      if ((before === undefined) !== (total === undefined))
+        return Parse.contract("cursor and total come together");
       return json(
         CiArtifactsOps.listArtifacts(
           access,
@@ -527,6 +531,9 @@ async function routeCi(
           },
           perPage,
           page,
+          before === undefined || total === undefined
+            ? undefined
+            : { before, total },
         ),
       );
     }
@@ -992,6 +999,7 @@ async function routeCi(
       await allows(access, "checks:read");
       const oid = CiOps.oidOf(Parse.param(params, "oid"), "sha");
       const limit = Parse.queryLimit(url, MAX_PAGE);
+      countItems(limit);
       const items = CiSql.selectStatusHistory(
         sql,
         repoId,

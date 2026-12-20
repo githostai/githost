@@ -1,4 +1,4 @@
-// The owner's listing row in its Tenant (MECHANISMS.md §1, "Reading agents as a team"): kept from the
+// The owner's listing row in its Tenant (docs/contributing/agents.md#the-row-every-list-reads): kept from the
 // agent's account stream (created, chain, run, spend, the stop on its grant, retired) and the Tenant's
 // own statuses; read a page at a time by GET /agents/listing, one index range whose rows read follow
 // the page and stay flat as the team grows, and by id for auth's lists (GET /agents/listing/rows).
@@ -1189,7 +1189,7 @@ describe("the owner's listing row", () => {
       expect(used.read).toBeLessThanOrEqual(most.read);
       expect(used.written).toBeLessThanOrEqual(most.written);
     }
-    // MECHANISMS.md's budgets for Home.
+    // The wiki's What-the-main-pages-read: Home's budgets.
     expect(measured.step.written).toBeLessThanOrEqual(3.1);
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
@@ -1763,8 +1763,8 @@ describe("the owner's listing row", () => {
             REPO,
             A.person,
           );
-          // Leads a person made, each making the next, with a role, and the agents the last made,
-          // every other one shut out.
+          // Leads a person made, each making the next, with a role, and the agents the last made:
+          // every other one given the lead's role as making gives it, the rest given nothing.
           const leads = Array.from(
             { length: depth },
             (_, i) => AGENT + 5000 + depth * 1000 + i,
@@ -1776,11 +1776,17 @@ describe("the owner's listing row", () => {
           );
           AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () => {
             for (const id of leads)
-              ReachSql.putAccess(sql, REPO, id, {
-                role: "write",
-                refs: null,
-                paths: null,
-              });
+              ReachSql.putAccess(
+                sql,
+                REPO,
+                id,
+                {
+                  role: "write",
+                  refs: null,
+                  paths: null,
+                },
+                Date.now(),
+              );
             for (const [i, accountId] of made.entries()) {
               MadeSql.put(sql, {
                 accountId,
@@ -1789,7 +1795,18 @@ describe("the owner's listing row", () => {
                 repos: null,
                 seenAt: 1,
               });
-              if (i % 2 === 1) ReachSql.shutOut(sql, REPO, accountId);
+              if (i % 2 === 0)
+                ReachSql.putAccess(
+                  sql,
+                  REPO,
+                  accountId,
+                  {
+                    role: "write",
+                    refs: null,
+                    paths: null,
+                  },
+                  Date.now(),
+                );
             }
           });
           const meter = metered(sql);
@@ -1811,11 +1828,11 @@ describe("the owner's listing row", () => {
     expect(measured[30].agents).toBe(15);
     expect(measured[100].agents).toBe(50);
     expect(measured.deep.agents).toBe(50);
-    // As many for each however many are asked: 15 for one another agent made (measured 15), and about
-    // 12 more for each agent above it, 100 at the deepest (measured 99).
-    expect(measured[100].read).toBeLessThanOrEqual(100 * 15);
-    expect(measured[30].read).toBeLessThanOrEqual(30 * 15);
-    expect(measured.deep.read).toBeLessThanOrEqual(100 * 100);
+    // As many for each however many are asked, and however deep its chain: an agent's own rows and
+    // its chain's person, 10 at most (measured 8 at one level and at the deepest).
+    expect(measured[100].read).toBeLessThanOrEqual(100 * 10);
+    expect(measured[30].read).toBeLessThanOrEqual(30 * 10);
+    expect(measured.deep.read).toBeLessThanOrEqual(100 * 10);
   });
 
   it("keeps the model and effort chosen, and their caps, without moving the order", async () => {
@@ -2166,7 +2183,7 @@ describe("the owner's listing row", () => {
     const small = await rowsAt(100, 50);
     const large = await rowsAt(2_000, 1_000);
     console.info("machines page rows", { small, large });
-    // MECHANISMS.md §8: a codespace page is at most 30 read and none written.
+    // docs/contributing/runners.md: a codespace page is at most 30 read and none written.
     expect(large).toEqual(small);
     expect(large.all.read).toBeLessThanOrEqual(30);
     expect(large.repo.read).toBeLessThanOrEqual(30);
@@ -2650,5 +2667,159 @@ describe("the owner's listing row", () => {
     console.info("with_me rows, 100 agents", { few, many });
     expect(many).toBeLessThanOrEqual(few + 100);
     expect(many).toBeLessThanOrEqual(400);
+  });
+});
+
+describe("POST /agents/startable", () => {
+  beforeEach(freshTenant);
+
+  /** The repository's own claim, as its mods ask. */
+  const repoSeal = (): Promise<string> =>
+    testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "startable", anonymous: true },
+    });
+
+  const made = (id: number, login: string, chain: readonly number[]) => [
+    {
+      type: "account/created" as const,
+      seq: 1,
+      at: 1,
+      accountId: id,
+      login,
+      kind: "Bot" as const,
+      ownerId: A.person,
+      name: "",
+    },
+    { type: "account/chain" as const, seq: 2, at: 2, accountId: id, chain },
+  ];
+  const spend = (
+    id: number,
+    budget: number | null,
+    exhaustedAt: number | null,
+  ) => ({
+    type: "account/spend" as const,
+    seq: 3,
+    at: 3,
+    accountId: id,
+    spent: 1_000_000,
+    budget,
+    allotted: 0,
+    exhaustedAt,
+  });
+  const READY = AGENT;
+  const STOPPED = AGENT + 10;
+  const BROKE = AGENT + 11;
+  const SPENT = AGENT + 12;
+  const BELOW = AGENT + 13;
+
+  async function team(): Promise<void> {
+    await deliver(READY, [
+      ...made(READY, "mona/ready", [A.person]),
+      spend(READY, 5_000_000, null),
+    ]);
+    await deliver(STOPPED, [
+      ...made(STOPPED, "mona/stopped", [A.person]),
+      spend(STOPPED, 5_000_000, null),
+      {
+        type: "account/grant",
+        seq: 4,
+        at: 4,
+        accountId: STOPPED,
+        version: 1,
+        grant: null,
+        stopped: { at: 4, by: "mona", why: "" },
+      },
+    ]);
+    await deliver(BROKE, made(BROKE, "mona/broke", [A.person]));
+    await deliver(SPENT, [
+      ...made(SPENT, "mona/spent", [A.person]),
+      spend(SPENT, 1_000_000, 3),
+    ]);
+    // It has no budget of its own, and spends from READY's.
+    await deliver(BELOW, made(BELOW, "mona/below", [READY, A.person]));
+  }
+
+  const ask = async (body: unknown): Promise<unknown> =>
+    ok("POST", "/agents/startable", await repoSeal(), body);
+  const mona = { id: A.person, kind: "user" };
+  const agents = [READY, STOPPED, BROKE, SPENT, BELOW, AGENT + 99];
+
+  it("says how a mod's start of each would go, to someone who could start it by hand", async () => {
+    await team();
+    expect(await ask({ lander: mona, reader: mona, agents })).toEqual({
+      states: ["could", "stopped", "unbudgeted", "spent", "could", "unseen"],
+    });
+  });
+
+  it("says nothing of any of them to someone who couldn't, nor to no one", async () => {
+    await team();
+    const stranger = { id: A.stranger, kind: "user" };
+    const none = { states: agents.map(() => "unseen") };
+    expect(await ask({ lander: mona, reader: stranger, agents })).toEqual(none);
+    expect(await ask({ lander: mona, reader: null, agents })).toEqual(none);
+  });
+
+  it("says whoever put it in place couldn't start one by hand, and its grant only to itself", async () => {
+    await team();
+    // READY is above BELOW, and nobody's grant narrows it; it isn't above STOPPED.
+    expect(
+      await ask({
+        lander: { id: READY, kind: "agent" },
+        reader: mona,
+        agents: [BELOW, STOPPED],
+      }),
+    ).toEqual({ states: ["could", "lander"] });
+    await deliver(READY, [
+      {
+        type: "account/grant",
+        seq: 4,
+        at: 4,
+        accountId: READY,
+        version: 1,
+        grant: {
+          scopes: { contents: "write" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          makesRepos: false,
+        },
+        stopped: null,
+      },
+    ]);
+    expect(
+      await ask({
+        lander: { id: READY, kind: "agent" },
+        reader: mona,
+        agents: [BELOW],
+      }),
+    ).toEqual({ states: ["could"] });
+    // Its grant is told only to itself: mona can't read it otherwise.
+    expect(
+      await ask({
+        lander: { id: READY, kind: "agent" },
+        reader: { id: READY, kind: "agent" },
+        agents: [BELOW],
+      }),
+    ).toEqual({ states: ["lander"] });
+  });
+
+  it("refuses more agents than one register.ts has hooks, and a body that isn't one", async () => {
+    const seal = await repoSeal();
+    const many = Array.from({ length: 65 }, (_, i) => AGENT + i);
+    expect(
+      (
+        await call("POST", "/agents/startable", seal, {
+          lander: mona,
+          reader: mona,
+          agents: many,
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (await call("POST", "/agents/startable", seal, { agents: [] })).status,
+    ).toBe(422);
   });
 });

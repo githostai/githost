@@ -14,6 +14,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0015 from "../../migrations/pulls/0015-tables.sql";
 import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
+import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -27,6 +28,7 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
   { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
   { aspect: "pulls", version: 17, name: "review-counts", sql: migration0017 },
+  { aspect: "pulls", version: 18, name: "gone-heads", sql: migration0018 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -643,7 +645,9 @@ function selectPull(
 
 /**
  * One page of pulls matching `query`, at most `limit`, keyset-paged on (sort key, number). Sessions
- * are left out (null), as GitHub's lists leave out per-pull detail.
+ * are left out (null), as GitHub's lists leave out per-pull detail. Unfiltered, the counts are the
+ * kept ones; the issue is joined only where the state or the order needs it, so a pull skipped in a list
+ * of every state by number is one row read.
  */
 function selectPulls(
   sql: SqlStorage,
@@ -666,19 +670,18 @@ function selectPulls(
     where.push("p.number IN (SELECT value FROM json_each(?))");
     values.push(JSON.stringify(query.numbers));
   }
-  const counts = IssuesSql.countStates(
-    sql,
-    "pulls p JOIN issues i ON i.number = p.number",
-    where,
-    values,
-  );
+  const joined = "pulls p JOIN issues i ON i.number = p.number";
+  const counts =
+    where.length === 0
+      ? IssuesSql.selectStateCounts(sql, "pulls")
+      : IssuesSql.countStates(sql, joined, where, values);
   const state = query.state ?? "open";
   if (state !== "all") {
     where.push("i.state = ?");
     values.push(state);
   }
-  const key =
-    (query.sort ?? "created") === "created" ? "p.number" : "i.updated_at";
+  const byNumber = (query.sort ?? "created") === "created";
+  const key = byNumber ? "p.number" : "i.updated_at";
   const desc = (query.direction ?? "desc") === "desc";
   const cursor =
     query.cursor === undefined
@@ -695,7 +698,8 @@ function selectPulls(
         PULL_COLUMNS +
         ", " +
         key +
-        " AS sortKey FROM pulls p JOIN issues i ON i.number = p.number" +
+        " AS sortKey FROM " +
+        (state === "all" && byNumber ? "pulls p" : joined) +
         (where.length > 0 ? " WHERE " + where.join(" AND ") : "") +
         " ORDER BY sortKey" +
         order +
@@ -799,7 +803,7 @@ function clearHeadKept(sql: SqlStorage, number: number): void {
  * The first pull after `after` (by number) whose head repository `headRepoId` was deleted, and whose
  * commits weren't let go of: the next a base adopts a head for (forks/adopt). Merged ones too: a
  * squash or rebase never brought the head's own commits here, and refs/pull/<n>/head keeps them,
- * as GitHub does. One indexed read.
+ * as GitHub does. One row of pulls_gone_head, however many pull requests the head had here.
  */
 function selectGoneHeadedIn(
   sql: SqlStorage,
@@ -1479,6 +1483,39 @@ function selectCommenters(
     .map((r) => r.authorId);
 }
 
+/** The reviews selectAnswerable looks through: the newest. */
+const ANSWERABLE_READ = 100;
+
+/**
+ * Whose review the author's answer hands back to them: each reviewer but `author` who hasn't given a
+ * verdict, or whose newest asks for changes. An approval, or a verdict dismissed, asks nothing more.
+ */
+function selectAnswerable(
+  sql: SqlStorage,
+  number: number,
+  author: number,
+): number[] {
+  const newest = new Map<number, string>();
+  for (const { authorId, state } of sql.exec<{
+    authorId: number;
+    state: string;
+  }>(
+    "SELECT author_id AS authorId, state FROM reviews WHERE number = ? ORDER BY review_id DESC LIMIT ?",
+    number,
+    ANSWERABLE_READ,
+  )) {
+    const held = newest.get(authorId);
+    if (held === undefined || held === "COMMENTED") newest.set(authorId, state);
+  }
+  return [...newest]
+    .filter(
+      ([id, state]) =>
+        id !== author &&
+        (state === "COMMENTED" || state === "CHANGES_REQUESTED"),
+    )
+    .map(([id]) => id);
+}
+
 /** A pull's current revision; 0 when there's no such pull. */
 function selectRevision(sql: SqlStorage, number: number): number {
   return (
@@ -1689,63 +1726,28 @@ function updateReview(
     .toArray();
 }
 
-/**
- * Who spoke last on a pull, other than its author: the latest review or review comment time, and
- * the latest of the author's own, in this aspect's tables. Turn-taking reads these with the issue
- * part's comments (IssuesSql.selectLastCommentAt), in PullsOps.waitingOn.
- */
-function selectLastSpoke(
-  sql: SqlStorage,
-  number: number,
-  author: Repo.AccountId,
-  others: boolean,
-  before: number,
-): number {
-  const op = others ? "<>" : "=";
-  return (
-    sql
-      .exec<{ at: number | null }>(
-        "SELECT MAX(at) AS at FROM (" +
-          "SELECT created_at AS at FROM review_comments WHERE number = ? AND deleted_at IS NULL AND author_id " +
-          op +
-          " ? " +
-          "UNION ALL SELECT submitted_at FROM reviews WHERE number = ? AND author_id " +
-          op +
-          " ?) WHERE at <= ?",
-        number,
-        author,
-        number,
-        author,
-        before,
-      )
-      .one().at ?? 0
-  );
+/** One review or live review comment on a pull: who, and when. */
+interface Spoke {
+  readonly authorId: Repo.AccountId;
+  readonly at: number;
 }
 
-/** The reviewers who spoke in (since, until]: the round the author answered. */
-function selectSpeakers(
-  sql: SqlStorage,
-  number: number,
-  author: Repo.AccountId,
-  since: number,
-  until: number,
-): number[] {
+/**
+ * Every review and live review comment on a pull, who and when, in one read. Turn-taking
+ * (PullsOps.waitingOn, PullsOps.turnAt) asks several questions of these (who spoke last other than
+ * the author, the author's latest before that, who spoke in a round) and answers them all from this
+ * one list, so an act reads the pull's conversation once, not once a question. It grows with the
+ * conversation, a row a comment: nothing caps a pull's comments (#220).
+ */
+function selectSpoken(sql: SqlStorage, number: number): Spoke[] {
   return sql
-    .exec<{ accountId: number }>(
-      "SELECT author_id AS accountId FROM review_comments WHERE number = ? AND deleted_at IS NULL AND author_id <> ? AND created_at > ? AND created_at <= ? " +
-        "UNION SELECT author_id FROM reviews WHERE number = ? AND author_id <> ? AND submitted_at > ? AND submitted_at <= ? " +
-        "ORDER BY accountId",
+    .exec<{ authorId: number; at: number }>(
+      "SELECT author_id AS authorId, created_at AS at FROM review_comments WHERE number = ? AND deleted_at IS NULL " +
+        "UNION ALL SELECT author_id, submitted_at FROM reviews WHERE number = ?",
       number,
-      author,
-      since,
-      until,
       number,
-      author,
-      since,
-      until,
     )
-    .toArray()
-    .map((r) => r.accountId);
+    .toArray();
 }
 
 // ---- review comments and threads ----
@@ -2181,11 +2183,15 @@ function selectThreads(
   return { items, next: cut && last !== null ? String(last) : null };
 }
 
-/** Purge review comments tombstoned before `before`, at most `page`, with their reactions. */
+/**
+ * Purge review comments tombstoned before `before`, at most `page`, once their reactions are gone, at
+ * most `most` of those a step. Whether more are due.
+ */
 function purgeReviewComments(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ commentId: number }>(
@@ -2197,13 +2203,8 @@ function purgeReviewComments(
     .map((r) => r.commentId);
   const now = ids.slice(0, page);
   if (now.length > 0) {
+    if (IssuesSql.purgeReactions(sql, "review-comment", now, most)) return true;
     const list = JSON.stringify(now);
-    sql
-      .exec(
-        "DELETE FROM reactions WHERE subject_kind = 'review-comment' AND subject_id IN (SELECT value FROM json_each(?)) RETURNING subject_id",
-        list,
-      )
-      .toArray();
     sql
       .exec(
         "DELETE FROM review_comments WHERE comment_id IN (SELECT value FROM json_each(?)) RETURNING comment_id",
@@ -2560,6 +2561,7 @@ export type {
   ReviewInsert,
   ReviewCommentInsert,
   Reviewers,
+  Spoke,
 };
 /** Whether a pull request's head or merge is `oid`: what its page shows (pulls_head_oid, pulls_merged_oid). */
 function selectShows(sql: SqlStorage, oid: string): boolean {
@@ -2933,8 +2935,8 @@ export {
   selectHeadAct,
   selectRevisionOf,
   updateReview,
-  selectLastSpoke,
-  selectSpeakers,
+  selectSpoken,
+  selectAnswerable,
   insertReviewComment,
   selectReviewCommentRow,
   selectReviewComment,

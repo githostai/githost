@@ -24,7 +24,6 @@ import {
   exportRepo,
   localPath,
   regrant,
-  repoPages,
   restoreRepo,
   verifyExport,
 } from "../../scripts/backup.ts";
@@ -36,6 +35,8 @@ import {
 } from "../../scripts/backup-statuses.ts";
 import { comparedWhole } from "./compared.ts";
 import { makeProject, projectFacts } from "./project.ts";
+import { backupAudit } from "../../scripts/backup-audit.ts";
+import { compareAudit } from "../../scripts/backup-compare.ts";
 import { compare, snapshot, withoutItsId } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { signInByLink } from "../signin/claim.ts";
@@ -49,8 +50,14 @@ interface Tree {
 /** A line of an accounts file (the fields read here). */
 interface AccountLine {
   login: string;
+  /** An owner's agents holding all of its repositories: {login, role, giverRoot}. */
+  agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
+  /** An organization's base role: none, read, write or admin. */
+  baseRole?: string | null;
+  /** An organization's that nobody has answered (#197). */
+  invitations?: { login: string }[] | undefined;
   identities?: unknown[] | undefined;
   signin?:
     | { invites?: { usedBy?: string | undefined }[] | undefined }
@@ -189,6 +196,8 @@ async function wikiCopied(
 
 /** hal's repository for the cases a real backup has and the rest of the round trip doesn't. */
 const CASES = "restore-cases";
+/** The one an agent of hal's made, which it reaches by having made it and not by its grant's names. */
+const MADE = "made-by-agent";
 /** Over scripts/backup.ts's 64 MiB a single PUT takes: the restore sends it in parts. */
 const BIG = (64 << 20) + 1;
 
@@ -196,8 +205,9 @@ const BIG = (64 << 20) + 1;
  * What a real backup has that the restore must bring back through its own routes, on hal's
  * (the acceptance interface's are left out of a restore, so its revoked agent and saved key never
  * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
- * saved key on a repository of hal's; a release asset too big for one request; and what an agent said
- * there, naming a repository that's public and one that's private.
+ * saved key on a repository of hal's; a release asset too big for one request; what an agent said
+ * there, naming a repository that's public and one that's private; invitations to uporg and to that
+ * repository which upid hasn't answered; and a repository one of hal's agents made.
  */
 async function seedRestoreCases(
   admin: ReturnType<typeof client>,
@@ -216,10 +226,10 @@ async function seedRestoreCases(
     { ok: [200] },
   );
   await revoked.arrayBuffer();
-  await admin.json("PATCH", "/api/v3/admin/users/hal/rate_limit", {
+  await admin.json("PATCH", "/api/admin/users/hal/rate_limit", {
     body: { rate_limit: { core: 4321, writes_per_minute: 77 } },
   });
-  await admin.json("PUT", "/api/v3/admin/accounts/hal/plan", {
+  await admin.json("PUT", "/api/admin/accounts/hal/plan", {
     body: { plan: "team", reason: "the round trip's" },
   });
   await hal.json("POST", "/api/v3/user/repos", {
@@ -307,6 +317,89 @@ async function seedRestoreCases(
       problems.push(`the status beside ${beside} was answered ${said}`);
   }
   problems.push(...(await saysShown(hal, "before the backup", true)));
+  await hal.json("PUT", "/api/v3/orgs/uporg/memberships/upid", {
+    body: { role: "member" },
+  });
+  await hal.json("PUT", `/api/v3/repos/hal/${CASES}/collaborators/upid`, {
+    body: { permission: "push" },
+  });
+  const maker = await hal.json<{ token: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    {
+      body: {
+        name: "tr-maker",
+        grant: {
+          permissions: {
+            administration: "write",
+            contents: "write",
+            metadata: "read",
+          },
+          repositories: [`hal/${CASES}`],
+          make_repositories: true,
+        },
+      },
+    },
+  );
+  const makerC = client(admin.base, maker.token);
+  await makerC.json("POST", "/api/v3/user/repos", {
+    body: { name: MADE, private: true },
+  });
+  await makerC.json("PUT", `/api/v3/repos/hal/${MADE}/contents/README.md`, {
+    body: {
+      message: "A first commit, by the agent that made it",
+      content: Buffer.from("made by an agent\n").toString("base64"),
+    },
+  });
+  return problems;
+}
+
+/** What a backup has of who was invited to a repository and which agents made it. */
+async function waitingOf(
+  c: ReturnType<typeof client>,
+  repo: string,
+): Promise<string> {
+  // As they stand now: these two reads aren't the snapshot's, so they take any export's name.
+  const at = `/api/repos/${repo}/export/now`;
+  const { invitations } = await c.json<{ invitations: unknown[] }>(
+    "GET",
+    `${at}/invitations`,
+  );
+  const { agents } = await c.json<{ agents: string[] }>("GET", `${at}/makers`);
+  return JSON.stringify({ invitations, agents });
+}
+
+/** The invitations and makers the backup in `all` has, and the same on the instance restored from it. */
+async function waitingBack(
+  o: ReturnType<typeof client>,
+  all: string,
+  accounts: readonly AccountLine[],
+): Promise<string[]> {
+  const problems: string[] = [];
+  const uporg = accounts.find((a) => a.login === "uporg")?.invitations ?? [];
+  if (uporg.length !== 1 || uporg[0]?.login !== "upid")
+    problems.push(
+      `backup: uporg's invitations are ${JSON.stringify(uporg)}, not one to upid`,
+    );
+  for (const [name, who] of [
+    [CASES, "upid"],
+    [MADE, "hal/tr-maker"],
+  ] as const) {
+    const was = JSON.parse(
+      readFileSync(join(all, "hal", name, "grants.json"), "utf8"),
+    ) as { invitations: unknown[]; makers: string[] };
+    const saved = JSON.stringify({
+      invitations: was.invitations,
+      agents: was.makers,
+    });
+    if (!saved.includes(`"${who}"`))
+      problems.push(`backup: hal/${name} doesn't have ${who}: ${saved}`);
+    const is = await waitingOf(o, `hal/${name}`);
+    if (is !== saved)
+      problems.push(
+        `restore: hal/${name}'s invitations and makers differ:\n    was   ${saved}\n    is    ${is}`,
+      );
+  }
   return problems;
 }
 
@@ -368,9 +461,13 @@ const WIKIS: Readonly<Record<string, Record<string, unknown>>> = {
 };
 const pageOf = (repo: string): string => `The page of ${repo}\n`;
 
+/** hal's repository of that name, or the one `owner/name` names. */
+const full = (repo: string): string =>
+  repo.includes("/") ? repo : `hal/${repo}`;
+
 /** A wiki's address for git, the way to read and write one as files: REST answers for no wiki, as GitHub's. */
 const wikiGit = (base: string, repo: string): string =>
-  `${base}/hal/${repo}.wiki.git`;
+  `${base}/${full(repo)}.wiki.git`;
 
 /** The header `token` signs git in with; none signed out. */
 const gitAuth = (token: string | undefined): Record<string, string> =>
@@ -422,7 +519,7 @@ async function callTool(
   return said;
 }
 
-/** Home saved as the first page of `hal/<repo>`'s wiki, as an agent's tools save one. */
+/** Home saved as the first page of `repo`'s wiki (full), as an agent's tools save one. */
 async function saveHome(
   base: string,
   token: string,
@@ -430,7 +527,7 @@ async function saveHome(
   content: string,
 ): Promise<void> {
   const said = await callTool(base, token, "save_wiki_page", {
-    repo: `hal/${repo}`,
+    repo: full(repo),
     page: "Home",
     content,
     base: null,
@@ -474,7 +571,7 @@ async function makeWikis(
     ok: [204],
   });
   await gone.arrayBuffer();
-  await untilListed(admin, `hal/${DELETED}`, false);
+  await untilListed(admin, `hal/${DELETED}`, "deleted");
   await hal.json("POST", "/api/v3/user/repos", { body: { name: PLAIN } });
   const open = await readOnce(base, "wiki-public", undefined, 200);
   if (open.status !== 200)
@@ -483,29 +580,192 @@ async function makeWikis(
     );
 }
 
-/** Until the list a backup reads has `name`, or no longer has it, within 15 s: a delete settles in seconds. */
+/** Until the list a backup reads says `name` is deleted, or there again, within 15 s: each settles in seconds. */
 async function untilListed(
   admin: ReturnType<typeof client>,
   name: string,
-  listed: boolean,
+  as: "deleted" | "there",
 ): Promise<void> {
   const t0 = Date.now();
   for (;;) {
-    const names: string[] = [];
-    for await (const page of repoPages(admin, "/api/admin/repos?limit=500"))
-      names.push(...page);
-    if (names.includes(name) === listed) return;
+    const repos = await admin.json<
+      { full_name: string; deletedAt: number | null }[]
+    >("GET", "/api/admin/repos?limit=500");
+    const it = repos.find((r) => r.full_name === name);
+    if (it !== undefined && (it.deletedAt === null) === (as === "there"))
+      return;
     if (Date.now() - t0 > 15_000)
       throw new Error(
-        `${name} is ${listed ? "not listed" : "listed still"} after 15 s`,
+        `${name} isn't listed as ${as} after 15 s (${JSON.stringify(it)})`,
       );
     await new Promise((d) => setTimeout(d, 250));
   }
 }
 
+/** A deleted repository's id among those its owner can undelete, at `path`, and when it was deleted. */
+async function deletedAt(
+  owner: ReturnType<typeof client>,
+  path: string,
+  name: string,
+): Promise<{ id: number; at: number } | undefined> {
+  const kept = await owner.json<
+    { id: number; name: string; deletedAt?: unknown; deleted_at?: unknown }[]
+  >("GET", path);
+  const it = kept.find((r) => r.name === name);
+  if (it === undefined) return undefined;
+  const at = it.deletedAt ?? it.deleted_at;
+  return {
+    id: it.id,
+    at: typeof at === "string" ? Date.parse(at) : Number(at),
+  };
+}
+
+/** uporg's public repository, deleted before the backup with everything around it, and undeleted where it's restored. */
+const PUT_AWAY = "uporg/put-away";
+/** hal's agent whose grant names PUT_AWAY alone. */
+const AWAY_AGENT = "bot-away";
+const AWAY_LIST = "/api/v3/orgs/uporg/deleted-repos";
+
 /**
- * A repository deleted with its wiki is in no backup, and fails none (`first`, taken since); brought
- * back, both are in the next, the wiki's page with it.
+ * PUT_AWAY made with a collaborator, a team, an agent shut out (`shutOut`), a wiki, an issue and an agent
+ * whose grant names it, then deleted. What its people's page would say comes back as one export's
+ * grants.json, taken before the deletion.
+ */
+async function putAway(
+  base: string,
+  admin: ReturnType<typeof client>,
+  hal: ReturnType<typeof client>,
+  halToken: string,
+  shutOut: string,
+  work: string,
+): Promise<string> {
+  const [owner, name] = PUT_AWAY.split("/") as [string, string];
+  await hal.json("POST", `/api/v3/orgs/${owner}/repos`, {
+    body: { name, private: false },
+  });
+  const at = `/api/admin/repos/${encodeURIComponent(PUT_AWAY)}/grants/`;
+  for (const [who, role] of [
+    ["ada", "write"],
+    [shutOut, null],
+  ] as const)
+    await (
+      await admin.req("PUT", at + encodeURIComponent(who), { body: { role } })
+    ).arrayBuffer();
+  await (
+    await admin.req(
+      "PUT",
+      `/api/admin/orgs/${owner}/teams/core/repos/${name}`,
+      { body: { role: "maintain" } },
+    )
+  ).arrayBuffer();
+  await admin.json("POST", "/api/admin/repos", {
+    body: { owner, name: `${name}.wiki`, wiki: true },
+  });
+  await saveHome(base, halToken, PUT_AWAY, pageOf(PUT_AWAY));
+  await hal.json("POST", `/api/v3/repos/${PUT_AWAY}/issues`, {
+    body: { title: "Put away with its repository" },
+  });
+  await hal.json("POST", "/api/v3/user/agents", {
+    body: {
+      name: AWAY_AGENT,
+      grant: {
+        permissions: { contents: "read", metadata: "read" },
+        repositories: [PUT_AWAY],
+      },
+    },
+  });
+  const was = join(work, "put-away");
+  await exportRepo(admin, PUT_AWAY, was);
+  await (
+    await hal.req("DELETE", `/api/v3/repos/${PUT_AWAY}`, { ok: [204] })
+  ).arrayBuffer();
+  await untilListed(admin, PUT_AWAY, "deleted");
+  return readFileSync(join(was, "grants.json"), "utf8");
+}
+
+/**
+ * PUT_AWAY on the instance the backup in `dir` was restored onto: deleted there too, with the time it had
+ * left and nobody reading it; undeleted by its organization's owner, it's private, with its people, its
+ * wiki, its agent's grant and its issue where they were.
+ */
+async function putAwayBack(
+  base: string,
+  admin: ReturnType<typeof client>,
+  halToken: string,
+  dir: string,
+  grants: string,
+  wasPublic: readonly string[],
+  work: string,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const bad = (what: string, got?: unknown): void => {
+    problems.push(
+      `${PUT_AWAY}: ${what}${got === undefined ? "" : `: ${JSON.stringify(got)}`}`,
+    );
+  };
+  const hal = client(base, halToken);
+  const name = PUT_AWAY.slice(PUT_AWAY.indexOf("/") + 1);
+  const m = JSON.parse(
+    readFileSync(join(dir, ...PUT_AWAY.split("/"), "manifest.json"), "utf8"),
+  ) as { deleted?: { by: string | null; at: string; left_ms: number } | null };
+  if (m.deleted?.by !== "hal") bad("the backup's manifest says", m.deleted);
+  if (wasPublic.includes(PUT_AWAY)) bad("listed to be made public again");
+  const reads = async (): Promise<number> => {
+    const r = await hal.req("GET", `/api/v3/repos/${PUT_AWAY}`, {
+      ok: [200, 404],
+    });
+    await r.arrayBuffer();
+    return r.status;
+  };
+  if ((await reads()) !== 404) bad("its owner reads it before undeleting it");
+  const it = await deletedAt(hal, AWAY_LIST, name);
+  if (it === undefined) {
+    bad("not among the repositories its organization can undelete");
+    return problems;
+  }
+  // Deleted as long ago, by its count, as when it was backed up: so never before the first deletion.
+  const first = Date.parse(m.deleted?.at ?? "");
+  if (!(it.at >= first - 1000 && it.at <= Date.now()))
+    bad("its deletion's time there", { was: m.deleted?.at, is: it.at });
+  await hal.json("POST", `/api/v3/deleted-repos/${String(it.id)}/restore`);
+  await untilListed(admin, PUT_AWAY, "there");
+  const back = await hal.json<{ private: boolean }>(
+    "GET",
+    `/api/v3/repos/${PUT_AWAY}`,
+  );
+  if (!back.private) bad("undeleted, it's public");
+  const is = join(work, "put-away-back");
+  await exportRepo(admin, PUT_AWAY, is);
+  const now = readFileSync(join(is, "grants.json"), "utf8");
+  if (now !== grants) bad("who has access differs", { was: grants, is: now });
+  const page = await readOnce(base, PUT_AWAY, halToken, 200);
+  if (page.text !== pageOf(PUT_AWAY)) bad("its wiki's page", page);
+  const agent = await admin.json<Tree>(
+    "GET",
+    `/api/v3/users/${encodeURIComponent(`hal/${AWAY_AGENT}`)}`,
+  );
+  if (agent.grant?.repositories?.join() !== PUT_AWAY)
+    bad("its agent's grant", agent.grant);
+  // Its organization's search hears of its issue once it's undeleted, in a moment.
+  const asked = `/api/v3/search/issues?q=${encodeURIComponent(`repo:${PUT_AWAY} is:issue`)}`;
+  for (const t0 = Date.now(); ;) {
+    const { items } = await hal.json<{ items: { title: string }[] }>(
+      "GET",
+      asked,
+    );
+    if (items.length === 1) break;
+    if (Date.now() - t0 > 30_000) {
+      bad("search finds its issue", items);
+      break;
+    }
+    await new Promise((d) => setTimeout(d, 500));
+  }
+  return problems;
+}
+
+/**
+ * A repository deleted with its wiki is in the backup as deleted (`first`, taken since), its wiki beside
+ * it; brought back, both are in the next as any other, the wiki's page with it.
  */
 async function deletedWiki(
   admin: ReturnType<typeof client>,
@@ -517,21 +777,23 @@ async function deletedWiki(
   const problems: string[] = [];
   const both = [`hal/${DELETED}`, `hal/${DELETED}.wiki`];
   for (const name of both)
-    if (first.done.includes(name) || first.gone.includes(name))
-      problems.push(`deleted: ${name} was still listed for the backup`);
-  const kept = await hal.json<{ id: number; name: string }[]>(
-    "GET",
-    "/api/v3/user/deleted-repos",
-  );
-  const id = kept.find((r) => r.name === DELETED)?.id;
+    if (!first.done.includes(name))
+      problems.push(`deleted: ${name} isn't in the backup`);
+  if (!first.deleted.includes(`hal/${DELETED}`))
+    problems.push(
+      `deleted: the backup has deleted ${JSON.stringify(first.deleted)}`,
+    );
+  const id = (await deletedAt(hal, "/api/v3/user/deleted-repos", DELETED))?.id;
   if (id === undefined)
     return [...problems, `deleted: ${DELETED} isn't there to bring back`];
   await hal.json("POST", `/api/v3/deleted-repos/${String(id)}/restore`);
-  await untilListed(admin, `hal/${DELETED}`, true);
+  await untilListed(admin, `hal/${DELETED}`, "there");
   const dir = join(work, "backup-brought-back");
   const next = await backupAll(admin, dir);
   for (const f of next.failed)
     problems.push(`brought back: ${f.repo} failed: ${f.error}`);
+  if (next.deleted.includes(`hal/${DELETED}`))
+    problems.push("brought back: the next backup has it as deleted");
   for (const name of both) {
     if (!next.done.includes(name)) {
       problems.push(`brought back: ${name} isn't in the next backup`);
@@ -1028,6 +1290,15 @@ export async function exportRestoreCheck({
     await new Promise((d) => setTimeout(d, 200));
   }
 
+  // tr-lead holds all of hal's repositories, given by its own tree (itself, the first agent of it): the
+  // backup carries the row on hal's line with its giver, and the restore gives both back (the accounts
+  // compare below holds it whole).
+  await c.json(
+    "PUT",
+    `/api/admin/accounts/hal/agents/${encodeURIComponent(trLead)}/all`,
+    { body: { role: "read", giverRoot: trLead } },
+  );
+
   await makeWikis(base, c, halC, hal.token);
 
   // A Project of uporg's, private, with issues of three repositories and a draft (project.ts). One is
@@ -1064,6 +1335,7 @@ export async function exportRestoreCheck({
   await callTool(base, lead.token, "remove_status", { id: Number(takenId) });
 
   problems.push(...(await seedRestoreCases(c, halC)));
+  const awayGrants = await putAway(base, c, halC, hal.token, trOrg, work);
 
   // The instance backup: every repository and Project, one bounded request at a time, each export whole.
   const all = join(work, "backup");
@@ -1231,6 +1503,38 @@ export async function exportRestoreCheck({
         `statuses differ:\n    was   ${saidHere}\n    is    ${saidThere}`,
       );
 
+    // Every audit entry, as backed up again from there: each one the backup held, when, by whom, what
+    // and why, beside the entries the restore wrote itself.
+    await backupAudit(o, again);
+    const audited = compareAudit(all, again);
+    if (audited.entries === 0)
+      problems.push("audit: the backup held no entries");
+    problems.push(...audited.differs.map((d) => `audit: ${d}`));
+    // And uporg's owners read them there, below the restore's own, each said to be from a backup.
+    let restoredSeen = 0;
+    for (
+      let path: string | null = "/api/v3/orgs/uporg/audit-log?per_page=100";
+      path !== null && restoredSeen === 0;
+    ) {
+      const r = await o.req("GET", path);
+      const rows = (await r.json()) as {
+        _document_id: string;
+        origin: string | null;
+      }[];
+      restoredSeen += rows.filter(
+        (e) => e.origin === "restored" && Number(e._document_id) < 0,
+      ).length;
+      const next = /<([^>]+)>;\s*rel="next"/.exec(
+        r.headers.get("link") ?? "",
+      )?.[1];
+      path =
+        next === undefined
+          ? null
+          : new URL(next).pathname + new URL(next).search;
+    }
+    if (restoredSeen === 0)
+      problems.push("audit: uporg's log there shows nothing from the backup");
+
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>
       readFileSync(f, "utf8")
@@ -1239,11 +1543,24 @@ export async function exportRestoreCheck({
         .slice(1)
         .map((l) => JSON.parse(l) as AccountLine);
     await exportAccounts(o, join(work, "accounts-other.jsonl"));
-    const strip = (a: AccountLine) =>
-      JSON.stringify({ ...a, id: undefined, createdAt: undefined });
+    problems.push(
+      ...(await waitingBack(o, all, lines(join(all, "accounts.jsonl")))),
+    );
+    // When each was made comes back too (#197): only the id is the new instance's own.
+    const strip = (a: AccountLine) => JSON.stringify({ ...a, id: undefined });
     const theirs = new Map<string, AccountLine>(
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );
+    const halLine = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "hal",
+    );
+    if (
+      JSON.stringify(halLine?.agentsAll) !==
+      JSON.stringify([{ login: trLead, role: "read", giverRoot: trLead }])
+    )
+      problems.push(
+        `the backup's hal line holds all-of as ${JSON.stringify(halLine?.agentsAll)}, not tr-lead's at read, given by its own tree`,
+      );
     for (const a of lines(join(all, "accounts.jsonl")))
       // Left out (the interface's own), or there already (root, who claimed each instance): neither
       // is the backup's to set.
@@ -1267,6 +1584,16 @@ export async function exportRestoreCheck({
 
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts
     // compare above holds creator, grant and a person's choice by name), and tr-kid reaches upa alone.
+    // An organization's base role, which the accounts' compare above holds as it was: the backup has
+    // uporg's (the seed's organizations are made with read), not a null that would restore as none.
+    const uporgWas = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "uporg",
+    );
+    if (uporgWas?.baseRole !== "read")
+      problems.push(
+        `accounts: the backup has uporg's base role as ${String(uporgWas?.baseRole)}, not read`,
+      );
+
     const chosen = theirs.get(trLead)?.chosen;
     if (
       typeof chosen !== "object" ||
@@ -1442,6 +1769,16 @@ export async function exportRestoreCheck({
     ))
       problems.push(`restored on another instance: ${p}`);
     problems.push(...(await saysShown(halReads, "restored, published", true)));
+    for (const p of await putAwayBack(
+      other.base,
+      o,
+      halThere.token,
+      all,
+      awayGrants,
+      r.wasPublic,
+      work,
+    ))
+      problems.push(`restored on another instance: ${p}`);
     const svc = await client(other.base, halThere.token).json<
       { full_name: string }[]
     >("GET", "/api/v3/orgs/uporg/teams/core/repos");

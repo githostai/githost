@@ -146,17 +146,17 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
 </script>
 <style>
   .note {
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--gap-rows);
   }
   .msg {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--gap-rows);
   }
   .reply {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-4) var(--card-pad) var(--card-pad);
+    gap: var(--space-parts);
+    padding: var(--gap-rows) var(--pad-inline) var(--pad-inline);
     border: 1px solid var(--border-surface);
     border-radius: var(--radius-container);
     background: var(--bg-canvas);
@@ -164,7 +164,7 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
   }
   .sent {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--gap-rows);
   }
   .reply-h {
     font-size: var(--text-md);
@@ -177,6 +177,6 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
   .reply-actions {
     display: flex;
     justify-content: flex-end;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
 </style>

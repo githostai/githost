@@ -23,7 +23,7 @@ import { SPEND_ROUTES } from "./spend/spend-routes.ts";
 import { SAID_ROUTES } from "./said/said-routes.ts";
 import { PROVENANCE_ROUTES } from "./provenance/provenance-routes.ts";
 import { PUSH_HOOKS_ROUTES } from "./pushhooks/pushhooks-routes.ts";
-import { RECORD_ROUTES } from "./record/record-routes.ts";
+import { STARTS_ROUTES } from "./starts/starts-routes.ts";
 import { FORKS_ROUTES, FORKS_SERVICE_ROUTES } from "./forks/forks-routes.ts";
 import { WIKI_ROUTES } from "./wiki/wiki-routes.ts";
 import { MERGE_ROUTES } from "./merge/merge-routes.ts";
@@ -32,6 +32,7 @@ import {
   REPO_CODESPACES_ROUTES,
 } from "./codespaces/codespaces-routes.ts";
 import { CODESPACES_CLAUDE_ROUTES } from "./codespaces/codespaces-claude-routes.ts";
+import { ORG_VARIABLES_ROUTES } from "./org-variables/org-variables-routes.ts";
 import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "./keys/keys-routes.ts";
 import { MIRROR_ROUTES } from "./mirror/mirror-routes.ts";
 import { SEARCH_ROUTES } from "./search/search-routes.ts";
@@ -50,6 +51,10 @@ import {
   RELEASES_ROUTES,
   RELEASES_SERVICE_ROUTES,
 } from "./releases/releases-routes.ts";
+import {
+  IMAGES_ROUTES,
+  IMAGES_SERVICE_ROUTES,
+} from "./images/images-routes.ts";
 import { DEPLOYMENTS_ROUTES } from "./deployments/deployments-routes.ts";
 import { READS_ROUTES } from "./reads/reads-routes.ts";
 import { RANK_ROUTES } from "./rank/rank-routes.ts";
@@ -79,7 +84,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...MERGE_ROUTES,
     ...MERGE_QUEUE_ROUTES,
     ...SAID_ROUTES,
-    ...RECORD_ROUTES,
+    ...STARTS_ROUTES,
     ...PROVENANCE_ROUTES,
     ...PUSH_HOOKS_ROUTES,
     ...CI_ROUTES,
@@ -89,6 +94,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...COMMITS_ROUTES,
     ...OBJECTS_ROUTES,
     ...RELEASES_ROUTES,
+    ...IMAGES_ROUTES,
     ...DEPLOYMENTS_ROUTES,
     ...WATCHES_ROUTES,
     ...SUBSCRIPTIONS_ROUTES,
@@ -109,6 +115,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...KEYS_ROUTES,
     ...CODESPACES_ROUTES,
     ...CODESPACES_CLAUDE_ROUTES,
+    ...ORG_VARIABLES_ROUTES,
   ],
   ProjectDomain: PROJECTS_ROUTES,
 };
@@ -120,6 +127,7 @@ const SERVICE_ROUTES: readonly Route[] = [
   ...REPO_SERVICE_ROUTES,
   ...PROJECTS_SERVICE_ROUTES,
   ...RELEASES_SERVICE_ROUTES,
+  ...IMAGES_SERVICE_ROUTES,
   ...COMMITS_SERVICE_ROUTES,
   ...GIT_SERVICE_ROUTES,
   ...IMPORTS_SERVICE_ROUTES,

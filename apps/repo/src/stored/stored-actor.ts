@@ -1,9 +1,9 @@
 // stored/settle: tell the payer's Tenant how the repository's stored bytes changed since it was last
 // told, as one idempotent settle (`stored-<seq>`). A throw leaves the pending settle as it is, and the
 // queue's retry resends the same id and amount, which the Tenant answers once.
-import * as Queue from "@githost/lib/queue";
-import * as QueueSql from "@githost/lib/queue-sql";
+import type * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import * as StoredSql from "./stored-sql.ts";
 
 interface StoredSettleMessage {
@@ -18,6 +18,9 @@ async function receiveStoredMessage(
   _message: StoredMessage,
 ): Promise<void> {
   const { context } = access;
+  // A purge has the payer drop everything it counted here: more told after it would stay counted.
+  const deletion = RepoSql.selectDeletion(context.sql);
+  if (deletion !== undefined && deletion.purgedAt !== null) return;
   const pending = context.storage.transactionSync(() =>
     StoredSql.takePending(context.sql),
   );
@@ -32,12 +35,7 @@ async function receiveStoredMessage(
     bytes: pending.bytes,
   });
   context.storage.transactionSync(() => {
-    if (StoredSql.settled(context.sql, pending.seq))
-      QueueSql.enqueue(
-        context.sql,
-        { type: "stored/settle" },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
+    StoredSql.settled(context.sql, pending.seq);
   });
 }
 

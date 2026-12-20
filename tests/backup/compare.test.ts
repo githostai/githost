@@ -66,8 +66,13 @@ interface Told {
   readonly grant?: string;
   readonly access?: string;
   readonly statuses?: number;
+  /** How many times mona's audit log has its one entry, which names mona under `id`. */
+  readonly audit?: number;
   readonly claimer?: string;
   readonly join?: string;
+  /** Deleted, and how long it could still be undeleted; and when the backup was taken. */
+  readonly deleted?: { readonly by: string; readonly left_ms: number };
+  readonly at?: number;
 }
 
 const PACK = "packs/{key}/1-x.pack";
@@ -143,10 +148,12 @@ function backup(name: string, told: Told = {}): string {
     at: (path: string) => string,
     of: Record<string, { text: string; ids: object }>,
     repoId?: number,
+    more: object = {},
   ): Record<string, { rows: number; sha256: string }> => {
     put(
       at("manifest.json"),
       JSON.stringify({
+        ...more,
         repo: { id: repoId },
         tables: Object.entries(of).map(([table, { text, ids }]) => ({
           name: table,
@@ -166,7 +173,10 @@ function backup(name: string, told: Told = {}): string {
     );
   };
   const contents = {
-    tables: kept(repo, tables, id * 100),
+    tables: kept(repo, tables, id * 100, {
+      exported_at: new Date(told.at ?? 0).toISOString(),
+      deleted: told.deleted ?? null,
+    }),
     objects: [
       {
         path: PACK,
@@ -235,6 +245,34 @@ function backup(name: string, told: Told = {}): string {
       objects: [],
     }),
   );
+  const line =
+    JSON.stringify({
+      seq: 1,
+      entry: {
+        at: 10,
+        what: "role",
+        by: { id: told.id ?? 1 },
+        from: { why: "repository-made" },
+      },
+      named: { account: { [String(told.id ?? 1)]: "mona" } },
+    }) + "\n";
+  const logged = line.repeat(told.audit ?? 1);
+  put("_audit/tables/mona.jsonl", logged);
+  put(
+    "_audit/contents.json",
+    JSON.stringify({
+      tables:
+        logged === ""
+          ? {}
+          : {
+              mona: {
+                rows: told.audit ?? 1,
+                sha256: createHash("sha256").update(logged).digest("hex"),
+              },
+            },
+      objects: [],
+    }),
+  );
   put(
     "backup.json",
     JSON.stringify({ done: ["mona/web"], failed: [], projects: ["mona/1"] }),
@@ -252,6 +290,8 @@ void test("says nothing differs when the copy has it all, under its own ids and 
       id: 50,
       issues: 3,
       statuses: 5,
+      // Its own entry besides: a restore writes some.
+      audit: 2,
       claimer: "claimer",
       join: "invite",
     }),
@@ -264,6 +304,7 @@ void test("says nothing differs when the copy has it all, under its own ids and 
     statuses: 4,
     // Refs, issues, labels; the Project, its item and its option; statuses.
     rows: 1 + 2 + 2 + 3 + 4,
+    audit: 1,
     differs: [],
     extra: ["claimer"],
     notCompared: r.notCompared,
@@ -289,6 +330,7 @@ void test("says each thing the copy lost or has otherwise", async () => {
       grant: "*",
       access: "admin",
       statuses: 3,
+      audit: 0,
       join: "domains",
     }),
   );
@@ -306,6 +348,7 @@ void test("says each thing the copy lost or has otherwise", async () => {
     "mona/web: refs: oid differs in 1 of 1 rows",
     "mona/web: issues: 1 of 2 rows aren't there",
     "mona: statuses: 1 of 4 rows aren't there",
+    "mona: audit log has 0 of 1 entries 1970-01-01T00:00:00.010Z role by mona, repository-made",
   ]);
 });
 
@@ -365,4 +408,34 @@ void test("says git's check didn't run on a folder brought without its packs", a
   const r = await compareBackups(was, backup("packless", { packless: true }));
   assert.deepEqual(r.differs, []);
   assert.match(r.notCompared.at(-1) ?? "", /^the git data of 1 repositories: /);
+});
+
+void test("a deleted repository is deleted there too, by the same person, with no more or less time left than has passed", async () => {
+  const by = "mona";
+  const gone = backup("deleted", { deleted: { by, left_ms: 9_000 } });
+  const differs = async (
+    name: string,
+    told: Told,
+  ): Promise<readonly string[]> =>
+    (await compareBackups(gone, backup(name, { at: 4_000, ...told }))).differs;
+  assert.deepEqual(
+    await differs("deleted-same", { deleted: { by, left_ms: 7_000 } }),
+    [],
+  );
+  assert.deepEqual(await differs("deleted-back", {}), [
+    "mona/web: it isn't deleted, and was in the backup",
+  ]);
+  for (const left_ms of [10_000, 4_000])
+    assert.deepEqual(
+      await differs(`deleted-${String(left_ms)}`, {
+        deleted: { by: "ada", left_ms },
+      }),
+      [
+        "mona/web: deleted by ada, not mona",
+        `mona/web: it can be undeleted for ${String(left_ms)} ms more, and had 9000 ms left 4000 ms earlier`,
+      ],
+    );
+  assert.deepEqual((await compareBackups(was, gone)).differs, [
+    "mona/web: it's deleted, and wasn't in the backup",
+  ]);
 });

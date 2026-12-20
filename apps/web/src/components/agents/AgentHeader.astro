@@ -188,7 +188,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
-          <Button type="submit" name="action" value="wake" icon="play">Wake</Button>
+          <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
           {mayRestore && <Button href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
@@ -238,8 +238,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     </div>
   </div>
 </header>
-{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets. */}
-{reaches && steer && !halted && asleep && state.next !== "wait" && (
+{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets.
+    One that kept failing the same way is started by a press: each look would set it off again (githost#240). */}
+{reaches && steer && !halted && asleep && state.next !== "wait" && state.keptFailing !== true && (
   <form method="post" action={sessionsPath(login)} data-wake-on-open hidden>
     <input type="hidden" name="session" value={live.id} />
     <input type="hidden" name="action" value="wake" />
@@ -254,51 +255,51 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     void fetch(wake.getAttribute("action") ?? "", { method: "POST", body: new FormData(wake), redirect: "manual", credentials: "same-origin" }).catch(() => undefined);
 </script>
 <style>
-  .ah { display: flex; flex-direction: column; gap: var(--space-4); }
-  .ah-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-4); align-items: start; }
-  .ah-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .ah { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .ah-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--gap-rows); align-items: start; }
+  .ah-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .ah-name { margin: 0; font-size: var(--text-title); line-height: 1.2; overflow-wrap: anywhere; }
   .ah-name :global(.label) { font-size: var(--text-xs); }
   /* People know an agent by its login: under a display name, as GitHub's profile puts it. */
   .ah-login { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .ah-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); }
-  .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+  .ah-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .ah-state-link { text-decoration: none; }
   .ah-unheard { color: var(--fg-attention); }
   /* Who started it, for whom, where: a middle dot between the facts that never starts a line. Each
      fact is pulled left over its dot, and the line clips what's pulled past its edge, so the first
      fact of every line shows no dot. */
-  .ah-from { gap: var(--space-1) 1.25rem; overflow: hidden; padding: 2px; margin: -2px; }
-  .ah-sep { margin-left: -1.25rem; }
+  .ah-from { gap: var(--space-pair) 1.25rem; overflow: hidden; padding: 2px; margin: -2px; } /* spacing: a control's own anatomy */
+  .ah-sep { margin-left: -1.25rem; } /* spacing: the separator's own measure, shared with its dot */
   .ah-sep::before { content: "·"; display: inline-block; width: 1.25rem; text-align: center; }
   .ah-line a, .ah-uses a { color: var(--fg-default); }
   .ah-uses { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its money, then its acts, on the right: More never takes a row of its own. */
-  .ah-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3); }
+  .ah-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-parts); }
   .ah-spend { text-align: right; min-width: 7rem; }
   .ah-spend p { margin: 0; }
   .ah-usd { font-size: var(--text-lg); font-variant-numeric: tabular-nums; color: var(--fg-default); }
   .ah-of { font-size: var(--text-sm); color: var(--fg-muted); }
   /* What's gone of its budget: a quiet bar under the figure that backs up the words. */
-  .ah-meter { display: flex; height: 4px; margin-top: var(--space-1); border-radius: 2px; background: var(--border-muted); overflow: hidden; }
+  .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
-  .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-1); }
+  .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
   .ah-meter span { display: block; height: 100%; width: calc(var(--spent) * 100%); background: var(--fg-accent); }
   .ah-meter span.out { background: var(--fg-attention); }
-  .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); align-items: center; }
+  .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-inline); align-items: center; }
   .ah-acts form { margin: 0; }
   .ah-danger { color: var(--fg-danger) !important; }
   /* What it may use, at More's foot: quiet lines, each with its one act on the right. */
-  .ah-uses-h { margin: 0 0 var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--fg-muted); }
+  .ah-uses-h { margin: 0 0 var(--space-pair); padding: 0 var(--space-inline); font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   .ah-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-2); font-size: var(--text-sm); }
+  .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); padding: var(--space-pair) var(--space-inline); font-size: var(--text-sm); }
   .ah-key-what { min-width: 0; overflow-wrap: anywhere; }
   .ah-key-when { color: var(--fg-muted); }
   .ah-key-none { color: var(--fg-muted); }
   .ah-key-act { flex-shrink: 0; }
   :global(.ah-more-panel) { max-width: min(24rem, calc(100vw - 2 * var(--space-4))); }
   @media (max-width: 47.99rem) {
-    .ah-top { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); }
+    .ah-top { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-parts); }
     .ah-top :global(.ah-mark) { --size: 40px !important; }
     .ah-name { font-size: var(--text-xl); }
     /* Its money under its names, its acts across the whole width below. */

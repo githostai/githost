@@ -278,6 +278,9 @@ async function world(): Promise<World> {
             warnings: [],
           }),
         teamIds: () => Promise.resolve([]),
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: () => Promise.resolve({ members: [], next: null }),
         // The repository's one administrator is its owner.
         approvers: (_t, _repo, except) =>

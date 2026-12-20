@@ -338,15 +338,19 @@ async function dropChild(
   );
 }
 
-/** `POST /agents/member-left` at an organization (`S(auth, member-left)`): its walk starts. */
+/**
+ * `POST /agents/member-left`, or `/agents/owner-demoted`, at an organization (`S(auth, member-left)`):
+ * its walk starts.
+ */
 async function memberLeft(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  lost: Agents.StandingLost,
   body: Agents.MemberLeftBody,
 ): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/agents/member-left", {
-    json: body,
-  });
+  const path =
+    lost === "left" ? "/agents/member-left" : "/agents/owner-demoted";
+  await Client.callAccount(access, ref, "POST", path, { json: body });
 }
 
 export {

@@ -439,6 +439,47 @@ export async function seed({
     hal.token,
   );
   await api("POST", `/api/v3/users/${oldHand}/retire`, {}, hal.token);
+  // Its own issue types: one renamed, a default deleted, one added, and the last given and deleted, whose
+  // number no other may get. And what an administrator set for it, each past its default.
+  const TYPES = "/api/v3/orgs/uporg/issue-types";
+  const types = await api<{ id: number; name: string }[]>(
+    "GET",
+    TYPES,
+    undefined,
+    hal.token,
+  );
+  const typed = (name: string): string =>
+    `${TYPES}/${String(types.find((t) => t.name === name)?.id)}`;
+  await api(
+    "PUT",
+    typed("Bug"),
+    { name: "Defect", is_enabled: true, color: "orange" },
+    hal.token,
+  );
+  await api("DELETE", typed("Task"), undefined, hal.token);
+  for (const name of ["Epic", "Spike"])
+    await api("POST", TYPES, { name, is_enabled: true }, hal.token);
+  const spike = (
+    await api<{ id: number; name: string }[]>(
+      "GET",
+      TYPES,
+      undefined,
+      hal.token,
+    )
+  ).find((t) => t.name === "Spike");
+  await api("DELETE", `${TYPES}/${String(spike?.id)}`, undefined, hal.token);
+  await api("PUT", "/api/admin/accounts/uporg/places", {
+    jobs: 30,
+    sessions: 25,
+  });
+  await api("PUT", "/api/admin/accounts/uporg/machines", { limit_usd: 40 });
+  // A cap is an administrator's in their own session, never on a token.
+  await api(
+    "PUT",
+    "/api/admin/accounts/uporg/caps",
+    { repositories: 1_200, agents: 600, reason: "a program of agents" },
+    adminSession,
+  );
   m.org = {
     login: "uporg",
     owners: ["hal"],
@@ -663,7 +704,7 @@ export async function seed({
   const si = await api<Num>(
     "POST",
     `${svc.v3}/issues`,
-    { title: "Pick a port", body: "8080 or 8081?" },
+    { title: "Pick a port", body: "8080 or 8081?", type: "Epic" },
     hal.token,
   );
   await api(

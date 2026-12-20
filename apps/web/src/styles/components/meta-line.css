@@ -13,7 +13,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-1);
+  gap: 0 var(--space-pair);
   min-height: 24px;
   font-size: var(--text-meta);
   color: var(--fg-muted);
@@ -33,4 +33,30 @@
 :is(.meta-line, .ink-links) a:not(:is(.markdown, .body-text, .who) a):is(:hover, :focus-visible) {
   color: var(--fg-accent);
   text-decoration-color: currentColor;
+}
+
+/* ---- FactsLine: facts about one thing, with a "·" between them ("Closed 2 h ago · by ines"). Put it
+   on the line, and each fact in an element of its own: the "·" is drawn, so none is written.
+   Each one belongs to the fact after it and sits in the gap before it. A fact that starts a line has
+   its "·" left of the box, where it's clipped, so no line starts or ends with one. It's clipped by
+   clip-path and not overflow: a box with overflow loses its text's baseline in Safari. */
+.facts-line {
+  --dot-gap: calc(var(--space-pair) * 2 + 0.35em);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--dot-gap); /* spacing: the separator's own measure, shared with its dot */
+  clip-path: inset(-3px);
+}
+.facts-line > * {
+  position: relative;
+  min-width: 0;
+}
+.facts-line > * + *::before {
+  content: "·" / "";
+  position: absolute;
+  right: 100%;
+  width: var(--dot-gap);
+  text-align: center;
+  color: var(--fg-subtle);
 }

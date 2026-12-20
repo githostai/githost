@@ -15,10 +15,14 @@ import {
   serviceSeal,
   stubOf,
 } from "./replay.ts";
+import * as NoticeSql from "../../src/notice/notice-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 
 async function leaked(
   claim: string,
   hashes: readonly string[],
+  kept = false,
+  where = "pushed to acme/widgets",
 ): Promise<Response> {
   return await stubOf("person").fetch("https://auth/credential/leaked", {
     method: "POST",
@@ -26,7 +30,7 @@ async function leaked(
       Authorization: "Bearer " + claim,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ hashes, where: "pushed to acme/widgets" }),
+    body: JSON.stringify({ hashes, where, kept }),
   });
 }
 
@@ -61,6 +65,7 @@ describe("POST /credential/leaked", () => {
     expect(await r.json<unknown>()).toEqual({
       revoked: ["t-personal", "t-session"],
       unknown: 1,
+      computers: [],
     });
     expect(await verifies(token)).toBe(401);
     expect(await verifies(session)).toBe(401);
@@ -88,6 +93,106 @@ describe("POST /credential/leaked", () => {
       await r.body?.cancel();
     }
     expect(await verifies(token)).toBe(200);
+  });
+});
+
+describe("POST /credential/leaked, a computer's key", () => {
+  it("tells its owner it was found and still works, and leaves the computer running", async () => {
+    await makeWorld(CREDENTIAL_FIXTURES.aLeakedHashThatNamesNothingIsCounted);
+    const key = await rawToken("person", "runner", "person");
+    const works = async (): Promise<number> => {
+      const r = await stubOf("person").fetch("https://auth/runner/verify", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + key,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ rid: "test" }),
+      });
+      await r.body?.cancel();
+      return r.status;
+    };
+    const before = await works();
+    const claim = await serviceSeal("repo", "leaked", { for: ACCOUNTS.person });
+    const hash = await credentialHash(key);
+    const r = await leaked(claim, [hash]);
+    expect(await r.json<unknown>()).toEqual({
+      revoked: [],
+      unknown: 0,
+      computers: ["r1"],
+    });
+    expect(await works()).toBe(before);
+    expect(before).toBe(200);
+    const mine = {
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+    };
+    const text = await (
+      await stubOf("person").fetch("https://auth/notices", mine)
+    ).text();
+    expect(text).toContain(
+      "The key for laptop was pushed to acme/widgets, and it still works.",
+    );
+    expect(text).toContain("/settings/runners/r1");
+    expect(text).not.toContain(key);
+    const runner = await stubOf("person").fetch(
+      "https://auth/runners/r1",
+      mine,
+    );
+    expect(await runner.json<unknown>()).toMatchObject({
+      keyFound: { where: "pushed to acme/widgets", kept: false },
+    });
+  });
+
+  it("tells its owner again once it may be there to read, and lets nothing milder hide that", async () => {
+    await makeWorld(CREDENTIAL_FIXTURES.aLeakedHashThatNamesNothingIsCounted);
+    const hash = await credentialHash(
+      await rawToken("person", "runner", "person"),
+    );
+    const claim = await serviceSeal("repo", "leaked", { for: ACCOUNTS.person });
+    const state = (): Promise<{ at: number; where: string; told: string[] }> =>
+      runInDurableObject(
+        stubOf("person"),
+        (_instance, { storage: { sql } }) => {
+          const found = RunnerSql.selectKeyFound(sql, {
+            accountId: ACCOUNTS.person,
+            id: "r1",
+          });
+          return {
+            at: found?.at ?? 0,
+            where: `${found?.where ?? ""}${found?.kept === true ? ", kept" : ""}`,
+            told: NoticeSql.selectNotices(sql, null, 50)
+              .map((n) => n.title)
+              .filter((t) => t.includes("laptop")),
+          };
+        },
+      );
+    const found = async (kept: boolean, where: string) => {
+      const answer = await leaked(claim, [hash], kept, where);
+      expect(await answer.json<unknown>()).toMatchObject({ computers: ["r1"] });
+      return await state();
+    };
+    const seen = await found(false, "in a push to a");
+    expect(seen).toMatchObject({ where: "in a push to a" });
+    expect(seen.told).toHaveLength(1);
+    // The same again within the day writes nothing.
+    expect(await found(false, "in a push to a")).toEqual(seen);
+    // Once a day has passed, it's the last time it was found.
+    await runInDurableObject(stubOf("person"), (_instance, { storage }) => {
+      storage.sql.exec(
+        "UPDATE RunnerKeyFound SET at = ?",
+        Date.now() - 25 * 3600_000,
+      );
+    });
+    expect((await found(false, "in a push to a")).at).toBeGreaterThanOrEqual(
+      seen.at,
+    );
+    const open = await found(true, "in a push to b");
+    expect(open.where).toBe("in a push to b, kept");
+    expect(open.told).toHaveLength(2);
+    expect(open.told.join(" ")).toContain("It may still be there.");
+    expect(await found(false, "in a push to c")).toEqual(open);
   });
 });
 
@@ -137,6 +242,7 @@ describe("POST /credential/leaked, a connector token", () => {
     expect(await r.json<unknown>()).toEqual({
       revoked: ["connector:g-a", "connector:g-b"],
       unknown: 0,
+      computers: [],
     });
     const after = await runInDurableObject(
       stubOf("person"),
@@ -155,7 +261,11 @@ describe("POST /credential/leaked, a connector token", () => {
     expect(after.every((at) => at !== null)).toBe(true);
     // Already ended: named again, it's only counted, and no second notice.
     const again = await leaked(claim, [tokens.a.refresh]);
-    expect(await again.json<unknown>()).toEqual({ revoked: [], unknown: 1 });
+    expect(await again.json<unknown>()).toEqual({
+      revoked: [],
+      unknown: 1,
+      computers: [],
+    });
     const notices = await stubOf("person").fetch("https://auth/notices", {
       headers: {
         Authorization: "Bearer " + (await principalSeal("person", "session")),

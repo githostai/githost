@@ -140,6 +140,18 @@ interface TokenVal extends TokenDef {
    * null for a session (githost#112).
    */
   readonly appId: number | null;
+  /**
+   * Who made the first token in the line this one came from, and when: an agent's, made with another
+   * token. Both null where its own maker is where it began.
+   */
+  readonly originBy: number | null;
+  readonly originAt: number | null;
+}
+
+/** Whose token another came from, and when they made it: what ends with their standing. */
+interface TokenOrigin {
+  readonly by: number;
+  readonly at: number;
 }
 
 /** The SQL row: booleans as 0 or 1, the narrowing as JSON. */
@@ -164,6 +176,8 @@ type TokenRow = {
   readonly madeWith: string | null;
   readonly ownHands: number;
   readonly appId: number | null;
+  readonly originBy: number | null;
+  readonly originAt: number | null;
 };
 
 /** A stored row that doesn't decode: the row is damaged, never the caller's error. */
@@ -373,14 +387,17 @@ const SLIDE_MS = 24 * 3600 * 1000;
  */
 const SESSION_COOKIE_S = SESSION_MAX_MS / 1000;
 /**
- * A token's lastUsedAt is written at most this often (MECHANISMS.md §2): a credential's use writes
+ * A token's lastUsedAt is written at most this often (docs/contributing/access.md): a credential's use writes
  * nothing, and its last use to the hour is what anyone reads (a token's page, a warning that an
  * agent's tokens are ending).
  */
 const TOUCH_MS = 3_600_000;
 
-/** A token as its account and those over it see it: never its hash, its opener, or its app id. */
-type TokenView = Omit<TokenVal, "hash" | "openedBy" | "appId">;
+/** A token as its account and those over it see it: never its hash, opener, app id or origin. */
+type TokenView = Omit<
+  TokenVal,
+  "hash" | "openedBy" | "appId" | "originBy" | "originAt"
+>;
 
 /**
  * POST /verify's body; the raw credential is the request's bearer. `aud` names the Workers the seal
@@ -504,9 +521,13 @@ interface CredentialFullTokenBody {
   readonly expires: TokenExpiry;
 }
 
-/** POST /tokens' body from auth itself, for a new agent's creator: with what they presented. */
+/**
+ * POST /tokens' body from auth itself, for a new agent's creator: with what they presented, and where
+ * an agent's own token came from.
+ */
 interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly madeWith: MadeWith | null;
+  readonly origin: TokenOrigin | null;
 }
 
 /** An agent a token made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
@@ -679,16 +700,26 @@ interface CredentialSessionTokenMinted {
 /** POST /credential/leaked's body: what to end, and where it was found, in words for its holder. */
 interface CredentialLeakedBody {
   readonly hashes: readonly string[];
+  /** Where they were found, after "was": "in a push by scout to acme/atlas". */
   readonly where: string;
+  /** Whether what held them may still be there to read, for a computer's key, which isn't ended. */
+  readonly kept: boolean;
 }
 
-/** What ended: the ids of tokens and sessions, and how many hashes named nothing live there. */
+/** What ended: the ids of tokens and sessions, how many hashes named nothing live there, and the computers whose key was found (told, not ended). */
 interface CredentialLeakedResult {
   readonly revoked: readonly string[];
   readonly unknown: number;
+  readonly computers: readonly string[];
+}
+
+/** POST /tokens/owner-demoted's answer while there may be more tokens to end: ask again. */
+interface CredentialMadeByMore {
+  readonly more: true;
 }
 
 export type {
+  CredentialMadeByMore as MadeByMore,
   CredentialBrowserVal as BrowserVal,
   CredentialBrowserCodeBody as BrowserCodeBody,
   CredentialBrowserCode as BrowserCode,
@@ -709,6 +740,7 @@ export type {
   CredentialFullTokenBody as FullTokenBody,
   CredentialTokenCreateBody as TokenCreateBody,
   CredentialIssueBody as IssueBody,
+  TokenOrigin as Origin,
   MadeWith,
   CredentialTokenAgent as TokenAgent,
   CredentialTokenAgents as TokenAgents,

@@ -70,10 +70,15 @@ const PROJECT_EXPORT = "/api/admin/projects/[0-9]+/export";
 const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ["GET", /^\/api\/admin\/export\/accounts$/],
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "$")],
-  ["GET", new RegExp("^/api/v3/admin/accounts/" + NAME + "/plan$")],
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/plan$")],
+  // An owner's agents holding all of its repositories (admin-agents-all.ts), as each holds it now.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/agents-all$")],
   ["GET", /^\/api\/admin\/signin$/],
   ["GET", /^\/api\/admin\/repos$/],
-  ["GET", new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams)$")],
+  [
+    "GET",
+    new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams|invitations)$"),
+  ],
   [
     "GET",
     new RegExp("^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members$"),
@@ -89,7 +94,7 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
         EXPORT +
         "/" +
         ID +
-        "/(objects|object|collaborators|teams|shut-out)$",
+        "/(objects|object|collaborators|teams|shut-out|invitations|makers)$",
     ),
   ],
   // The repository's saved keys (program#364, backup.ts exportKeys): each box still sealed to the
@@ -100,6 +105,8 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ],
   // Each owner's statuses (admin/admin-statuses.ts), a page at a time.
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
+  // Each owner's audit log and the names it kept (admin/admin-audit.ts), a page at a time.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/audit(/names)?$")],
   // Every Project on the instance (admin/admin-projects.ts), by its id: its export, and nothing else of it.
   ["GET", /^\/api\/admin\/projects$/],
   ["POST", new RegExp("^" + PROJECT_EXPORT + "$")],

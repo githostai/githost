@@ -292,13 +292,13 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                 : <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take-workflows#wf`} aria-label="Take away from workflows in this repository">Take away…</Button></div>)}
             </div>
             {wfConfirm === "give" && (
-              <Confirm id="wf" title={`Let workflows in ${repo} use ${key.name}?`} action={here} value="workflows" confirm="Let them use it" cancel={`${here}#who`} neutral>
+              <Confirm id="wf" title={`Let workflows in ${repo} use ${key.name}?`} action={here} value="workflows" confirm={`Let workflows use ${key.name}`} cancel={`${here}#who`} neutral>
                 Anyone who can push to {repo} can write a workflow that uses it{pushers === null ? "." : <>: <a href={repoSettingsPath(repo, "access")}>{pushersText(pushers)}</a> today.</>}{" "}{where.calls === null ? `Any request there is allowed, so a workflow may be able to get the key itself. ${wfFork}` : `Its jobs use it without ever holding it. ${wfFork}`}
                 <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
               </Confirm>
             )}
             {wfConfirm === "take" && (
-              <Confirm id="wf" title={`Take it away from workflows in ${repo}?`} action={here} value="take-workflows" confirm="Take it away" cancel={`${here}#who`}>
+              <Confirm id="wf" title={`Take ${key.name} from workflows in ${repo}?`} action={here} value="take-workflows" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
                 A workflow’s next use of {key.name} fails, in a job that’s running too. You can let them use it again later.
                 <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
               </Confirm>
@@ -322,13 +322,13 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                   : <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take-mirror#mi`} ><span>Take it back…<span class="sr-only"> {key.name}, from the mirror</span></span></Button></div>)}
               </div>
               {miConfirm === "give" && (
-                <Confirm id="mi" title={`Let ${repo}’s mirror push with ${key.name}?`} action={here} value="mirror" confirm="Let it push with it" cancel={`${here}#who`} neutral>
+                <Confirm id="mi" title={`Let ${repo}’s mirror push with ${key.name}?`} action={here} value="mirror" confirm={`Let the mirror use ${key.name}`} cancel={`${here}#who`} neutral>
                   githost pushes {repo} to {hosts} with it, after every push here. You choose where, in Mirror settings, and only you can change that.
                   <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
                 </Confirm>
               )}
               {miConfirm === "take" && (
-                <Confirm id="mi" title={`Take ${key.name} back from the mirror?`} action={here} value="take-mirror" confirm="Take it back" cancel={`${here}#who`}>
+                <Confirm id="mi" title={`Take ${key.name} back from the mirror?`} action={here} value="take-mirror" confirm={`Take ${key.name} back`} cancel={`${here}#who`}>
                   The mirror’s next push won’t start, and one on its way fails. What’s there already stays. To mirror again, give it a key and set it up again in Mirror settings.
                   <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
                 </Confirm>
@@ -351,7 +351,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                   {taking !== u && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(u.agentId)}#take`} aria-label={`Take away from ${shown(u)}`}>Take away…</Button></div>}
                 </div>
                 {taking === u && (
-                  <Confirm id="take" title={`Take it away from ${shown(u)}?`} action={here} value="take" confirm="Take it away" cancel={`${here}#who`}>
+                  <Confirm id="take" title={`Take ${key.name} from ${shown(u)}?`} action={here} value="take" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
                     Its next use of {key.name} fails. You can let it use the key again later.
                     <Fragment slot="fields"><input type="hidden" name="agent" value={String(u.agentId)} /><input type="hidden" name="was" value={key.name} /></Fragment>
                   </Confirm>
@@ -440,7 +440,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
             {!removing && <p class="key-meta">Remove it, and the next use fails.</p>}
           </div>
           {removing && (
-            <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm="Remove it" cancel={`${here}#key`}>
+            <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm={`Remove ${key.name}`} cancel={`${here}#key`}>
               {users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} uses it now. Its` : `${String(users.length)} agents use it now. Their`} next use will fail.`} githost forgets the key. It still works at {hosts} until you end it there.
               <input slot="fields" type="hidden" name="was" value={key.name} />
             </Confirm>
@@ -452,16 +452,16 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
 </KeysFrame>
 <style>
   /* The workflows' row: the Actions mark in a tile the size of an agent's, so it doesn't read as one. */
-  .key-wf-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--fg-muted); }
-  .key-uses > .key-use { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
+  .key-wf-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--bg-subtle); color: var(--fg-muted); }
+  .key-uses > .key-use { display: grid; gap: var(--space-pair); padding: var(--pad-row); }
   .key-use p { margin: 0; }
   .key-use-h { font-weight: 600; }
   /* Who gave a use and when it was last used: facts, in ink, not the row's gray description. */
   .key-fact { color: var(--fg-default); }
   .key-use-d { color: var(--fg-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
-  .key-use-no { display: flex; gap: var(--space-2); align-items: baseline; font-size: var(--text-sm); }
+  .key-use-no { display: flex; gap: var(--space-inline); align-items: baseline; font-size: var(--text-sm); }
   .key-never { color: var(--fg-default); }
-  .key-up { margin-bottom: var(--space-2); }
+  .key-up { margin-bottom: var(--space-inline); }
   .key-foot { justify-content: flex-start; }
   .key-give { border-top: 1px solid var(--border-default); }
   .key-give select, .key-give input { max-width: 24rem; }

@@ -56,7 +56,7 @@ const { owner, rows, here, confirming, titled = false } = Astro.props;
               )}
             </div>
             {confirming?.id === r.id && confirming.action === "purge" && (
-              <Confirm id="purge" title={`Delete ${owner}/${r.name} for good?`} action={here} value="purge" confirm="Delete it for good" cancel={here}>
+              <Confirm id="purge" title={`Delete ${owner}/${r.name} for good?`} action={here} value="purge" confirm={`Delete ${owner}/${r.name} for good`} cancel={here}>
                 Nothing brings it back: its branches, tags, pull requests, issues and runs go now, not in 90 days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.
                 <Fragment slot="fields">
                   <input type="hidden" name="id" value={String(r.id)} />
@@ -70,7 +70,7 @@ const { owner, rows, here, confirming, titled = false } = Astro.props;
               </Confirm>
             )}
             {confirming?.id === r.id && confirming.action === "restore" && (
-              <Confirm id="restore" title={`Restore ${owner}/${r.name}?`} action={here} value="restore" confirm="Restore it" cancel={here} neutral>
+              <Confirm id="restore" title={`Restore ${owner}/${r.name}?`} action={here} value="restore" confirm={`Restore ${owner}/${r.name}`} cancel={here} neutral>
                 It comes back as it was when it was deleted: its branches, tags, pull requests, issues and runs, and who could reach it.
                 <input slot="fields" type="hidden" name="id" value={String(r.id)} />
               </Confirm>
@@ -82,8 +82,8 @@ const { owner, rows, here, confirming, titled = false } = Astro.props;
   </div>
 </section>
 <style>
-  .dr-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
-  .dr-verify { display: flex; flex-direction: column; gap: var(--space-1); }
+  .dr-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
+  .dr-verify { display: flex; flex-direction: column; gap: var(--space-pair); }
   .dr-wrong { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
   .dr-verify input[aria-invalid="true"] { border-color: var(--border-danger); } /* As RestoreConfirm's. */
 </style>

@@ -16,11 +16,11 @@ const COMMITS_ROUTES: readonly Route[] = [
     aspect: "commits",
     method: "POST",
     path: "/commits",
-    // The fronts' writes (mcp's commit_files, the record's and the web's edits) on the caller's seal.
+    // The fronts' writes (mcp's commit_files and the web's edits) on the caller's seal.
     accepts: [principal, job, service(FRONTS, "collab")],
-    subrequests: 14,
+    subrequests: 18,
     summary:
-      "File edits on a branch as one commit by the caller (commits-ops.ts): {branch? (default HEAD's branch), expect?, from?, message?, edits: [{path, content | contentBase64 | delete, base?, mode?}]}. 201 Commits.Committed; 409 a stale tip or a file changed since its base (named; type changed, or gone when none of them is there now), 404 no such branch, 422 the request, 403 path grants or the plan. can() 1, the Tenant's reserve 1, the directory's login ≤1, the engine's reach 1 for a commit id in from, then its tries' ≤10 (the engine's dirs 1, putPack 1, and the push hooks' ≤3 when one could match): three tries when the branch moves meanwhile, two with hooks, then 409.",
+      "File edits on a branch as one commit by the caller (commits-ops.ts), and where it put a register.ts in place whose hooks start named agents, `starts`: a line for each that would be refused now (the directory 1, each owner's home ≤ 3): {branch? (default HEAD's branch), expect?, from?, message?, edits: [{path, content | contentBase64 | delete, base?, mode?}]}. 201 Commits.Committed; 409 a stale tip or a file changed since its base (named; type changed, or gone when none of them is there now), 404 no such branch, 422 the request, 403 path grants or the plan. can() 1, the Tenant's reserve 1, the directory's login ≤1, the engine's reach 1 for a commit id in from, then its tries' ≤10 (the engine's dirs 1, putPack 1, and the push hooks' ≤3 when one could match): three tries when the branch moves meanwhile, two with hooks, then 409.",
     // Up to MAX_EDITS (100) staged files add theirs: each receive read twice (before the
     // reserve and again in the transaction) and taken, its pack's row, and its settle's message.
     rows: { read: 140 + 100 * 4, written: 92 + 100 * 8 },
@@ -30,9 +30,9 @@ const COMMITS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/commits/file",
     accepts: [principal, service(FRONTS, "collab")],
-    subrequests: 34,
+    subrequests: 31,
     summary:
-      "One text file saved from an editor, as one commit by the caller (commits-save.ts): {branch, from?, path, was? (a rename), base: <blob opened> | null, contentBase64, message}. 200 Commits.Saved: saved, merged with an edit that landed since base when they changed different lines; else saved: false with the file now, the draft and the passages both changed. 409 exists a rename onto another file, 404 no such branch, 422 the request, 403 path grants or the plan. can() ≤2, a renamed file's read 1, two rounds of a commit ≤12, a read 1 and a merge 1, and the record's settle ≤3 on the default branch.",
+      "One text file saved from an editor, as one commit by the caller (commits-save.ts): {branch, from?, path, was? (a rename), base: <blob opened> | null, contentBase64, message}. 200 Commits.Saved: saved, merged with an edit that landed since base when they changed different lines; else saved: false with the file now, the draft and the passages both changed. 409 exists a rename onto another file, 404 no such branch, 422 the request, 403 path grants or the plan. can() ≤2, a renamed file's read 1, two rounds of a commit ≤12 each, a read 1 and a merge 1.",
   },
   {
     aspect: "commits",
@@ -48,7 +48,8 @@ const COMMITS_ROUTES: readonly Route[] = [
   {
     aspect: "commits",
     method: "POST",
-    path: "/commits/staged/:id([0-9a-f-]{36})",
+    // A receive's id: ownsCommitsPath checks its shape (PacksSql.RECEIVE_ID).
+    path: "/commits/staged/:id",
     accepts: [UPLOADS],
     subrequests: 1,
     summary:
