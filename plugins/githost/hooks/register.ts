@@ -2277,8 +2277,7 @@ export class Courier {
         return;
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
-      if (this.session === undefined)
-        throw new Error("the session hasn't been read yet");
+      if (this.session === undefined) throw new Unread();
       const d = parseDelivery(await this.port.take(WAIT_S));
       this.failures = 0;
       if (d === undefined)
@@ -2293,7 +2292,11 @@ export class Courier {
       this.failures++;
       this.skip = Math.min(MAX_BACKOFF_TICKS, 2 ** this.failures);
       if (this.failures === 3)
-        this.warn("unreachable", `githost unreachable: ${String(err)}`);
+        this.warn(
+          "unreachable",
+          "githost can't be reached, so messages and goals for this session wait until it can; tried again at most a minute apart" +
+            (err instanceof Unread ? "" : ` (${String(err)})`),
+        );
     } finally {
       this.busy = false;
     }
@@ -2588,10 +2591,11 @@ export class Courier {
   }
 
   /** Says a problem once per kind, in the session's log, never to the model. */
+  /** Said once of each kind. Claude Code names the plugin before the line, so the line doesn't. */
   private warn(kind: string, text: string): void {
     if (this.warned.has(kind)) return;
     this.warned.add(kind);
-    this.port.log(`githost plugin: ${text}`);
+    this.port.log(text);
   }
 }
 
@@ -2876,6 +2880,9 @@ export interface On {
   (event: string, hook: Hook): unknown;
   (event: string, matcher: Obj, hook: Hook): unknown;
 }
+
+/** githost hasn't said whose session this is yet: nothing is taken until it has. */
+class Unread extends Error {}
 
 /** githost answered, and refused: an error result, not an unreachable server. */
 export class Refused extends Error {
@@ -5315,7 +5322,7 @@ export function register(on: On): void {
       const keys = isObj(done)
         ? Object.keys(done).sort().join(",")
         : typeof done;
-      $.ui.log(`githost plugin: a cd and git came back as {${keys}}`, {
+      $.ui.log(`a cd and git came back as {${keys}}`, {
         to: "debug",
       });
     }
@@ -5324,7 +5331,7 @@ export function register(on: On): void {
     const deny = cdGitRefusal(command, refused);
     if (deny === refused) return done;
     $.ui.log(
-      `githost plugin: a refused cd and git, answered with how to write it`,
+      `a refused cd and git, answered with how to write it`,
       { to: "debug" },
     );
     return { deny };

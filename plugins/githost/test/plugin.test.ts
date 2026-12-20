@@ -780,7 +780,7 @@ void describe("delivery, against githost's wire", () => {
       for (let i = 0; i < 5; i++) await c.tick();
       assert.equal(await c.beside(), undefined, how);
       assert.deepEqual(asked, ["session"], how);
-      assert.deepEqual(logs, [`githost plugin: ${PERSON_SAID}`], how);
+      assert.deepEqual(logs, [PERSON_SAID], how);
       assert.equal(session.submitted, 0, how);
       assert.deepEqual(s.taken, [], how);
       assert.deepEqual(s.acks, [], how);
@@ -1248,7 +1248,7 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(acks, 5);
     assert.equal(c.unacked.size, 0);
     assert.deepEqual(logs, [
-      "githost plugin: githost refused an acknowledgment: Error: 403 fine-grained tokens can't",
+      "githost refused an acknowledgment: Error: 403 fine-grained tokens can't",
     ]);
   });
 
@@ -1264,7 +1264,7 @@ void describe("delivery, against githost's wire", () => {
     const c = new Courier(port(h));
     for (let i = 0; i < 40; i++) await c.tick();
     assert.equal(logs.length, 1);
-    assert.match(logs[0] ?? "", /githost unreachable/);
+    assert.match(logs[0] ?? "", /githost can't be reached/);
     down = false;
     s.settle(issue(1), "a");
     for (let i = 0; i < 70 && session.submitted === 0; i++) await c.tick();
