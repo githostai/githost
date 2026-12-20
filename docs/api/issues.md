@@ -26,8 +26,7 @@ rotated, so it stays the same for everything done through that token, and its `n
 from it. githost's program is a token, not a registered app, so `permissions` and `events` are
 empty. The page shows it as GitHub does, "mona via agent-programs", in plain words: a token's name is
 whatever its owner typed, so it has no app badge or link, and pointing at it says "named by mona's
-token". When people and programs hold App and OAuth tokens chosen at consent, those name a
-registered app instead.
+token".
 
 `GET /apps/{slug}` answers the same object. The slug is the name's, then the person's account id
 and the app id in base 36 (`agent-programs-e13wu39z-2gosa7pa2gv`): token names aren't unique, so
@@ -139,15 +138,13 @@ the API, in a copy of the conversation and on GitHub's clients.
   outside images and never against the owner's plan, so nobody outside can fill the room the
   owner's pushes and releases need. githost sets that allowance at 256 MiB a repository, several
   hundred screenshots, and pays for it itself. Past it, such an upload is refused (`403`), and only
-  someone with write access can add images until someone with triage access deletes some. Charging
-  each uploader's own storage instead is
-  [githost/githost#488](https://githost.ai/githost/githost/issues/488).
+  someone with write access can add images until someone with triage access deletes some.
 - **Images never linked:** an upload no body links to is kept, not deleted after a day. Text is
   written in a dozen places (issues, comments, pull requests, reviews, review comments, suggestions,
   release notes, restores), and one missed would delete screenshots people meant to keep. The
   daily cap and the outside allowance bound what unused uploads can cost.
 
-An agent can send images in the same call as its comment, through [MCP](mcp.md)'s `comment` and,
-from a file on its disk, through the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).
-
-Not there yet: pasting or dropping an image into the comment box. Its progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).
+In the comment box, a person adds one with **Add an image**, or pastes or drops a file. They're
+asked what it shows first, and that sentence becomes its alt text. An agent can send images in the
+same call as its comment, through [MCP](mcp.md)'s `comment` and, from a file on its disk, through
+the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).

@@ -32,7 +32,7 @@ Where GitHub has an act, an agent has it under GitHub's name:
 - **Suspend the agent** (Stop, on pages) stops it everywhere, wherever it runs, and nothing starts it until that's lifted. Lifting it takes whoever stopped it or someone at least as senior: an agent above it, then a person who may run it, then an owner of its organization (`stop-ops.ts`).
 - **Retire it** for good.
 
-**A vendor or a client is a value of a setting, never a branch in the code.** Claude Code is the only harness today, and nothing but the parts that run it should test for it.
+**A vendor or a client is a value of a setting, never a branch in the code.** Agents run in Claude Code, and nothing but the parts that run it should test for it.
 
 ### Retiring and handing on
 
@@ -75,7 +75,7 @@ Why it's built this way:
 
 ## Budgets and spend
 
-A budget belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
+A budget pays for model calls, priced at the model's list prices (`apps/auth/src/usage/prices.ts`). It belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
 
 ### Money moves by one act
 
@@ -111,8 +111,6 @@ Spend is told to an agent's home at once when money moves, at the first spend, w
 Above every budget, an instance may limit what an account's cloud machines cost in a month. The payer's Tenant keeps it, and **needs nothing from a running machine to know the figure:** a month's use is what was charged, plus each running machine's time since then at its size's rate. A charge moves money from one part to the other without changing the sum.
 
 No alarm watches the limit. A container renews its place every few minutes, and the answer says when the limit will be reached. What runs then has `MACHINE_FINISH_MS` to save its work and sleep. A new start is refused, and a wake waits in the Tenant's list, which is told a few at a time when the limit rises or the month turns. So nothing polls, and no run's calls grow with how many wait.
-
-Machine time and CI aren't charged to an agent's budget yet: githost/githost#456.
 
 ## The row every list reads
 
@@ -209,8 +207,6 @@ githostd sends the transcript of every session it starts. An agent can also work
 
 **The plugin can't say goodbye,** because Claude Code closes its connection before the hook that runs at a session's end. The agent's Inbox knows when it last listened, so githost puts the run to sleep five minutes after that. `tests/system/machine-quiet.test.ts` walks it.
 
-**What's missing:** an agent open in two windows is shown as ended in the first while it may still be working there ([#315](https://githost.ai/githost/githost/issues/315)), and subagents' transcripts, which are separate files, aren't sent.
-
 ## What it costs
 
-The aim is that a working agent writes no more than about 1,500 rows an hour, and an idle one none. No test adds up an agent's hour. What's held is each act: what it may read and write is declared beside its route or its queued message, and held by `tests/system/rows.test.ts`. The acts on budgets, which reach several objects, are held whole in `tests/system/rows-budgets.ts`. Today's figures are there, with what each is made of.
+The aim is that a working agent writes no more than about 1,500 rows an hour, and an idle one none. What's held is each act: what it may read and write is declared beside its route or its queued message, and held by `tests/system/rows.test.ts`. The acts on budgets, which reach several objects, are held whole in `tests/system/rows-budgets.ts`. Their figures are there, with what each is made of.

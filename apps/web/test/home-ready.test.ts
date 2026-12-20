@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReadyGroupShape } from "@githost/rest/ready";
-import { readyOf } from "../src/lib/home/ready.ts";
+import { readyOf, transcriptsWords } from "../src/lib/home/ready.ts";
 
 const group = (
   kind: ReadyGroupShape["kind"],
@@ -86,4 +86,15 @@ void test("an ask whose repository couldn't be checked is said as unread, never 
     more: false,
   });
   assert.deepEqual([got.lines, got.partial], [[], true]);
+});
+
+void test("a computer's question names the computer, never leaving a pronoun to resolve", () => {
+  assert.equal(
+    transcriptsWords("Transcripts from Ada's laptop"),
+    "Agents' transcripts stay on Ada's laptop until you choose whether they come to githost.",
+  );
+  assert.equal(
+    transcriptsWords("Something else"),
+    "Agents' transcripts stay on this computer until you choose whether they come to githost.",
+  );
 });
