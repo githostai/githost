@@ -521,12 +521,11 @@ async function requireGrantChooser(access: Account.ContextAccess): Promise<{
   readonly principal: Principal;
   readonly within: ClaimsToken | undefined;
 }> {
+  const { entity } = access.context;
+  if (entity.type !== "Bot") throw notAnAgent();
   const principal = AccountOps.principalOf(access);
   AccountOps.requireNotSession(access);
-  const within = AccountOps.agentsTokenOf(
-    access,
-    access.context.entity.ownerId,
-  );
+  const within = AccountOps.agentsTokenOf(access, entity.ownerId);
   if (
     principal === undefined ||
     principal.kind !== "user" ||
