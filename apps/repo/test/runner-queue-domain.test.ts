@@ -376,8 +376,16 @@ async function fresh(name: string): Promise<ReturnType<typeof fakes>> {
   return f;
 }
 
+/** auth's claim as a computer collects its credential: what constructs its queue (join-ops.ts). */
+const joined = (owner: "person" | "org" = "person"): Caller => ({
+  kind: "service",
+  iss: "auth",
+  purpose: "runner-joined",
+  for: owner,
+});
+
 async function register(name: string, capacity: number): Promise<void> {
-  await ok(name, "POST", "/", person, {
+  await ok(name, "POST", "/", joined(), {
     runnerId: name.slice(1),
     ownerId: A.person,
     ownerType: "User",
@@ -1799,7 +1807,7 @@ describe("who may call", () => {
     expect(again.status).toBe(403);
   });
 
-  it("lets the owner and an owner of the owning org in, and never an agent", async () => {
+  it("is constructed by auth for the owner it names, and lets the owner and an owner of the owning org in, never an agent", async () => {
     const f = await fresh(RN1);
     const stranger = await call(
       RN1,
@@ -1815,9 +1823,35 @@ describe("who may call", () => {
         capacity: 1,
       },
     );
-    expect(stranger.status).toBe(404);
+    expect(stranger.status).toBe(401);
+    // A person, even its owner, constructs none: a computer's queue is made as it joins.
+    expect(
+      (
+        await call(RN1, "POST", "/", person, {
+          runnerId: "rn1",
+          ownerId: A.person,
+          ownerType: "User",
+          name: "ci",
+          kind: "local",
+          capacity: 1,
+        })
+      ).status,
+    ).toBe(401);
+    // auth acting for another owner than the one named: not found.
+    expect(
+      (
+        await call(RN1, "POST", "/", joined("person"), {
+          runnerId: "rn1",
+          ownerId: A.org,
+          ownerType: "Organization",
+          name: "ci",
+          kind: "local",
+          capacity: 1,
+        })
+      ).status,
+    ).toBe(404);
     f.orgOwners.set(A.org, [A.person]);
-    await ok(RN1, "POST", "/", person, {
+    await ok(RN1, "POST", "/", joined("org"), {
       runnerId: "rn1",
       ownerId: A.org,
       ownerType: "Organization",
@@ -1825,10 +1859,8 @@ describe("who may call", () => {
       kind: "local",
       capacity: 1,
     });
-    expect(f.reads).toEqual([
-      "owners " + String(A.org),
-      "owners " + String(A.org),
-    ]);
+    // auth asked who owns the organization as the computer collected: the queue asks nobody.
+    expect(f.reads).toEqual([]);
     // The org's own agent, and a person's agent: neither sizes, revokes or stops through it.
     for (const path of ["/capacity", "/revoke", "/jobs"]) {
       const agent = await call(
@@ -1840,7 +1872,7 @@ describe("who may call", () => {
       );
       expect(agent.status).toBe(404);
     }
-    expect(f.reads).toHaveLength(2);
+    expect(f.reads).toHaveLength(0);
     const elsewhere = await call(
       RN1,
       "PUT",
@@ -3530,7 +3562,7 @@ describe("a container runner", () => {
       expect(res.status).toBe(404);
       await res.body?.cancel();
     }
-    const registered = await call(CN, "POST", "/", person, {
+    const registered = await call(CN, "POST", "/", joined(), {
       runnerId: "c0ffee",
       ownerId: A.person,
       ownerType: "User",

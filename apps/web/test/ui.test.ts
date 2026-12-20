@@ -3920,7 +3920,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(face, /\/orgs\/acceptance\/people/);
   });
 
-  void test("the runners pages read auth's runners and each runner's queue, and show a new credential once", async () => {
+  void test("the runners pages read auth's runners and each runner's queue, and add a computer with a code", async () => {
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
       (await fetch(`${base}${path}`, { headers: { cookie } })).text();
@@ -3984,17 +3984,52 @@ void describe("server rendering", () => {
       headers: { cookie },
     });
     assert.equal(missing.status, 404);
-    // Registering shows the credential in this response, never in a URL.
-    const made = await post("/settings/runners", {
-      action: "register",
-      name: "desk",
-      capacity: "2",
-    });
+    // Add a computer: the code is shown in this response only, in the command to run there, never in a
+    // URL; --host names this githost, which isn't githost.ai.
+    const made = await post("/settings/runners", { action: "join" });
     assert.equal(made.status, 200);
-    assert.match(await made.text(), /ghn_shownonce/);
-    // identify, the unread count, auth's register, and its queue constructed (the stand-in refuses
-    // a wrong owner or id), and whether this githost runs containers.
-    assert.equal(made.headers.get("x-githost-web-subrequests"), "7");
+    const madeHtml = await made.text();
+    assert.match(
+      madeHtml,
+      new RegExp(
+        `value="githost-runner join --host ${base.replace(/[.]/g, "\\.")} 7QK2-M4XD-9TWH"`,
+      ),
+    );
+    const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
+    assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
+    assert.doesNotMatch(made.headers.get("location") ?? "", /7QK2/);
+    // As the page reads (5), and auth's code (1): one less than the old registration, which built the
+    // queue too.
+    assert.equal(made.headers.get("x-githost-web-subrequests"), "6");
+    // The computer that answered, as it says it is, its words, and both answers as easy as each other.
+    const joining = (await get(joinPath))
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
+    assert.match(
+      joining,
+      /A computer that says it’s Sam’s MacBook Unverified wants to run your agents/,
+    );
+    assert.match(joining, /Lisbon, PT, 192\.0\.2\.1/);
+    assert.match(joining, /apple river stone/);
+    assert.match(joining, /Not this computer Add this computer/);
+    const poll = await fetch(`${base}${joinPath}?poll=1`, {
+      headers: { cookie },
+    });
+    assert.deepEqual(await poll.json(), { state: "ready" });
+    // A yes only to the words the page showed.
+    const wrong = await post(joinPath, {
+      action: "add",
+      words: "other words here",
+    });
+    assert.equal(wrong.status, 404);
+    const added = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+    });
+    assert.equal(added.status, 200);
+    assert.match(await added.text(), /Sam’s MacBook<\/strong> is added/);
+    const refused = await post(joinPath, { action: "refuse" });
+    assert.match(await refused.text(), /Not added\. The code is used up/);
     // A new capacity is the queue's too, so lowering it bites.
     const sized = await post("/settings/runners/r1", {
       action: "capacity",
