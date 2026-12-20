@@ -12,13 +12,14 @@ export async function keepModelSecret(
     body?: unknown,
   ) => Promise<unknown>,
 ): Promise<void> {
-  const key = Object(await rest("GET", SECRETS + "/public-key"));
+  const key: unknown = await rest("GET", SECRETS + "/public-key");
+  const field = (name: string): unknown => Reflect.get(Object(key), name);
   const value = "sk-ant-stand-in-" + "w".repeat(40);
-  const encrypted = sealValue(value, String(Reflect.get(key, "key")));
+  const encrypted = sealValue(value, String(field("key")));
   if (encrypted === undefined) throw new Error(SECRETS + ": no public key");
   await rest("PUT", SECRETS + "/ANTHROPIC_API_KEY", {
     encrypted_value: encrypted,
-    key_id: Reflect.get(key, "key_id"),
+    key_id: field("key_id"),
     agents: "all",
   });
 }

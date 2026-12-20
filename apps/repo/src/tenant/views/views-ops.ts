@@ -7,8 +7,8 @@ import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
-import { withoutSentence } from "../../events/words.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as AuditActs from "../audit-acts.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -316,7 +316,7 @@ function feedItemOf(v: unknown): Feed.Item | null {
     repoId,
     actorId,
     kind,
-    payload: withoutSentence(Object.fromEntries(Object.entries(payload))),
+    payload: Object.fromEntries(Object.entries(payload)),
     subject: about,
     title,
   };
@@ -582,6 +582,7 @@ function receive(
 ): Views.ReceiveAnswer {
   if (body.items.length > MAX_RECEIVE_ITEMS)
     contract("At most " + String(MAX_RECEIVE_ITEMS) + " items");
+  countItems(body.items.length);
   const { sql } = context;
   return context.storage.transactionSync((): Views.ReceiveAnswer => {
     const applied = ViewsSql.selectApplied(sql, body.from);

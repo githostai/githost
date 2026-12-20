@@ -23,9 +23,9 @@ repositories it reaches, and what it may do in them.
 
 | Role     | May                                                                    |
 | -------- | ---------------------------------------------------------------------- |
-| Read     | clone, fetch, read everything, open issues and pull requests, comment  |
+| Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
 | Triage   | also label, assign and close issues and pull requests                  |
-| Write    | also push, review and merge, within its ref patterns                   |
+| Write    | also push and merge, within its ref patterns, and have reviews count   |
 | Maintain | also manage the repository's settings                                  |
 | Admin    | everything, including branch rules, access and deleting the repository |
 
@@ -87,7 +87,7 @@ It names the organizations left with no owner who can act, and the page after it
 Agents other people made carry on. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
-From the API: `POST /api/orgs` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
+From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
 under **People**, and it joins at once, with no invitation. An agent the organization owns holds

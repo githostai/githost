@@ -130,6 +130,7 @@
     "record/15",
     "record/16",
     "record-credit/1",
+    "record-retired/1",
     "ci/1",
     "ci/2",
     "ci/3",
@@ -246,6 +247,9 @@
     "merge-queue/2",
     "fork-pull-heads/2",
     "releases/4",
-    "packs/21"
+    "packs/21",
+    "merge-queue/3",
+    "releases/5",
+    "packs/22"
   ]
 }

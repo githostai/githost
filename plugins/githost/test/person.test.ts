@@ -12,6 +12,7 @@ import {
   byThePerson,
   mark,
   parseElsewhere,
+  parseDelivery,
   renderWaiting,
 } from "../hooks/register.ts";
 
@@ -90,7 +91,7 @@ void describe("a person's own session", () => {
     f.waits = answer("d1", [message(1, "ada/price-tables", "hi")], 2);
     await d.tick();
     assert.deepEqual(f.lines, [
-      "githost: ada/price-tables wrote to you; Claude reads it with your next prompt · 2 more for you on githost, in your notifications",
+      "githost: ada/price-tables wrote to you; Claude passes it on after its next answer · 2 more for you on githost, in your notifications",
     ]);
     // Not read again until it's due, and the same line isn't drawn twice.
     now += LOOK_MS - 1;
@@ -230,6 +231,40 @@ void describe("a person's own session", () => {
       renderWaiting([], 0, 1),
       "githost: 1 more for you on githost, in your notifications",
     );
+    // Only who wrote is said to have written: an assignment, and what isn't read yet, are counted.
+    const lines = (...l: unknown[]) =>
+      parseDelivery(answer("d1", l))?.lines ?? [];
+    const assigned = {
+      thread: 9,
+      reason: "assign",
+      subject: {
+        type: "Issue",
+        repo: "ada/shop",
+        number: 7,
+        title: "#7",
+        url: "",
+      },
+      change: "assigned to you",
+    };
+    const [a, b, c] = ["ada/a", "ada/b", "ada/c"].map((n, i) =>
+      message(i, n, "hi"),
+    );
+    const passes = "; Claude passes it on after its next answer";
+    for (const [said, more, line] of [
+      [[a, a], 0, "ada/a wrote to you"],
+      [[a, b], 0, "ada/a and ada/b wrote to you"],
+      [[a, b, c], 0, "ada/a and 2 others wrote to you"],
+      [
+        [a, b, assigned],
+        1,
+        "ada/a and ada/b wrote to you, and 2 other things from your agents",
+      ],
+      [[assigned], 0, "1 thing from your agents"],
+    ] as const)
+      assert.equal(
+        renderWaiting(lines(...said), more, 0),
+        `githost: ${line}${passes}`,
+      );
     assert.deepEqual(
       parseElsewhere({ elsewhere: { count: 0, id: "a" } }),
       undefined,
