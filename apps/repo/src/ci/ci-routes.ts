@@ -27,11 +27,14 @@ const jobWrite = [principal, job, COLLAB];
  */
 const JOBS_PAGE_ROWS = { read: 256 + 100 * 5 + 10, written: 0 };
 
-/** A page of at most 100 runs, each with its workflow; with two filters or more, the 1,000 runs walked. */
+/**
+ * Each run of the page asked for (at most 100), with its workflow, and each passed over to reach a
+ * numbered page; with two filters or more, the 1,000 runs walked.
+ */
 const RUNS_PAGE_ROWS = {
   read: 10,
   written: 0,
-  each: { read: 4, written: 0, most: 1000 },
+  each: { read: 4, written: 0, most: MAX_SKIP + 100 },
 };
 
 /** Every job of the attempt is looked at (at most 256), and the mark is taken. */

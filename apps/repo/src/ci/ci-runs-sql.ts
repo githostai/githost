@@ -544,7 +544,7 @@ function selectRuns(
       filtered ? skip : 0,
     )
     .toArray();
-  countItems(filtered ? window : rows.length);
+  countItems(window + leadSkip);
   const items = rows.map((r) => fromRunRow(repoId, r));
   const last = items.at(-1);
   if (items.length === limit && last !== undefined)

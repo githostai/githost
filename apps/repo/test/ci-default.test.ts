@@ -1258,6 +1258,7 @@ describe("what a push to the default branch writes of its workflows", () => {
     expect(left[1]?.[3]).toMatchObject({ asks: "[]" });
 
     expect(same.written).toBeLessThanOrEqual(5);
+    expect(first.written).toBeGreaterThan(same.written);
     expect(one.written).toBeLessThanOrEqual(same.written + 2);
   });
 });

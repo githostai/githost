@@ -896,7 +896,7 @@ async function routeCi(
         limit,
         skipParam(url),
       );
-      countItems(items.length);
+      countItems(limit);
       const page: Ci.CheckAnnotations = {
         ...pageOf(items, limit, (a) => String(a.annotationId)),
         headOid: check.headOid,
