@@ -2039,6 +2039,114 @@ describe("restore", () => {
     });
   });
 
+  it.each([15, 16])(
+    "restores an export made at record/%i, with the history and comment ids it kept, without them",
+    async (at) => {
+      const src = await repository("private");
+      const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+      type Page = { columns: string[]; rows: unknown[][] };
+      const pages = new Map<string, Page>();
+      for (const { name } of made.tables)
+        pages.set(
+          name,
+          await body<Page>(
+            await call(src.name, "GET", `/${made.id}/tables/${name}`),
+          ),
+        );
+      // The same export as a githost at record/`at` wrote it, a row in each, with the ids in their JSON.
+      const history: Page = {
+        columns: [
+          "seq",
+          "subject",
+          "sha",
+          "at",
+          "author",
+          "changed",
+          "body",
+          "comments",
+          "created",
+        ],
+        rows: [
+          [
+            1,
+            "issues/one.md",
+            A,
+            1,
+            JSON.stringify({ accountId: OWNER_ID, name: "scout" }),
+            "{}",
+            1,
+            "[]",
+            1,
+          ],
+        ],
+      };
+      const commentIds: Page = {
+        columns: ["id", "path", "reach"],
+        rows: [
+          [
+            7,
+            "issues/one/1-scout.md",
+            JSON.stringify({ [String(OWNER_ID)]: "now" }),
+          ],
+        ],
+      };
+      pages.set("record_history", history);
+      pages.set("record_comment_ids", commentIds);
+      const m: Manifest = {
+        ...made,
+        migrations: made.migrations.filter((k) => {
+          const [aspect, version] = k.split("/");
+          return (
+            aspect !== "record-dropped" &&
+            (aspect !== "record" || Number(version) <= at)
+          );
+        }),
+        tables: [
+          ...made.tables,
+          {
+            name: "record_history",
+            columns: history.columns,
+            rows: 1,
+            ids: {},
+          },
+          {
+            name: "record_comment_ids",
+            columns: commentIds.columns,
+            rows: 1,
+            ids: {},
+          },
+        ],
+      };
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of pages)
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+          );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      expect(
+        await sql(dst.repoId, (s) => ({
+          left: s
+            .exec(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'record\\_%' ESCAPE '\\'",
+            )
+            .toArray(),
+          applied: s
+            .exec<{ version: number }>(
+              "SELECT version FROM _migrations WHERE aspect IN ('record', 'record-dropped') ORDER BY aspect, version",
+            )
+            .toArray()
+            .map((r) => r.version),
+        })),
+      ).toEqual({ left: [], applied: [15, 16, 1] });
+    },
+  );
+
   it("leaves every table as a new repository has it", async () => {
     const schema = (repoId: number): Promise<unknown[]> =>
       sql(repoId, (s) =>

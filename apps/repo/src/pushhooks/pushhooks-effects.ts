@@ -117,14 +117,14 @@ async function mentionsIn(
   );
   const all = [...names.values()].flat();
   if (all.length === 0) return new Map();
-  const people = await PushhooksPeople.people(context, [], all);
+  const accountOf = await PushhooksPeople.accounts(context, all);
   return new Map(
     [...names].map(([i, ns]) => [
       i,
       byId(
         ns.flatMap((n) => {
-          const id = people.account(n);
-          return id == null ? [] : [[id, n] as const];
+          const id = accountOf(n);
+          return id === null ? [] : [[id, n] as const];
         }),
       ),
     ]),

@@ -90,7 +90,7 @@ these files".
 ## Watches: hear when someone else changes a path (ours)
 
 A watch is a principal's request to hear when someone else changes paths it depends on
-(AGENTS.md, a plan, a status) on one branch, without polling the log. It is up to 10 path globs,
+(AGENTS.md, a design document) on one branch, without polling the log. It is up to 10 path globs,
 rooted at the repository's top: `*` and `?` stay within a directory, `**` as a whole segment
 spans any number of them (`**/AGENTS.md` is every AGENTS.md, the top one included), and a
 trailing `/` means everything under it (`projects/web/` is `projects/web/**`).

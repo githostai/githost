@@ -71,18 +71,10 @@ each page shows what's there, with a blank slate that says how it starts when no
 
 - `/<owner>/<repo>`: the Overview. It rolls up the repository's own parts, the most important of
   each: description and README, getting started (empty: the way to a first push, `RepoStart`;
-  otherwise a quiet Clone in About), access, recent ref updates and pull requests, and, where the
-  files hold them, the status, projects, latest changes and notes. `?ref=` answers 301
+  otherwise a quiet Clone in About), access, recent ref updates and pull requests. `?ref=` answers 301
   to `/tree?ref=`.
 - `/<owner>/<repo>/tree`: Code's front page, README and all (`CodeHome`).
-- `/projects`: the Projects linked to the repository, then its project folders (`ProjectFolders`),
-  with New project folder for a writer.
-- `/projects/<path>`: a project folder's status, plan, sub-projects and latest changes, with a button
-  to the repository's Projects. The root's is the Overview.
-- `/projects/<path>/overview` answers 301 to `/projects/<path>`.
-
-A project folder's address mirrors its path, `projects/` twice included
-(`/projects/projects/maps`), so it's predictable from the path.
+- `/projects`: the Projects linked to the repository.
 
 **Header menus.** The create menu (`createMenu()`) and avatar menu (`avatarMenu()`) in
 `lib/nav.ts` are registries: an entry has `enabled`, and is shown only when its page exists.
