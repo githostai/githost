@@ -1004,6 +1004,17 @@ const movedAway = (kept: boolean): string =>
     ? "(replaced = 1 OR (ref LIKE ?2 AND old != ?3))"
     : "(ref LIKE ?2 AND old != ?3)";
 
+/** The newest ref_log row's seq, or 0 before any: one row, by the key. */
+function selectNewestSeq(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM ref_log ORDER BY seq DESC LIMIT 1",
+      )
+      .toArray()[0]?.seq ?? 0
+  );
+}
+
 /** A ref_log row a ref moved away by: its seq, the ref, the tip it left, and how. */
 interface MovedAway {
   readonly seq: number;
@@ -1319,6 +1330,7 @@ export {
   selectLogSeq,
   movedAwayRows,
   movedAwaySince,
+  selectNewestSeq,
   ROOTS,
   REF_ROOTS,
   KEPT_ROOTS,
