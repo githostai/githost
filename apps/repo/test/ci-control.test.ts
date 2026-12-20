@@ -2,6 +2,7 @@
 import type * as Acts from "../src/acts/acts.ts";
 import { actBy, actOf } from "./fixtures/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
@@ -41,6 +42,8 @@ import {
   world,
 } from "./fixtures/ci-world.ts";
 import { workflow } from "./fixtures/planner-fake.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { testSeal } from "./seal.ts";
 import { recorded } from "../src/repo/acting.ts";
 
 /** can()'s answer for the owner writing: what run control is asked with. */
@@ -925,6 +928,71 @@ describe("runs of code that isn't the repository's own", () => {
         .toArray())
         expect(r.payload).not.toContain("s3cr3t");
     });
+  });
+});
+
+describe("an organization's variables in a run", () => {
+  const NAMES = workflow({
+    jobs: {
+      build: { steps: [{ run: "echo ${{ vars.ZONE }}" }] },
+      test: { needs: ["build"] },
+    },
+  });
+  /** The organization's own `name`, for every repository of it. */
+  const orgSets = async (name: string, value: string) => {
+    const response = await env.KeysDomain.getByName("o" + String(OWNER)).fetch(
+      "https://keys.local/org-variables/variables",
+      {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: { kind: "service", purpose: "codespaces", for: OWNER },
+            })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name, value, visibility: "all" }),
+      },
+    );
+    expect(response.status).toBe(201);
+  };
+
+  it("are the repository's `vars`, its own value over theirs, for as long as the run goes on", async () => {
+    const w = await world();
+    w.files = [NAMES];
+    await orgSets("ZONE", "west");
+    await orgSets("REGION", "us");
+    await withAccess(w, ({ context }) => {
+      CiSecretsOps.putVariable(
+        context,
+        undefined,
+        { name: "region", value: "eu" },
+        1,
+      );
+    });
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const vars = { ZONE: "west", REGION: "eu" };
+    expect(w.planned[0]).toMatchObject({ event: { vars } });
+    expect(w.started[0]).toMatchObject({ vars });
+    // Set since, it isn't this run's: what it was planned with is what its later jobs read.
+    await orgSets("LATER", "x");
+    await ends(w, (await jobsNow(w))["build"]?.id ?? 0);
+    await drive(w);
+    expect(w.started).toHaveLength(2);
+    expect(w.started[1]?.vars).toEqual(vars);
+  });
+
+  it("are read only where a workflow file names `vars`", async () => {
+    const w = await world();
+    w.files = [THREE];
+    await orgSets("UNASKED", "1");
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(w.planned[0]).toMatchObject({ event: { vars: {} } });
   });
 });
 

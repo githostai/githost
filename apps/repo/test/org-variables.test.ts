@@ -1,9 +1,12 @@
 // An organization's Actions variables in its keys object: GitHub's rules for keeping them, who may call,
 // and which of them a run in one of its repositories reads.
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type * as OrgVariables from "../src/org-variables/org-variables.ts";
+import { ORG_VARIABLES_ROUTES } from "../src/org-variables/org-variables-routes.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 let next = 9700;
@@ -164,6 +167,94 @@ describe("an organization's Actions variables", () => {
       A: "aaaa",
       C: "c",
     });
+  });
+
+  it("cost no more than each route declares, at the most an organization keeps", async () => {
+    const { id, owner, run } = await org();
+    const stub = env.KeysDomain.getByName("o" + String(id));
+    await owner("POST", "", { name: "V0000", value: "v", visibility: "all" });
+    const thousand = Array.from({ length: 1000 }, (_, i) => i + 1);
+    await runInDurableObject(stub, (_i, { storage }) => {
+      const numbers = JSON.stringify(thousand);
+      storage.sql.exec(
+        "INSERT INTO org_variables SELECT 'V' || printf('%04d', value), 'v', 'selected', 1, 1 FROM json_each(?) WHERE value < 1000",
+        numbers,
+      );
+      storage.sql.exec(
+        "INSERT INTO org_variables_selected SELECT 'V0001', value FROM json_each(?)",
+        numbers,
+      );
+      storage.sql.exec(
+        "INSERT OR IGNORE INTO org_variables_selected SELECT 'V' || printf('%04d', value), 1 FROM json_each(?) WHERE value < 1000",
+        numbers,
+      );
+    });
+    const others = thousand.map((n) => n + 1000);
+    const V = "/org-variables/variables";
+    const one = V + "/:name";
+    const uses: [string, string, number, () => Promise<unknown>][] = [
+      ["POST", "/org-variables/run", 0, () => run()],
+      ["GET", V, 0, () => owner("GET", "?limit=30&offset=970")],
+      ["GET", one, 0, () => owner("GET", "/V0001")],
+      [
+        "GET",
+        one + "/repositories",
+        0,
+        () => owner("GET", "/V0001/repositories?limit=100&offset=900"),
+      ],
+      [
+        "DELETE",
+        one + "/repositories/:repoId(\\d+)",
+        0,
+        () => owner("DELETE", "/V0001/repositories/1000"),
+      ],
+      [
+        "PUT",
+        one + "/repositories/:repoId(\\d+)",
+        0,
+        () => owner("PUT", "/V0001/repositories/1000"),
+      ],
+      [
+        "PUT",
+        one + "/repositories",
+        1000,
+        () => owner("PUT", "/V0001/repositories", { repoIds: others }),
+      ],
+      [
+        "PATCH",
+        one,
+        1000,
+        () => owner("PATCH", "/V0001", { name: "W", selected: thousand }),
+      ],
+      ["DELETE", one, 0, () => owner("DELETE", "/W")],
+      [
+        "POST",
+        V,
+        1000,
+        () =>
+          owner("POST", "", {
+            name: "X",
+            value: "v",
+            visibility: "selected",
+            selected: thousand,
+          }),
+      ],
+    ];
+    expect(uses).toHaveLength(ORG_VARIABLES_ROUTES.length);
+    for (const [method, path, items, use] of uses) {
+      const rows = ORG_VARIABLES_ROUTES.find(
+        (r) => r.method === method && r.path === path,
+      )?.rows;
+      if (rows === undefined) throw new Error(method + " " + path);
+      const used = await rowsOf(stub, use);
+      const at = method + " " + path;
+      expect(used.read, at).toBeLessThanOrEqual(
+        rows.read + (rows.each?.read ?? 0) * items,
+      );
+      expect(used.written, at).toBeLessThanOrEqual(
+        rows.written + (rows.each?.written ?? 0) * items,
+      );
+    }
   });
 
   it("answer auth for this organization, and a repository's CI only with what a run reads", async () => {

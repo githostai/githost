@@ -189,17 +189,17 @@ named **Invalid workflow file**, failed, whose log lists every error as
 
 ### Top level
 
-| Key            | Supported                                                                           | Notes                                                                                                                            |
-| -------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `name`         | yes                                                                                 | Defaults to the file's path.                                                                                                     |
-| `on`           | GitHub's events that githost has                                                    | See [Triggers](#triggers) for which, and their filters.                                                                          |
-| `env`          | yes                                                                                 | Strings, numbers and booleans (become strings). May use `${{ }}`.                                                                |
-| `defaults.run` | `shell`, `working-directory`                                                        |                                                                                                                                  |
-| `jobs`         | yes                                                                                 |                                                                                                                                  |
-| `concurrency`  | yes                                                                                 | See [Concurrency](#concurrency). `group` may use `github`, `inputs`.                                                             |
-| `permissions`  | yes                                                                                 | The jobs' `GITHUB_TOKEN`; see [GITHUB_TOKEN](#github_token).                                                                     |
-| `run-name`     | yes                                                                                 | The run's title, from `github`, `inputs` and `vars`. Empty or failing, the run keeps its usual title, the head commit's subject. |
-| anything else  | error                                                                               |                                                                                                                                  |
+| Key            | Supported                        | Notes                                                                                                                            |
+| -------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | yes                              | Defaults to the file's path.                                                                                                     |
+| `on`           | GitHub's events that githost has | See [Triggers](#triggers) for which, and their filters.                                                                          |
+| `env`          | yes                              | Strings, numbers and booleans (become strings). May use `${{ }}`.                                                                |
+| `defaults.run` | `shell`, `working-directory`     |                                                                                                                                  |
+| `jobs`         | yes                              |                                                                                                                                  |
+| `concurrency`  | yes                              | See [Concurrency](#concurrency). `group` may use `github`, `inputs`.                                                             |
+| `permissions`  | yes                              | The jobs' `GITHUB_TOKEN`; see [GITHUB_TOKEN](#github_token).                                                                     |
+| `run-name`     | yes                              | The run's title, from `github`, `inputs` and `vars`. Empty or failing, the run keeps its usual title, the head commit's subject. |
+| anything else  | error                            |                                                                                                                                  |
 
 ### Triggers
 
@@ -601,7 +601,10 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
 
 The repository's configuration variables (`/actions/variables`, as on GitHub) are the `vars`
 context: `${{ vars.NAME }}` anywhere expressions are, including `strategy.matrix`
-and `concurrency`. A run sees them as they were when it was dispatched (a re-run
+and `concurrency`. An organization's variables (`/orgs/:org/actions/variables`, `gh variable set --org`)
+are there too, in the repositories each one is for; a repository's own value wins over its organization's. A
+run reads at most 256 KiB in all: past that, the organization's are left out from there on, by name.
+A run sees them as they were when it was dispatched (a re-run
 or an approval sees them as they are then). They're configuration, not secrets: anyone with a role in the
 repository, or an agent of its owner, can read them, logs don't mask them, and pull requests from forks get them too. A variable that
 isn't set is `''`.
@@ -695,7 +698,7 @@ API reference: [Actions API](../api/ci.md); for agents: [Quickstart for agents](
 | ------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `push`                    | a branch or tag is created or moved (not deleted; not `refs/reviews/*`, `refs/for/*`)                | the new tip / that ref                                               |
 | `pull_request`            | the PR is `opened`, `synchronize`d (new head) or `reopened`                                          | the PR's **head commit** / `refs/pull/<n>/head`                      |
-| `pull_request_target`     | as `pull_request`, where [the repository allows it](#secrets-and-forks)                               | the default branch's tip / that branch                               |
+| `pull_request_target`     | as `pull_request`, where [the repository allows it](#secrets-and-forks)                              | the default branch's tip / that branch                               |
 | `merge_group`             | the merge queue asks for checks (`checks_requested`) on a group it formed                            | the group's merge commit / `refs/heads/gh-readonly-queue/<base>/...` |
 | `workflow_dispatch`       | `POST …/actions/workflows/<file>/dispatches`                                                         | the tip of the `ref` asked for                                       |
 | `schedule`                | a `cron` line of a workflow on the default branch comes due                                          | the default branch's tip / that branch                               |

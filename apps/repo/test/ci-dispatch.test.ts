@@ -672,10 +672,13 @@ describe("ci/dispatch", () => {
     // One logins read and the fork pull dispatch's own calls, its GitHub body's names too, and whom it
     // tells where its author can't write here, so it's held: the most a dispatch makes.
     const approvers = 1;
+    // Its organization's variables, read only where a workflow file names `vars`, as this one doesn't.
+    const orgVars = 1;
     expect(
       1 +
         CiDispatchOps.DISPATCH_BATCH *
           (approvers +
+            orgVars +
             w.admits.length +
             roleReads.length +
             loans.length +
@@ -935,15 +938,15 @@ describe("ci/dispatch", () => {
       await pushed(w, "refs/heads/b" + String(i), ZERO, A);
     await step(w);
     // One logins read and the calls of each dispatch: a push's, so none of a fork pull's read of
-    // whether its author writes here, its loan, whom its held run tells, or a pull's body, one more
-    // each (above, "reads a fork pull's commit").
+    // whether its author writes here, its loan, whom its held run tells, or a pull's body, and its
+    // file names no `vars`, so none of its organization's: one more each (above, "reads a fork pull's commit").
     expect(
       1 +
         w.admits.length +
         w.engineCalls.length +
         w.names.length +
         w.planned.length,
-    ).toBe(CiDispatchOps.DISPATCH_COST - 4 * CiDispatchOps.DISPATCH_BATCH);
+    ).toBe(CiDispatchOps.DISPATCH_COST - 5 * CiDispatchOps.DISPATCH_BATCH);
     expect(CiDispatchOps.DISPATCH_COST).toBeLessThanOrEqual(
       ALARM_BUDGETS.RepoDomain,
     );

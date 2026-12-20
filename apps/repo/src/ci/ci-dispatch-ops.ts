@@ -49,8 +49,9 @@ import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
  * Dispatches planned per step. Each is a Tenant admission, an engine read of its workflow files, a
  * pull's GitHub body named (eventBodyOf) and a planning call; for a fork's pull, whether its author
  * writes here, the loan of its head's packs and whom its held run tells, and for any other, the
- * default branch's files to compare its own with (ownFiles); with one logins read for them all (DISPATCH_COST). Few enough that an alarm has room for a
- * webhook's send beside them; a full batch arms the next step at once.
+ * default branch's files to compare its own with (ownFiles); where a file names `vars`, the
+ * organization's; with one logins read for them all (DISPATCH_COST). Few enough that an alarm has room
+ * for a webhook's send beside them; a full batch arms the next step at once.
  */
 const DISPATCH_BATCH = 2;
 /**
@@ -65,7 +66,7 @@ const FAILED_RUN_ITEMS = 5;
 /** The most a step registers, in jobs: a dispatch's, and every one of its 100 files a run of its own. */
 const DISPATCH_ITEMS = DISPATCH_BATCH * (STEP_JOBS + FAILED_RUN_ITEMS * 100);
 /** The most subrequests a ci/dispatch step makes. */
-const DISPATCH_COST = 1 + DISPATCH_BATCH * 7;
+const DISPATCH_COST = 1 + DISPATCH_BATCH * 8;
 /** A dispatch nothing could plan for this long fails. */
 const DISPATCH_HORIZON_MS = 6 * 3600_000;
 /** What's shown when a commit's workflow files are past what the engine reads. */
@@ -661,11 +662,11 @@ async function eventBodyOf(
 }
 
 /**
- * Plan one dispatch and register its runs. Subrequests, at most six: the Tenant's admission, for a
+ * Plan one dispatch and register its runs. Subrequests, at most seven: the Tenant's admission, for a
  * fork's pull whether its author writes here and the loan of its head's packs, the engine's read of
  * the workflow files, for any other the default branch's (ownFiles), a pull's or release's GitHub body named
- * (eventBodyOf), and the planner. A throw is tried
- * again later.
+ * (eventBodyOf), the organization's variables when a file names `vars` (orgVarsFor), and the planner. A
+ * throw is tried again later.
  */
 async function planOne(
   access: Repo.ContextAccess,
@@ -714,10 +715,13 @@ async function planOne(
   );
   const own = await ownFiles(context, asks, admitted.ok ? asked : [], changed);
   let runs: readonly Plan.Run[];
+  let orgVars: Plans.Run["orgVars"] = {};
   let others: Plan.Started["others"] = [];
   if (truncated) runs = [cantRun(WORKFLOWS_DIR, TOO_BIG)];
   else if (asked.length === 0) runs = [];
   else {
+    if (asked.some((f) => CiSecretsOps.namesVars(f.content)))
+      orgVars = await CiSecretsOps.orgVarsFor(context);
     const payload = d.body.payload ?? (await eventBodyOf(context, d));
     const answer = await ports.planner.start({
       files: asked,
@@ -733,7 +737,7 @@ async function planOne(
         mergeGroup: d.body.mergeGroup,
         inputs: d.body.inputs,
         payload: payload as Plan.Event["payload"],
-        vars: CiSecretsOps.varsOf(context),
+        vars: CiSecretsOps.varsOf(context, orgVars),
         runAttempt: attemptOf(sql, repoId, d.body),
         serverUrl: context.env.PUBLIC_ORIGIN.replace(/\/+$/, ""),
         defaultBranch: context.entity.defaultBranch,
@@ -825,6 +829,7 @@ async function planOne(
         d,
         r,
         sources.get(r.path) ?? "",
+        orgVars,
         own,
         { forkWaits, approvers },
         at,
@@ -928,6 +933,7 @@ function registerRun(
   d: Dispatch.Val,
   answer: Plan.Run,
   source: string,
+  orgVars: Plans.Run["orgVars"],
   own: Own,
   approval: {
     readonly forkWaits: boolean;
@@ -1035,6 +1041,7 @@ function registerRun(
     source,
     github: isRecord(planned.github) ? planned.github : {},
     inputs: planned.inputs,
+    orgVars: CiSecretsOps.namesVars(source) ? orgVars : {},
     // The branch a job's checkout stays on: a tag's, or a pull's, is checked out detached.
     branch:
       d.body.pr === undefined || isTarget(d.body) ? branchOf(d.body.ref) : null,

@@ -4,6 +4,7 @@ import type {
   SqlStorage,
 } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { secretName } from "@githost/lib/secret-names";
 import type * as Codespaces from "../codespaces/codespaces.ts";
 import * as OrgVariables from "./org-variables.ts";
@@ -65,6 +66,7 @@ function checkedSelection(
   if (visibility !== "selected")
     invalid("selected_repository_ids needs visibility: selected");
   checkSelected(selected.length);
+  countItems(selected.length);
 }
 
 /** POST /org-variables: a new one. 409 when its name is taken. */
@@ -179,6 +181,7 @@ function setSelected(
   repoIds: readonly number[],
 ): void {
   checkSelected(repoIds.length);
+  countItems(repoIds.length);
   context.storage.transactionSync(() =>
     OrgVariablesSql.setSelected(
       context.sql,
