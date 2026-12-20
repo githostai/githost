@@ -10,10 +10,10 @@ const sums = {
 };
 
 void test("each kind of computer gets its own archive and sum", () => {
-  const f = formula("githost-runner", "0.1.0", sums);
+  const f = formula("githost-runner", "1.2.3", sums);
   assert.match(f, /^class GithostRunner < Formula$/m);
   const at =
-    "https://github.com/githostai/githost/releases/download/runner-v0.1.0";
+    "https://github.com/githostai/githost/releases/download/runner-v1.2.3";
   for (const [os, cpu, target] of [
     ["macos", "arm", "aarch64-apple-darwin"],
     ["macos", "intel", "x86_64-apple-darwin"],
@@ -24,7 +24,7 @@ void test("each kind of computer gets its own archive and sum", () => {
     const block =
       part.slice(part.indexOf(`on_${cpu} do`)).split("end")[0] ?? "";
     assert.ok(
-      block.includes(`"${at}/githost-runner-0.1.0-${target}.tar.gz"`),
+      block.includes(`"${at}/githost-runner-1.2.3-${target}.tar.gz"`),
       target,
     );
     assert.ok(block.includes(`"${sums[target]}"`), target);
@@ -32,7 +32,7 @@ void test("each kind of computer gets its own archive and sum", () => {
 });
 
 void test("it says what to do next, and tries the version it installed", () => {
-  const f = formula("githost-runner", "0.1.0", sums);
+  const f = formula("githost-runner", "1.2.3", sums);
   assert.match(f, /in a terminal: githost-runner join <code>$/m);
   assert.match(f, /run githost-runner leave/);
   assert.ok(
@@ -43,11 +43,11 @@ void test("it says what to do next, and tries the version it installed", () => {
 });
 
 void test("nothing but a plain name, version and sum gets into it", () => {
-  assert.throws(() => formula('x"; system("x")', "0.1.0", sums), /name/);
-  assert.throws(() => formula("githost-runner", "v0.1.0", sums), /version/);
+  assert.throws(() => formula('x"; system("x")', "1.2.3", sums), /name/);
+  assert.throws(() => formula("githost-runner", "v1.2.3", sums), /version/);
   assert.throws(
     () =>
-      formula("githost-runner", "0.1.0", {
+      formula("githost-runner", "1.2.3", {
         ...sums,
         "x86_64-apple-darwin": "",
       }),

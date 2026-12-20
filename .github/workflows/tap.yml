@@ -1,13 +1,13 @@
 # githost-runner as a person gets it: installed with the one command the guide gives,
 # from the published tap and release, on clean machines, then asked to join githost.ai with a code nobody
 # made, which githost.ai has to refuse. Run it by hand after each release:
-#   gh workflow run tap.yml -R githostai/githost -f version=0.1.0
+#   gh workflow run tap.yml -R githostai/githost -f version=<version>
 name: the published tap
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: The release it has to install, such as 0.1.0.
+        description: The release it has to install, such as 1.2.3.
         required: true
         type: string
 permissions:

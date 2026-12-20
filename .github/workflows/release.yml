@@ -1,12 +1,12 @@
 # Builds the program people install to run agents on their own computer, and drafts its release.
 #
 # Started by hand, on GitHub, for a commit of main:
-#   gh workflow run release.yml -R githostai/githost -f version=0.1.0
+#   gh workflow run release.yml -R githostai/githost -f version=<version>
 # It builds on no push and no pull request: GitHub's machines are few, and everyone's tests share them.
 #
 # With `draft`, it leaves a draft release on githostai/githost, which only people who can write there see.
 # A person reads it and publishes it, and nothing here does. The tag is the program's own
-# (`runner-v0.1.0`): `v*` are the releases of githost's server.
+# (`runner-v<version>`): `v*` are the releases of githost's server.
 #
 # What's in a release:
 # - an archive for each kind of computer, with the program and its license;
@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The version, such as 0.1.0. It has to be the one in crates/githostd/Cargo.toml.
+        description: The version, such as 1.2.3. It has to be the one in crates/githostd/Cargo.toml.
         required: true
       draft:
         description: Draft the release. Without it, the archives are built and tried, and that's all.

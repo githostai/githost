@@ -34,7 +34,7 @@ export function formula(
   if (!/^[a-z][a-z0-9-]*$/.test(program))
     throw new Error(`not a program's name: ${program}`);
   if (!/^\d+\.\d+\.\d+$/.test(version))
-    throw new Error(`not a version, such as 0.1.0: ${version}`);
+    throw new Error(`not a version, such as 1.2.3: ${version}`);
   const name = program
     .split("-")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
