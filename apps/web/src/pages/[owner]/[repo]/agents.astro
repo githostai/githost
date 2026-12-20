@@ -241,12 +241,12 @@ const none = said.length === 0 && done.length === 0;
   .aw-yours a { font-weight: var(--fw-semibold); }
   /* At the foot of the screen, so nothing being read moves or has its name covered. */
   .aw-new { position: fixed; inset: auto var(--space-4) var(--space-5); z-index: 5; display: flex; justify-content: center; pointer-events: none; }
-  .aw-new :global(button) { pointer-events: auto; display: block; max-width: 36rem; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-container); background: var(--fg-default); color: var(--bg-canvas); box-shadow: var(--shadow-card); font: inherit; font-size: var(--text-sm); line-height: var(--lh-normal); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
-  .aw-new :global(strong) { display: block; font-weight: var(--fw-semibold); }
-  .aw-new :global(span) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .aw-new :global(small) { font-size: inherit; opacity: 0.8; }
+  .aw-new :global(button) { pointer-events: auto; display: block; max-width: 36rem; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-container); background: var(--fg-default); color: var(--bg-canvas); box-shadow: var(--shadow-card); font: inherit; font-size: var(--text-sm); line-height: var(--lh-normal); text-align: start; cursor: pointer; overflow-wrap: anywhere; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
+  .aw-new :global(strong) { display: block; font-weight: var(--fw-semibold); } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
+  .aw-new :global(span) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
+  .aw-new :global(small) { font-size: inherit; opacity: 0.8; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
   @media (prefers-reduced-motion: no-preference) {
-    .aw-new :global(button) { animation: aw-in 240ms ease-out; }
+    .aw-new :global(button) { animation: aw-in 240ms ease-out; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
     @keyframes aw-in { from { opacity: 0; transform: translateY(0.75rem); } }
   }
   @media (max-width: 40rem) {
