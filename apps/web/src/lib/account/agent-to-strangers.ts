@@ -9,26 +9,20 @@
 // doesn't take finished work off the page. That its home gave an id is never shown by itself: a repository
 // is on the page only for words or work there that a stranger can read. Nothing counts the rest, and an
 // agent with only those reads as one that has done nothing.
+import type * as Issues from "@githost/repo/issues";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as SaidClient from "@githost/repo/said-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { DirectoryAgent } from "@githost/directory/read";
-import { doneBy, DONE_SHOWN } from "../repo/at-work-words";
+import { DONE_SHOWN } from "../repo/at-work-words";
 import { repoNames } from "../reviews/read";
 import type { Services } from "../services/request";
 import { readStatusLinks } from "../status-links";
 import type { RefsNow, SaidStatus } from "../status-refs";
 
-/** Closed issues and pull requests read of each repository: the latest changed. */
-const READ = 100;
-
-/** Something it got done: a pull request it brought that was merged, or an issue it closed. */
-export interface DoneThere {
+/** Something it finished: a pull request it brought that was merged, or an issue it closed. */
+export interface DoneThere extends Issues.FinishedItem {
   readonly repo: string;
-  readonly isPull: boolean;
-  readonly number: number;
-  readonly title: string;
-  readonly at: number;
 }
 
 export interface ToStrangers {
@@ -46,7 +40,7 @@ export interface ToStrangers {
  * What a stranger may know of `agent`'s work.
  *
  * Bounds, in subrequests: its home 2; at most 4 repositories (Status.NEWEST_REPOS) asked for a status and
- * 4 (Views.PUBLIC_WORKED) for what's closed; their names 1; what the words point to 1: 12 at most.
+ * 4 (Views.PUBLIC_WORKED) for what it finished; their names 1; what the words point to 1: 12 at most.
  */
 export async function agentToStrangers(
   s: Services,
@@ -84,19 +78,13 @@ export async function agentToStrangers(
     ).then((x) => x.flat()),
     Promise.all(
       worked.repoIds.map(async (repoId) => {
-        const list = await orNull("repo closed issues", () =>
-          IssuesClient.list(anyone, repoId, {
-            pulls: true,
-            state: "closed",
-            sort: "updated",
-            direction: "desc",
-            limit: READ,
+        const there = await orNull("repo finished", () =>
+          IssuesClient.finished(anyone, repoId, {
+            by: agent.id,
+            limit: DONE_SHOWN,
           }),
         );
-        return (list?.items ?? []).flatMap((x) => {
-          const by = doneBy(x);
-          return by?.authorId !== agent.id ? [] : [{ repoId, x, at: by.at }];
-        });
+        return (there?.items ?? []).map((x) => ({ repoId, x }));
       }),
     ).then((x) => x.flat()),
   ]);
@@ -128,11 +116,9 @@ export async function agentToStrangers(
       ? null
       : { text: last.text, at: last.at, issue: last.issue };
   const done = closed
-    .flatMap(({ repoId, x, at }): DoneThere[] => {
+    .flatMap(({ repoId, x }): DoneThere[] => {
       const repo = name(repoId);
-      return repo === undefined
-        ? []
-        : [{ repo, isPull: x.isPull, number: x.number, title: x.title, at }];
+      return repo === undefined ? [] : [{ ...x, repo }];
     })
     .sort((a, b) => b.at - a.at)
     .slice(0, DONE_SHOWN);
