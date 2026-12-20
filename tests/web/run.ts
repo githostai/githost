@@ -1066,21 +1066,14 @@ jobs:
       expect(pv.length === 0, pv.join("\n    "));
       const r = await b.get("/features");
       expect(r.status === 200, `got ${r.status} ${r.location ?? ""}`);
-      // Every line is a link into the docs, but what nobody can do yet and has no page.
+      // Every line is a link into the docs.
       const { FEATURES } = await import("../../apps/web/src/lib/features.ts");
       const lines = FEATURES.flatMap((s) => s.lines);
-      const linked = lines.filter((l) => l.docs !== undefined).length;
+      const linked = lines.length;
       const links = r.html.match(/<li[^>]*><a href="\/docs\/[^"]*"/g) ?? [];
       expect(
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
-      );
-      const soon = (
-        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
-      ).length;
-      expect(
-        soon === lines.filter((l) => l.soon).length,
-        `${soon} lines say Soon`,
       );
       // Each docs page a line opens is there.
       for (const href of new Set(
@@ -5057,7 +5050,7 @@ jobs:
     });
   });
   await check(
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     async () => {
       await guild();
       const people = await b.get("/orgs/guild/people");
@@ -5095,8 +5088,8 @@ jobs:
       expect(
         out.status === 200 &&
           !out.html.includes("ada-bot") &&
-          out.html.includes("Members only"),
-        `an outsider sees guild's members (${out.status})`,
+          out.html.includes("No public members"),
+        `an outsider sees more than guild's public members (${out.status})`,
       );
       expect(
         !out.html.includes('href="/orgs/guild/teams"'),
@@ -7413,6 +7406,44 @@ jobs:
         const v2 = await audit(path, l.html);
         expect(v2.length === 0, `${path}: ${v2.join("\n    ")}`);
       }
+      // The filter box (#355): the list's filters, written as the query they mean; a typed query
+      // lists search's matches, and each tab and menu rewrites its own qualifier in it.
+      const listed = await b.get("/acceptance/atlas/issues?label=bug");
+      expect(
+        listed.html.includes('value="is:open label:bug"'),
+        "the box doesn't say the list's filters",
+      );
+      const typed = `/acceptance/atlas/issues?q=${encodeURIComponent("Quoted is:open label:bug sort:comments-desc")}`;
+      let found = await b.get(typed);
+      for (
+        const t = Date.now();
+        !found.html.includes("Quoted fields with newlines");
+        found = await b.get(typed)
+      ) {
+        expect(
+          Date.now() - t < 60_000,
+          "the typed query never found the issue",
+        );
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      expect(found.status === 200, `${typed}: ${found.status}`);
+      expect(
+        found.html.includes(
+          'href="/acceptance/atlas/issues?q=Quoted+label%3Abug+sort%3Acomments-desc+is%3Aclosed"',
+        ),
+        "the Closed tab doesn't rewrite is:open",
+      );
+      // A row found by a query says what the list's row says: who it's assigned to.
+      expect(
+        found.html.includes("Assigned to acceptance-agents/builder"),
+        "the query's row lost its assignee",
+      );
+      expect(
+        found.html.includes("This list can't use sort:comments-desc"),
+        "the query's unusable sort isn't said",
+      );
+      const v3 = await audit(typed, found.html);
+      expect(v3.length === 0, `${typed}: ${v3.join("\n    ")}`);
     },
   );
 

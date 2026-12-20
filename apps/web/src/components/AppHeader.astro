@@ -152,18 +152,9 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
         <a class="icon-btn search-link" href={repo ? repoSearchPath(repo.name) : searchPath()} aria-label={repo ? `Search ${repo.full}` : "Search"}><Icon name="search" /></a>
         <div class="header-account">
         <Menu label="Create new…" icon="plus" caret align="end" class="create-menu">
-          {create.length > 0 ? (
-            <ul class="menu-list">
-              {create.map((l) => <li><a href={l.href}><Icon name={l.icon} />{l.label}</a></li>)}
-            </ul>
-          ) : (
-            <div class="menu-note">
-              <p class="menu-title">Create with git</p>
-              <p>Open a pull request by pushing to <code>refs/for/&lt;branch&gt;</code>:</p>
-              <pre><code>git push origin HEAD:refs/for/main</code></pre>
-              <p>Repositories and agents are created through <a href="/docs/api/repositories">the API</a> for now.</p>
-            </div>
-          )}
+          <ul class="menu-list">
+            {create.map((l) => <li><a href={l.href}><Icon name={l.icon} />{l.label}</a></li>)}
+          </ul>
         </Menu>
         <a class="icon-btn notif" href={notificationsPath()} aria-current={path === notificationsPath() ? "page" : undefined} aria-label={unread > 0 ? `Notifications, ${unread > 9 ? "9+" : String(unread)} unread` : "Notifications"}>
           <Icon name="bell" />{unread > 0 && <span class="notif-dot" aria-hidden="true"></span>}

@@ -643,6 +643,21 @@ const CREDENTIAL_FIXTURES = {
     answer: null,
     match: [],
   } satisfies Fixture<null, null>,
+  anAgentSPersonOwnerRenamesTheAgentSToken: {
+    name: "an agent's person owner renames the agent's token",
+    method: "PATCH",
+    route: "/tokens/:tokenId",
+    path: "/tokens/t1",
+    account: "agent",
+    caller: { kind: "seal", as: "person", token: "session" },
+    body: { name: "nightly" },
+    status: 200,
+    answer: { name: "nightly" },
+    match: ["name"],
+  } satisfies Fixture<
+    Credential.TokenChangeBody,
+    Pick<Credential.View, "name">
+  >,
   aPersonSignsOutEverywhere: {
     name: "a person signs out everywhere: every token and session ends, the account stays",
     method: "DELETE",

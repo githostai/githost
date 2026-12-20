@@ -857,7 +857,7 @@ impl P {
                         j.services.extend(spec.map(|s| (name, s)));
                     }
                 }
-                "uses" | "with" | "secrets" => j.unsupported = Some(format!("jobs.{id}.{key}: reusable workflows aren't supported by githost's runner yet; inline the called workflow's jobs")),
+                "uses" | "with" | "secrets" => j.unsupported = Some(format!("jobs.{id}.{key}: githost runs a job's own steps, and this job calls a reusable workflow; inline the called workflow's jobs")),
                 "concurrency" => j.concurrency = self.concurrency(v, &format!("jobs.{id}.concurrency")),
                 "permissions" => j.permissions = self.permissions(v, &format!("jobs.{id}.permissions")),
                 "environment" => j.ignored.push(key),

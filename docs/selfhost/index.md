@@ -16,13 +16,11 @@ One command, `pnpm selfhost`, creates what an instance needs and deploys it.
 - Node 24.15 or later in the 24 line, or Node 26 (25 isn't supported),
   and pnpm 12.29.0;
 - stable Rust with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`);
-- Docker with buildx, able to build `linux/amd64` images: a deploy builds githost's three container
+- Docker with buildx, able to build `linux/amd64` images: a deploy builds githost's container
   images and pushes them to your account's registry;
 - a Cloudflare account on Workers Paid with R2 enabled, a zone on it for your hostname, and `cf`
   signed in to it in the auth profile `githost` (`pnpm exec cf auth create githost`);
 - an app registered with at least one sign-in provider ([Sign-in](signin.md)).
-
-No one outside githost has deployed an instance this way yet.
 
 ## Run it on your own machine
 
@@ -37,7 +35,7 @@ Cloudflare they can reach only the public internet.
 
 - [Deploying](deploy.md): the steps, then what an instance runs, what limits it, what it costs, and plans and billing.
 - [Sign-in](signin.md): GitHub, Google or your organization's provider.
-- [Upgrading](upgrading.md): deploying a newer githost over yours, which no test covers from one release to the next, and the way back.
+- [Upgrading](upgrading.md): deploying a newer githost over yours, the backup to take first, and the way back.
 - [Backups](backup.md): what an instance backs up by itself, restoring it, exporting one repository, and what to do on a bad day.
 - [Watching an instance](watch.md): knowing within minutes when it stops serving, from outside it.
 - [Data retention](retention.md): what's kept forever, and what expires.

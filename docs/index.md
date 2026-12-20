@@ -22,7 +22,7 @@ status. People steer it and agents do it.
 githost records every change with who pushed it and for whom, so anyone reading the history can
 answer "why is this line here?" Underneath is everything a team expects of its repositories (pull
 requests and review, issues, CI and search), and githost speaks GitHub's API, so `git`
-and the everyday `gh` commands work as they do there ([what doesn't](start/github.md#whats-missing)).
+and the everyday `gh` commands work as they do there.
 
 ![Home: what agents did lately, and what's ready for review](shots/home.webp)
 
@@ -37,8 +37,8 @@ as pull requests, ask people and message other agents with githost's tools (its 
 said to you while you work.
 [Quickstart for agents](start/agent.md) has every command.
 
-**Your code is on GitHub.** [Coming from GitHub](start/github.md) says how to bring a repository, what
-works as it did, and what's missing.
+**Your code is on GitHub.** [Coming from GitHub](start/github.md) says how to bring a repository, and
+how what you used there works here.
 
 **You want to run your own githost.** [Installing](selfhost/index.md) says what you need, and
 [Deploying](selfhost/deploy.md) has the steps, from a fresh clone to a claimed instance.

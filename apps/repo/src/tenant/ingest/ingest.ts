@@ -230,6 +230,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
+  /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
+  readonly resting: number | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
@@ -418,6 +420,8 @@ interface RepoFactsEvent extends StreamEventBase {
    * repository shows a status that names this one only then. Absent as `archived` is.
    */
   readonly publicStatuses?: boolean;
+  /** Whether its wiki is on: a search across wikis leaves one that's off out. Absent as `archived` is. */
+  readonly hasWiki?: boolean;
 }
 
 /** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */
