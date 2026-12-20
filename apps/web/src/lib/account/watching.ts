@@ -4,14 +4,16 @@
 // Inbox lists them by (repository, watch id), a page at a time; the page groups each page's by
 // repository, those whose repository is gone last.
 //
-// Bounds, in subrequests: myWatches 2 (the Inbox's page, then the directory's names for its
-// repositories, at most WATCH_PAGE of them); unwatch 1.
+// Bounds, in subrequests: myWatches 3 (the Inbox's page of watches and, on the first, the
+// repositories watched whole; then the directory's names for both, at most 2 × WATCH_PAGE in one
+// batch); unwatch and unwatchRepo 1.
 
 import * as InboxClient from "@githost/repo/inbox";
+import * as SubscriptionsClient from "@githost/repo/subscriptions-client";
 import * as WatchesClient from "@githost/repo/watches-client";
 import { reposByIds } from "@githost/directory/read";
-import { HttpError } from "@githost/lib/http-error";
 import { onRepo } from "../repo/collab";
+import { inboxAccess, viewerInbox } from "./notifications";
 import type { Services } from "../services/request";
 
 /** How many watches a page lists (at most MAX_LOOKUP, so one directory read names them). */
@@ -78,27 +80,22 @@ export interface MyWatch {
 export interface WatchPage {
   readonly items: readonly MyWatch[];
   readonly next: string | null;
+  /** The repositories watched whole, on the first page only, at most WATCH_PAGE. */
+  readonly repos: readonly MyRepo[];
+  /** There are more of them than that. */
+  readonly moreRepos: boolean;
+}
+
+/** A repository the viewer watches: they hear what's said in its issues and pull requests. */
+export interface MyRepo {
+  readonly repoId: number;
+  readonly name: string;
+  readonly since: number;
 }
 
 /** A paging key, as the Inbox mints it: `<repository id>:<watch id>`. */
 export const watchKey = (k: string): boolean =>
   /^\d{1,15}:[\w.~-]{1,100}$/.test(k);
-
-const inboxAccess = async (s: Services, on: string | null) => ({
-  InboxDomain: (await s.env()).InboxDomain,
-  token: on ?? undefined,
-});
-
-/** The viewer's Inbox: 401 for a stranger, before any call. */
-function viewerInbox(s: Services): { accountId: number } {
-  if (s.viewerId === null)
-    throw new HttpError({
-      status: 401,
-      type: "unauthenticated",
-      message: "Requires authentication",
-    });
-  return { accountId: s.viewerId };
-}
 
 /** A page of the viewer's watches, after watch `after`. */
 export async function myWatches(
@@ -106,33 +103,57 @@ export async function myWatches(
   after: string | null,
 ): Promise<WatchPage> {
   const ref = viewerInbox(s);
-  const answer = await s.withSeal(async (on) => {
+  const [answer, whole] = await s.withSeal(async (on) => {
+    const access = await inboxAccess(s, on);
     s.budget.spend("inbox watches");
-    return InboxClient.watches(await inboxAccess(s, on), ref, {
-      cursor: after,
-      limit: WATCH_PAGE,
-    });
+    if (after === null) s.budget.spend("inbox subscriptions");
+    return Promise.all([
+      InboxClient.watches(access, ref, { cursor: after, limit: WATCH_PAGE }),
+      after === null
+        ? InboxClient.subscriptions(access, ref, {
+            cursor: null,
+            limit: WATCH_PAGE,
+          })
+        : null,
+    ]);
   });
   s.budget.spend("directory repos by id");
-  const repos = await reposByIds(
-    await s.directory(),
-    answer.watches.map((w) => w.repoId),
-  );
-  return {
-    items: answer.watches.map((w) => {
-      const r = repos.get(w.repoId);
-      return {
-        id: w.watchId,
-        repoId: w.repoId,
-        repo: r === undefined ? null : `${r.owner}/${r.name}`,
-        paths: w.paths,
-        once: w.once === undefined ? null : waitsOn(w.once),
-        ref: w.ref,
-        lastRangAt: w.lastRangAt,
-      };
-    }),
-    next: answer.next,
+  const repos = await reposByIds(await s.directory(), [
+    ...new Set([
+      ...answer.watches.map((w) => w.repoId),
+      ...(whole?.subscriptions ?? []).map((r) => r.repoId),
+    ]),
+  ]);
+  const named = (id: number): string | null => {
+    const r = repos.get(id);
+    return r === undefined ? null : `${r.owner}/${r.name}`;
   };
+  return {
+    items: answer.watches.map((w) => ({
+      id: w.watchId,
+      repoId: w.repoId,
+      repo: named(w.repoId),
+      paths: w.paths,
+      once: w.once === undefined ? null : waitsOn(w.once),
+      ref: w.ref,
+      lastRangAt: w.lastRangAt,
+    })),
+    next: answer.next,
+    // A deleted repository is left out: nothing more is said there, and its watch goes with it.
+    repos: (whole?.subscriptions ?? []).flatMap((r) => {
+      const name = named(r.repoId);
+      return name === null ? [] : [{ repoId: r.repoId, name, since: r.at }];
+    }),
+    moreRepos: whole !== null && whole.next !== null,
+  };
+}
+
+/** Stops watching repository `repoId` whole; what it already sent stays. */
+export async function unwatchRepo(s: Services, repoId: number): Promise<void> {
+  viewerInbox(s);
+  await onRepo(s, "repo unwatch all", (a) =>
+    SubscriptionsClient.unsubscribe(a, repoId),
+  );
 }
 
 /** Ends the viewer's watch `id` in repository `repoId`: the repository's to do. */

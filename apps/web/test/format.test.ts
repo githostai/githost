@@ -6,11 +6,13 @@ import {
   accountPath,
   bytes,
   clock,
+  dateValue,
   dayOf,
   longDate,
   longDay,
   moment,
   momentDay,
+  momentOn,
   profilePath,
   setZoneSource,
   shortDate,
@@ -124,4 +126,34 @@ void test("a ref's short name is what git takes back; its label is for reading",
   assert.equal(shortRef("refs/tags/deployed/x/1"), "deployed/x/1");
   assert.equal(shortRef("refs/heads/main"), "main");
   assert.equal(refName("refs/tags/v1"), "tag v1");
+});
+
+void test("a day chosen in a date field is the reader's day, across a clock change", () => {
+  setZoneSource(() => "America/Los_Angeles");
+  const end = "23:59:59.999";
+  assert.equal(
+    momentOn("2026-10-31", end),
+    Date.UTC(2026, 10, 1, 6, 59, 59, 999),
+  );
+  assert.equal(
+    momentOn("2026-11-01", end),
+    Date.UTC(2026, 10, 2, 7, 59, 59, 999),
+  );
+  assert.equal(
+    momentOn("2026-03-08", "12:00:00.000"),
+    Date.UTC(2026, 2, 8, 19),
+  );
+  assert.equal(dateValue(Date.UTC(2026, 11, 4, 3)), "2026-12-03");
+  setZoneSource(() => "Asia/Tokyo");
+  assert.equal(
+    momentOn("2026-12-03", "12:00:00.000"),
+    Date.UTC(2026, 11, 3, 3),
+  );
+  setZoneSource(() => undefined);
+  assert.equal(
+    momentOn("2026-12-03", end),
+    Date.UTC(2026, 11, 3, 23, 59, 59, 999),
+  );
+  for (const no of ["", "2026-02-30", "2026-13-01", "Dec 3", "2026-12-03T00"])
+    assert.equal(momentOn(no, end), undefined);
 });
