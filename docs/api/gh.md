@@ -140,7 +140,7 @@ and the resulting state over REST:
 - `gh variable set`, `get`, `list` and `delete`, for a repository;
 - `gh ruleset list`, `view <id>` and `check <branch>`. A ruleset's name reads back as its branch pattern
   ([Repositories](repositories.md));
-- `gh search issues --owner` (`gh search repos --owner @me` isn't served yet: write the login);
+- `gh search issues --owner <login>`;
 - `gh issue create`, `list` (also `--state`, `--search`, `--json`), `status`, `view` (also `--comments`), `comment`, `close`, `reopen`;
 - `gh issue create` with `--parent` or `--blocked-by`, and `gh issue edit` with `--parent`, `--remove-parent`,
   `--add-sub-issue`, `--remove-sub-issue`, `--add-blocking` or `--remove-blocked-by`, for issues in one repository;
@@ -165,35 +165,28 @@ and the resulting state over REST:
 `gh codespace` (`list`, `view`, `ssh` and `cp -e`) reaches an agent's machine. `tests/gh` doesn't run it,
 because it needs a real container, and it takes two more variables: see [Codespaces](codespaces.md).
 
-`gh pr update-branch` (also `--rebase`) updates a head branch in the same repository; one in a fork
-isn't served yet.
+`gh pr update-branch` (also `--rebase`) updates a head branch in the same repository.
 
 **The query catalog.** `tests/gh/catalog.json` lists every GraphQL operation (by a hash of its
 whitespace-normalized text) and REST call that these commands send. The suite fails if gh sends
 anything not in the catalog. `/api/graphql` serves this subset of GitHub's schema, so a gh upgrade
 that changes a query shows up as a failing test, not as a surprise in use. To move the pin, change
-`tests/gh/fetch-gh.ts`, run `node tests/gh/run.ts --serve --record`, and review the catalog diff.
+`tests/gh/fetch-gh.ts`, run `node tests/gh/run.ts --serve --record`, and review the catalog diff. A
+`--json` field set outside the catalog's queries is a new operation, since gh builds those queries
+from the fields asked for. The suite runs with `GH_PROMPT_DISABLED=1`, so it drives no prompts,
+`--web` or editors.
 
-### Not supported
+### What githost refuses
 
-Everything below is known not to work, isn't tested, or depends on something githost doesn't have.
+githost answers these with an error that names what it can't do:
 
-**Known not to work:**
+- `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key` and `gh org`. githost serves git
+  over HTTPS, and keeps no gists or attestations.
+- `gh status`, and a `--search` qualifier githost can't apply, refused by name. `sort:created` and
+  `sort:updated`, each with `-asc` or `-desc`, order the list; `sort:comments` orders
+  `gh search issues --sort comments`. GraphQL's `search` takes one `repo:`, which `gh issue list` and
+  `gh pr list` always send, and their `--label`, `--author`, `--assignee`, `--mention` and
+  `--milestone` go through that search.
 
-- `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`, `gh org`: githost has no
-  gists, Copilot, attestations or git over SSH.
-- `gh status`, and any qualifier githost can't apply in a `--search`: refused by name. `sort:created` and
-  `sort:updated`, each with `-asc` or `-desc`, order the list; `sort:comments` is refused there, but
-  `gh search issues --sort comments` works.
-  GraphQL's `search` takes one `repo:`, which `gh issue list` and `gh pr list` always send. Their
-  `--label`, `--author`, `--assignee`, `--mention` and `--milestone` go through the same search, and
-  only `--search` and `--milestone` are tested.
-- `gh pr list --json statusCheckRollup`: a list gives each pull request's check counts, not every check.
-- `--project` on issue and pull request commands. Use `gh project item-add`.
-- `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`.
-- PR and issue templates (`Repository_fields`).
-- `gh secret` and `gh variable` with `--env`: an environment holds no secrets or variables.
-- `gh ruleset list --org`: an organization's rulesets aren't listed in GraphQL.
-- Any `--json` field outside the catalog's queries: gh builds those queries from the fields
-  asked for, so an unknown field set is a new operation, and may ask for fields githost lacks.
-- Interactive flows (prompts, `--web`, editors): the suite runs with `GH_PROMPT_DISABLED=1`.
+`gh pr list --json statusCheckRollup` gives each pull request's check counts; `gh pr checks` lists
+every check. `gh project item-add` puts an issue or pull request on a Project.
