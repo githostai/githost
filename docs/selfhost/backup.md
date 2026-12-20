@@ -235,7 +235,7 @@ A restore never mends the instance it runs on: it passes over every account that
 
 1. **Have people stop working in the damaged instance.** Nothing done after the backup comes across.
 2. **Choose the backup,** one made before the damage. `<host>/index.json` in the `githost-backups` bucket lists them. Each folder is named for when it was made and the commit it ran: `backups/20261219T041200Z-85d5f77732ab` was made by `85d5f77732ab`.
-3. **Deploy a second instance from that commit** ([Installing](index.md)), with a `--host`, `--prefix`, `--secrets-dir` and `--namespace` of its own. Its sign-in providers need its own callback URLs. Claim it with the login you had in the backup.
+3. **Deploy a second instance from that commit** ([Installing](index.md)), with a `--host`, `--prefix`, `--secrets-dir` and `--namespace` of its own, and `--saved-keys-from <the damaged instance's secrets folder>` so people's saved keys and Codespaces secrets open there. It takes only that key, and only on this first deploy; leave it out if the damaged instance's secrets may have leaked, and people save their keys again. Its sign-in apps need callback URLs under its own address, and under the damaged one's too if it will take that address in step 7. Claim it with the login you had in the backup.
 4. **Restore onto it,** with `host` set to the damaged instance's name and `dir` to the backup you chose. Always name `dir`: the default is the newest verified backup, which may have been made after the damage.
 
    ```sh
@@ -244,11 +244,14 @@ A restore never mends the instance it runs on: it passes over every account that
    ```
 
 5. **Look at what came back.** `GET /api/admin/restore` names what failed, and [`pnpm backup compare`](#what-to-rehearse-on-your-instance) checks the rest, in a version that has it.
-6. **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices.
+6. **Publish what should be public** ([Make repositories public again](#make-repositories-public-again)), before anyone works at either address.
+7. **Then either give the second instance the first one's address, or move people to the new one.**
+   - **Take the address**, so clones, webhooks and links elsewhere keep working: `pnpm selfhost --host <the damaged instance's host> --prefix <the second's> --take-address-from <the damaged one's prefix>`, with the second's `--secrets-dir`, `--config` and `--namespace`. It changes nothing until you add `--confirm <the damaged one's prefix>`; then it quiets the damaged instance, keeping its data, and deploys the second at the address. [Giving an instance another one's address](deploy.md#giving-an-instance-another-ones-address) says what people see, what doesn't come across, and how to undo it.
+   - **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices.
 
-**Missing: giving the second instance the first one's address** ([#465](https://githost.ai/githost/githost/issues/465)). `pnpm selfhost` refuses it, and nobody has done it another way.
+   Either way, people sign in again and agents get new tokens, as after any restore.
 
-**Saved keys and repositories' Codespaces secrets may not open there.** They're sealed to the first instance's `KEYS_PRIVATE_KEYS`, and the second makes its own. Nobody has tried carrying the first one's over, so expect to set them again.
+Nobody has yet opened a saved key carried across with `--saved-keys-from`, so check that one opens before you let people back in.
 
 ### Make repositories public again
 

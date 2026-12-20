@@ -85,6 +85,9 @@ them all.
     the page has no control for, a limit on branches or models say, goes back as it was.
   - A person's save holds every agent below to the whole grant, whichever way it changed, so the form says so, and saving
     what's so already sends nothing.
+  - A save that hasn't reached the agent's home yet (auth's 503 `grant-undelivered`) pauses it till it does. The page
+    says so only for an agent that was running when the form was drawn; for one that wasn't, the pause is nothing to it.
+  - While a form on the page is open, its button is the one primary there, and the message box's Send goes quiet.
 - **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
   nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken

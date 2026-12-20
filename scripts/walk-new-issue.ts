@@ -57,6 +57,10 @@ export default async function walk(w: Walk): Promise<void> {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme });
       await fill();
+      check(
+        "Others waits behind Edit",
+        !(await page.getByLabel("Others").first().isVisible()),
+      );
       const wide = await page.evaluate<number>(
         "document.documentElement.scrollWidth - innerWidth",
       );
@@ -84,6 +88,31 @@ export default async function walk(w: Walk): Promise<void> {
     !(await page.locator("main").innerText()).includes("wasn't added"),
   );
   await shot("new-issue-opened", true);
+  check(
+    "no line says it was opened",
+    !(await page.locator("main").innerText()).includes("Opened issue"),
+  );
+  // The issue's own sidebar names the Project it's in, then adds it to another.
+  const projects = page.getByRole("region", { name: "Projects" });
+  await projects.getByText("Kiosk launch").waitFor();
+  check("the sidebar lists its Project", true);
+  await projects.locator("summary").click();
+  await projects.getByRole("radio", { name: "Spring upkeep" }).check();
+  await projects.getByRole("button", { name: "Add to project" }).click();
+  await page.waitForURL(/#side-projects$/);
+  await page
+    .getByRole("region", { name: "Projects" })
+    .getByText("Spring upkeep")
+    .waitFor();
+  check("the sidebar adds it to another", true);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page
+      .getByRole("region", { name: "Projects" })
+      .scrollIntoViewIfNeeded();
+    await shot(`issue-projects-${String(width)}-light`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await type.getByText("Edit").click();
   await type.getByRole("radio", { name: "Chore" }).check();
@@ -104,4 +133,27 @@ export default async function walk(w: Walk): Promise<void> {
     .waitFor({ state: "attached" });
   check("the project lists the issue", true);
   await shot("new-issue-project", true);
+
+  // A pull request's sidebar has the same section, and adds it to a Project.
+  const pull = seed.pulls["listing"];
+  if (pull === undefined)
+    throw new Error("the seed has no listing pull request");
+  await page.goto(`${base}/harbor/host/pull/${String(pull)}`);
+  const pullProjects = page.getByRole("region", { name: "Projects" });
+  await pullProjects.locator("summary").click();
+  await pullProjects.getByRole("radio", { name: "Kiosk launch" }).check();
+  await pullProjects.getByRole("button", { name: "Add to project" }).click();
+  await page.waitForURL(/#side-projects$/);
+  await page
+    .getByRole("region", { name: "Projects" })
+    .getByRole("link", { name: "Kiosk launch" })
+    .waitFor();
+  check("a pull request's sidebar adds it to a Project", true);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page
+      .getByRole("region", { name: "Projects" })
+      .scrollIntoViewIfNeeded();
+    await shot(`pull-projects-${String(width)}-light`);
+  }
 }
