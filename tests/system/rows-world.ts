@@ -250,10 +250,12 @@ export async function startWorld(): Promise<World> {
     });
     const writer = await agent("rows-writer");
     const reader = await agent("rows-reader");
+    const keeper = await agent("rows-keeper");
     const url = String(
       field(
         await admin("repos", {
           name: "rows",
+          admins: [keeper.name],
           writers: [writer.name, reader.name],
         }),
         "url",
@@ -430,6 +432,31 @@ export async function startWorld(): Promise<World> {
         person,
         { rate_limit: UNTHROTTLED },
       );
+    // The person reads the round's repository, so its open pull requests, none of them theirs, are there
+    // for their Home to leave alone; and one mention is ready for them (githost#386).
+    const invitation = await rest(
+      "PUT",
+      `/api/v3/repos/${repo}/collaborators/${PERSON}`,
+      keeper.token,
+      { permission: "pull" },
+    );
+    await rest(
+      "PATCH",
+      `/api/v3/user/repository_invitations/${String(field(invitation, "id"))}`,
+      person,
+    );
+    await tool(writer, "comment", {
+      repo,
+      number: issue,
+      markdown: `@${PERSON} a round's question`,
+    });
+    for (let tries = 0; ; tries++) {
+      const ready = await rest("GET", "/api/v3/user/ready", person);
+      if (JSON.stringify(ready).includes("the round's")) break;
+      if (tries === 60)
+        throw new Error("not ready: " + JSON.stringify(ready).slice(0, 400));
+      await new Promise((done) => setTimeout(done, 250));
+    }
     const box = await joinComputer(base, {
       session: signedIn.session,
       name: "box",
@@ -731,16 +758,15 @@ export async function startWorld(): Promise<World> {
       {
         // A whole load of Home, the person signed in: every object it reaches. Its budget is 1,000 rows
         // read at three owners (the wiki's "What the main pages read"), and a visit's markers written
-        // at most once a minute; here one owner, beside the grown repository's open pull requests,
-        // none of which ask anything of the person. Measured 78 R 0 W on 2026-12-20, with the three
-        // review lists Home read then (githost#386).
+        // at most once a minute; here one owner, one mention ready, and beside it the grown repository's
+        // open pull requests, which the person can read and has no part in (githost#386).
         name: "Home, the person signed in",
         act: async () => {
           const res = await fetch(base + "/", {
             headers: { cookie: "githost_session=" + signedIn.session },
           });
           const html = await res.text();
-          if (res.status !== 200 || !html.includes("hm-"))
+          if (res.status !== 200 || !html.includes("mentions you"))
             throw new Error(
               "Home: " + String(res.status) + " " + html.slice(0, 300),
             );
