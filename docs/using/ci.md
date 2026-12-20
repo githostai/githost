@@ -122,8 +122,8 @@ steps:
   it, a workflow would be waiting for itself, and githost would refuse the deployment.
 - **A success replaces the one before it** in the same environment, which then shows as inactive and no
   longer links to the site.
-- **A job's `environment:` is accepted and ignored,** and its log says so. It records no deployment, and
-  an environment has no protection rules, such as an approval before deploying.
+- **A job's `environment:` is accepted and ignored,** and its log says so. Record a deployment from a
+  step, as above.
 
 ## Secrets and forks
 

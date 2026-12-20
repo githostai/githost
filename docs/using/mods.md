@@ -594,7 +594,7 @@ suggestion applied or a fork's sync.
 - **A broken hook can't lock you out.** If the registered `register.ts` no longer loads at all, anyone
   who may push there can repair it, with a push that changes only `.githost/`. If it loads but a hook
   throws or times out, the push is refused, since it may be a rule someone is trying to break: an
-  admin's push that changes only `.githost/` skips today's hooks (its new `register.ts` still has to
+  admin's push that changes only `.githost/` skips the registered hooks (its new `register.ts` still has to
   register). An admin can also push past the program's hooks with
   `git push -o githost.hooks=skip`; githost's own checks still run, and the push's hook
   runs show those hooks as skipped, never as passed.
