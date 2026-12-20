@@ -438,22 +438,26 @@ async function main(): Promise<void> {
   // What the session does, in its folder.
   const folder = join(home, "agents", agent.login);
   mkdirSync(folder, { recursive: true });
-  writeFileSync(
-    join(folder, ".fake-claude.json"),
+  const script = (only: readonly string[]): string =>
     JSON.stringify({
       // Run again on every resume, so each step is idempotent. githost may already have cloned it.
       sh: [
         `[ -d ${dir} ] || git clone -q ${url} ${dir}`,
         `cd ${dir} && if ! git rev-parse -q --verify refs/heads/topic >/dev/null; then git checkout -qb topic && echo pushed > new.txt && git add new.txt && git commit -qm topic && git push -q origin topic; fi`,
         `echo not committed > ${dir}/scratch.txt`,
-        `[ -d only-read ] || git clone -q ${BASE}/${readOnly.full_name}.git only-read`,
-        `echo not pushable > only-read/held.txt`,
+        ...only,
       ],
       leave: ["sleep", "600"],
       probeMcp: true,
       takesDeliveries: true,
       idleMs: 2500,
-    }),
+    });
+  writeFileSync(
+    join(folder, ".fake-claude.json"),
+    script([
+      `[ -d only-read ] || git clone -q ${BASE}/${readOnly.full_name}.git only-read`,
+      `echo not pushable > only-read/held.txt`,
+    ]),
   );
   // The computer's network, for its socket alone: it can go silent or be cut.
   const net = await network(PORT);
@@ -849,7 +853,7 @@ async function main(): Promise<void> {
       const told = async (): Promise<number> => {
         const list = await ok<{ subject: { title: string } }[]>(
           "GET",
-          "/api/v3/notifications",
+          "/api/v3/user/notices",
           person.token,
         );
         const titles = list.map((n) => n.subject.title);
@@ -868,6 +872,9 @@ async function main(): Promise<void> {
         bundles.length === 1 && (bundles[0] ?? "").endsWith(".bundle"),
         `the folder's bundles: ${JSON.stringify(bundles)}`,
       );
+      // Taken out, as its person would once they have it: a folder with work only in it outlives its agent.
+      rmSync(join(folder, "only-read"), { recursive: true });
+      writeFileSync(join(folder, ".fake-claude.json"), script([]));
     },
   );
 

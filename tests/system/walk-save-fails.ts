@@ -195,7 +195,7 @@ try {
       : undefined,
   );
   const told = async (): Promise<string[]> => {
-    const list = await rest("GET", "/notifications");
+    const list = await rest("GET", "/user/notices");
     return (Array.isArray(list) ? list : [])
       .map((n) => String(field(n, "subject", "title")))
       .filter((t) => t.includes("session ended"));
