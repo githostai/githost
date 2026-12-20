@@ -701,6 +701,79 @@ describe("a Project", () => {
     });
   });
 
+  it("gives a team's members its role on an organization's Project, as people, while the team lasts", async () => {
+    await join(ORG, MEMBER).catch(() => undefined);
+    const owner = await sealOf(OWNER);
+    const member = await sealOf(MEMBER);
+    const p = await makeProject(ORG, "projorg", OWNER, "Team board");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "PUT", "/base-role", { role: "none" }));
+    expect((await call(P, member, "GET", "/")).status).toBe(404);
+    const team = await ok(
+      call(tenantOf(ORG), owner, "POST", "/reach/teams", {
+        slug: "harbor-crew",
+        name: "Harbor crew",
+      }),
+    );
+    const teamId = Number(Reflect.get(Object(team), "teamId"));
+    await ok(
+      call(
+        tenantOf(ORG),
+        owner,
+        "PUT",
+        "/reach/teams/" + String(teamId) + "/members/" + String(MEMBER),
+      ),
+    );
+    // A team's role: its member writes; the list says so, and the directory keeps a copy for the
+    // team's page.
+    const set = await ok(
+      call<Projects.FramedCollaborators>(
+        P,
+        owner,
+        "PUT",
+        "/collaborators/teams",
+        {
+          teams: [{ teamId, role: "write" }],
+        },
+      ),
+    );
+    expect(set.teams).toEqual([{ teamId, role: "write" }]);
+    expect((await call(P, member, "GET", "/")).status).toBe(200);
+    expect(
+      (await call(P, member, "POST", "/drafts", { title: "From the crew" }))
+        .status,
+    ).toBe(201);
+    expect(
+      (await call(P, member, "PUT", "/collaborators/teams", { teams: [] }))
+        .status,
+    ).toBe(403);
+    const copied = await env.directory
+      .prepare(
+        "SELECT team_id, role FROM project_teams WHERE owner_id = ? AND project_id = ?",
+      )
+      .bind(ORG, p.id)
+      .all();
+    expect(copied.results).toEqual([{ team_id: teamId, role: "write" }]);
+    // Someone not in the team gets nothing from it.
+    expect((await call(P, await sealOf(STRANGER), "GET", "/")).status).toBe(
+      404,
+    );
+    // A person's Project has no teams.
+    const own = await makeProject(OWNER, "p4801", OWNER, "Mine alone");
+    expect(
+      (
+        await call(projectOf(own.id), owner, "PUT", "/collaborators/teams", {
+          teams: [{ teamId, role: "read" }],
+        })
+      ).status,
+    ).toBe(422);
+    // Deleted, the team gives nothing, though the Project's row is still there.
+    await ok(
+      call(tenantOf(ORG), owner, "DELETE", "/reach/teams/" + String(teamId)),
+    );
+    expect((await call(P, member, "GET", "/")).status).toBe(404);
+  });
+
   it("lets an organization's members write, and outsiders make none there", async () => {
     await join(ORG, MEMBER);
     const p = await makeProject(ORG, "projorg", MEMBER, "Board");

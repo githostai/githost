@@ -8,9 +8,10 @@ import facts from "../../../packages/directory/migrations/facts/0004-entry.sql";
 import directory from "../../../packages/directory/migrations/directory/0020-no-project-folder.sql";
 import projectStatus from "../../../packages/directory/migrations/directory/0021-project-status.sql";
 import formerIds from "../../../packages/directory/migrations/directory/0022-former-ids.sql";
+import projectTeams from "../../../packages/directory/migrations/directory/0023-project-teams.sql";
 
 /** The directory's schema (schema.ts DIRECTORY_MIGRATIONS), so tests see the tables D1 has. */
-const schema = [directory, projectStatus, formerIds].join("\n");
+const schema = [directory, projectStatus, formerIds, projectTeams].join("\n");
 
 let applied: Promise<void> | undefined;
 
