@@ -470,8 +470,6 @@ interface AssetUpdate {
   readonly name?: string | undefined;
   readonly label?: string | null | undefined;
   readonly state?: "uploaded" | undefined;
-  /** Count one download. */
-  readonly downloaded?: boolean | undefined;
 }
 
 /** Update an asset and bump its release's version; undefined when it's gone. */
@@ -495,7 +493,6 @@ function updateAsset(
     columns.push("state = ?");
     values.push(u.state);
   }
-  if (u.downloaded === true) columns.push("downloads = downloads + 1");
   const row = sql
     .exec<AssetRow>(
       "UPDATE release_assets SET " +
@@ -503,6 +500,26 @@ function updateAsset(
         " WHERE asset_id = ? RETURNING " +
         ASSET_COLUMNS,
       ...values,
+      assetId,
+    )
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  bumpRelease(sql, row.releaseId);
+  return fromAssetRow(row);
+}
+
+/**
+ * Count one download of an asset and bump its release's version. Its `updated_at` stays: a download
+ * changes nothing about the asset, as on GitHub. Undefined when it's gone.
+ */
+function countDownload(
+  sql: SqlStorage,
+  assetId: number,
+): Releases.AssetVal | undefined {
+  const row = sql
+    .exec<AssetRow>(
+      "UPDATE release_assets SET downloads = downloads + 1 WHERE asset_id = ? RETURNING " +
+        ASSET_COLUMNS,
       assetId,
     )
     .toArray()[0];
@@ -618,6 +635,7 @@ export {
   countAssets,
   insertAsset,
   updateAsset,
+  countDownload,
   deleteAsset,
   selectUploadId,
   updateUploadId,
