@@ -758,7 +758,7 @@ void describe("server rendering", () => {
     // Its start offers the roles in that repository, by file name, and goes on in its own unless told.
     assert.match(
       start,
-      /<option value="">No role<\/option>[\s\S]*?<option value="reviewer" data-model="claude-haiku-5-5"[^>]*>reviewer<[\s\S]*?<option value="worker" selected/,
+      /<option value=""[^>]*>No role<\/option>[\s\S]*?<option value="reviewer" data-model="claude-haiku-5-5"[^>]*>reviewer<[\s\S]*?<option value="worker" selected/,
     );
     // A role from a repository ada can't read is said nowhere, and the form has no field that would
     // take it away.
